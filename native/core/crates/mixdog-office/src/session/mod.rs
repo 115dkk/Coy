@@ -356,7 +356,7 @@ pub struct Session {
     pub id: String,
     /// The file the session was opened from.
     pub source: String,
-    /// The file it reads and edits: the source itself, or its working copy (`<name>.mixdog-edit.<ext>`).
+    /// The file it reads and edits: the source itself, or its working copy (`<name>.coy-edit.<ext>`).
     pub target: String,
     pub file_kind: String,
     pub format: String,

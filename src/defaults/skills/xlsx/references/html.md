@@ -7,7 +7,7 @@ The default route for a new workbook's designed surface: the model writes HTML/C
 `office action:'author' path:<file.xlsx> script:<html> [overwrite:true] [mode:'portable'|'background'] [render:false]`
 
 - Returns `session`, `audit`, `logs` (what could not be carried, each naming its element), and unless `render:false` the rendered pages with `render.reviewToken` and `render.compare`: per sheet, the browser's drawing of the section on the left and the Excel render on the right.
-- The HTML is kept as `<file>.xlsx.mixdog-source.html`. **Default — fix by editing that file** and calling `author path:<file.xlsx>` with no `script`.
+- The HTML is kept as `<file>.xlsx.coy-source.html`. **Default — fix by editing that file** and calling `author path:<file.xlsx>` with no `script`.
 - After landing, the workbook is an ordinary session: `batch`, `render`, `qa`, `finalize` as SKILL.md describes; `finalize` recalculates and refuses formula errors. A `<!-- BRIEF … -->` comment (`subject/audience/action`, `sources`, `facts`, optionally `concept` as free text) holds the sheet to its facts and asks the scored critique at finalize.
 
 ## 2. Workbook contract

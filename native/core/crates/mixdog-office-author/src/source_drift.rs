@@ -1,5 +1,5 @@
 //! `authoring/html-source-drift.mjs`. A document authored from HTML keeps that HTML beside it
-//! (`<file>.mixdog-source.html`), and `author` with no script rebuilds the file from it. An edit made to the file
+//! (`<file>.coy-source.html`), and `author` with no script rebuilds the file from it. An edit made to the file
 //! itself, a `batch` on the session, is not in that HTML, so the next rebuild drops it without a word. The session
 //! remembers which HTML it was built from and how many edits have landed since; a batch says so when it changes the
 //! file, and the next author says what it replaced.
@@ -76,7 +76,7 @@ mod tests {
     fn edits_are_counted_from_the_author_and_reported() {
         let mut session = HtmlSource::default();
         assert_eq!(session.note_batch_against_html(&batch(json!(3))), None);
-        session.mark_authored_from_html("/work/deck.mixdog-source.html");
+        session.mark_authored_from_html("/work/deck.coy-source.html");
         let first = session.note_batch_against_html(&batch(json!(2))).expect("a notice");
         assert_eq!(first["editsSinceAuthor"], json!(2));
         assert_eq!(first["current"], json!(false));

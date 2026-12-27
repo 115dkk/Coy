@@ -178,11 +178,11 @@ fn a_first_batch_on_a_changed_source_is_refused_until_it_is_opened_again() {
     let opened = open(&office, "form.hwpx");
     mixdog_fsio::write(&Unlaned, office.docs.join("form.hwpx"), users_version()).unwrap();
     assert_refused(&fill(&office, &opened, "홍길동"), CHANGED);
-    assert!(!office.docs.join("form.mixdog-edit.hwpx").exists());
+    assert!(!office.docs.join("form.coy-edit.hwpx").exists());
     let again = open(&office, "form.hwpx");
     assert!(again.to_string().contains("사용자 수정"), "{again}");
     assert_eq!(fill(&office, &again, "홍길동")["ok"], true);
-    let edited = read(&bytes_of(&office, "form.mixdog-edit.hwpx")).text;
+    let edited = read(&bytes_of(&office, "form.coy-edit.hwpx")).text;
     assert!(edited.contains("홍길동") && edited.contains("사용자 수정"), "{edited}");
 }
 
@@ -191,10 +191,10 @@ fn a_batch_on_an_edit_copy_the_user_changed_is_refused_until_it_is_opened_again(
     let office = office_with("form.hwpx", &hwpx(&form()));
     let opened = open(&office, "form.hwpx");
     assert_eq!(fill(&office, &opened, "홍길동")["ok"], true);
-    mixdog_fsio::write(&Unlaned, office.docs.join("form.mixdog-edit.hwpx"), users_version()).unwrap();
+    mixdog_fsio::write(&Unlaned, office.docs.join("form.coy-edit.hwpx"), users_version()).unwrap();
     assert_refused(&fill(&office, &opened, "김철수"), CHANGED);
-    assert_eq!(bytes_of(&office, "form.mixdog-edit.hwpx"), users_version());
-    let again = open(&office, "form.mixdog-edit.hwpx");
+    assert_eq!(bytes_of(&office, "form.coy-edit.hwpx"), users_version());
+    let again = open(&office, "form.coy-edit.hwpx");
     assert!(again.to_string().contains("사용자 수정"), "{again}");
     assert_eq!(fill(&office, &again, "김철수")["ok"], true);
 }
@@ -296,7 +296,7 @@ fn a_distribution_document_is_read_and_not_edited() {
     assert!(shown["document"]["text"].as_str().is_some_and(|text| text.contains("2025년 신청서")), "{shown}");
     assert!(shown["document"]["locked"].is_string(), "{shown}");
     assert_refused(&batch(&office, &opened, json!([{ "op": "replace_text", "find": "2025년", "replace": "x" }])), "distribution");
-    assert!(!office.docs.join("form.mixdog-edit.hwpx").exists());
+    assert!(!office.docs.join("form.coy-edit.hwpx").exists());
 }
 
 #[test]

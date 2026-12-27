@@ -73,7 +73,7 @@ impl Format {
 
 type Rows = Vec<Vec<String>>;
 
-/// `sheetName`: the file's name without its extension and without the `.mixdog-edit` or `.mixdog-edit-2` an edit's working copy
+/// `sheetName`: the file's name without its extension and without the `.coy-edit` or `.coy-edit-2` an edit's working copy
 /// carries (the caller is answered with the file they handed over, not the copy); the format's name when nothing is left.
 fn sheet_name(path: &Path, format: Format) -> String {
     let full = path.to_string_lossy();
@@ -724,12 +724,12 @@ mod tests {
     fn the_sheet_is_named_for_the_file() {
         let name = |path: &str, format| sheet_name(Path::new(path), format);
         assert_eq!(name("dir/sales.csv", Format::Csv), "sales");
-        assert_eq!(name("dir/sales.mixdog-edit.csv", Format::Csv), "sales");
-        assert_eq!(name("dir/sales.mixdog-edit-12.csv", Format::Csv), "sales");
+        assert_eq!(name("dir/sales.coy-edit.csv", Format::Csv), "sales");
+        assert_eq!(name("dir/sales.coy-edit-12.csv", Format::Csv), "sales");
         assert_eq!(name("dir/sales-12.csv", Format::Csv), "sales-12");
-        assert_eq!(name("dir/Sales.MIXDOG-EDIT.tsv", Format::Tsv), "Sales");
+        assert_eq!(name("dir/Sales.COY-EDIT.tsv", Format::Tsv), "Sales");
         assert_eq!(name("dir/.csv", Format::Csv), ".csv");
-        assert_eq!(name("dir/.mixdog-edit.csv", Format::Csv), "CSV");
+        assert_eq!(name("dir/.coy-edit.csv", Format::Csv), "CSV");
         assert_eq!(name("dir/a.b.tsv", Format::Tsv), "a.b");
         assert_eq!(name("noext", Format::Tsv), "noext");
         assert_eq!(name("", Format::Tsv), "TSV");
@@ -851,7 +851,7 @@ mod tests {
     #[test]
     fn a_snapshot_lists_the_populated_cells_and_pages_them() {
         let dir = dir();
-        let path = file(&dir, "sales.mixdog-edit.csv", b"a,=1+1\r\n,c\r\n");
+        let path = file(&dir, "sales.coy-edit.csv", b"a,=1+1\r\n,c\r\n");
         let all = snapshot(&Unlaned, &path, Format::Csv, &json!({})).expect("snapshot");
         let sheet = &all["sheets"][0];
         assert_eq!(sheet["name"], "sales");

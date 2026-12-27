@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn only_a_pdf_name_gets_the_before_suffix() {
-        assert_eq!(before_name("C:/work/a.mixdog-preview.pdf"), "C:/work/a.mixdog-preview-before.pdf");
+        assert_eq!(before_name("C:/work/a.coy-preview.pdf"), "C:/work/a.coy-preview-before.pdf");
         assert_eq!(before_name("a.PDF"), "a-before.pdf");
         assert_eq!(before_name("a.png"), "a.png");
         assert_eq!(before_name("pdf"), "pdf");

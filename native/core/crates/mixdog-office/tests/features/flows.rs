@@ -114,13 +114,13 @@ fn a_portable_open_works_on_a_copy_beside_the_source() {
     let opened = office.call(json!({ "action": "open", "path": "hubs.csv", "mode": "portable" }));
     let output = opened["output"].as_str().expect("output").replace('\\', "/");
     assert!(output.ends_with("/hubs.csv"), "{output}");
-    assert!(!office.docs.join("hubs.mixdog-edit.csv").exists(), "no working copy before the first edit");
+    assert!(!office.docs.join("hubs.coy-edit.csv").exists(), "no working copy before the first edit");
     let session = session_of(&opened);
     let edited = office.call(json!({ "action": "batch", "session": session, "operations": [{ "op": "set_cell", "cell": "A1", "value": "changed" }] }));
     let edit_output = edited["output"].as_str().expect("batch output").replace('\\', "/");
-    assert!(edit_output.ends_with("/hubs.mixdog-edit.csv"), "{edit_output}");
+    assert!(edit_output.ends_with("/hubs.coy-edit.csv"), "{edit_output}");
     assert_eq!(office.read("hubs.csv"), "a,b\n1,2\n");
-    assert!(office.read("hubs.mixdog-edit.csv").starts_with("changed,b"));
+    assert!(office.read("hubs.coy-edit.csv").starts_with("changed,b"));
 }
 
 #[test]
@@ -136,24 +136,24 @@ fn editing_a_document_again_takes_a_free_name_and_keeps_every_earlier_copy() {
     };
     let close = |session: &str| office.call(json!({ "action": "close", "session": session }));
     let first = open();
-    assert_eq!(set(&first, "first"), "hubs.mixdog-edit.csv");
+    assert_eq!(set(&first, "first"), "hubs.coy-edit.csv");
     close(&first);
     // Opened again while a session is still on its copy: a second session, on the source as it is.
     let second = open();
-    assert_eq!(set(&second, "second"), "hubs.mixdog-edit-2.csv");
+    assert_eq!(set(&second, "second"), "hubs.coy-edit-2.csv");
     let third = open();
     assert_ne!(second, third);
-    assert_eq!(set(&third, "third"), "hubs.mixdog-edit-3.csv");
-    assert_eq!(set(&second, "second again"), "hubs.mixdog-edit-2.csv");
+    assert_eq!(set(&third, "third"), "hubs.coy-edit-3.csv");
+    assert_eq!(set(&second, "second again"), "hubs.coy-edit-2.csv");
     close(&second);
     close(&third);
-    for (name, value) in [("hubs.mixdog-edit.csv", "first,b"), ("hubs.mixdog-edit-2.csv", "second again,b"), ("hubs.mixdog-edit-3.csv", "third,b")] {
+    for (name, value) in [("hubs.coy-edit.csv", "first,b"), ("hubs.coy-edit-2.csv", "second again,b"), ("hubs.coy-edit-3.csv", "third,b")] {
         assert!(office.read(name).starts_with(value), "{name}");
     }
     // A copy the person has taken over as the document holds nothing of its own any more.
-    office.put("hubs.csv", &office.read("hubs.mixdog-edit.csv"));
+    office.put("hubs.csv", &office.read("hubs.coy-edit.csv"));
     let fourth = open();
-    assert_eq!(set(&fourth, "fourth"), "hubs.mixdog-edit.csv");
+    assert_eq!(set(&fourth, "fourth"), "hubs.coy-edit.csv");
     let lists = mixdog_fsio::read_dir(&Unlaned, office.data.join("office-copies")).expect("the lists").count();
     assert_eq!(lists, 1, "one list for the document, however often it was edited");
 }
@@ -213,7 +213,7 @@ fn the_newest_copy_with_earlier_edits_is_named_when_its_document_is_opened_or_ed
     let third = batch("hubs.csv", None, "third");
     assert!(named(&third).is_some_and(|path| path.ends_with("out.csv")), "{third}");
     // What went on from a copy is the newest of the document too.
-    batch("hubs.mixdog-edit.csv", Some("next.csv"), "fourth");
+    batch("hubs.coy-edit.csv", Some("next.csv"), "fourth");
     let opened = open("hubs.csv");
     assert!(named(&opened).is_some_and(|path| path.ends_with("next.csv")), "{opened}");
 }
@@ -230,25 +230,25 @@ fn a_file_of_the_persons_own_is_never_taken_for_an_edited_copy_whatever_its_name
     };
     // Named as a copy would be: other content, then the very content of the document.
     for content in ["the person's\n", "a,b\n1,2\n"] {
-        office.put("hubs.mixdog-edit.csv", content);
+        office.put("hubs.coy-edit.csv", content);
         assert_eq!(earlier(), None);
-        assert_eq!(batch(Some("hubs.mixdog-edit.csv"), "x")["error"].is_string(), content != "a,b\n1,2\n");
-        office.put("hubs.mixdog-edit.csv", content);
+        assert_eq!(batch(Some("hubs.coy-edit.csv"), "x")["error"].is_string(), content != "a,b\n1,2\n");
+        office.put("hubs.coy-edit.csv", content);
     }
     assert_eq!(batch(None, "first")["ok"], true);
-    assert_eq!(office.read("hubs.mixdog-edit.csv"), "a,b\n1,2\n");
-    assert!(office.read("hubs.mixdog-edit-2.csv").starts_with("first,b"));
+    assert_eq!(office.read("hubs.coy-edit.csv"), "a,b\n1,2\n");
+    assert!(office.read("hubs.coy-edit-2.csv").starts_with("first,b"));
     assert_eq!(batch(None, "second")["ok"], true);
-    assert!(earlier().is_some_and(|note| note.contains("/hubs.mixdog-edit-3.csv holds")));
+    assert!(earlier().is_some_and(|note| note.contains("/hubs.coy-edit-3.csv holds")));
     // The order is the edits', not the files': the older copy is written again with what it holds.
-    let first = office.read("hubs.mixdog-edit-2.csv");
-    office.put("hubs.mixdog-edit-2.csv", &first);
-    assert!(earlier().is_some_and(|note| note.contains("/hubs.mixdog-edit-3.csv holds")));
+    let first = office.read("hubs.coy-edit-2.csv");
+    office.put("hubs.coy-edit-2.csv", &first);
+    assert!(earlier().is_some_and(|note| note.contains("/hubs.coy-edit-3.csv holds")));
     // A file the person put in a copy's place is theirs.
-    office.put("hubs.mixdog-edit-3.csv", "the person's\n");
-    assert!(earlier().is_some_and(|note| note.contains("/hubs.mixdog-edit-2.csv holds")));
-    assert!(batch(Some("hubs.mixdog-edit-3.csv"), "x")["error"].as_str().is_some_and(|error| error.contains("already exists")));
-    assert_eq!(office.read("hubs.mixdog-edit-3.csv"), "the person's\n");
+    office.put("hubs.coy-edit-3.csv", "the person's\n");
+    assert!(earlier().is_some_and(|note| note.contains("/hubs.coy-edit-2.csv holds")));
+    assert!(batch(Some("hubs.coy-edit-3.csv"), "x")["error"].as_str().is_some_and(|error| error.contains("already exists")));
+    assert_eq!(office.read("hubs.coy-edit-3.csv"), "the person's\n");
 }
 
 #[test]
@@ -353,13 +353,13 @@ async fn read_after_an_edit() {
     office_file(&root.path().join("report.docx"), b"source");
     let args = json!({ "path": "report.docx" });
     let first = open_session(&env, &args, true).await.expect("opened").handle;
-    let edited = root.path().join("report.mixdog-edit.docx");
+    let edited = root.path().join("report.coy-edit.docx");
     assert_eq!(target(&first), edited);
     office_file(&edited, b"edited");
     registry.release(platform.design_environment(), &first);
 
     let read = open_session(&env, &args, true).await.expect("read again");
-    assert_eq!(target(&read.handle), root.path().join("report.mixdog-edit-2.docx"));
+    assert_eq!(target(&read.handle), root.path().join("report.coy-edit-2.docx"));
     assert_eq!(std::fs::read(&edited).expect("read"), b"edited");
     let same = open_session(&env, &args, true).await.expect("the session that has it");
     assert!(same.reused && Arc::ptr_eq(&same.handle, &read.handle));

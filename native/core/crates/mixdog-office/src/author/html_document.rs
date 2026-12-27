@@ -114,7 +114,7 @@ async fn write_comparisons<H: AuthorHost>(
             None => None,
         };
         let sheet = host.compose_comparison(left, right).await?;
-        let path = call_picture(pictures, Path::new(target), &format!(".mixdog-compare-page-{page}.png"));
+        let path = call_picture(pictures, Path::new(target), &format!(".coy-compare-page-{page}.png"));
         host.note_write(&path);
         host.write_bytes(&path, sheet).await?;
         pairs.push(json!({ "page": page, "path": path.display().to_string() }));
@@ -156,7 +156,7 @@ pub async fn author_html_document<H: AuthorHost>(host: &H, args: &Value, call: &
     let target = full_path(&requested_path(args), call.cwd)?;
     let format = document_format(&target)?;
     let Some(kind) = kind_of(format) else { return Err("author writes .pptx, .pdf, .docx, and .xlsx targets only".into()) };
-    let source_path = format!("{target}.mixdog-source.html");
+    let source_path = format!("{target}.coy-source.html");
     let from_source = script_of(args).is_empty();
     if from_source && !host.exists(Path::new(&source_path)).await {
         return Err(AuthorError::Failed(format!(

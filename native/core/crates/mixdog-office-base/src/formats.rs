@@ -4,7 +4,7 @@
 use mixdog_js::js_to_lowercase;
 
 /// What the name of an edit's working copy has before its extension; a further copy has `-2`, `-3` and so on after it.
-pub const EDIT_SUFFIX: &str = ".mixdog-edit";
+pub const EDIT_SUFFIX: &str = ".coy-edit";
 
 /// `stem`, a file name without its extension, without the [`EDIT_SUFFIX`] and number it ends with; none when it has no such ending.
 pub fn without_edit_suffix(stem: &str) -> Option<&str> {
@@ -166,9 +166,9 @@ mod tests {
 
     #[test]
     fn an_edit_copys_name_is_read_with_or_without_its_number() {
-        assert_eq!(without_edit_suffix("sales.mixdog-edit"), Some("sales"));
-        assert_eq!(without_edit_suffix("Sales.MIXDOG-EDIT-12"), Some("Sales"));
-        for other in ["sales", "sales-12", "sales.mixdog-edit-", "sales.mixdog-edit2", "sales.mixdog-edits", "\u{b9e4}\u{cd9c}"] {
+        assert_eq!(without_edit_suffix("sales.coy-edit"), Some("sales"));
+        assert_eq!(without_edit_suffix("Sales.COY-EDIT-12"), Some("Sales"));
+        for other in ["sales", "sales-12", "sales.coy-edit-", "sales.coy-edit2", "sales.coy-edits", "\u{b9e4}\u{cd9c}"] {
             assert_eq!(without_edit_suffix(other), None, "{other}");
         }
     }

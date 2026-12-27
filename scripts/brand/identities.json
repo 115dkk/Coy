@@ -5188,6 +5188,11 @@
       "to": ".coy"
     },
     {
+      "id": "files-beside-a-document",
+      "pattern": "(?<!mixdog-executive)\\.mixdog-(?=edit|preview|contact|source|html|compare)",
+      "to": ".coy-"
+    },
+    {
       "id": "daemon-program",
       "pattern": "(?:(?<![A-Za-z0-9_-])|(?<=\\\\[nrt]))mixdogd(?![A-Za-z0-9_-])",
       "to": "coyd"

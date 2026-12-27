@@ -1,10 +1,10 @@
 //! The paths and working copies of a session: `fullPath`, `defaultOutput`, `defaultRenderOutput`, `assertDocumentOutput`,
 //! `editableTarget` and `materializeWorkingCopy` of `core/office-sessions.mjs`.
 //!
-//! The user's own document is never written in place. A session that edits works on `<name>.mixdog-edit.<ext>` beside the
+//! The user's own document is never written in place. A session that edits works on `<name>.coy-edit.<ext>` beside the
 //! source (or on the `output` the caller named); a session that only reads opens the source itself and takes the working
 //! copy when the first edit comes. What an earlier copy holds is kept: a new one takes the next free name
-//! (`<name>.mixdog-edit-2.<ext>`), and at a named `output` the earlier copy is set aside. Which files are copies, of which source and in
+//! (`<name>.coy-edit-2.<ext>`), and at a named `output` the earlier copy is set aside. Which files are copies, of which source and in
 //! which order they were edited is read from the records Mixdog keeps, never from a name or a file time: a file that does not hold what
 //! Mixdog last wrote there is the person's own.
 //!
@@ -62,7 +62,7 @@ pub(crate) fn stem(path: &str) -> String {
     name[..name.len() - extension].to_owned()
 }
 
-/// `defaultOutput(source)`: `<name>.mixdog-edit.<ext>` beside the source.
+/// `defaultOutput(source)`: `<name>.coy-edit.<ext>` beside the source.
 pub fn default_output(source: &str) -> String {
     suffixed(source, EDIT_SUFFIX)
 }
@@ -259,11 +259,11 @@ pub(crate) fn set_aside<P: WriteProof>(
 }
 
 /// `defaultRenderOutput(source)`: the preview keeps the source's extension (`stores.docx`, `stores.pdf` and `stores.xlsx` side by
-/// side render to `stores.docx.mixdog-preview.pdf` and its siblings, and each render no longer overwrites the pages the last one
+/// side render to `stores.docx.coy-preview.pdf` and its siblings, and each render no longer overwrites the pages the last one
 /// had been reviewed from).
 pub fn default_render_output(source: &str) -> String {
     let (folder, name) = split(source);
-    join(&folder, &format!("{name}.mixdog-preview.pdf"))
+    join(&folder, &format!("{name}.coy-preview.pdf"))
 }
 
 /// `exists(path)`: the file can be read.
@@ -353,8 +353,8 @@ mod tests {
     #[test]
     fn the_working_copy_sits_beside_the_source_and_keeps_its_extension() {
         let source = Path::new("work").join("report.v2.docx").to_string_lossy().into_owned();
-        assert_eq!(default_output(&source), Path::new("work").join("report.v2.mixdog-edit.docx").to_string_lossy());
-        assert_eq!(default_render_output(&source), Path::new("work").join("report.v2.docx.mixdog-preview.pdf").to_string_lossy());
+        assert_eq!(default_output(&source), Path::new("work").join("report.v2.coy-edit.docx").to_string_lossy());
+        assert_eq!(default_render_output(&source), Path::new("work").join("report.v2.docx.coy-preview.pdf").to_string_lossy());
         assert_eq!(stem(&source), "report.v2");
         assert_eq!(dirname("report.docx"), ".");
     }

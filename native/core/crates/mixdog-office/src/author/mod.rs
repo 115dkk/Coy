@@ -416,7 +416,7 @@ pub async fn author<H: AuthorHost>(host: &H, args: &Value, call: &AuthorCall<'_>
             continue;
         }
         let target = crate::session::working_copy::full_path(js_trim(&value), call.cwd)?;
-        for path in [target.clone(), format!("{target}.mixdog-source.html")] {
+        for path in [target.clone(), format!("{target}.coy-source.html")] {
             host.note_write(Path::new(&path));
         }
     }

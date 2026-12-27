@@ -47,7 +47,7 @@ fn a_document_that_is_not_there_and_an_output_that_is_a_folder_are_named() {
     let text = refused(&office, json!({ "action": "open", "path": "report.csv", "output": folder.display().to_string(), "mode": "portable" }));
     let shown = folder.display().to_string();
     let expected_head = format!("Error: Office output is the file to write, not a folder: {shown} is a directory. Pass a file path such as ");
-    assert!(text.starts_with(&expected_head) && text.ends_with("report.mixdog-edit.csv."), "{text}");
+    assert!(text.starts_with(&expected_head) && text.ends_with("report.coy-edit.csv."), "{text}");
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn authoring_without_its_source_refuses_and_points_at_where_to_read_the_contract
     };
     let from_source = |noun: &str, path: &str| {
         let target = office.docs.join(path).display().to_string().replace('\\', "/");
-        format!("Error: author requires script: an HTML document for {noun} (without one it re-authors from {target}.mixdog-source.html, and none is there).")
+        format!("Error: author requires script: an HTML document for {noun} (without one it re-authors from {target}.coy-source.html, and none is there).")
     };
     let cases = [
         ("doc.docx", from_source("a Word file", "doc.docx"), tail("docx", "HTML route (@page sheet, what becomes a paragraph, a table, a box)")),
@@ -95,11 +95,11 @@ fn authoring_without_its_source_refuses_and_points_at_where_to_read_the_contract
     }
     assert_eq!(
         refused(&office, json!({ "action": "author", "path": "deck.pptx" })),
-        "Error: author requires script: HTML slides or a pptxgenjs script (without one it re-authors from <deck>.pptx.mixdog-source.html, and none is there). Load the `pptx` Skill first (Skill name:\"pptx\"): it carries the authoring workflow, the HTML contract, the composition grammar, and the device kit, then call author again with path and script."
+        "Error: author requires script: HTML slides or a pptxgenjs script (without one it re-authors from <deck>.pptx.coy-source.html, and none is there). Load the `pptx` Skill first (Skill name:\"pptx\"): it carries the authoring workflow, the HTML contract, the composition grammar, and the device kit, then call author again with path and script."
     );
     assert_eq!(
         refused(&office, json!({ "action": "author", "path": "out.pdf" })),
-        "Error: author requires script: an HTML document for a PDF (without one it re-authors from <file>.pdf.mixdog-source.html, and none is there). Load the `pdf` Skill first (Skill name:\"pdf\"): it carries the page contract (@page size and margins, page breaks, fonts), then call author again with path and script."
+        "Error: author requires script: an HTML document for a PDF (without one it re-authors from <file>.pdf.coy-source.html, and none is there). Load the `pdf` Skill first (Skill name:\"pdf\"): it carries the page contract (@page size and margins, page breaks, fonts), then call author again with path and script."
     );
     for path in ["deck.pptx", "out.pdf"] {
         assert!(!office.docs.join(path).exists(), "{path}: a refused author call writes nothing");

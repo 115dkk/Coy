@@ -5,7 +5,7 @@
 //!   take by hand, and that package is what the session reads and edits. An earlier conversion, or a file of the same name, is
 //!   never overwritten: the caller is sent to it instead.
 //! - A read opens the file itself (a copy overwrote the working copy an earlier edit had been told was saved); an edit works on
-//!   `<name>.mixdog-edit.<ext>`, the next free name beside it when an earlier copy holds an edit, or the `output` the caller named,
+//!   `<name>.coy-edit.<ext>`, the next free name beside it when an earlier copy holds an edit, or the `output` the caller named,
 //!   so the user's document is never written in place.
 //! - A second open of the same path answers the session that already holds it.
 //! - A document held by Microsoft Office is attached through the host, and the host's identity of it rides on the session.

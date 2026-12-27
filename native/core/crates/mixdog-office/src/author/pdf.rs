@@ -18,7 +18,7 @@ use crate::session::SessionHandle;
 use crate::session::registry::lock;
 use crate::session::working_copy::full_path;
 
-pub const PDF_AUTHOR_NEEDS_SOURCE: &str = "author requires script: an HTML document for a PDF (without one it re-authors from <file>.pdf.mixdog-source.html, and none is there). Load the `pdf` Skill first (Skill name:\"pdf\"): it carries the page contract (@page size and margins, page breaks, fonts), then call author again with path and script.";
+pub const PDF_AUTHOR_NEEDS_SOURCE: &str = "author requires script: an HTML document for a PDF (without one it re-authors from <file>.pdf.coy-source.html, and none is there). Load the `pdf` Skill first (Skill name:\"pdf\"): it carries the page contract (@page size and margins, page breaks, fonts), then call author again with path and script.";
 
 const RENDERED_NEXT_ACTION: &str = "Inspect every rendered page for reading order, page breaks (a heading left at a page foot, a table or figure split), clipping, and legibility; fix the HTML and author again for any defect, or finalize with design: { reviewed: true, reviewToken, critique: [one entry per page] }.";
 

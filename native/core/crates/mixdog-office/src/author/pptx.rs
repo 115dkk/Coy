@@ -22,7 +22,7 @@ use crate::session::registry::lock;
 use crate::session::working_copy::full_path;
 
 /// The reply to a bare author call, before the skill is read.
-pub const PPTX_AUTHOR_NEEDS_SOURCE: &str = "author requires script: HTML slides or a pptxgenjs script (without one it re-authors from <deck>.pptx.mixdog-source.html, and none is there). Load the `pptx` Skill first (Skill name:\"pptx\"): it carries the authoring workflow, the HTML contract, the composition grammar, and the device kit, then call author again with path and script.";
+pub const PPTX_AUTHOR_NEEDS_SOURCE: &str = "author requires script: HTML slides or a pptxgenjs script (without one it re-authors from <deck>.pptx.coy-source.html, and none is there). Load the `pptx` Skill first (Skill name:\"pptx\"): it carries the authoring workflow, the HTML contract, the composition grammar, and the device kit, then call author again with path and script.";
 
 const UNRENDERED_NEXT_ACTION: &str = "Written and measured clean, not visually reviewed: call action:render on this session for the page images, contact sheet, receipt, and reviewToken, then inspect every slide before finalizing. action:qa render:false adds the design read (theme, plan promises, facts) without pixels. Re-author only if the script changes.";
 

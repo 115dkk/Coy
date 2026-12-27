@@ -426,7 +426,7 @@ fn the_result_names_its_renderer_and_keeps_its_key_order() {
     assert!(portable["images"][0].get("data").is_none() && portable["_images"][0].get("data").is_some());
     assert_eq!(
         portable["output"],
-        json!(dir.path().join("data").join("previews").join("preview").join("a.docx.mixdog-preview.pdf").to_string_lossy().into_owned())
+        json!(dir.path().join("data").join("previews").join("preview").join("a.docx.coy-preview.pdf").to_string_lossy().into_owned())
     );
     for (format, name) in [("docx", "Microsoft Word"), ("xlsx", "Microsoft Excel"), ("pptx", "Microsoft PowerPoint")] {
         let office = office_session(format, &dir.path().join(format!("b.{format}")));
