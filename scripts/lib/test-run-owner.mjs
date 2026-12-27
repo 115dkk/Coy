@@ -24,7 +24,8 @@ function keepsOutputInFile() {
   return output.isFile() || (output.isCharacterDevice() && !process.stdout.isTTY);
 }
 
-/** The processes between `pid` and the program that started npm, that program included. */
+/** The processes between `pid` and the program that started npm, that program included. For Windows, whose pids keep
+ *  naming an ended parent. */
 export function starters(snapshot, pid) {
   const byPid = new Map(snapshot.map((entry) => [entry.pid, entry]));
   const chain = [];

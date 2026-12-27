@@ -2,8 +2,6 @@ import { writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { spec } from 'node:test/reporters';
 import { createFailureRecorder, TOTALS_ENV } from './test-failure-records.mjs';
-// --import loads the ledger in each test file, not in the batch leader that must watch the runner's pipe.
-import './test-spawn-ledger.mjs';
 import timingReporter from './test-timing-reporter.mjs';
 
 export default async function* summaryReporter(source) {
