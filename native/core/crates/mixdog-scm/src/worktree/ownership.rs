@@ -286,8 +286,8 @@ impl Worktrees {
     }
 
     /// Whether a runtime still holds the worktree: the owner's or a sharer's lease whose
-    /// process is alive or cannot be told dead.
+    /// process is alive or cannot be told dead. This process knows by itself who works there (`lease_holds`).
     pub async fn owner_live(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<bool, ScmFailure> {
-        Ok(self.leases_of(record, cancel).await?.iter().any(|lease| pid_alive_or_unknown(lease.owner.pid)))
+        Ok(self.leases_of(record, cancel).await?.iter().any(|lease| self.lease_holds(Some(lease))))
     }
 }
