@@ -16,6 +16,7 @@ pub enum PlateIcon {
     File,
     Plug,
     Phone,
+    Setup,
 }
 
 /// What the request touches: a mark, a name and, dimmed, where.
@@ -48,7 +49,7 @@ fn tool_name(approval: &Approval) -> Option<&str> {
     }
 }
 
-/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", or none.
+/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup", or none.
 fn action_noun(tool: &str) -> Option<&'static str> {
     let tool = tool.to_ascii_lowercase();
     if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -59,6 +60,8 @@ fn action_noun(tool: &str) -> Option<&'static str> {
         Some("Network request")
     } else if tool_words::sends_to_phone(&tool) {
         Some("Send to phone")
+    } else if tool == "setup" {
+        Some("Setup")
     } else {
         None
     }
@@ -109,7 +112,11 @@ pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
         // The files are named by their whole paths. Which phone they are for is what is left to say.
         Plate { icon: PlateIcon::Phone, title: strings.t("Send to phone").into_owned(), address: approval.phone.clone() }
     } else {
-        let icon = if tool.starts_with("mcp__") { PlateIcon::Plug } else { PlateIcon::Terminal };
+        let icon = match lower.as_str() {
+            "setup" => PlateIcon::Setup,
+            _ if tool.starts_with("mcp__") => PlateIcon::Plug,
+            _ => PlateIcon::Terminal,
+        };
         Plate { icon, title: action_noun(tool).map(|noun| strings.t(noun).into_owned()).unwrap_or_else(|| tool.to_owned()), address }
     })
 }
@@ -210,6 +217,8 @@ mod tests {
         let card = approval(json!({"threadId":"t","kind":"builtin","tool":"setup","order":1,"requestedAt":1,"request":{"reason":deletion_question(30),
             "remember":["once"],"args":{"action":"set_desktop_settings","desktop":{"sessionAutoDeleteDays":30}}}}));
         let ko = Strings::new(Locale::Ko);
+        assert_eq!(title(&ko, &card), "설정 승인");
+        assert_eq!(plate(&ko, &card), Some(Plate { icon: PlateIcon::Setup, title: "설정".into(), address: None }));
         assert!(text(&ko, &card).starts_with("보관한 지 30일이 지난 세션은 영구 삭제됩니다."), "{}", text(&ko, &card));
         assert_eq!(text(&Strings::new(Locale::En), &card), deletion_question(30));
         assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");

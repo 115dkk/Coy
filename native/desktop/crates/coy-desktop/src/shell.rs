@@ -1923,6 +1923,7 @@ impl Shell {
                                 PlateIcon::File => Icon::new(IconName::FileText),
                                 PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
                                 PlateIcon::Phone => Icon::new(gpui_kit::assets::IconName::Smartphone),
+                                PlateIcon::Setup => Icon::new(gpui_kit::assets::IconName::Wrench),
                             };
                             frame.child(
                                 h_flex()

@@ -109,6 +109,7 @@ val Asks.icon: ImageVector
                     Action.Edit -> Icons.Pencil
                     Action.Network -> Icons.Globe
                     Action.Phone -> Icons.Phone
+                    Action.Setup -> Icons.Sliders
                     null -> Icons.Plug
                 }
             }
