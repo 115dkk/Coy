@@ -31,13 +31,15 @@ use super::ConfigError;
 use super::OutputStyles;
 use super::PUBLISHED_SUBTREES;
 use super::Settings;
+use super::client_view;
 use super::save_and_adopt;
 use crate::tool_modules::ToolModules;
 use crate::tool_modules::ToolModulesError;
 use mixdog_core_base::support::failed;
 use mixdog_core_base::support::wrong_method;
+use mixdog_services::local_provider::provider::ProviderError;
 
-/// What [`ConfigService`] serves: `dispatch` handles the first twelve, `settings_call` the rest.
+/// What [`ConfigService`] serves: `dispatch` handles the first thirteen, `settings_call` the rest.
 /// The compaction and network-proxy methods are their services' own.
 const METHODS: &[&str] = &[
     "config/read",
@@ -130,7 +132,7 @@ impl ConfigService {
     /// `relay`: a paired phone's call (see [`settings_call`]).
     async fn dispatch(&self, method: &str, params: &Value, relay: bool) -> Result<Value, CoreError> {
         match method {
-            "config/read" => self.read(params),
+            "config/read" => read(&self.config, params),
             "config/value/write" => value_write(&self.config, params, relay).await,
             "config/batchWrite" => {
                 let edits = params
@@ -183,33 +185,35 @@ impl ConfigService {
             other => settings_call(&self.settings, other, params, relay).await,
         }
     }
+}
 
-    /// The published subtrees, or the requested paths inside them.
-    fn read(&self, params: &Value) -> Result<Value, CoreError> {
-        let mut config = Map::new();
-        match params.get("keys").filter(|keys| !keys.is_null()) {
-            None => {
-                for name in PUBLISHED_SUBTREES {
-                    if let Some(value) = self.config.get(name) {
-                        config.insert((*name).to_owned(), value);
-                    }
-                }
-            }
-            Some(keys) => {
-                for key in keys.as_array().ok_or_else(|| invalid("params.keys", "array of paths"))? {
-                    let path = key.as_str().ok_or_else(|| invalid("params.keys", "array of paths"))?;
-                    let top = path.split('.').next().unwrap_or_default();
-                    if !PUBLISHED_SUBTREES.contains(&top) {
-                        return Err(invalid("params.keys", "a path inside a published subtree"));
-                    }
-                    if let Some(value) = self.config.get(path) {
-                        config.insert(path.to_owned(), value);
-                    }
+/// The published subtrees, or the requested paths inside them.
+fn read(config_of: &Config, params: &Value) -> Result<Value, CoreError> {
+    let mut config = Map::new();
+    match params.get("keys").filter(|keys| !keys.is_null()) {
+        None => {
+            for name in PUBLISHED_SUBTREES {
+                if let Some(value) = config_of.get(name) {
+                    config.insert((*name).to_owned(), client_view(name, &value));
                 }
             }
         }
-        Ok(json!({ "config": config }))
+        Some(keys) => {
+            for key in keys.as_array().ok_or_else(|| invalid("params.keys", "array of paths"))? {
+                let path = key.as_str().ok_or_else(|| invalid("params.keys", "array of paths"))?;
+                let top = path.split('.').next().unwrap_or_default();
+                if !PUBLISHED_SUBTREES.contains(&top) {
+                    return Err(invalid("params.keys", "a path inside a published subtree"));
+                }
+                let shown = config_of.get(top).map(|value| client_view(top, &value));
+                let value = path.split('.').skip(1).try_fold(shown.as_ref(), |at, key| Some(at?.get(key))).flatten().cloned();
+                if let Some(value) = value {
+                    config.insert(path.to_owned(), value);
+                }
+            }
+        }
     }
+    Ok(json!({ "config": config }))
 }
 
 /// `config/value/write`. A paired phone (`relay`) writes only what Node's relay methods wrote for it ([`relay_may_write`]);
@@ -217,7 +221,7 @@ impl ConfigService {
 async fn value_write(config: &Config, params: &Value, relay: bool) -> Result<Value, CoreError> {
     let edit = edit_of(params)?;
     let announce = scope_of(params, "announce")?;
-    // A phone announced only what Node's relay `updateSetting` announced: `desktop`, after one of its keys.
+    // A phone announces only `desktop`, after a setting it may change (`relay_setting_allowed`).
     let announce_allowed = announce.is_none_or(|scope| scope == "desktop" && relay_setting_allowed(edit.path.as_str()));
     // Coy: and what the pages of its Settings write (ADR 0042).
     if relay && !((relay_may_write(&edit) && announce_allowed) || (super::phone::may_write(&edit) && announce.is_none())) {
@@ -234,8 +238,8 @@ async fn value_write(config: &Config, params: &Value, relay: bool) -> Result<Val
         if edit.value.as_f64() != Some(1.0) {
             return Err(invalid(&edit.path, "Desktop zoom is fixed at 100%."));
         }
-        let saved: Map<String, Value> = SAVED_SUBTREES.iter().filter_map(|name| config.get(name).map(|value| ((*name).to_owned(), value))).collect();
-        return Ok(json!({ "revision": config.revision(), "values": [1], "config": saved }));
+        let mut saved = read(config, &json!({ "keys": SAVED_SUBTREES }))?;
+        return Ok(json!({ "revision": config.revision(), "values": [1], "config": saved["config"].take() }));
     }
     write(config, vec![edit], announce).await
 }
@@ -248,20 +252,35 @@ const RELAY_SETTING_PATHS: &[&str] = super::schema::SETTING_UPDATE_PATHS;
 /// Retention flags in `SETTING_UPDATE_PATHS` stay desktop-only and are refused over relay.
 const RELAY_DENIED_SETTING_PATHS: &[&str] = &[mixdog_protocol::config::keys::DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS];
 
+/// The view Markdown files open in and how much of a turn stays on the screen: settings of the PC's that a phone's Settings
+/// shows and changes as the desktop's own do.
+const SHARED_VIEW_PATHS: &[&str] = &[mixdog_protocol::config::keys::DESKTOP_MARKDOWN_DEFAULT_VIEW, mixdog_protocol::config::keys::DESKTOP_REPLY_STYLE];
+
 fn relay_setting_allowed(path: &str) -> bool {
-    RELAY_SETTING_PATHS.contains(&path) && !RELAY_DENIED_SETTING_PATHS.contains(&path)
+    SHARED_VIEW_PATHS.contains(&path) || (RELAY_SETTING_PATHS.contains(&path) && !RELAY_DENIED_SETTING_PATHS.contains(&path))
 }
 
-/// Whether a paired phone may make `edit`: exactly the config writes of Node's relay method table (b6f10295a
+/// Whether a paired phone may make `edit`: the config writes of Node's relay method table (b6f10295a
 /// remote-methods.ts `createRemoteMethods`): `updateSetting` ([`RELAY_SETTING_PATHS`], excluding desktop-only
 /// retention flags), `updateActivityRailPins` (:915, whole pins only, never `initializeIfMissing`),
 /// `setNotificationPreferences` (:1116, one device's merge), `setConversationNotification` (:1126) and
-/// `setQuotaAutoResume` (remote-session-methods.ts:89-92, a boolean). Remote access, browser site permissions,
-/// cookie auto-import, retention, volume and every other key were the desktop's alone.
+/// `setQuotaAutoResume` (remote-session-methods.ts:89-92, a boolean); [`SHARED_VIEW_PATHS`]; and
+/// `diskNoticeDismissedAt`, `statsAsked` and `releaseSeen`, since a phone shows those notices too. Remote access,
+/// browser site permissions, cookie auto-import, retention, volume and every other key were the desktop's alone.
 fn relay_may_write(edit: &ConfigEdit) -> bool {
     let path = edit.path.as_str();
     match edit.mode {
-        ConfigWriteMode::Replace => relay_setting_allowed(path) || path == "desktop.activityRailPins" || (path == "quotaAutoResume" && edit.value.is_boolean()),
+        ConfigWriteMode::Replace => {
+            relay_setting_allowed(path)
+                || path == "desktop.activityRailPins"
+                || [
+                    mixdog_protocol::config::keys::DESKTOP_DISK_NOTICE_DISMISSED_AT,
+                    mixdog_protocol::config::keys::DESKTOP_STATS_ASKED,
+                    mixdog_protocol::config::keys::DESKTOP_RELEASE_SEEN,
+                ]
+                .contains(&path)
+                || (path == "quotaAutoResume" && edit.value.is_boolean())
+        }
         ConfigWriteMode::MergePatch | ConfigWriteMode::MergePatchBots => {
             path.strip_prefix("notifications.devices.").is_some_and(|id| !id.is_empty() && !id.contains('.'))
         }
@@ -271,10 +290,17 @@ fn relay_may_write(edit: &ConfigEdit) -> bool {
 }
 
 /// The write, answering the stored value of each edit and the `agent` and `desktop` subtrees of the saved config (Node's
-/// `updateConfigAsync` result).
+/// `updateConfigAsync` result). A value is answered as stored: the schema accepts no path that holds a credential.
 /// `announce`: the scope the writer announces once it is saved ([`Config::batch_write_saved`]).
 async fn write(config: &Config, edits: Vec<ConfigEdit>, announce: Option<&'static str>) -> Result<Value, CoreError> {
     let (_, saved) = config.batch_write_saved(&edits, SAVED_SUBTREES, announce).await.map_err(core_error)?;
+    let saved: Map<String, Value> = saved
+        .into_iter()
+        .map(|(name, value)| {
+            let shown = client_view(&name, &value);
+            (name, shown)
+        })
+        .collect();
     let values: Vec<Value> = edits.iter().map(|edit| config.get(&edit.path).unwrap_or(Value::Null)).collect();
     Ok(json!({ "revision": config.revision(), "values": values, "config": saved }))
 }
@@ -412,6 +438,7 @@ fn file_code(error: &std::io::Error) -> &'static str {
 fn tool(result: Result<Value, ToolModulesError>) -> Result<Value, CoreError> {
     result.map_err(|error| match error {
         ToolModulesError::InvalidArgument(message) | ToolModulesError::Failed(message) => failed("config", message),
+        ToolModulesError::LocalProviderDiskCritical(free) => ProviderError::DiskCritical(free).into(),
         ToolModulesError::Config(error) => core_error(error),
     })
 }

@@ -134,6 +134,8 @@ pub fn empty(roots: &Roots) -> Result<()> {
             "migration" if !roots.data.join(mixdog_store::schema::migration::COMPLETE_PATH).try_exists()? && fs::read_dir(&path)?.next().is_some() => {
                 return Err(refuse("coy_migration_unfinished", "Coy's own upgrade of this folder did not finish. Start and quit Coy once, then import."));
             }
+            // ADR 0016: taking the destination lock can itself leave this folder's first-start note.
+            "first-start.json" if entry.file_type()?.is_file() && ownership::is_new_installation(&roots.data) => continue,
             ownership::LOCK_FILE
             | "daemon-owner.json"
             | "daemon-owner.json.claim.lock"

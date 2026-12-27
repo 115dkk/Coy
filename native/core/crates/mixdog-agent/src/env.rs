@@ -391,6 +391,10 @@ pub enum RunEvent {
     Stage(Stage),
     TextDelta(String),
     ReasoningDelta(String),
+    /// [`StreamEvent::ReasoningHeld`].
+    ReasoningHeld(bool),
+    /// [`StreamEvent::ReasoningRedacted`].
+    ReasoningRedacted,
     /// A progress update of the turn (`StreamEvent::ProgressDelta`): shown where its text is, no part of the reply's content.
     ProgressDelta(String),
     /// A cut attempt that kept no text (it showed progress, reasoning or blank text) settled for display only, as soon as
@@ -508,11 +512,14 @@ pub enum RunEvent {
         id: String,
         preview: serde_json::Value,
     },
-    /// A fragment of a tool call's arguments streamed ([`StreamEvent::ToolCallArgsDelta`]), its length in UTF-16 units: output
-    /// the turn's live count estimates. Display only.
+    /// A fragment of a tool call's arguments streamed ([`StreamEvent::ToolCallArgsDelta`]), priced by its script
+    /// (`mixdog_js::token_estimate::token_units`): output the turn's live count estimates. Display only.
     ToolArgsStreamed(u64),
+    /// The provider's live count of the attempt's thinking no text shows ([`StreamEvent::ThinkingTokens`]). Display only.
+    ThinkingTokens(u64),
     /// A failed attempt of a model call is not kept: what it streamed is streamed again or not at all, save `kept_units`
-    /// (UTF-16 units) of text its recovery committed. Raised once its recovery is decided, before the next attempt.
+    /// (`mixdog_js::token_estimate::token_units`) of text its recovery committed. Raised once its recovery is decided, before
+    /// the next attempt.
     AttemptDiscarded {
         kept_units: u64,
     },
@@ -629,6 +636,9 @@ pub trait RunObserver: Send + Sync {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Ticket(pub u64);
 
+/// The notice of a turn a full disk stopped ([`CommitError::DiskFull`]).
+pub const DISK_FULL_STOPPED: &str = "disk-full-stopped";
+
 /// A message could not be committed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitError {
@@ -637,6 +647,8 @@ pub enum CommitError {
     StoreUnavailable(crate::compact::blob_reads::StoreUnavailable),
     /// The host could not persist the commit atomically; queued input was left untouched.
     NotApplied,
+    /// The disk is full: what the run committed is kept in memory, and the run goes no further than that.
+    DiskFull,
 }
 
 impl std::fmt::Display for CommitError {
@@ -644,6 +656,7 @@ impl std::fmt::Display for CommitError {
         match self {
             Self::StoreUnavailable(unavailable) => write!(f, "{unavailable}; the message was not committed"),
             Self::NotApplied => write!(f, "the message could not be saved, so it was not committed"),
+            Self::DiskFull => write!(f, "The disk is full, so the turn stopped before its next tool call. It is saved once there is room."),
         }
     }
 }
@@ -709,6 +722,18 @@ pub trait TranscriptSink: Send + Sync {
     /// store behind it, and a run that rewrote nothing, have nothing unstored.
     async fn replaced(&self) -> bool {
         true
+    }
+
+    /// Whether messages of the session wait in memory for a full disk: no tool starts while they do. Read before every
+    /// call, so it asks nobody.
+    fn disk_full(&self) -> bool {
+        false
+    }
+
+    /// One fresh save of what waits for a full disk ([`Self::disk_full`]): whether the disk is still full. A save that fails for
+    /// another cause is no full disk; it is told as any failed save is, and the run goes on. Cancel-safe.
+    async fn still_full(&self) -> bool {
+        false
     }
 }
 
@@ -886,6 +911,12 @@ pub trait Compactor: Send + Sync {
     /// Whether compacting to `budget_tokens` would shrink the transcript.
     async fn reduces(&self, request: &CompactRequest<'_>) -> bool;
 
+    /// Whether a pass that swaps in a summary written ahead would shrink the transcript: [`Self::reduces`] also holds where the
+    /// pass would write none.
+    async fn summary_reduces(&self, request: &CompactRequest<'_>) -> bool {
+        self.reduces(request).await
+    }
+
     /// Whether a negative (`false`) [`Self::reduces`] result for `(messages, budget_tokens, trigger)`
     /// depends solely on those inputs and may be memoized across unchanged steps. Defaults to `false`
     /// so wrappers that consult live external state (e.g., pending goal reminders) are never falsely memoized.
@@ -899,18 +930,32 @@ pub trait Compactor: Send + Sync {
         Ok(self.reduces(request).await)
     }
 
+    /// The least the messages after a held summary take, in estimated tokens, once [`Self::compact_prepared`] cut them.
+    fn held_tokens(&self, messages: &[AgentMessage]) -> u64 {
+        self.estimate_tokens(messages)
+    }
+
     /// Cancel-safe: dropping the future abandons the pass.
     async fn compact(&self, request: CompactRequest<'_>) -> Result<CompactOutput, CompactError>;
 
     /// Effects of adopting a compacted transcript, never of proposing one.
     async fn adopted(&self, _messages: &[AgentMessage]) {}
 
-    /// `preflightAttachments`: the transcript with the attachments that would crowd the model
-    /// window carried by reference from this send on; `None` when nothing must be. Asked before
-    /// every send, whether or not automatic compaction is on.
+    /// `preflightAttachments`: the transcript with the attachments that cannot go inline carried by
+    /// reference from this send on: one too large for the model window, the oldest once the
+    /// request would pass a hard limit, and old ones whose repeated reading costs more than
+    /// writing anew what follows them. `None` leaves what was sent, and the provider's cache of
+    /// it, as it is. Asked before every send, whether or not automatic compaction is on.
     async fn preflight_attachments(&self, messages: &[AgentMessage]) -> Option<crate::compact::fresh::Preflight> {
         let _ = messages;
         None
+    }
+
+    /// The provider refused a request of `messages` for its size. The size is remembered for the session's route, and
+    /// the answer is whether the next preflight takes media out for it: sent as it was, the request would be refused again.
+    fn refused_for_size(&self, messages: &[AgentMessage]) -> bool {
+        let _ = messages;
+        false
     }
 
     /// Whether tool-result media alone would make the next request too large.

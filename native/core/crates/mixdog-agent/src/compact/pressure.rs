@@ -35,7 +35,9 @@ use crate::message::AgentMessage;
 use crate::message_row::role_name;
 
 mod ask_usage;
+mod composition;
 mod inspection;
+mod reasoning;
 mod rows;
 mod status;
 mod usage_metrics;
@@ -50,6 +52,12 @@ pub use ask_usage::settled_change;
 pub use ask_usage::turn_started;
 pub use ask_usage::usage_change;
 pub use ask_usage::with_prompt_cache_evidence;
+pub use composition::CountSource;
+pub use composition::FixedContent;
+pub use composition::FixedPart;
+pub use composition::TOOL_OVERHEAD_CATEGORY;
+pub use composition::fixed_parts;
+pub use composition::with_composition;
 pub use inspection::Inspections;
 pub use inspection::TextCounter;
 pub use rows::AttachmentBytes;
@@ -90,10 +98,12 @@ pub use status::summarize_messages;
 pub use status::unanchored_after_restart;
 pub use status::usage_totals;
 pub use usage_metrics::ContextSize;
+pub use usage_metrics::SUMMARY_SOURCE;
 pub use usage_metrics::TerminalUsage;
 pub use usage_metrics::bump_epoch;
 pub use usage_metrics::bump_turn_id;
 pub use usage_metrics::context_size;
+pub use usage_metrics::conversation_cache_hit;
 pub use usage_metrics::counts_a_turn;
 pub use usage_metrics::first_hop;
 pub use usage_metrics::fold_usage_readout;
@@ -198,15 +208,26 @@ pub struct ImageDescriptor {
     pub width: Option<f64>,
     pub height: Option<f64>,
     pub detail: String,
+    /// The size a stored image has in its file. It is no part of the signatures: the ones on record were taken without it.
+    pub stored_size: Option<(f64, f64)>,
 }
 
 impl ImageDescriptor {
-    /// `imageDescriptorAllowance`: pixels bill as `w*h/750`, capped at the vision ceiling.
+    fn stated_size(&self) -> Option<(f64, f64)> {
+        self.width.zip(self.height).filter(|(w, h)| *w != 0.0 && *h != 0.0)
+    }
+
+    fn size(&self) -> Option<(f64, f64)> {
+        self.stated_size().or(self.stored_size)
+    }
+
     fn allowance(&self) -> u64 {
-        match (self.width, self.height) {
-            (Some(w), Some(h)) if w != 0.0 && h != 0.0 => IMAGE_TOKEN_ALLOWANCE.min((w * h / 750.0).ceil() as u64),
-            _ => IMAGE_TOKEN_ALLOWANCE,
-        }
+        image_allowance(self.size())
+    }
+
+    /// The allowance the signatures hold, on record without the stored size.
+    fn signed_allowance(&self) -> u64 {
+        image_allowance(self.stated_size())
     }
 
     fn json(&self) -> Value {
@@ -217,6 +238,11 @@ impl ImageDescriptor {
             "detail": self.detail,
         })
     }
+}
+
+/// `imageDescriptorAllowance`: pixels bill as `w*h/750`, capped at the vision ceiling.
+fn image_allowance(size: Option<(f64, f64)>) -> u64 {
+    size.map_or(IMAGE_TOKEN_ALLOWANCE, |(w, h)| IMAGE_TOKEN_ALLOWANCE.min((w * h / 750.0).ceil() as u64))
 }
 
 /// Describes the images of a message (its content parts and the native blocks it replays);
@@ -367,7 +393,7 @@ fn finish_sha256_hex(hash: Sha256) -> String {
 fn hash_message_identity(hash: &mut Sha256, kind: SignatureKind, meter: &MessageMeter<'_>, m: &AgentMessage, images: &[ImageDescriptor]) {
     let identity = match kind {
         SignatureKind::Exact => {
-            let allowance: u64 = images.iter().map(ImageDescriptor::allowance).sum();
+            let allowance: u64 = images.iter().map(ImageDescriptor::signed_allowance).sum();
             // The text moves into the identity: `json!` would copy it.
             Value::Array(vec![
                 Value::from(role_name(m.role())),
@@ -932,7 +958,7 @@ mod tests {
     fn fresh_exact(signer: &TranscriptSigner<'_>, messages: &[AgentMessage]) -> String {
         digest_identities(messages.iter().map(|m| {
             let images = signer.images.images(m);
-            let allowance: u64 = images.iter().map(ImageDescriptor::allowance).sum();
+            let allowance: u64 = images.iter().map(ImageDescriptor::signed_allowance).sum();
             Value::Array(vec![
                 Value::from(role_name(m.role())),
                 Value::from(m.tool_call_id().unwrap_or_default()),

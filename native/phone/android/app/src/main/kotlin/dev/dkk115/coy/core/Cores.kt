@@ -764,7 +764,7 @@ class Cores(
         var mine = false
         decided.update { all ->
             mine = all[ref].let { it == null || it == Fate.Failed }
-            if (mine) all + (ref to Fate.Going(decision)) else all
+            if (mine) all + (ref to Fate.Going(decision.kept())) else all
         }
         if (!mine) return false
         decidedAt[ref] = now()
@@ -772,7 +772,7 @@ class Cores(
             val fate =
                 try {
                     connection(ref.computer).answer(ref.id, decision.toCore())
-                    Fate.Taken(decision)
+                    Fate.Taken(decision.kept())
                 } catch (_: PhoneFailure.NotAsked) {
                     Fate.TooLate
                 } catch (failure: PhoneFailure) {

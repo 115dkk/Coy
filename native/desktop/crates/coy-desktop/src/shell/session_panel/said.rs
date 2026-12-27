@@ -177,8 +177,12 @@ impl Shell {
     }
 
     pub(crate) fn focus_message(&self, window: &mut Window, cx: &mut App) {
-        if let Some(tab) = self.tabs.get(self.active) {
-            tab.composer.update(cx, |composer, cx| composer.focus(window, cx));
+        let Some(tab) = self.tabs.get(self.active) else { return };
+        // Who comes to a conversation whose command waits for an answer comes to give it.
+        let asked = tab.thread_id.as_deref().filter(|_| !self.is_written_in()).and_then(|thread| self.command_card(thread));
+        match asked.filter(|card| card.read(cx).takes_keys()).cloned() {
+            Some(card) => card.update(cx, |card, cx| card.take_keys(window, cx)),
+            None => tab.composer.update(cx, |composer, cx| composer.focus(window, cx)),
         }
     }
 

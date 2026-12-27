@@ -40,7 +40,7 @@ fn body<'a>(text: &'a str, name: &str) -> &'a str {
 fn a_replay_starts_with_fast_mode_available_after_a_send_disabled_it() {
     use mixdog_ai::providers::anthropic::fast_mode;
     let refusal = fast_mode::CapacityError { status: 400, message: "Fast mode is not enabled for this organization", headers: &[], retry_after_ms: None };
-    assert_eq!(fast_mode::process().note_capacity_error(&refusal, true, 0.0), fast_mode::Capacity::Disabled);
+    assert_eq!(fast_mode::process().note_capacity_error(&refusal, "acct", "m", true, 0.0), fast_mode::Capacity::Disabled);
     assert!(!fast_mode::process().available(0.0), "disabled by the refusal");
     mixdog_ai::reset_process_state();
     assert!(fast_mode::process().available(0.0), "a replay's process has fast mode available");
@@ -281,6 +281,7 @@ const VALUES: &[(&str, &str, Verdict)] = &[
     ("providers/first_byte.rs", "AT_START", Reset("FirstByteSettings::reset_process()")),
     ("oauth/single_flight.rs", "FLIGHTS", Reset("single_flight::reset()")),
     ("claude_floors.rs", "UNSUPPORTED", Reset("claude_floors::reset_process()")),
+    ("media_facts.rs", "KNOWN", Reset("media_facts::reset_known()")),
     ("client_versions.rs", "CODEX_PROBE", NotState("thread-local probe entered and restored synchronously by `SourceProbe` around `Live::resolve_web`")),
     ("accounts/binding.rs", "SCOPED", NotState("task-local: the account a task runs under, gone with the task")),
     ("registry/gateway.rs", "SEND_HEADERS", NotState("task-local: the headers of one gateway send, gone with the send")),

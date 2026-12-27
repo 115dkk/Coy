@@ -3,6 +3,7 @@
 //! Use `NullReducer` in the connection options. Keep the client alive, call `attach_client` on its Tokio runtime,
 //! then `open` the threads of interest. A foreground reader can await `ChangeReceiver::recv` on any executor.
 
+pub mod asking;
 mod changes;
 mod context_edit;
 mod diff;
@@ -33,17 +34,19 @@ use indexmap::IndexMap;
 use mixdog_app_protocol::v2::cache::CacheStatus;
 use mixdog_app_protocol::v2::files::{FileNews, FilesListResponse};
 use mixdog_app_protocol::v2::reach::ReachState;
+use mixdog_app_protocol::v2::shell_prompt::ShellPromptReplyResponse;
 use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
 use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
     ClientError, ClientEvent, ConnectionStatus, FeedStamp, Json, ProtocolClient, ProtocolClientExt, ReplyAddress, RequestId, ResumeWindow, RpcNotification,
-    ServerRequest, ServerRequestAnswer, ThreadId, ThreadObserver, ThreadReducer, engine::Client,
+    ServerRequest, ServerRequestAnswer, StoreChange, ThreadId, ThreadObserver, ThreadReducer, engine::Client,
 };
-use mixdog_protocol::{ThreadStatus, ThreadSummary, ToolApprovalDecision};
+use mixdog_protocol::{SectionName, ThreadStatus, ThreadSummary, ToolApprovalDecision};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
+use asking::{CommandReply, ShellPrompt};
 pub use changes::{ChangeReceiver, ChangeSet};
 pub use context_edit::{ContextEdit, TakenOut};
 pub use diff::{DiffFile, DiffScope};
@@ -101,6 +104,8 @@ struct State {
     /// The files on their way to the phones, whichever conversation sent them.
     deliveries: Deliveries,
     pending: Pending,
+    /// The commands that wait for a person, whichever conversation they run in.
+    asking: Vec<Arc<ShellPrompt>>,
 }
 
 impl State {
@@ -206,6 +211,7 @@ impl State {
         let mut lane = lane.clone();
         // A run goes on after the turn that started it, and the session's status knows only turns.
         lane.working |= self.runs.get(&lane.thread_id).is_some_and(Runs::go_on);
+        lane.awaiting_question |= self.asking.iter().any(|prompt| asking::is_asked_in(prompt, &lane.thread_id));
         self.pending.overlay(lane)
     }
 
@@ -303,6 +309,11 @@ impl PresentationModel {
     }
 
     /// The route of an open thread; a change of it comes as `lanes_changed`.
+    /// The commands that wait for an answer, in the order they asked.
+    pub fn asking(&self) -> Vec<Arc<ShellPrompt>> {
+        self.state().asking.clone()
+    }
+
     pub fn route(&self, thread_id: &str) -> Option<Route> {
         self.state().routes.get(thread_id).cloned()
     }
@@ -456,6 +467,7 @@ impl PresentationModel {
 
     fn start(self: &Arc<Self>, client: Arc<dyn ProtocolClient>, concrete: Option<Weak<Client>>) {
         assert!(self.client.set(Arc::downgrade(&client)).is_ok(), "already attached");
+        self.hear_commands(&*client);
         let mut events = client.events();
         self.sync_pending(&*client, concrete.as_ref());
         let model = Arc::downgrade(self);
@@ -479,9 +491,13 @@ impl PresentationModel {
                         listing.abort();
                         listing = model.refresh_in_background(true);
                     }
-                    Ok(ClientEvent::Status(ConnectionStatus::Reconnecting { .. })) => model.clear_pending(),
+                    Ok(ClientEvent::Status(ConnectionStatus::Reconnecting { .. })) => {
+                        model.clear_pending();
+                        model.set_asking(Vec::new());
+                    }
                     Ok(ClientEvent::Status(ConnectionStatus::Closed { .. })) | Err(RecvError::Closed) => {
                         model.clear_pending();
+                        model.set_asking(Vec::new());
                         break;
                     }
                     _ => {}
@@ -489,6 +505,44 @@ impl PresentationModel {
             }
             listing.abort();
         });
+    }
+
+    /// Follows the section that holds the commands which wait. The store tells of it, and not the events.
+    fn hear_commands(self: &Arc<Self>, client: &dyn ProtocolClient) {
+        let mut stored = client.store().subscribe();
+        let model = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                match stored.recv().await {
+                    Ok(StoreChange::Section { section: SectionName::ShellPrompts, .. }) | Err(RecvError::Lagged(_)) => {}
+                    Ok(_) => continue,
+                    Err(RecvError::Closed) => break,
+                }
+                let Some(model) = model.upgrade() else { break };
+                let Ok(client) = model.client() else { break };
+                model.set_asking(asking::read(&*client.store()));
+            }
+        });
+    }
+
+    fn set_asking(&self, asking: Vec<Arc<ShellPrompt>>) {
+        let mut state = self.state();
+        if state.asking == asking {
+            return;
+        }
+        let before = std::mem::replace(&mut state.asking, asking);
+        let moved = before.iter().filter(|prompt| !state.asking.contains(prompt)).chain(state.asking.iter().filter(|prompt| !before.contains(prompt)));
+        let threads: HashSet<&str> =
+            moved.flat_map(|prompt| [Some(&prompt.thread_id), prompt.origin_thread_id.as_ref()]).flatten().map(ThreadId::as_str).collect();
+        for id in threads {
+            self.changes.send(ChangeSet { lanes_changed: state.lanes.contains_key(id), approvals_changed: true, ..ChangeSet::thread(id) });
+        }
+    }
+
+    /// Tells a command what the person says. It counts when the outcome is `accepted`: otherwise the question had ended before, and the
+    /// answer says how.
+    pub async fn reply_to_command(&self, prompt_id: &str, reply: &CommandReply) -> Result<ShellPromptReplyResponse, ClientError> {
+        asking::reply(&*self.client()?, prompt_id, reply).await
     }
 
     fn refresh_in_background(self: &Arc<Self>, subscribe: bool) -> tokio::task::JoinHandle<()> {

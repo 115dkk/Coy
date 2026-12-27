@@ -31,7 +31,7 @@ const fn acted(active: &'static str, done: &'static str, noun: &'static str, man
     Counted { active, done, noun, many, one, korean_counts_one: false }
 }
 
-const COUNTED: [Counted; 27] = [
+const COUNTED: [Counted; 24] = [
     looked("Reading", "Read", "file", "Read {{count}} files", "Read file"),
     looked("Searching", "Searched", "pattern", "Search {{count}} patterns", "Search code"),
     looked("Finding", "Found", "glob", "Find files for {{count}} patterns", "Find files"),
@@ -56,14 +56,14 @@ const COUNTED: [Counted; 27] = [
     acted("Generating", "Generated", "video", "Generate {{count}} media", "Generate media"),
     acted("Tidying", "Tidied", "cleanup pass", "Tidy code {{count}} times", "Tidy code"),
     acted("Calling", "Called", "agent", "Call {{count}} agents", "Call agent"),
-    acted("Checking", "Checked", "task", "Check {{count}} tasks", "Check task"),
-    acted("Waiting for", "Waited for", "task", "Wait for {{count}} tasks", "Wait for task"),
-    acted("Cancelling", "Cancelled", "task", "Cancel {{count}} tasks", "Cancel task"),
 ];
 
 /// The other kinds have a name, and its count behind it when there is more than one.
-const NAMED: [(&str, &str, &str, &str); 49] = [
-    ("Listing", "Listed", "task", "List tasks"),
+const NAMED: [(&str, &str, &str, &str); 52] = [
+    ("Checking", "Checked", "running task list", "Check running tasks"),
+    ("Checking", "Checked", "result", "Check result"),
+    ("Stopping", "Stopped", "background task", "Stop background task"),
+    ("Finishing", "Finished", "background task", "Background task"),
     ("Checking", "Checked", "memory item", "Memory lookup"),
     ("Writing", "Wrote", "memory item", "Memory saving"),
     ("Deleting", "Deleted", "memory item", "Memory deletion"),
@@ -206,37 +206,32 @@ impl From<String> for Header {
     }
 }
 
+/// What the model calls a call that conducts an agent or work beside the turn. Each is a key of the catalogs.
+const CONDUCTS: [&str; 12] = [
+    "Agent call",
+    "Agent reply",
+    "Stop agent",
+    "List agents",
+    "Check agent status",
+    "Check agent result",
+    "Clean up agents",
+    "Merge agent changes",
+    "Check running tasks",
+    "Check result",
+    "Stop background task",
+    "Stop command",
+];
+
 /// A header that is no count of work.
 fn title(strings: &Strings, tool: &str, label: &str) -> Option<Header> {
-    let whole = match label {
-        "List tasks" => "List tasks",
-        "Read task" => "Check task",
-        "Cancel task" => "Cancel task",
-        "Agent status" => "Agent status",
-        "Described" => "Tool description",
-        _ => "",
-    };
+    let whole = if label == "Described" { "Tool description" } else { CONDUCTS.into_iter().find(|words| *words == label).unwrap_or_default() };
     // The model counts it as a question.
     let whole = if tool == "handoff_user" { "Hand off to user" } else { whole };
     if !whole.is_empty() {
         return Some(strings.t(whole).into_owned().into());
     }
-    if matches!(tool, "agent" | "bridge") {
-        // `Status Worker (settings-page)`
-        let (verb, who) = label.split_once(' ').unwrap_or((label, ""));
-        let what = match verb {
-            "Spawn" | "Send" => "Call agent",
-            "Cancel" => "Agent cancellations",
-            "Close" | "Cleanup" => "Ended agents",
-            "Read" => "Agent responses",
-            "Status" => "Agent status",
-            "Response" | "Responses" => "Agent response",
-            _ => return None,
-        };
-        let who = if who.starts_with(|c: char| c.is_ascii_digit()) { "" } else { who };
-        // An agent that is not known is called by its tag alone: `Status (settings-page)`.
-        let who = who.strip_prefix('(').and_then(|tag| tag.strip_suffix(')')).unwrap_or(who);
-        return Some(Header { work: strings.t(what).into_owned(), of: Some(who.to_owned()).filter(|who| !who.is_empty()) });
+    if let Some(count) = label.strip_suffix(" agent replies").and_then(|count| count.parse().ok()) {
+        return Some(strings.t_with("{{count}} agent replies", &[("count", Arg::Int(count))]).into());
     }
     // The tools or skills a call loads are named, not counted.
     if let Some(names) = ["Loading ", "Loaded ", "Failed while loading "].iter().find_map(|verb| label.strip_prefix(verb)) {
@@ -332,7 +327,8 @@ pub fn does_several(tool: &str) -> bool {
 /// What the call was about: the facts of the model's summary of its arguments, without the words that name an argument.
 pub fn summary(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
     let tool = plain(tool);
-    if text.is_empty() || is_shell(&tool) {
+    // A command is one fact, with every dot in it, and so is the name of the work that a task is.
+    if text.is_empty() || is_shell(&tool) || tool == "task" {
         return Some(text.to_owned()).filter(|text| !text.is_empty()).into_iter().collect();
     }
     let parts = facts_of(text);
@@ -378,9 +374,9 @@ pub fn summary(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
             .map(own)
             .collect(),
         // The header says what they did.
-        "task" | "memory" | "remember" | "save_memory" | "update_memory" | "recall_memory" | "agent" | "bridge" => {
+        "memory" | "remember" | "save_memory" | "update_memory" | "recall_memory" | "agent" | "bridge" => {
             let (first, rest) = parts.split_first().unwrap_or((&"", &[]));
-            let said = *first == "task" || *first == "memory" || action(strings, &tool, first).is_some();
+            let said = *first == "memory" || action(strings, &tool, first).is_some();
             (!said).then_some(first).into_iter().chain(rest).copied().map(own).collect()
         }
         "session" | "cwd" => {
@@ -543,7 +539,7 @@ fn done(strings: &Strings, tool: &str, text: &str) -> Option<String> {
 }
 
 /// How a call stands, in the words the model begins an outcome with, and the catalog's.
-const STATES: [(&str, &str); 13] = [
+const STATES: [(&str, &str); 14] = [
     ("Finished", "Finished"),
     ("Completed", "Completed"),
     ("Pending", "Pending"),
@@ -557,6 +553,7 @@ const STATES: [(&str, &str); 13] = [
     ("Timeout", "Timed out"),
     ("Timed out", "Timed out"),
     ("Stale", "Stale"),
+    ("No answer", "No answer"),
 ];
 
 /// Why `send_to_phone` had no phone to send to: how the core begins to tell the agent, and what that means for the person.
@@ -799,12 +796,15 @@ mod tests {
         assert_eq!(header(&ko, "mcp__a__b", "Used 3 MCP tools"), "MCP 도구 사용 3회");
         assert_eq!(header(&ko, "mcp__playwright__click", "Used 1 Playwright tool"), "MCP Playwright");
         assert_eq!(header(&ko, "agent", "Called 1 agent"), "에이전트 호출");
-        assert_eq!(header(&ko, "agent", "Status Worker (t1)"), "에이전트 상태 | Worker (t1)");
-        assert_eq!(header(&ko, "agent", "Status (t1)"), "에이전트 상태 | t1");
+        assert_eq!(header(&ko, "agent", "Stop agent"), "에이전트 중단");
+        assert_eq!(header(&ko, "agent", "3 agent replies"), "에이전트 응답 3개");
         assert_eq!(header(&ko, "Skill", "Loaded pdf, docx"), "pdf, docx 불러옴");
         assert_eq!(header(&ko, "shell", "Started Shell"), "백그라운드 작업");
         assert_eq!(header(&ko, "handoff_user", "Asked 1 user"), "사용자에게 넘기기");
-        assert_eq!(header(&ko, "task", "Read task"), "작업 상태 확인");
+        assert_eq!(header(&ko, "task", "Check result"), "결과 확인");
+        for strings in [&ko, &Strings::new(Locale::En)] {
+            assert_eq!(summary(strings, "task", "npm test \u{b7} a"), ["npm test \u{b7} a"], "a command is a command");
+        }
         let ja = Strings::new(Locale::Ja);
         assert!(header(&ja, "", "Read 1 file, Ran 2 commands").contains('、'));
     }

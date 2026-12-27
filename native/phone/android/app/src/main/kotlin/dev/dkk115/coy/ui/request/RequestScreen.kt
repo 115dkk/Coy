@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +112,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
     val colors = Coy.colors
     val request = ask.request
     val picks = rememberPicks()
+    val list = rememberLazyListState()
     val fate = ask.fate ?: Fate.TooLate.takeIf { !open }
     Column(
         modifier
@@ -136,6 +138,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
         Hairline()
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            list,
             contentPadding = PaddingValues(horizontal = Edge, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -145,6 +148,10 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
                     item { Box(column.padding(bottom = if (asks.change == null) 20.dp else 8.dp)) { Leave(asks) } }
                     // It can have two thousand lines.
                     asks.change?.let { change(it, column) }
+                }
+
+                is Asks.Command -> {
+                    item { Box(column.padding(bottom = 20.dp)) { Terminal(asks, list) } }
                 }
 
                 is Asks.AtTheComputer -> {
@@ -224,7 +231,8 @@ private fun About(ask: Ask, actions: RequestActions) {
     val resources = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         resources.why(request)?.let { Fact(text(R.string.why)) { Text(it, style = Type.reading) } }
-        request.folder.takeIf { request.asks is Asks.Leave }?.let { Fact(text(R.string.folder)) { Text(it, style = Type.code) } }
+        val runs = request.asks is Asks.Leave || request.asks is Asks.Command
+        request.folder.takeIf { runs }?.let { Fact(text(R.string.folder)) { Text(it, style = Type.code) } }
         request.until?.let { Text(text(R.string.request_answerable_until, resources.clock(it)), color = Coy.colors.muted, style = Type.meta) }
         val session = ask.session
         if (session != null) {
@@ -370,7 +378,7 @@ private fun Decide(ask: Ask, computer: Computer?, picks: Picks, actions: Request
     val colors = Coy.colors
     val touch = LocalHapticFeedback.current
     val decide = { decision: Decision ->
-        touch.performHapticFeedback(if (decision is Decision.Deny) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
+        touch.performHapticFeedback(if (decision is Decision.Deny || decision == Decision.Stop) HapticFeedbackType.Reject else HapticFeedbackType.Confirm)
         actions.decide(decision)
     }
     when (val asks = ask.request.asks) {
@@ -382,6 +390,10 @@ private fun Decide(ask: Ask, computer: Computer?, picks: Picks, actions: Request
                 Act(text(R.string.dismiss), { decide(Decision.Dismiss) })
                 Act(text(R.string.send_answers), { decide(Decision.Answers(given)) }, look = Look.Filled, enabled = left < given.size)
             }
+        }
+
+        is Asks.Command -> {
+            CommandChoices(asks, decide)
         }
 
         is Asks.AtTheComputer -> {

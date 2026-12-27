@@ -73,6 +73,8 @@
   "readMarkdownDefaultView",
   "readScopedEditorSettings",
   "writeMarkdownDefaultView",
+  "readReplyStyle",
+  "writeReplyStyle",
   "readWorkspaceFile",
   "searchWorkspaceTextIn",
   "statProjectFileIn",
@@ -501,6 +503,14 @@
   "getTheme",
   "getTidyEngineStatus",
   "getTidyInstallStatus",
+  "getStorageSummary",
+  "listStorageItems",
+  "previewStorageClean",
+  "cleanStorage",
+  "cancelStorageClean",
+  "getSharedStats",
+  "previewStatsReport",
+  "setStatsSharing",
   "getToolModuleSettings",
   "searchLocalProviderModels",
   "inspectHuggingFaceModel",
@@ -782,6 +792,8 @@
   "pruneWorktrees",
   "deleteWorktree",
   "setArchivedSessionWorktrees",
+  "restoreWorktree",
+  "keepWorktree",
   "imageRecovery"
  ]
 }

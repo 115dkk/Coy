@@ -881,6 +881,13 @@ pub struct Matched {
     pub xml: String,
 }
 
+impl Matched {
+    /// `text`, which this was matched in, with the match replaced: by position, since rows and cells can read the same.
+    pub fn replaced_in(&self, text: &str, replacement: &str) -> String {
+        format!("{}{replacement}{}", &text[..self.index], &text[self.index + self.xml.len()..])
+    }
+}
+
 /// `rewriteTableColumns(tableXml, columnIndex, mode)`: a column (1-based) deleted from the grid and every row, or a copy of
 /// it, its text blanked, inserted before it (one past the last adds it at the end). A table must keep one column.
 pub fn rewrite_table_columns(table_xml: &str, column_index: usize, deleting: bool) -> Result<String, String> {
@@ -1058,11 +1065,6 @@ pub fn check_docx_column(op: &Value, table_xml: &str) -> Result<usize, String> {
             String::new()
         }
     ))
-}
-
-/// `replaceDocxTable(current, table, nextTable)`.
-pub fn replace_docx_table(current: &str, table: &Matched, next_table: &str) -> String {
-    format!("{}{}{}", &current[..table.index], next_table, &current[table.index + table.xml.len()..])
 }
 
 /// `replaceWordProperties(xml, owner, propertyTag, value)`: the owner's property element given the new content, or added

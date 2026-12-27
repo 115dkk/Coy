@@ -54,7 +54,12 @@
     <string name="channel_requests">Richieste di autorizzazione</string>
     <string name="channel_staying">Stato della connessione</string>
     <string name="close">Chiudi</string>
+    <string name="command_answer">Rispondi alla domanda del comando</string>
+    <string name="command_deaf">Così com’è in esecuzione, non può ricevere una risposta.</string>
     <string name="command_permissions">Autorizzazioni dei comandi</string>
+    <string name="command_run_again">Se lo esegui di nuovo, chiederà qui.</string>
+    <string name="command_waits">Comando in attesa di un input</string>
+    <string name="command_yes_no">Rispondi sì o no</string>
     <string name="compacted">Conversazione compattata</string>
     <string name="compacting">Compattazione della conversazione</string>
     <string name="computer_choice">Computer su cui lavorare</string>
@@ -132,6 +137,7 @@
     <string name="core_add_mcp_server">Aggiungi server MCP</string>
     <string name="core_add_to_favorites">Aggiungi ai preferiti</string>
     <string name="core_address">Indirizzo</string>
+    <string name="core_agent_call">Chiamata a un agente</string>
     <string name="core_agent_cancellations">Annullamenti degli agenti</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s non è riuscito a riaprire la sessione precedente, quindi la conversazione sopra è stata riassunta per quella nuova.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s non si è connesso al server degli strumenti di Coy, quindi opera solo con i propri strumenti.</string>
@@ -148,7 +154,12 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) non esegue «%3$s».</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) non esegue «%3$s». Selezionalo in %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) non funziona su questo computer.</string>
-    <string name="core_agent_response">Risposta dell\'agente</string>
+    <plurals name="core_agent_replies">
+        <item quantity="one">%1$d risposta di agente</item>
+        <item quantity="many">%1$d risposte di agenti</item>
+        <item quantity="other">%1$d risposte di agenti</item>
+    </plurals>
+    <string name="core_agent_reply">Risposta dell\'agente</string>
     <string name="core_agent_responses">Risposte degli agenti</string>
     <string name="core_agent_s_version_could_not_be_read">Impossibile leggere la versione di %1$s.</string>
     <string name="core_agent_status">Stato dell’agente</string>
@@ -197,17 +208,17 @@
     <string name="core_call_tool">Chiama strumento</string>
     <string name="core_calling_explore">Chiamata di Explore</string>
     <string name="core_calling_several_tools">Chiamate a più strumenti</string>
-    <string name="core_cancel_count_tasks">Annulla %1$d attività</string>
-    <string name="core_cancel_task">Annulla attività</string>
     <string name="core_cancelled">annullato</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Modifica %1$d file</item>
         <item quantity="many">Modifica %1$d file</item>
         <item quantity="other">Modifica %1$d file</item>
     </plurals>
+    <string name="core_check_agent_result">Verifica del risultato dell\'agente</string>
+    <string name="core_check_agent_status">Verifica dello stato dell\'agente</string>
     <string name="core_check_connection">Verifica connessione</string>
-    <string name="core_check_count_tasks">Controlla %1$d attività</string>
-    <string name="core_check_task">Controlla attività</string>
+    <string name="core_check_result">Controlla risultato</string>
+    <string name="core_check_running_tasks">Controlla attività in corso</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Controlla che l’indirizzo e la porta siano corretti e che il proxy sia in funzione.</string>
     <string name="core_check_the_connection_then_try_again">Controlla la connessione, quindi riprova.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Controlla la connessione a Internet. In una rete aziendale o in una VPN può servire un proxy.</string>
@@ -226,6 +237,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Le protezioni di Claude hanno interpretato la richiesta come un lavoro di cybersicurezza e hanno interrotto la risposta. Riformula il messaggio o continua con un altro modello. Gli account nel Cyber Verification Program di Anthropic vengono bloccati meno spesso.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Le protezioni di Claude hanno interpretato la richiesta come una ricerca per violare cifrature molto diffuse e hanno interrotto la risposta. Riformula il messaggio o continua con un altro modello.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Le protezioni di Claude hanno interpretato la richiesta come un lavoro che accelera lo sviluppo dell’IA più avanzata e hanno interrotto la risposta. Riformula il messaggio o continua con un altro modello.</string>
+    <string name="core_clean_up_agents">Pulizia degli agenti</string>
     <string name="core_code_structure">Struttura del codice</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Indirizzi separati da virgole che saltano il proxy.</string>
     <string name="core_command">Comando</string>
@@ -528,7 +540,6 @@
     <string name="core_instructions">Istruzioni</string>
     <string name="core_instructions_that_define_how_this_agent_works">Istruzioni che definiscono il funzionamento di questo agente.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Istruzioni che definiscono il funzionamento di questa skill.</string>
-    <string name="core_interrupted">Interrotto</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Risponde a una sola domanda e il suo provider riceve gli argomenti della chiamata. Se non può rispondere, decide il secondo giudice.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Blocca queste chiamate a meno che tu non le abbia richieste esplicitamente nei tuoi messaggi.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Blocca queste chiamate indipendentemente da ciò che viene detto nella conversazione.</string>
@@ -545,10 +556,10 @@
     <string name="core_let_through_up_to">Lascia passare fino a</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Usa solo lettere dalla a alla z, cifre, punti, trattini e trattini bassi. Dopo il salvataggio non potrai più modificare il nome.</string>
     <string name="core_limits">Limiti</string>
+    <string name="core_list_agents">Elenco degli agenti</string>
     <string name="core_list_count_directories">Elenca %1$d directory</string>
     <string name="core_list_directory">Elenca directory</string>
     <string name="core_list_of_steps">Elenco dei passaggi</string>
-    <string name="core_list_tasks">Elenca attività</string>
     <string name="core_loaded">%1$s caricato</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Cerca problemi di sicurezza. Non modifica i file.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Modifica il codice: aggiunge funzionalità, corregge bug e scrive test.</string>
@@ -570,6 +581,7 @@
     <string name="core_memory_listing">Elenco memorie</string>
     <string name="core_memory_lookup">Ricerca in memoria</string>
     <string name="core_memory_saving">Salvataggio in memoria</string>
+    <string name="core_merge_agent_changes">Unione delle modifiche dell\'agente</string>
     <string name="core_message_for_the_agent">Messaggio per l’agente</string>
     <string name="core_minimal">Minimo</string>
     <string name="core_model">Modello</string>
@@ -585,6 +597,7 @@
     <string name="core_network">Rete</string>
     <string name="core_never">Mai</string>
     <string name="core_new_tasks_start_with_ultracode">Avvia le nuove attività con Ultracode</string>
+    <string name="core_no_answer">Nessuna risposta</string>
     <string name="core_no_configured_model_matches">Nessun modello configurato corrisponde</string>
     <string name="core_no_list_of_decision_models_from_providers">Nessun elenco di modelli decisionali da: %1$s</string>
     <string name="core_no_output">Nessun output</string>
@@ -736,6 +749,8 @@
     <string name="core_status">Stato</string>
     <string name="core_step_updates">Aggiornamenti dei passaggi</string>
     <string name="core_still_notify_questions_and_approvals">Notifica comunque domande e approvazioni</string>
+    <string name="core_stop_agent">Ferma agente</string>
+    <string name="core_stop_background_task">Ferma attività in background</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite di continuazioni dell\'hook di arresto (%1$s) raggiunto; chiusura del turno.</string>
     <string name="core_sub_agents">Sotto-agenti</string>
     <string name="core_summarize">Riassumi</string>
@@ -881,8 +896,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Usa termini tecnici e non spiega le basi.</string>
     <string name="core_vibe_coder">Vibe coder</string>
     <string name="core_visualize">Visualizza</string>
-    <string name="core_wait_for_count_tasks">Attendi %1$d attività</string>
-    <string name="core_wait_for_task">Attendi attività</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Attendi l’azzeramento del limite o scegli un altro account.</string>
     <string name="core_way_of_working">Modo di lavorare</string>
     <string name="core_web_search">Ricerca web</string>
@@ -959,6 +972,9 @@
     <string name="dismissed">Chiuso senza risposta</string>
     <string name="edit_files">Modifica file</string>
     <string name="effort">Sforzo</string>
+    <string name="enter">Inserisci</string>
+    <string name="enter_code">Inserisci il codice di verifica</string>
+    <string name="enter_password">Inserisci la password</string>
     <string name="enter_secret">Inserisci un valore segreto</string>
     <string name="failed">Non riuscito</string>
     <string name="file">File</string>
@@ -1060,6 +1076,7 @@
     <string name="goes_on_at">Ripresa: %1$s</string>
     <string name="goes_on_day">Ripresa: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Ripresa domani: %1$s</string>
+    <string name="hide_password">Nascondi password</string>
     <string name="home_empty">Ancora nessuna attività</string>
     <string name="home_empty_how">Scrivi qui sotto cosa vuoi che faccia Coy. L’attività partirà su %1$s.</string>
     <plurals name="hours_ago">
@@ -1069,6 +1086,7 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="increase">Aumenta</string>
+    <string name="interrupted">Interrotto</string>
     <string name="just_now">Adesso</string>
     <string name="keep_connected">Mantieni la connessione</string>
     <string name="keep_connected_why">La connessione resta attiva anche quando non ci sono attività in corso. Così ricevi subito le nuove richieste, ma la batteria si scarica più in fretta.</string>
@@ -1122,6 +1140,7 @@
     <string name="name">Nome</string>
     <string name="network_request">Richiesta di rete</string>
     <string name="new_task">Nuova attività</string>
+    <string name="no">No</string>
     <string name="no_longer_there">Non esiste più.</string>
     <string name="no_network">Il telefono non è connesso alla rete</string>
     <string name="no_project">Nessun progetto</string>
@@ -1186,6 +1205,7 @@
     <string name="pair_version">Le versioni di Coy non coincidono</string>
     <string name="pair_version_why">Aggiorna sia Coy sul computer sia questa app, poi riprova a connetterti.</string>
     <string name="pair_where">In Coy sul computer, apri Impostazioni › Telefono e avvia la connessione. Poi inquadra il codice sullo schermo con la fotocamera.</string>
+    <string name="password">Password</string>
     <string name="permission_request">Richiesta di autorizzazione</string>
     <string name="phone_key">Impossibile usare la chiave di connessione del telefono</string>
     <string name="phone_key_why">Sblocca il telefono e riprova.</string>
@@ -1209,6 +1229,7 @@
     <string name="plan_updated">aggiornato %1$s fa</string>
     <string name="plan_warning">Limiti quasi raggiunti: %1$s</string>
     <string name="preparing">Preparazione</string>
+    <string name="private_answer">Privato</string>
     <plurals name="questions">
         <item quantity="one">%1$d domanda</item>
         <item quantity="many">%1$d di domande</item>
@@ -1244,6 +1265,7 @@
     <string name="request_over_why">La risposta è arrivata da un altro dispositivo o il tempo è scaduto.</string>
     <string name="request_whole">Mostra richiesta completa</string>
     <string name="reset_default">Ripristina predefiniti</string>
+    <string name="run_again">Esegui di nuovo</string>
     <string name="run_command">Esegui un comando</string>
     <string name="save">Salva</string>
     <string name="search_models">Cerca modelli</string>
@@ -1277,6 +1299,7 @@
         <item quantity="other">Mostra tutte le %1$d righe</item>
     </plurals>
     <string name="show_more">Mostra di più</string>
+    <string name="show_password">Mostra password</string>
     <string name="start">Avvia</string>
     <string name="start_again">Avvia di nuovo</string>
     <string name="start_refused">L’attività non è partita</string>
@@ -1307,6 +1330,7 @@
         <item quantity="other">%1$d strumenti usati</item>
     </plurals>
     <string name="stop">Ferma</string>
+    <string name="stop_command">Ferma comando</string>
     <string name="switched_to">Passato a %1$s</string>
     <string name="system">Sistema</string>
     <string name="take_out">Togli dal messaggio</string>
@@ -1328,9 +1352,11 @@
     <string name="turn_cancelled_after">Annullato dopo %1$s</string>
     <string name="turn_complete">Completa</string>
     <string name="turn_worked">Ha lavorato per %1$s</string>
+    <string name="typed_answer">Risposta</string>
     <string name="unlock">Sblocca</string>
     <string name="unreachable_why">Verifica che il computer sia acceso. Per connetterti da un’altra rete, apri Impostazioni › Telefono in Coy sul computer e attiva «Connessione da altre reti». Poi apri questa app una volta sulla stessa rete Wi-Fi del computer.</string>
     <string name="use_of_computer">Uso di schermo, mouse e tastiera</string>
+    <string name="verification_code">Codice di verifica</string>
     <string name="version">Versione</string>
     <string name="version_there">Versione di Coy</string>
     <string name="wait_not_cancelled">Annullamento non riuscito. Riprova.</string>
@@ -1352,6 +1378,7 @@
     <string name="work_thinking">Sta pensando</string>
     <string name="working">Al lavoro</string>
     <string name="working_as_of">In corso all’ultima connessione (%1$s)</string>
+    <string name="yes">Sì</string>
     <string name="yesterday">Ieri</string>
     <string name="language" translatable="false">it</string>
 </resources>

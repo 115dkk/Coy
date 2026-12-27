@@ -352,6 +352,30 @@ async fn an_account_that_cannot_serve_fast_mode_is_replayed_standard_and_remembe
 }
 
 #[tokio::test]
+async fn a_model_outside_the_fast_pool_is_refused_once_and_fast_mode_stays_on_for_other_models_and_accounts() {
+    let fast = Arc::new(FastMode::new());
+    let text = "'claude-opus-4-8' does not support the `speed` parameter. This feature is only available on supported models.";
+    let endpoint = Endpoint::new([refusal(400, "invalid_request_error", text), reply(200, OK), reply(200, OK), reply(200, OK), reply(200, OK)]);
+    let first = adapter(fast_config(&fast), &endpoint);
+    assert_eq!(send(&first, fast_request()).await.unwrap(), "fine");
+    assert_eq!(endpoint.sent().len(), 2);
+    assert_eq!(speed(&endpoint.sent()[1]), None);
+    send(&first, fast_request()).await.unwrap();
+    assert_eq!(speed(&endpoint.sent()[2]), None, "the refusal is remembered");
+    send(&first, ask("claude-opus-4-7", "hi", RequestOptions { fast: true, ..RequestOptions::default() })).await.unwrap();
+    assert_eq!(speed(&endpoint.sent()[3]).as_deref(), Some("fast"), "another model");
+    // An API-key account is told apart by its endpoint and key.
+    let mut other = fast_config(&fast);
+    other.base_url = "https://other.example".into();
+    send(&adapter(other, &endpoint), fast_request()).await.unwrap();
+    assert_eq!(speed(&endpoint.sent()[4]).as_deref(), Some("fast"), "another account");
+    fast.clear();
+    endpoint.push(reply(200, OK));
+    send(&first, fast_request()).await.unwrap();
+    assert_eq!(speed(&endpoint.sent()[5]).as_deref(), Some("fast"), "the manual re-enable lifts it");
+}
+
+#[tokio::test]
 async fn a_request_that_never_asked_for_fast_speed_is_not_replayed_for_a_fast_pool_refusal() {
     let fast = Arc::new(FastMode::new());
     let endpoint = Endpoint::new([with_header(refusal(429, "rate_limit_error", "busy"), "retry-after", "120")]);
@@ -465,6 +489,32 @@ async fn a_refused_context_management_is_replayed_once_without_it_and_without_it
     assert!(plain_body(&sent[1]).get("context_management").is_none());
     assert!(!header(&sent[1], "anthropic-beta").unwrap().contains("context-management-2025-06-27"));
     assert!(!claude_floors::enabled(Feature::ContextManagement, "anthropic", model));
+}
+
+/// A refused thinking count, named or not, costs one replay without it; no later request of that model asks again, and a
+/// refusal of a request that did not ask is not the count's.
+#[tokio::test]
+async fn a_refused_thinking_count_is_replayed_once_without_its_beta_and_never_asked_for_again() {
+    let named = "Unexpected value(s) `thinking-token-count-2026-05-13` for the `anthropic-beta` header";
+    for (model, refused) in [("claude-sonnet-5-21", named), ("claude-sonnet-5-22", "invalid beta flag")] {
+        let endpoint = Endpoint::new([
+            refusal(400, "invalid_request_error", refused),
+            reply(200, OK),
+            reply(200, OK),
+            refusal(400, "invalid_request_error", "invalid beta flag"),
+        ]);
+        let adapter = adapter(config(display_caps()), &endpoint);
+        assert_eq!(send(&adapter, ask(model, "hi", RequestOptions::default())).await.expect("the turn is served"), "fine");
+        send(&adapter, ask(model, "again", RequestOptions::default())).await.unwrap();
+        assert!(send(&adapter, ask(model, "once more", RequestOptions::default())).await.is_err(), "another beta's refusal surfaces");
+        let sent = endpoint.sent();
+        assert_eq!(sent.len(), 4, "{refused}");
+        let asked: Vec<bool> = sent.iter().map(|request| header(request, "anthropic-beta").unwrap().contains("thinking-token-count")).collect();
+        assert_eq!(asked, [true, false, false, false], "{refused}");
+        assert_eq!(plain_body(&sent[0]), plain_body(&sent[1]), "the count is the header's alone");
+        assert!(!claude_floors::enabled(Feature::ThinkingTokenCount, "anthropic", model));
+        assert!(claude_floors::enabled(Feature::ThinkingTokenCount, "anthropic-oauth", model), "the other route is its own record");
+    }
 }
 
 #[tokio::test]

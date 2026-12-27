@@ -71,6 +71,7 @@ use super::view::SessionView;
 use mixdog_core_base::approvals::Lineage;
 
 mod create;
+pub(in crate::session) use create::refused_prompt;
 mod listed;
 mod open;
 
@@ -910,17 +911,23 @@ impl mixdog_tools::exec::TaskNotifier for SessionDirectory {
     /// The same, for a job the turn at bot-chain `hop` started: the card's meta and the queued entry carry the hop, and the
     /// completion returns at it (`toolCompletionMeta`, `ctx.hop`).
     async fn finished_at_hop(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, hop: u32) -> bool {
-        if self.completion_suppressed(owner, task_id) {
-            return false;
-        }
-        let mut meta = json!({ "execution_surface": surface, "execution_id": task_id, "status": status });
-        if hop > 0 {
-            meta["hop"] = json!(hop);
-        }
-        self.show_completion(owner, notification.clone(), meta).await;
-        // An agent's owner waits for the report with no turn running, and may have been unloaded meanwhile: the report wakes it
-        // all the same. A detached shell's end waits for the next turn of an owner nobody has loaded.
-        self.queue_notice(owner, surface, task_id, status, notification, None, None, hop, surface == "agent").await
+        self.report(owner, surface, task_id, status, notification, None, hop).await
+    }
+
+    async fn finished_held(
+        &self,
+        owner: &ThreadId,
+        surface: &str,
+        task_id: &str,
+        _: Option<mixdog_spawn::tasks::TaskIncarnation>,
+        status: &str,
+        notification: String,
+        card: Option<Value>,
+        hold: Option<mixdog_core_api::work_provenance::WorkLease>,
+    ) -> bool {
+        let taken = self.report(owner, surface, task_id, status, notification, card, 0).await;
+        drop(hold);
+        taken
     }
 
     /// Drops the queued notification of `execution_id` (a quiet check-in) from `owner`'s queue; a thread not loaded is opened
@@ -948,6 +955,26 @@ impl mixdog_tools::exec::TaskNotifier for SessionDirectory {
     }
 }
 impl SessionDirectory {
+    /// [`TaskNotifier::finished_at_hop`](mixdog_tools::exec::TaskNotifier::finished_at_hop) with what the completion's card shows
+    /// beyond `notification` (`card`).
+    #[allow(clippy::too_many_arguments)]
+    async fn report(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, card: Option<Value>, hop: u32) -> bool {
+        if self.completion_suppressed(owner, task_id) {
+            return false;
+        }
+        let mut meta = json!({ "execution_surface": surface, "execution_id": task_id, "status": status });
+        if hop > 0 {
+            meta["hop"] = json!(hop);
+        }
+        if let Some(card) = &card {
+            meta["card"] = card.clone();
+        }
+        self.show_completion(owner, notification.clone(), meta).await;
+        // An agent's owner waits for the report with no turn running, and may have been unloaded meanwhile: the report wakes it
+        // all the same. A detached shell's end waits for the next turn of an owner nobody has loaded.
+        self.queue_notice(owner, surface, task_id, status, notification, card, None, None, hop, surface == "agent").await
+    }
+
     /// Attaches the durable launch provenance store used to suppress discarded completion wakes. A loaded thread whose turn loop
     /// some work stopped holding is told, to see whether the loop is over.
     pub fn set_provenance(&self, provenance: Arc<dyn mixdog_core_api::work_provenance::WorkProvenance>) {
@@ -994,8 +1021,9 @@ impl SessionDirectory {
     }
     /// `enqueueCompletion`: the completion joins the owner's queue; a thread not loaded is
     /// opened for it (and, not live, is never woken by it).
-    pub(crate) async fn queue_completion(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, text: String) {
-        self.queue_notice(owner, surface, task_id, status, text, None, None, 0, false).await;
+    /// `card`: what its card shows beyond `text`.
+    pub(crate) async fn queue_completion(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, text: String, card: Option<Value>) {
+        self.queue_notice(owner, surface, task_id, status, text, card, None, None, 0, false).await;
     }
 
     /// [`Self::queue_completion`], answered once the queued entry is durable (`enqueuePendingMessage` then
@@ -1003,7 +1031,7 @@ impl SessionDirectory {
     /// execution queued again is one entry, so a retry under the same id is told once.
     pub(crate) async fn queue_completion_durably(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, text: String) -> Result<(), String> {
         let (durable, stored) = tokio::sync::oneshot::channel();
-        if !self.queue_notice(owner, surface, task_id, status, text, None, Some(durable), 0, false).await {
+        if !self.queue_notice(owner, surface, task_id, status, text, None, None, Some(durable), 0, false).await {
             return Err(format!("the notification was refused by {}", owner.as_str()));
         }
         match stored.await {
@@ -1018,7 +1046,7 @@ impl SessionDirectory {
     /// same path as a completion. A submit starts its turn on a thread it had to open too.
     /// False when the thread could not be opened or is gone.
     pub async fn queue_channel_notification(&self, owner: &ThreadId, text: String) -> bool {
-        self.queue_notice(owner, "", "", "", text, Some(super::completions::ORIGIN_CHANNEL), None, 0, true).await
+        self.queue_notice(owner, "", "", "", text, None, Some(super::completions::ORIGIN_CHANNEL), None, 0, true).await
     }
 
     /// `wakes_opened`: a thread opened for the notice starts its turn, as a loaded one does.
@@ -1030,6 +1058,7 @@ impl SessionDirectory {
         task_id: &str,
         status: &str,
         text: String,
+        card: Option<Value>,
         origin: Option<&'static str>,
         durable: Option<tokio::sync::oneshot::Sender<Result<(), super::run::RunError>>>,
         hop: u32,
@@ -1048,6 +1077,7 @@ impl SessionDirectory {
             task_id: task_id.to_owned(),
             status: status.to_owned(),
             text: text.clone(),
+            card,
             origin,
             hop,
             live,
@@ -1076,6 +1106,12 @@ fn tell_loop(handle: &SessionHandle, at: Option<i64>) {
 fn exists() -> CoreError {
     CoreError::PreconditionFailed { precondition: mixdog_core_api::error::Precondition::Revision { expected: "absent".into(), actual: "exists".into() } }
 }
+/// When the session's last turn ended (epoch ms), completed or not; 0 when none did.
+pub fn turn_ended_at(header: &mixdog_store::schema::record::Header) -> f64 {
+    let at = |key: &str| header.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    at("newsEndedAt").max(at("quietEndedAt"))
+}
+
 impl DirInner {
     fn shard_index(id: &ThreadId) -> usize {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -1935,6 +1971,7 @@ impl SessionDirectory {
     /// behind the card (`expect_notification`).
     pub(crate) async fn show_completion_card(&self, owner: &ThreadId, content: String, meta: Value, expect_notification: bool) -> bool {
         let Some(handle) = self.inner.loaded(owner) else { return false };
+        let content = meta.get("card").and_then(|card| mixdog_protocol::text_class::completion_card_text(&content, card)).unwrap_or(content);
         let execution = meta.get("execution_id").and_then(Value::as_str).map(mixdog_js::js_trim).unwrap_or_default();
         let expect_notification = expect_notification && !self.completion_suppressed(owner, execution);
         handle.inbox.send(Inbox::CompletionCard { content, meta, expect_notification }).await.is_ok()
@@ -2106,6 +2143,12 @@ impl SessionDirectory {
         super::delete::delete_session(&self.inner, id, Some((guard, judged))).await
     }
 
+    /// The user's delete of a session chosen from a list that told its `activity`, the list's own delete in all but this: it is
+    /// refused (`Ok(false)`) while the session works, is watched or was used since. A session that is gone is deleted.
+    pub async fn delete_chosen(&self, id: &str, activity: f64, cancel: &CancellationToken) -> Result<bool, CoreError> {
+        super::delete::delete_chosen(self, id, activity, cancel).await
+    }
+
     /// Private automatic-retention idle delete (`DirectoryAutoRetention` only): identical to
     /// `thread/delete` with `ifIdle`, except `authorize_checkpoints` may authorize durable
     /// checkpoint cleanup on the acknowledged delete mark when enabled at admission time.
@@ -2230,6 +2273,94 @@ impl SessionDirectory {
             .collect()
     }
 
+    /// The threads that are open here, or being opened or started: each is one before anything of it is stored.
+    pub fn held_ids(&self) -> Vec<ThreadId> {
+        self.inner.shards.iter().flat_map(|shard| lock(shard).keys().cloned().collect::<Vec<_>>()).collect()
+    }
+
+    /// The ids of the loaded threads that hold a turn's run ([`SessionHandle::run_held`]).
+    pub fn held_runs(&self) -> Vec<ThreadId> {
+        self.inner
+            .shards
+            .iter()
+            .flat_map(|shard| {
+                lock(shard).iter().filter(|(_, slot)| matches!(slot, Slot_::Loaded(handle) if handle.run_held())).map(|(id, _)| id.clone()).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Whether thread `id` may use its files now: a turn runs, starts, settles or waits to run, a call went on past its turn, or
+    /// the thread is being opened or created.
+    pub fn thread_working(&self, id: &ThreadId) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        let Some(handle) = self.handle(id) else { return self.inner.lock_shard(id).contains_key(id) };
+        let cell = &handle.cell;
+        cell.run.load().is_some()
+            || [&cell.turn_held, &cell.turn_pending, &cell.queue_holds_work, &cell.ui_busy, &cell.compacting].into_iter().any(|flag| flag.load(SeqCst))
+            || [&cell.starting_turns, &cell.deferring].into_iter().any(|count| count.load(SeqCst) != 0)
+            || !cell.detached_tools_snapshot().is_empty()
+    }
+
+    /// [`Self::thread_working`], and the work the thread left in the background: an agent or a tool call it started, a shell
+    /// job, its external agent's process.
+    pub async fn thread_or_its_work_running(&self, id: &ThreadId) -> bool {
+        let (work, thread) = (&self.deps().work, id.as_str());
+        self.thread_working(id)
+            || self.deps().deletion.has_running_agent_process(thread)
+            || work.has_active(thread, "agent", false).await
+            || work.has_active(thread, "tool", false).await
+            || work.has_active(thread, "shell", false).await
+    }
+
+    /// Whether a turn of thread `id` runs or is still to come: [`Self::thread_working`], or input waits in its stored queue; `true`
+    /// when that cannot be read.
+    pub async fn turn_ahead(&self, id: &ThreadId) -> bool {
+        if self.thread_working(id) {
+            return true;
+        }
+        let (store, read) = (self.deps().store.clone(), id.clone());
+        let queued = mixdog_core_base::support::on_lane(self.deps().lanes.io, &CancellationToken::new(), move |lane| store.queued_ids(lane, &read)).await;
+        !matches!(queued, Ok(Ok(queued)) if queued.is_empty())
+    }
+
+    /// Whether session `parent` had its chance to read what was reported to it by `ended` (epoch ms): it ended a turn after that
+    /// and has none to come, or it is gone.
+    pub async fn heard_by(&self, parent: &ThreadId, ended: f64) -> bool {
+        match self.try_stored_header(parent).await {
+            Ok(Some(header)) => turn_ended_at(&header) > ended && !self.turn_ahead(parent).await,
+            _ => self.stored_presence(parent).await == Some(false),
+        }
+    }
+
+    /// Deletes of `candidates`, old tool results of session `own`, those no stored conversation references
+    /// ([`super::actor::prune_stored`]). An open session is left alone: its own prune judges by what it has not saved yet too.
+    /// Each delete runs only while the session is still closed, under the lock an open takes its slot by, nothing was written
+    /// to it since it was read, and `ours` holds. `listed`: the session is stored. `false` when no session's can be judged now.
+    pub async fn prune_stored_tool_results(
+        &self,
+        own: &ThreadId,
+        listed: bool,
+        candidates: Vec<std::path::PathBuf>,
+        ours: Arc<dyn Fn() -> bool + Send + Sync>,
+        cancel: &CancellationToken,
+    ) -> bool {
+        use mixdog_store::log_epoch::settled;
+        let Some(version) = settled(own.as_str()) else { return true };
+        if self.inner.lock_shard(own).contains_key(own) {
+            return true;
+        }
+        let (inner, id) = (self.inner.clone(), own.clone());
+        let delete = Arc::new(move |delete: &mut dyn FnMut()| {
+            let shard = inner.lock_shard(&id);
+            let unchanged = !shard.contains_key(&id) && settled(id.as_str()) == Some(version) && ours();
+            if unchanged {
+                delete();
+            }
+            unchanged
+        });
+        super::actor::prune_stored(self.deps(), own, listed, candidates, delete, cancel).await
+    }
+
     /// Number of loaded threads without cloning thread identifiers.
     pub fn loaded_count(&self) -> usize {
         self.inner.shards.iter().map(|shard| lock(shard).values().filter(|slot| matches!(slot, Slot_::Loaded(_))).count()).sum()
@@ -2298,6 +2429,11 @@ impl SessionDirectory {
     /// Whether the thread is loaded and not closing: a thread closed, deleted or shut down is refused work.
     pub fn is_open(&self, id: &ThreadId) -> bool {
         self.inner.loaded(id).is_some_and(|handle| !handle.cell.closed.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// [`Self::is_open`], and no close has marked the session's record: the mark lands before the close stops its work.
+    pub fn is_live(&self, id: &ThreadId) -> bool {
+        self.is_open(id) && self.inner.loaded(id).is_some_and(|handle| handle.cell.header.load().get("closed") != Some(&Value::Bool(true)))
     }
 
     /// Folder-release hook that ends loaded sessions' HEAD watches under a removed project or worktree.

@@ -65,27 +65,12 @@ class CoreText(private val resources: Resources) {
         val whole =
             when {
                 tool == "handoff_user" -> R.string.core_hand_off
-                label == "List tasks" -> R.string.core_list_tasks
-                label == "Read task" -> R.string.core_check_task
-                label == "Cancel task" -> R.string.core_cancel_task
-                label == "Agent status" -> R.string.core_agent_status
                 label == "Described" -> R.string.core_tool_description
-                else -> null
+                else -> CONDUCTS[label]
             }
         if (whole != null) return listOf(word(whole))
-        if (tool == "agent" || tool == "bridge") {
-            val what =
-                when (label.substringBefore(' ')) {
-                    "Spawn", "Send" -> R.string.core_call_agent
-                    "Cancel" -> R.string.core_agent_cancellations
-                    "Close", "Cleanup" -> R.string.core_ended_agents
-                    "Read" -> R.string.core_agent_responses
-                    "Status" -> R.string.core_agent_status
-                    "Response", "Responses" -> R.string.core_agent_response
-                    else -> return null
-                }
-            return listOf(word(what))
-        }
+        val replies = label.removeSuffix(" agent replies").takeIf { it != label }?.toIntOrNull()
+        if (replies != null) return listOf(Word(R.plurals.core_agent_replies, counts = true).of(replies))
         listOf("Loading ", "Loaded ", "Failed while loading ").firstOrNull(label::startsWith)?.let { verb ->
             val names = label.removePrefix(verb)
             return listOf(if (names.substringBefore(' ').all(Char::isDigit)) word(R.string.core_tool_loading) else word(R.string.core_loaded, names))
@@ -105,7 +90,7 @@ class CoreText(private val resources: Resources) {
     fun about(tool: Content.Tool): List<String> = when {
         tool.summary.isBlank() -> emptyList()
 
-        isShell(plain(tool.name)) -> listOf(tool.summary)
+        isShell(plain(tool.name)) || plain(tool.name) in ABOUT_ONE -> listOf(tool.summary)
 
         // The line over the field tells the steps. What is left to say is what the agent has noted of one.
         plain(tool.name) == "todo" -> factsOf(tool.summary).filter { !it.startsWith("op=") && it !in STEP_ACTS }.map { it.removePrefix("note=") }
@@ -118,7 +103,7 @@ class CoreText(private val resources: Resources) {
         val name = plain(tool.name)
         val text = tool.summary
         val parts = about(tool)
-        if (english || parts.isEmpty() || isShell(name)) return parts
+        if (english || parts.isEmpty() || isShell(name) || name in ABOUT_ONE) return parts
         val counted = if (parts.size == 1) measure(text)?.let(::listOf) else null
         return when (name) {
             "read" -> {
@@ -331,6 +316,9 @@ class CoreText(private val resources: Resources) {
             }
             return facts
         }
+
+        /** Tools whose summary is one name or one command, with every dot in it. */
+        private val ABOUT_ONE = setOf("task", "agent", "bridge")
 
         /** What an agent does to its list of steps, by the core's words. */
         private val STEP_ACTS = setOf("set", "init", "advance", "done", "start", "drop", "append", "rm", "view")

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { deriveToolCardModel } from '../../src/rows/tool-card-model.mjs';
 import { summarizeToolResult } from '../../src/rows/tool-result-summary.mjs';
 import { aggregateToolCategoryEntry, formatToolSurface } from '../../src/rows/tool-surface.mjs';
@@ -11,34 +12,14 @@ const unit = (name, args) => {
   return `${done} ${noun}`;
 };
 
-test('agent cards are call, check or response, never decided by result content', () => {
-  const envelope = 'agent task: t\nstatus: completed\nagent: reviewer\n\n### finding';
-  assert.equal(C('agent', { action: 'status', tag: 'review-x' }, envelope).labelText, 'Status Reviewer (review-x)');
-  assert.equal(C('agent', { action: 'read', tag: 'review-x' }, envelope).labelText, 'Read Reviewer (review-x)');
-  assert.equal(C('agent', { action: 'list' }, 'agents: 1\n- a').labelText, 'Agent status');
-  assert.equal(C('agent', { type: 'status', tag: 'review-x' }, envelope).labelText, 'Status Reviewer (review-x)');
-  const diagnostic = 'agent task: t\nstatus: running\nworker_stage: reading\n\nworker_stage: reading';
-  assert.equal(C('agent', { action: 'status', tag: 'x', agent: 'worker' }, diagnostic).labelText, 'Status Worker (x)');
-  for (const [action, verb] of [
-    ['spawn', 'Spawn'],
-    ['send', 'Send'],
-    ['close', 'Close'],
-    ['cancel', 'Cancel'],
-    ['cleanup', 'Cleanup'],
-  ]) {
-    assert.equal(C('agent', { action, agent: 'worker', prompt: 'p' }, 'queued reply text').labelText, `${verb} Worker`);
-    assert.equal(
-      C('agent', { type: action, agent: 'worker', prompt: 'p' }, 'queued reply text').labelText,
-      `${verb} Worker`
-    );
-  }
-  const notification =
-    '<task-notification>\n<task-id>t</task-id>\n<tag>x</tag>\n<status>completed</status>\n<summary>Agent "x" completed</summary>\n<result>\nall good\n</result>\n</task-notification>';
-  assert.equal(
-    C('agent', { type: 'result', agent: 'worker', tag: 'x' }, notification).labelText,
-    'Response Worker (x)'
-  );
-});
+// Read by the Rust model too (`the_shared_agent_cards` of mixdog-view-model `card_model.rs`).
+const AGENT_CARDS = JSON.parse(readFileSync(new URL('./agent-cards.json', import.meta.url), 'utf8'));
+for (const { says, label, tag, ...input } of AGENT_CARDS) {
+  test(`an agent card: ${says}`, () => {
+    const model = deriveToolCardModel({ name: 'agent', nowMs: 1, ...input });
+    assert.deepEqual([model.labelText, model.summaryText, model.agentTag], [label, '', tag]);
+  });
+}
 
 test('terminal status comes from the head envelope, never from file content', () => {
   assert.equal(C('read', { file_path: 'a.ts' }, 'text\n\n<status>failed</status>').terminalStatus, 'completed');
@@ -87,33 +68,65 @@ test('browser args summarize identically as an object or a JSON string', () => {
   assert.equal(formatToolSurface('browser_devtools', JSON.stringify(devtools)).summary, 'cookies clear');
 });
 
-test('task control keeps its verbs and a queued envelope reads Queued', () => {
-  const body = 'status: completed\ntask_id: t\ncancelled: shell/run';
-  assert.equal(C('task', { action: 'cancel', task_id: 't' }, body).labelText, 'Cancel task');
+// Read by the Rust model too (	he_shared_task_cards of mixdog-view-model `card_model.rs`).
+const TASK_CARDS = JSON.parse(readFileSync(new URL('./task-cards.json', import.meta.url), 'utf8'));
+for (const { says, label, summary, detail, ...input } of TASK_CARDS) {
+  test(`a task card: ${says}`, () => {
+    const model = deriveToolCardModel({ name: 'task', nowMs: 1, ...input });
+    assert.deepEqual([model.labelText, model.summaryText, model.detailLine], [label, summary, detail]);
+  });
+}
+
+test('task control says what it does and never an id', () => {
   const done = 'background task\ntask_id: t\nsurface: web_search\nstatus: completed\n\nresult text';
-  assert.equal(C('task', { action: 'read', task_id: 't' }, done).labelText, 'Read task');
-  assert.equal(C('task', { action: 'list' }, 'tasks: 0').labelText, 'List tasks');
+  assert.equal(C('task', { action: 'read', task_id: 'bvonu4i' }, done).labelText, 'Check result');
+  assert.equal(C('task', { action: 'read', task_id: 'bvonu4i' }).summaryText, '');
+  assert.equal(C('task', { action: 'list' }, 'tasks: 0').labelText, 'Check running tasks');
   assert.equal(
     C('task', { action: 'read', task_id: 't' }, 'background task\ntask_id: t\nsurface: shell\nstatus: queued')
       .labelText,
-    'Read task'
+    'Check result'
   );
-  const queued = C('shell', { command: 'x' }, 'background task\ntask_id: t\nsurface: shell\nstatus: queued');
-  assert.equal(queued.labelText, 'Queued Shell');
+  assert.deepEqual(
+    [
+      { action: 'read', task_id: 'bvonu4i' },
+      { action: 'cancel', task_id: 'bvonu4i' },
+      { action: 'list' },
+      { type: 'result', task_id: 'task_call_1' },
+    ].map((args) => unit('task', args)),
+    ['Checked result', 'Stopped background task', 'Checked running task list', 'Finished background task']
+  );
 });
 
-test('a call moved to the background is titled by its tool, as its own card is', () => {
-  const row = (tool, status, body) =>
+test('a call keeps the title it ran under when it goes on in the background and once it ended', () => {
+  const row = (tool, status, body = '') =>
     `background task\ntask_id: t\nsurface: tool\ntool: ${tool}\nstatus: ${status}\n\n${body}`;
-  for (const [tool, args, name, response] of [
-    ['web_fetch', { url: 'https://example.com' }, 'Fetch', 'Fetch response'],
-    ['explore', { query: 'where' }, 'Explore', 'Explore response'],
-    ['web_search', { query: 'what' }, 'Web Search', 'Web Search results'],
-    ['media', { action: 'generate', kind: 'video' }, 'Media', 'Media response'],
+  for (const [tool, args, running, ended] of [
+    ['shell', { command: 'x' }, 'Running 1 command', 'Ran 1 command'],
+    ['web_fetch', { url: 'https://example.com' }, 'Fetching 1 URL', 'Fetched 1 URL'],
+    ['explore', { query: 'where' }, 'Exploring 1 query', 'Explored 1 query'],
+    ['web_search', { query: 'what' }, 'Researching 1 query', 'Researched 1 query'],
+    ['media', { action: 'generate', kind: 'video' }, 'Generating 1 video', 'Generated 1 video'],
   ]) {
-    assert.equal(C(tool, args, row(tool, 'running', 'moved to the background')).labelText, `Started ${name}`);
-    assert.equal(C(tool, args, row(tool, 'completed', 'the page')).labelText, response);
+    const live = C(tool, args, undefined, { completedCount: 0, count: 1 });
+    assert.equal(live.labelText, running, tool);
+    for (const status of ['running', 'queued']) {
+      const card = C(tool, args, row(tool, status, 'moved to the background'));
+      assert.deepEqual([card.labelText, card.summaryText], [running, live.summaryText], `${tool} ${status}`);
+    }
+    const done = C(tool, args, row(tool, 'completed', 'the answer'));
+    assert.deepEqual([done.labelText, done.summaryText], [ended, live.summaryText], tool);
   }
+  const unknown = '[status: outcome-unknown]\nNo result was saved before the restart.';
+  assert.equal(C('shell', { command: 'x' }, unknown).labelText, 'Ran 1 command');
+});
+
+test('a card about a background task is titled by the task its arguments name', () => {
+  const args = { type: 'result', task_id: 't', surface: 'shell', status: 'completed' };
+  assert.equal(C('shell', args, 'done').labelText, 'Shell output');
+  const progress = { type: 'progress', task_id: 't', surface: 'web_search', status: 'running' };
+  assert.equal(C('web_search', progress, '').labelText, 'Web Search progress');
+  assert.equal(C('web_search', { ...progress, type: '', status: 'queued' }, '').labelText, 'Queued Web Search');
 });
 
 test('work units are action-aware', () => {

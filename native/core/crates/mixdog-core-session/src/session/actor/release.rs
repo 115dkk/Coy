@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The wait before records a full disk refused are saved again.
+const DISK_FULL_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl SessionActor {
     /// Hands encoded records to the durability task in order, releases what is ready, and
     /// publishes the released frames and the storage state.
@@ -235,12 +238,13 @@ impl SessionActor {
         let asked_before = asked(&self.acked);
         // A settled segment shows only when no record or row holds it now (`Change::Settled`): its note is told then.
         // A positioned subscription is sent no row by it: the text is its reply's record's, which reaches it as that
-        // record's unit, and until then it holds the text as it streamed.
+        // record's unit, and until then it holds the text as it streamed. A thought's end is told it by this row alone.
         if let Change::Settled { turn, item } = &entry.change
             && !self.acked.holds_text(item.id())
         {
             let told = ItemNotificationParams { thread_id: self.id.clone(), turn_id: turn.clone(), item: item.clone(), room_view: None, texts: Vec::new() };
-            notes.push(Note::new("item/completed", &told).of_record(self.acked.history_rev, &self.id, turn));
+            let note = Note::new("item/completed", &told);
+            notes.push(if matches!(item, ThreadItem::Reasoning { .. }) { note } else { note.of_record(self.acked.history_rev, &self.id, turn) });
         }
         let header_before = self.acked.header.clone();
         let browser_approval_resolved = matches!(
@@ -399,7 +403,9 @@ impl SessionActor {
                 "a commit was acknowledged while earlier records were unsaved"
             );
         }
-        if !self.outbox.has_unsaved() {
+        if !self.outbox.has_failed_writes() {
+            self.disk_full.store(false, SeqCst);
+            self.save_retry_at = None;
             for rid in std::mem::take(&mut self.drafts_after_save) {
                 self.ended_drafts.remove(&rid);
                 self.draft_push(super::super::turn_draft::DraftWrite::Remove { rid }, None);
@@ -450,8 +456,15 @@ impl SessionActor {
             self.answer_idle();
         }
         self.answer_closes();
+        // Told before the runs hear that their rows are kept: one that goes on from that sees it. A later failure of another
+        // cause met the same records first, so it is what keeps them now.
+        let full = &*stage == mixdog_store::log::DISK_FULL;
+        self.disk_full.store(full, SeqCst);
         self.hold_failed(&error, cause, retain);
         self.save_risk.retained.extend(self.outbox.unsaved_conversation());
+        let waits = full && self.outbox.has_failed_writes();
+        self.disk_full.store(waits, SeqCst);
+        self.save_retry_at = waits.then(|| tokio::time::Instant::now() + DISK_FULL_RETRY);
         tracing::warn!(
             session = self.id.as_str(),
             generation,

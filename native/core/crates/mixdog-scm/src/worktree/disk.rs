@@ -13,6 +13,8 @@ use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use mixdog_fsio::Unlaned;
+use mixdog_fsio::space::volume_space;
 use mixdog_rt::MaintenanceIo;
 use tokio_util::sync::CancellationToken;
 
@@ -24,9 +26,9 @@ use crate::repo::on_lane;
 use crate::worktree::manager::Worktrees;
 use crate::worktree::now_ms;
 
-/// The least free-space margin kept over the checkout (`disk.mjs:12` `MARGIN_MIN_BYTES`).
+/// The least free-space margin kept over the checkout.
 pub const MARGIN_MIN_BYTES: u64 = 64 * 1024 * 1024;
-/// The margin is one tenth of the content (`disk.mjs:13` `MARGIN_RATIO = 0.1`).
+/// The margin is one tenth of the content.
 pub const MARGIN_RATIO_DIVISOR: u64 = 10;
 pub const FOLDER_SIZE_TTL: Duration = Duration::from_secs(5 * 60);
 const FOLDER_WALK_ENTRIES: usize = 250_000;
@@ -178,30 +180,7 @@ pub fn folder_bytes(path: &Path, max_entries: usize) -> (u64, bool) {
 /// Free bytes available to this user on the volume holding the nearest existing ancestor of
 /// `path`.
 pub fn free_bytes_at(path: &Path) -> Option<u64> {
-    let mut dir: PathBuf = path.to_path_buf();
-    while !dir.exists() {
-        dir = dir.parent()?.to_path_buf();
-    }
-    fs_free(&dir)
-}
-
-#[cfg(unix)]
-fn fs_free(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c` is a valid C string and `stat` a valid out-pointer.
-    (unsafe { libc::statvfs(c.as_ptr(), &mut stat) } == 0).then(|| stat.f_bavail as u64 * stat.f_frsize as u64)
-}
-
-#[cfg(windows)]
-fn fs_free(dir: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
-    let mut free = 0u64;
-    // SAFETY: `wide` is NUL-terminated and `free` a valid out-pointer.
-    (unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(free)
+    volume_space(&Unlaned, path).map(|space| space.free)
 }
 
 impl Worktrees {
@@ -241,7 +220,7 @@ impl Worktrees {
                 },
             ));
         }
-        // After the disk check, and strictly above the threshold (`manager.mjs:1466`).
+        // After the disk check, and strictly above the threshold.
         if size_warn_bytes > 0 && estimate > size_warn_bytes && !confirm_large {
             return Err(ScmFailure::coded(
                 crate::worktree::errors::WORKTREE_LARGE_REPO_CONFIRM,

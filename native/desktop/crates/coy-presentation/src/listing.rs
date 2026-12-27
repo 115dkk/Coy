@@ -2,12 +2,14 @@
 //! with the waiting marks its summary, its open lane and the pending approvals give it.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 use mixdog_app_server_client::RpcNotification;
 use mixdog_protocol::{ThreadActiveFlag, ThreadStatus, ThreadSummary};
 use serde::Deserialize;
 
+use crate::asking::{ShellPrompt, is_asked_in};
 use crate::{Approval, ApprovalKind, Lane};
 
 #[derive(Default)]
@@ -120,6 +122,12 @@ pub struct Marks {
 impl Marks {
     pub fn waiting(&self) -> bool {
         self.approval || self.question
+    }
+
+    /// The same, with the commands that ask the person something in `session`.
+    pub fn and_commands(mut self, session: &str, asking: &[Arc<ShellPrompt>]) -> Self {
+        self.question |= asking.iter().any(|prompt| is_asked_in(prompt, session));
+        self
     }
 }
 

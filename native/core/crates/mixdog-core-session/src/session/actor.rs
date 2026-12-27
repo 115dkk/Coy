@@ -179,6 +179,7 @@ mod mutation;
 pub(in crate::session) use mutation::user_title;
 pub(in crate::session) use mutation::user_titled_keys;
 mod offload_prune;
+pub(in crate::session) use offload_prune::prune_stored;
 mod owner_opens;
 mod producer;
 mod project_move;
@@ -366,6 +367,8 @@ struct HeaderMoves {
     choice: bool,
     /// The record's Project move or its failure: the workspace the state shows carries them.
     project_move: bool,
+    /// The record takes the header's context reading away: a route change resets it for the new model.
+    reading_reset: bool,
 }
 
 impl HeaderMoves {
@@ -387,6 +390,8 @@ impl HeaderMoves {
             route: moved(&["provider", "model", "effort", "fast", "modelParameters", "selectedContextWindow", "account"]) || cwd || held,
             choice: moved(&["contextPercent", "contextTokens"]),
             project_move: moved(&[super::thread_settings::PENDING_PROJECT_MOVE, super::thread_settings::PROJECT_MOVE_FAILED]),
+            reading_reset: matches!(record, Record::Meta(MetaRecord { change: Slot::Inline(change), .. })
+                if change.set.get("lastContextTokens").and_then(Value::as_f64) == Some(0.0)),
         }
     }
 }
@@ -476,6 +481,16 @@ fn undo_cancelled() -> CoreError {
 /// The refusal of a start whose queued work left the queue before it ran ([`SessionActor::left_queue`]).
 fn left_queue_refusal() -> CoreError {
     coded("session", TURN_STOPPED, "The queued entry left the queue before the turn started.")
+}
+
+/// The header a fork of a thread starts from. It is a conversation of its own: the external agent's session, any pending undo
+/// and the open turn loop stay the source's.
+pub(super) fn fork_header(source: &Header) -> Header {
+    let mut header = mixdog_agent::lent_turn::header::own(source).into_owned();
+    for key in [super::turn_ops::AGENT_SESSION, super::undo::PENDING_UNDO_KEY, super::undo::RETAINED_UNDO_KEY, super::turn_loop::HEADER_KEY] {
+        header.shift_remove(key);
+    }
+    header
 }
 
 pub(super) fn history_conflict() -> CoreError {
@@ -769,6 +784,8 @@ struct DoneClose<'a> {
     verb: &'static str,
     /// `turn.askResult.content`: what the run's final result says.
     result: &'a str,
+    /// The turn ended with nothing to say, which nobody asked it to ([`mixdog_agent::response::Termination::Quiet`]).
+    quiet: bool,
     /// The route the turn started with (`turn.routeMeta`).
     route_meta: &'a serde_json::Map<String, Value>,
     /// The turn's last model row: the final reply, whose completion names the turn's verb.
@@ -858,7 +875,7 @@ fn prompt_text(input: &TurnInput) -> String {
         PromptContent::Parts(parts) => parts
             .iter()
             .filter_map(|part| match part {
-                PromptPart::Text { text: Some(text), attachment_ref: None, .. } => Some(text.as_str()),
+                PromptPart::Text { text: Some(text), attachment_ref: None, attachment_reference: None, .. } => Some(text.as_str()),
                 _ => None,
             })
             .collect(),
@@ -1166,6 +1183,8 @@ pub(crate) enum Inbox {
         task_id: String,
         status: String,
         text: String,
+        /// What the completion's card shows beyond `text` (`completion_card_text`): stored beside it, never sent to the model.
+        card: Option<Value>,
         /// `Some(ORIGIN_CHANNEL)`: a channel notification, queued as an entry of its own
         /// (unique id, no execution) through this same path.
         origin: Option<&'static str>,
@@ -1690,6 +1709,8 @@ pub(in crate::session) enum JobDone {
     IdlePrepDue(u64),
     /// The meter answered for the idle summary of generation `.0`: `.1`, the context is worth one.
     IdlePrepChecked(u64, bool),
+    /// The meter answered at the end of a bot's turn: `.1`, its context is worth arming the idle summary of generation `.0`.
+    IdlePrepWorth(u64, bool),
     /// The claim window of the desktop request `id` ended.
     SetupUiExpired(String),
     /// `retainedRetryInput()` for a `turn/retryFailed` that passed its first gates.
@@ -1923,11 +1944,19 @@ pub(super) struct ProvisionalToolIdentity {
     pub(super) started_at: Option<i64>,
     pub(super) at: Option<i64>,
     pub(super) input_ready_at: Option<i64>,
+    /// The card of a skill call that stands from the call on ([`super::live_end::SKILL_SHOWN`]).
+    pub(super) skill_shown: bool,
 }
 
 impl ProvisionalToolIdentity {
     fn of(id: &mixdog_core_api::ids::ItemId, started_at: Option<i64>, meta: &mixdog_protocol::ItemMeta) -> Self {
-        Self { item_id: id.clone(), started_at, at: meta.at, input_ready_at: meta.ext.get("inputReadyAt").and_then(Value::as_i64) }
+        Self {
+            item_id: id.clone(),
+            started_at,
+            at: meta.at,
+            input_ready_at: meta.ext.get("inputReadyAt").and_then(Value::as_i64),
+            skill_shown: meta.ext.contains_key(super::live_end::SKILL_SHOWN),
+        }
     }
 
     /// A stored call's card takes the id and the start times its provisional card showed.
@@ -1941,6 +1970,9 @@ impl ProvisionalToolIdentity {
         }
         if let Some(ready) = self.input_ready_at {
             meta.ext.insert("inputReadyAt".into(), Value::from(ready));
+        }
+        if self.skill_shown {
+            meta.ext.insert(super::live_end::SKILL_SHOWN.into(), Value::Bool(true));
         }
     }
 }
@@ -1982,8 +2014,9 @@ pub(crate) struct SessionActor {
     /// The line of unit reads (`units.rs`), and whether one is being read.
     unit_jobs: std::collections::VecDeque<units::UnitJob>,
     unit_reading: bool,
-    /// The text items of the running turn that settled before a tool call ([`RunShown::TextSettled`]): at the turn's
-    /// close, one no record of the turn holds is stored as a record of its own.
+    /// The text items of the running turn that settled before a tool call or a thought ([`RunShown::TextSettled`]), and its
+    /// thoughts that wait for their response's row ([`RunShown::ThoughtSettled`]): at the turn's close, one no record of the
+    /// turn holds is stored as a record of its own.
     settled_texts: Vec<mixdog_core_api::ids::ItemId>,
     /// The rows of the running turn whose commit was accepted, stored or not yet: a text one of them holds is that
     /// record's, or the settle's when its record cannot be written ([`Change::Settled`]).
@@ -2088,6 +2121,9 @@ pub(crate) struct SessionActor {
     idle_prep_timer: Option<IdlePrepTask>,
     /// An idle summary was armed since the last turn start, rewind or compaction: its timer, or the summary it started.
     idle_prep_armed: bool,
+    /// A person wrote here since the host last took up an idle summary: a bot's chat is armed for one only then. Cleared by
+    /// the host's task as its fork starts, so one a turn put off stays owed.
+    rest_owed: Arc<std::sync::atomic::AtomicBool>,
     /// The idle clock of a primary thread (armed at [`IDLE_EVICT`]) may still take the rest of [`IDLE_PREP_RETAIN`] once,
     /// while an idle summary is armed, before it unloads.
     idle_evict_extend: bool,
@@ -2364,6 +2400,10 @@ pub(crate) struct SessionActor {
     pending: bool,
     indeterminate: bool,
     save_risk: SaveRisk,
+    /// Records wait in memory because the disk was full at their last save, for the runs to see ([`RunPort::disk_full`]).
+    disk_full: Arc<std::sync::atomic::AtomicBool>,
+    /// While they do: when they are saved again, with nothing else asking for it.
+    save_retry_at: Option<tokio::time::Instant>,
     published_storage: StorageState,
     /// A hidden input's start changed the runtime and no runtime note published it yet (`RunSlot::hidden`): a snapshot shows the
     /// runtime as last published, idle, as Node's store held it (a kickoff sets no busy until the turn's next runtime change).
@@ -2617,6 +2657,7 @@ impl SessionActor {
             idle_prep: Arc::default(),
             idle_prep_timer: None,
             idle_prep_armed: false,
+            rest_owed: Arc::default(),
             idle_evict_extend: false,
             pre_switch_compacted: None,
             admitted_pick: None,
@@ -2740,6 +2781,8 @@ impl SessionActor {
             pending: false,
             indeterminate: false,
             save_risk: SaveRisk::default(),
+            disk_full: Arc::default(),
+            save_retry_at: None,
             published_storage: StorageState::Ok,
             runtime_held: std::sync::atomic::AtomicBool::new(false),
             ch,
@@ -2815,6 +2858,11 @@ impl SessionActor {
                 _ = sleep_until(self.idle_evict_at), if self.idle_evict_at.is_some() => { self.stepping(); self.on_idle_evict() }
                 _ = sleep_until(self.rest_at), if self.rest_at.is_some() => { self.stepping(); self.on_rest() }
                 _ = sleep_until(self.agent_idle_at), if self.agent_idle_at.is_some() => { self.stepping(); self.on_agent_process_idle() }
+                _ = sleep_until(self.save_retry_at), if self.save_retry_at.is_some() => {
+                    self.stepping();
+                    self.save_retry_at = None;
+                    self.retry_due |= self.outbox.has_failed_writes();
+                }
                 _ = sleep_until(self.frames.due()), if self.frames.due().is_some() => {
                     self.stepping();
                     let flushed = self.frames.flush();
@@ -2982,6 +3030,11 @@ impl SessionActor {
             tracing::warn!("session {}: it ends owing draft file writes; the next open takes them", self.id.as_str());
         }
         self.cancel_toast_timers();
+        // A question nobody will answer any more leaves the chats that show a copy of it.
+        let unanswered: Vec<ApprovalId> = self.book.open_requests().map(|(aid, _)| aid).collect();
+        for aid in unanswered {
+            self.settle_question(aid, &ApprovalResolution::Interrupted { at: self.deps.clock.now_ms() });
+        }
         self.deps.runtime_hooks.stopped(&self.id, self.runtime);
         self.deps.snapshots.runtime_stopped(&self.id);
         // What its background summaries spent reaches the usage log as a run's summaries do: no run will bill it now.
@@ -3160,6 +3213,10 @@ impl SessionActor {
         if moves.window && (self.projected.header.get("contextWindow").cloned(), self.projected.header.get("rawContextWindow").cloned()) != *window_before {
             self.held_display = None;
         }
+        if moves.reading_reset && self.stats.outdated() {
+            let context = mixdog_app_protocol::v2::thread::ThreadContext { stats: Some(self.stats.json(self.turns_closed)), ..Default::default() };
+            self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
+        }
         let figures = match self.route_status.take().filter(|_| moves.window) {
             Some(Some((pass, status))) => {
                 self.apply_measurement(pass, &status);
@@ -3302,6 +3359,13 @@ impl SessionActor {
                 Change::Section(Section::Workspace(super::thread_settings::with_project_move(workspace, &self.projected.header)))
             }
             Change::ItemStarted { turn, mut item, mut name } => {
+                if let ThreadItem::ToolCall { name: tool, input, meta, .. } = &mut item {
+                    match super::live_end::skill_card(tool, Some(input), self.deps.builtin_skills.as_ref(), std::path::Path::new(&self.cwd())) {
+                        Some(false) => return,
+                        Some(true) => drop(meta.ext.insert(super::live_end::SKILL_SHOWN.into(), Value::Bool(true))),
+                        None => {}
+                    }
+                }
                 if let ThreadItem::ToolCall { id, run, meta, .. } = &mut item {
                     if let Some(call_id) = run.call_id.as_deref()
                         && (self.early_results.contains_key(call_id)
@@ -3755,6 +3819,7 @@ impl SessionActor {
             JobDone::IdleClearEnded(skipped) => self.idle_clear_ended(skipped),
             JobDone::IdlePrepDue(generation) => self.idle_prep_due(generation),
             JobDone::IdlePrepChecked(generation, worth) => self.idle_prep_checked(generation, worth),
+            JobDone::IdlePrepWorth(generation, worth) => self.idle_prep_worth(generation, worth),
             JobDone::SetupUiExpired(id) => self.setup_ui_settled(&id),
             JobDone::RetryChecked { op, tx, key, retained, provenance, by_user } => self.retry_checked(op, tx, key, retained, provenance, by_user),
             JobDone::QuotaSettlementFinished => {
@@ -4280,6 +4345,9 @@ impl SessionActor {
             if let Some(ready) = identity.input_ready_at {
                 entry.insert("inputReadyAt".into(), Value::from(ready));
             }
+            if identity.skill_shown {
+                entry.insert(super::live_end::SKILL_SHOWN.into(), Value::Bool(true));
+            }
             if let Some(at) = identity.at {
                 entry.insert("at".into(), Value::from(at));
             }
@@ -4312,8 +4380,9 @@ impl SessionActor {
         // (`openToolCalls`): the live end counts the ones Node would give a card.
         if is_assistant && let Some(calls) = item.body.get("toolCalls").and_then(Value::as_array) {
             let now = self.deps.clock.now_ms();
+            let cwd = self.cwd();
             if let Some(run) = self.run.as_mut() {
-                run.live.tool_batch(calls, self.deps.builtin_skills.as_ref(), now);
+                run.live.tool_batch(calls, self.deps.builtin_skills.as_ref(), std::path::Path::new(&cwd), now);
             }
             self.publish_live(None);
         }
@@ -4785,9 +4854,18 @@ impl SessionActor {
         }
     }
 
-    /// A finished thinking row: a display record of the turn, no message of it.
+    /// A finished thinking row: a display record of the turn, no message of it. It states when the thinking began and
+    /// ended, so its length reads the same live and reloaded.
     fn show_reasoning(&mut self, turn: &TurnId, id: &str, content: &[String]) {
-        self.show_stored(Some(turn), id, json!({ "kind": "reasoning", "id": id, "content": content }));
+        let mut row = json!({ "kind": "reasoning", "id": id, "content": content, "at": self.deps.clock.now_ms() });
+        let started = self.projected.live.iter().find_map(|live| match &live.item {
+            ThreadItem::Reasoning { id: live_id, meta, .. } if live_id.as_str() == id => meta.at,
+            _ => None,
+        });
+        if let Some(started) = started {
+            row["startedAt"] = json!(started);
+        }
+        self.show_stored(Some(turn), id, row);
     }
 
     /// The run showed text: its prompt is committed as by output until that text settles as display only
@@ -4872,7 +4950,7 @@ impl SessionActor {
 
     /// A compaction changed the context: the reading it published measured the context before it.
     pub(super) fn context_compacted(&mut self) {
-        if self.stats.compacted() {
+        if self.stats.outdated() {
             self.publish_stats();
         }
     }
@@ -4920,7 +4998,7 @@ impl SessionActor {
         card.map_or_else(|| name.clone(), |live| live.item.id().clone())
     }
 
-    /// Something comes that ends what the cards shown so far wait for (a text the calls after it stand below, another model, a
+    /// Something comes that ends what the cards shown so far wait for (a text or a thought the calls after it stand below, another model, a
     /// user's message, a compaction): no call of a retry takes any of them. Those a cut attempt left go now, `true` when there
     /// were any; those of the attempt still running go when it is cut ([`Self::hold_cut_cards`]).
     pub(super) fn pass_cards(&mut self) -> bool {
@@ -5026,8 +5104,8 @@ impl SessionActor {
             Inbox::OwnerOpen { key, row, stored } => self.owner_open(key, row, stored),
             Inbox::SetupUiRequest { id, window } => self.setup_ui_request(id, window),
             Inbox::SetupUiSettled { id } => self.setup_ui_settled(&id),
-            Inbox::TaskNotification { surface, task_id, status, text, origin, hop, live, durable, hold } => {
-                self.task_notification(&surface, task_id, status, text, origin, hop, live, durable, hold)
+            Inbox::TaskNotification { surface, task_id, status, text, card, origin, hop, live, durable, hold } => {
+                self.task_notification(&surface, task_id, status, text, card, origin, hop, live, durable, hold)
             }
             Inbox::AgentActivity { named } => {
                 // What holds the open loop is shown by kind: an agent of it may have moved on.
@@ -5234,6 +5312,7 @@ impl SessionActor {
         task_id: String,
         status: String,
         text: String,
+        card: Option<Value>,
         origin: Option<&'static str>,
         hop: u32,
         live: bool,
@@ -5265,6 +5344,19 @@ impl SessionActor {
             return;
         };
         let acks = |durable: Option<oneshot::Sender<Result<(), RunError>>>| durable.map(Effect::ItemAck).into_iter().collect::<Vec<_>>();
+        // The lead ended the command and has its answer: an agent that has reported owes no second report for it. One whose turn runs
+        // learns of it as of any other end.
+        let unwoken = card.as_ref().is_some_and(mixdog_tools::exec::ended_by_lead) && !self.turn_busy();
+        if unwoken {
+            completions::keep_unwoken(&mut entry);
+            // No turn follows to have the agents' list read again without the command.
+            self.deps.agent_signals.session_record(self.id.as_str());
+        }
+        if let Some(card) = card
+            && let Some(execution) = entry.get_mut("execution").and_then(Value::as_object_mut)
+        {
+            execution.insert("card".into(), card);
+        }
         // Queued by the listener that showed it (`execution-delivery.mjs` `suppressDisplay`).
         if let Some(card) = listened {
             entry["suppressDisplay"] = Value::Bool(true);

@@ -22,18 +22,19 @@ const MOVES =
 const place = (value) =>
   typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value;
 
-/** Things that have an id are compared by it: the lists stand in the order of the last use. */
-const byId = (value) =>
-  Array.isArray(value) && value.length > 0 && value.every((one) => typeof one?.id === 'string')
-    ? Object.fromEntries(value.map((one) => [one.id, one]))
-    : value;
+/** Things that have an id or a key are compared by it: the lists stand in the order of the last use, or of their names. */
+const byId = (value) => {
+  if (!Array.isArray(value) || !value.length) return value;
+  const name = ['id', 'key'].find((name) => value.every((one) => typeof one?.[name] === 'string'));
+  return name ? Object.fromEntries(value.map((one) => [one[name], one])) : value;
+};
 
 /**
- * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, and a `null` that
- * is not told any more is none either.
+ * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, also where it is
+ * counted, and a `null` that is not told any more is none either.
  */
 export function lost(was, is, path = '') {
-  if (MOVES.test(path)) return [];
+  if (MOVES.test(path) || (path.endsWith('/count') && is > was)) return [];
   if (was === null || typeof was !== 'object')
     return place(was) === place(is) || (was === null && is === undefined) ? [] : [{ path, was, is }];
   if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];

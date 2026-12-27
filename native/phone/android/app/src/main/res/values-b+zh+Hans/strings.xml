@@ -54,7 +54,12 @@
     <string name="channel_requests">授权请求</string>
     <string name="channel_staying">连接状态</string>
     <string name="close">关闭</string>
+    <string name="command_answer">回答命令的问题</string>
+    <string name="command_deaf">以当前的运行方式无法接收回答。</string>
     <string name="command_permissions">命令权限</string>
+    <string name="command_run_again">再次运行后，会在这里询问。</string>
+    <string name="command_waits">命令正在等待输入</string>
+    <string name="command_yes_no">回答是或否</string>
     <string name="compacted">对话已压缩</string>
     <string name="compacting">正在压缩对话</string>
     <string name="computer_choice">选择要使用的电脑</string>
@@ -130,6 +135,7 @@
     <string name="core_add_mcp_server">添加 MCP 服务器</string>
     <string name="core_add_to_favorites">添加到收藏夹</string>
     <string name="core_address">地址</string>
+    <string name="core_agent_call">调用代理</string>
     <string name="core_agent_cancellations">代理取消</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s 无法重新打开之前的会话，因此已将上方对话摘要后用于新会话。</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s 未连接到 Coy 的工具服务器，因此仅使用其自带工具运行。</string>
@@ -146,7 +152,10 @@
     <string name="core_agent_provider_does_not_run_model">%1$s（%2$s）不运行“%3$s”。</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s（%2$s）不运行“%3$s”。请在 %4$s（%5$s）下选择。</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s（%2$s）无法在此电脑上运行。</string>
-    <string name="core_agent_response">代理响应</string>
+    <plurals name="core_agent_replies">
+        <item quantity="other">%1$d 个代理响应</item>
+    </plurals>
+    <string name="core_agent_reply">代理响应</string>
     <string name="core_agent_responses">代理响应</string>
     <string name="core_agent_s_version_could_not_be_read">无法读取 %1$s 的版本。</string>
     <string name="core_agent_status">代理状态</string>
@@ -195,15 +204,15 @@
     <string name="core_call_tool">调用工具</string>
     <string name="core_calling_explore">调用 Explore</string>
     <string name="core_calling_several_tools">调用多个工具</string>
-    <string name="core_cancel_count_tasks">取消 %1$d 个任务</string>
-    <string name="core_cancel_task">取消任务</string>
     <string name="core_cancelled">已取消</string>
     <plurals name="core_change_count_files">
         <item quantity="other">更改 %1$d 个文件</item>
     </plurals>
+    <string name="core_check_agent_result">查看代理结果</string>
+    <string name="core_check_agent_status">查看代理状态</string>
     <string name="core_check_connection">检查连接</string>
-    <string name="core_check_count_tasks">检查 %1$d 个任务</string>
-    <string name="core_check_task">检查任务</string>
+    <string name="core_check_result">查看结果</string>
+    <string name="core_check_running_tasks">查看进行中的任务</string>
     <string name="core_check_that_the_address_and_the_port_are_right">请检查地址和端口是否正确，以及代理是否正在运行。</string>
     <string name="core_check_the_connection_then_try_again">请检查网络连接，然后重试。</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">请检查互联网连接。在公司网络或 VPN 中，可能需要代理。</string>
@@ -222,6 +231,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude 的安全机制判定此请求涉及网络安全工作，并中断了回答。请改写消息，或换用其他模型继续。加入 Anthropic 的 Cyber Verification Program 的账户较少被拦截。</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude 的安全机制判定此请求涉及破解常用加密技术的研究，并中断了回答。请改写消息，或换用其他模型继续。</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude 的安全机制判定此请求涉及加速前沿 AI 开发的工作，并中断了回答。请改写消息，或换用其他模型继续。</string>
+    <string name="core_clean_up_agents">清理代理</string>
     <string name="core_code_structure">查看代码结构</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">不使用代理的地址，以逗号分隔。</string>
     <string name="core_command">命令</string>
@@ -474,7 +484,6 @@
     <string name="core_instructions">指令</string>
     <string name="core_instructions_that_define_how_this_agent_works">定义此代理工作方式的说明。</string>
     <string name="core_instructions_that_define_how_this_skill_works">定义此技能工作方式的指令。</string>
-    <string name="core_interrupted">已中断</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">只回答一个问题，其提供商也会收到调用参数。无法回答时，由第二评判判定。</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">除非你在消息中明确提出了要求，否则会阻止这些调用。</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">无论对话内容如何，都会阻止这些调用。</string>
@@ -491,10 +500,10 @@
     <string name="core_let_through_up_to">允许通过的最高概率</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">只能使用小写字母（a 到 z）、数字、英文句点、连字符和下划线。保存后无法更改名称。</string>
     <string name="core_limits">限制</string>
+    <string name="core_list_agents">代理列表</string>
     <string name="core_list_count_directories">列出 %1$d 个目录</string>
     <string name="core_list_directory">列出目录</string>
     <string name="core_list_of_steps">步骤列表</string>
-    <string name="core_list_tasks">列出任务</string>
     <string name="core_loaded">已加载 %1$s</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">查找安全问题。不会修改文件。</string>
     <string name="core_makes_changes_features_fixes_and_tests">修改代码，添加功能、修复错误并编写测试。</string>
@@ -516,6 +525,7 @@
     <string name="core_memory_listing">列出记忆</string>
     <string name="core_memory_lookup">查找记忆</string>
     <string name="core_memory_saving">保存记忆</string>
+    <string name="core_merge_agent_changes">合并代理的更改</string>
     <string name="core_message_for_the_agent">给代理的消息</string>
     <string name="core_minimal">精简</string>
     <string name="core_model">模型</string>
@@ -531,6 +541,7 @@
     <string name="core_network">网络</string>
     <string name="core_never">从不</string>
     <string name="core_new_tasks_start_with_ultracode">开始新任务时开启 Ultracode</string>
+    <string name="core_no_answer">无回答</string>
     <string name="core_no_configured_model_matches">当前配置的模型中没有匹配项</string>
     <string name="core_no_list_of_decision_models_from_providers">未能获取判定专用模型列表的提供商：%1$s</string>
     <string name="core_no_output">无输出</string>
@@ -680,6 +691,8 @@
     <string name="core_status">状态</string>
     <string name="core_step_updates">更新步骤</string>
     <string name="core_still_notify_questions_and_approvals">仍然通知提问和批准</string>
+    <string name="core_stop_agent">停止代理</string>
+    <string name="core_stop_background_task">停止后台任务</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已达到停止钩子续行上限（%1$s 次），正在结束本轮。</string>
     <string name="core_sub_agents">子代理</string>
     <string name="core_summarize">总结</string>
@@ -825,8 +838,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">直接使用专业术语，不解释基础知识。</string>
     <string name="core_vibe_coder">氛围编码者</string>
     <string name="core_visualize">可视化</string>
-    <string name="core_wait_for_count_tasks">等待 %1$d 个任务</string>
-    <string name="core_wait_for_task">等待任务</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">等待限制重置或选择其他账户。</string>
     <string name="core_way_of_working">工作方式</string>
     <string name="core_web_search">网页搜索</string>
@@ -903,6 +914,9 @@
     <string name="dismissed">已关闭，未回答</string>
     <string name="edit_files">编辑文件</string>
     <string name="effort">推理强度</string>
+    <string name="enter">输入</string>
+    <string name="enter_code">输入验证码</string>
+    <string name="enter_password">输入密码</string>
     <string name="enter_secret">输入机密值</string>
     <string name="failed">失败</string>
     <string name="file">文件</string>
@@ -998,6 +1012,7 @@
     <string name="goes_on_at">将于 %1$s 继续</string>
     <string name="goes_on_day">将于 %1$s %2$s 继续</string>
     <string name="goes_on_tomorrow">将于明天 %1$s 继续</string>
+    <string name="hide_password">隐藏密码</string>
     <string name="home_empty">还没有任务</string>
     <string name="home_empty_how">在下方写下你想让 Coy 做的事，任务将在 %1$s 上开始。</string>
     <plurals name="hours_ago">
@@ -1005,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s 小时</string>
     <string name="increase">增加</string>
+    <string name="interrupted">已中断</string>
     <string name="just_now">刚刚</string>
     <string name="keep_connected">保持连接</string>
     <string name="keep_connected_why">即使没有正在运行的任务，也会保持连接，让你立即收到新请求。这样会增加耗电量。</string>
@@ -1056,6 +1072,7 @@
     <string name="name">名称</string>
     <string name="network_request">网络请求</string>
     <string name="new_task">新建任务</string>
+    <string name="no">否</string>
     <string name="no_longer_there">该项目已不存在。</string>
     <string name="no_network">手机未连接到网络</string>
     <string name="no_project">无项目</string>
@@ -1120,6 +1137,7 @@
     <string name="pair_version">Coy 版本不一致</string>
     <string name="pair_version_why">请更新电脑上的 Coy 和此应用，然后重新连接。</string>
     <string name="pair_where">请在电脑上的 Coy 中打开“设置” › “手机”，开始连接，然后将摄像头对准屏幕上的二维码。</string>
+    <string name="password">密码</string>
     <string name="permission_request">权限请求</string>
     <string name="phone_key">无法使用此手机的连接密钥</string>
     <string name="phone_key_why">请解锁手机后重试。</string>
@@ -1143,6 +1161,7 @@
     <string name="plan_updated">%1$s 前更新</string>
     <string name="plan_warning">即将用尽：%1$s</string>
     <string name="preparing">准备中</string>
+    <string name="private_answer">私有</string>
     <plurals name="questions">
         <item quantity="other">%1$d 个问题</item>
     </plurals>
@@ -1174,6 +1193,7 @@
     <string name="request_over_why">已在其他设备上回答，或已超过回答时限。</string>
     <string name="request_whole">查看完整请求</string>
     <string name="reset_default">恢复默认</string>
+    <string name="run_again">再次运行</string>
     <string name="run_command">运行命令</string>
     <string name="save">保存</string>
     <string name="search_models">搜索模型</string>
@@ -1205,6 +1225,7 @@
         <item quantity="other">查看全部 %1$d 行</item>
     </plurals>
     <string name="show_more">显示更多</string>
+    <string name="show_password">显示密码</string>
     <string name="start">开始</string>
     <string name="start_again">重新开始</string>
     <string name="start_refused">任务未能启动</string>
@@ -1227,6 +1248,7 @@
         <item quantity="other">使用了 %1$d 个工具</item>
     </plurals>
     <string name="stop">停止</string>
+    <string name="stop_command">停止命令</string>
     <string name="switched_to">已切换到 %1$s</string>
     <string name="system">系统</string>
     <string name="take_out">从消息中移除</string>
@@ -1248,9 +1270,11 @@
     <string name="turn_cancelled_after">%1$s 后取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="typed_answer">回答</string>
     <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>
+    <string name="verification_code">验证码</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>
     <string name="wait_not_cancelled">未能取消。请重试。</string>
@@ -1272,6 +1296,7 @@
     <string name="work_thinking">思考中</string>
     <string name="working">工作中</string>
     <string name="working_as_of">上次连接时仍在工作（%1$s）</string>
+    <string name="yes">是</string>
     <string name="yesterday">昨天</string>
     <string name="language" translatable="false">zh-Hans</string>
 </resources>

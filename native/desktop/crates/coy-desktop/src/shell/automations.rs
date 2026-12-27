@@ -30,10 +30,11 @@ impl Shell {
     /// Hands the page what the sessions of agents do.
     fn tell_automations(&mut self, cx: &mut Context<Self>) {
         let approvals = self.core.as_ref().map(|core| core.model.approvals()).unwrap_or_default();
+        let asking = self.core.as_ref().map(|core| core.model.asking()).unwrap_or_default();
         let lanes = self.core.as_ref().map(|core| core.model.lanes()).unwrap_or_default();
         let homes = self.sessions.of_agents().map(|session| {
             let lane = lanes.iter().find(|lane| lane.thread_id == session.id.as_str());
-            let marks = listing::marks(session, lane, &approvals);
+            let marks = listing::marks(session, lane, &approvals).and_commands(session.id.as_str(), &asking);
             let does = marks.waiting() || marks.working;
             does.then(|| (session.id.0.clone(), if marks.waiting() { Now::Asks } else { Now::Runs }))
         });

@@ -937,7 +937,7 @@ fn callback_of(event: &RunEvent, thread: &str) -> Option<Value> {
 /// - `Stage(Requesting)`: Node's admission scheduler and provider adapter raise it, and the recording's scripted `send` is neither.
 /// - `ToolCallObserved`: see `callbacks[ev=onAssistantToolCallObserved]` in [`NOT_COMPARED`].
 /// - `ToolCallArgsPreview`: a started call's streaming subject, shown live only; Node's live card had no callback for it.
-/// - `ToolArgsStreamed`, `AttemptDiscarded`: for the live output count only.
+/// - `ToolArgsStreamed`, `ThinkingTokens`, `AttemptDiscarded`: for the live output count only.
 /// - `TurnEffort(None)`: the turn's effort the run publishes when it starts; Node's `runtime.turnEffort` is a getter a client reads,
 ///   not a callback, and these routes carry no effort snapshot (any other value fails the replay).
 /// - `ExecutionCalls`: Node's `rememberSensitiveValues` is a store call, not a callback the recording saw; the calls are the batch's.
@@ -956,6 +956,7 @@ fn uncompared(event: &RunEvent) -> bool {
             | RunEvent::ToolCallObserved { .. }
             | RunEvent::ToolCallArgsPreview { .. }
             | RunEvent::ToolArgsStreamed(_)
+            | RunEvent::ThinkingTokens(_)
             | RunEvent::AttemptDiscarded { .. }
             | RunEvent::AttemptCallsCut
             | RunEvent::ExecutionCalls(_)
@@ -1377,7 +1378,7 @@ async fn drive(scenario: &Value, run: Run, harness: &Harness) -> Driven {
                 current_user_text: "go".to_owned(),
                 response_started: !calls.is_empty() || !results.is_empty(),
                 partial_assistant: String::new(),
-                partial_reasoning: String::new(),
+                thought: false,
                 phase: if calls.is_empty() { Phase::Streaming } else { Phase::Tools },
                 observed_tool_calls: calls,
                 observed_tool_results: results,

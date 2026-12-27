@@ -225,7 +225,8 @@ impl RowContent {
         Self::Tool {
             name: name.to_owned(),
             label: card.label_text.clone(),
-            summary: card.summary_text.clone(),
+            // A call that conducts an agent is about that agent.
+            summary: Some(&card.summary_text).filter(|text| !text.is_empty()).or(card.agent_tag.as_ref()).cloned().unwrap_or_default(),
             summary_is_prose: card.summary_is_prose,
             state: match reading::tool_state(card) {
                 reading::ToolState::Running => ToolState::Running,

@@ -881,6 +881,36 @@ async fn a_wake_whose_completions_another_turn_took_leaves_no_task_and_tells_nob
     assert_eq!(Arc::strong_count(&handoff), 1, "the job let its hand-off go");
 }
 
+/// A wake whose turn had nothing to say is no failure and no report: its task leaves the board and its owner is told nothing,
+/// though the shell it was for still runs. One that produced files reports them.
+#[tokio::test(start_paused = true)]
+async fn a_wake_that_ended_quietly_leaves_no_task_and_tells_nobody() {
+    backend();
+    let running = mixdog_agent::agent_tool::flow::seams::RunningTask {
+        task_id: "task-1".into(),
+        surface: "shell".into(),
+        label: "npm run dev".into(),
+        running_ms: Some(1_000),
+    };
+    let ended = |content: &str| {
+        let result = json!({ "content": content, "termination": "quiet" });
+        json!([{ "terminal": result }, { "return": result }])
+    };
+    let rig = rig(&send_scenario("process", false, ended("")), None);
+    rig.shared.running.lock().unwrap().push(running);
+    rig.send.wake_worker("sess_w1", Box::new(())).await.expect("woken");
+    settle().await;
+    settle().await;
+    assert!(rig.shared.board.list_jobs(&Scope::default()).is_empty());
+    assert!(told(&rig).is_empty(), "{:?}", told(&rig));
+
+    let rig = self::rig(&send_scenario("process", false, ended("out/report.md")), None);
+    rig.send.wake_worker("sess_w1", Box::new(())).await.expect("woken");
+    settle().await;
+    settle().await;
+    assert!(told(&rig).iter().any(|t| t.contains("out/report.md")), "{:?}", told(&rig));
+}
+
 /// The agent tool answers a bad request as text: an unknown type and a task that is not there.
 #[tokio::test(start_paused = true)]
 async fn the_agent_tool_answers_a_bad_request_as_an_error_text() {
@@ -935,7 +965,7 @@ async fn the_roster_and_the_status_cards_read_the_jobs_the_way_the_rules_say() {
     let spawning = ask(json!({ "type": "read", "task_id": "task_d" })).await;
     assert_eq!(
         spawning,
-        "agent task: task_d\nstatus: running\ntype: spawn\ntarget: x\nworker: running/spawning\nlast_progress: spawning worker session\ndiagnostic: worker session not started yet\nstarted: 2026-03-01 10:00:00Z\nelapsed: 0s (running)\nnotification: completion will be delivered automatically."
+        "agent task: task_d\nstatus: running\ntype: spawn\ntarget: x\nworker: running/spawning\nlast_progress: spawning worker session\ndiagnostic: worker session not started yet\nstarted: 2026-03-01 10:00:00Z\nelapsed: 0s (running)\nnotification: on completion"
     );
     let respawned = ask(json!({ "type": "read", "task_id": "task_b" })).await;
     assert!(
@@ -1907,7 +1937,9 @@ async fn queued_followup_running_as_its_own_later_turn_notifies_owner() {
     let notices = lock(&owner.0).clone();
     assert_eq!(notices.len(), 1, "queued follow-up turn must notify owner once: {notices:?}");
     assert!(
-        notices[0].contains("<status>completed</status>") && notices[0].contains("<tag>scout</tag>") && notices[0].contains("queued follow-up answer"),
+        notices[0].contains("<status>completed</status>")
+            && notices[0].contains("<summary>Agent \"scout\"</summary>")
+            && notices[0].contains("queued follow-up answer"),
         "{}",
         notices[0]
     );

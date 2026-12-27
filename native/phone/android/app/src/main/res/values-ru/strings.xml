@@ -54,7 +54,12 @@
     <string name="channel_requests">Запросы разрешений</string>
     <string name="channel_staying">Состояние подключения</string>
     <string name="close">Закрыть</string>
+    <string name="command_answer">Ответьте на вопрос команды</string>
+    <string name="command_deaf">В текущем запуске команда не может принять ответ.</string>
     <string name="command_permissions">Разрешения для команд</string>
+    <string name="command_run_again">После повторного запуска вопрос появится здесь.</string>
+    <string name="command_waits">Команда ожидает ввода</string>
+    <string name="command_yes_no">Ответьте «да» или «нет»</string>
     <string name="compacted">Беседа сжата</string>
     <string name="compacting">Сжатие беседы</string>
     <string name="computer_choice">Компьютер для работы</string>
@@ -133,6 +138,7 @@
     <string name="core_add_mcp_server">Добавить сервер MCP</string>
     <string name="core_add_to_favorites">Добавить в избранное</string>
     <string name="core_address">Адрес</string>
+    <string name="core_agent_call">Вызов агента</string>
     <string name="core_agent_cancellations">Отмены агентов</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s не смог повторно открыть предыдущую сессию, поэтому диалог выше был суммирован для новой.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s не подключился к серверу инструментов Coy и работает только со своими инструментами.</string>
@@ -149,7 +155,13 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) не запускает «%3$s».</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) не запускает «%3$s». Выберите её в %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) не работает на этом компьютере.</string>
-    <string name="core_agent_response">Ответ агента</string>
+    <plurals name="core_agent_replies">
+        <item quantity="one">%1$d ответ агента</item>
+        <item quantity="few">%1$d ответа агентов</item>
+        <item quantity="many">%1$d ответов агентов</item>
+        <item quantity="other">%1$d ответа агентов</item>
+    </plurals>
+    <string name="core_agent_reply">Ответ агента</string>
     <string name="core_agent_responses">Ответы агентов</string>
     <string name="core_agent_s_version_could_not_be_read">Не удалось определить версию %1$s.</string>
     <string name="core_agent_status">Статус агента</string>
@@ -198,8 +210,6 @@
     <string name="core_call_tool">Вызов инструмента</string>
     <string name="core_calling_explore">Вызов Explore</string>
     <string name="core_calling_several_tools">Вызов нескольких инструментов</string>
-    <string name="core_cancel_count_tasks">Отменить задач: %1$d</string>
-    <string name="core_cancel_task">Отменить задачу</string>
     <string name="core_cancelled">отменено</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Изменить %1$d файл</item>
@@ -207,9 +217,11 @@
         <item quantity="many">Изменить %1$d файлов</item>
         <item quantity="other">Изменить %1$d файлов</item>
     </plurals>
+    <string name="core_check_agent_result">Проверка результата агента</string>
+    <string name="core_check_agent_status">Проверка состояния агента</string>
     <string name="core_check_connection">Проверка подключения</string>
-    <string name="core_check_count_tasks">Проверок задач: %1$d</string>
-    <string name="core_check_task">Проверка задачи</string>
+    <string name="core_check_result">Проверка результата</string>
+    <string name="core_check_running_tasks">Проверка выполняемых задач</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Убедитесь, что адрес и порт указаны верно, а прокси работает.</string>
     <string name="core_check_the_connection_then_try_again">Проверьте соединение и повторите попытку.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Проверьте подключение к интернету. В корпоративной сети или VPN может понадобиться прокси.</string>
@@ -228,6 +240,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Система защиты Claude сочла запрос связанным с кибербезопасностью и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью. Аккаунты участников Cyber Verification Program от Anthropic блокируются реже.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Система защиты Claude сочла запрос связанным с исследованиями по взлому распространённых шифров и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Система защиты Claude сочла, что запрос ускоряет разработку передовых систем ИИ, и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью.</string>
+    <string name="core_clean_up_agents">Очистка агентов</string>
     <string name="core_code_structure">Структура кода</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Адреса без прокси, через запятую.</string>
     <string name="core_command">Команда</string>
@@ -486,7 +499,7 @@
     <string name="core_find_count_paths">Поиск путей: %1$d</string>
     <string name="core_find_count_symbols">Поиск символов: %1$d</string>
     <string name="core_find_files">Поиск файлов</string>
-    <string name="core_find_files_for_count_patterns">Найти файлы по шаблонам: %1$d</string>
+    <string name="core_find_files_for_count_patterns">Поиск файлов по шаблонам: %1$d</string>
     <string name="core_find_information_from_previous_conversations">Поиск информации в предыдущих беседах.</string>
     <string name="core_find_path">Поиск пути</string>
     <string name="core_find_symbol">Поиск символа</string>
@@ -555,7 +568,6 @@
     <string name="core_instructions">Инструкции</string>
     <string name="core_instructions_that_define_how_this_agent_works">Инструкции, определяющие работу этого агента.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Инструкции, определяющие работу этого навыка.</string>
-    <string name="core_interrupted">Прервано</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Отвечает на один вопрос, и его провайдер получает аргументы вызова. Если ответить не может, решает второй судья.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Модель блокирует эти вызовы, если вы прямо не попросили о них в сообщениях.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Модель блокирует эти вызовы независимо от содержания беседы.</string>
@@ -572,10 +584,10 @@
     <string name="core_let_through_up_to">Пропускать до</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Допустимы латинские буквы от a до z, цифры, точки, дефисы и знаки подчёркивания. После сохранения имя изменить нельзя.</string>
     <string name="core_limits">Ограничения</string>
+    <string name="core_list_agents">Список агентов</string>
     <string name="core_list_count_directories">Просмотр каталогов: %1$d</string>
     <string name="core_list_directory">Просмотр каталога</string>
     <string name="core_list_of_steps">Список шагов</string>
-    <string name="core_list_tasks">Список задач</string>
     <string name="core_loaded">Загружено: %1$s</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Ищет проблемы с безопасностью. Не изменяет файлы.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Вносит изменения в код: добавляет функции, исправляет ошибки и пишет тесты.</string>
@@ -597,6 +609,7 @@
     <string name="core_memory_listing">Список памяти</string>
     <string name="core_memory_lookup">Поиск в памяти</string>
     <string name="core_memory_saving">Сохранение в памяти</string>
+    <string name="core_merge_agent_changes">Слияние изменений агента</string>
     <string name="core_message_for_the_agent">Сообщение для агента</string>
     <string name="core_minimal">Минимальный</string>
     <string name="core_model">Модель</string>
@@ -612,6 +625,7 @@
     <string name="core_network">Сеть</string>
     <string name="core_never">Никогда</string>
     <string name="core_new_tasks_start_with_ultracode">Начинать новые задачи с включённым Ultracode</string>
+    <string name="core_no_answer">Нет ответа</string>
     <string name="core_no_configured_model_matches">Ни одна настроенная модель не подходит</string>
     <string name="core_no_list_of_decision_models_from_providers">Нет списка моделей решений от: %1$s</string>
     <string name="core_no_output">Нет вывода</string>
@@ -669,7 +683,7 @@
     <string name="core_quiet_hours_start">Начало тихих часов</string>
     <string name="core_rate_limited">превышен лимит запросов</string>
     <string name="core_reaction">Реакция</string>
-    <string name="core_read_count_files">Прочитано файлов: %1$d</string>
+    <string name="core_read_count_files">Чтение файлов: %1$d</string>
     <string name="core_read_create_and_edit_pdf_documents">Читайте, создавайте и редактируйте PDF-документы.</string>
     <string name="core_read_file">Чтение файла</string>
     <string name="core_reading_the_project">Изучение проекта</string>
@@ -698,7 +712,7 @@
         <item quantity="many">Выполнить %1$d команд</item>
         <item quantity="other">Выполнить %1$d команды</item>
     </plurals>
-    <string name="core_run_count_git_commands">Выполнено команд Git: %1$d</string>
+    <string name="core_run_count_git_commands">Выполнение команд Git: %1$d</string>
     <string name="core_run_git_command">Выполнение команды Git</string>
     <string name="core_running">Выполняется</string>
     <string name="core_running_commands">Выполнение команд</string>
@@ -724,7 +738,7 @@
     <string name="core_search_code">Поиск в коде</string>
     <string name="core_search_count_patterns">Поиск по %1$d шаблонам</string>
     <string name="core_search_web">Поиск в интернете</string>
-    <string name="core_search_web_count_times">Поисков в интернете: %1$d</string>
+    <string name="core_search_web_count_times">Поиск в интернете: %1$d</string>
     <string name="core_searches_the_project_and_says_where_things_are">Ищет по проекту и подсказывает, где что находится.</string>
     <string name="core_second_judge">Второй судья</string>
     <string name="core_select_the_specific_account_to_sign_in">Выберите конкретный аккаунт для входа.</string>
@@ -758,12 +772,14 @@
     <string name="core_skills">Навыки</string>
     <string name="core_something_went_wrong">Что-то пошло не так.</string>
     <string name="core_stage_changes">Индексация изменений</string>
-    <string name="core_stage_count_changes">Добавить в индекс изменений: %1$d</string>
+    <string name="core_stage_count_changes">Индексация изменений: %1$d</string>
     <string name="core_stale">Зависло</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Время начала и окончания совпадает, поэтому тихие часы действуют весь день.</string>
     <string name="core_status">Статус</string>
     <string name="core_step_updates">Обновления шагов</string>
     <string name="core_still_notify_questions_and_approvals">Уведомлять о вопросах и одобрениях</string>
+    <string name="core_stop_agent">Остановка агента</string>
+    <string name="core_stop_background_task">Остановка фоновой задачи</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Достигнут лимит продолжений хука остановки (%1$s); ход завершается.</string>
     <string name="core_sub_agents">Субагенты</string>
     <string name="core_summarize">Кратко изложить</string>
@@ -909,8 +925,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Использует технические термины и не объясняет основы.</string>
     <string name="core_vibe_coder">Вайб-кодер</string>
     <string name="core_visualize">Визуализация</string>
-    <string name="core_wait_for_count_tasks">Ждать задач: %1$d</string>
-    <string name="core_wait_for_task">Ждать задачу</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Дождитесь сброса лимита или выберите другой аккаунт.</string>
     <string name="core_way_of_working">Порядок работы</string>
     <string name="core_web_search">Веб-поиск</string>
@@ -987,6 +1001,9 @@
     <string name="dismissed">Закрыто без ответа</string>
     <string name="edit_files">Редактирование файлов</string>
     <string name="effort">Уровень рассуждений</string>
+    <string name="enter">Ввести</string>
+    <string name="enter_code">Введите код подтверждения</string>
+    <string name="enter_password">Введите пароль</string>
     <string name="enter_secret">Ввести секретное значение</string>
     <string name="failed">Сбой</string>
     <string name="file">Файл</string>
@@ -1091,6 +1108,7 @@
     <string name="goes_on_at">Продолжится в %1$s</string>
     <string name="goes_on_day">Продолжится: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Продолжится завтра в %1$s</string>
+    <string name="hide_password">Скрыть пароль</string>
     <string name="home_empty">Задач пока нет</string>
     <string name="home_empty_how">Напишите ниже, что нужно сделать. Coy начнёт работу на компьютере «%1$s».</string>
     <plurals name="hours_ago">
@@ -1101,6 +1119,7 @@
     </plurals>
     <string name="hours_short">%1$s ч</string>
     <string name="increase">Увеличить</string>
+    <string name="interrupted">Прервано</string>
     <string name="just_now">Только что</string>
     <string name="keep_connected">Поддерживать подключение</string>
     <string name="keep_connected_why">Связь сохраняется, даже когда нет активных задач. Новые запросы приходят сразу, но батарея разряжается быстрее.</string>
@@ -1155,6 +1174,7 @@
     <string name="name">Имя</string>
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
+    <string name="no">Нет</string>
     <string name="no_longer_there">Больше не существует.</string>
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
@@ -1219,6 +1239,7 @@
     <string name="pair_version">Версии Coy не совпадают</string>
     <string name="pair_version_why">Обновите Coy на компьютере и это приложение, затем подключитесь снова.</string>
     <string name="pair_where">В Coy на компьютере откройте «Настройки» › «Телефон» и начните подключение. Наведите камеру на появившийся код.</string>
+    <string name="password">Пароль</string>
     <string name="permission_request">Запрос разрешения</string>
     <string name="phone_key">Не удаётся использовать ключ подключения телефона</string>
     <string name="phone_key_why">Разблокируйте телефон и повторите попытку.</string>
@@ -1242,6 +1263,7 @@
     <string name="plan_updated">обновлено %1$s назад</string>
     <string name="plan_warning">Лимиты почти исчерпаны: %1$s</string>
     <string name="preparing">Подготовка</string>
+    <string name="private_answer">Приватный</string>
     <plurals name="questions">
         <item quantity="one">%1$d вопрос</item>
         <item quantity="few">%1$d вопроса</item>
@@ -1279,6 +1301,7 @@
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>
     <string name="request_whole">Показать целиком</string>
     <string name="reset_default">Сбросить по умолчанию</string>
+    <string name="run_again">Запустить снова</string>
     <string name="run_command">Выполнение команды</string>
     <string name="save">Сохранить</string>
     <string name="search_models">Искать модели</string>
@@ -1313,6 +1336,7 @@
         <item quantity="other">Показать %1$d строки</item>
     </plurals>
     <string name="show_more">Показать больше</string>
+    <string name="show_password">Показать пароль</string>
     <string name="start">Начать</string>
     <string name="start_again">Начать заново</string>
     <string name="start_refused">Задача не запущена</string>
@@ -1347,6 +1371,7 @@
         <item quantity="other">Использовано %1$d инструмента</item>
     </plurals>
     <string name="stop">Стоп</string>
+    <string name="stop_command">Остановка команды</string>
     <string name="switched_to">Переключено на %1$s</string>
     <string name="system">Система</string>
     <string name="take_out">Убрать из сообщения</string>
@@ -1368,9 +1393,11 @@
     <string name="turn_cancelled_after">Отменено через %1$s</string>
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
+    <string name="typed_answer">Ответ</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
+    <string name="verification_code">Код подтверждения</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>
     <string name="wait_not_cancelled">Не удалось отменить. Повторите попытку.</string>
@@ -1392,6 +1419,7 @@
     <string name="work_thinking">Думает</string>
     <string name="working">Работает</string>
     <string name="working_as_of">При последней связи задача выполнялась (%1$s)</string>
+    <string name="yes">Да</string>
     <string name="yesterday">Вчера</string>
     <string name="language" translatable="false">ru</string>
 </resources>

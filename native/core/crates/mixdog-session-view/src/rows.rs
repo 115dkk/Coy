@@ -19,6 +19,7 @@ use mixdog_js::slice_utf16;
 use mixdog_js::to_number;
 use mixdog_js::utf16_len;
 use mixdog_js::value_to_string;
+use mixdog_protocol::short_note::{names_task, short_id};
 use mixdog_protocol::text_class::parse_task_notification;
 use mixdog_view_model::errors::err_text::PresentOptions;
 use mixdog_view_model::errors::err_text::present_error_text;
@@ -35,12 +36,16 @@ use mixdog_view_model::results::status::with_cancelled_result_marker;
 use mixdog_view_model::results::summary::summarize_tool_result;
 use mixdog_view_model::tool_contract::is_transcript_hidden_control_tool_name;
 use mixdog_view_model::tool_contract::is_transcript_hidden_tool_item;
+use mixdog_view_model::tool_primitives::DEFAULT_SUMMARY_MAX;
+use mixdog_view_model::tool_primitives::normalize_tool_name;
+use mixdog_view_model::tool_primitives::parse_tool_args;
 use mixdog_view_model::tool_primitives::tool_call_display_identity;
 use mixdog_view_model::tool_status::tool_result_terminal_status;
 use mixdog_view_model::tool_surface::AggregateEntry;
 use mixdog_view_model::tool_surface::aggregate_done_categories_steps;
 use mixdog_view_model::tool_surface::aggregate_tool_category_entries;
 use mixdog_view_model::tool_surface::is_task_wait_tool_call;
+use mixdog_view_model::tool_surface::summarize_tool_args;
 use mixdog_view_model::tool_work_units::classify_tool_category;
 use serde_json::Map;
 use serde_json::Value;
@@ -502,7 +507,7 @@ fn row_body(item: &Value, meta: Opt) -> Option<Row> {
 
 /// The `turndone` row of a turn end (turn.mjs `turnDoneItem`, restore.mjs `restoredTranscriptItems` for a stored completion): the
 /// typed members are the row's own attributes, and what only the live end states (`outputTokens`, `thinkingElapsedMs`, `toolCount`,
-/// `attemptId`, `completionVerb`) is `meta.ext`, applied last by `row_of`.
+/// `thoughtShown`, `attemptId`, `completionVerb`) is `meta.ext`, applied last by `row_of`.
 fn turn_end_row(item: &Value, meta: Opt) -> Value {
     let item_ref = Some(item);
     let mut row = Map::new();
@@ -679,7 +684,9 @@ fn restore_member_metadata(tool_members: &mut [Value], members: &[Member<'_>], y
 /// card, shaped exactly like the live turn's (restore.mjs `buildRestoredAggregateItem`), and drops the tool rows the transcript
 /// hides. A non-tool row ends a run.
 pub fn merge_tool_rows(rows: &[RowRef<'_>]) -> Vec<Value> {
-    merge_tool_rows_steps(rows, || {})
+    let mut starts = StartedTasks::default();
+    rows.iter().for_each(|row| starts.add(row.value));
+    merge_tool_rows_steps(rows, &starts, || {})
 }
 
 /// `isTranscriptHiddenToolRow`: decides tool-row visibility from the normalized call identity, matching
@@ -695,11 +702,16 @@ fn is_transcript_hidden_tool_row(value: &Value) -> bool {
     if fld(Some(value), "imported") == Some(&Value::Bool(true)) {
         return false;
     }
+    // The mark speaks for a call without a result; the result, once there, decides alone.
+    if fld(Some(value), "skillShown") == Some(&Value::Bool(true)) && mixdog_js::js_trim(text(fld(Some(value), "result"))).is_empty() {
+        return false;
+    }
     is_transcript_hidden_tool_item(value)
 }
 
 /// `merge_tool_rows` in steps: `yield_point` is called every `ROWS_PER_STEP` rows so a long transcript merges in budgeted turns.
-pub fn merge_tool_rows_steps(rows: &[RowRef<'_>], mut yield_point: impl FnMut()) -> Vec<Value> {
+/// `starts`: the tasks the rows started.
+pub fn merge_tool_rows_steps(rows: &[RowRef<'_>], starts: &StartedTasks, mut yield_point: impl FnMut()) -> Vec<Value> {
     let mut merged: Vec<Value> = Vec::new();
     // A live card's header is sealed (`finalizeToolHeaders`, header-sync.mjs:13-31) once the block it is in ends: the turn's next
     // non-tool row (`clearAggregateContinuation` at assistant text, a steer or a compact, turn.mjs:256,322; the turn's end,
@@ -758,9 +770,88 @@ pub fn merge_tool_rows_steps(rows: &[RowRef<'_>], mut yield_point: impl FnMut())
             map.insert("headerFinalized".to_owned(), json!(sealed));
         }
     }
+    for card in &mut merged {
+        starts.name(card);
+        if let Some(Value::Array(members)) = card.get_mut("toolMembers") {
+            members.iter_mut().for_each(|member| starts.name(member));
+        }
+    }
     merged
 }
 
+/// The tasks the rows of a transcript started, by what a `task` call can name them by: the task's id, its short one, its
+/// agent's tag. A start never changes, so one whose row is gone may stay.
+#[derive(Default)]
+pub struct StartedTasks(Map<String, Value>);
+
+impl StartedTasks {
+    pub(crate) fn from_value(value: Value) -> Self {
+        Self(if let Value::Object(starts) = value { starts } else { Map::new() })
+    }
+
+    pub(crate) fn into_value(self) -> Value {
+        Value::Object(self.0)
+    }
+
+    /// Takes in what `row` left running, if it did.
+    pub(crate) fn add(&mut self, row: &Value) {
+        let Some((id, kind, label)) = started_by(row) else { return };
+        let start = json!({ "id": id, "kind": kind, "label": label });
+        if kind == "agent" && !label.is_empty() {
+            self.0.insert(label, start.clone());
+        }
+        let short = short_id(&id);
+        if short != id {
+            self.0.insert(short, start.clone());
+        }
+        self.0.insert(id, start);
+    }
+
+    /// The start of the task `given` names.
+    fn get(&self, given: &str) -> Option<&Value> {
+        let start = self.0.get(given).or_else(|| self.0.get(given.get(..SHORT_ID_LEN)?))?;
+        let named = text(start.get("kind")) == "agent" && text(start.get("label")) == given;
+        (named || names_task(text(start.get("id")), given)).then_some(start)
+    }
+
+    /// Gives the card of a `task` call the kind and the words of the call that started its task (`startedTask`), which it
+    /// shows in place of the id.
+    fn name(&self, card: &mut Value) {
+        if normalize_tool_name(text(fld(Some(card), "name"))) != "task" {
+            return;
+        }
+        let args = parse_tool_args(fld(Some(card), "args").unwrap_or(&Value::Null));
+        if let (Some(start), Value::Object(map)) = (self.get(js_trim(text(fld(Some(&args), "task_id")))), card) {
+            map.insert("startedTask".to_owned(), json!({ "kind": start["kind"], "label": start["label"] }));
+        }
+    }
+}
+
+/// The length of a short id.
+const SHORT_ID_LEN: usize = 7;
+
+/// What `row` left running: the task's id, the kind of its call and the call's own summary (an agent's: its tag).
+fn started_by(row: &Value) -> Option<(String, &'static str, String)> {
+    let row = Some(row);
+    let result = text(fld(row, "result"));
+    let id = match result.strip_prefix("background task\n") {
+        Some(block) => block.lines().find_map(|line| line.strip_prefix("task_id: "))?,
+        None => result.strip_prefix("agent task: ")?.lines().next()?,
+    };
+    let name = text(fld(row, "name"));
+    let args = parse_tool_args(fld(row, "args").unwrap_or(&Value::Null));
+    if normalize_tool_name(name) == "task" || text(fld(Some(&args), "type")) == "result" {
+        return None;
+    }
+    let category = classify_tool_category(name, &args);
+    if category == "Agent" {
+        let target = || result.lines().find_map(|line| line.strip_prefix("target: ")?.split(' ').next()).filter(|tag| *tag != "-");
+        let tag = Some(text(fld(Some(&args), "tag"))).filter(|tag| !tag.is_empty()).or_else(target).unwrap_or_default();
+        return Some((id.to_owned(), "agent", tag.to_owned()));
+    }
+    let kind = if category == "Shell" { "command" } else { "tool" };
+    Some((id.to_owned(), kind, summarize_tool_args(name, &args, DEFAULT_SUMMARY_MAX)))
+}
 /// A run of any length aggregates in steps too: one step per `ROWS_PER_STEP` of its members.
 fn flush(run: Option<Run<'_>>, merged: &mut Vec<Value>, live_cards: &mut Vec<(usize, bool)>, yield_point: &mut impl FnMut()) {
     let Some(Run { members, live, .. }) = run else { return };
@@ -1480,6 +1571,7 @@ fn room_row_text(room: Opt, body: &str) -> String {
     let who = [names.as_str(), text(fld(room, "name")), text(fld(room, "speaker"))].into_iter().find(|name| !name.is_empty()).unwrap_or("agent");
     match text(fld(room, "kind")) {
         "user" | "speech" => body.to_owned(),
+        "notice" => format!("{who} · {body}"),
         "pass" if truthy(fld(room, "failed")) => format!("{who} · no reply"),
         "pass" => format!("{who} · pass"),
         "cap" if truthy(fld(room, "usage")) => "Paused: the usage limit was reached.".to_owned(),
@@ -1953,6 +2045,9 @@ mod tests {
         assert_eq!(row["room"]["id"], "m1");
         let pass = json!({ "type": "roomRow", "id": "r2", "room": { "kind": "pass", "name": "bo", "failed": true }, "meta": {} });
         assert_eq!(row_of(&pass).unwrap().value["text"], "bo · no reply");
+        let notice = json!({ "type": "roomRow", "id": "r4", "text": "1 image was not sent.", "room": { "kind": "notice", "name": "bo", "code": "provider-images-not-sent", "params": { "count": "1" } }, "meta": {} });
+        let row = row_of(&notice).unwrap().value;
+        assert_eq!((row["text"].clone(), row["room"]["code"].clone()), (json!("bo · 1 image was not sent."), json!("provider-images-not-sent")));
         let user = json!({ "type": "roomRow", "id": "r3", "text": "yo", "room": { "kind": "user", "fromSession": true }, "meta": { "messageId": "m3" } });
         let row = row_of(&user).unwrap().value;
         assert_eq!((row["kind"].clone(), row["id"].clone(), row["sender"].clone()), (json!("user"), json!("m3"), json!("lead")));
@@ -1994,6 +2089,45 @@ mod tests {
         assert_eq!(counted(call("c", "completed", Some("ok"))), (json!(1), json!(1)));
     }
 
+    /// The card of a `task` call names the command, query or agent of the call that started its task, and never the id.
+    #[test]
+    fn a_task_card_names_what_started_its_task() {
+        let done = |id: &str, name: &str, input: Value, output: &str| json!({ "type": "toolCall", "id": id, "name": name, "input": input, "output": output, "meta": { "status": "completed" } });
+        let started = [
+            done("s", "shell", json!({ "command": "npm run dev" }), "background task\ntask_id: task-call_11\nstatus: running\nstarted in the background"),
+            done("a", "agent", json!({ "type": "spawn", "tag": "rev" }), "agent task: task_agent_1\nstatus: running\ntype: spawn\ntarget: rev sess_1"),
+        ];
+        let card = |args: Value| {
+            let mut items = started.to_vec();
+            items.push(json!({ "type": "agentMessage", "id": "m", "text": "Now." }));
+            items.push(done("t", "task", args, "status: completed"));
+            let row = merged(&items).pop().expect("the task's card");
+            let model = mixdog_view_model::card_model::derive_tool_card_model(&row, &mixdog_view_model::card_model::card_input::CardOptions::default());
+            (model["labelText"].as_str().unwrap_or_default().to_owned(), model["summaryText"].as_str().unwrap_or_default().to_owned())
+        };
+        let words = |label: &str, summary: &str| (label.to_owned(), summary.to_owned());
+        assert_eq!(card(json!({ "action": "read", "task_id": "bf8cjx5" })), words("Check result", "npm run dev"));
+        assert_eq!(card(json!({ "action": "cancel", "task_id": "bf8cjx5" })), words("Stop command", "npm run dev"));
+        assert_eq!(card(json!({ "action": "read", "task_id": "rev" })), words("Check result", "rev"));
+        assert_eq!(card(json!({ "action": "cancel", "task_id": "task_agent_1" })), words("Stop agent", "rev"));
+        assert_eq!(card(json!({ "action": "read", "task_id": "bvonu4i" })), words("Check result", ""));
+        assert_eq!(card(json!({ "action": "list" })), words("Check running tasks", ""));
+    }
+
+    #[test]
+    fn the_calls_of_one_task_card_each_hold_the_task_they_name() {
+        let done = |id: &str, name: &str, input: Value, output: &str| json!({ "type": "toolCall", "id": id, "name": name, "input": input, "output": output, "meta": { "status": "completed" } });
+        let cards = merged(&[
+            done("s", "shell", json!({ "command": "npm test" }), "background task\ntask_id: task-call_11\nstatus: running"),
+            json!({ "type": "agentMessage", "id": "m", "text": "Now." }),
+            done("t1", "task", json!({ "action": "read", "task_id": "bf8cjx5" }), "ok"),
+            done("t2", "task", json!({ "action": "read", "task_id": "bvonu4i" }), "ok"),
+        ]);
+        let members = cards[2]["toolMembers"].as_array().expect("both calls");
+        assert_eq!(members[0]["startedTask"], json!({ "kind": "command", "label": "npm test" }));
+        assert_eq!(members[1].get("startedTask"), None);
+    }
+
     #[test]
     fn hidden_control_tools_and_task_waits_give_no_row() {
         assert!(row_of(&json!({ "type": "toolCall", "id": "t", "name": "todo", "input": {}, "meta": { "status": "completed" } })).is_none());
@@ -2023,6 +2157,14 @@ mod tests {
         assert_eq!(user_skill.len(), 1);
         let failed_skill = merged(&[skill("s-fail", "failed", Some("Error: unknown skill"), true)]);
         assert_eq!(failed_skill.len(), 1);
+        let marked = |status: &str, output: Option<&str>| {
+            let mut item = skill("s-shown", status, output, output.is_some());
+            item["meta"]["ext"] = json!({ "skillShown": true });
+            merged(&[item]).len()
+        };
+        assert_eq!(marked("interrupted", None), 1, "a card shown from the call on stays without a result");
+        assert_eq!(marked("completed", Some("Loaded skill: mine")), 1);
+        assert_eq!(marked("completed", Some("Loaded built-in skill: pdf")), 0, "the result says what was loaded");
 
         let marker = "[ran tools: Skill ×1]";
         let imported = json!({

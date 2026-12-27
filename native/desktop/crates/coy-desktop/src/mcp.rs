@@ -19,7 +19,6 @@ use gpui_kit::component::{Disableable, Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::{CallOptions, ClientError, ConnectionStatus, ProtocolClient, engine::Client};
-use mixdog_protocol::SectionName;
 use serde_json::{Map, Value, json};
 
 use crate::account::{SignInTarget, error_text};
@@ -49,6 +48,18 @@ pub fn failure_key(error: &ClientError) -> Option<&'static str> {
 
 async fn call(client: Arc<Client>, method: &'static str, params: Value) -> Result<Value, ClientError> {
     client.call_raw(method, params, CallOptions::default()).await
+}
+
+/// What the person's configuration holds under the name of each server of `answer`. The core gives it to one who asks for that server alone,
+/// since it can hold keys.
+async fn configs(client: &Arc<Client>, answer: &Value) -> Value {
+    let mut configs = serde_json::Map::new();
+    for name in answer["servers"].as_array().into_iter().flatten().filter(|row| row["configured"] == true).filter_map(|row| row["name"].as_str()) {
+        if let Ok(mut saved) = call(client.clone(), "mcp/getMcpServerConfig", json!({ "name": name })).await {
+            configs.insert(name.to_owned(), saved["config"].take());
+        }
+    }
+    Value::Object(configs)
 }
 
 /// Why a server is not connected, as far as the core's text tells.
@@ -430,6 +441,8 @@ pub struct McpPanel {
     core: Option<Core>,
     /// `None` until the core has listed them.
     servers: Option<Vec<Server>>,
+    /// Their entries in the person's configuration, by their names ([`configs`]).
+    configs: Value,
     forms: Forms<Form>,
     /// The servers with a change on its way, and how their switch will stand after it.
     changing: BTreeMap<String, Option<bool>>,
@@ -444,7 +457,17 @@ pub struct McpPanel {
 
 impl McpPanel {
     pub fn new(core: Option<Core>) -> Self {
-        McpPanel { core, servers: None, forms: Forms::default(), changing: BTreeMap::new(), error: None, reads: 0, drawn: false, following: None }
+        McpPanel {
+            core,
+            servers: None,
+            configs: Value::Null,
+            forms: Forms::default(),
+            changing: BTreeMap::new(),
+            error: None,
+            reads: 0,
+            drawn: false,
+            following: None,
+        }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
@@ -471,7 +494,13 @@ impl McpPanel {
                     Some(panel.reads)
                 });
                 let Ok(Some(read)) = read else { break };
-                let answer = core.spawn(call(core.client.clone(), "mcp/mcpStatus", json!({}))).await;
+                let client = core.client.clone();
+                let asked = core.spawn(async move {
+                    let answer = call(client.clone(), "mcp/mcpStatus", json!({})).await?;
+                    let configs = configs(&client, &answer).await;
+                    Ok((answer, configs))
+                });
+                let answer = asked.await;
                 let Ok(pause) = this.update(cx, |panel, cx| panel.answered(read, answer, cx)) else { break };
                 cx.background_executor().timer(pause).await;
             }
@@ -484,9 +513,10 @@ impl McpPanel {
         cx.notify();
     }
 
-    fn answered(&mut self, read: usize, answer: Option<Result<Value, ClientError>>, cx: &mut Context<Self>) -> Duration {
+    fn answered(&mut self, read: usize, answer: Option<Result<(Value, Value), ClientError>>, cx: &mut Context<Self>) -> Duration {
         match answer {
-            Some(Ok(answer)) if read == self.reads => {
+            Some(Ok((answer, configs))) if read == self.reads => {
+                self.configs = configs;
                 if self.servers.is_none() {
                     self.error = None;
                 }
@@ -507,9 +537,7 @@ impl McpPanel {
     }
 
     fn adopt(&mut self, answer: &Value) {
-        let Some(core) = &self.core else { return };
-        let agent = core.section(SectionName::Config, Some("agent")).unwrap_or_default();
-        if let Some(servers) = Server::list(answer, &agent["mcpServers"]) {
+        if let Some(servers) = Server::list(answer, &self.configs) {
             self.servers = Some(servers);
         }
         self.reads += 1;

@@ -20,6 +20,7 @@ import dev.dkk115.coy.model.ModelName
 import dev.dkk115.coy.model.Option
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Progress
+import dev.dkk115.coy.model.Prompt
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Session
@@ -31,6 +32,7 @@ import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
+import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.model.Agent as ModelAgent
 import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.ContextSize as ModelContextSize
@@ -169,6 +171,10 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
                 Asks.Questions(kind.questions.map { it.toModel() })
             }
 
+            is RequestKind.Command -> {
+                Asks.Command(kind.command, kind.question, kind.before, kind.kind.toModel(), kind.yes, kind.no, kind.takesAnswer, kind.canRunAgain)
+            }
+
             is RequestKind.AtTheCore -> {
                 when (val what = kind.what) {
                     CoreOnly.Secret -> Asks.AtTheComputer(Handing.Secret)
@@ -182,6 +188,14 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
     askedAt = askedAt,
     until = expiresAt,
 )
+
+private fun CommandAsks.toModel(): Prompt = when (this) {
+    CommandAsks.YES_NO -> Prompt.YesNo
+    CommandAsks.TEXT -> Prompt.Text
+    CommandAsks.PASSWORD -> Prompt.Password
+    CommandAsks.CODE -> Prompt.Code
+    CommandAsks.KEY -> Prompt.Key
+}
 
 private fun Change.toModel(): ModelChange = ModelChange(
     path = path,
@@ -215,6 +229,9 @@ internal fun Decision.toCore(): Answer = when (this) {
     is Decision.Deny -> Answer.Deny(reason?.trim()?.ifEmpty { null })
     is Decision.Answers -> if (answers.all { it == null }) Answer.Dismiss else Answer.Answers(answers.map { it?.toCore() })
     Decision.Dismiss -> Answer.Dismiss
+    is Decision.Typed -> if (secret) Answer.TypeSecret(text) else Answer.Type(text)
+    Decision.Stop -> Answer.Stop
+    Decision.RunAgain -> Answer.RunAgain
 }
 
 private fun Given.toCore() = QuestionAnswer(picked, words)

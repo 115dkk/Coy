@@ -26,7 +26,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_web_search_route` — Web Search model route (and its `route.fallbacks`)
 - `set_workflow` — Active workflow pack (Workflows or Harness configuration → Project workflow)
 - `set_output_style` — Active output style choice only (Harness configuration → Output style; style texts are saved with `save_harness_text`)
-- `set_profile` — User title, language, or experience level (Response `language` is in Harness configuration → System prompt; title and experience level stay in General → Profile)
+- `set_profile` — Response `language` (Harness configuration → System prompt); title and experience (General → Profile)
 - `set_autoclear` — Idle session clearing, per provider, including `unlimited`
 - `set_compaction` — Automatic context compaction, compaction on model change, summary model
 - `set_ai_session_titles` — Context → Let AI rename sessions
@@ -35,7 +35,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_memory_enabled` — Memory capability
 - `set_recap_enabled` — Background memory cycles
 - `set_web_search_enabled` — Web Search tool exposure
-- `set_instruction_files` — Which external repo/home instruction files (AGENTS.md / CLAUDE.md) load: `all`, `agents`, `claude`, or `off` (Harness configuration → Project workflow; separate from Common/Project instructions and Core Memory)
+- `set_instruction_files` — Load repo/home AGENTS.md or CLAUDE.md: `all`, `agents`, `claude`, `off` (Harness → Project workflow; independent of Common/Project instructions and Core Memory)
 - `set_builtin_enabled` — Git, Office, Code Tidy, Local Provider, Browser, Computer, voice, Visualize, or Media generation enabled state
 - `install_builtin` — Git, Memory, Office, Code Tidy, Local Provider, Browser, Computer, or voice preparation
 - `install_local_model` — Managed local model installation
@@ -50,13 +50,13 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `delete_local_model` — Permanently delete confirmed, unchanged, unused model files
 - `set_system_shell` — System shell
 - `set_auto_update` — Automatic updates
-- `set_heartbeat_enabled` — Mixy's heartbeat: a regular check that wakes her only when something needs attention and only after the user had no operation for 30 minutes (no sent turn, no keyboard/mouse/wheel input in the desktop app's windows) (off by default; `status features` reports `heartbeat.enabled` and `heartbeat.intervalMinutes`)
-- `set_heartbeat_interval` — How often the heartbeat checks: `minutes` 30, 60 (default), 120 or 240; applies from the next tick, counted from the last check
+- `set_heartbeat_enabled` — Mixy wakes only for issues after 30 min without a sent turn or desktop keyboard/mouse/wheel input. Off by default; `status features`: `heartbeat.enabled`, `heartbeat.intervalMinutes`
+- `set_heartbeat_interval` — `minutes`: 30, 60 (default), 120 or 240; next tick counts from last check
 - `set_reactions_enabled` — Bots' emoji reactions on the user's messages (on by default; `status features` reports `reactions.enabled`)
 - `set_worktree_settings` — Worktree defaults: new tasks on the current branch or a new worktree, branch prefix, large-repository warning size, automatic cleanup
-- `set_network_proxy` — Network proxy for AI services: follow the system / proxy variables, a manual proxy address with exceptions, or always direct (`status network-proxy` reports the mode and the route in effect)
+- `set_network_proxy` — AI proxy: system/env, manual with exceptions, or direct. `status network-proxy`: mode and effective route
 - `forget_provider_auth` — Remove stored provider authentication (one OAuth account at a time, or an API-key provider's key)
-- `set_provider_account` — Select, rename, or reorder OAuth accounts, set automatic switching or the switching policy, allow paid credits, or cap one account's usage (`usageCap: {id, percent}`, both required: `percent` 10–90 in steps of 10; `100` or `null` removes the cap)
+- `set_provider_account` — Select, rename or reorder OAuth accounts; set auto-switching, policy, paid credits or `usageCap: {id, percent}` (both required; 10–90 by tens, `100` or `null` clears)
 - `set_developer_option` — Developer options (approvals, risk-gated providers); `allowAllActions` can only be turned off
 - `connect_connector` — Connect a catalog service (Notion, Linear, Gmail, …; not GitHub, which is the GitHub CLI) for the user: shows a connect card (sign-in, key sheet, or app-password dialog)
 - `add_mcp_server` — Add an MCP server
@@ -73,20 +73,20 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `remove_plugin` — Remove a plugin
 - `enable_plugin_mcp` — Turn back on and reconnect every MCP server a plugin declares
 - `list_models` — Hosted model catalog: provider index, one provider's paged model rows, or one model's full options
-- `set_orchestration_mode` — Default delegation/orchestration mode (`none`/Solo, `focused`, `balanced`, `swarm`), independent of workflow instructions (Harness configuration → Delegation mode; mode texts are saved with `save_harness_text`)
+- `set_orchestration_mode` — Delegation mode (`none`/Solo, `focused`, `balanced`, `swarm`), independent of workflow. Edit mode texts via `save_harness_text`
 - `get_mcp_server` — Safe MCP edit metadata, excluding raw connection/credential values
 - `read_definition` — Read a workflow, agent, or skill definition (workflows/agents also under Harness configuration → Project workflow / Agent roles); agent `lead` is Mixy's instructions and persona with their revisions
 - `list_harness_texts` / `read_harness_text` / `save_harness_text` — Harness configuration texts with their revision; a save needs `expectedRevision` and only a change the user explicitly asked for (see Harness configuration)
 - `create_definition` — Create a workflow, agent, or machine-global user skill
 - `save_definition` — Partially edit a workflow, agent, or machine-global user skill; for Mixy (`lead`) save `body` or `persona` with `expectedRevision`, only when the user asked for it
 - `delete_definition` — Delete a user workflow/agent definition or override (resetting a shipped starter agent definition to default is UI-only)
-- `save_automation` — Save a schedule/webhook; explicitly overwrite to edit. A new one belongs to the calling thread's agent (Mixy = `lead`); `entry.owner` moves it to another agent; `entry.executorAgentId` names the workflow sub-agent that carries out each run first (`null`/`""` clears it)
+- `save_automation` — Schedule/webhook; edit with explicit overwrite. Defaults to caller’s agent (Mixy = `lead`); `entry.owner` transfers it; `entry.executorAgentId` runs first (`null`/`""` clears)
 - `delete_automation` — Delete an existing schedule/webhook
 - `set_automation_enabled` — Enable/disable (pause/resume) a schedule/webhook
 - `run_automation` — Run a schedule once now, or re-run a webhook on its latest received payload; the result posts into the owning agent's thread
 - `set_webhook_config` — Webhook listener enabled state, port, or domain
-- `set_desktop_settings` — Desktop keep-awake, run in background after window close, notification volume (Windows), usage pin, usage rail short + long bars, usage rail percentage (`usageRailPercent`), expanded usage accounts, usage rail slots (three / all), Computer observe-only, Browser auto sign-in, saving logins entered in chat, browser HID device connections, session auto-archive / auto-delete days, status bar Auto cleanup (`autoCleanupFinished`), or the representative bot overlay (`desktop.botOverlay`)
-- `set_appearance` — Desktop theme, imported color theme, UI/code font, UI scale, code size and ligatures, chat text size, skin transparency (outer or main panels), display language, time format, side panels and their position, markdown default view, link previews, tool activity expansion (`toolActivityExpansion`, Settings → Display), next message suggestion, start screen, session tabs, or terminal scrollback
+- `set_desktop_settings` — Keep awake, background after close, Windows notification volume, usage pin/short and long bars/`usageRailPercent`/expanded accounts/slots (three or all), Computer observe-only, Browser auto sign-in/chat login saving/HID, session archive/delete days, `autoCleanupFinished`, `desktop.botOverlay`
+- `set_appearance` — Theme or import, UI/code fonts and sizes, ligatures, chat size, outer/main transparency, language, time, side panels/position, Markdown view, link previews, `toolActivityExpansion` (Display), `replyStyle` (General), next suggestion, start screen, tabs, terminal scrollback
 - `set_dictation_vocabulary` — Dictation vocabulary (the whole list)
 - `set_notification_preferences` — A paired device's notification scope, events and quiet hours
 - `add_hook_rule` — Add a before-tool hook rule
@@ -485,16 +485,19 @@ markers are read with `status desktop`.
   `preset:one`, `preset:rose-pine`, `preset:solarized`,
   `preset:tokyo-night`; or an imported theme's id).
   Also `timeFormat` (system|12h|24h), `sidePanelPosition` (right|bottom|auto),
-  `uiScale` (0.85–1.5, step 0.05), `codeSize` (10–20), `codeLigatures`
+  `uiSize` (px, 12–21, step 0.5, default 14), `codeSize` (10–20), `codeLigatures`
   (bool) and `chatTextSize` (small|default|large|extra-large). Also
-  `composerStyle` (simple|basic|detail; the UI label "Normal" is `basic`) and
-  `questionAnswerConfirm` (bool: a single-choice pick waits for Send/Next).
+  `composerStyle` (simple|basic|detail|two; the UI labels "Normal" and "Two rows"
+  are `basic` and `two`; it starts the composer's layout over, and a layout the
+  user arranged reads as `custom`) and `questionAnswerConfirm` (bool: a
+  single-choice pick waits for Send/Next).
   The UI label "Light" is `theme: "white"`.
   Importing, exporting or removing a theme file and choosing a skin picture
   or its plate/accent/photo stay in the UI.
 - `set_appearance` General / Display fields (back in `status appearance`):
   - `nextMessageSuggestion` bool: a suggested next message after each
     finished reply (one more model call); off clears a shown one.
+  - `replyStyle` `concise` (default) | `full` | `answer`: turn work shown, everywhere.
   - `startScreen` `last` | `new-projectless`: from the next app launch.
   - `sessionTabs` `multiple` | `single`: open panes switch, tabs kept.
   - `terminalScrollback` lines 1000 | 5000 | 10000 (default) | 50000 |
@@ -554,7 +557,8 @@ markers are read with `status desktop`.
   names what is in effect. A manual `url` cannot carry a user name or password
   (it is stored in plain text); a proxy that needs one goes in `HTTPS_PROXY`.
 - `set_worktree_settings`: `maxWorktrees` / `unusedDays` of `0` disable that
-  cleanup criterion; setting a positive value where it was `0`, or lowering a
+  cleanup criterion (above `maxWorktrees`, only those without
+  work and unused for a day go); setting a positive value where it was `0`, or lowering a
   positive one, makes cleanup remove more, and `deleteBranch:true` also lets
   cleanup delete a removed worktree's branch (default `false`: the branch
   stays): confirm with the user first. Even then only a branch Coy created
@@ -569,7 +573,10 @@ markers are read with `status desktop`.
 - A Project removal unregisters it only.
 - Inspect schedules/webhooks before editing. `overwrite:true` updates an
   existing named entry and preserves omitted fields; a new schedule needs
-  instructions and exactly one of cron `time` or one-shot `at`.
+  instructions and exactly one of cron `time`, one-shot `at` or `everyMinutes`.
+- "Every 5 hours", "every 90 minutes": use `everyMinutes` (`firstAt` for the
+  first run), never a `*/5` cron, which starts over at midnight. Runs missed
+  while the PC was off give one when it is back; the next is an interval later.
 - Routine instructions say what to check and report; add a reply format only
   when the user asks. Never add a "nothing new" line ("say 변동 없음"): a run
   with nothing to tell stays silent on its own.

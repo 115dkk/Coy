@@ -21,7 +21,7 @@ use super::invocation::ps_quote;
 /// Per-session variables that differ between sessions and worktrees by design: they stay out of the
 /// reuse signature and are set (or cleared) by the hand-off prelude (`SCRATCH_ENV_KEYS` +
 /// `COY_SESSION_CWD`).
-const HAND_OFF_KEYS: [&str; 4] = ["TEMP", "TMP", "TMPDIR", "COY_SESSION_CWD"];
+const HAND_OFF_KEYS: [&str; 5] = ["TEMP", "TMP", "TMPDIR", super::SCRATCH_VAR, "COY_SESSION_CWD"];
 
 /// Keep one warm PowerShell standby for the next sequential shell call (`shell.rs:take`);
 /// concurrent bursts beyond one cold-spawn instead of parking idle shells at rest.
@@ -404,6 +404,7 @@ mod tests {
         assert!(prelude_quote.contains("$env:COY_SESSION_CWD = 'C:\\work\\it''s worktree'; "), "{prelude_quote}");
         let prelude_cleared = hand_off_prelude(&env_cleared, "C:\\work\\beta");
         assert!(prelude_cleared.contains("Remove-Item -LiteralPath 'Env:COY_SESSION_CWD' -ErrorAction SilentlyContinue; "), "{prelude_cleared}");
+        assert!(prelude_cleared.contains("Remove-Item -LiteralPath 'Env:COY_SCRATCH'"), "{prelude_cleared}");
 
         // Wait for the refilled standby and verify end() kills it.
         let _ = mixdog_rt::time::timeout(Duration::from_secs(5), standby.wait_parked()).await.expect("pool refilled");

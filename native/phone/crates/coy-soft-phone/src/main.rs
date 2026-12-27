@@ -52,6 +52,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
 
 What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
 for a question its options by number, or words of your own.
+For a command: answer <id> type <text> | secret <text> | stop | again | close. Omit the text for Enter alone.
 For new: [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
 --file <mime>=<path>: attach a file to say or new. Repeat for each file.
 --transfer <id>: goes on with the file that was sent under this id. Files need --host.
@@ -262,8 +263,8 @@ struct Screen {
     working: bool,
     printer: Printer,
     lines: UnboundedReceiver<String>,
-    /// The requests that the person was asked, by id.
-    asking: Vec<String>,
+    /// The cards as they were printed last. A command can gain its context a little later.
+    asking: Vec<Request>,
 }
 
 impl Screen {
@@ -388,6 +389,8 @@ impl Screen {
     async fn open(&mut self, session: &str) -> Result<(), PhoneError> {
         let (phone, opened) = (self.phone.clone(), session.to_owned());
         self.meanwhile(session, async move { phone.open(&opened).await }).await?;
+        // A new task can ask before we know its session id.
+        self.questions(session, self.phone.requests());
         // Even an empty conversation has a state, which is told with its rows.
         while self.rows.is_empty() {
             self.follow(session).await?;
@@ -447,32 +450,39 @@ impl Screen {
             }
             Update::ConversationEnded { .. } => return Err(PhoneError::Protocol("the session was deleted or archived".into())),
             Update::GivenBack { text, .. } => eprintln!("another device stopped it, and the message comes back: {text}"),
-            Update::Requests(requests) => {
-                self.asking.retain(|id| requests.iter().any(|request| request.id == *id));
-                for request in requests.iter().filter(|request| request.session == session) {
-                    if !self.asking.contains(&request.id) {
-                        eprintln!("{}", print::request(request));
-                        self.asking.push(request.id.clone());
-                    }
-                }
-            }
+            Update::Requests(requests) => self.questions(session, requests),
             Update::Conversation { .. } | Update::Sessions { .. } => {}
         }
         Ok(())
     }
 
-    /// Gives a typed line to the oldest request.
+    fn questions(&mut self, session: &str, requests: Vec<Request>) {
+        let here: Vec<_> = requests.into_iter().filter(|request| request.session == session).collect();
+        for request in &here {
+            if !self.asking.contains(request) {
+                eprintln!("{}", print::request(request));
+            }
+        }
+        self.asking = here;
+    }
+
+    /// A command is answered by id, never by its place: an answer meant for it must not go to an agent.
     fn answered(&mut self, line: &str) {
-        let Some(request) = self.phone.requests().into_iter().find(|request| self.asking.contains(&request.id)) else { return };
-        let Some(answer) = read(&request, line) else {
-            eprintln!("{}", print::request(&request));
+        let Some((request, answer)) = read(&self.asking, line) else {
+            for request in &self.asking {
+                eprintln!("{}", print::request(request));
+            }
             return;
         };
-        self.asking.retain(|id| *id != request.id);
+        let id = request.id.clone();
+        // A lost command reply needs another look, not an automatic retry. Keep the card until the core takes it away.
+        if !matches!(request.kind, RequestKind::Command(_)) {
+            self.asking.retain(|request| request.id != id);
+        }
         let phone = self.phone.clone();
         // Beside the updates: the answer may wait for a connection, and what it brings about comes as updates.
         tokio::spawn(async move {
-            match phone.answer(&request.id, answer).await {
+            match phone.answer(&id, answer).await {
                 Ok(()) => eprintln!("answered"),
                 Err(error) => eprintln!("not answered: {error}"),
             }
@@ -481,17 +491,34 @@ impl Screen {
 }
 
 /// A typed answer; `None` when it is none to this request.
-fn read(request: &Request, line: &str) -> Option<Answer> {
+fn read<'a>(requests: &'a [Request], line: &str) -> Option<(&'a Request, Answer)> {
+    if let Some(rest) = line.trim_start().strip_prefix("answer ") {
+        let (id, rest) = rest.split_once(' ')?;
+        let request = requests.iter().find(|request| request.id == id && matches!(request.kind, RequestKind::Command(_)))?;
+        // Strip only the delimiter. Spaces at either end can be part of a password.
+        let (word, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        let answer = match word {
+            "type" => Answer::Type(text.into()),
+            "secret" => Answer::TypeSecret(text.into()),
+            "stop" if text.is_empty() => Answer::Stop,
+            "again" if text.is_empty() => Answer::RunAgain,
+            "close" if text.is_empty() => Answer::Dismiss,
+            _ => return None,
+        };
+        return Some((request, answer));
+    }
+    let request = requests.iter().find(|request| !matches!(request.kind, RequestKind::Command(_)))?;
     let line = line.trim();
     let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-    match (&request.kind, word) {
+    let answer = match (&request.kind, word) {
         (RequestKind::Questions(questions), _) if line.is_empty() => (!questions.is_empty()).then_some(Answer::Dismiss),
         (RequestKind::Questions(questions), _) => Some(options(questions, line).map_or_else(|| Answer::Reply(line.to_owned()), Answer::Answers)),
         (_, "deny") => Some(Answer::Deny { reason: Some(rest.trim().to_owned()).filter(|reason| !reason.is_empty()) }),
         (RequestKind::Tool { .. }, "allow") => Some(Answer::Allow),
         (RequestKind::Tool { lasting: Some(_), .. }, "always") => Some(Answer::AllowAlways),
         _ => None,
-    }
+    }?;
+    Some((request, answer))
 }
 
 /// One number for each question, "-" for one that is skipped.
@@ -513,6 +540,44 @@ fn options(questions: &[Question], line: &str) -> Option<Vec<Option<QuestionAnsw
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_answered_by_id_and_spaces_are_part_of_the_answer() {
+        let mut request = Request {
+            id: "command:1".into(),
+            session: "a".into(),
+            reason: None,
+            folder: Some("/w".into()),
+            asked_at: 1,
+            expires_at: None,
+            kind: RequestKind::Command(coy_phone_core::CommandQuestion {
+                command: "install".into(),
+                question: "Password:".into(),
+                before: vec!["Ready".into()],
+                kind: coy_phone_core::ShellPromptKind::Password,
+                yes_no: None,
+                takes_answer: true,
+                can_run_again: false,
+            }),
+        };
+        let card = print::request(&request);
+        assert!(card.contains("Ready") && card.contains("answer command:1 secret") && !card.contains("type <text>"));
+        let command = request.clone();
+        request.id = "agent".into();
+        request.kind = RequestKind::Questions(vec![]);
+        let requests = [request, command];
+        assert!(read(&requests, "answer command:2 secret wrong").is_none());
+        for (line, answer) in [
+            ("type", Answer::Type(String::new())),
+            ("type a b", Answer::Type("a b".into())),
+            ("secret  x ", Answer::TypeSecret(" x ".into())),
+            ("stop", Answer::Stop),
+            ("again", Answer::RunAgain),
+            ("close", Answer::Dismiss),
+        ] {
+            assert_eq!(read(&requests, &format!("answer command:1 {line}")), Some((&requests[1], answer)));
+        }
+    }
 
     #[test]
     fn a_saved_submission_and_its_files_and_settings_go_to_the_right_command() {

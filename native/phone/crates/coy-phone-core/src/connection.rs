@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use coy_presentation::asking::{self, ShellPromptOutcome};
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
 use coy_presentation::{HandedBack, NullReducer, Plan, PresentationModel};
@@ -19,12 +20,12 @@ use mixdog_protocol::{ApprovalResolution, ConnectionKind, SectionName, ThreadSum
 use serde::Deserialize;
 use serde_json::json;
 use tokio::runtime::Handle;
-use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
-use crate::requests::Asked;
+use crate::requests::{Asked, COMMAND};
 use crate::sessions::{PAGE, SessionList, shown};
 use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
@@ -108,10 +109,14 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/setPluginEnabled",
     "plugins/updatePlugin",
+    "shell/prompt/act",
+    "shell/prompt/answer",
+    "shell/prompt/provideSecret",
     "skills/saveSkill",
     "skills/setSkillEnabled",
     "skills/skillContent",
     "skills/skillsStatus",
+    "thread/backgroundTerminals/output",
     "thread/setOutputStyle",
     "reach/ways",
     "agent/getLeadHomeRoute",
@@ -134,6 +139,7 @@ const NOTIFICATIONS: &[&str] = &[
     "reach/ways/updated",
     "app/snapshot",
     "serverRequest/resolved",
+    "shell/prompts/updated",
     "thread/ultracode/updated",
     "ultracode/run/updated",
     "thread/snapshot",
@@ -745,11 +751,17 @@ impl Connection {
         self.inner.lists().1
     }
 
-    /// Answers a request and returns once the core has taken the answer. When the connection ends before that, the answer waits for the
-    /// next one and is given there, if the core still asks. [`PhoneError::NotAsked`]: something else came first, and this is no answer
-    /// any more.
+    /// Answers a request. After a lost connection an approval is given again if the core still asks. What was typed for a command
+    /// is never repeated: the person looks again. [`PhoneError::NotAsked`]: something else came first.
     pub async fn answer(&self, request: &str, answer: Answer) -> Result<(), PhoneError> {
         let client = self.inner.client().await?;
+        if let Some(id) = request.strip_prefix(COMMAND) {
+            let reply = lock(&self.inner.asked).reply(id, answer)?;
+            return match asking::reply(&*client, id, &reply).await?.outcome {
+                ShellPromptOutcome::Accepted => Ok(()),
+                ShellPromptOutcome::Ended | ShellPromptOutcome::Gone => Err(PhoneError::NotAsked),
+            };
+        }
         let mut given = false;
         loop {
             let mut events = client.events();
@@ -921,7 +933,10 @@ impl Inner {
         let open = lanes.iter().filter_map(|lane| Some((lane.thread_id.clone(), self.model.steps(&lane.thread_id)?.how_far()))).collect();
         let plan = |summary: &ThreadSummary| self.waits(summary.id.as_str(), || Plan::of(summary));
         let asked = lock(&self.asked);
-        let sessions = lock(&self.list).view(&lanes, asked.list(), &open, plan);
+        let mut sessions = lock(&self.list).view(&lanes, asked.list(), &open, plan);
+        for session in &mut sessions.items {
+            session.has_question |= asked.asks_in(&session.id);
+        }
         (sessions, asked.requests())
     }
 
@@ -1085,6 +1100,24 @@ impl Inner {
         news
     }
 
+    /// The store holds the whole section until the next snapshot or update, including while the connection is down.
+    fn read_commands(self: &Arc<Self>, client: &Arc<Client>) {
+        let prompts = asking::read(&*client.store());
+        let new = lock(&self.asked).commands(prompts);
+        self.touched.notify_one();
+        for prompt in new {
+            let inner = Arc::downgrade(self);
+            let client = client.clone();
+            tokio::spawn(async move {
+                let lines = asking::lines_before(&*client, &prompt).await;
+                if let Some(inner) = inner.upgrade() {
+                    lock(&inner.asked).lines(&prompt.prompt_id, lines);
+                    inner.touched.notify_one();
+                }
+            });
+        }
+    }
+
     /// What the core has sent by itself of the limits at the providers.
     fn read_limits(&self, client: &Client) {
         if let Some(entry) = client.store().section(SectionName::Usage, Some(limits::DASHBOARD)) {
@@ -1188,6 +1221,8 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
     if !inner.serve(&client) {
         return client.close().await;
     }
+    // A command may have asked before anybody listened as well.
+    inner.read_commands(&client);
     let read = || {
         let (inner, client) = (inner.clone(), client.clone());
         tokio::spawn(async move { inner.read_list(&client).await })
@@ -1209,9 +1244,16 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                 continue;
             }
             // It ends with the client, and so do the events.
-            Ok(change) = told_of_limits(&mut sections) => {
-                if change {
-                    inner.read_limits(&client);
+            change = sections.recv() => {
+                match change {
+                    Ok(StoreChange::Section { section: SectionName::Usage, key }) if key.as_deref() == Some(limits::DASHBOARD) => inner.read_limits(&client),
+                    Ok(StoreChange::Section { section: SectionName::ShellPrompts, .. }) => inner.read_commands(&client),
+                    Err(RecvError::Lagged(_)) => {
+                        inner.read_limits(&client);
+                        inner.read_commands(&client);
+                    }
+                    Err(RecvError::Closed) => break,
+                    Ok(_) => {}
                 }
                 continue;
             }
@@ -1294,17 +1336,6 @@ async fn told_of_agents(client: &Client, page: &str) {
     let mut changes = store.subscribe();
     let come = async { while store.section(SectionName::Agents, None).is_none() && !matches!(changes.recv().await, Err(RecvError::Closed)) {} };
     let _ = tokio::time::timeout(Duration::from_secs(5), come).await;
-}
-
-/// Waits for the next change of what the client keeps, and answers whether the limits at the providers may be others by it.
-async fn told_of_limits(changes: &mut broadcast::Receiver<StoreChange>) -> Result<bool, RecvError> {
-    match changes.recv().await {
-        Ok(StoreChange::Section { section: SectionName::Usage, key }) => Ok(key.as_deref() == Some(limits::DASHBOARD)),
-        Ok(_) => Ok(false),
-        // One of those that were missed may have been it.
-        Err(RecvError::Lagged(_)) => Ok(true),
-        Err(closed) => Err(closed),
-    }
 }
 
 fn abandon(reading: Option<JoinHandle<Result<(), PhoneError>>>) {

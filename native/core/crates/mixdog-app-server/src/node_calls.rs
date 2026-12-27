@@ -3,7 +3,7 @@
 //! each its own method. These are the methods the protocol table documents as "Today's session configure action" / "session read
 //! action" (`mixdog-app-protocol/src/methods.rs`), and the
 //! methods Node reached through an action the table names differently.
-const CONFIGURE_ACTIONS: [&str; 190] = [
+const CONFIGURE_ACTIONS: [&str; 195] = [
     "thread/rememberPromptHistory",
     "thread/restoreNewerTranscript",
     "thread/restoreOlderTranscript",
@@ -36,6 +36,8 @@ const CONFIGURE_ACTIONS: [&str; 190] = [
     "project/removeWorktree",
     "project/pruneWorktrees",
     "project/deleteWorktree",
+    "project/restoreWorktree",
+    "project/keepWorktree",
     "project/setArchivedSessionWorktrees",
     "project/setProjectConnectorEnabled",
     "project/clearProjectUndoSnapshots",
@@ -194,9 +196,12 @@ const CONFIGURE_ACTIONS: [&str; 190] = [
     "memory/memoryControl",
     "memory/recall",
     "diagnostics/runDoctor",
+    "storage/cleanStorage",
+    "storage/cancelStorageClean",
+    "stats/setStatsSharing",
 ];
 
-const READ_ACTIONS: [&str; 98] = [
+const READ_ACTIONS: [&str; 103] = [
     "config/getSettingsSnapshot",
     "thread/contextStatus",
     "thread/getSessionUsage",
@@ -295,6 +300,11 @@ const READ_ACTIONS: [&str; 98] = [
     "plugins/listClaudePlugins",
     "plugins/pluginsStatus",
     "tools/toolsStatus",
+    "storage/getStorageSummary",
+    "storage/listStorageItems",
+    "storage/previewStorageClean",
+    "stats/getSharedStats",
+    "stats/previewStatsReport",
 ];
 
 /// Node `session.configure` actions the table names without that sentence: `clear`, `compact`, `deleteSession`, `goalControl`,

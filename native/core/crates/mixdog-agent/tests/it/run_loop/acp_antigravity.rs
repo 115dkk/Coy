@@ -206,6 +206,7 @@ fn acp_real_compactor(sender: Arc<AcpCountingSummarySender>, archive: Arc<AcpMem
             token_calibration: 1.0,
             conversation_threshold_tokens: Some(1),
             timeout_ms: None,
+            sizes: Default::default(),
         },
     };
     Arc::new(FreshCompactor {
@@ -566,7 +567,7 @@ async fn acp_antigravity_coding_mode_live_session_sends_valid_suffix_when_only_f
                 .iter()
                 .filter_map(|block| match block {
                     AcpContentBlock::Text { text } => Some(text.as_str()),
-                    AcpContentBlock::Image { .. } => None,
+                    AcpContentBlock::Image { .. } | AcpContentBlock::Media(_) => None,
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -763,6 +764,7 @@ async fn acp_antigravity_coding_mode_live_session_sends_valid_suffix_when_only_f
             token_calibration: 1.0,
             conversation_threshold_tokens: None,
             timeout_ms: None,
+            sizes: Default::default(),
         },
     });
     let compactor: Arc<dyn Compactor> = Arc::new(FreshCompactor {
@@ -887,7 +889,7 @@ async fn acp_antigravity_fabricated_tool_exchange_surfaces_without_durable_assis
                 .iter()
                 .filter_map(|block| match block {
                     AcpContentBlock::Text { text } => Some(text.as_str()),
-                    AcpContentBlock::Image { .. } => None,
+                    AcpContentBlock::Image { .. } | AcpContentBlock::Media(_) => None,
                 })
                 .collect::<Vec<_>>()
                 .join("\n");

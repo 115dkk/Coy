@@ -8,8 +8,8 @@ publish.workspace = true
 workspace = true
 
 [features]
-# The switch that skips physical flushes (src/elide.rs): for the dev-dependencies of crates whose tests write, never a
-# production build.
+# The switch that skips physical flushes (src/elide.rs) and the free space a test tells (src/space.rs): for the
+# dev-dependencies of crates whose tests write, never a production build.
 elide-syncs = []
 
 [dependencies]

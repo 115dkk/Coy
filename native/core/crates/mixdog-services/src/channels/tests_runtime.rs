@@ -12,6 +12,7 @@ use mixdog_core_api::ids::{Method, OpId};
 use mixdog_core_api::{CoreError, CoreRequest, DomainService, Reply};
 use mixdog_protocol::{DomainErrorDetail, ScheduleCronInvalidReason};
 use mixdog_rt::testing::tokens;
+use mixdog_store::blobs::BlobStore;
 use mixdog_store::state::CoreState;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -26,10 +27,11 @@ use super::ports::{
 use super::running::RunningWork;
 use super::runtime::ChannelRuntime;
 use super::service::ChannelService;
+use super::stored_files::StoredFiles;
 use super::tools::{ACTIVATE_TOOL, ChannelLifecycle, ToolDispatch};
 use crate::bots::tests::{FakeHost, sched};
 use crate::bots::{HomeScheduleRunner, HomeWebhookDispatch, OwnerProblem, RoutineKind, RoutineRuntime, StoreRoutineRecords, TurnSettle};
-use crate::scheduler::{Schedule, ScheduleError, ScheduleRecords, ScheduleStatus, ScheduleStore, Scheduler, StateScheduleStore, SystemClock};
+use crate::scheduler::{Clock, Schedule, ScheduleError, ScheduleRecords, ScheduleStatus, ScheduleStore, Scheduler, StateScheduleStore, SystemClock};
 use crate::webhooks::lifecycle::{TunnelStarter, WebhookServer};
 use crate::webhooks::relay::{RelayTunnelStarter, hook_public_base};
 use crate::webhooks::signature::{Headers, hmac_hex};
@@ -160,14 +162,16 @@ pub(super) struct Env {
     state: CoreState,
     /// `isCloseRequested()` of the admin.
     closing: CancellationToken,
+    /// How often the admin told the clients the routines changed.
+    told: Arc<std::sync::atomic::AtomicUsize>,
     _dir: tempfile::TempDir,
 }
 
 pub(super) async fn env() -> Env {
-    env_with(false).await
+    env_with(false, Arc::new(SystemClock)).await
 }
 
-async fn env_with(channel_start_disabled: bool) -> Env {
+async fn env_with(channel_start_disabled: bool, clock: Arc<dyn Clock>) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let (state, _) = CoreState::open(tokens().sqlite_writer_thread, tokens().interactive_io, &dir.path().join("core.sqlite")).unwrap();
     let schedules = Arc::new(StateScheduleStore::new(state.clone(), Arc::new(SystemClock)));
@@ -188,6 +192,7 @@ async fn env_with(channel_start_disabled: bool) -> Env {
     );
     let runtime = ChannelRuntime::new(scheduler, schedules.clone(), services.clone(), agent.clone());
     let closing = CancellationToken::new();
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let admin = ChannelAdmin::new(AdminDeps {
         schedules: schedules.clone(),
         webhooks: webhooks.clone(),
@@ -197,12 +202,19 @@ async fn env_with(channel_start_disabled: bool) -> Env {
         settings: settings.clone(),
         base: base.clone(),
         probe: probe.clone(),
-        clock: Arc::new(SystemClock),
+        clock,
+        interactive: mixdog_rt::testing::tokens().interactive_io,
         local_tz: Tz::UTC,
         channel_start_disabled,
         close_requested: closing.clone(),
+        routines_changed: Arc::new({
+            let told = told.clone();
+            move || {
+                told.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }),
     });
-    Env { host, admin, runtime, routines, schedules, webhooks, owned, state, settings, services, agent, probe, base, work, closing, _dir: dir }
+    Env { host, admin, runtime, routines, schedules, webhooks, owned, state, settings, services, agent, probe, base, work, closing, told, _dir: dir }
 }
 
 fn recurring(name: &str) -> Value {
@@ -232,10 +244,60 @@ async fn saving_a_recurring_schedule_stores_it_and_lists_the_same_row() {
     assert!(saved.get("whenAt").is_none() && saved["executorAgentId"].is_null());
     let row = e.schedules.get("weekday report").await.unwrap().unwrap();
     assert_eq!((row.delivery.as_deref(), row.owner_agent_id.as_str(), row.status), (Some("app"), "lead", ScheduleStatus::Active));
-    // The started runtime may have stamped the next fire meanwhile; everything else is the row.
-    let mut listed = e.admin.list_schedules().await.unwrap();
-    listed[0].as_object_mut().unwrap().shift_remove("nextFireAt");
-    assert_eq!(listed, vec![saved]);
+    assert_eq!(e.admin.list_schedules().await.unwrap(), vec![saved]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_change_of_a_routine_is_told_to_the_clients_and_a_refused_one_is_not() {
+    let e = env().await;
+    let told = || e.told.swap(0, std::sync::atomic::Ordering::SeqCst);
+    e.admin.save_schedule(&recurring("a")).await.unwrap();
+    assert_eq!(told(), 1, "created");
+    let rename = json!({"name": "a", "newName": "b", "time": "0 9 * * *", "instructions": "Report.", "overwrite": true});
+    e.admin.save_schedule(&rename).await.unwrap();
+    assert_eq!(told(), 1, "renamed");
+    e.admin.set_schedule_enabled("b", false).await.unwrap();
+    assert_eq!(told(), 1, "paused");
+    e.admin.save_schedule(&json!({"name": "a/b", "instructions": "x"})).await.unwrap_err();
+    assert_eq!(told(), 0, "refused");
+    e.admin.delete_schedule("b").await.unwrap();
+    assert_eq!(told(), 1, "deleted");
+    e.admin.save_webhook(&json!({"name": "gh", "instructions": "x"})).await.unwrap();
+    assert_eq!(told(), 1, "webhook created");
+    e.admin.set_webhook_enabled("gh", false).await.unwrap();
+    assert_eq!(told(), 1, "webhook paused");
+    e.admin.delete_webhook("gh").await.unwrap();
+    assert_eq!(told(), 1, "webhook deleted");
+    e.admin.delete_owned_routines("gh-bot").await.unwrap();
+    assert_eq!(told(), 0, "a bot with no routines leaves none to read again");
+    e.schedules.upsert(&Schedule { owner_agent_id: "gh-bot".into(), ..sched("theirs") }).await.unwrap();
+    e.admin.delete_owned_routines("gh-bot").await.unwrap();
+    assert_eq!(told(), 1, "a bot's routines deleted with it");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_of_a_schedule_renamed_meanwhile_is_refused_and_makes_no_second_one() {
+    let e = env().await;
+    let opened = e.admin.save_schedule(&recurring("a")).await.unwrap();
+    let rename = json!({"name": "a", "newName": "b", "time": "0 9 * * *", "instructions": "Report.", "overwrite": true});
+    let renamed = e.admin.save_schedule(&rename).await.unwrap();
+    assert_eq!(renamed["createdAt"], opened["createdAt"]);
+    let mut edit = json!({"name": "a", "time": "0 9 * * *", "instructions": "Mine.", "overwrite": true, "createdAt": opened["createdAt"]});
+    assert_eq!(message(e.admin.save_schedule(&edit).await.unwrap_err()), "schedule \"a\" does not exist");
+    assert_eq!(e.admin.list_schedules().await.unwrap(), vec![renamed]);
+    edit["name"] = json!("b");
+    assert_eq!(e.admin.save_schedule(&edit).await.unwrap()["instructions"], "Mine.");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rename_the_running_scheduler_refuses_is_not_told_to_the_clients() {
+    let e = env().await;
+    e.schedules.upsert(&sched("a")).await.unwrap();
+    e.schedules.upsert(&sched("b")).await.unwrap();
+    e.runtime.start_automation().await.unwrap();
+    e.admin.rename_schedule_row("a", &sched("b"), false).await.unwrap_err();
+    assert_eq!(e.told.load(Ordering::SeqCst), 0);
+    e.runtime.stop_owned_runtime("test").await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -252,6 +314,81 @@ async fn a_one_shot_takes_an_instant_and_a_cron_needs_a_valid_zone() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_interval_is_saved_listed_renamed_and_resumed_in_its_rhythm() {
+    let e = env().await;
+    let first = "2031-05-06T15:00:00.000Z";
+    let entry = json!({"name": "limit", "everyMinutes": 305, "firstAt": first, "instructions": "Hi."});
+    let saved = e.admin.save_schedule(&entry).await.unwrap();
+    assert_eq!(
+        (saved["everyMinutes"].as_u64(), saved["firstAt"].as_str(), saved["nextFireAt"].as_str(), saved["time"].as_str()),
+        (Some(305), Some(first), Some(first), Some("every 5h 5m"))
+    );
+    assert!(saved.get("whenCron").is_none() && saved.get("whenAt").is_none());
+    assert_eq!(e.admin.list_schedules().await.unwrap(), vec![saved]);
+    // It ran later than its slot; an edit of the text, a rename and a pause leave the rhythm.
+    let ran: chrono::DateTime<chrono::Utc> = "2031-05-07T03:00:00Z".parse().unwrap();
+    assert!(e.schedules.claim_run("limit", ran, ran, None).await.unwrap());
+    let next = "2031-05-07T08:05:00.000Z";
+    let edit = json!({"name": "limit", "everyMinutes": 305, "instructions": "Hello.", "overwrite": true});
+    assert_eq!(e.admin.save_schedule(&edit).await.unwrap()["nextFireAt"], next);
+    let rename = json!({"name": "limit", "newName": "five", "everyMinutes": 305, "firstAt": first, "instructions": "Hello.", "overwrite": true});
+    assert_eq!(e.admin.save_schedule(&rename).await.unwrap()["nextFireAt"], next);
+    e.admin.set_schedule_enabled("five", false).await.unwrap();
+    e.admin.set_schedule_enabled("five", true).await.unwrap();
+    assert_eq!(e.admin.list_schedules().await.unwrap()[0]["nextFireAt"], next);
+    let retimed = json!({"name": "five", "everyMinutes": 60, "firstAt": first, "instructions": "Hello.", "overwrite": true});
+    assert_eq!(e.admin.save_schedule(&retimed).await.unwrap()["nextFireAt"], first);
+}
+
+struct FineClock;
+impl Clock for FineClock {
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        "2031-05-06T15:00:00.123456700Z".parse().unwrap()
+    }
+}
+
+/// An interval saved without a first run, then run late and put off: its row, and an edit that sends back what is shown.
+async fn put_off_interval(e: &Env) -> (Schedule, Value) {
+    let shown = e.admin.save_schedule(&json!({"name": "limit", "everyMinutes": 305, "instructions": "Hi."})).await.unwrap();
+    // A row an earlier build stored holds the clock's finer digits.
+    let mut stored = e.schedules.get("limit").await.unwrap().unwrap();
+    stored.first_at = Some(FineClock.now() + chrono::Duration::minutes(305));
+    e.schedules.upsert(&stored).await.unwrap();
+    let ran: chrono::DateTime<chrono::Utc> = "2031-05-07T03:00:00Z".parse().unwrap();
+    assert!(e.schedules.claim_run("limit", ran, ran, None).await.unwrap());
+    e.schedules.set_deferred("limit", Some(ran + chrono::Duration::hours(1))).await.unwrap();
+    e.schedules.set_skipped_until("limit", Some(ran + chrono::Duration::hours(2))).await.unwrap();
+    let row = e.schedules.get("limit").await.unwrap().unwrap();
+    let edit = json!({"name": "limit", "everyMinutes": 305, "firstAt": shown["firstAt"], "instructions": "Hello.", "overwrite": true});
+    (row, edit)
+}
+
+fn marks(row: &Schedule) -> [Option<chrono::DateTime<chrono::Utc>>; 5] {
+    [row.interval_due(), row.last_scheduled_at, row.last_fired_at, row.deferred_until, row.skipped_until]
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_text_edit_with_the_shown_first_run_keeps_the_interval_and_its_marks() {
+    let e = env_with(false, Arc::new(FineClock)).await;
+    let (before, edit) = put_off_interval(&e).await;
+    assert_eq!(e.admin.save_schedule(&edit).await.unwrap()["nextFireAt"], "2031-05-07T08:05:00.000Z");
+    let after = e.schedules.get("limit").await.unwrap().unwrap();
+    assert_eq!((after.prompt.as_str(), marks(&after)), ("Hello.", marks(&before)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rename_with_the_shown_first_run_keeps_the_interval_and_its_marks() {
+    let e = env_with(false, Arc::new(FineClock)).await;
+    let (before, mut edit) = put_off_interval(&e).await;
+    edit["newName"] = json!("five");
+    assert_eq!(e.admin.save_schedule(&edit).await.unwrap()["nextFireAt"], "2031-05-07T08:05:00.000Z");
+    assert_eq!(marks(&e.schedules.get("five").await.unwrap().unwrap()), marks(&before));
+    // A first run moved by a minute is another timing.
+    let moved = json!({"name": "five", "everyMinutes": 305, "firstAt": "2031-05-06T20:06:00.123Z", "instructions": "Hello.", "overwrite": true});
+    assert_eq!(e.admin.save_schedule(&moved).await.unwrap()["nextFireAt"], "2031-05-06T20:06:00.123Z");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_bad_save_is_refused_with_the_reason() {
     let e = env().await;
     let refuse = |entry: Value| {
@@ -262,10 +399,15 @@ async fn a_bad_save_is_refused_with_the_reason() {
     let bad_char = refuse(json!({"name": "a/b", "instructions": "x"})).await;
     assert!(bad_char.contains("\"/\"") && bad_char.contains("middle dots (·)"), "{bad_char}");
     assert_eq!(refuse(json!({"name": "a"})).await, "schedule instructions are required");
-    assert_eq!(refuse(json!({"name": "a", "instructions": "x"})).await, "either `time` (recurring cron) or `at` (one-shot datetime) is required");
+    assert_eq!(
+        refuse(json!({"name": "a", "instructions": "x"})).await,
+        "one of `time` (recurring cron), `at` (one-shot datetime) or `everyMinutes` (fixed interval) is required"
+    );
+    assert_eq!(refuse(json!({"name": "a", "instructions": "x", "everyMinutes": 0})).await, "everyMinutes \"0\" is not a whole number of 1 or more");
+    assert_eq!(refuse(json!({"name": "a", "instructions": "x", "time": "0 9 * * *", "firstAt": "2031-01-01"})).await, "`firstAt` belongs to `everyMinutes`");
     assert_eq!(
         refuse(json!({"name": "a", "instructions": "x", "time": "0 9 * * *", "at": "2031-01-01"})).await,
-        "provide either `time` (recurring) or `at` (one-shot), not both"
+        "provide only one of `time` (recurring), `at` (one-shot) and `everyMinutes` (fixed interval)"
     );
     let refuse_cron = |time: &'static str| {
         let admin = e.admin.clone();
@@ -668,7 +810,8 @@ pub(super) fn service(e: &Env) -> ChannelService {
     let tools = ToolDispatch::new(e.runtime.clone(), e.work.clone(), Box::new(|| false));
     let calls = CallDispatch::new(Arc::new(BridgeCalls::new(tools)), e.work.clone());
     calls.hear_bridge(&e.runtime);
-    ChannelService::new(e.admin.clone(), calls)
+    let files = StoredFiles::new(BlobStore::new(e._dir.path()), &tokens());
+    ChannelService::new(e.admin.clone(), calls, files)
 }
 
 pub(super) async fn ask(service: &ChannelService, method: &'static str, params: Value) -> Result<Value, CoreError> {
@@ -797,7 +940,7 @@ async fn the_boot_check_starts_the_runtime_for_enabled_automation_without_an_adm
     assert!(hook.runtime.automation_running(), "an enabled webhook starts it too");
     hook.runtime.stop_owned_runtime("test").await.unwrap();
 
-    let disabled = env_with(true).await;
+    let disabled = env_with(true, Arc::new(SystemClock)).await;
     disabled.schedules.upsert(&sched("on")).await.unwrap();
     disabled.admin.schedule_automation_start();
     disabled.runtime.scheduled_start_settled().await;
@@ -826,16 +969,32 @@ async fn enabling_a_webhook_returns_before_the_start_and_the_start_follows() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_schedule_read_back_before_the_deferred_start_has_no_scheduler_stamped_next_fire() {
+async fn a_schedule_says_its_next_run_before_the_scheduler_has_armed_it() {
     let e = env().await;
     let init = Arc::new(tokio::sync::Semaphore::new(0));
     *e.agent.init_gate.lock().unwrap() = Some(init.clone());
+    let next_at = |row: &Value, clock: &str| {
+        let next = row["nextFireAt"].as_str().unwrap_or_else(|| panic!("no next run: {row}")).to_owned();
+        let ahead = next.parse::<chrono::DateTime<chrono::Utc>>().unwrap() - chrono::Utc::now();
+        assert!(next.ends_with(clock) && ahead > chrono::Duration::zero() && ahead <= chrono::Duration::days(1), "{next}");
+    };
+
     let cron = e.admin.save_schedule(&recurring("cron")).await.unwrap();
+    next_at(&cron, "T09:00:00.000Z");
     let once = e.admin.save_schedule(&json!({"name": "once", "at": "2031-05-06T07:08:09Z", "instructions": "x"})).await.unwrap();
-    assert!(cron.get("nextFireAt").is_none(), "{cron}");
     assert_eq!(once["nextFireAt"], "2031-05-06T07:08:09.000Z");
-    let listed = e.admin.list_schedules().await.unwrap();
-    assert!(listed.iter().find(|r| r["name"] == "cron").unwrap().get("nextFireAt").is_none(), "the start has not armed the scheduler");
+    next_at(&e.admin.list_schedules().await.unwrap()[0], "T09:00:00.000Z");
+
+    let retimed = json!({"name": "cron", "time": "30 10 * * *", "instructions": "x", "overwrite": true});
+    next_at(&e.admin.save_schedule(&retimed).await.unwrap(), "T10:30:00.000Z");
+
+    // Paused past its stored slot, then resumed: the passed slot is not its next run.
+    e.admin.set_schedule_enabled("cron", false).await.unwrap();
+    e.schedules.set_next_fire("cron", Some("2025-01-02T10:30:00Z".parse().unwrap())).await.unwrap();
+    e.admin.set_schedule_enabled("cron", true).await.unwrap();
+    next_at(&e.admin.list_schedules().await.unwrap()[0], "T10:30:00.000Z");
+
+    assert!(!e.runtime.automation_running(), "the scheduler has armed nothing");
     init.add_permits(1);
     e.runtime.scheduled_start_settled().await;
     e.runtime.stop_owned_runtime("test").await.unwrap();
@@ -921,9 +1080,11 @@ async fn saving_a_webhook_leaves_the_hook_identity_and_the_setup_shows_the_publi
         base: Arc::new(IdentityFileBase { data_dir: data.path().to_path_buf(), relay: relay.into() }),
         probe: e.probe.clone(),
         clock: Arc::new(SystemClock),
+        interactive: mixdog_rt::testing::tokens().interactive_io,
         local_tz: Tz::UTC,
         channel_start_disabled: false,
         close_requested: CancellationToken::new(),
+        routines_changed: Arc::new(|| {}),
     });
 
     assert_eq!(admin.get_channel_setup().await.unwrap()["webhook"]["publicUrl"], Value::Null, "a read creates no identity");

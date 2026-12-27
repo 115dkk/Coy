@@ -143,6 +143,9 @@ httparse 1.10.1 [MIT OR Apache-2.0]
 iana-time-zone 0.1.65 [MIT OR Apache-2.0]
     Copyright 2020 Andrew Straw
     Copyright (c) 2020 Andrew D. Straw
+icu_collator 2.4.0 [Unicode-3.0]
+    COPYRIGHT AND PERMISSION NOTICE
+    Copyright © 2020-2024 Unicode, Inc.
 icu_collator_data 2.4.0 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
@@ -253,6 +256,9 @@ rand_core 0.9.5 [MIT OR Apache-2.0]
     Copyright 2018 Developers of the Rand project.
     Copyright 2017-2018 The Rust Project Developers.
     Copyright 2019 Developers of the Rand project.
+regress 0.10.5 [MIT OR Apache-2.0]
+    Copyright 2020 ridiculous_fish
+    Copyright (c) 2020 ridiculous_fish
 ring 0.17.14 [Apache-2.0 AND ISC]
     Copyright (c) 2009 The Go Authors. All rights reserved.
     Copyright 2015 The Chromium Authors. All rights reserved.
@@ -1074,8 +1080,8 @@ those of the authors and should not be interpreted as representing official
 policies, either expressed or implied, of Dmitry Vyukov.
 
 ====================================================================================================
-Text 6: LICENSE of icu_collator_data 2.4.0
-Shared (apart from copyright lines) by: icu_collator_data 2.4.0, icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
+Text 6: LICENSE of icu_collator 2.4.0
+Shared (apart from copyright lines) by: icu_collator 2.4.0, icu_collator_data 2.4.0, icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
 ====================================================================================================
 
 UNICODE LICENSE V3

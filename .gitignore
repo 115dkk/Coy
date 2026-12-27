@@ -149,8 +149,8 @@ bench-results/
 .browser-viewport-smoke/
 .browser-viewport-command-smoke/
 /*.pptx
-/*.mixdog-preview.pdf
-/*.mixdog-preview-page-*.png
+/*.coy-preview.pdf
+/*.coy-preview-page-*.png
 # Office/design outputs, local build output and run-investigation scratch:
 # renders, edits, probe dumps and screenshots are never product inputs and
 # are regenerated on demand.

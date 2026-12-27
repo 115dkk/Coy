@@ -29,6 +29,7 @@ use crate::session::run::CallMark;
 use crate::session::run::Compaction;
 use crate::session::run::ItemCommit;
 use crate::session::run::RunPort;
+use crate::session::run::Thought;
 use crate::session::store::CoreThreadFeeds;
 use crate::session::testing::Rig;
 use crate::session::tests::caught_up;
@@ -41,11 +42,15 @@ fn is_text(item: &Value) -> bool {
     item["type"] == "agentMessage"
 }
 
-/// A row as a person sees it: a card by its item, its tool and its call; a text by what it says. `None` for one not drawn.
+/// A row as a person sees it: a card by its item, its tool and its call; a text or a thought by what it says. `None` for one
+/// not drawn.
 fn row_of(item: &Value) -> Option<String> {
     let word = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     if is_text(item) {
         return Some(word(&item["text"]).trim().to_owned()).filter(|text| !text.is_empty());
+    }
+    if item["type"] == "reasoning" {
+        return Some(format!("thinking {}", word(&item["content"][0])));
     }
     if item["type"] != "toolCall" {
         return None;
@@ -151,6 +156,10 @@ impl Client {
                 let live = self.loose.iter_mut().find(|held| held["id"] == params["itemId"]).expect("the text a delta grows");
                 live["text"] = json!(format!("{}{}", live["text"].as_str().unwrap_or_default(), params["delta"].as_str().unwrap_or_default()));
             }
+            "item/reasoning/textDelta" => {
+                let live = self.loose.iter_mut().find(|held| held["id"] == params["itemId"]).expect("the thought a delta grows");
+                live["content"] = json!([format!("{}{}", live["content"][0].as_str().unwrap_or_default(), params["delta"].as_str().unwrap_or_default())]);
+            }
             "thread/transcript/changed" if !params["change"].is_null() => {
                 let change = &params["change"];
                 assert_ne!(change["op"], "remove", "no record of these turns is removed");
@@ -214,8 +223,7 @@ impl Stage {
         let directory = SessionDirectory::new(Arc::new(deps));
         let handle = start_thread(&directory).await;
         let mut stage = Self { rig, directory, handle, runs, run: None, clients: Vec::new(), text: None, ids: 0, attempt: 0, _data: data };
-        stage.attach(true).await;
-        stage.attach(false).await;
+        stage.attach_both().await;
         stage.turn().await;
         stage
     }
@@ -228,6 +236,12 @@ impl Stage {
     async fn attach(&mut self, positioned: bool) {
         let number = self.id();
         self.clients.push(Client::attach(&self.directory, &self.handle, number, positioned).await);
+    }
+
+    /// A client of each kind comes in.
+    async fn attach_both(&mut self) {
+        self.attach(true).await;
+        self.attach(false).await;
     }
 
     async fn turn(&mut self) {
@@ -264,6 +278,24 @@ impl Stage {
         self.port().delta(id, text.to_owned()).await.expect("text");
     }
 
+    /// The text open now is final.
+    async fn settles(&mut self) -> Option<(ItemId, String)> {
+        let open = self.text.take();
+        if let Some((id, _)) = &open {
+            self.port().text_settled(id.clone()).await.expect("text settled");
+        }
+        open
+    }
+
+    /// The model thinks `text`, not finished yet.
+    async fn thinks(&mut self, text: &str) -> Thought {
+        let id = ItemId::from(format!("itm_{:032x}", self.id()));
+        let item = ThreadItem::Reasoning { id: id.clone(), summary: Vec::new(), content: Vec::new(), meta: ItemMeta::default() };
+        self.port().item_started(item).await.expect("a thought");
+        self.port().reasoning_delta(id.clone(), text.to_owned()).await.expect("its words");
+        Thought { id, text: text.to_owned(), started_at: 10_000, at: 12_000, redacted: false }
+    }
+
     /// The model starts to stream the call `call` of `tool`; the text before it settles.
     async fn starts(&self, call: &str, tool: &str) {
         if let Some((id, _)) = &self.text {
@@ -296,7 +328,8 @@ impl Stage {
             }
             text => text.into_iter().collect(),
         };
-        self.port().queue_display_settled(shown, None).await.expect("the attempt settles");
+        let shown = shown.into_iter().map(|(id, said)| crate::session::run::ShownPart::Text(id, said)).collect();
+        self.port().queue_display_settled(shown).await.expect("the attempt settles");
         self.attempt += 1;
     }
 
@@ -313,6 +346,10 @@ impl Stage {
         if !calls.is_empty() {
             body["toolCalls"] = json!(calls);
         }
+        self.reply(iid, body).await;
+    }
+
+    async fn reply(&self, iid: ItemId, body: Value) {
         self.port().commit_item(ItemCommit { iid, role: Some("assistant".into()), model: true, visible: true, body, prompt: None }).await.expect("a message");
     }
 
@@ -361,6 +398,12 @@ impl Stage {
         .await
     }
 
+    /// The items a read of the stored thread gives.
+    async fn history(&self) -> Vec<Value> {
+        let stored = self.directory.history_items(&self.handle.id).await.expect("history");
+        stored.iter().map(|item| serde_json::to_value(item).expect("an item is JSON")).collect()
+    }
+
     /// Waits until the cards show `inputs` to every client.
     async fn shows_inputs(&mut self, inputs: &[Value]) {
         let (handle, clients) = (&self.handle, std::sync::Mutex::new(&mut self.clients));
@@ -388,8 +431,7 @@ async fn the_calls_of_a_retry_take_the_cards_of_the_cut_attempt_in_their_order()
     assert_eq!(stage.rows().await, ["call:a read a", "call:b grep b"]);
     stage.cut().await;
     assert_eq!(stage.rows().await, ["call:a read a", "call:b grep b"], "the cards wait for the retry");
-    stage.attach(true).await;
-    stage.attach(false).await;
+    stage.attach_both().await;
     assert_eq!(stage.rows().await, ["call:a read a", "call:b grep b"], "a client that comes in between holds them too");
 
     stage.rig.clock.0.store(20_000, SeqCst);
@@ -415,6 +457,108 @@ async fn the_calls_of_a_retry_take_the_cards_of_the_cut_attempt_in_their_order()
     assert_eq!(stored, ["call:a shell c done", "call:b read d done", "call:e:1 read e done"], "the history names the cards the same");
 }
 
+/// A thought between two texts of one response stands between them for every client, one that comes in before the response is
+/// stored among them, and in the history.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thought_between_two_texts_keeps_its_place_for_every_client() {
+    let mut stage = Stage::new().await;
+    stage.says("Reading.").await;
+    let (first, _) = stage.settles().await.expect("the first text");
+    let thought = stage.thinks("weighing").await;
+    assert_eq!(stage.rows().await, ["Reading.", "thinking weighing"]);
+    stage.port().thought_settled(thought.clone()).await.expect("the thought settles");
+    stage.says("Done.").await;
+    let expected = ["Reading.", "thinking weighing", "Done."];
+    assert_eq!(stage.rows().await, expected);
+    stage.attach_both().await;
+    assert_eq!(stage.rows().await, expected);
+    let (last, _) = stage.settles().await.expect("the last text");
+    let segments = json!([
+        { "id": first.as_str(), "len": "Reading.".len(), "after": 0 },
+        { "id": thought.id.as_str(), "len": 0, "after": 0, "thought": thought.row() },
+        { "id": last.as_str(), "len": "Done.".len(), "after": 0 },
+    ]);
+    let body = json!({ "role": "assistant", "content": "Reading.Done.", "meta": { "segments": segments } });
+    stage.reply(first, body).await;
+    assert_eq!(stage.rows().await, expected);
+    stage.ends(RunOutcome::Completed(Default::default())).await;
+    let stored = stage.history().await;
+    assert_eq!(stored.iter().filter_map(row_of).collect::<Vec<_>>(), expected);
+    let told = stored.iter().find(|item| item["type"] == "reasoning").expect("the thought");
+    assert_eq!((&told["meta"]["at"], &told["meta"]["ext"]["startedAt"]), (&json!(12_000), &json!(10_000)), "{told}");
+}
+
+/// What a reply thinks and says after some of its calls stands below them for every client, one that comes in at any point of
+/// the reply among them, before its message is stored, after it, and in the history.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_follows_the_calls_of_a_reply_stands_below_them_for_every_client() {
+    let mut stage = Stage::new().await;
+    stage.starts("a", "read").await;
+    stage.starts("b", "grep").await;
+    let thought = stage.thinks("weighing").await;
+    stage.port().thought_settled(thought.clone()).await.expect("the thought settles");
+    let mut expected = vec!["call:a read a", "call:b grep b", "thinking weighing"];
+    for step in ["c", "Done.", "d"] {
+        stage.attach_both().await;
+        assert_eq!(stage.rows().await, expected);
+        match step {
+            "c" => {
+                stage.starts("c", "read").await;
+                stage.completes("a", "read").await;
+                expected.push("call:c read c");
+            }
+            "d" => {
+                stage.starts("d", "read").await;
+                expected.push("call:d read d");
+            }
+            text => {
+                stage.says(text).await;
+                expected.push(text);
+            }
+        }
+        assert_eq!(stage.rows().await, expected);
+    }
+    stage.attach_both().await;
+    assert_eq!(stage.rows().await, expected);
+    let (text, _) = stage.text.take().expect("the text");
+    let calls: Vec<Value> =
+        [("a", "read"), ("b", "grep"), ("c", "read"), ("d", "read")].map(|(id, name)| json!({ "id": id, "name": name, "arguments": {} })).into();
+    let segments = json!([
+        { "id": thought.id.as_str(), "len": 0, "after": 2, "thought": thought.row() },
+        { "id": text.as_str(), "len": "Done.".len(), "after": 3 },
+    ]);
+    let body = json!({ "role": "assistant", "content": "Done.", "toolCalls": calls, "meta": { "segments": segments } });
+    stage.reply(text, body).await;
+    assert_eq!(stage.rows().await, expected);
+    stage.ends(RunOutcome::Completed(Default::default())).await;
+    assert_eq!(stage.history().await.iter().filter_map(row_of).collect::<Vec<_>>(), expected);
+}
+
+/// A turn that ends in the middle of a thought, stopped or failed (a watchdog's stop), and one whose response never came to be
+/// stored: every client keeps what was said and thought, in its order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_thoughts_of_a_turn_cut_short_stay_below_the_work_before_them() {
+    for stopped in [true, false] {
+        let mut stage = Stage::new().await;
+        stage.starts("a", "read").await;
+        stage.commits(&[("a", "read")]).await;
+        stage.answers("a").await;
+        stage.says("Reading.").await;
+        stage.settles().await;
+        let first = stage.thinks("first").await;
+        stage.port().thought_settled(first).await.expect("the thought settles");
+        stage.says("Hm.").await;
+        stage.settles().await;
+        stage.thinks("second").await;
+        let expected = ["call:a read a done", "Reading.", "thinking first", "Hm.", "thinking second"];
+        assert_eq!(stage.rows().await, expected);
+        let failed = mixdog_protocol::TurnError { message: "stalled".into(), data: json!({}), provider_error: None };
+        stage.ends(if stopped { RunOutcome::Interrupted } else { RunOutcome::Failed(failed) }).await;
+        assert_eq!(stage.rows().await, expected, "stopped: {stopped}");
+        assert_eq!(stage.history().await.iter().filter_map(row_of).collect::<Vec<_>>(), expected, "stopped: {stopped}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retry_that_says_something_first_shows_its_call_below_the_text() {
     let mut stage = Stage::new().await;
@@ -428,6 +572,22 @@ async fn a_retry_that_says_something_first_shows_its_call_below_the_text() {
     assert_eq!(stage.rows().await, ["Now the file.", "call:b:1 read b"]);
     stage.commits(&[("b", "read")]).await;
     assert_eq!(stage.rows().await, ["Now the file.", "call:b:1 read b"]);
+    stage.ends(RunOutcome::Completed(Default::default())).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retry_that_thinks_first_shows_its_call_below_the_thought() {
+    let mut stage = Stage::new().await;
+    stage.starts("a", "read").await;
+    stage.cut().await;
+    let thought = stage.thinks("once more").await;
+    assert_eq!(stage.rows().await, ["thinking once more"]);
+    stage.port().reasoning_completed(thought.id, thought.text).await.expect("the thought ends");
+    stage.starts("b", "read").await;
+    stage.attach_both().await;
+    assert_eq!(stage.rows().await, ["thinking once more", "call:b:1 read b"]);
+    stage.commits(&[("b", "read")]).await;
+    assert_eq!(stage.rows().await, ["thinking once more", "call:b:1 read b"]);
     stage.ends(RunOutcome::Completed(Default::default())).await;
 }
 
@@ -636,8 +796,7 @@ async fn plays(seed: u64) {
                 calls.push((call, tool));
                 stage.rows().await;
                 if dice.below(8) == 0 {
-                    // A positioned snapshot leaves out a text settled ahead of its message.
-                    stage.attach(dice.below(2) == 0 && stage.text.is_none()).await;
+                    stage.attach(dice.below(2) == 0).await;
                 }
             }
             if attempt < 2 && dice.below(2) == 0 {

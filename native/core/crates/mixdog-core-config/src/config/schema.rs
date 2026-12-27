@@ -28,6 +28,7 @@ pub(crate) enum Kind {
     Bool,
     IntRange(i64, i64),
     IntChoice(&'static [i64]),
+    Choice(&'static [&'static str]),
     String,
     /// A list of activity-rail destinations; stored with a revision (see `Config::write`).
     Pins,
@@ -44,6 +45,10 @@ pub(crate) enum Kind {
     NotificationDevices,
     NotificationDevice,
     NotificationOverrides,
+    /// `true`, for good.
+    Once,
+    /// A semantic version; a lower one than the stored is dropped.
+    Highest,
     /// Any JSON value; `null` removes it.
     Any,
 }
@@ -81,6 +86,8 @@ pub(crate) fn registry() -> Vec<Key> {
         flag("desktop.sessionAutoDeleteCheckpoints", SESSION_AUTO_DELETE_CHECKPOINTS_DEFAULT),
         key("desktop.computerInstalled", Kind::Bool, None),
         key("desktop.browserInstalled", Kind::Bool, None),
+        // No default: a choice equal to it still outranks a `compaction.idlePrecompute` set by hand.
+        key("desktop.botIdlePrecompute", Kind::Bool, None),
         key("desktop.notificationVolume", Kind::IntRange(0, NOTIFICATION_VOLUME_MAX), int(NOTIFICATION_VOLUME_DEFAULT)),
         key("desktop.botHandoffLimit", Kind::IntRange(BOT_HANDOFF_LIMIT_MIN, BOT_HANDOFF_LIMIT_MAX), int(BOT_HANDOFF_LIMIT_DEFAULT)),
         key("desktop.sessionAutoArchiveDays", Kind::IntChoice(SESSION_AUTO_ARCHIVE_DAY_CHOICES), int(SESSION_AUTO_ARCHIVE_DAYS_DEFAULT)),
@@ -91,7 +98,12 @@ pub(crate) fn registry() -> Vec<Key> {
         key("desktop.browserPermissions", Kind::BrowserPermissions, None),
         key("desktop.browserCookieAutoImport", Kind::CookieAutoImport, None),
         key("desktop.editor.markdownDefaultView", Kind::MarkdownView, None),
+        key("desktop.replyStyle", Kind::Choice(&["concise", "full", "answer"]), Some("concise".into())),
         key("desktop.retentionState", Kind::Any, None),
+        // `{ volume, at }`, or of an earlier version the time alone.
+        key("desktop.diskNoticeDismissedAt", Kind::Any, None),
+        key("desktop.statsAsked", Kind::Once, None),
+        key("desktop.releaseSeen", Kind::Highest, None),
         key("desktop.unclassifiedWorkspaceRoot", Kind::String, None),
         flag("agent.autoClear.enabled", true),
         flag("agent.compaction.auto", true),
@@ -137,7 +149,10 @@ pub(crate) fn expected(kind: Kind) -> String {
         Kind::Bool => "boolean".into(),
         Kind::IntRange(lo, hi) => format!("integer {lo}..={hi}"),
         Kind::IntChoice(choices) => format!("one of {choices:?}"),
+        Kind::Choice(choices) => format!("one of {choices:?}"),
         Kind::String => "string".into(),
+        Kind::Once => "true".into(),
+        Kind::Highest => "semantic version".into(),
         Kind::Pins => "Activity rail pins must be an array of supported destinations.".into(),
         Kind::MarkdownView => "any value".into(),
         Kind::BrowserPermissions => "site permission policy object".into(),
@@ -158,7 +173,10 @@ pub(crate) fn accepts(kind: Kind, value: &Value) -> bool {
         Kind::Bool => value.is_boolean(),
         Kind::IntRange(lo, hi) => value.as_i64().is_some_and(|n| (lo..=hi).contains(&n)),
         Kind::IntChoice(choices) => value.as_i64().is_some_and(|n| choices.contains(&n)),
+        Kind::Choice(choices) => value.as_str().is_some_and(|choice| choices.contains(&choice)),
         Kind::String => value.is_string(),
+        Kind::Once => value == &Value::Bool(true),
+        Kind::Highest => version(value).is_some(),
         Kind::BrowserPermissions => value.is_object(),
         Kind::CookieAutoImport => cookie_auto_import(value).is_some(),
         Kind::NotificationsDoc | Kind::NotificationsMigratedAt | Kind::NotificationDevices | Kind::NotificationDevice | Kind::NotificationOverrides => {
@@ -167,6 +185,11 @@ pub(crate) fn accepts(kind: Kind, value: &Value) -> bool {
         Kind::Pins => normalize_pins(value).is_some(),
         Kind::MarkdownView | Kind::Any => true,
     }
+}
+
+/// A version of the app, as [`Kind::Highest`] takes it.
+pub(crate) fn version(value: &Value) -> Option<semver::Version> {
+    value.as_str().filter(|text| text.len() <= 64).and_then(|text| semver::Version::parse(text).ok())
 }
 
 /// `markdownDefaultViewSetting` (workspace-config.ts): the Markdown default view as stored.
@@ -198,6 +221,7 @@ pub(crate) const SETTING_UPDATE_PATHS: &[&str] = &[
     "desktop.saveChatLogins",
     "desktop.autoCleanupFinished",
     "desktop.sessionAutoDeleteCheckpoints",
+    "desktop.botIdlePrecompute",
     "desktop.computerInstalled",
     "desktop.browserInstalled",
 ];

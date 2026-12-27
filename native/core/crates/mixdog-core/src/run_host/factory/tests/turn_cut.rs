@@ -136,7 +136,7 @@ struct CutOutcome {
 /// A turn started over `script` through the run host's own observer and sink, not waited for yet.
 struct CutTurn {
     rig: Rig,
-    directory: SessionDirectory,
+    directory: Arc<SessionDirectory>,
     id: ThreadId,
     handle: Arc<mixdog_core_session::session::SessionHandle>,
     provider: Arc<CutScripted>,
@@ -181,7 +181,7 @@ async fn start_cut_turn_with_policy(
     });
     let workspace = tempfile::tempdir().unwrap();
     let rig = Rig::new();
-    let directory = SessionDirectory::new(Arc::new(cut_deps(&rig, &provider, workspace.path())));
+    let directory = Arc::new(SessionDirectory::new(Arc::new(cut_deps(&rig, &provider, workspace.path()))));
     let reply = directory
         .request(request("thread/start", json!({ "opId": "op-start", "kind": "task", "projectPath": "/ws" }), "op-start"))
         .await
@@ -510,6 +510,174 @@ async fn reasoning_after_kept_text_is_closed_before_the_replay_reasons() {
     assert_eq!(outcome.handoff, json!("part\n\nsplit"));
 }
 
+/// A thought stands where it came among what its response showed: behind the text or the call before it and ahead of what
+/// follows, while it streams, once the response is stored and when the thread is opened anew. The model's history holds none
+/// of its words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thought_after_text_or_a_call_stays_where_it_came() {
+    let thinks = |text: &str| StreamEvent::ReasoningDelta(text.into());
+    let says = |text: &str| StreamEvent::TextDelta(text.into());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let script = vec![
+        (vec![thinks("one"), says("Reading."), thinks("two"), tool_call("c1", "echo"), thinks("three"), tool_use()], None),
+        (vec![says("Half."), thinks("four"), says("Done."), done()], None),
+    ];
+    let turn = start_cut_turn(script, vec![(0, release.clone())]).await;
+    let mut expected = vec!["thinking [\"one\"]", "Reading.", "thinking [\"two\"]", "card c1", "thinking [\"three\"]"];
+    let rows = || shown_rows(&turn.handle.view_items());
+    eventually_on_awaiting(|| format!("the rows as they stream: {:?}", rows()), &[turn.handle.stepped()], || (rows() == expected).then_some(())).await;
+    release.notify_one();
+    until_settled(&turn.handle).await;
+    expected.extend(["Half.", "thinking [\"four\"]", "Done."]);
+    assert_eq!(rows(), expected, "the stored rows");
+    let requests = lock(&turn.provider.requests).clone();
+    let sent = Value::Array(encode_messages(&anthropic_codec(), &requests[1])).to_string();
+    assert!(sent.contains("Reading.") && !sent.contains("three"), "{sent}");
+    assert_eq!(reopened_rows(turn).await, expected, "the reopened rows");
+}
+
+/// The words of a thought whose block is still open as the text begins are that thought's: it stands ahead of the text, after what
+/// the response showed before it, and the text stays one row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_a_thought_gets_after_the_text_began_stand_ahead_of_it() {
+    let thinks = |text: &str| StreamEvent::ReasoningDelta(text.into());
+    let says = |text: &str| StreamEvent::TextDelta(text.into());
+    let late = |first: &[StreamEvent]| {
+        let held = [StreamEvent::ReasoningHeld(true), says("The ans"), thinks("late "), says("wer"), thinks("words"), StreamEvent::ReasoningHeld(false)];
+        [first, &held, &[says(" is 4."), done()]].concat()
+    };
+    for (first, expected) in [
+        (vec![], vec!["thinking [\"late words\"]", "The answer is 4."]),
+        (vec![thinks("So ")], vec!["thinking [\"So late words\"]", "The answer is 4."]),
+        (vec![says("Reading.")], vec!["Reading.", "thinking [\"late words\"]", "The answer is 4."]),
+    ] {
+        let turn = start_cut_turn(vec![(late(&first), None)], Vec::new()).await;
+        until_settled(&turn.handle).await;
+        assert_eq!(shown_rows(&turn.handle.view_items()), expected);
+        assert_eq!(reopened_rows(turn).await, expected, "the reopened rows");
+    }
+    // A call that begins meanwhile comes after it too.
+    let called =
+        vec![StreamEvent::ReasoningHeld(true), begins("c1"), tool_call("c1", "echo"), thinks("late words"), StreamEvent::ReasoningHeld(false), tool_use()];
+    let turn = start_cut_turn(vec![(called, None), (vec![says("Done."), done()], None)], Vec::new()).await;
+    until_settled(&turn.handle).await;
+    let expected = ["thinking [\"late words\"]", "card c1", "Done."];
+    assert_eq!(shown_rows(&turn.handle.view_items()), expected);
+    assert_eq!(reopened_rows(turn).await, expected, "the reopened rows");
+    // A block that says nothing after all shows nothing.
+    let silent = vec![StreamEvent::ReasoningHeld(true), says("The answer."), StreamEvent::ReasoningHeld(false), done()];
+    let turn = start_cut_turn(vec![(silent, None)], Vec::new()).await;
+    until_settled(&turn.handle).await;
+    assert_eq!(shown_rows(&turn.handle.view_items()), ["The answer."]);
+}
+
+/// A thought whose words its provider keeps to itself is a line of its own that says when it began and ended, wherever it came,
+/// and the turn's end says a thought was shown; next to a thought with words it is part of that one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redacted_thought_keeps_its_line() {
+    let thinks = |text: &str| StreamEvent::ReasoningDelta(text.into());
+    let says = |text: &str| StreamEvent::TextDelta(text.into());
+    let redacted = || StreamEvent::ReasoningRedacted;
+    for (script, expected) in [
+        (vec![redacted(), redacted(), says("Done."), done()], vec!["thinking []", "Done."]),
+        (vec![says("Reading."), redacted(), says("Done."), done()], vec!["Reading.", "thinking []", "Done."]),
+        (vec![redacted(), thinks("So"), redacted(), says("Done."), done()], vec!["thinking [\"So\"]", "Done."]),
+    ] {
+        let turn = start_cut_turn(vec![(script, None)], Vec::new()).await;
+        until_settled(&turn.handle).await;
+        let items = turn.handle.view_items();
+        assert_eq!(shown_rows(&items), expected);
+        for item in items.iter() {
+            match item.as_ref() {
+                ThreadItem::Reasoning { content, meta, .. } => {
+                    assert_eq!(meta.ext.get("redacted"), content.is_empty().then_some(&json!(true)));
+                    assert!(meta.ext["startedAt"].as_i64().zip(meta.at).is_some_and(|(from, to)| from <= to), "{meta:?}");
+                }
+                ThreadItem::TurnEnd { meta, .. } => assert_eq!(meta.ext.get("thoughtShown"), Some(&json!(true)), "{expected:?}"),
+                _ => {}
+            }
+        }
+        assert_eq!(reopened_rows(turn).await, expected, "the reopened rows");
+    }
+}
+
+/// The process dies in the middle of a thought: the next one shows it where it stood, once and with its times, beside a thought
+/// that had its row by then, and the model is sent none of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thought_a_crash_cut_is_kept_and_never_sent() {
+    let thinks = |text: &str| StreamEvent::ReasoningDelta(text.into());
+    let says = |text: &str| StreamEvent::TextDelta(text.into());
+    for (streamed, drafted, expected) in [
+        (vec![thinks("weighing")], "weighing", vec!["thinking [\"weighing\"]"]),
+        (vec![says("Half."), thinks("weighing")], "weighing", vec!["Half.", "thinking [\"weighing\"]"]),
+        (vec![thinks("one"), says("Half."), thinks("weighing")], "weighing", vec!["thinking [\"one\"]", "Half.", "thinking [\"weighing\"]"]),
+        (vec![StreamEvent::ReasoningRedacted], "\"redacted\":true", vec!["thinking []"]),
+    ] {
+        let script = vec![([streamed, vec![StreamEvent::ProviderKeepalive]].concat(), None), (vec![says("Going on."), done()], None)];
+        let turn = start_cut_turn(script, vec![(0, Arc::new(tokio::sync::Notify::new()))]).await;
+        until_drafted(&turn, drafted).await;
+        // The process ends here: what the next one finds is the log and the draft file.
+        let next = Rig::new();
+        for (_, record) in turn.rig.store.records(&turn.id) {
+            next.store.append_record(&turn.id, record);
+        }
+        for (rid, bodies) in turn.rig.store.draft_files(&turn.id) {
+            lock(&next.store.drafts).insert((turn.id.as_str().to_owned(), rid), bodies);
+        }
+        let reopened = Arc::new(SessionDirectory::new(Arc::new(cut_deps(&next, &turn.provider, turn._workspace.path()))));
+        let handle = reopened.open_handle(&turn.id, &CallContext::internal("test")).await.expect("reopen");
+        eventually_on_awaiting(|| "the recovery".to_owned(), &[handle.stepped()], || handle.recovered().then_some(())).await;
+        let items = handle.view_items();
+        assert_eq!(shown_rows(&items), expected);
+        for item in items.iter() {
+            if let ThreadItem::Reasoning { meta, .. } = item.as_ref() {
+                assert!(meta.ext["startedAt"].as_i64().zip(meta.at).is_some_and(|(from, to)| from <= to), "{meta:?}");
+            }
+        }
+        handle
+            .request(request("turn/start", json!({ "threadId": turn.id, "opId": "op-2", "input": { "prompt": "go on" } }), "op-2"))
+            .await
+            .expect("turn/start");
+        until_settled(&handle).await;
+        let requests = lock(&turn.provider.requests).clone();
+        let sent = Value::Array(encode_messages(&anthropic_codec(), requests.last().expect("the next request"))).to_string();
+        assert!(sent.contains("go on") && !sent.contains("weighing") && !sent.contains("\"thinking\""), "{sent}");
+        reopened.shutdown().await;
+        turn.directory.shutdown().await;
+    }
+}
+
+/// A Stop in the middle of a thought, after the turn worked or said something: what the thought said by then stays behind it,
+/// on the screen and when the thread is opened anew.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thought_a_stop_cut_after_earlier_work_is_kept() {
+    for said in [None, Some("Half.")] {
+        let mut cut: Vec<StreamEvent> = said.map(|text| StreamEvent::TextDelta(text.into())).into_iter().collect();
+        cut.extend([StreamEvent::ReasoningDelta("weighing".into()), StreamEvent::ProviderKeepalive]);
+        let script = vec![(vec![tool_call("c1", "echo"), tool_use()], None), (cut, None)];
+        let turn = start_cut_turn(script, vec![(1, Arc::new(tokio::sync::Notify::new()))]).await;
+        let mut expected = vec!["card c1"];
+        expected.extend(said);
+        expected.push("thinking [\"weighing\"]");
+        let rows = || shown_rows(&turn.handle.view_items());
+        eventually_on_awaiting(|| format!("the thought streaming: {:?}", rows()), &[turn.handle.stepped()], || (rows() == expected).then_some(())).await;
+        let ctx = CallContext::connection(ConnectionId(1), mixdog_protocol::Origin::Local, mixdog_rt::CancellationToken::new());
+        turn.handle.stop(mixdog_core_api::thread::Stop { turn: None, restore_prompt: None, submission_id: None, ctx }).await.expect("stop");
+        let ended = || {
+            let records = turn.rig.store.records(&turn.id);
+            records.iter().any(|(_, record)| matches!(record, Record::Run(run) if matches!(run.phase, mixdog_store::schema::record::RunPhase::Interrupted)))
+        };
+        eventually_on_awaiting(
+            || "the stopped turn's end".to_owned(),
+            &[&turn.rig.store.committed, turn.handle.stepped()],
+            || (!turn.handle.turn_busy() && ended()).then_some(()),
+        )
+        .await;
+        assert_eq!(rows(), expected, "{said:?}");
+        assert_eq!(reopened_rows(turn).await, expected, "{said:?}: the reopened rows");
+    }
+}
+
 /// The draft a recovery of the running turn would take: its file folded as the store folds it at open.
 fn recovered_draft(rig: &Rig, id: &ThreadId) -> mixdog_core_session::session::turn_draft::RunDraft {
     let records = rig.store.records(id);
@@ -539,7 +707,7 @@ fn a_settle_is_queued_between_the_drafts_of_its_attempt_and_the_next() {
     let observed = Observed { started: true, text: "thinking it over".into(), ..Observed::default() };
     let jobs = Jobs { observed: Arc::new(Mutex::new(observed)), seq: AtomicU64::new(0), tx, shown: None, taken: Mutex::default() };
     jobs.draft();
-    jobs.settle(vec![(ItemId::from("segment"), "thinking it over".to_owned())], None);
+    jobs.settle(vec![ShownPart::Text(ItemId::from("segment"), "thinking it over".to_owned())]);
     jobs.draft();
     lock(&jobs.observed).text.push_str("the answer");
     jobs.draft();
@@ -547,7 +715,10 @@ fn a_settle_is_queued_between_the_drafts_of_its_attempt_and_the_next() {
     while let Ok(job) = rx.try_recv() {
         order.push(match job {
             Job::Draft(_, body) => format!("draft {}", body["text"].as_str().unwrap_or_default()),
-            Job::Settle(_, segments, ..) => format!("settle {}", segments[0].1),
+            Job::Settle(_, parts, ..) => match &parts[..] {
+                [ShownPart::Text(_, text)] => format!("settle {text}"),
+                other => panic!("one text: {other:?}"),
+            },
             Job::Commit(..) | Job::Steers { .. } | Job::Compact(..) | Job::Rewound(..) => "other".to_owned(),
         });
     }
@@ -595,7 +766,7 @@ async fn the_replays_drafts_follow_the_settle_of_the_cut_attempt() {
         || {
             let draft = recovered_draft(rig, id);
             let settled = rig.store.records(id).iter().any(|(_, record)| display_row(record, "thinking it over"));
-            (settled && draft.text == "the answer" && draft.reasoning == "second thought").then_some(())
+            (settled && draft.text == "the answer" && drafted(rig, id, "second thought")).then_some(())
         },
     )
     .await;
@@ -652,7 +823,7 @@ async fn the_settled_reasoning_row_is_written_after_the_draft_gives_it_up() {
     mixdog_core_session::session::testing::awaiting(|| "the thinking row's write".to_owned(), arrived.notified()).await;
     let draft = recovered_draft(rig, id);
     go.send(()).expect("the held write waits");
-    assert!(!draft.reasoning.contains("first thought"), "the draft gave up the settled reasoning before its row's write: {draft:?}");
+    assert!(draft.thoughts.is_empty(), "the draft gave up the settled reasoning before its row's write: {draft:?}");
     let outcome = settle_cut_turn(turn).await;
     assert_eq!(outcome.handoff, json!("the answer"));
     let thoughts: Vec<&Vec<String>> = outcome.reasoning.iter().map(|(_, content)| content).collect();
@@ -945,6 +1116,93 @@ async fn a_call_id_given_again_after_a_restart_is_a_row_of_its_own() {
     assert_eq!(calls, ["c2", "c1"]);
     assert!(cards.iter().all(|(_, card)| card.is_string()) && cards[0].1 != cards[1].1, "one id for two rows: {cards:?}");
     reopened.shutdown().await;
+}
+
+/// A check-in's turn that ends without a word is over: it was sent once and stores no message, what it thought shows nothing,
+/// the answer before it stays the session's result, whoever reads the turn's answer is told there is none, a session that was
+/// read stays read, and the next request adds to what the turn sent and changes none of it, whether the turn used tools or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_check_ins_turn_may_end_without_a_word() {
+    use mixdog_core_ports::ports::threads::ThreadState;
+    use mixdog_tools::exec::TaskNotifier;
+
+    let say = |text: &str| (vec![StreamEvent::TextDelta(text.into()), done()], None);
+    let thinks = vec![StreamEvent::ReasoningDelta("still serving".into()), StreamEvent::Usage(Default::default()), done()];
+    let calls = vec![begins("c1"), tool_call("c1", "echo"), tool_use()];
+    let turn = start_cut_turn(vec![say("the server runs"), (thinks, None), (calls, None), (vec![done()], None), say("it stopped")], Vec::new()).await;
+    until_settled(&turn.handle).await;
+    let result = turn.handle.header_snapshot()["lastHandoffTurn"].clone();
+    let stored = |matches: &dyn Fn(&Value) -> bool| {
+        let records = turn.rig.store.records(&turn.id);
+        let body = |record: &Record| match record {
+            Record::Item(item) => Some(item.body.clone()),
+            _ => None,
+        };
+        records.iter().filter_map(|(_, record)| body(record)).filter(|body| matches!(body, Slot::Inline(body) if matches(body))).count()
+    };
+    let messages = || stored(&|body| body["role"] == "user" || body["role"] == "assistant");
+    let quiet_ends = || stored(&|body| body["kind"] == "turndone" && body["reacted"] == true);
+    let read = json!({ "messageCount": messages(), "revision": 1 });
+    let threads = mixdog_core_session::session::thread_state::SessionThreads::new(turn.directory.clone());
+    threads.patch_header(&turn.id, serde_json::Map::from_iter([("readState".to_owned(), read)]), Vec::new()).await.expect("read so far");
+    for (ended, sent) in [(1, 2), (2, 4)] {
+        turn.directory.finished(&turn.id, "shell", &format!("task-1:check-in:{ended}"), "check-in", "task-1 wrote no output".into()).await;
+        eventually_on_awaiting(
+            || format!("check-in {ended}'s end"),
+            &[turn.handle.stepped()],
+            || {
+                (quiet_ends() == ended && turn.handle.header_snapshot()["readState"]["messageCount"] == json!(messages()) && !turn.handle.turn_busy())
+                    .then_some(())
+            },
+        )
+        .await;
+        assert_eq!(lock(&turn.provider.requests).len(), sent);
+        let header = turn.handle.header_snapshot();
+        assert_eq!((&header["lastHandoff"], &header["lastHandoffTurn"]), (&json!("the server runs"), &result));
+        assert_eq!(header["readState"]["revision"], json!(1), "nobody read it: what the user has not looked at stays marked");
+        assert_eq!(header["quietEndedAt"], header["lastTurnCompletedAt"]);
+        assert_eq!(stored(&|body| body["role"] == "assistant" && body["content"] == "" && body.get("toolCalls").is_none()), 0, "no blank message");
+        // As the notifier asks: again while the answer is pending.
+        let told = async {
+            loop {
+                let ask = request("thread/finalAnswer/read", json!({ "threadId": turn.id, "startedAt": 0 }), "op-read");
+                let Reply::Value(answer) = turn.directory.request(ask).await.expect("finalAnswer") else { panic!("a value") };
+                if !answer.is_null() {
+                    return answer;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        };
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(30), told).await.expect("the turn's answer is settled");
+        assert_eq!((&answer["status"], &answer["text"], &answer["reacted"]), (&json!("done"), &json!(""), &json!(true)), "{answer}");
+    }
+    let shown = shown_rows(&turn.handle.view_items());
+    assert!(!shown.iter().any(|row| row.is_empty() || row.starts_with("thinking")), "{shown:?}");
+
+    turn.directory.finished(&turn.id, "shell", "task-1:check-in:3", "check-in", "task-1 wrote no output".into()).await;
+    eventually_on_awaiting(
+        || "the next answer".to_owned(),
+        &[turn.handle.stepped()],
+        || (turn.handle.header_snapshot()["lastHandoff"] == json!("it stopped") && !turn.handle.turn_busy()).then_some(()),
+    )
+    .await;
+    eventually_on_awaiting(
+        || "the reply alone is news".to_owned(),
+        &[turn.handle.stepped()],
+        || (turn.handle.header_snapshot()["readState"]["messageCount"] == json!(messages() - 1)).then_some(()),
+    )
+    .await;
+    let requests = lock(&turn.provider.requests).clone();
+    let ran = |request: &ModelRequest| {
+        let sent = encode_messages(&anthropic_codec(), request);
+        let mut blocks = sent.iter().filter_map(|message| message["content"].as_array()).flatten();
+        let mut result = blocks.find(|block| block["type"] == "tool_result").expect("the call's result").clone();
+        result.as_object_mut().unwrap().remove("cache_control");
+        result
+    };
+    assert_eq!(ran(&requests[3]), ran(&requests[4]), "the result keeps the bytes it was sent with");
+    let shown = shown_rows(&turn.handle.view_items());
+    assert_eq!(reopened_rows(turn).await, shown);
 }
 
 /// What a call shows of the arguments it streams reaches its card.

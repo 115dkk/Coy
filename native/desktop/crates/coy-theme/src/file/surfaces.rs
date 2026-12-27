@@ -268,7 +268,7 @@ const CODE_CARD: &str = "var(--mx-code-surface, color-mix(in srgb, var(--mx-text
 const DRAG_GHOST_OPACITY: f64 = 0.9;
 
 /// The reading surfaces (`READING_SURFACES`), in the reference's order: a surface's `over` comes before it.
-static SURFACES: [Surface; 42] = [
+static SURFACES: [Surface; 38] = [
     surface("canvas", "var(--mx-workspace-sheet)", None, STATUS_AND_MORE),
     // The canvas under a hover plate, the model chip below the composer included.
     surface("canvas-hover", "var(--mx-hover)", None, &["text", "accent", "persistent", "route-ultra"]),
@@ -304,10 +304,6 @@ static SURFACES: [Surface; 42] = [
     // Inline code inside a link takes the link's ink on its own wash.
     surface("inline-code", INLINE_CODE, None, &["text", "text-muted", "reply-bold", "link"]),
     surface("inline-code-in-bubble", INLINE_CODE, Some("agent-bubble"), &["text", "text-muted", "reply-bold", "link"]),
-    surface("table-head", "var(--mx-surface-plate)", None, &["text", "reply-bold", "link"]),
-    surface("table-head-in-bubble", "var(--mx-surface-plate)", Some("agent-bubble"), &["text", "reply-bold", "link"]),
-    surface("table-head-code", INLINE_CODE, Some("table-head"), &["text", "reply-bold", "link"]),
-    surface("table-head-code-in-bubble", INLINE_CODE, Some("table-head-in-bubble"), &["text", "reply-bold", "link"]),
     surface("user-bubble", "var(--mx-user-bubble)", None, &["text", "text-muted"]),
     surface("user-mention", "var(--mx-skill-token-fill)", Some("user-bubble"), &["skill-mention"]),
     surface("sent-bubble", SENT_BUBBLE, None, &["text", "text-muted"]),

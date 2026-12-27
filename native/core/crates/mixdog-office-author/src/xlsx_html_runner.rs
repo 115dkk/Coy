@@ -110,20 +110,20 @@ impl XlsxHtmlArtifacts {
         PathBuf::from(name)
     }
 
-    /// `<workbook>.mixdog-source.html`: the HTML as it was laid out.
+    /// `<workbook>.coy-source.html`: the HTML as it was laid out.
     pub fn source(&self) -> PathBuf {
-        self.beside(".mixdog-source.html")
+        self.beside(".coy-source.html")
     }
 
-    /// `<workbook>.mixdog-html-sheet-<n>.png` in the call's `pictures` folder: the browser's picture of sheet `n` (counted
+    /// `<workbook>.coy-html-sheet-<n>.png` in the call's `pictures` folder: the browser's picture of sheet `n` (counted
     /// from 1).
     pub fn shot(&self, pictures: &Path, sheet: usize) -> PathBuf {
-        call_picture(pictures, &self.target, &format!(".mixdog-html-sheet-{sheet}.png"))
+        call_picture(pictures, &self.target, &format!(".coy-html-sheet-{sheet}.png"))
     }
 
-    /// `<workbook>.mixdog-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the Excel render of page `n` side by side.
+    /// `<workbook>.coy-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the Excel render of page `n` side by side.
     pub fn compare(&self, pictures: &Path, page: usize) -> PathBuf {
-        call_picture(pictures, &self.target, &format!(".mixdog-compare-page-{page}.png"))
+        call_picture(pictures, &self.target, &format!(".coy-compare-page-{page}.png"))
     }
 }
 
@@ -291,9 +291,9 @@ mod tests {
     #[test]
     fn the_source_sits_beside_the_workbook_and_a_sheet_picture_in_the_calls_folder() {
         let artifacts = xlsx_html_artifacts(Path::new("out/report.xlsx"));
-        assert_eq!(artifacts.source(), PathBuf::from("out/report.xlsx.mixdog-source.html"));
-        assert_eq!(artifacts.shot(Path::new("pictures"), 2), PathBuf::from("pictures/report.xlsx.mixdog-html-sheet-2.png"));
-        assert_eq!(artifacts.compare(Path::new("pictures"), 1), PathBuf::from("pictures/report.xlsx.mixdog-compare-page-1.png"));
+        assert_eq!(artifacts.source(), PathBuf::from("out/report.xlsx.coy-source.html"));
+        assert_eq!(artifacts.shot(Path::new("pictures"), 2), PathBuf::from("pictures/report.xlsx.coy-html-sheet-2.png"));
+        assert_eq!(artifacts.compare(Path::new("pictures"), 1), PathBuf::from("pictures/report.xlsx.coy-compare-page-1.png"));
     }
 
     #[test]

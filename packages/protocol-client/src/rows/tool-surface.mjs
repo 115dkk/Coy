@@ -45,6 +45,7 @@ import {
   categoryCopy,
   patchOperationProfile,
   patchMutationUnits,
+  taskControlLabel,
   toolWorkUnit,
   githubActionParts,
 } from './tool-work-units.mjs';
@@ -109,7 +110,7 @@ function displayToolName(name, args = {}) {
     case 'job_wait':
       return 'Run';
     case 'task':
-      return 'Task';
+      return taskControlLabel(parseToolArgs(args)) || 'Background task';
     case 'grep':
     case 'find':
     case 'glob':
@@ -231,7 +232,8 @@ export function summarizeToolArgs(name, args, { max = DEFAULT_SUMMARY_MAX } = {}
     case 'job_wait':
       return truncateCommand(a.description || a.command || a.cmd || '', max);
     case 'task':
-      return compactParts([a.action || a.type || 'task', a.task_id || '']);
+      // An id or a tag, which the arguments do not tell apart.
+      return '';
     case 'git':
       if (a.action === 'stage') return formatCountedUnit(collectionCount(a.change_ids, a.change_id), 'change');
       return genericArgsSummary(a, max);

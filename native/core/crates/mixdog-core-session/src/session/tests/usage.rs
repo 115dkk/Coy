@@ -214,6 +214,50 @@ async fn a_compaction_passs_summary_usage_reaches_the_header_totals() {
     assert_eq!(header.get("usageMetricsEpoch").and_then(Value::as_u64).unwrap_or(0), 0);
 }
 
+/// A summary call's cache reads are part of its prompt, whichever way its provider states the input: the record's readout
+/// and the published one count them once. A summary is no request of the conversation: its share is kept apart, and leaves
+/// the conversation no cache hit rate.
+#[tokio::test(start_paused = true)]
+async fn a_compaction_summarys_cache_is_counted_once_under_either_input_convention() {
+    for (input, input_excludes_cache) in [(1000, false), (300, true)] {
+        let rig = Rig::new();
+        rig.set_script(Arc::new(move |run| {
+            Box::pin(async move {
+                run.port.input_durable().await.expect("input durable");
+                let usage = mixdog_core_api::domain::provider::Usage {
+                    input_tokens: input,
+                    output_tokens: 5,
+                    cache_read_tokens: 600,
+                    cache_write_tokens: 100,
+                    ..Default::default()
+                };
+                run.port
+                    .compact_usage(crate::session::CompactUsageReport {
+                        iteration: 1,
+                        usage,
+                        reasoning_tokens: None,
+                        reasoning_tokens_complete: false,
+                        input_excludes_cache,
+                        request_ms: 500,
+                    })
+                    .await
+                    .expect("compact usage");
+                RunOutcome::Completed(Default::default())
+            })
+        }));
+        let directory = SessionDirectory::new(rig.deps());
+        let handle = start_thread(&directory).await;
+        turn(&handle, "go", "op-1").await;
+        eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;
+        let want = json!({ "input": 300, "cacheRead": 600, "cacheWrite": 100, "output": 5, "requestOutputTokens": 5, "requestMs": 500, "summaryPrompt": 1000, "summaryCacheRead": 600 });
+        let live = handle.live_header();
+        let stored = live.header().get("usageReadout").cloned().unwrap_or_default();
+        assert_eq!(stored, want, "excludes: {input_excludes_cache}");
+        let shown = handle.cell.view.load_full().state.context.clone().and_then(|context| context.stats).unwrap_or_default();
+        assert_eq!(shown["usageReadout"], want, "published, excludes: {input_excludes_cache}");
+    }
+}
+
 /// A compaction inside a running turn changes the context the last call measured: the session's reading turns pending at the
 /// pass, not at the next call's usage, so the gauge never shows the pre-compaction figure over the compacted context.
 #[tokio::test(start_paused = true)]
@@ -271,4 +315,49 @@ async fn a_compaction_inside_a_turn_leaves_the_reading_pending_until_the_next_ca
     assert_eq!(stats(&handle)["currentContextTokens"], Value::Null, "the pre-compaction figure is gone");
     release.notify_one();
     eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;
+}
+
+/// The reading of a finished turn is of the model that answered it: a route change resets the header's, and the session shows
+/// none until the new model has counted a request, not the old model's tokens over the new model's window.
+#[tokio::test(start_paused = true)]
+async fn a_model_switch_leaves_the_reading_pending_until_the_new_model_counts() {
+    let rig = Rig::new();
+    rig.set_script(Arc::new(move |run| {
+        Box::pin(async move {
+            run.port.input_durable().await.expect("input durable");
+            run.port
+                .usage(crate::session::UsageReport {
+                    iteration: 1,
+                    usage: mixdog_core_api::domain::provider::Usage { input_tokens: 477_000, output_tokens: 1, ..Default::default() },
+                    model: "m".into(),
+                    requested_model: "m".into(),
+                    delta_tool_calls: 0,
+                    request_ms: 0,
+                    delta_prompt: 477_000,
+                    send_tools: Default::default(),
+                    reasoning_tokens: None,
+                    reasoning_tokens_complete: false,
+                    outgoing: Vec::new().into(),
+                    sent_at_ms: 0,
+                    input_excludes_cache: false,
+                    tail_book: None,
+                })
+                .await
+                .expect("usage");
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    let directory = SessionDirectory::new(rig.deps());
+    let handle = start_thread(&directory).await;
+    turn(&handle, "go", "op-1").await;
+    let stats = |handle: &super::super::SessionHandle| handle.cell.view.load_full().state.context.clone().and_then(|context| context.stats).unwrap_or_default();
+    eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && stats(&handle)["currentContextTokens"] == json!(477_000)).then_some(())).await;
+    let params = json!({ "threadId": handle.id, "set": {
+        "provider": "openai", "model": "small", "contextWindow": 272_000, "rawContextWindow": 272_000,
+        "lastContextTokens": 0, "lastContextTokensUpdatedAt": 9_000, "lastContextTokensStaleAfterCompact": false,
+    }, "unset": [] });
+    handle.request(CoreRequest { method: Method("thread/header/patch"), params, op: None, ctx: CallContext::internal("test") }).await.expect("switched");
+    eventually_on!(&[&handle.cell.stepped], || (stats(&handle)["currentContextSource"] == json!("pending")).then_some(())).await;
+    assert_eq!(stats(&handle)["currentContextTokens"], Value::Null, "the old model's figure is gone");
+    assert_eq!(stats(&handle)["promptTokens"], json!(477_000), "what the session spent stays");
 }

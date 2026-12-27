@@ -54,7 +54,12 @@
     <string name="channel_requests">허용 요청</string>
     <string name="channel_staying">연결 상태</string>
     <string name="close">닫기</string>
+    <string name="command_answer">커맨드 답변 입력</string>
+    <string name="command_deaf">지금 실행 상태로는 답할 수 없습니다.</string>
     <string name="command_permissions">명령어 권한</string>
+    <string name="command_run_again">다시 실행하면 여기서 묻습니다.</string>
+    <string name="command_waits">입력을 기다리는 커맨드</string>
+    <string name="command_yes_no">커맨드의 질문</string>
     <string name="compacted">대화 압축 완료</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
@@ -130,6 +135,7 @@
     <string name="core_add_mcp_server">MCP 서버 추가</string>
     <string name="core_add_to_favorites">즐겨찾기에 추가</string>
     <string name="core_address">주소</string>
+    <string name="core_agent_call">에이전트 호출</string>
     <string name="core_agent_cancellations">에이전트 취소</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s이(가) 이전 세션을 다시 열지 못해 위 대화를 새 세션용으로 요약했습니다.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s이(가) Coy 도구 서버에 연결하지 않아 자체 도구만 사용해 작업합니다.</string>
@@ -146,7 +152,10 @@
     <string name="core_agent_provider_does_not_run_model">%1$s(%2$s)은(는) \"%3$s\" 모델을 실행하지 않습니다.</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s(%2$s)은(는) \"%3$s\" 모델을 실행하지 않습니다. %4$s(%5$s)에서 선택하세요.</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s(%2$s)은(는) 이 컴퓨터에서 실행할 수 없습니다.</string>
-    <string name="core_agent_response">에이전트 응답</string>
+    <plurals name="core_agent_replies">
+        <item quantity="other">에이전트 응답 %1$d개</item>
+    </plurals>
+    <string name="core_agent_reply">에이전트 응답</string>
     <string name="core_agent_responses">에이전트 응답</string>
     <string name="core_agent_s_version_could_not_be_read">%1$s의 버전을 읽을 수 없습니다.</string>
     <string name="core_agent_status">에이전트 상태</string>
@@ -195,15 +204,15 @@
     <string name="core_call_tool">도구 호출</string>
     <string name="core_calling_explore">Explore 호출</string>
     <string name="core_calling_several_tools">여러 도구 호출</string>
-    <string name="core_cancel_count_tasks">작업 %1$d개 취소</string>
-    <string name="core_cancel_task">작업 취소</string>
     <string name="core_cancelled">취소됨</string>
     <plurals name="core_change_count_files">
         <item quantity="other">파일 %1$d개 변경</item>
     </plurals>
+    <string name="core_check_agent_result">에이전트 결과 확인</string>
+    <string name="core_check_agent_status">에이전트 상태 확인</string>
     <string name="core_check_connection">연결 확인</string>
-    <string name="core_check_count_tasks">작업 %1$d회 확인</string>
-    <string name="core_check_task">작업 상태 확인</string>
+    <string name="core_check_result">결과 확인</string>
+    <string name="core_check_running_tasks">진행 중인 작업 확인</string>
     <string name="core_check_that_the_address_and_the_port_are_right">주소와 포트가 맞는지, 프록시가 실행 중인지 확인하세요.</string>
     <string name="core_check_the_connection_then_try_again">연결 상태를 확인하고 다시 시도해 주세요.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">인터넷 연결을 확인하세요. 회사 네트워크나 VPN에서는 프록시가 필요할 수 있습니다.</string>
@@ -222,16 +231,17 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude의 안전장치가 이 요청을 사이버 보안 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요. Anthropic의 Cyber Verification Program 승인을 받은 계정은 덜 차단됩니다.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude의 안전장치가 이 요청을 널리 쓰이는 암호를 깨는 연구로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude의 안전장치가 이 요청을 최첨단 AI 개발을 앞당기는 작업으로 판단해 답변을 중단했습니다. 메시지를 다르게 작성하거나 다른 모델로 계속하세요.</string>
+    <string name="core_clean_up_agents">에이전트 정리</string>
     <string name="core_code_structure">코드 구조 확인</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">프록시 없이 연결할 주소입니다(쉼표로 구분).</string>
     <string name="core_command">커맨드</string>
-    <string name="core_compact_automatically_as_the_active_context_reaches_its_limit">활성 컨텍스트가 한도에 도달하면 자동으로 압축합니다.</string>
+    <string name="core_compact_automatically_as_the_active_context_reaches_its_limit">대화가 컨텍스트 한도에 가까워지면 자동으로 압축합니다.</string>
     <string name="core_compact_session">세션 압축</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>
     <string name="core_compaction">압축</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">이 턴이 끝나면 실행되도록 압축이 이미 예약되어 있습니다.</string>
     <string name="core_compaction_scheduled_it_will_run_when_the_current_turn">압축이 예약되었습니다. 현재 턴이 끝나면 실행됩니다.</string>
-    <string name="core_compacts_before_switching_models_if_usage_remains">모델 전환 전 사용량이 남아 있으면 대화를 압축합니다.</string>
+    <string name="core_compacts_before_switching_models_if_usage_remains">사용량이 남아 있으면 모델을 바꾸기 전에 대화를 압축합니다.</string>
     <string name="core_completed">완료</string>
     <string name="core_computer_action">컴퓨터 조작</string>
     <string name="core_computer_count_actions">컴퓨터 조작 %1$d회</string>
@@ -391,7 +401,7 @@
     <string name="core_expert">전문가</string>
     <string name="core_explains_the_terms_and_basics_that_an_answer_needs">답변에 필요한 용어와 기초 지식을 설명합니다.</string>
     <string name="core_explore_code">항목 탐색</string>
-    <string name="core_explore_count_questions">%1$d개 항목 탐색</string>
+    <string name="core_explore_count_questions">%1$d개 항목 살펴보기</string>
     <string name="core_explore_is_called_alone_with_all_questions_at_once">Explore는 다른 도구와 함께 호출하지 않고, 질문은 한 번에 모아 보냅니다.</string>
     <string name="core_extreme_minimal">초간결</string>
     <string name="core_facts_about_your_machines_repositories_and_services">사용 중인 컴퓨터, 저장소, 서비스에 관한 정보입니다.</string>
@@ -459,7 +469,7 @@
     <string name="core_how_many_a_run_may_start_in_all_up">스크립트를 한 번 실행하는 동안 시작할 수 있는 에이전트의 총수입니다. 최대 %1$s개까지 정할 수 있습니다.</string>
     <string name="core_how_many_work_at_the_same_time_up_to">동시에 작업하는 에이전트 수입니다. 최대 %1$s개까지 정할 수 있으며, 나머지 에이전트는 차례를 기다립니다.</string>
     <string name="core_how_much_an_answer_says_and_how_it_is">답변을 얼마나 자세히, 어떤 구성으로 할지 정합니다.</string>
-    <string name="core_how_much_development_experience_do_you_have_this_only">개발 경험은 어느 정도인가요? 답변 분량이 아니라 용어와 전제 수준만 조절합니다.</string>
+    <string name="core_how_much_development_experience_do_you_have_this_only">개발 경험 수준을 선택하세요. 답변에 쓰는 용어와 설명 수준이 달라지며, 답변 길이는 그대로입니다.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">파일 내용을 바꾸는 방법과 주석을 남기는 기준을 정합니다.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">파일에서 필요한 부분을 찾는 방법과 어디까지 읽을지 정합니다.</string>
     <string name="core_how_the_model_is_introduced">모델 소개 문구</string>
@@ -474,7 +484,6 @@
     <string name="core_instructions">지침</string>
     <string name="core_instructions_that_define_how_this_agent_works">이 에이전트의 동작을 정의하는 지침입니다.</string>
     <string name="core_instructions_that_define_how_this_skill_works">이 스킬의 동작을 정의하는 지침입니다.</string>
-    <string name="core_interrupted">중단됨</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">질문 하나에만 답하며, 호출 인수는 이 모델의 프로바이더에도 전송됩니다. 답하지 못하면 2차 판정관이 판정합니다.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">메시지에서 분명히 요청하지 않았다면 이런 호출을 막습니다.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">대화 내용과 관계없이 이런 호출을 막습니다.</string>
@@ -491,10 +500,10 @@
     <string name="core_let_through_up_to">통과시킬 최대 확률</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">영문 소문자(a~z), 숫자, 마침표, 하이픈, 밑줄만 사용할 수 있습니다. 저장한 뒤에는 이름을 바꿀 수 없습니다.</string>
     <string name="core_limits">에이전트 수 제한</string>
+    <string name="core_list_agents">에이전트 목록</string>
     <string name="core_list_count_directories">폴더 목록 %1$d회 조회</string>
     <string name="core_list_directory">폴더 목록 조회</string>
     <string name="core_list_of_steps">단계 목록</string>
-    <string name="core_list_tasks">작업 목록 조회</string>
     <string name="core_loaded">%1$s 불러옴</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">보안 문제를 찾습니다. 파일은 수정하지 않습니다.</string>
     <string name="core_makes_changes_features_fixes_and_tests">기능을 추가하고 버그를 고치며 테스트를 작성합니다.</string>
@@ -516,6 +525,7 @@
     <string name="core_memory_listing">메모리 목록 조회</string>
     <string name="core_memory_lookup">메모리 조회</string>
     <string name="core_memory_saving">메모리 저장</string>
+    <string name="core_merge_agent_changes">에이전트 변경 사항 병합</string>
     <string name="core_message_for_the_agent">에이전트에게 보낼 메시지</string>
     <string name="core_minimal">간결</string>
     <string name="core_model">모델</string>
@@ -523,7 +533,7 @@
     <string name="core_model_not_available">모델 사용 불가</string>
     <string name="core_models">모델</string>
     <string name="core_modified">수정됨</string>
-    <string name="core_moves_idle_sessions_to_the_archive_restore_anytime">활동 없는 세션을 보관하며 언제든 복원할 수 있습니다.</string>
+    <string name="core_moves_idle_sessions_to_the_archive_restore_anytime">활동 없는 세션을 보관합니다. 보관한 세션은 복원할 수 있습니다.</string>
     <string name="core_my_skills">내 스킬</string>
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 지침이 기본 제공 내용으로 돌아갑니다. 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” 지침이 Coy의 기본 내용으로 돌아갑니다. 직접 수정한 내용은 삭제됩니다.</string>
@@ -531,6 +541,7 @@
     <string name="core_network">네트워크</string>
     <string name="core_never">사용 안 함</string>
     <string name="core_new_tasks_start_with_ultracode">새 작업을 시작할 때 울트라코드 켜기</string>
+    <string name="core_no_answer">답변 없음</string>
     <string name="core_no_configured_model_matches">현재 설정된 모델 중 맞는 게 없음</string>
     <string name="core_no_list_of_decision_models_from_providers">판정 전용 모델 목록을 받지 못한 프로바이더: %1$s</string>
     <string name="core_no_output">출력 없음</string>
@@ -555,7 +566,7 @@
     <string name="core_one_judge_reads_every_call_and_decides">판정관 1명이 모든 호출을 읽고 판정합니다.</string>
     <string name="core_one_rule_a_line_in_your_own_words_a">규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.</string>
     <string name="core_only_when_i_ask">사용자 호출 전용</string>
-    <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다리기 위해 멈췄을 때만 받습니다.</string>
+    <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다릴 때만 받습니다.</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">마우스와 키보드로 데스크톱 앱을 조작합니다.</string>
     <string name="core_out_of_credits">크레딧 부족</string>
     <string name="core_output_style">출력 스타일</string>
@@ -680,6 +691,8 @@
     <string name="core_status">상태</string>
     <string name="core_step_updates">단계 업데이트</string>
     <string name="core_still_notify_questions_and_approvals">질문·승인 요청은 받기</string>
+    <string name="core_stop_agent">에이전트 중단</string>
+    <string name="core_stop_background_task">백그라운드 작업 중단</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">중단 훅 계속 진행 한도(%1$s회)에 도달하여 턴을 종료합니다.</string>
     <string name="core_sub_agents">하위 에이전트</string>
     <string name="core_summarize">요약하기</string>
@@ -696,7 +709,7 @@
     <string name="core_text">텍스트</string>
     <string name="core_that_name_is_already_in_use_choose_another_name">이미 사용 중인 이름입니다. 다른 이름을 선택하세요.</string>
     <string name="core_the_agent_session_closed_unexpectedly">%1$s 세션이 예기치 않게 닫혔습니다.</string>
-    <string name="core_the_agent_stopped_to_wait_for_your_answer">에이전트가 답변을 기다리기 위해 멈췄습니다.</string>
+    <string name="core_the_agent_stopped_to_wait_for_your_answer">에이전트가 답변을 기다리고 있습니다.</string>
     <string name="core_the_answer_ends_and_the_conversation_says_why">답변이 그대로 끝나고 중단된 이유가 대화에 표시됩니다.</string>
     <string name="core_the_continuation_prompt_could_not_be_saved">이어가기 프롬프트를 저장하지 못했습니다.</string>
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">세션이 닫혀 이어가기 프롬프트를 저장하지 못했습니다.</string>
@@ -825,8 +838,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">익숙한 기초는 설명하지 않고 전문 용어를 그대로 씁니다.</string>
     <string name="core_vibe_coder">바이브코더</string>
     <string name="core_visualize">시각화</string>
-    <string name="core_wait_for_count_tasks">작업 %1$d개 대기</string>
-    <string name="core_wait_for_task">작업 대기</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">한도가 초기화될 때까지 기다리거나 다른 계정으로 전환해 주세요.</string>
     <string name="core_way_of_working">작업 방식</string>
     <string name="core_web_search">웹 검색</string>
@@ -903,6 +914,9 @@
     <string name="dismissed">답하지 않고 닫았습니다</string>
     <string name="edit_files">파일 편집</string>
     <string name="effort">추론 강도</string>
+    <string name="enter">입력</string>
+    <string name="enter_code">인증 코드 입력</string>
+    <string name="enter_password">비밀번호 입력</string>
     <string name="enter_secret">비밀 값 입력</string>
     <string name="failed">실패</string>
     <string name="file">파일</string>
@@ -998,6 +1012,7 @@
     <string name="goes_on_at">%1$s에 계속 예정</string>
     <string name="goes_on_day">%1$s %2$s에 계속 예정</string>
     <string name="goes_on_tomorrow">내일 %1$s에 계속 예정</string>
+    <string name="hide_password">비밀번호 숨기기</string>
     <string name="home_empty">아직 작업이 없습니다</string>
     <string name="home_empty_how">아래에 시킬 일을 적으면 %1$s에서 시작합니다.</string>
     <plurals name="hours_ago">
@@ -1005,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s시간</string>
     <string name="increase">늘리기</string>
+    <string name="interrupted">중단됨</string>
     <string name="just_now">방금</string>
     <string name="keep_connected">계속 연결해 두기</string>
     <string name="keep_connected_why">진행 중인 작업이 없어도 연결을 유지해 새 요청을 바로 알립니다. 배터리를 더 사용합니다.</string>
@@ -1051,11 +1067,12 @@
     </plurals>
     <string name="minutes_short">%1$s분</string>
     <string name="models_failed">모델을 불러올 수 없습니다</string>
-    <string name="models_none">사용할 수 있는 모델이 없습니다.</string>
+    <string name="models_none">사용 가능한 모델 없음</string>
     <string name="must_connect_anew">다시 연결해야 합니다</string>
     <string name="name">이름</string>
     <string name="network_request">네트워크 요청</string>
     <string name="new_task">새 작업</string>
+    <string name="no">아니요</string>
     <string name="no_longer_there">이미 삭제되었거나 다른 곳으로 옮겨졌습니다.</string>
     <string name="no_network">휴대폰이 네트워크에 연결되어 있지 않습니다</string>
     <string name="no_project">프로젝트 없음</string>
@@ -1120,6 +1137,7 @@
     <string name="pair_version">Coy의 버전이 서로 맞지 않습니다</string>
     <string name="pair_version_why">컴퓨터의 Coy와 이 앱을 모두 업데이트한 뒤 다시 연결하세요.</string>
     <string name="pair_where">컴퓨터의 Coy에서 설정 › 휴대폰을 열어 연결을 시작한 뒤, 화면에 나오는 코드를 비추세요.</string>
+    <string name="password">비밀번호</string>
     <string name="permission_request">권한 요청</string>
     <string name="phone_key">휴대폰의 연결 키를 사용할 수 없습니다</string>
     <string name="phone_key_why">휴대폰 잠금을 풀고 다시 시도하세요.</string>
@@ -1143,6 +1161,7 @@
     <string name="plan_updated">%1$s 전 업데이트됨</string>
     <string name="plan_warning">거의 다 쓴 한도: %1$s</string>
     <string name="preparing">준비 중</string>
+    <string name="private_answer">비공개</string>
     <plurals name="questions">
         <item quantity="other">질문 %1$d개</item>
     </plurals>
@@ -1174,6 +1193,7 @@
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>
     <string name="request_whole">전체 보기</string>
     <string name="reset_default">기본값으로</string>
+    <string name="run_again">다시 실행</string>
     <string name="run_command">커맨드 실행</string>
     <string name="save">저장</string>
     <string name="search_models">모델 검색</string>
@@ -1205,6 +1225,7 @@
         <item quantity="other">%1$d줄 모두 보기</item>
     </plurals>
     <string name="show_more">더 보기</string>
+    <string name="show_password">비밀번호 표시</string>
     <string name="start">시작</string>
     <string name="start_again">다시 시작</string>
     <string name="start_refused">작업을 시작하지 못했습니다</string>
@@ -1227,6 +1248,7 @@
         <item quantity="other">도구 %1$d개 사용</item>
     </plurals>
     <string name="stop">중지</string>
+    <string name="stop_command">커맨드 중단</string>
     <string name="switched_to">%1$s(으)로 전환</string>
     <string name="system">시스템</string>
     <string name="take_out">메시지에서 빼기</string>
@@ -1248,9 +1270,11 @@
     <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
+    <string name="typed_answer">답변</string>
     <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
+    <string name="verification_code">인증 코드</string>
     <string name="version">버전</string>
     <string name="version_there">Coy 버전</string>
     <string name="wait_not_cancelled">취소하지 못했습니다. 다시 시도하세요.</string>
@@ -1269,9 +1293,10 @@
     <string name="work_sign_in">프로바이더 로그인 거부됨…</string>
     <string name="work_stalled">프로바이더 응답 끊김…</string>
     <string name="work_still_thinking">계속 생각 중</string>
-    <string name="work_thinking">생각 가다듬는 중…</string>
+    <string name="work_thinking">생각 중…</string>
     <string name="working">작업 중</string>
     <string name="working_as_of">%1$s까지 작업 중</string>
+    <string name="yes">예</string>
     <string name="yesterday">어제</string>
     <string name="language" translatable="false">ko</string>
 </resources>

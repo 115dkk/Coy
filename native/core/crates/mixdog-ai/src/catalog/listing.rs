@@ -14,6 +14,7 @@
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
+use mixdog_core_api::domain::media_input::MediaInputs;
 use mixdog_core_api::domain::provider::EnrichedRow;
 use mixdog_core_api::domain::provider::ModelRecord;
 use mixdog_core_api::domain::provider::ReasoningOption;
@@ -85,6 +86,7 @@ fn row_of(provider: &str, record: &ModelRecord) -> Value {
     if let Some(v) = record.supports_images {
         row.insert("supportsVision".into(), json!(v));
     }
+    record.media_inputs().write_to(&mut row);
     if let Some(v) = record.supports_reasoning {
         row.insert("supportsReasoning".into(), json!(v));
     }
@@ -259,6 +261,32 @@ mod tests {
         let kept = keep_native(std::slice::from_ref(&native), vec![enriched]).remove(0);
         assert_eq!((kept.context_window, kept.max_output_tokens, kept.mode.as_deref()), (Some(1000), Some(77), Some("responses")));
     }
+
+    fn media_of(record: &ModelRecord) -> (Option<bool>, Option<bool>) {
+        (record.supports_audio, record.supports_video)
+    }
+
+    #[test]
+    fn audio_and_video_come_from_the_catalogue_and_the_providers_own_word_wins_both_ways() {
+        let lookup = ListingLookup::with_models_dev(&json!({"openai": {"models": {
+            "hears": {"id": "hears", "modalities": {"input": ["text", "audio"]}},
+            "deaf": {"id": "deaf", "modalities": {"input": ["text"]}},
+            "silent": {"id": "silent"},
+        }}}));
+        let mut refused = ModelRecord::new("hears");
+        refused.supports_audio = Some(false);
+        let mut stated = ModelRecord::new("deaf");
+        stated.supports_audio = Some(true);
+        let rows = vec![ModelRecord::new("hears"), ModelRecord::new("silent"), refused, stated];
+        let rows = lookup.enrich_listed("openai-oauth", rows);
+        assert_eq!(media_of(&rows[0]), (Some(true), Some(false)));
+        assert_eq!(media_of(&rows[1]), (None, None), "a row that lists no modalities is unknown");
+        assert_eq!(media_of(&rows[2]), (Some(false), Some(false)));
+        assert_eq!(rows[2].enriched.0.as_ref().unwrap()["supportsAudioInput"], json!(false), "the stored row says what the account said");
+        assert_eq!(media_of(&rows[3]), (Some(true), Some(false)));
+        assert_eq!(lookup.media_inputs("openai", "hears"), MediaInputs { audio: Some(true), video: Some(false) });
+        assert_eq!(lookup.media_inputs("openai", "unheard-of"), MediaInputs::default());
+    }
 }
 
 impl ListingLookup {
@@ -337,6 +365,16 @@ impl ListingLookup {
         self.with_rosters(Some(&Rosters::default()), |lookup, _| lookup.stated_effort(model, provider))
     }
 
+    /// Whether `provider`'s `model` reads audio and video, as its saved roster and the resident tables say.
+    pub fn media_inputs(&self, provider: &str, model: &str) -> MediaInputs {
+        self.with(|lookup, _| media_inputs(lookup, provider, model))
+    }
+
+    /// [`Self::media_inputs`] of the catalogues alone, without any roster file.
+    pub fn declared_media_inputs(&self, provider: &str, model: &str) -> MediaInputs {
+        self.with_rosters(Some(&Rosters::default()), |lookup, _| media_inputs(lookup, provider, model))
+    }
+
     /// Whether `provider` sends `model` over the Gemini wire ([`Lookup::gemini_wire`]).
     pub fn gemini_wire(&self, provider: &str, model: &str) -> bool {
         self.with(|lookup, _| lookup.gemini_wire(provider, model))
@@ -388,6 +426,12 @@ impl ListingLookup {
         })
     }
 }
+
+fn media_inputs(lookup: &Lookup<'_>, provider: &str, model: &str) -> MediaInputs {
+    let meta = lookup.lookup(model, provider, None).unwrap_or_default();
+    MediaInputs::of_row(|key| meta.get(key))
+}
+
 /// `enrichModels`: the catalog's facts layered under each row; what the row
 /// states stays (limits and display name are gap-filled only). On the Gemini
 /// wire a ladder the provider's own catalog entry declares marks the row's
@@ -411,6 +455,7 @@ pub fn enrich_listed(lookup: &Lookup<'_>, provider: &str, rows: Vec<ModelRecord>
             if record.supports_images.is_none() {
                 record.supports_images = out.get("supportsVision").and_then(Value::as_bool);
             }
+            record.set_media_inputs(record.media_inputs().or(MediaInputs::of_row(|key| out.get(key))));
             if record.supports_reasoning.is_none() {
                 record.supports_reasoning = out.get("supportsReasoning").and_then(Value::as_bool);
             }

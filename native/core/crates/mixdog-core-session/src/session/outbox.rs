@@ -148,8 +148,12 @@ pub(crate) enum Effect {
     /// A close's or delete's mark is durable: told as [`Effect::ItemAck`] is, but a failed save fails it rather than
     /// holding it (`closeSession` answers `false` when its tombstone does not land).
     MarkAck(oneshot::Sender<Result<(), RunError>>),
-    /// Publish the server request (its `requested` record is durable).
-    PublishApproval(PendingServerRequest),
+    /// Publish the server request (its `requested` record is durable); `question` is the card of one that asks the person.
+    PublishApproval {
+        aid: ApprovalId,
+        request: PendingServerRequest,
+        question: Option<Value>,
+    },
     /// The resolution record is durable.
     Resolved(ApprovalId, ApprovalResolution),
     /// A history mutation is durable: recompute the prompt-history session part over the
@@ -361,6 +365,12 @@ impl Outbox {
     /// Some entry was released unsaved and is not durable yet.
     pub fn has_unsaved(&self) -> bool {
         self.entries.iter().any(|entry| entry.held)
+    }
+
+    /// Some record a failed write left, released ([`Self::hold`]) or not ([`Self::keep`]), is not stored yet: it waits for a
+    /// retry or is handed again. An entry whose record was acknowledged no longer counts, released from here or not.
+    pub fn has_failed_writes(&self) -> bool {
+        self.entries.iter().any(|entry| entry.durable.as_ref().is_some_and(|durable| !durable.counted && !matches!(durable.stage, Stage::Acked(_))))
     }
 
     /// Accepted conversation records left by a failure, including retained units that have not been shown yet.

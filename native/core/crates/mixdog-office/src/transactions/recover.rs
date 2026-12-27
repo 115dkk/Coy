@@ -245,12 +245,12 @@ mod tests {
     fn a_journal_is_summarised_with_the_phase_and_the_checkpoint_it_names() {
         let record = json!({
             "id": "office_tx_1", "phase": "committing", "startedAt": "s", "updatedAt": "u", "checkpoint": "C:/tmp/a.docx",
-            "session": { "id": "office_1", "format": "docx", "mode": "portable", "backend": "mixdog-ooxml", "source": "a.docx", "target": "a.mixdog-edit.docx" },
+            "session": { "id": "office_1", "format": "docx", "mode": "portable", "backend": "mixdog-ooxml", "source": "a.docx", "target": "a.coy-edit.docx" },
             "transaction": { "diff": { "summary": { "total": 1 } }, "review": null, "baselinePdf": "p.pdf" }
         });
         let summary = journal_summary(&record);
         assert_eq!(summary["phase"], json!("committing"));
-        assert_eq!(summary["output"], json!("a.mixdog-edit.docx"));
+        assert_eq!(summary["output"], json!("a.coy-edit.docx"));
         assert_eq!(summary["checkpoint"], json!("C:/tmp/a.docx"));
         assert_eq!(summary["baselinePdf"], json!("p.pdf"));
         assert_eq!(summary["review"], Value::Null);
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_recovered_session_is_rebuilt_from_what_the_journal_saved() {
-        let saved = json!({ "id": "office_1", "source": "a.xlsx", "target": "a.mixdog-edit.xlsx", "format": "xlsx", "mode": "background", "backend": "microsoft-office-com", "created": true, "openedAt": "t" });
+        let saved = json!({ "id": "office_1", "source": "a.xlsx", "target": "a.coy-edit.xlsx", "format": "xlsx", "mode": "background", "backend": "microsoft-office-com", "created": true, "openedAt": "t" });
         let session = saved_session(&saved, Path::new("data"));
         assert!(session.is_microsoft_office() && !session.is_interactive() && session.created);
         assert_eq!(session.data_dir, Path::new("data"));

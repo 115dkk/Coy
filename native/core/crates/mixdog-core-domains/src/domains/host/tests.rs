@@ -223,7 +223,7 @@ fn the_screen_reports_of_the_desktop_reach_the_screen_sessions() {
 }
 
 #[test]
-fn remote_viewing_lists_the_visualize_panels_paired_devices_view() {
+fn remote_viewing_lists_the_visualize_panels_and_the_conversations_paired_devices_view() {
     let registry = DeviceRegistry::default();
     registry.connect_local(1, "desk", mixdog_remote::registry::LocalKind::Desktop);
     registry.connect_relay(2, "peer-a");
@@ -235,11 +235,12 @@ fn remote_viewing_lists_the_visualize_panels_paired_devices_view() {
         foreground: None,
     };
     registry.report_screen(2, report(&panels));
-    assert_eq!(remote_viewing_value(&registry), json!({ "sessionIds": [] }), "a peer that is not paired shows nothing");
+    let nothing = json!({ "sessionIds": [], "conversationIds": [] });
+    assert_eq!(remote_viewing_value(&registry), nothing, "a peer that is not paired shows nothing");
     registry.attach_peer("peer-a", "cred-a", "Pixel", "Safari");
-    assert_eq!(remote_viewing_value(&registry), json!({ "sessionIds": ["a", "b"] }), "the screen set is not the panel set");
+    assert_eq!(remote_viewing_value(&registry), json!({ "sessionIds": ["a", "b"], "conversationIds": ["screen"] }), "the screen set is not the panel set");
     registry.disconnect(2);
-    assert_eq!(remote_viewing_value(&registry), json!({ "sessionIds": [] }));
+    assert_eq!(remote_viewing_value(&registry), nothing);
 }
 
 /// The visualize state the desktop sets is folded into the core's copy of its panes, whatever the section publishes: the
@@ -258,6 +259,29 @@ async fn the_visualize_state_set_by_the_desktop_is_folded_into_the_panes() {
     assert!(panes.page_file(std::path::Path::new(&cwd), &rel));
     set(json!({ "sessionId": "s1", "state": { "sessionId": "s1", "tabs": [], "active": null } })).await.unwrap();
     assert!(!panes.page_file(std::path::Path::new(&cwd), &rel));
+}
+
+/// What a card on a paired device shows of a tab, the version and the picture the desktop shows, reaches it as the desktop
+/// sent it.
+#[tokio::test]
+async fn a_tabs_versions_and_the_name_of_its_picture_reach_the_devices() {
+    let sent = json!({
+        "versions": [{ "n": 1, "at": 5, "turns": [{ "since": 1, "end": 4 }] }],
+        "version": null,
+        "liveUnkept": true,
+        "thumbnailVersion": 0,
+        "thumbnailId": "90:AAAA",
+        "thumbnailOffline": true,
+    });
+    let mut tab = json!({ "id": "v1", "label": "Page", "remoteLabel": "Page", "revision": 2, "cwd": "/work", "panes": [] });
+    tab.as_object_mut().unwrap().extend(sent.as_object().unwrap().clone());
+    let state = json!({ "sessionId": "s1", "active": "v1", "tabs": [tab] });
+    let (service, _, _, panes) = rig_with_panes();
+    service.call(from_claim(true, Value::String(json!([state]).to_string()))).await.unwrap();
+    let reached = &panes.remote_states()[0]["tabs"][0];
+    for (key, value) in sent.as_object().unwrap() {
+        assert_eq!(&reached[key], value, "{key}");
+    }
 }
 
 /// Publishes a snapshot, an event that holds the turn, the release and a URL to open.

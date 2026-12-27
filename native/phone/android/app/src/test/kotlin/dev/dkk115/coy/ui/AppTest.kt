@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,6 +58,8 @@ import dev.dkk115.coy.core.RowItem
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.StepState
 import dev.dkk115.coy.core.WayOn
+import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.store.Drafts
@@ -64,6 +67,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -74,6 +78,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
+import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.core.Choice as CoreChoice
 
 /** The app as it is, over a core that a test plays: what a person does, and what comes of it. */
@@ -174,6 +179,68 @@ class AppTest {
         rule.onNodeWithText("Allow for this conversation").performClick()
         settle()
         assertEquals(listOf("r" to Answer.AllowAlways), core.answers)
+    }
+
+    @Test
+    fun `a command's yes or no is answered on its card, with the word that it wants`() {
+        tell {
+            sessions(add(0, session("a", "Release")))
+            tell(ask(FakeCore.command("t:1", "a", CommandAsks.YES_NO, "Do you want to continue? [Y/n]", listOf("  ripgrep"))))
+        }
+        pause(1_000)
+        core.onAnswer = { FakeCore.forever() }
+        rule.onNodeWithText("Do you want to continue? [Y/n]").assertIsDisplayed()
+        rule.onNodeWithText("Yes").performTouchInput { click() }
+        settle()
+        assertEquals(listOf("command:t:1" to Answer.Type("Y")), core.answers)
+        rule.onNodeWithText("Answered").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a password for a command is typed on its page, and stays nowhere`() {
+        tell {
+            sessions(add(0, session("a", "Release")))
+            tell(ask(FakeCore.command("t:1", "a", CommandAsks.PASSWORD, "[sudo] password for me:")))
+        }
+        core.onAnswer = { throw PhoneFailure.Protocol("?") }
+        rule.runOnUiThread { app.going.value = Place.Asked(RequestRef("pc", "command:t:1")) }
+        settle()
+        rule.onNodeWithText("Enter").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Password").performTextInput("hunter2")
+        settle()
+        // What stands there for others to read is dots, and a screen reader is told so.
+        rule.onNodeWithContentDescription("Password").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+        rule.onNodeWithText("Enter").performClick()
+        settle()
+        assertEquals(listOf("command:t:1" to Answer.TypeSecret("hunter2")), core.answers)
+        // It did not arrive: the person types it once more.
+        rule.onNodeWithText("Your answer was not delivered. Try again.").assertIsDisplayed()
+        rule.onNodeWithText("Enter").assertIsNotEnabled()
+        core.onAnswer = { FakeCore.forever() }
+        rule.onNodeWithContentDescription("Password").performTextInput("hunter3")
+        rule.onNodeWithText("Enter").performClick()
+        settle()
+        assertEquals(Fate.Going(Decision.Typed("", secret = true)), app.cores.fates.value[RequestRef("pc", "command:t:1")])
+        assertFalse(Decision.Typed("hunter3", secret = true).toString().contains("hunter3"))
+    }
+
+    @Test
+    fun `a command that cannot be answered is run again or ended`() {
+        val deaf = FakeCore.command("t:1", "a", CommandAsks.TEXT, "Name:")
+        val kind = (deaf.kind as RequestKind.Command).copy(takesAnswer = false, canRunAgain = true)
+        tell {
+            sessions(add(0, session("a", "Release")))
+            tell(ask(deaf.copy(kind = kind), deaf.copy(id = "command:t:2", kind = kind.copy(canRunAgain = false))))
+        }
+        for ((id, word, answer) in listOf(Triple("command:t:1", "Run again", Answer.RunAgain), Triple("command:t:2", "Stop command", Answer.Stop))) {
+            rule.runOnUiThread { app.going.value = Place.Asked(RequestRef("pc", id)) }
+            settle()
+            pause(400)
+            rule.onNodeWithText(word).performClick()
+            settle()
+            assertEquals(id to answer, core.answers.last())
+        }
+        assertEquals("nothing runs again that cannot ask then either", 0, rule.onAllNodesWithText("Run again").fetchSemanticsNodes().size)
     }
 
     @Test

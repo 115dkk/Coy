@@ -207,7 +207,7 @@ impl AuthorHost for Fake {
         let answer = self.answer.borrow().clone();
         if answer["ok"] == json!(true) {
             self.write_staged(output, "<html deck>");
-            self.draw_picture(pictures, target, ".mixdog-html-page-1.png");
+            self.draw_picture(pictures, target, ".coy-html-page-1.png");
         }
         Ok(answer)
     }
@@ -215,12 +215,12 @@ impl AuthorHost for Fake {
     async fn run_docx_html(&self, _html: &str, output: &Path, target: &Path, pictures: &Path, _signal: Option<&CancellationToken>) -> Result<Value, RunError> {
         self.runs.set(self.runs.get() + 1);
         self.write_staged(output, "<html docx>");
-        self.draw_picture(pictures, target, ".mixdog-html-page-1.png");
+        self.draw_picture(pictures, target, ".coy-html-page-1.png");
         if self.suspend_after_picture.get() {
             std::future::pending::<()>().await;
         }
         let html_pages = if self.docx_returns_pages.get() {
-            let shot = mixdog_office_author::html_browser::call_picture(pictures, target, ".mixdog-html-page-1.png");
+            let shot = mixdog_office_author::html_browser::call_picture(pictures, target, ".coy-html-page-1.png");
             json!([{ "page": 1, "path": shot.display().to_string() }])
         } else {
             json!([])
@@ -231,7 +231,7 @@ impl AuthorHost for Fake {
     async fn run_xlsx_html(&self, _html: &str, output: &Path, target: &Path, pictures: &Path, _signal: Option<&CancellationToken>) -> Result<Value, RunError> {
         self.runs.set(self.runs.get() + 1);
         self.write_staged(output, "<html xlsx>");
-        self.draw_picture(pictures, target, ".mixdog-html-sheet-1.png");
+        self.draw_picture(pictures, target, ".coy-html-sheet-1.png");
         Ok(self.xlsx_answer.borrow().clone())
     }
 
@@ -270,7 +270,7 @@ impl AuthorHost for Fake {
     }
 
     async fn write_html_comparisons(&self, target: &Path, pictures: &Path, _shots: &Value, _images: &[Value]) -> Result<Vec<Value>, String> {
-        let path = mixdog_office_author::html_browser::call_picture(pictures, target, ".mixdog-compare-page-1.png");
+        let path = mixdog_office_author::html_browser::call_picture(pictures, target, ".coy-compare-page-1.png");
         self.write_staged(&path, "compare-png");
         Ok(vec![json!({ "page": 1, "path": path.display().to_string() })])
     }
@@ -359,15 +359,11 @@ fn a_pptx_authored_from_html_lands_opens_a_session_and_leaves_no_staging_folder(
     assert!(result["nextAction"].as_str().expect("next action").starts_with("Written and measured clean, not visually reviewed"));
     assert_eq!(get(&directory.path().join("deck.pptx")), "<html deck>");
     assert!(!names(directory.path()).iter().any(|name| name.starts_with(STAGING_PREFIX)), "{:?}", names(directory.path()));
-    // The write receipts: the document and the sidecars kept beside it.
+    // The write receipts: the document and the HTML source kept beside it.
     let target = directory.path().join("deck.pptx").to_string_lossy().into_owned();
     let noted = host.noted.borrow().clone();
-    assert!(
-        noted.iter().any(|path| *path == target)
-            && noted.contains(&format!("{target}.mixdog-source.html"))
-            && noted.contains(&format!("{target}.mixdog-html.pdf")),
-        "{noted:?}"
-    );
+    assert!(noted.contains(&target) && noted.contains(&format!("{target}.coy-source.html")), "{noted:?}");
+    assert!(!noted.iter().any(|path| path.ends_with(".coy-html.pdf")), "{noted:?}");
 }
 
 #[test]
@@ -398,7 +394,7 @@ fn an_existing_target_is_replaced_only_with_overwrite_or_from_its_own_source() {
     author_with(&host, json!({ "path": "deck.pptx", "script": SLIDE_HTML, "overwrite": true, "render": false }), &cwd).expect("overwritten");
     assert_eq!(get(&directory.path().join("deck.pptx")), "<html deck>");
     // With no script the deck is built again from the HTML kept beside it, and that needs no overwrite.
-    put(&directory.path().join("deck.pptx.mixdog-source.html"), SLIDE_HTML);
+    put(&directory.path().join("deck.pptx.coy-source.html"), SLIDE_HTML);
     host.release_session(&host.session_for_document(&directory.path().join("deck.pptx").to_string_lossy()).expect("the session"));
     author_with(&host, json!({ "path": "deck.pptx", "render": false }), &cwd).expect("rebuilt from its own source");
 }
@@ -666,7 +662,7 @@ fn a_re_author_reports_the_batch_edits_it_replaced_and_keeps_counting_audit_roun
     let held = host.register(&target, Backend::MixdogOoxml, Mode::Portable, true);
     {
         let mut session = lock(&held);
-        session.authored.html_source = Some(format!("{target}.mixdog-source.html"));
+        session.authored.html_source = Some(format!("{target}.coy-source.html"));
         session.authored.html_source_edits = 3;
         session.caches.inline_audit = Some(json!({ "rounds": 2 }));
     }
@@ -691,7 +687,7 @@ fn a_pdf_is_printed_landed_and_opened_as_a_created_pdf() {
     assert_eq!(result["backend"], json!("mixdog-pdf"));
     assert!(result.get("designedPages").is_none());
     assert_eq!(get(&directory.path().join("report.pdf")), "%PDF printed");
-    assert!(result["htmlSource"].as_str().expect("source").ends_with("report.pdf.mixdog-source.html"));
+    assert!(result["htmlSource"].as_str().expect("source").ends_with("report.pdf.coy-source.html"));
     assert!(result["nextAction"].as_str().expect("next action").starts_with("Printed and laid out clean, not visually reviewed"));
     assert_eq!(names(directory.path()), vec!["report.pdf".to_owned()]);
 }
@@ -726,7 +722,7 @@ fn a_word_document_is_written_landed_and_opened_with_its_html_source_named() {
     let result = author_with(&Fake::new(), json!({ "path": "memo.docx", "script": "<!doctype html><p>Memo</p>", "render": false }), &cwd).expect("authored");
     assert_eq!(result["ok"], json!(true));
     assert_eq!(get(&directory.path().join("memo.docx")), "<html docx>");
-    assert!(result["htmlSource"].as_str().expect("source").ends_with("memo.docx.mixdog-source.html"));
+    assert!(result["htmlSource"].as_str().expect("source").ends_with("memo.docx.coy-source.html"));
     assert!(result["nextAction"].as_str().expect("next").starts_with("Written and measured, not visually reviewed"));
 }
 
@@ -751,7 +747,7 @@ fn assert_pictures_stay_out_of_the_documents_folder(host: &Fake, path: &str, scr
 #[test]
 fn a_word_print_leaves_no_page_image_beside_the_document_and_its_own_folder_is_removed() {
     let html = "<!doctype html><p>Memo</p>";
-    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "memo.docx", html, "memo.docx.mixdog-html-page-1.png");
+    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "memo.docx", html, "memo.docx.coy-html-page-1.png");
 }
 
 #[test]
@@ -759,17 +755,17 @@ fn an_excel_run_leaves_no_sheet_picture_beside_the_workbook_and_its_own_folder_i
     let host = Fake::new();
     *host.xlsx_answer.borrow_mut() = json!({ "ok": true, "bytes": 11, "logs": [], "elapsedMs": 2, "htmlPages": [] });
     let html = "<!doctype html><section data-sheet=\"Sales\"><table></table></section>";
-    assert_pictures_stay_out_of_the_documents_folder(&host, "book.xlsx", html, "book.xlsx.mixdog-html-sheet-1.png");
+    assert_pictures_stay_out_of_the_documents_folder(&host, "book.xlsx", html, "book.xlsx.coy-html-sheet-1.png");
 }
 
 #[test]
 fn a_deck_run_leaves_no_page_picture_beside_the_deck_and_its_own_folder_is_removed() {
-    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "deck.pptx", SLIDE_HTML, "deck.pptx.mixdog-html-page-1.png");
+    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "deck.pptx", SLIDE_HTML, "deck.pptx.coy-html-page-1.png");
 }
 
 #[test]
 fn a_framed_pdf_leaves_no_page_picture_beside_the_pdf_and_its_own_folder_is_removed() {
-    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "report.pdf", SLIDE_HTML, "report.pdf.mixdog-html-page-1.png");
+    assert_pictures_stay_out_of_the_documents_folder(&Fake::new(), "report.pdf", SLIDE_HTML, "report.pdf.coy-html-page-1.png");
 }
 
 /// Defect caught: review/compare PNGs were either written beside the user's document or deleted
@@ -778,7 +774,7 @@ fn a_framed_pdf_leaves_no_page_picture_beside_the_pdf_and_its_own_folder_is_remo
 fn compare_page_pictures_stay_out_of_the_documents_folder_until_session_ends() {
     // 1. Word document compare path (`html_document::write_comparisons`).
     let docx_dir = tempfile::tempdir().expect("folder");
-    let user_compare = docx_dir.path().join("memo.docx.mixdog-compare-page-1.png");
+    let user_compare = docx_dir.path().join("memo.docx.coy-compare-page-1.png");
     put(&user_compare, "user compare file");
     let docx_host = Fake::new();
     docx_host.docx_returns_pages.set(true);
@@ -811,7 +807,7 @@ fn compare_page_pictures_stay_out_of_the_documents_folder_until_session_ends() {
 
     // 2. PowerPoint deck compare path (`pptx::compare_with_html`).
     let pptx_dir = tempfile::tempdir().expect("folder");
-    let user_deck_compare = pptx_dir.path().join("deck.pptx.mixdog-compare-page-1.png");
+    let user_deck_compare = pptx_dir.path().join("deck.pptx.coy-compare-page-1.png");
     put(&user_deck_compare, "user deck compare");
     let pptx_host = Fake::new();
     *pptx_host.answer.borrow_mut() = json!({

@@ -350,7 +350,7 @@ const FRAME_PRINT_CSS: &str =
 /// The HTML as laid out, kept beside the PDF so relative `<img>` paths resolve and a re-author starts from it.
 pub fn pdf_html_source_path(target: &Path) -> PathBuf {
     let mut name = target.as_os_str().to_os_string();
-    name.push(".mixdog-source.html");
+    name.push(".coy-source.html");
     PathBuf::from(name)
 }
 
@@ -636,7 +636,7 @@ mod tests {
 
     #[test]
     fn the_source_is_kept_beside_the_pdf() {
-        assert_eq!(pdf_html_source_path(Path::new("out/report.pdf")), PathBuf::from("out/report.pdf.mixdog-source.html"));
+        assert_eq!(pdf_html_source_path(Path::new("out/report.pdf")), PathBuf::from("out/report.pdf.coy-source.html"));
     }
 
     #[test]

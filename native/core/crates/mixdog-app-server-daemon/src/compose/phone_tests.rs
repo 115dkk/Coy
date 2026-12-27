@@ -187,7 +187,8 @@ impl Alone {
         let reveal = side.challenge(&pair.hear().await).unwrap();
         pair.say(reveal.reveal()).await;
         let compares = reveal.sent();
-        assert!(matches!(screen.shown().await, Some(ToScreen::Digits { again: false, .. })));
+        let Some(ToScreen::Digits { phone, again: false }) = screen.shown().await else { panic!("no digits prompt") };
+        assert_eq!(phone, PhoneDescription::new(name, "test").unwrap());
         screen.press(FromScreen::Typed(Digits::read(compares.code().as_str()).unwrap())).await;
         let paired = compares.answer(&pair.hear().await).unwrap();
         assert!(matches!(screen.shown().await, Some(ToScreen::Paired { .. })));

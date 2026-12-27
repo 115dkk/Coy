@@ -444,7 +444,7 @@ async fn a_failing_resend_after_a_cache_reset_persists_no_state() {
     }
 }
 #[tokio::test]
-async fn an_empty_stop_is_reasked_unless_it_answers_a_tool_result() {
+async fn an_empty_stop_is_reasked_unless_it_answers_a_tool_result_or_nobody_asked() {
     let wire = "data: {\"candidates\":[{\"content\":{\"parts\":[]},\"finishReason\":\"STOP\"}]}\n\n";
     let (_, err) = collect(&gemini_adapter(Scripted::new(vec![respond(200, wire)])), fixture_request("gemini-2.5-pro")).await;
     let err = err.expect("empty answer");
@@ -457,7 +457,13 @@ async fn an_empty_stop_is_reasked_unless_it_answers_a_tool_result() {
     after_tool.messages.push(result);
     let (events, err) = collect(&gemini_adapter(Scripted::new(vec![respond(200, wire)])), after_tool).await;
     assert!(err.is_none());
-    assert_eq!(fold(&events).3, None);
+    assert_eq!(fold(&events).3, Some(StopReason::EndTurn));
+
+    let mut unasked = fixture_request("gemini-2.5-pro");
+    unasked.options.may_end_empty = true;
+    let (events, err) = collect(&gemini_adapter(Scripted::new(vec![respond(200, wire)])), unasked).await;
+    assert!(err.is_none(), "nobody waits for an answer: {err:?}");
+    assert_eq!(fold(&events).3, Some(StopReason::EndTurn));
 }
 fn vertex_at(place: VertexPlace, http: &Arc<Scripted>) -> super::adapter::GoogleAdapter {
     super::vertex(place, Arc::new(super::auth::ApiKeyAuth::new("key-1")), String::new(), http.clone(), traits(), Arc::new(|_| None))
@@ -517,6 +523,27 @@ async fn a_configured_or_global_location_is_never_resent_on_a_404() {
         assert_eq!(err.status, Some(404));
         assert_eq!(http.urls().len(), 1);
     }
+}
+/// A project or region that refuses the thinking count is asked once more without it, and never again for that model.
+#[tokio::test]
+async fn a_claude_send_refused_the_thinking_count_goes_again_without_it() {
+    use crate::providers::anthropic::ModelCaps;
+    let refused = r#"{"type":"error","error":{"type":"invalid_request_error","message":"invalid beta flag"}}"#;
+    let http = Scripted::new(vec![respond(400, refused), respond(200, ""), respond(200, "")]);
+    let caps = ModelCaps { adaptive_thinking: true, effort_levels: vec!["low".into(), "high".into()], ..ModelCaps::default() };
+    let adapter = super::vertex(
+        VertexPlace::project("p", None, None),
+        Arc::new(super::auth::ApiKeyAuth::new("key-1")),
+        String::new(),
+        http.clone(),
+        traits(),
+        Arc::new(move |_| Some(caps.clone())),
+    );
+    for _ in 0..2 {
+        assert!(adapter.attempt(Arc::new(fixture_request("claude-opus-9-3"))).await.is_ok());
+    }
+    let asked: Vec<bool> = http.seen.lock().unwrap().iter().map(|sent| String::from_utf8_lossy(&sent.body).contains("thinking-token-count")).collect();
+    assert_eq!(asked, [true, false, false]);
 }
 #[tokio::test]
 async fn a_recorded_assistant_turn_replays_with_its_signatures() {

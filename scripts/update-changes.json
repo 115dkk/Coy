@@ -1,1 +1,57 @@
-[]
+[
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/providers",
+    "why": "The sections of the accounts tell them, without what they sign in with."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/mcpServers",
+    "why": "The entry of a server can hold keys: mcp/getMcpServerConfig gives it by its name."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/onboarding",
+    "why": "It is a section of its own, config/onboarding."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/builtins",
+    "why": "config/getSettingsSnapshot tells which of Coy's own tools are there."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/profile",
+    "why": "config/getProfile tells it."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/config/read/config/agent/agents",
+    "why": "agent/getAgentDefinition tells the route of an agent."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/instructions/listInstructionFiles/10-tool-workflow",
+    "why": "Coy's own text is another in this version."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/instructions/listInstructionFiles/60-agents",
+    "why": "Coy's own text is another in this version."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/instructions/listInstructionFiles/lead",
+    "why": "Coy's own text is another in this version."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/instructions/listInstructionFiles/agent",
+    "why": "Coy's own text is another in this version."
+  },
+  {
+    "after": "0.9.0",
+    "path": "/instructions/listInstructionFiles/opus-5-5-language",
+    "why": "Coy's own text is another in this version."
+  }
+]

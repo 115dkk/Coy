@@ -24,6 +24,7 @@ use crate::approval::{self, PlateIcon};
 use crate::attachments::{self, Prompt};
 use crate::auto_mode;
 use crate::automations::AutomationsView;
+use crate::command_card::CommandCard;
 use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Begin, Core, DEVICE, LinkState, LinkStatus};
@@ -58,6 +59,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod asking;
 mod automations;
 mod begun;
 mod early_stop;
@@ -180,6 +182,9 @@ pub struct Shell {
     answering: HashSet<String>,
     /// The cards of the pending questions, by their requests: each keeps what was picked in it.
     questions: HashMap<String, Entity<QuestionCard>>,
+    /// The cards of the commands that ask, by the question, and the questions whose answers are on their way.
+    commands: HashMap<String, Entity<CommandCard>>,
+    replying: HashSet<String>,
     /// Sessions whose turn was told to stop and has not ended yet.
     stopping: HashSet<String>,
     /// Sessions that the person has deleted or put away here.
@@ -280,6 +285,8 @@ impl Shell {
             asked: Default::default(),
             answering: HashSet::new(),
             questions: HashMap::new(),
+            commands: HashMap::new(),
+            replying: HashSet::new(),
             stopping: HashSet::new(),
             parted: HashSet::new(),
             stopping_runs: HashSet::new(),
@@ -618,6 +625,7 @@ impl Shell {
             for approval in approvals {
                 self.ask(approval, window, cx);
             }
+            self.follow_commands(&core, window, cx);
         }
         self.stop_what_has_begun(&core, window, cx);
         if batch.lanes || batch.approvals {
@@ -810,6 +818,7 @@ impl Shell {
                 card.update(cx, |card, cx| card.set_open(open, cx));
             }
         }
+        self.sync_commands(cx);
         self.offer_automations(cx);
         self.sync_goals(cx);
         // Only a new task's composer offers them.
@@ -1904,6 +1913,8 @@ impl Shell {
             let approvals = self.core.as_ref()?.model.approvals();
             approvals.into_iter().find(|approval| approval.thread_id() == thread)
         });
+        // One thing is asked at a time.
+        let command = tab.thread_id.as_deref().filter(|_| approval.is_none()).and_then(|thread| self.command_card(thread)).cloned();
         let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
         let automation = tab.thread_id.as_deref().and_then(|thread| self.automation_line(thread, app, cx));
         let gone = tab.thread_id.as_deref().and_then(|thread| self.gone_band(thread, app, cx));
@@ -1951,6 +1962,7 @@ impl Shell {
                                 None => self.approval_card(&approval, app, cx).into_any_element(),
                             }))
                         })
+                        .children(command.map(|card| div().pt(px(8.)).child(card)))
                         .children(undo)
                         .children(automation)
                         .children(gone)

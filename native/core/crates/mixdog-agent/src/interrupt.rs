@@ -4,6 +4,7 @@
 
 use crate::message::AgentMessage;
 use crate::message::ToolKind;
+use crate::native_search::NativeDefinitions;
 use crate::repair::sanitize_tool_pairs;
 use mixdog_core_api::domain::provider::Role;
 use mixdog_core_api::domain::provider::ToolCall;
@@ -75,7 +76,8 @@ pub struct Interrupted {
     pub current_user_text: String,
     pub response_started: bool,
     pub partial_assistant: String,
-    pub partial_reasoning: String,
+    /// The response had a thought by then: with nothing said, an answer without words stands for it.
+    pub thought: bool,
     pub observed_tool_calls: Vec<ToolCall>,
     pub observed_tool_results: Vec<AgentMessage>,
     pub phase: Phase,
@@ -106,17 +108,8 @@ fn interruption_marker(reason: AbortReason, phase: Phase) -> Option<&'static str
 }
 
 pub fn finalize_interrupted_turn(input: Interrupted) -> Finalized {
-    let Interrupted {
-        transcript,
-        current_user_text,
-        response_started,
-        partial_assistant,
-        partial_reasoning,
-        observed_tool_calls,
-        observed_tool_results,
-        phase,
-        reason,
-    } = input;
+    let Interrupted { transcript, current_user_text, response_started, partial_assistant, thought, observed_tool_calls, observed_tool_results, phase, reason } =
+        input;
     let mut messages = transcript;
     let user_cancelled = reason.user_cancel();
     let provisional = provisional_user_turn(&messages, &current_user_text);
@@ -147,7 +140,7 @@ pub fn finalize_interrupted_turn(input: Interrupted) -> Finalized {
     }
     let sent_tail = messages.last().filter(|last| phase == Phase::Streaming && matches!(last.role(), Role::Tool | Role::User)).cloned();
     let unanswered = if reason == AbortReason::ProcessCrash { RESTART_TOOL_RESULT } else { INTERRUPTED_TOOL_RESULT };
-    append_observed_output(&mut messages, &partial_assistant, &partial_reasoning, observed_tool_calls, &observed_tool_results, unanswered);
+    append_observed_output(&mut messages, &partial_assistant, thought, observed_tool_calls, &observed_tool_results, unanswered);
     let mut paired = sanitize_tool_pairs(&messages);
     // The marker is omitted when a queued user submission interrupted the
     // request: that message is the boundary.
@@ -218,7 +211,7 @@ pub fn recover_after_restart(rows: &[serde_json::Value]) -> Result<Vec<Recovered
         current_user_text: String::new(),
         response_started: last.is_some_and(|message| message.role() != Role::User),
         partial_assistant: String::new(),
-        partial_reasoning: String::new(),
+        thought: false,
         observed_tool_calls: Vec::new(),
         observed_tool_results: Vec::new(),
         phase: if last.is_some_and(|message| !message.assistant_call_ids().is_empty()) { Phase::Tools } else { Phase::Streaming },
@@ -257,19 +250,15 @@ pub fn recover_after_restart(rows: &[serde_json::Value]) -> Result<Vec<Recovered
 fn append_observed_output(
     messages: &mut Vec<AgentMessage>,
     partial_assistant: &str,
-    partial_reasoning: &str,
+    thought: bool,
     observed_calls: Vec<ToolCall>,
     observed_results: &[AgentMessage],
     unanswered: &str,
 ) {
     let represented: Vec<String> = messages.iter().flat_map(AgentMessage::assistant_call_ids).collect();
     let unrepresented: Vec<ToolCall> = observed_calls.into_iter().filter(|call| !call.id.is_empty() && !represented.contains(&call.id)).collect();
-    if !partial_assistant.is_empty() || !partial_reasoning.is_empty() || !unrepresented.is_empty() {
-        let mut assistant = AgentMessage::assistant(partial_assistant, unrepresented);
-        if !partial_reasoning.is_empty() {
-            assistant.reasoning = Some(partial_reasoning.to_owned());
-        }
-        messages.push(assistant);
+    if !partial_assistant.is_empty() || thought || !unrepresented.is_empty() {
+        messages.push(AgentMessage::assistant(partial_assistant, unrepresented));
     }
     let mut answered: Vec<String> = messages.iter().filter(|m| m.role() == Role::Tool).filter_map(|m| m.tool_call_id().map(str::to_owned)).collect();
     for result in observed_results {
@@ -281,10 +270,13 @@ fn append_observed_output(
         }
         answered.push(id.to_owned());
         // `recordToolResult` keeps of an early notice its role, content, call id and kind (an error flag stands for the kind it
-        // lacks), nothing more (`turn-interruption.mjs:291`); here also the background task a call handed on names.
+        // lacks), nothing more (`turn-interruption.mjs:291`); here also the background task a call handed on names, and the
+        // tool definitions a loading call brought, which its text tells the model it has: those the transcript does not hold
+        // already, as a finished batch keeps them.
         let kind = result.tool_kind.or(result.message.is_error.then_some(ToolKind::Error));
         let mut kept = AgentMessage::tool_result(id, result.message.content.clone(), kind.unwrap_or(ToolKind::Normal));
         kept.tool_kind = kind;
+        kept.message.native_tool_search = result.message.native_tool_search.clone().and_then(|native| NativeDefinitions::held(&*messages).take_new(native));
         kept.tool_meta.clone_from(&result.tool_meta);
         messages.push(kept);
     }
@@ -310,7 +302,7 @@ mod tests {
             current_user_text: "go".into(),
             response_started: true,
             partial_assistant: String::new(),
-            partial_reasoning: String::new(),
+            thought: false,
             observed_tool_calls: Vec::new(),
             observed_tool_results: Vec::new(),
             phase: Phase::Streaming,
@@ -333,10 +325,34 @@ mod tests {
         assert_eq!((kept.text(), &kept.tool_meta), (answer.text(), &answer.tool_meta));
     }
 
+    /// A tool loaded again, settled as the turn is stopped, brings no definition the transcript or an earlier result of the same
+    /// batch holds: as in a finished batch, the next request would name it twice.
+    #[test]
+    fn a_repeated_load_cut_with_its_turn_brings_no_definition_twice() {
+        let load = |id: &str| ToolCall { id: id.into(), name: "load_tool".into(), arguments: JsonValue::Null, native_type: None };
+        let loaded = |id: &str, tools: &[&str]| {
+            let mut result = AgentMessage::tool_text(id, "Loaded deferred tools", ToolKind::Normal);
+            let definitions: Vec<_> = tools.iter().map(|name| serde_json::json!({ "type": "function", "name": name })).collect();
+            result.message.native_tool_search = Some(serde_json::json!({ "provider": "openai", "toolReferences": tools, "openaiTools": definitions }));
+            result
+        };
+        let mut turn = input(vec![
+            AgentMessage::user("go"),
+            AgentMessage::assistant("", vec![load("c1")]),
+            loaded("c1", &["office"]),
+            AgentMessage::assistant("", vec![load("c2"), load("c3"), load("c4")]),
+        ]);
+        turn.phase = Phase::Tools;
+        turn.observed_tool_results = vec![loaded("c2", &["office"]), loaded("c3", &["office", "media"]), loaded("c4", &["media"])];
+        let done = finalize_interrupted_turn(turn);
+        let brought: Vec<_> = done.transcript.iter().filter_map(|m| m.message.native_tool_search.as_ref()).map(|n| n["toolReferences"].clone()).collect();
+        assert_eq!(brought, [serde_json::json!(["office"]), serde_json::json!(["media"])]);
+    }
+
     #[test]
     fn thinking_only_cancel_rewinds_the_prompt() {
         let mut turn = input(vec![AgentMessage::user("earlier"), AgentMessage::user("go")]);
-        turn.partial_reasoning = "hmm".into();
+        turn.thought = true;
         let done = finalize_interrupted_turn(turn);
         assert_eq!(done.transcript.len(), 1);
         assert!(!done.user_turn_preserved && !done.response_preserved);
@@ -360,7 +376,7 @@ mod tests {
             AgentMessage::tool_text("skill-selection-1", "Loaded skill: b", ToolKind::Normal),
             AgentMessage::sourced(crate::message::Source::SkillUpdateNotice, "<system-reminder>skill c changed</system-reminder>"),
         ]);
-        turn.partial_reasoning = "hmm".into();
+        turn.thought = true;
         let done = finalize_interrupted_turn(turn);
         assert_eq!(done.transcript.iter().map(AgentMessage::text).collect::<Vec<_>>(), ["earlier"]);
         assert!(!done.user_turn_preserved && !done.response_preserved);

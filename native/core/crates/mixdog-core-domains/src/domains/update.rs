@@ -169,6 +169,7 @@ impl AutoUpdateSwitch for Settings {
         self.set_auto_update(enabled).await.map_err(|error| match error {
             ToolModulesError::InvalidArgument(message) => CoreError::InvalidParams { path: "params".into(), expected: message.into() },
             ToolModulesError::Failed(message) => failed("config", message),
+            error @ ToolModulesError::LocalProviderDiskCritical(_) => failed("config", error.to_string()),
             ToolModulesError::Config(error) => failed("config", error.to_string()),
         })
     }

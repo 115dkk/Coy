@@ -44,6 +44,24 @@ pub fn request(request: &Request) -> String {
             }
             lines.push(if lasting.is_some() { "  allow, always or deny?".into() } else { "  allow or deny?".into() });
         }
+        RequestKind::Command(asked) => {
+            lines.push(format!("? {}", asked.command));
+            lines.extend(request.folder.as_ref().map(|folder| format!("  in {folder}")));
+            lines.extend(asked.before.iter().map(|line| format!("  {line}")));
+            lines.push(format!("  {}", asked.question));
+            let mut actions = Vec::new();
+            if asked.takes_answer {
+                if !coy_phone_core::presentation::asking::is_secret(asked.kind) {
+                    actions.push("type <text>");
+                }
+                actions.push("secret <text>");
+            }
+            if asked.can_run_again {
+                actions.push("again");
+            }
+            actions.extend(["stop", "close"]);
+            lines.push(format!("  answer {} {}", request.id, actions.join(" | ")));
+        }
         RequestKind::AtTheCore { what } => lines.push(format!("? {what:?}: this is allowed at the core alone; deny?")),
         RequestKind::Questions(questions) => {
             for question in questions {

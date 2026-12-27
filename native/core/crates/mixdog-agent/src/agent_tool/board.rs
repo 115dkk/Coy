@@ -1365,8 +1365,8 @@ impl JobBoard {
         done
     }
 
-    /// A running job whose work found nothing to run and never reached its session leaves the board as if it had never
-    /// been listed: nobody is told, and the newest earlier job of its owner's tag holds the tag again.
+    /// A running job that has nothing to tell its owner leaves the board as if it had never been listed: nobody is told, and the
+    /// newest earlier job of its owner's tag holds the tag again.
     pub fn withdraw(&self, task_id: &str) {
         let changed = {
             let mut state = self.lock();
@@ -1381,7 +1381,8 @@ impl JobBoard {
             }
             task.session_id.unwrap_or_default()
         };
-        self.run(Effects { changed: vec![changed], ..Effects::default() });
+        let settled = (task_id.to_owned(), mixdog_core_api::work_provenance::WorkState::Completed, self.now().max(0) as u64);
+        self.run(Effects { changed: vec![changed], settled_provenance: vec![settled], ..Effects::default() });
     }
 
     /// `reconcileBackgroundTask`: a terminal state the run's own path missed; a terminal row
@@ -1564,7 +1565,8 @@ impl JobBoard {
             } else if respect_cancel_block && task.block_task_cancel {
                 already_settled = Some(AgentTaskCancellation::Refused {
                     reason: format!(
-                        "Error: task {task_id} is waiting for user input and cannot be cancelled with `task cancel`; only the user can answer or dismiss it."
+                        "Error: task {} is waiting for user input and cannot be cancelled with `task cancel`; only the user can answer or dismiss it.",
+                        mixdog_protocol::short_note::short_id(task_id)
                     ),
                 });
                 (None, String::new())
@@ -1752,6 +1754,11 @@ impl mixdog_tools::exec::AgentTasks for JobBoard {
             status: task.status,
             images,
         })
+    }
+
+    fn tagged(&self, owner: &ThreadId, tag: &str) -> Option<String> {
+        let scope = Scope { caller_session_id: Some(owner.as_str().to_owned()), host_pid: None };
+        self.list_jobs(&scope).into_iter().rfind(|t| t.meta.tag.as_deref() == Some(js_trim(tag))).map(|t| t.task_id)
     }
 
     fn cancel(&self, owner: &ThreadId, task_id: &str, reason: &str) -> Option<mixdog_tools::exec::AgentTaskCancellation> {

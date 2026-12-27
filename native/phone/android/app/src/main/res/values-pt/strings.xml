@@ -54,7 +54,12 @@
     <string name="channel_requests">Solicitações de permissão</string>
     <string name="channel_staying">Estado da conexão</string>
     <string name="close">Fechar</string>
+    <string name="command_answer">Responda à pergunta do comando</string>
+    <string name="command_deaf">Do jeito que está em execução, ele não pode receber uma resposta.</string>
     <string name="command_permissions">Permissões de comandos</string>
+    <string name="command_run_again">Se for executado novamente, ele perguntará aqui.</string>
+    <string name="command_waits">Comando aguardando entrada</string>
+    <string name="command_yes_no">Responda sim ou não</string>
     <string name="compacted">Conversa compactada</string>
     <string name="compacting">Compactando a conversa</string>
     <string name="computer_choice">Computador para trabalhar</string>
@@ -132,6 +137,7 @@
     <string name="core_add_mcp_server">Adicionar servidor MCP</string>
     <string name="core_add_to_favorites">Adicionar aos favoritos</string>
     <string name="core_address">Endereço</string>
+    <string name="core_agent_call">Chamada a um agente</string>
     <string name="core_agent_cancellations">Cancelamentos de agentes</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s não conseguiu reabrir a sessão anterior, então a conversa acima foi resumida para a nova.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s não se conectou ao servidor de ferramentas do Coy, portanto está trabalhando apenas com suas próprias ferramentas.</string>
@@ -148,7 +154,12 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) não executa \"%3$s\".</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) não executa \"%3$s\". Selecione-o em %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) não funciona neste computador.</string>
-    <string name="core_agent_response">Resposta do agente</string>
+    <plurals name="core_agent_replies">
+        <item quantity="one">%1$d resposta de agente</item>
+        <item quantity="many">%1$d respostas de agentes</item>
+        <item quantity="other">%1$d respostas de agentes</item>
+    </plurals>
+    <string name="core_agent_reply">Resposta do agente</string>
     <string name="core_agent_responses">Respostas de agentes</string>
     <string name="core_agent_s_version_could_not_be_read">Não foi possível ler a versão de %1$s.</string>
     <string name="core_agent_status">Status do agente</string>
@@ -197,17 +208,17 @@
     <string name="core_call_tool">Chamar ferramenta</string>
     <string name="core_calling_explore">Chamada do Explore</string>
     <string name="core_calling_several_tools">Chamadas a várias ferramentas</string>
-    <string name="core_cancel_count_tasks">Cancelar %1$d tarefas</string>
-    <string name="core_cancel_task">Cancelar tarefa</string>
     <string name="core_cancelled">cancelado</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Alterar %1$d arquivo</item>
         <item quantity="many">Alterar %1$d arquivos</item>
         <item quantity="other">Alterar %1$d arquivos</item>
     </plurals>
+    <string name="core_check_agent_result">Verificar o resultado do agente</string>
+    <string name="core_check_agent_status">Verificar o status do agente</string>
     <string name="core_check_connection">Verificar conexão</string>
-    <string name="core_check_count_tasks">Verificar %1$d tarefas</string>
-    <string name="core_check_task">Verificar tarefa</string>
+    <string name="core_check_result">Verificar resultado</string>
+    <string name="core_check_running_tasks">Verificar tarefas em andamento</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Verifique se o endereço e a porta estão certos e se o proxy está em execução.</string>
     <string name="core_check_the_connection_then_try_again">Verifique a conexão e tente novamente.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Verifique a conexão com a internet. Em uma rede corporativa ou VPN, pode ser necessário um proxy.</string>
@@ -226,6 +237,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">As proteções do Claude interpretaram a mensagem como um trabalho de cibersegurança e interromperam a resposta. Reformule a mensagem ou continue com outro modelo. Contas no Cyber Verification Program da Anthropic são bloqueadas com menos frequência.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">As proteções do Claude interpretaram a mensagem como uma pesquisa para quebrar criptografia de uso comum e interromperam a resposta. Reformule a mensagem ou continue com outro modelo.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">As proteções do Claude interpretaram a mensagem como um trabalho que acelera o desenvolvimento da IA de ponta e interromperam a resposta. Reformule a mensagem ou continue com outro modelo.</string>
+    <string name="core_clean_up_agents">Limpar agentes</string>
     <string name="core_code_structure">Estrutura do código</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Endereços separados por vírgula que ignoram o proxy.</string>
     <string name="core_command">Comando</string>
@@ -459,7 +471,7 @@
     <string name="core_find_count_paths">Localizar %1$d caminhos</string>
     <string name="core_find_count_symbols">Localizar %1$d símbolos</string>
     <string name="core_find_files">Localizar arquivos</string>
-    <string name="core_find_files_for_count_patterns">Buscar arquivos para %1$d padrões</string>
+    <string name="core_find_files_for_count_patterns">Localizar arquivos para %1$d padrões</string>
     <string name="core_find_information_from_previous_conversations">Encontre informações em conversas anteriores.</string>
     <string name="core_find_path">Localizar caminho</string>
     <string name="core_find_symbol">Localizar símbolo</string>
@@ -528,7 +540,6 @@
     <string name="core_instructions">Instruções</string>
     <string name="core_instructions_that_define_how_this_agent_works">Instruções que definem como este agente funciona.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Instruções que definem como esta skill funciona.</string>
-    <string name="core_interrupted">Interrompido</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Responde a uma única pergunta, e o provedor dele recebe os argumentos da chamada. Se não puder responder, o segundo juiz decide.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">O modelo bloqueia essas chamadas, a menos que você as tenha solicitado explicitamente nas mensagens.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">O modelo bloqueia essas chamadas independentemente do que for dito na conversa.</string>
@@ -545,10 +556,10 @@
     <string name="core_let_through_up_to">Deixar passar até</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Use apenas letras de a a z, dígitos, pontos, hífens e sublinhados. Depois de salvar, não será possível alterar o nome.</string>
     <string name="core_limits">Limites</string>
+    <string name="core_list_agents">Lista de agentes</string>
     <string name="core_list_count_directories">Listar %1$d diretórios</string>
     <string name="core_list_directory">Listar diretório</string>
     <string name="core_list_of_steps">Lista de etapas</string>
-    <string name="core_list_tasks">Listar tarefas</string>
     <string name="core_loaded">%1$s carregado</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Procura problemas de segurança. Não altera arquivos.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Altera o código: adiciona funcionalidades, corrige bugs e escreve testes.</string>
@@ -570,6 +581,7 @@
     <string name="core_memory_listing">Lista de memória</string>
     <string name="core_memory_lookup">Busca na memória</string>
     <string name="core_memory_saving">Gravação na memória</string>
+    <string name="core_merge_agent_changes">Mesclar alterações do agente</string>
     <string name="core_message_for_the_agent">Mensagem para o agente</string>
     <string name="core_minimal">Mínimo</string>
     <string name="core_model">Modelo</string>
@@ -585,6 +597,7 @@
     <string name="core_network">Rede</string>
     <string name="core_never">Nunca</string>
     <string name="core_new_tasks_start_with_ultracode">Iniciar novas tarefas com o Ultracode</string>
+    <string name="core_no_answer">Sem resposta</string>
     <string name="core_no_configured_model_matches">Nenhum modelo configurado corresponde</string>
     <string name="core_no_list_of_decision_models_from_providers">Sem lista de modelos de decisão de: %1$s</string>
     <string name="core_no_output">Sem saída</string>
@@ -736,6 +749,8 @@
     <string name="core_status">Status</string>
     <string name="core_step_updates">Atualizações das etapas</string>
     <string name="core_still_notify_questions_and_approvals">Ainda notificar perguntas e aprovações</string>
+    <string name="core_stop_agent">Parar agente</string>
+    <string name="core_stop_background_task">Parar tarefa em segundo plano</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite de continuações do hook de parada (%1$s) atingido; encerrando o turno.</string>
     <string name="core_sub_agents">Subagentes</string>
     <string name="core_summarize">Resumir</string>
@@ -881,8 +896,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Usa termos técnicos e não explica o básico.</string>
     <string name="core_vibe_coder">Vibe coder</string>
     <string name="core_visualize">Visualizar</string>
-    <string name="core_wait_for_count_tasks">Aguardar %1$d tarefas</string>
-    <string name="core_wait_for_task">Aguardar tarefa</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Aguarde a redefinição do limite ou escolha outra conta.</string>
     <string name="core_way_of_working">Modo de trabalhar</string>
     <string name="core_web_search">Busca na web</string>
@@ -959,6 +972,9 @@
     <string name="dismissed">Fechado sem resposta</string>
     <string name="edit_files">Editar arquivos</string>
     <string name="effort">Esforço</string>
+    <string name="enter">Inserir</string>
+    <string name="enter_code">Insira o código de verificação</string>
+    <string name="enter_password">Insira a senha</string>
     <string name="enter_secret">Inserir um valor secreto</string>
     <string name="failed">Falhou</string>
     <string name="file">Arquivo</string>
@@ -1060,6 +1076,7 @@
     <string name="goes_on_at">Retomada: %1$s</string>
     <string name="goes_on_day">Retomada: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Retomada amanhã: %1$s</string>
+    <string name="hide_password">Ocultar senha</string>
     <string name="home_empty">Nenhuma tarefa ainda</string>
     <string name="home_empty_how">Escreva abaixo o que você quer que o Coy faça. A tarefa vai começar em %1$s.</string>
     <plurals name="hours_ago">
@@ -1069,6 +1086,7 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="increase">Aumentar</string>
+    <string name="interrupted">Interrompido</string>
     <string name="just_now">Agora mesmo</string>
     <string name="keep_connected">Manter a conexão</string>
     <string name="keep_connected_why">A conexão fica ativa mesmo quando não há tarefas em andamento. Assim você recebe novas solicitações na hora, mas o celular consome mais bateria.</string>
@@ -1122,6 +1140,7 @@
     <string name="name">Nome</string>
     <string name="network_request">Solicitação de rede</string>
     <string name="new_task">Nova tarefa</string>
+    <string name="no">Não</string>
     <string name="no_longer_there">Não existe mais.</string>
     <string name="no_network">Este celular não está conectado à rede</string>
     <string name="no_project">Sem projeto</string>
@@ -1186,6 +1205,7 @@
     <string name="pair_version">As versões do Coy são diferentes</string>
     <string name="pair_version_why">Atualize o Coy no computador e também este app. Depois, tente se conectar novamente.</string>
     <string name="pair_where">No Coy do computador, abra Configurações › Celular e inicie a conexão. Depois, aponte a câmera para o código na tela.</string>
+    <string name="password">Senha</string>
     <string name="permission_request">Solicitação de permissão</string>
     <string name="phone_key">Não é possível usar a chave de conexão deste celular</string>
     <string name="phone_key_why">Desbloqueie o celular e tente novamente.</string>
@@ -1209,6 +1229,7 @@
     <string name="plan_updated">atualizado há %1$s</string>
     <string name="plan_warning">Limites quase atingidos: %1$s</string>
     <string name="preparing">Preparando</string>
+    <string name="private_answer">Privado</string>
     <plurals name="questions">
         <item quantity="one">%1$d pergunta</item>
         <item quantity="many">%1$d de perguntas</item>
@@ -1244,6 +1265,7 @@
     <string name="request_over_why">A resposta veio de outro dispositivo ou o prazo acabou.</string>
     <string name="request_whole">Ver solicitação completa</string>
     <string name="reset_default">Restaurar padrões</string>
+    <string name="run_again">Executar novamente</string>
     <string name="run_command">Executar um comando</string>
     <string name="save">Salvar</string>
     <string name="search_models">Pesquisar modelos</string>
@@ -1277,6 +1299,7 @@
         <item quantity="other">Mostrar as %1$d linhas</item>
     </plurals>
     <string name="show_more">Ver mais</string>
+    <string name="show_password">Mostrar senha</string>
     <string name="start">Iniciar</string>
     <string name="start_again">Iniciar de novo</string>
     <string name="start_refused">A tarefa não foi iniciada</string>
@@ -1307,6 +1330,7 @@
         <item quantity="other">%1$d ferramentas usadas</item>
     </plurals>
     <string name="stop">Parar</string>
+    <string name="stop_command">Parar comando</string>
     <string name="switched_to">Alterado para %1$s</string>
     <string name="system">Sistema</string>
     <string name="take_out">Tirar da mensagem</string>
@@ -1328,9 +1352,11 @@
     <string name="turn_cancelled_after">Cancelado após %1$s</string>
     <string name="turn_complete">Concluir</string>
     <string name="turn_worked">Trabalhou por %1$s</string>
+    <string name="typed_answer">Resposta</string>
     <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”. Depois, abra este app uma vez na mesma rede Wi-Fi do computador.</string>
     <string name="use_of_computer">Uso da tela, do mouse e do teclado</string>
+    <string name="verification_code">Código de verificação</string>
     <string name="version">Versão</string>
     <string name="version_there">Versão do Coy</string>
     <string name="wait_not_cancelled">Não foi possível cancelar. Tente novamente.</string>
@@ -1352,6 +1378,7 @@
     <string name="work_thinking">Pensando</string>
     <string name="working">Trabalhando</string>
     <string name="working_as_of">Em andamento na última conexão (%1$s)</string>
+    <string name="yes">Sim</string>
     <string name="yesterday">Ontem</string>
     <string name="language" translatable="false">pt-BR</string>
 </resources>

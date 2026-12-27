@@ -93,7 +93,14 @@ fn exit_code(card: &ToolCard) -> Option<i64> {
 /// has finished, the mark says.
 pub fn tool_outcome(card: &ToolCard) -> Option<&str> {
     let texts = [card.header_failure_text.as_str(), card.detail_line.as_str()];
-    texts.into_iter().map(str::trim).find(|text| !text.is_empty()).filter(|text| *text != "Finished")
+    let said = texts.into_iter().map(str::trim).find(|text| !text.is_empty())?;
+    ended_at_its_question(said).or(Some(said)).filter(|text| *text != "Finished")
+}
+
+/// A command that was ended over its question says so to the agent alone.
+fn ended_at_its_question(failure: &str) -> Option<&'static str> {
+    let note = failure.split_once("[shell-run-failed] [input: ").filter(|(before, _)| matches!(before.trim_end(), "" | "Failed \u{b7}" | "Error:"))?.1;
+    if note.starts_with("stopped by the user") { Some("Interrupted") } else { note.starts_with("expired").then_some("No answer") }
 }
 
 /// Whether a tool card has a result body to open.
@@ -105,7 +112,7 @@ pub fn tool_has_body(card: &ToolCard) -> bool {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{goal_ended, short_tokens};
+    use super::{goal_ended, short_tokens, tool_outcome};
     use crate::{Row, ToolCard};
 
     #[test]
@@ -122,6 +129,18 @@ mod tests {
         let item = json!({ "type": "toolCall", "id": "c", "name": name, "input": input, "run": run, "meta": { "status": status } });
         let Some(Row::ToolCall { card, .. }) = Row::read(&item) else { panic!("no card: {item}") };
         *card
+    }
+
+    #[test]
+    fn a_command_ended_over_its_question_says_how() {
+        let ended = |note: &str| {
+            let result = format!("Error: [shell-run-failed] [input: {note}]\n\nContinue? [Y/n]");
+            tool_outcome(&card("shell", json!({ "command": "ask", "interactive": true }), &result, true)).map(str::to_owned)
+        };
+        assert_eq!(ended("stopped by the user at its question").as_deref(), Some("Interrupted"));
+        assert_eq!(ended("expired: the user did not answer within 15 minutes, so the command was ended").as_deref(), Some("No answer"));
+        let printed = card("shell", json!({ "command": "echo" }), "Error: [shell-run-failed] [exit code: 2]\n\n[shell-run-failed] [input: expired", true);
+        assert!(tool_outcome(&printed).is_some_and(|text| text.contains("exit code: 2")));
     }
 
     #[test]

@@ -100,7 +100,7 @@ fn in_the_way(cx: &mut App) -> Option<WaitsFor> {
         // A core that has ended works on nothing. One that cannot be heard may.
         return (!program.state().status.ended()).then_some(WaitsFor::Core);
     };
-    if !core.model.approvals().is_empty() {
+    if !core.model.approvals().is_empty() || !core.model.asking().is_empty() {
         return Some(WaitsFor::Answer);
     }
     // Before the sessions are known, nobody can say whether one works.

@@ -312,12 +312,13 @@ pub(crate) fn compact_usage_delta(session_id: &str, report: &super::run::Compact
         "sessionId": session_id,
         "iterationIndex": report.iteration,
         "deltaInput": usage.input_tokens,
+        "deltaPrompt": mixdog_agent::boundary::prompt_tokens(usage, report.input_excludes_cache),
         "deltaOutput": usage.output_tokens,
         "reasoningTokens": report.reasoning_tokens,
         "reasoningTokensComplete": report.reasoning_tokens_complete,
         "deltaCachedRead": usage.cache_read_tokens,
         "deltaCacheWrite": usage.cache_write_tokens,
-        "source": "fresh_context_compact",
+        "source": mixdog_agent::compact::pressure::SUMMARY_SOURCE,
         "ts": ts,
     })
 }

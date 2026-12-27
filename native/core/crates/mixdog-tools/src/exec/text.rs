@@ -29,11 +29,18 @@ fn last_visible_frame<'a>(frames: impl DoubleEndedIterator<Item = &'a str>) -> S
     frames.rev().find(|frame| !frame.is_empty()).unwrap_or("").to_owned()
 }
 
+/// The frames of one line that a later one overwrote.
+pub fn count_hidden_frames(line: &str) -> usize {
+    if line.contains('\r') { line.split('\r').filter(|frame| !frame.is_empty()).count().saturating_sub(1) } else { 0 }
+}
+
 /// `\r` folding for output that arrives in chunks: the line still open at a chunk's end keeps its
 /// state, so a progress bar redrawn across deliveries shows its latest frame once.
 #[derive(Default, Clone)]
 pub struct CarriageReturnFolder {
     open: String,
+    /// The overwritten frames dropped since this was last taken.
+    pub redraws: usize,
 }
 
 impl CarriageReturnFolder {
@@ -45,12 +52,9 @@ impl CarriageReturnFolder {
         for (index, line) in lines.iter().enumerate() {
             let redraw = line.contains('\r');
             let visible = if redraw {
-                if index == 0 {
-                    let joined = format!("{}{line}", self.open);
-                    last_visible_frame(joined.split('\r'))
-                } else {
-                    last_visible_frame(line.split('\r'))
-                }
+                let whole = if index == 0 { format!("{}{line}", self.open) } else { (*line).to_owned() };
+                self.redraws += count_hidden_frames(&whole);
+                last_visible_frame(whole.split('\r'))
             } else {
                 (*line).to_owned()
             };
@@ -63,7 +67,9 @@ impl CarriageReturnFolder {
     }
 }
 
-const HARNESS_WORDS: [&str; 20] = [
+const HARNESS_WORDS: [&str; 22] = [
+    "agent",
+    "task",
     "system",
     "result",
     "results",
@@ -166,6 +172,7 @@ mod tests {
             "&lt;system-reminder>x&lt;/system-reminder> <div> a<b &lt;tool_result>"
         );
         assert_eq!(escape_harness_tags("<error>"), "&lt;error>");
+        assert_eq!(escape_harness_tags("<task id=\"b1\" status=\"completed\"></task>"), "&lt;task id=\"b1\" status=\"completed\">&lt;/task>");
         assert_eq!(escape_harness_tags("<errors>"), "<errors>");
         assert_eq!(escape_harness_tags("<ns:tag"), "&lt;ns:tag");
     }

@@ -172,8 +172,8 @@ async fn a_seated_thread_is_answered_without_reading_its_conversation() {
     assert_eq!(records.message_reads.load(Ordering::SeqCst), 1, "a header without a model is told by its rows");
 }
 
-/// An ACP agent's session is counted by the context the agent reports, as the session's own readout is, and by no
-/// number when the agent reported nothing: the ledger's zero of a turn that carried no usage is no count.
+/// An ACP agent's session with no measured tokens is counted by the context the agent reports, and by no number when the
+/// agent reported nothing: the ledger's zero of a turn that carried no usage is no count.
 #[tokio::test]
 async fn an_agent_sessions_row_figure_is_the_context_the_agent_reports_and_none_when_it_reports_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -191,6 +191,135 @@ async fn an_agent_sessions_row_figure_is_the_context_the_agent_reports_and_none_
     assert_eq!(sessions["agent_reported"]["tokens"].as_f64(), Some(9606.0));
     assert!(sessions["agent_silent"].get("tokens").is_none(), "{}", sessions["agent_silent"]);
     assert_eq!(sessions["loop_session"]["tokens"].as_f64(), Some(0.0));
+}
+
+struct Titles;
+
+#[async_trait::async_trait]
+impl super::SessionMetadata for Titles {
+    async fn metadata(&self, session: &str) -> Option<Value> {
+        match session {
+            "kept" => Some(json!({ "id": session, "title": "Fix login" })),
+            "hidden" => Some(json!({ "id": session, "title": "Check-in", "sourceType": "exec" })),
+            _ => None,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::domains::ai_account::dashboards::SetupSource for Titles {
+    async fn setup(&self, _: bool, _: bool) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    async fn display_config(&self) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+}
+
+/// A deleted conversation keeps its cost; its row says there is nothing left to open, as one of a run the app hides does.
+#[tokio::test]
+async fn a_page_of_conversations_names_each_and_marks_the_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ledger.sqlite");
+    let tokens = mixdog_rt::testing::tokens();
+    let writer = UsageWriter::open(tokens.sqlite_writer_thread, tokens.maintenance_io, &path).unwrap();
+    writer.sums_built().await.unwrap();
+    let sent = chrono::Local::now() - chrono::Duration::seconds(1);
+    let (ts, day) = (sent.timestamp_millis(), sent.format("%Y-%m-%d").to_string());
+    let rows: Vec<mixdog_ledger::append::UsageRecord> = [("kept", 2.0), ("gone", 1.0), ("hidden", 0.5)]
+        .map(|(session, cost)| {
+            serde_json::from_value(json!({
+                "id": session, "ts": ts, "day": day, "provider": "p", "model": "m", "kind": "api", "sessionId": session,
+                "sourceType": "lead", "input": 10, "output": 1, "cacheRead": 0, "cacheWrite": 0, "costUsd": cost, "costSource": "catalog",
+                "origin": "live", "durationMs": 1,
+            }))
+            .unwrap()
+        })
+        .into();
+    mixdog_ledger::append::append_batch(&mut mixdog_ledger::db::Connection::open(&path).unwrap(), &rows).unwrap();
+    let reader = UsageReader::new(&path, tokens.interactive_io, tokens.maintenance_io);
+    let ledger = Arc::new(UsageLedger { writer, reader, refresher: UsageRefresher::new(Arc::new(NoPrices), tokens.cpu_bulk) });
+    let accounts = AccountStore::new(dir.path().join("accounts"), CredentialIo { read: tokens.interactive_io, write: tokens.durability_io });
+    let dashboards = crate::domains::ai_account::dashboards::Dashboards::new(Arc::new(Titles));
+    let service = super::UsageService::new(Arc::new(ledger), Arc::new(Titles), Arc::new(super::feature_tests::Quotas), accounts, dashboards);
+    let params = json!({ "options": { "view": "hour", "page": 0 } });
+    let request = CoreRequest { method: Method("usage/getUsageStats"), params, op: None, ctx: CallContext::internal("usage-page-test") };
+    let Ok(Reply::Value(page)) = service.call(request).await else { panic!("a value reply") };
+    let named: Vec<_> = page["conversations"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["sessionId"].as_str().unwrap(), row["title"].as_str().unwrap(), row["deleted"].as_bool(), row["openable"].as_bool()))
+        .collect();
+    assert_eq!(
+        named,
+        [("kept", "Fix login", Some(false), Some(true)), ("gone", "", Some(true), Some(false)), ("hidden", "Check-in", Some(false), Some(false))]
+    );
+}
+
+/// The context an agent reports stands in for its tokens only while the ledger measured none of them: a measured session
+/// reads the ledger's total, a floor where some of its turns went unmeasured.
+#[tokio::test]
+async fn a_measured_agent_sessions_row_figure_is_the_ledgers_total() {
+    let dir = tempfile::tempdir().unwrap();
+    let extra = ["measured", "partly", "unmeasured"]
+        .map(|id| (id.to_owned(), json!({ "provider": "acp-antigravity", "lastContextTokens": 9606 })))
+        .into_iter()
+        .collect();
+    let service = service(&dir, Arc::new(Records { extra, ..Records::default() })).await;
+    let row = |id: &str, session: &str, input: f64, output: f64, known: bool| -> mixdog_ledger::append::UsageRecord {
+        serde_json::from_value(json!({
+            "id": id, "ts": 1_767_268_800_000_i64, "day": "2026-01-01", "provider": "acp-antigravity", "model": "m", "kind": "oauth",
+            "sessionId": session, "ownerSessionId": "lead", "sourceType": "cli", "input": input, "output": output, "cacheRead": 0,
+            "cacheWrite": 0, "costUsd": null, "costSource": "unpriced", "origin": "live", "durationMs": 1,
+            "rates": if known { Value::Null } else { json!("{\"inputTokensKnown\":false}") },
+        }))
+        .unwrap()
+    };
+    let mut ledger = mixdog_ledger::db::Connection::open(dir.path().join("ledger.sqlite")).unwrap();
+    let rows = [
+        row("a", "measured", 40_000_000.0, 1_560_000.0, true),
+        row("b", "partly", 50_000.0, 10.0, true),
+        row("c", "partly", 0.0, 0.0, false),
+        row("d", "unmeasured", 0.0, 70.0, false),
+    ];
+    mixdog_ledger::append::append_batch(&mut ledger, &rows).unwrap();
+    let asked = usage_of(&service, "lead", Some(json!({ "sessionIds": ["measured", "partly", "unmeasured"], "agents": true }))).await;
+    let sessions = &asked["sessions"];
+    let of = |id: &str| (sessions[id]["tokens"].as_f64().unwrap(), sessions[id]["unmeasuredTurns"].as_f64().unwrap());
+    assert_eq!((of("measured"), of("partly"), of("unmeasured")), ((41_560_000.0, 0.0), (50_010.0, 1.0), (9606.0, 0.0)));
+}
+
+/// The caller's own cache hit rate is the one its readout shows, the summaries of its compactions left out; the sessions
+/// and agents beside it keep the ledger's.
+#[tokio::test]
+async fn the_callers_cache_hit_rate_is_its_conversations_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let readout = json!({ "input": 100, "cacheRead": 1500, "cacheWrite": 400, "output": 9, "summaryPrompt": 1000, "summaryCacheRead": 600 });
+    let extra = ["lead", "other"].map(|id| (id.to_owned(), json!({ "usageReadout": readout }))).into_iter().collect();
+    let service = service(&dir, Arc::new(Records { extra, ..Records::default() })).await;
+    let asked = usage_of(&service, "lead", Some(json!({ "sessionIds": ["other"], "agents": true }))).await;
+    assert_eq!(asked["cacheHitRate"].as_f64(), Some(0.9));
+    assert_eq!((asked["sessions"]["other"]["cacheHitRate"].as_f64(), asked["agents"]["cacheHitRate"].as_f64()), (Some(0.0), Some(0.0)));
+}
+
+/// A conversation that read nothing from the cache has no rate, also when a summary of its compactions did.
+#[tokio::test]
+async fn a_cache_read_of_a_summary_alone_gives_the_caller_no_cache_hit_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    let readout = json!({ "input": 600, "cacheRead": 400, "cacheWrite": 0, "output": 9, "summaryPrompt": 500, "summaryCacheRead": 400 });
+    let extra = [("lead".to_owned(), json!({ "usageReadout": readout }))].into_iter().collect();
+    let service = service(&dir, Arc::new(Records { extra, ..Records::default() })).await;
+    let summary: mixdog_ledger::append::UsageRecord = serde_json::from_value(json!({
+        "id": "s", "ts": 1_767_268_800_000_i64, "day": "2026-01-01", "provider": "p", "model": "m", "kind": "api", "sessionId": "lead",
+        "sourceType": "compact", "input": 100, "output": 9, "cacheRead": 400, "cacheWrite": 0, "costUsd": null, "costSource": "unpriced",
+        "origin": "live", "durationMs": 1,
+    }))
+    .unwrap();
+    let mut ledger = mixdog_ledger::db::Connection::open(dir.path().join("ledger.sqlite")).unwrap();
+    mixdog_ledger::append::append_batch(&mut ledger, &[summary]).unwrap();
+    let asked = usage_of(&service, "lead", None).await;
+    assert_eq!((asked["cacheRead"].as_f64(), &asked["cacheHitRate"]), (Some(400.0), &Value::Null));
 }
 
 #[tokio::test]

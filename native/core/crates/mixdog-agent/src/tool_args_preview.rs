@@ -23,6 +23,9 @@ fn subject_of(name: &str) -> &'static [&'static [&'static str]] {
     const GLOB: &[&[&str]] = &[&["pattern", "glob"], &["path"]];
     const FIND: &[&[&str]] = &[&["query", "fuzzy"], &["path"]];
     const COMMAND: &[&[&str]] = &[&["command", "cmd"]];
+    const AGENT: &[&[&str]] = &[&["action"], &["type"]];
+    const TASK: &[&[&str]] = &[&["action"], &["type"], &["task_id"]];
+    const SKILL: &[&[&str]] = &[&["name", "skill", "skill_name"]];
     let name = canonical(name);
     if is_command(&name) {
         return COMMAND;
@@ -33,6 +36,9 @@ fn subject_of(name: &str) -> &'static [&'static [&'static str]] {
         "grep" => GREP,
         "glob" => GLOB,
         "find" => FIND,
+        "agent" => AGENT,
+        "task" => TASK,
+        "skill" | "skill_view" | "use_skill" | "skill_execute" => SKILL,
         _ => &[],
     }
 }
@@ -428,6 +434,7 @@ mod tests {
         let edit = r#"{"path": "a.rs", "old_string": "let token = 1;", "new_string": "let token = 2;"}"#;
         assert_eq!(read("edit", &[edit]).0, json!({ "path": "a.rs" }));
         assert_eq!(read("grep", &[r#"{"pattern": "fn main", "path": "src", "context": 3}"#]).0, json!({ "pattern": "fn main", "path": "src" }));
+        assert_eq!(read("Skill", &[r#"{"name": "docx", "args": "private"}"#]).0, json!({ "name": "docx" }));
         assert!(ArgsPreview::new("deploy").is_none());
         assert!(ArgsPreview::new("apply_patch").is_none(), "a patch is all body");
     }
@@ -530,6 +537,7 @@ mod tests {
         assert_eq!(subject_of_arguments("deploy", &json!({ "token": "s3cr3t" })), json!({}));
         assert_eq!(subject_of_arguments("read", &json!({ "__invalidToolArgs": true, "__rawArguments": "{\"path\": \"x" })), json!({}));
         assert_eq!(subject_of_arguments("read", &json!(r#"{"path": "b.rs", "limit": 4}"#)), json!({ "path": "b.rs" }), "arguments as JSON text");
+        assert_eq!(subject_of_arguments("task", &json!({ "action": "cancel", "task_id": "t1", "lines": 5 })), json!({ "action": "cancel", "task_id": "t1" }));
         let bridged = json!({ "name": "edit", "arguments": { "path": "c.rs", "new_string": "body" } });
         assert_eq!(subject_of_arguments("call_tool", &bridged), json!({ "name": "edit", "arguments": { "path": "c.rs" } }));
     }

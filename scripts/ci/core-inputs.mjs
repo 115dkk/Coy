@@ -55,6 +55,7 @@ const NODE_RUNTIME_TESTS = ['mixdog-entry', 'mixdog-office', 'mixdog-tui'];
 export const INPUT_READERS = [
   { inputs: /^packages\/protocol\//, tests: ['mixdog-app-protocol', ...NODE_RUNTIME_TESTS] },
   { inputs: /^packages\/protocol-client\//, tests: NODE_RUNTIME_TESTS },
+  { inputs: /^packages\/protocol-client\/test\/rows\//, tests: ['mixdog-view-model'] },
   {
     inputs: /^packages\/protocol-client\/conformance\//,
     tests: ['mixdog-app-server-client', 'mixdog-connections', 'mixdog-protocol', 'mixdog-session-view'],
@@ -63,6 +64,7 @@ export const INPUT_READERS = [
   // The launcher the daemon-lifecycle test imports, with the modules it imports.
   { inputs: /^packages\/protocol-client\/src\//, tests: ['mixdog-daemon-lifecycle'] },
   { inputs: /^package\.json$/, tests: ['mixdog-app-server-daemon', 'mixdog-cli', ...NODE_RUNTIME_TESTS] },
+  { inputs: /^package-lock\.json$/, tests: NODE_RUNTIME_TESTS },
   {
     inputs: /^src\//,
     // coyd carries the shipped folders under src/ (ADR 0018). Its build script names the root alone, so every file counts.

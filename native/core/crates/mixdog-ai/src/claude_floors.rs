@@ -107,6 +107,16 @@ pub fn threads_support_model(model: &str) -> bool {
     by_floor(model, &MESSAGE_THREADS)
 }
 
+/// Whether an adaptive model takes `thinking: {type: "disabled"}` (the documented list: none after Opus 5, Sonnet 5 and
+/// Haiku 5.5, and no Fable or Mythos). An id it cannot read keeps its thinking.
+pub fn accepts_disabled_thinking(model: &str) -> bool {
+    family_version(model).is_some_and(|(family, major, minor)| match family.as_str() {
+        "opus" | "sonnet" => !version_at_least((major, minor), (5, 1)),
+        "haiku" => !version_at_least((major, minor), (5, 6)),
+        _ => false,
+    })
+}
+
 /// A floor feature a model can reject (`anthropic-capability-fallback.mjs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feature {
@@ -123,6 +133,8 @@ pub enum Feature {
     EffortUpdates,
     /// `context_management` (`clear_thinking_20251015`) edits and their beta header.
     ContextManagement,
+    /// The live count of thinking tokens (its beta header alone).
+    ThinkingTokenCount,
 }
 
 impl Feature {
@@ -134,6 +146,7 @@ impl Feature {
             Self::MessageThreads => "messageThreads",
             Self::EffortUpdates => "effortUpdates",
             Self::ContextManagement => "contextManagement",
+            Self::ThinkingTokenCount => "thinkingTokenCount",
         }
     }
 }
@@ -145,14 +158,21 @@ static PROGRESS_REJECTION: LazyLock<Regex> =
 static TURN_SCOPED_REJECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)clear[_-]at|turn-scoped").expect("static pattern"));
 static CONTEXT_MANAGEMENT_REJECTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i-u)\bcontext_management\b|clear_thinking_20251015|context-management-2025-06-27").expect("static pattern"));
+static THINKING_COUNT_REJECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)thinking-token-count").expect("static pattern"));
+// A refused beta header that names no beta.
+static UNNAMED_BETA_REJECTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i-u)invalid beta flag").expect("static pattern"));
 // What a turn-scoped message may hold: the model takes the message.
 static TURN_SCOPED_CONTENT_RULE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i-u)supports text blocks only|not permitted on a turn-scoped").expect("static pattern"));
 
-/// `anthropicCapabilityRejection`: the floor feature a provider rejection names.
+/// `anthropicCapabilityRejection`: the floor feature a provider rejection names. A refused beta it does not name is taken for
+/// the thinking count's, the one the request loses nothing without.
 pub fn rejection(status: Option<u16>, text: &str) -> Option<Feature> {
     if status != Some(400) {
         return None;
+    }
+    if THINKING_COUNT_REJECTION.is_match(text) {
+        return Some(Feature::ThinkingTokenCount);
     }
     if PROGRESS_REJECTION.is_match(text) {
         return Some(Feature::ProgressUpdates);
@@ -164,7 +184,10 @@ pub fn rejection(status: Option<u16>, text: &str) -> Option<Feature> {
     if CONTEXT_MANAGEMENT_REJECTION.is_match(text) {
         return Some(Feature::ContextManagement);
     }
-    effort_update_rejection(text).then_some(Feature::EffortUpdates)
+    if effort_update_rejection(text) {
+        return Some(Feature::EffortUpdates);
+    }
+    UNNAMED_BETA_REJECTION.is_match(text).then_some(Feature::ThinkingTokenCount)
 }
 
 static EFFORT_UPDATE_NAMED: LazyLock<Regex> =

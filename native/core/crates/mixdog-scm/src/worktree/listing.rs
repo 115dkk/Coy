@@ -16,6 +16,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::ScmFailure;
 use crate::repo::on_lane;
+use crate::worktree::errors;
+use crate::worktree::housekeeping::repo_cwd;
+use crate::worktree::include::covered_by_includes;
 use crate::worktree::maintenance::CleanupReason;
 use crate::worktree::maintenance::CleanupRow;
 use crate::worktree::maintenance::SelectOptions;
@@ -26,8 +29,38 @@ use crate::worktree::maintenance::select_worktree_cleanup;
 use crate::worktree::maintenance::within;
 use crate::worktree::manager::Worktrees;
 use crate::worktree::manager::entry_json;
+use crate::worktree::manager::is_pinned;
 use crate::worktree::manager::is_snapshot;
+use crate::worktree::measure::stamp_of_work;
+use crate::worktree::registry::Retired;
 use crate::worktree::registry::WorktreeRecord;
+
+/// The `state` of a listed worktree whose checkout the cleanup took and that is made again when its conversation goes on.
+pub const RETIRED: &str = "retired";
+
+/// A retired worktree as a row of the list: no folder, so nothing to count or measure.
+fn retired_row(entry: &Retired, live: &HashSet<String>, retained: &HashSet<String>) -> Value {
+    let owned_by = |sessions: &HashSet<String>| entry.record.owner_session_id.as_ref().is_some_and(|id| sessions.contains(id));
+    let mut row = entry_json(&entry.record);
+    for (key, value) in [
+        ("state", json!(RETIRED)),
+        ("branch", json!(entry.branch)),
+        ("retiredAt", json!(entry.retired_at)),
+        ("sharedSessionIds", json!([])),
+        ("retained", json!(owned_by(retained))),
+        ("ownerLive", json!(owned_by(live))),
+        ("removable", json!(false)),
+        ("dirty", json!(0)),
+        ("ignored", json!(0)),
+        ("unmerged", json!(0)),
+        ("sizeBytes", json!(0)),
+        ("sizeComplete", json!(true)),
+        ("pinned", json!(is_pinned(&entry.record))),
+    ] {
+        row[key] = value;
+    }
+    row
+}
 
 fn text(row: &Value, key: &str) -> Option<String> {
     row.get(key).and_then(Value::as_str).map(str::to_owned)
@@ -52,12 +85,28 @@ fn cleanup_row(row: &Value) -> CleanupRow {
         state: text(row, "state").unwrap_or_default(),
         dirty: count("dirty"),
         unmerged: count("unmerged"),
-        owner_live: row.get("ownerLive") == Some(&Value::Bool(true)),
         in_use: false,
         owner_session_id: text(row, "ownerSessionId"),
         shared_session_ids: row.get("sharedSessionIds").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
         created_at: row.get("createdAt").and_then(Value::as_i64).unwrap_or(0),
+        pinned: row.get("pinned") == Some(&Value::Bool(true)),
+        ..CleanupRow::default()
     }
+}
+
+/// How many files of a kind the question before a deletion names.
+const NAMED: usize = 5;
+
+/// What the rows of a list tell of the checkouts themselves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Inspect {
+    Nothing,
+    Counts,
+    /// The counts, and `stamp`: what the work counted is like, told without reading any of it.
+    Listed,
+    /// Also `work`, the stamp a loss is agreed to by ([`Worktrees::remove_chosen`]), `null` where part of it cannot be told, and the
+    /// first of what `dirty` counts by name: include items as `copies`, the rest as `files`.
+    Chosen,
 }
 
 /// What the count/age limits are chosen over: the listed rows, who is live and what runs.
@@ -81,8 +130,50 @@ impl Worktrees {
         size: bool,
         cancel: &CancellationToken,
     ) -> Result<Vec<Value>, ScmFailure> {
+        let inspect = if inspect { Inspect::Counts } else { Inspect::Nothing };
+        self.rows_of(self.all_records(cancel).await?, live, retained, inspect, size, cancel).await
+    }
+
+    /// The inspected rows of [`Self::list_managed`], of entry `only` alone where one is named, with `stamp`, what its work is like
+    /// (and with `chosen` the stamp of the `work` itself, for the question before a deletion), and every reason to keep one:
+    /// `pinned`, `favorite` (a conversation that keeps it is one, or which are cannot be told), and `decided`: its deletion was
+    /// decided and nothing came into it since.
+    pub async fn inspected(
+        &self,
+        only: Option<&str>,
+        chosen: bool,
+        sessions: &Arc<dyn SessionSource>,
+        live: &HashSet<String>,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<Value>, ScmFailure> {
+        let retained = sessions.stored_session_ids().await?;
+        let favorites = sessions.favorites().await;
+        let records = match only {
+            Some(id) => self.record(cancel, id).await?.into_iter().collect(),
+            None => self.all_records(cancel).await?,
+        };
+        let mut rows = self.rows_of(records.clone(), live, &retained, if chosen { Inspect::Chosen } else { Inspect::Listed }, false, cancel).await?;
+        for (record, row) in records.iter().zip(&mut rows) {
+            let decided = record.state == "deleting" && !Self::is_automatic(record) && !self.worked_in_since(record, cancel).await.unwrap_or(true);
+            let mut sessions = record.owner_session_id.iter().chain(&record.shared_session_ids);
+            row["pinned"] = json!(is_pinned(record));
+            row["favorite"] = json!(favorites.as_ref().is_none_or(|favorites| sessions.any(|id| favorites.contains(id))));
+            row["decided"] = json!(decided);
+        }
+        Ok(rows)
+    }
+
+    async fn rows_of(
+        &self,
+        records: Vec<WorktreeRecord>,
+        live: &HashSet<String>,
+        retained: &HashSet<String>,
+        inspect: Inspect,
+        size: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<Value>, ScmFailure> {
         let mut rows = Vec::new();
-        for stored in self.all_records(cancel).await? {
+        for stored in records {
             let mut record = stored;
             record.branch = self.checked_out_branch_of(&record, cancel).await?;
             let (owner_live, is_retained, removable) = self.retention_of(&record, live, retained, cancel).await?;
@@ -91,8 +182,8 @@ impl Worktrees {
             row["retained"] = json!(is_retained);
             row["ownerLive"] = json!(owner_live);
             row["removable"] = json!(removable);
-            if inspect && !is_snapshot(&record) && record.state == "ready" {
-                self.add_checkout_counts(&record, &mut row, cancel).await?;
+            if inspect != Inspect::Nothing && !is_snapshot(&record) && record.state == "ready" {
+                self.add_checkout_counts(&record, &mut row, inspect, cancel).await?;
             }
             if size {
                 self.add_folder_size(&record, &mut row, cancel).await?;
@@ -103,10 +194,25 @@ impl Worktrees {
     }
 
     /// `dirty`, `ignored` and `unmerged` of a ready checkout; `null` when git cannot read them.
-    async fn add_checkout_counts(&self, record: &WorktreeRecord, row: &mut Value, cancel: &CancellationToken) -> Result<(), ScmFailure> {
-        let counts: Result<(usize, usize, u64), ScmFailure> = async {
-            let (changed, ignored, _) = self.automatic_keep_paths(record, cancel).await?;
-            Ok((changed.len() + ignored.len(), ignored.len(), self.checkout_unmerged_count(record, cancel).await?))
+    async fn add_checkout_counts(&self, record: &WorktreeRecord, row: &mut Value, inspect: Inspect, cancel: &CancellationToken) -> Result<(), ScmFailure> {
+        let counts: Result<(usize, usize, usize), ScmFailure> = async {
+            let local = self.automatic_keep_paths(record, inspect != Inspect::Chosen, cancel).await?;
+            let (tip, unmerged) = self.checkout_unmerged(record, cancel).await?;
+            let (dirty, ignored) = (local.dirty.len() + local.ignored.len(), local.ignored.len());
+            if inspect != Inspect::Counts {
+                let files = self.files_now(record, local.work(), true, cancel).await?;
+                row["stamp"] = json!(stamp_of_work(tip.as_deref(), &unmerged, &files));
+            }
+            if inspect == Inspect::Chosen {
+                let files = self.files_now(record, local.work(), false, cancel).await?;
+                row["work"] = json!(stamp_of_work(tip.as_deref(), &unmerged, &files));
+                // `files` is sorted by path.
+                let items = self.include_roots(record);
+                let (copies, own): (Vec<&String>, Vec<&String>) = files.keys().partition(|path| covered_by_includes(&items, path));
+                row["files"] = json!(own.iter().take(NAMED).collect::<Vec<_>>());
+                row["copies"] = json!(copies.iter().take(NAMED).collect::<Vec<_>>());
+            }
+            Ok((dirty, ignored, unmerged.len()))
         }
         .await;
         match counts {
@@ -160,13 +266,39 @@ impl Worktrees {
             potential: false,
             repo_common_dir: None,
             max_removals: usize::MAX,
+            idle_ms: None,
         };
         Some(select_worktree_cleanup(&policy_rows, &settings, &options).into_iter().map(|picked| (picked.id, picked.reason)).collect())
     }
 
+    /// Keeps a worktree, retired or not, from every automatic removal, or gives it back to them.
+    pub async fn set_pinned(&self, entry_id: &str, pinned: bool, cancel: &CancellationToken) -> Result<(), ScmFailure> {
+        fn mark(record: &mut WorktreeRecord, pinned: bool) {
+            if pinned {
+                record.extra.insert("pinned".into(), json!(true));
+            } else {
+                record.extra.shift_remove("pinned");
+            }
+        }
+        let missing = || errors::missing(Some(entry_id.to_owned()), None, None);
+        if let Some(record) = self.record(cancel, entry_id).await? {
+            let opened = self.scm().open(&repo_cwd(&record), cancel).await?;
+            let _lock = opened.lock_repository().await?;
+            let mut current = self.record(cancel, entry_id).await?.filter(|record| !is_snapshot(record)).ok_or_else(missing)?;
+            mark(&mut current, pinned);
+            return self.put_record(cancel, current).await;
+        }
+        let entry = self.retired_entry_of(entry_id, cancel).await?.ok_or_else(missing)?;
+        let (id, session) = (entry.record.id, entry.record.owner_session_id);
+        let kept =
+            self.with_registry(cancel, move |registry| registry.change_retired(&id, session.as_deref(), |entry| mark(&mut entry.record, pinned))).await?;
+        kept.map(|_| ()).ok_or_else(missing)
+    }
+
     /// The manual list: every managed worktree with its retention. `details` adds what the
-    /// worktree list shows (counts, size, owner title, archive flag, `lastActiveAt` and
-    /// `cleanupReason`). Snapshots are included; the caller drops them for the desktop list.
+    /// worktree list shows (counts, size, owner title, archive flag, `lastActiveAt`,
+    /// `cleanupReason` and whether the user keeps it: `pinned`) and the retired worktrees
+    /// (`state: retired`, `retiredAt`). Snapshots are included; the caller drops them for the desktop list.
     pub async fn list_with_retention(
         &self,
         sessions: &Arc<dyn SessionSource>,
@@ -183,7 +315,12 @@ impl Worktrees {
         let jobs = sessions.running_jobs().await.ok();
         let mut live = live.clone();
         live.extend(jobs.iter().flatten().filter_map(|job| job.owner_session_id.clone()));
-        let rows = self.list_managed(&live, &retained, true, true, cancel).await?;
+        let mut rows = self.list_managed(&live, &retained, true, true, cancel).await?;
+        let pinned: HashSet<String> = self.all_records(cancel).await?.into_iter().filter(is_pinned).map(|record| record.id).collect();
+        for row in &mut rows {
+            row["pinned"] = json!(text(row, "id").is_some_and(|id| pinned.contains(&id)));
+        }
+        rows.extend(self.with_registry(cancel, |registry| registry.retired()).await?.iter().map(|entry| retired_row(entry, &live, &retained)));
         let owners: Vec<String> = rows.iter().flat_map(owners_of).collect();
         let activity = sessions.activity(&owners).await;
         // `None`: the marks could not be read. A row then carries no `ownerArchived` and no `cleanupReason` (both optional in

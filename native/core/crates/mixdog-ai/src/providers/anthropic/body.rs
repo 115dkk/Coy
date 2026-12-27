@@ -145,6 +145,13 @@ pub fn written_tail_ttl(strategy: Option<&Value>) -> Option<CacheTtl> {
     CacheStrategy::default().with_overrides(parameters.as_ref()).ordered().messages
 }
 
+/// The longest lifetime a body built from the default layers writes its tools and system prompt at under `strategy`.
+pub fn written_prefix_ttl(strategy: Option<&Value>) -> Option<CacheTtl> {
+    let parameters = strategy.map(|strategy| json!({ "cacheStrategy": strategy }));
+    let written = CacheStrategy::default().with_overrides(parameters.as_ref()).ordered();
+    [written.system, written.tier3, written.messages].into_iter().flatten().max_by_key(|ttl| ttl.rank())
+}
+
 // Configuration and result
 
 pub(crate) struct BodyConfig<'a> {
@@ -727,7 +734,8 @@ fn manual_budget(request: &ModelRequest) -> Option<u64> {
 
 fn thinking_display(cfg: &BodyConfig<'_>, request: &ModelRequest, caps: &ModelCaps) -> Option<&'static str> {
     let takes = |feature| claude_floors::enabled(feature, cfg.floors, &request.model);
-    if !cfg.first_party || cfg.custom_endpoint || !takes(claude_floors::Feature::ThinkingDisplay) {
+    // Vertex AI serves the field as it serves the models: no header, so no progress updates either.
+    if !(cfg.first_party || cfg.floors == "vertex-ai") || cfg.custom_endpoint || !takes(claude_floors::Feature::ThinkingDisplay) {
         return None;
     }
     // Such a model writes its notes to the user as thinking blocks, which only this display tells from its reasoning.
@@ -739,6 +747,21 @@ fn thinking_display(cfg: &BodyConfig<'_>, request: &ModelRequest, caps: &ModelCa
     supports_display.then_some("summarized")
 }
 
+/// Whether the request asks for the live count of its thinking: on the routes that take the beta, for a model that can withhold
+/// its thinking's text. It follows nothing that changes between the requests of a conversation, whose beta set stays the same.
+fn counts_thinking(cfg: &BodyConfig<'_>, request: &ModelRequest) -> bool {
+    (cfg.first_party || cfg.floors == "vertex-ai")
+        && !cfg.custom_endpoint
+        && claude_floors::claude_generation(&request.model).is_some_and(|g| g >= claude_floors::DISPLAY_FLOOR)
+        && claude_floors::enabled(claude_floors::Feature::ThinkingTokenCount, cfg.floors, &request.model)
+}
+
+/// The turn asks for no thinking and its model can be sent that; the later models refuse `disabled` and keep thinking.
+fn thinking_disabled(cfg: &BodyConfig<'_>, request: &ModelRequest) -> bool {
+    let off = request.options.effort.as_deref().is_some_and(|effort| matches!(effort.trim().to_lowercase().as_str(), "none" | "off"));
+    off && cfg.gateway_effort.is_none() && claude_floors::accepts_disabled_thinking(&request.model)
+}
+
 /// Whether [`build_body_map`] asks for thinking display progress updates (`thinking-display-updates` beta) for
 /// `request`, without lowering messages or encoding the body.
 pub(crate) fn relays_display_updates(cfg: &BodyConfig<'_>, request: &ModelRequest) -> bool {
@@ -748,7 +771,7 @@ pub(crate) fn relays_display_updates(cfg: &BodyConfig<'_>, request: &ModelReques
     let Some(caps) = cfg.caps else {
         return false;
     };
-    if manual_budget(request).is_some() || !(caps.adaptive_thinking && caps.supports_effort()) {
+    if manual_budget(request).is_some() || !(caps.adaptive_thinking && caps.supports_effort()) || thinking_disabled(cfg, request) {
         return false;
     }
     thinking_display(cfg, request, caps) == Some("updates")
@@ -770,6 +793,10 @@ fn reasoning(cfg: &BodyConfig<'_>, request: &ModelRequest, effort: Option<&str>,
     }
     let effort = effort.map(str::trim).filter(|raw| !raw.is_empty()).and_then(|raw| normalize_effort(raw, caps));
     if caps.adaptive_thinking && caps.supports_effort() {
+        if thinking_disabled(cfg, request) {
+            // Left out, the field means adaptive thinking on these models from version 5 on.
+            return Ok(Reasoning { thinking: Some(json!({ "type": "disabled" })), effort_beta: true, ..Reasoning::default() });
+        }
         let display = thinking_display(cfg, request, caps);
         let display_updates = display == Some("updates");
         let thinking = match display {
@@ -949,6 +976,7 @@ pub(crate) fn build_body_map(cfg: &BodyConfig<'_>, request: &ModelRequest) -> Re
             context_management: keep_thinking || (cfg.flavor == Flavor::OAuth && context_management_allowed),
             effort: reasoning.effort_beta,
             thinking_display_updates: reasoning.display_updates,
+            thinking_token_count: thinking_active && counts_thinking(cfg, request),
             turn_scoped_system,
             mid_conversation_effort: updates.is_some(),
         },

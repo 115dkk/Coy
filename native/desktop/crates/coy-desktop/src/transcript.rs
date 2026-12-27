@@ -603,6 +603,7 @@ impl RowView {
         let has_body = rows::tool_has_body(card);
         let open = self.open && has_body;
         let tool_words::Header { work, of } = tool_words::header(&strings, name, &card.label_text);
+        let of = of.or_else(|| card.agent_tag.clone().filter(|tag| !tag.is_empty()));
         let summary = tool_words::summary(&strings, name, &card.summary_text);
         let whole = self.marks.shows(Part::Summary);
         // A file, a pattern: what the card is about. Where it was looked for stands back.

@@ -18,11 +18,14 @@ use serde_json::json;
 
 use super::failure_record::Facts;
 
-/// The built-in skills' names, trimmed and lower-cased (`skillsStatus().skills` with `source === 'builtin'`,
-/// `builtinSkillNamesFor`, `turn-tool-cards.mjs:39-55`). A live turn reads them when a batch of tool calls carries a skill
-/// call, to hide a built-in skill load before its result exists. `None`: the status could not be read.
+/// The names of the built-in skills a load at `cwd` delivers without a card, trimmed and lower-cased (`skillsStatus().skills`
+/// with `source === 'builtin'`, `builtinSkillNamesFor`, `turn-tool-cards.mjs:39-55`): the ones the `Skill` tool may load there
+/// now, not one another source's skill of the name stands before, nor one it would refuse whoever invoked it. A live turn reads
+/// them when it makes a skill call, to know before the result exists whether the call has a card. `None`: the status could not be read.
 pub trait BuiltinSkills: Send + Sync + 'static {
-    fn names(&self) -> Option<HashSet<String>>;
+    fn names(&self, cwd: &std::path::Path) -> Option<HashSet<String>>;
+    /// A turn starts: a list never read, or changed since, is read again without holding the turn, for the calls to come.
+    fn refresh(&self);
 }
 
 /// `TURN_DONE_VERBS` (`tui/session/labels.mjs`).
@@ -147,21 +150,35 @@ fn call_args(call: &Value) -> Option<&Value> {
     first(call, &["arguments", "args", "input", "function/arguments"])
 }
 
+/// The skill a call loads, trimmed and lower-cased as [`BuiltinSkills`] names them (empty: it names none); `None` for a call of
+/// another tool.
+fn called_skill(name: &str, args: Option<&Value>) -> Option<String> {
+    let (target_name, target_args) = call_display_identity(name, args);
+    if !is_skill_tool_name(&target_name) {
+        return None;
+    }
+    let field = |key: &str| target_args.as_ref().and_then(|args| args.get(key)).filter(|value| truthy(value));
+    let skill = field("name").or_else(|| field("skill")).or_else(|| field("skill_name")).map(value_to_string).unwrap_or_default();
+    Some(js_trim(&skill).to_lowercase())
+}
+
 /// `transcriptToolCallDisplayMode(..) !== 'visible'` of a call whose skill source is `builtin` (`turn-tool-cards.mjs:25-35`).
 fn hidden_mode(name: &str, args: Option<&Value>, builtin: Option<&HashSet<String>>) -> bool {
     let (target_name, target_args) = call_display_identity(name, args);
-    let target_args = target_args.as_ref();
-    if is_task_wait(&target_name, target_args) || is_hidden_control_tool_name(&target_name) {
+    if is_task_wait(&target_name, target_args.as_ref()) || is_hidden_control_tool_name(&target_name) {
         return true;
     }
-    let Some(builtin) = builtin.filter(|names| !names.is_empty()) else { return false };
-    if !is_skill_tool_name(&target_name) {
-        return false;
-    }
-    let field = |key: &str| target_args.and_then(|args| args.get(key)).filter(|value| truthy(value));
-    let skill = field("name").or_else(|| field("skill")).or_else(|| field("skill_name")).map(value_to_string).unwrap_or_default();
-    let skill = js_trim(&skill).to_lowercase();
-    !skill.is_empty() && builtin.contains(&skill)
+    builtin.is_some_and(|builtin| called_skill(name, args).is_some_and(|skill| builtin.contains(&skill)))
+}
+
+/// The mark of a skill call's item whose card stands from the call on: the skill is known to be no built-in one. Without it the
+/// call shows no card until its result says what it loaded.
+pub(crate) const SKILL_SHOWN: &str = "skillShown";
+
+/// Whether the call's card stands from the call on ([`SKILL_SHOWN`]); `None` for a call of another tool.
+pub(crate) fn skill_card(name: &str, args: Option<&Value>, skills: &dyn BuiltinSkills, cwd: &std::path::Path) -> Option<bool> {
+    let skill = called_skill(name, args)?;
+    Some(!skill.is_empty() && skills.names(cwd).is_some_and(|builtin| !builtin.contains(&skill)))
 }
 
 /// What the turn's stream and cards counted: `stream.assistantText` and `stream.thinkingText` (UTF-16 code units, as
@@ -170,8 +187,12 @@ fn hidden_mode(name: &str, args: Option<&Value>, builtin: Option<&HashSet<String
 #[derive(Debug, Default)]
 pub(crate) struct LiveCounts {
     output_tokens: u64,
+    /// What the calls no bill covers put out, by the live count, in tokens.
+    unbilled_tokens: u64,
     reply_units: u64,
     reasoning_units: u64,
+    /// Words of a thought were shown, or the line of one whose words are redacted.
+    thought_shown: bool,
     tool_cards: u64,
     /// `stream.thinkingStartedAt` is set: the turn thought at all.
     thought: bool,
@@ -233,6 +254,11 @@ impl LiveCounts {
     pub(crate) fn usage(&mut self, output_tokens: u64, now: i64) {
         self.output_tokens += output_tokens;
         self.output(now);
+    }
+
+    /// The run ended with `tokens` of output, by the live count, that no bill covers.
+    pub(crate) fn unbilled(&mut self, tokens: u64) {
+        self.unbilled_tokens = tokens;
     }
 
     /// Output that is not thinking (text, a tool call or its arguments) ended the open thinking segment at `now`.
@@ -299,6 +325,12 @@ impl LiveCounts {
     pub(crate) fn reasoning(&mut self, text: &str, now: i64) {
         self.thinking(now);
         self.reasoning_units += units(text);
+        self.thought_shown |= !text.trim().is_empty();
+    }
+
+    /// The line of a thought whose words are redacted shows.
+    pub(crate) fn thought_line(&mut self) {
+        self.thought_shown = true;
     }
 
     /// The model thinks with no reasoning text shown (an encrypted, redacted or omitted thinking block): a segment opens,
@@ -327,13 +359,12 @@ impl LiveCounts {
         Some([("thinkingSegmentStartedAt", json!(figures.0)), ("thinkingAccumulatedMs", json!(figures.1))])
     }
 
-    pub(crate) fn tool_batch(&mut self, calls: &[Value], skills: &dyn BuiltinSkills, now: i64) {
+    pub(crate) fn tool_batch(&mut self, calls: &[Value], skills: &dyn BuiltinSkills, cwd: &std::path::Path, now: i64) {
         let calls: Vec<&Value> = calls.iter().filter(|call| truthy(call)).collect();
         if calls.is_empty() {
             return;
         }
-        let builtin =
-            calls.iter().any(|call| is_skill_tool_name(&call_display_identity(&call_name(call), call_args(call)).0)).then(|| skills.names()).flatten();
+        let builtin = calls.iter().any(|call| called_skill(&call_name(call), call_args(call)).is_some()).then(|| skills.names(cwd)).flatten();
         let shown = calls
             .iter()
             .filter(|call| {
@@ -354,9 +385,9 @@ impl LiveCounts {
     }
 
     /// `isNoOpTurn` of a turn that finished normally (`publishTurnClose`, `turn.mjs:615-624`): no tool card, no
-    /// result content and no assistant output, so the turn is not marked with an end.
+    /// result content, no assistant output and no thought shown, so the turn is not marked with an end.
     pub(crate) fn is_no_op(&self, result: &str) -> bool {
-        self.tool_cards == 0 && self.reply_units == 0 && js_trim(result).is_empty()
+        self.tool_cards == 0 && self.reply_units == 0 && !self.thought_shown && js_trim(result).is_empty()
     }
 
     fn end_thinking(&mut self, now: i64) {
@@ -365,10 +396,10 @@ impl LiveCounts {
         }
     }
 
-    /// `finalOutputTokens`: the spinner's tokens, or the estimate of the text and thinking when it is larger
-    /// (`Math.round(length / 4)`, half up).
+    /// `finalOutputTokens`: what the calls were billed and the live count of what no bill covers, or the estimate of the text
+    /// and thinking when it is larger (`Math.round(length / 4)`, half up).
     fn final_output_tokens(&self) -> u64 {
-        self.output_tokens.max((self.reply_units + self.reasoning_units + 2) / 4)
+        (self.output_tokens + self.unbilled_tokens).max((self.reply_units + self.reasoning_units + 2) / 4)
     }
 }
 
@@ -397,6 +428,10 @@ pub(crate) fn live_end_row(
     row.insert("outputTokens".into(), json!(counts.final_output_tokens()));
     row.insert("thinkingElapsedMs".into(), json!(if counts.thought { counts.thinking_ms } else { 0 }));
     row.insert("toolCount".into(), json!(counts.tool_cards));
+    // Not read from the thinking time, which a model that shows no words of its thinking has too.
+    if counts.thought_shown {
+        row.insert("thoughtShown".into(), json!(true));
+    }
     row.insert("verb".into(), json!(facts.verb()));
     row.insert("at".into(), json!(facts.now));
     for key in ["detail", "errorDetails"] {
@@ -492,19 +527,40 @@ mod tests {
     struct Names(Option<HashSet<String>>);
 
     impl BuiltinSkills for Names {
-        fn names(&self) -> Option<HashSet<String>> {
+        fn names(&self, _: &std::path::Path) -> Option<HashSet<String>> {
             self.0.clone()
         }
+
+        fn refresh(&self) {}
+    }
+
+    fn here() -> &'static std::path::Path {
+        std::path::Path::new("/w")
+    }
+
+    /// A skill call's card is decided before its result: none for a built-in skill, one for any other the core can name, and
+    /// none yet where it cannot tell.
+    #[test]
+    fn a_skill_calls_card_is_known_as_the_call_is_made() {
+        let builtin = Names(Some(["pdf".to_owned()].into()));
+        let card = |name: &str, args: Value, skills: &Names| skill_card(name, Some(&args), skills, here());
+        assert_eq!(card("Skill", json!({ "name": "pdf" }), &builtin), Some(false));
+        assert_eq!(card("Skill", json!({ "name": "mine" }), &builtin), Some(true));
+        assert_eq!(card("call_tool", json!({ "name": "Skill", "arguments": { "name": "mine" } }), &builtin), Some(true));
+        assert_eq!(card("Skill", json!({}), &builtin), Some(false), "it names no skill");
+        assert_eq!(card("Skill", json!({ "name": "mine" }), &Names(None)), Some(false), "the skills could not be read");
+        assert_eq!(card("read", json!({ "name": "mine" }), &builtin), None);
     }
 
     #[test]
     fn a_batch_counts_the_calls_that_get_a_card_as_nodes_visible_tool_calls_do() {
         let builtin = Names(Some(["browser use".to_owned()].into()));
         let mut counts = LiveCounts::default();
-        counts.tool_batch(&[json!(null), json!({ "id": "c1", "name": "read", "arguments": { "path": "a" } })], &builtin, 0);
+        counts.tool_batch(&[json!(null), json!({ "id": "c1", "name": "read", "arguments": { "path": "a" } })], &builtin, here(), 0);
         counts.tool_batch(
             &[json!({ "id": "c2", "name": "functions.Task", "arguments": "{\"action\":\"WAIT\"}" }), json!({ "id": "c3", "name": "todo" })],
             &builtin,
+            here(),
             0,
         );
         assert_eq!(counts.tool_cards, 1, "a task wait and a control tool get no card");
@@ -514,12 +570,13 @@ mod tests {
                 json!({ "id": "c5", "name": "skill", "arguments": { "name": "mine" } }),
             ],
             &builtin,
+            here(),
             0,
         );
         assert_eq!(counts.tool_cards, 2, "a built-in skill load gets none, a user skill does");
-        counts.tool_batch(&[json!({ "name": "tool_search" }), json!({ "id": "", "name": "todo" })], &builtin, 0);
+        counts.tool_batch(&[json!({ "name": "tool_search" }), json!({ "id": "", "name": "todo" })], &builtin, here(), 0);
         assert_eq!(counts.tool_cards, 4, "a call with no id keeps its card");
-        counts.tool_batch(&[json!({ "id": "c6", "name": "skill", "arguments": { "name": "browser use" } })], &Names(None), 0);
+        counts.tool_batch(&[json!({ "id": "c6", "name": "skill", "arguments": { "name": "browser use" } })], &Names(None), here(), 0);
         assert_eq!(counts.tool_cards, 5, "an unreadable skill source hides nothing");
     }
 
@@ -535,6 +592,7 @@ mod tests {
                 json!({ "id": "b4", "name": "call_tool", "arguments": { "name": "Skill", "arguments": { "name": "mine" } } }),
             ],
             &builtin,
+            here(),
             0,
         );
         assert_eq!(counts.tool_cards, 1, "only the bridged user skill call counts as a visible card");
@@ -554,7 +612,7 @@ mod tests {
         assert_eq!(counts.tail_at(2009), Some(2009), "the unfinished line's first publication claims the row");
         counts.text(" ends\nmore", 2020);
         assert_eq!(counts.tail_at(4000), Some(2009), "a later batch keeps the time");
-        counts.tool_batch(&[json!({ "id": "c1", "name": "read" })], &Names(None), 4000);
+        counts.tool_batch(&[json!({ "id": "c1", "name": "read" })], &Names(None), here(), 4000);
         assert_eq!(counts.tail_at(4000), None, "a call ends the reply; the next text opens a row of its own");
         counts.text("next", 4010);
         assert_eq!(counts.tail_at(4019), Some(4019), "after a quiet spell the unfinished line publishes on the next frame");
@@ -607,6 +665,24 @@ mod tests {
         };
         let row = live_end_row(&counts, &facts, &Map::new(), "done", None, &Map::new(), None, "end");
         assert_eq!(row.get("thinkingElapsedMs"), Some(&json!(9_500 + THINKING_SEGMENT_MAX_MS)));
+        assert_eq!(row.get("thoughtShown"), None, "no word of it was shown");
+        counts.reasoning(" \n", 1_000_000);
+        let row = live_end_row(&counts, &facts, &Map::new(), "done", None, &Map::new(), None, "end");
+        assert_eq!(row.get("thoughtShown"), None, "white space shows no thought");
+        counts.reasoning("why", 1_000_000);
+        let row = live_end_row(&counts, &facts, &Map::new(), "done", None, &Map::new(), None, "end");
+        assert_eq!(row.get("thoughtShown"), Some(&json!(true)));
+    }
+
+    /// A turn that showed a thought did something, whatever else it left; one that thought without a word shown did not.
+    #[test]
+    fn a_turn_with_a_thought_alone_is_no_no_op() {
+        let mut counts = LiveCounts::requested(1_000);
+        counts.thinking(2_000);
+        counts.reasoning("\n", 2_000);
+        assert!(counts.is_no_op(" "));
+        counts.reasoning("why", 3_000);
+        assert!(!counts.is_no_op(" "));
     }
 
     /// Thinking shown as progress updates is one segment however many updates stream: their text ends none, and the figures

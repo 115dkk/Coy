@@ -209,6 +209,14 @@ pub struct RemoteCapabilities {
     pub browser_webrtc: u32,
     /// A take-over's fit is honored and frames are marked.
     pub browser_fit: bool,
+    /// Input to a page is applied one at a time in the order it arrives, and its `order` (`browser/command`) is kept, so a phone
+    /// sends it without waiting for each answer.
+    #[serde(default)]
+    pub browser_input_order: bool,
+    /// A session terminal's tab may have any 32-bit number (`session-terminal:<id>:<n>`). A core
+    /// without it takes one of three digits and gives a terminal asked for under another id one of its own.
+    #[serde(default)]
+    pub terminal_numbers: bool,
     /// The encrypted HTTP media lane.
     pub media_e2ee: bool,
 }

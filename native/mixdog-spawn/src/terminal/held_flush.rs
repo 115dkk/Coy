@@ -25,6 +25,7 @@ fn tab() -> Arc<Tab> {
             scanner: Some(MarkerScanner::default()),
             decoder: Utf8Decoder::default(),
             activity: ActivityTracker::new(false),
+            line: None,
             exited: false,
             paused_by: BTreeSet::new(),
             size: (80, 24),

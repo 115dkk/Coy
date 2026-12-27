@@ -183,6 +183,9 @@ pub(super) struct Sink {
     pub(super) refused: std::sync::atomic::AtomicBool,
     /// The save of every rewrite fails.
     pub(super) unstored: std::sync::atomic::AtomicBool,
+    /// Messages wait for a full disk; and a fresh save of them fails too.
+    pub(super) disk_full: std::sync::atomic::AtomicBool,
+    pub(super) still_full: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -211,6 +214,12 @@ impl TranscriptSink for Sink {
     async fn replaced(&self) -> bool {
         !self.unstored.load(Ordering::Relaxed)
     }
+    fn disk_full(&self) -> bool {
+        self.disk_full.load(Ordering::Relaxed)
+    }
+    async fn still_full(&self) -> bool {
+        self.still_full.load(Ordering::Relaxed)
+    }
 }
 
 /// Estimates 100 tokens per message; compaction keeps a summary and the tail.
@@ -227,6 +236,9 @@ pub(super) struct Compactor100 {
     pub(super) takes: Option<(Arc<FixedClock>, i64)>,
     /// The attachment preflight rewrites a user message reading "attached" to "referenced".
     pub(super) preflight: bool,
+    /// That rewrite is made only once a request was refused for its size.
+    pub(super) shrinks: bool,
+    pub(super) refused: std::sync::atomic::AtomicBool,
     /// The pass wrote a summary that took this long; its answer reported no usage.
     pub(super) summary_ms: Option<f64>,
     /// The usage the pass's summary sender reported, and whether that sender's input leaves the cache out.
@@ -252,6 +264,9 @@ impl Compactor for Compactor100 {
     fn estimate_tokens(&self, messages: &[AgentMessage]) -> u64 {
         messages.len() as u64 * 100
     }
+    fn held_tokens(&self, _: &[AgentMessage]) -> u64 {
+        0
+    }
     async fn session_pressure(&self, _: &[AgentMessage], _: &[mixdog_core_api::domain::provider::ToolDefinition]) -> SessionPressure {
         SessionPressure {
             tokens: self.session_reading,
@@ -263,7 +278,7 @@ impl Compactor for Compactor100 {
     }
     async fn preflight_attachments(&self, messages: &[AgentMessage]) -> Option<mixdog_agent::compact::fresh::Preflight> {
         let attached = Content::Text("attached".into());
-        if !self.preflight || !messages.iter().any(|m| m.message.content == attached) {
+        if !(self.preflight || self.refused.load(Ordering::Relaxed)) || !messages.iter().any(|m| m.message.content == attached) {
             return None;
         }
         let next = messages.iter().map(|m| if m.message.content == attached { AgentMessage::user("referenced") } else { m.clone() }).collect();
@@ -274,6 +289,10 @@ impl Compactor for Compactor100 {
     }
     fn request_media(&self, _: &[AgentMessage]) -> bool {
         self.request_media
+    }
+    fn refused_for_size(&self, _: &[AgentMessage]) -> bool {
+        self.refused.store(self.shrinks, Ordering::Relaxed);
+        self.shrinks
     }
     async fn compact(&self, request: CompactRequest<'_>) -> Result<CompactOutput, CompactError> {
         self.requests.lock().unwrap().push((request.messages.len(), request.trigger.clone()));

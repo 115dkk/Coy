@@ -170,6 +170,22 @@ async fn a_blank_prompt_registers_no_job() {
     assert!(jobs.list().is_empty());
 }
 
+/// On a critically low disk neither the studio nor the agent tool starts a generation: nothing is asked of the provider.
+#[tokio::test]
+async fn a_critically_low_disk_refuses_a_generation_before_it_starts() {
+    use mixdog_fsio::space::{GIB, Space, testing::set_space};
+    let (dir, jobs, generator, _rows) = billed_jobs(Ok(image(None)), None);
+    set_space(dir.path(), Some(Space { free: 2 * GIB, total: 1000 * GIB }));
+    for refused in [jobs.start(&request()).await.unwrap_err(), jobs.start_for_tool(&request()).await.unwrap_err()] {
+        assert_eq!((refused.code.as_deref(), refused.free_bytes.as_deref().copied()), (Some("MEDIA_DISK_CRITICAL"), Some(2 * GIB)));
+        assert_eq!(refused.message, "The disk is almost full (2.0 GB free). Free up space, then try again.");
+    }
+    assert!(jobs.list().is_empty() && generator.asked.lock().unwrap().is_empty());
+    set_space(dir.path(), Some(Space { free: 5 * GIB, total: 1000 * GIB }));
+    let id = jobs.start(&request()).await.unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(settled(&jobs, &id).await["status"], "done");
+}
+
 /// A generator that answers as scripted at once, and what it was asked.
 struct Scripted {
     outcome: Result<GeneratedMedia, MediaFailure>,
@@ -2066,16 +2082,21 @@ async fn a_restart_collects_every_charged_run_at_once_however_old_without_a_lane
     let lane = Deaf::new(Duration::from_secs(30), true, &store);
     let jobs = MediaJobs::new(store.clone(), lane.clone(), Some(DEFAULT_MAX_ACTIVE_JOBS));
     let all: Vec<String> = recent.iter().cloned().chain(["lapsed".to_owned()]).collect();
-    for id in &all {
+    for id in &recent {
         assert_eq!(jobs.get(id).unwrap()["status"], "running", "{id} is collected at once, never in line");
     }
+    let lapsed = jobs.get("lapsed").unwrap();
+    assert_eq!((lapsed["status"].as_str(), lapsed["errorCode"].as_str()), (Some("failed"), Some(dreamina::MEDIA_TIMEOUT)), "past its time: {lapsed}");
     let fresh = start_id(&jobs, &paid()).await;
     assert_eq!(jobs.get(&fresh).unwrap()["status"], "running", "runs collected after a restart hold none of the lane's slots");
     let stopped = recent[DEFAULT_MAX_ACTIVE_JOBS].clone();
     assert_eq!(jobs.cancel(&stopped).await, json!({ "id": stopped, "canceled": false, "alreadySubmitted": true }));
-    for id in all.iter().filter(|id| **id != stopped).chain([&fresh]) {
+    for id in recent.iter().filter(|id| **id != stopped).chain([&fresh]) {
         let done = settled(&jobs, id).await;
         assert_eq!(done["status"], "done", "{id}: {done}");
+    }
+    while jobs.get("lapsed").unwrap()["status"] != "done" {
+        mixdog_rt::time::sleep(Duration::from_secs(1)).await;
     }
     let kept = settled(&jobs, &stopped).await;
     assert_eq!((kept["status"].as_str(), kept["errorCode"].as_str()), (Some("failed"), Some(dreamina::MEDIA_ALREADY_SUBMITTED)), "{kept}");

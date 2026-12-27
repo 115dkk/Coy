@@ -43,14 +43,14 @@ internal val COUNTED: List<Counted> =
         Counted("Generating", "Generated", "video", Word(R.string.core_generate_count_media, counts = false), Word(R.string.core_generate_media, counts = false), koreanCountsOne = false),
         Counted("Tidying", "Tidied", "cleanup pass", Word(R.string.core_tidy_code_count_times, counts = false), Word(R.string.core_tidy_code, counts = false), koreanCountsOne = false),
         Counted("Calling", "Called", "agent", Word(R.string.core_call_count_agents, counts = false), Word(R.string.core_call_agent, counts = false), koreanCountsOne = false),
-        Counted("Checking", "Checked", "task", Word(R.string.core_check_count_tasks, counts = false), Word(R.string.core_check_task, counts = false), koreanCountsOne = false),
-        Counted("Waiting for", "Waited for", "task", Word(R.string.core_wait_for_count_tasks, counts = false), Word(R.string.core_wait_for_task, counts = false), koreanCountsOne = false),
-        Counted("Cancelling", "Cancelled", "task", Word(R.string.core_cancel_count_tasks, counts = false), Word(R.string.core_cancel_task, counts = false), koreanCountsOne = false),
     )
 
 internal val NAMED: List<Named> =
     listOf(
-        Named("Listing", "Listed", "task", R.string.core_list_tasks),
+        Named("Checking", "Checked", "running task list", R.string.core_check_running_tasks),
+        Named("Checking", "Checked", "result", R.string.core_check_result),
+        Named("Stopping", "Stopped", "background task", R.string.core_stop_background_task),
+        Named("Finishing", "Finished", "background task", R.string.core_background_task),
         Named("Checking", "Checked", "memory item", R.string.core_memory_lookup),
         Named("Writing", "Wrote", "memory item", R.string.core_memory_saving),
         Named("Deleting", "Deleted", "memory item", R.string.core_memory_deletion),
@@ -122,6 +122,23 @@ internal val OF_TOOL: Map<String, Int> =
         "worktree" to R.string.core_worktree_management,
     )
 
+/** What a call that conducts an agent or work beside the turn is called. */
+internal val CONDUCTS: Map<String, Int> =
+    mapOf(
+        "Agent call" to R.string.core_agent_call,
+        "Agent reply" to R.string.core_agent_reply,
+        "Stop agent" to R.string.core_stop_agent,
+        "List agents" to R.string.core_list_agents,
+        "Check agent status" to R.string.core_check_agent_status,
+        "Check agent result" to R.string.core_check_agent_result,
+        "Clean up agents" to R.string.core_clean_up_agents,
+        "Merge agent changes" to R.string.core_merge_agent_changes,
+        "Check running tasks" to R.string.core_check_running_tasks,
+        "Check result" to R.string.core_check_result,
+        "Stop background task" to R.string.core_stop_background_task,
+        "Stop command" to R.string.stop_command,
+    )
+
 /** What a result was counted in. */
 internal val RESULTS: Map<String, Word> =
     mapOf(
@@ -158,7 +175,7 @@ internal val STATES: Map<String, Int> =
         "Completed" to R.string.core_completed,
         "Pending" to R.string.core_pending,
         "Failed" to R.string.failed,
-        "Interrupted" to R.string.core_interrupted,
+        "Interrupted" to R.string.interrupted,
         "Cancelled" to R.string.turn_cancelled,
         "Denied" to R.string.core_denied,
         "Running" to R.string.core_running,
@@ -167,6 +184,7 @@ internal val STATES: Map<String, Int> =
         "Timeout" to R.string.core_timed_out,
         "Timed out" to R.string.core_timed_out,
         "Stale" to R.string.core_stale,
+        "No answer" to R.string.core_no_answer,
     )
 
 internal val PHRASES: List<Phrase> =

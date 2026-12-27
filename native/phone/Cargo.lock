@@ -337,6 +337,7 @@ dependencies = [
  "mixdog-app-server-client",
  "mixdog-js",
  "mixdog-protocol",
+ "mixdog-termtext",
  "mixdog-view-model",
  "serde",
  "serde_json",

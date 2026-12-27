@@ -99,11 +99,11 @@ fn pages_value(pages: Option<&[f64]>) -> Value {
     pages.map_or(Value::Null, |pages| Value::Array(pages.iter().map(|page| json_number(*page)).collect()))
 }
 
-/// Default preview PDF path under the session's data folder (`<dataDir>/previews/<session>/<name>.mixdog-preview.pdf`),
+/// Default preview PDF path under the session's data folder (`<dataDir>/previews/<session>/<name>.coy-preview.pdf`),
 /// keeping previews out of the user's document folder.
 pub fn default_render_output_in(data_dir: &Path, session_id: &str, source: &str) -> String {
     let path = Path::new(source);
-    let name = format!("{}.mixdog-preview.pdf", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
+    let name = format!("{}.coy-preview.pdf", path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
     let root = if data_dir.as_os_str().is_empty() { std::env::temp_dir().join("coy-office-previews") } else { data_dir.join("previews") };
     let folder = if session_id.is_empty() { root } else { root.join(session_id) };
     folder.join(name).to_string_lossy().into_owned()
@@ -320,7 +320,9 @@ async fn export_if_stale<E: RenderEngine>(engine: &E, handle: &SessionHandle, vi
     if !incremental || previous_key.as_deref() != Some(export_key.as_str()) || !engine.exists(output_path).await {
         lock(handle).caches.preview_export_key = None;
         engine.note().note_write(output_path);
-        engine.export_document(view, output_path).await?;
+        if engine.export_document(view, output_path).await? {
+            lock(handle).wrote_document = true;
+        }
         if incremental {
             lock(handle).caches.preview_export_key = Some(export_key);
         }

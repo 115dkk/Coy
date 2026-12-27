@@ -75,19 +75,19 @@ impl HtmlArtifacts {
         PathBuf::from(name)
     }
 
-    /// `<deck>.mixdog-source.html`: the HTML as it was laid out.
+    /// `<deck>.coy-source.html`: the HTML as it was laid out.
     pub fn source(&self) -> PathBuf {
-        self.beside(".mixdog-source.html")
+        self.beside(".coy-source.html")
     }
 
-    /// `<deck>.mixdog-html-page-<n>.png` in the call's `pictures` folder: the browser's picture of page `n` (1-based).
+    /// `<deck>.coy-html-page-<n>.png` in the call's `pictures` folder: the browser's picture of page `n` (1-based).
     pub fn shot(&self, pictures: &Path, page: usize) -> PathBuf {
-        call_picture(pictures, &self.target, &format!(".mixdog-html-page-{page}.png"))
+        call_picture(pictures, &self.target, &format!(".coy-html-page-{page}.png"))
     }
 
-    /// `<deck>.mixdog-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the render of page `n` side by side.
+    /// `<deck>.coy-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the render of page `n` side by side.
     pub fn compare(&self, pictures: &Path, page: usize) -> PathBuf {
-        call_picture(pictures, &self.target, &format!(".mixdog-compare-page-{page}.png"))
+        call_picture(pictures, &self.target, &format!(".coy-compare-page-{page}.png"))
     }
 }
 
@@ -713,9 +713,9 @@ mod tests {
     #[test]
     fn the_source_is_named_beside_the_deck_and_a_page_picture_in_the_calls_folder() {
         let artifacts = html_artifacts(Path::new("/work/deck.pptx"));
-        assert_eq!(artifacts.source(), PathBuf::from("/work/deck.pptx.mixdog-source.html"));
-        assert_eq!(artifacts.shot(Path::new("/pictures"), 2), PathBuf::from("/pictures/deck.pptx.mixdog-html-page-2.png"));
-        assert_eq!(artifacts.compare(Path::new("/pictures"), 3), PathBuf::from("/pictures/deck.pptx.mixdog-compare-page-3.png"));
+        assert_eq!(artifacts.source(), PathBuf::from("/work/deck.pptx.coy-source.html"));
+        assert_eq!(artifacts.shot(Path::new("/pictures"), 2), PathBuf::from("/pictures/deck.pptx.coy-html-page-2.png"));
+        assert_eq!(artifacts.compare(Path::new("/pictures"), 3), PathBuf::from("/pictures/deck.pptx.coy-compare-page-3.png"));
     }
 
     #[test]

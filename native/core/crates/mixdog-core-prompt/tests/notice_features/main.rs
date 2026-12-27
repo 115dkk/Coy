@@ -128,11 +128,13 @@ fn workflow_core_memory_and_orchestration_changes_are_each_told_in_their_own_sec
 
     let (changed, content) = told(&OwnedSections { core_memory: String::new(), ..was.clone() });
     assert_eq!(changed, ["coreMemory"]);
-    assert_eq!(content, notice_of("# Core Memory\nNo core memory is currently supplied."));
+    assert_eq!(content, notice_of("# Core Memory\nCore memory is now empty; the entries given earlier no longer apply."));
 
     let (changed, content) = told(&OwnedSections { core_memory: "remember y".into(), ..was.clone() });
     assert_eq!(changed, ["coreMemory"]);
-    assert!(content.starts_with(&format!("{OPEN}\n\n# Core Memory\nCore memory was updated:\n")), "{content}");
+    assert!(content.contains("no longer applies:\nremember y") && !content.contains("remember x"), "a removed entry is not repeated: {content}");
+    let (_, content) = told(&OwnedSections { core_memory: "remember x\nremember y".into(), ..was.clone() });
+    assert!(content.contains("Core memory was updated:\n+ remember y"), "{content}");
 
     let (changed, content) = told(&OwnedSections { orchestration: "plan twice".into(), ..was.clone() });
     assert_eq!(changed, ["orchestration"]);

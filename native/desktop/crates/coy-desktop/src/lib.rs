@@ -19,6 +19,7 @@ pub mod awake;
 pub mod base_instructions;
 pub mod cache_line;
 pub mod checkup;
+pub mod command_card;
 pub mod command_rules;
 pub mod command_shell;
 pub mod commands;

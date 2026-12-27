@@ -95,6 +95,7 @@ import kotlinx.coroutines.SupervisorJob
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import dev.dkk115.coy.core.Agent as CoreAgent
+import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.core.Choice as CoreChoice
 import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.UsedUp as ModelUsedUp
@@ -1006,10 +1007,10 @@ class Shown(internal val korean: Boolean) {
         return talkSteps(steps(null to all), working = true)
     }
 
-    fun talkAsked(): Talk {
+    fun talkAsked(request: Request = approval()): Talk {
         online()
         pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
-        pc.tell(PhoneUpdate.Requests(listOf(approval())))
+        pc.tell(PhoneUpdate.Requests(listOf(request)))
         return talk(
             listOf(person("u1", ask)) + steps +
                 listOf(
@@ -1271,6 +1272,60 @@ class Shown(internal val korean: Boolean) {
         ),
         "fonts",
     )
+
+    private val packages =
+        FakeCore.command(
+            "c1",
+            "notes",
+            CommandAsks.YES_NO,
+            "Do you want to continue? [Y/n]",
+            listOf("The following NEW packages will be installed:", "  ripgrep", "After this operation, 4,914 kB of additional disk space will be used."),
+            "sudo apt-get install ripgrep",
+            NOW - MINUTE,
+        )
+
+    fun requestCommandAsks() = ask(packages, "notes")
+
+    fun requestPassword() = ask(
+        FakeCore.command(
+            "c2",
+            "notes",
+            CommandAsks.PASSWORD,
+            "[sudo] password for mina:",
+            listOf("[sudo] password for mina:", "Sorry, try again."),
+            "sudo install -m 755 target/release/coy /usr/local/bin/coy",
+            NOW - MINUTE,
+        ),
+        "notes",
+    )
+
+    fun requestName() = ask(
+        FakeCore.command(
+            "c3",
+            "notes",
+            CommandAsks.TEXT,
+            "package name: (demo)",
+            listOf("This utility will walk you through creating a package.json file.", "Press ^C at any time to quit."),
+            "npm init",
+            NOW - MINUTE,
+        ),
+        "notes",
+    )
+
+    /** It was not started where it can ask. */
+    fun requestDeaf() = requestCommandAsks().run {
+        copy(request = request.copy(asks = (request.asks as Asks.Command).copy(takesAnswer = false, canRunAgain = true)))
+    }
+
+    /** The same over the field of its conversation. */
+    fun talkCommandAsks() = talkAsked(packages)
+
+    fun homeCommandAsks(): Home {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions), more = true)
+        pc.tell(PhoneUpdate.Requests(listOf(packages)))
+        return homeNow()
+    }
 
     fun requestDecided() = requestCommand().copy(fate = Fate.Going(Decision.Allow))
 

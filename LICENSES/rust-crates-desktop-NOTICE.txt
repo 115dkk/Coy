@@ -352,6 +352,8 @@ cfg-if 1.0.5 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
 cfg_aliases 0.2.2 [MIT]
     Copyright (c) 2020 Katharos Technology
+chacha20 0.10.2 [MIT OR Apache-2.0]
+    Copyright (c) 2019-2026 The RustCrypto Project Developers
 chrono 0.4.46 [MIT OR Apache-2.0]
     Copyright (c) 2014, Kang Seonghoon.
     Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
@@ -706,6 +708,8 @@ getrandom 0.3.4 [MIT OR Apache-2.0]
 getrandom 0.4.4 [MIT OR Apache-2.0]
     Copyright (c) 2018-2026 The rust-random Project Developers
     Copyright (c) 2014 The Rust Project Developers
+gif 0.13.3 [MIT OR Apache-2.0]
+    Copyright (c) 2015 nwin
 gif 0.14.2 [MIT OR Apache-2.0]
     Copyright (c) 2015 nwin
 gimli 0.34.1 [MIT OR Apache-2.0]
@@ -831,6 +835,9 @@ hyper-util 0.1.22 [MIT]
 iana-time-zone 0.1.65 [MIT OR Apache-2.0]
     Copyright 2020 Andrew Straw
     Copyright (c) 2020 Andrew D. Straw
+icu_collator 2.4.0 [Unicode-3.0]
+    COPYRIGHT AND PERMISSION NOTICE
+    Copyright © 2020-2024 Unicode, Inc.
 icu_collator_data 2.4.0 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
@@ -881,6 +888,8 @@ image 0.25.10 [MIT OR Apache-2.0]
     Copyright (c) 2018 Guillaume Gomez
 image-webp 0.2.5 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
+imagesize 0.13.0 [MIT]
+    Copyright (c) 2017 Maiddog
 imagesize 0.15.0 [MIT]
     Copyright (c) 2017 Maiddog
 indexmap 2.15.0 [Apache-2.0 OR MIT]
@@ -930,6 +939,16 @@ jobserver 0.1.36 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
 khronos-egl 6.0.0 [MIT/Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Timothée Haudebourg <author@haudebourg.net>; Sean Kerr <sean@metatomic.io>
+kurbo 0.11.3 [Apache-2.0 OR MIT]
+    Copyright (c) 2018 Raph Levien
+    Copyright 2018 the Kurbo Authors
+    Copyright 2019 the Kurbo Authors
+    Copyright 2020 the Kurbo Authors
+    Copyright 2022 the Kurbo Authors
+    Copyright 2025 the Kurbo Authors
+    Copyright 2021 the Kurbo Authors
+    Copyright 2023 the Kurbo Authors
+    Copyright 2024 the Kurbo Authors
 kurbo 0.13.2 [Apache-2.0 OR MIT]
     Copyright (c) 2018 Raph Levien
     Copyright 2018 the Kurbo Authors
@@ -1204,6 +1223,8 @@ piper 0.2.5 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>; John Nunley <dev@notgull.net>
 pkg-config 0.3.34 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
+png 0.17.16 [MIT OR Apache-2.0]
+    Copyright (c) 2015 nwin
 png 0.18.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 nwin
 polling 3.12.0 [Apache-2.0 OR MIT]
@@ -1337,11 +1358,20 @@ regex-syntax 0.8.12 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 1991-2018 Unicode, Inc. All rights reserved.
+regress 0.10.5 [MIT OR Apache-2.0]
+    Copyright 2020 ridiculous_fish
+    Copyright (c) 2020 ridiculous_fish
 renderdoc-sys 1.1.0 [MIT OR Apache-2.0]
     Copyright (c) 2022 Eyal Kalderon
 reqwest 0.12.28 [MIT OR Apache-2.0]
     Copyright 2016 Sean McArthur
     Copyright (c) 2016-2025 Sean McArthur
+resvg 0.45.1 [Apache-2.0 OR MIT]
+    Copyright 2017 the Resvg Authors
+    Copyright 2019 the Resvg Authors
+    Copyright 2023 the Resvg Authors
+    Copyright 2018 the Resvg Authors
+    Copyright 2020 the Resvg Authors
 resvg 0.49.0 [Apache-2.0 OR MIT]
     Copyright 2017 the Resvg Authors
     Copyright 2019 the Resvg Authors
@@ -1425,6 +1455,8 @@ ring 0.17.14 [Apache-2.0 AND ISC]
     Copyright 2022 Brian Smith.
 ropey 2.0.0-beta.1 [MIT OR Apache-2.0]
     Copyright (c) 2023 Nathan Vegdahl
+roxmltree 0.20.0 [MIT OR Apache-2.0]
+    Copyright (c) 2018 Yevhenii Reizner
 roxmltree 0.21.3 [MIT OR Apache-2.0]
     Copyright (c) 2018 Yevhenii Reizner
 rusqlite 0.41.1 [MIT]
@@ -1474,6 +1506,9 @@ rustls-webpki 0.103.17 [ISC]
     Copyright 2022 Rafael Fernández López.
 rustversion 1.0.23 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
+rustybuzz 0.20.1 [MIT]
+    Copyright (c) HarfBuzz developers
+    Copyright (c) 2020 Yevhenii Reizner
 ryu 1.0.23 [Apache-2.0 OR BSL-1.0]
     Copyright 2018 Ulf Adams
 ryu-js 1.0.4 [Apache-2.0 OR BSL-1.0]
@@ -1548,6 +1583,8 @@ signal-hook 0.4.6 [MIT OR Apache-2.0]
     Copyright (c) 2017 tokio-jsonrpc developers
 signal-hook-registry 1.4.9 [MIT OR Apache-2.0]
     Copyright (c) 2017 tokio-jsonrpc developers
+signature 3.0.0 [Apache-2.0 OR MIT]
+    Copyright (c) 2018-2026 RustCrypto Developers
 sigstore-bundle 0.18.0 [Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
 sigstore-crypto 0.18.0 [Apache-2.0]
@@ -1638,6 +1675,13 @@ subtle 2.6.1 [BSD-3-Clause]
     Copyright (c) 2016-2018 isis lovecruft, Henry de Valence
 svg_fmt 0.4.5 [MIT/Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Nicolas Silva <nical@fastmail.com>
+svgtypes 0.15.3 [Apache-2.0 OR MIT]
+    Copyright (c) 2018 Yevhenii Reizner
+    Copyright 2018 the SVG Types Authors
+    Copyright 2021 the SVG Types Authors
+    Copyright 2023 the SVG Types Authors
+    Copyright 2024 the SVG Types Authors
+    Copyright 2022 the SVG Types Authors
 svgtypes 0.16.2 [Apache-2.0 OR MIT]
     Copyright (c) 2018 Yevhenii Reizner
     Copyright 2018 the SVG Types Authors
@@ -1683,6 +1727,17 @@ time-macros 0.2.32 [MIT OR Apache-2.0]
     Copyright (c) Jacob Pratt et al.
 tiny-keccak 2.0.2 [CC0-1.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: debris <marek.kotewicz@gmail.com>
+tiny-skia 0.11.4 [BSD-3-Clause]
+    Copyright (c) 2011 Google Inc. All rights reserved.
+    Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+    Copyright 2006 The Android Open Source Project
+    Copyright 2020 Yevhenii Reizner
+    Copyright 2011 Google Inc.
+    Copyright 2009 The Android Open Source Project
+    Copyright 2012 Google Inc.
+    Copyright 2016 Google Inc.
+    Copyright 2018 Google Inc.
+    Copyright 2011 The Android Open Source Project
 tiny-skia 0.12.0 [BSD-3-Clause]
     Copyright (c) 2011 Google Inc. All rights reserved.
     Copyright (c) 2020 Yevhenii Reizner All rights reserved.
@@ -1694,6 +1749,13 @@ tiny-skia 0.12.0 [BSD-3-Clause]
     Copyright 2016 Google Inc.
     Copyright 2018 Google Inc.
     Copyright 2011 The Android Open Source Project
+tiny-skia-path 0.11.4 [BSD-3-Clause]
+    Copyright (c) 2011 Google Inc. All rights reserved.
+    Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+    Copyright 2014 Google Inc.
+    Copyright 2020 Yevhenii Reizner
+    Copyright 2006 The Android Open Source Project
+    Copyright 2008 The Android Open Source Project
 tiny-skia-path 0.12.0 [BSD-3-Clause]
     Copyright (c) 2011 Google Inc. All rights reserved.
     Copyright (c) 2020 Yevhenii Reizner All rights reserved.
@@ -1710,7 +1772,7 @@ tls_codec 0.4.2 [Apache-2.0 OR MIT]
     Copyright (c) 2020 The RustCrypto Project Developers
 tls_codec_derive 0.4.2 [Apache-2.0 OR MIT]
     Copyright (c) 2020 The RustCrypto Project Developers
-tokio 1.54.2 [MIT]
+tokio 1.54.1 [MIT]
     Copyright (c) Tokio Contributors
 tokio-macros 2.7.2 [MIT]
     Copyright (c) 2019 Yoshua Wuyts
@@ -1854,6 +1916,10 @@ unicode-bidi 0.3.18 [MIT OR Apache-2.0]
     Copyright 2015 The Servo Project Developers. See the
     Copyright 2017 The Servo Project Developers. See the
     Copyright 2023 The Mozilla Foundation. See the
+unicode-bidi-mirroring 0.4.0 [MIT/Apache-2.0]
+    Copyright (c) 2020 Yevhenii Reizner
+unicode-ccc 0.4.0 [MIT/Apache-2.0]
+    Copyright (c) 2020 Yevhenii Reizner
 unicode-id 0.3.7 [MIT OR Apache-2.0]
     Copyright (c) 2015 The Rust Project Developers
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
@@ -1901,6 +1967,14 @@ url 2.5.9 [MIT OR Apache-2.0]
     Copyright 2013-2016 The rust-url developers.
     Copyright 2013-2015 The rust-url developers.
     Copyright 2016 The rust-url developers.
+usvg 0.45.1 [Apache-2.0 OR MIT]
+    Copyright 2017 the Resvg Authors
+    Copyright 2018 the Resvg Authors
+    Copyright 2023 the Resvg Authors
+    Copyright 2022 the Resvg Authors
+    Copyright 2019 the Resvg Authors
+    Copyright 2021 the Resvg Authors
+    Copyright 2024 the Resvg Authors
 usvg 0.49.0 [Apache-2.0 OR MIT]
     Copyright 2017 the Resvg Authors
     Copyright 2018 the Resvg Authors
@@ -2203,12 +2277,17 @@ zstd-sys 2.2.0+zstd.1.6.0 [BSD-3-Clause AND BSD-2-Clause]
     Copyright (C) 2014-2016, Yann Collet.
     Copyright (C) 2013-2016, Yann Collet
     Copyright (C) 2016, Yann Collet.
+zune-core 0.4.12 [MIT OR Apache-2.0 OR Zlib]
+    Copyright (c) 2023.
 zune-core 0.5.5 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
 zune-inflate 0.2.55 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
+zune-jpeg 0.4.21 [MIT OR Apache-2.0 OR Zlib]
+    Copyright (c) 2023.
+    Copyright (c) 2025.
 zune-jpeg 0.5.17 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
@@ -4039,8 +4118,8 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 31: LICENSE of icu_collator_data 2.4.0
-Shared (apart from copyright lines) by: icu_collator_data 2.4.0, icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, icu_segmenter 2.4.0, icu_segmenter_data 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
+Text 31: LICENSE of icu_collator 2.4.0
+Shared (apart from copyright lines) by: icu_collator 2.4.0, icu_collator_data 2.4.0, icu_collections 2.4.0, icu_locale_core 2.4.0, icu_locale_fallback 2.4.0, icu_locale_fallback_data 2.4.0, icu_normalizer 2.4.0, icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0, icu_provider 2.4.0, icu_segmenter 2.4.0, icu_segmenter_data 2.4.0, litemap 0.8.3, potential_utf 0.1.6, tinystr 0.8.5, writeable 0.6.4, yoke 0.8.4, yoke-derive 0.8.4, zerofrom 0.1.8, zerofrom-derive 0.1.8, zerotrie 0.2.5, zerovec 0.11.9, zerovec-derive 0.11.7
 ====================================================================================================
 
 UNICODE LICENSE V3
@@ -6861,8 +6940,8 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 
 ====================================================================================================
-Text 60: LICENSE of tiny-skia 0.12.0
-Shared (apart from copyright lines) by: tiny-skia 0.12.0, tiny-skia-path 0.12.0
+Text 60: LICENSE of tiny-skia 0.11.4
+Shared (apart from copyright lines) by: tiny-skia 0.11.4, tiny-skia 0.12.0, tiny-skia-path 0.11.4, tiny-skia-path 0.12.0
 ====================================================================================================
 
 Copyright (c) 2011 Google Inc. All rights reserved.

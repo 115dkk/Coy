@@ -36,6 +36,7 @@
     "projectFs/localPage/revokeOwner",
     "projectFs/localPage/virtual",
     "remoteHosts/touch",
+    "stats/lookIn",
     "test/browserEngine/run",
     "transfer/serverDownload/abort",
     "transfer/serverDownload/begin",

@@ -66,7 +66,7 @@ function catalog(language) {
   const rename = (entries) => Object.entries(entries).map(([key, text]) => [renamed(key), renamed(text)]);
   if (language !== 'en') {
     const own = json(join(CATALOGS, 'coy', `${language}.json`));
-    return new Map([...Object.entries(own), ...rename(json(join(CATALOGS, 'locales', `${language}.json`)))]);
+    return new Map([...rename(json(join(CATALOGS, 'locales', `${language}.json`))), ...Object.entries(own)]);
   }
   const source = readFileSync(join(DESKTOP, 'crates', 'coy-i18n', 'src', 'catalog.rs'), 'utf8');
   const labels = literals(between(source, 'const CONTEXT_KEYS: &[&str] = &[', '];')).map((key) => [
@@ -162,6 +162,7 @@ function tables() {
     counted,
     named: rows(words, 'NAMED', 4).map(([active, done, noun, name]) => ({ active, done, noun, name })),
     ofTool: rows(words, 'OF_TOOL', 2),
+    conducts: rows(words, 'CONDUCTS', 1),
     results: rows(words, 'RESULTS', 2),
     states: rows(words, 'STATES', 2),
     phrases: phrases.map(([, code, when, phrase]) => {
@@ -193,15 +194,7 @@ const CORE = {
   core_mcp_tool: 'MCP tool use',
   core_mcp_server: 'MCP {{value0}}',
   core_call_tool: 'Call tool',
-  core_call_agent: 'Call agent',
-  core_agent_cancellations: 'Agent cancellations',
-  core_ended_agents: 'Ended agents',
-  core_agent_responses: 'Agent responses',
-  core_agent_status: 'Agent status',
-  core_agent_response: 'Agent response',
-  core_list_tasks: 'List tasks',
-  core_check_task: 'Check task',
-  core_cancel_task: 'Cancel task',
+  core_agent_replies: '{{count}} agent replies',
   core_tool_description: 'Tool description',
   core_hand_off: 'Hand off to user',
   core_tool_loading: 'Tool loading',
@@ -271,6 +264,7 @@ export function collect(core = tables()) {
       counted: core.counted.map((row) => ({ ...row, many: shared(row.many), one: shared(row.one) })),
       named: core.named.map((row) => ({ ...row, name: shared(row.name) })),
       ofTool: core.ofTool.map(([tool, key]) => [tool, shared(key)]),
+      conducts: core.conducts.map(([key]) => [key, shared(key)]),
       results: core.results.map(([noun, key]) => [noun, shared(key)]),
       states: core.states.map(([word, key]) => [word, shared(key)]),
       phrases: core.phrases.map((row) => ({ ...row, names: placeholders(row.phrase), phrase: shared(row.phrase) })),
@@ -417,6 +411,12 @@ ${map(
   'OF_TOOL',
   'Int',
   core.ofTool.map(([tool, name]) => [tool, id(name)])
+)}
+/** What a call that conducts an agent or work beside the turn is called. */
+${map(
+  'CONDUCTS',
+  'Int',
+  core.conducts.map(([label, name]) => [label, id(name)])
 )}
 /** What a result was counted in. */
 ${map(

@@ -124,7 +124,9 @@ fn steer_entry_of(input: &SteerInput) -> mixdog_agent::env::SteerEntry {
 fn steer_row_body(input: &SteerInput, stage: DrainStage, now_ms: i64) -> Option<Value> {
     let merged = mixdog_agent::steer::normalize(&steer_entry_of(input))?;
     let (message, _) = mixdog_agent::steer::inject(merged, stage, now_ms, || uuid::Uuid::new_v4().to_string());
-    Some(mixdog_agent::message_row::row_of(&message))
+    let mut row = mixdog_agent::message_row::row_of(&message);
+    mixdog_agent::message_row::keep_file_fields(&mut row, &input.content);
+    Some(row)
 }
 
 fn cut_gone_card(body: &mut Value, card: Option<String>, exists: impl FnOnce(&str) -> bool) {
@@ -342,9 +344,17 @@ impl SessionActor {
                 }
                 self.accept_view(Change::Section(section), Vec::new());
             }
-            ProducerMsg::ItemStarted { turn, item } => {
+            ProducerMsg::ItemStarted { turn, mut item } => {
                 if !self.active(&turn) {
                     return;
+                }
+                if let ThreadItem::Reasoning { meta, .. } = &mut item {
+                    meta.at.get_or_insert(self.deps.clock.now_ms());
+                    if super::super::run::Thought::redacted_in(meta)
+                        && let Some(run) = self.run.as_mut()
+                    {
+                        run.live.thought_line();
+                    }
                 }
                 if let ThreadItem::ToolCall { run, .. } = &item {
                     self.visible_progress();
@@ -366,11 +376,15 @@ impl SessionActor {
                 self.stream_heartbeat();
                 let now = self.deps.clock.now_ms();
                 // Whitespace is not output (`onTextDelta` marks the prompt committed only for text that trims to something).
-                if method == "item/agentMessage/delta" && !mixdog_js::js_trim(&text).is_empty() {
-                    self.prompt_shown();
-                    // The retry says something first: its calls come below that text, and none takes a card above it. The text
-                    // begins again where those cards stood, which clients place it after.
+                if matches!(method, "item/agentMessage/delta" | "item/reasoning/textDelta") && !mixdog_js::js_trim(&text).is_empty() {
+                    let said = method == "item/agentMessage/delta";
+                    if said {
+                        self.prompt_shown();
+                    }
+                    // The retry says or thinks something first: its calls come below that, and none takes a card above it. A
+                    // text begins again where those cards stood, which clients place it after.
                     if self.pass_cards()
+                        && said
                         && let Some(live) = self.projected.live.iter().find(|live| *live.item.id() == item).cloned()
                     {
                         let begun = ItemNotificationParams {
@@ -394,7 +408,7 @@ impl SessionActor {
                     // `onTextDelta` / `onReasoningDelta`: the text joins the call's live figure after it is appended.
                     if matches!(method, "item/agentMessage/delta" | "item/reasoning/textDelta") {
                         figure = run.live_call.text(&text, now);
-                        output = run.live_output.streamed(mixdog_js::utf16_len(&text) as u64, now);
+                        output = run.live_output.streamed(mixdog_js::token_estimate::token_units(&text), now);
                     }
                 }
                 let note = Note { method, params, positioned: None, figures: false };
@@ -724,5 +738,32 @@ impl SessionActor {
             self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new(), header_ack);
         }
         self.outbox.end_unit();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_file_steered_into_a_running_turn_keeps_where_it_was_picked() {
+        let file = json!({ "type": "file", "attachmentRef": "a".repeat(64), "mimeType": "application/pdf", "filename": "a.pdf", "sourcePath": "/p/a.pdf", "sizeBytes": 9 });
+        let input = SteerInput {
+            queued_ids: Vec::new(),
+            content: json!([{ "type": "text", "text": "see" }, file]),
+            text: None,
+            mode: mixdog_agent::env::SteerMode::Prompt,
+            execution: None,
+            submitted_at: None,
+            message_id: None,
+            originals_missing: 0,
+            transcript_meta: None,
+            redelivery: false,
+        };
+        let row = steer_row_body(&input, DrainStage::PreSend, 1).expect("a row");
+        let kept = row["content"].as_array().expect("parts").iter().find(|part| part["type"] == "file").expect("the file");
+        assert_eq!((&kept["sourcePath"], &kept["sizeBytes"]), (&json!("/p/a.pdf"), &json!(9)));
     }
 }

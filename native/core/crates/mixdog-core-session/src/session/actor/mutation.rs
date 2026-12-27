@@ -656,7 +656,7 @@ impl SessionActor {
             self.submitter = submitter;
             let originals_missing = super::super::staged_originals::drop_missing(&mut params.input, &missing);
             if typed {
-                self.deps.turn_starts.person_typed(&self.id);
+                self.person_typed();
                 self.ultracode_by_word(&params.input);
             }
             return Ok(Plan { kind: PlanKind::StartRun(params.input, originals_missing, op_ref, typed), value, after: None, prompt: user_prompt });
@@ -689,6 +689,7 @@ impl SessionActor {
             entry["transcriptMeta"] = meta;
         }
         super::super::staged_originals::record_missing(&mut entry, &missing);
+        super::super::pending::record_wait(&mut entry, super::super::pending::waited_route(&req.params).as_ref());
         if let Some(submitter) = &submitter {
             with_submitter(&mut entry, submitter);
         }
@@ -710,11 +711,11 @@ impl SessionActor {
         let records = vec![(record, Class::Normal, display, Vec::new())];
         // New input deliverable to the running turn ends its passive `task wait` / shell hold;
         // `later` prompts wait for the turn to end.
-        if within_priority(&entry, Priority::Next) {
+        if within_priority(&entry, Priority::Next) && !self.waits_for_route(&entry, self.projected.queue.len()) {
             self.deps.wakes.user_input(&self.id);
         }
         if typed {
-            self.deps.turn_starts.person_typed(&self.id);
+            self.person_typed();
             self.ultracode_by_word(&params.input);
         }
         Ok(Plan { kind: PlanKind::Records(records, Vec::new()), value, after: None, prompt: user_prompt })
@@ -895,16 +896,9 @@ impl SessionActor {
 
     /// What [`Inbox::ForkPlan`] answers.
     pub(super) fn fork_plan(&self, idle: bool) -> Result<ForkSource, CoreError> {
-        // The fork is a conversation of its own: the external agent's session, any pending undo and the open turn loop stay the
-        // source's.
-        let mut header = mixdog_agent::lent_turn::header::own(&self.acked.header).into_owned();
-        header.shift_remove(crate::session::turn_ops::AGENT_SESSION);
-        header.shift_remove(super::super::undo::PENDING_UNDO_KEY);
-        header.shift_remove(super::super::undo::RETAINED_UNDO_KEY);
-        header.shift_remove(super::super::turn_loop::HEADER_KEY);
         self.history_revision(idle).map(|revision| ForkSource {
             revision,
-            header,
+            header: fork_header(&self.acked.header),
             active_input: self.run.as_ref().map(|run| run.input_item.clone()),
             _hold: None,
         })
@@ -980,6 +974,9 @@ impl SessionActor {
         // An external agent's session still holds the turns that were removed.
         if let Some(reset) = self.agent_session_reset() {
             records.push((reset, Class::Normal, Display::None, Vec::new()));
+        }
+        if let Some(change) = crate::session::thread_switches::retell_tool_list(&self.projected.header) {
+            records.push((Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new()));
         }
         records.extend(cards.into_iter().map(|(record, display)| (record, Class::Normal, display, Vec::new())));
         let extra = vec![Change::PromptWithout(text)];

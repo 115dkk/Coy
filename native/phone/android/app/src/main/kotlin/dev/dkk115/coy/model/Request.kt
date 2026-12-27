@@ -2,7 +2,7 @@ package dev.dkk115.coy.model
 
 data class RequestRef(val computer: String, val id: String)
 
-/** Something that waits for the person: leave for a call, or questions of an agent. */
+/** Something that waits for the person: leave for a call, questions of an agent, or a command that asks. */
 data class Request(
     val ref: RequestRef,
     val session: SessionRef,
@@ -24,9 +24,31 @@ sealed interface Asks {
 
     data class Questions(val questions: List<Question>) : Asks
 
+    /**
+     * A running command asks something ([question], in the program's own words), and the answer is typed for it. [before]: the last lines that
+     * it wrote. [yes] and [no] are what it wants typed for the two. Without [takesAnswer] nothing can be typed for it as it runs now.
+     */
+    data class Command(
+        val command: String,
+        val question: String,
+        val before: List<String>,
+        val kind: Prompt,
+        val yes: String?,
+        val no: String?,
+        val takesAnswer: Boolean,
+        val canRunAgain: Boolean,
+    ) : Asks {
+        /** Whether the answer is written. A question for a yes or a no that does not spell the two has nothing to put on buttons. */
+        val written: Boolean
+            get() = takesAnswer && (kind == Prompt.Text || kind.secret || (kind == Prompt.YesNo && (yes == null || no == null)))
+    }
+
     /** It can be allowed at the computer alone, and refused from here. */
     data class AtTheComputer(val what: Handing, val word: String = "") : Asks
 }
+
+/** What a command wants typed. [Key]: any key, or Enter. */
+enum class Prompt(val secret: Boolean = false) { YesNo, Text, Password(true), Code(true), Key }
 
 /** What only somebody at the computer can do. [Other] has a word of the core's. */
 enum class Handing { Secret, Takeover, Other }
@@ -70,8 +92,22 @@ sealed interface Decision {
     /** One for each question; null for one that was left out. */
     data class Answers(val answers: List<Given?>) : Decision
 
-    /** The questions are closed without an answer. */
+    /** The questions are closed without an answer. A command goes on waiting, and asks no more this way. */
     data object Dismiss : Decision
+
+    /** A line for a command; an empty one is Enter alone. [secret]: nobody is to see it, and nothing here prints it. */
+    data class Typed(val text: String, val secret: Boolean = false) : Decision {
+        override fun toString() = "Typed(secret=$secret)"
+    }
+
+    /** The command that asks is ended. */
+    data object Stop : Decision
+
+    /** The same, and it runs once more where it can ask. */
+    data object RunAgain : Decision
+
+    /** What is kept of it to say what became of it: not what was typed. */
+    fun kept(): Decision = if (this is Typed) Typed("", secret) else this
 }
 
 /** The answer to one question: options by their labels, or the person's own words. */

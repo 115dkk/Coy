@@ -30,8 +30,15 @@ struct Refuses {
     thrown: Mutex<Value>,
 }
 
-const METHODS: &[&str] =
-    &["room/send", "account/saveProviderApiKey", "mcp/completeMcpOAuthLogin", "connector/addConnectorAccount", "mcp/saveMcpServer", "approval/provideSecret"];
+const METHODS: &[&str] = &[
+    "room/send",
+    "account/saveProviderApiKey",
+    "mcp/completeMcpOAuthLogin",
+    "connector/addConnectorAccount",
+    "mcp/saveMcpServer",
+    "approval/provideSecret",
+    "shell/prompt/provideSecret",
+];
 
 /// The wire tag of the typed detail of a code that declares a public param.
 fn detail_tag(code: &str) -> Option<&'static str> {
@@ -41,6 +48,7 @@ fn detail_tag(code: &str) -> Option<&'static str> {
         "SCHEDULE_RENAME_RUNNING" => "scheduleRenameRunning",
         "SCHEDULE_RENAME_RELOAD_FAILED" => "scheduleRenameReloadFailed",
         "SCHEDULE_CRON_INVALID" => "scheduleCronInvalid",
+        "MEDIA_DISK_CRITICAL" => "diskCritical",
         "WORKTREE_DIRTY" => "worktreeDirty",
         _ => return None,
     })
@@ -155,6 +163,16 @@ fn told(id: i64, message: &str, code: Option<&str>, detail: Option<Value>) -> Va
     json!({ "id": id, "error": { "code": mixdog_app_protocol::error::INVALID_REQUEST, "message": "domainError", "data": data } })
 }
 
+#[tokio::test(start_paused = true)]
+async fn even_a_short_code_typed_for_a_command_is_removed_from_a_refusal() {
+    let world = World::new();
+    let phone = world.client(1, Origin::Relay);
+    let params = json!({ "promptId": "task:1", "secret": "1234" });
+    let thrown = json!({ "message": "wrong code: 1234" });
+    let answer = world.refused(&phone, 1, &thrown, "shell/prompt/provideSecret", params).await;
+    assert_eq!(answer, told(1, "wrong code: [redacted]", None, None));
+}
+
 /// What a phone is told of a refusal: the strings of its own call that are long enough to be a secret are removed from the
 /// message and from the public param, in the escaped forms a JSON body gives them too; a string under six characters is no secret.
 #[tokio::test(start_paused = true)]
@@ -255,6 +273,10 @@ async fn a_phone_is_told_the_public_params_of_a_refusal_code_and_no_others() {
             Some(json!({ "type": "scheduleCronInvalid", "expression": "[redacted] * * * *" })),
         )
     );
+
+    let full = json!({ "message": "The disk is almost full.", "code": "MEDIA_DISK_CRITICAL", "details": { "freeBytes": 5 } });
+    let answer = world.refused(&phone, 7, &full, "room/send", json!({ "opId": "op-g", "input": {} })).await;
+    assert_eq!(answer, told(7, "The disk is almost full.", Some("MEDIA_DISK_CRITICAL"), Some(json!({ "type": "diskCritical", "freeBytes": 5 }))));
 }
 
 /// The relay keeps no outcome: the same failed call, asked again from another connection, fails afresh and is told as the first

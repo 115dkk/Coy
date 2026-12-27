@@ -11,7 +11,6 @@ use mixdog_core_config::config::mixy_display_name;
 use mixdog_core_run::run_host::route_chain::resolve_session_mode;
 use mixdog_core_session::session::thread_switches::SurfaceFailure;
 use mixdog_mcp::skills::PLUGIN_LISTING_BYTES;
-use mixdog_mcp::skills::TRIGGER_LISTING_MAX;
 use mixdog_mcp::skills::compact_manifest_text;
 use mixdog_rt::InteractiveIo;
 use mixdog_store::agent_mode::session_mode_of;
@@ -110,7 +109,7 @@ impl LeadPrompt {
             roles
                 .iter()
                 .filter(|r| scopes.allowed_for_cwd(mixdog_mcp::scopes::ScopeKind::Plugins, &r.plugin, cwd))
-                .map(|r| (r.id.as_str(), elsewhere.told_after(&compact_manifest_text(&r.description, TRIGGER_LISTING_MAX), &r.id, Some(&r.plugin)))),
+                .map(|r| (r.id.as_str(), elsewhere.told_after(&compact_manifest_text(&r.description, PLUGIN_AGENT_DESCRIPTION_MAX), &r.id, Some(&r.plugin)))),
         ))
     }
 
@@ -191,6 +190,9 @@ impl LeadPrompt {
     }
 }
 
+// Agent descriptions share a 16 KiB catalog; the longer skill trigger allowance does not apply here.
+const PLUGIN_AGENT_DESCRIPTION_MAX: usize = 100;
+
 fn plugin_lines<'a>(roles: impl Iterator<Item = (&'a str, String)>) -> String {
     let mut lines = Vec::new();
     let mut budget = PLUGIN_LISTING_BYTES;
@@ -207,7 +209,7 @@ fn plugin_lines<'a>(roles: impl Iterator<Item = (&'a str, String)>) -> String {
 #[test]
 fn plugin_agent_lines_bound_both_descriptions_and_the_whole_list() {
     let text = "first\nsecond ".repeat(100);
-    let told = Elsewhere::default().told_after(&compact_manifest_text(&text, TRIGGER_LISTING_MAX), "demo:review", Some("demo"));
+    let told = Elsewhere::default().told_after(&compact_manifest_text(&text, PLUGIN_AGENT_DESCRIPTION_MAX), "demo:review", Some("demo"));
     let lines = plugin_lines(std::iter::repeat_n(("demo:review", told), 1000));
     assert!(lines.starts_with("- review (demo:review): first second"));
     assert!(lines.len() <= mixdog_mcp::skills::PLUGIN_LISTING_BYTES);

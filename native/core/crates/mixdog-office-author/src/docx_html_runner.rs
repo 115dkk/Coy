@@ -1,8 +1,8 @@
 //! The `author` action's Word input (`authoring/docx-html-runner.mjs`): lay the HTML out in the shared render browser at
 //! the printable width of its `@page` sheet, read it back as Word's flow (`measure_docx`), photograph what Word cannot
 //! draw as text (an SVG, a chart, a canvas), print the same HTML as the reference the review compares against, and write
-//! the .docx (`docx_build`). The HTML source and the print are kept beside the document; the print's page images, which
-//! only the review's comparison reads, go to the call's own picture folder.
+//! the .docx (`docx_build`). The HTML source is kept beside the document; the print lives in the run's scratch folder, and its
+//! page images, which only the review's comparison reads, go to the call's own picture folder.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -44,7 +44,7 @@ const PX_TO_PT: f64 = 0.75;
 /// The width the review's page images of the print are drawn to fit.
 const COMPARE_WIDTH: f64 = 900.0;
 
-/// Artifacts kept beside the document: its HTML and the browser's print of it.
+/// Artifacts of the document: its HTML, kept beside it, and the browser's print of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocxHtmlArtifacts {
     target: PathBuf,
@@ -62,19 +62,19 @@ impl DocxHtmlArtifacts {
         PathBuf::from(name)
     }
 
-    /// `<document>.mixdog-source.html`: the HTML as it was laid out.
+    /// `<document>.coy-source.html`: the HTML as it was laid out.
     pub fn source(&self) -> PathBuf {
-        self.beside(".mixdog-source.html")
+        self.beside(".coy-source.html")
     }
 
-    /// `<document>.mixdog-html.pdf`: the browser's print of the HTML.
-    pub fn print(&self) -> PathBuf {
-        self.beside(".mixdog-html.pdf")
+    /// `<document>.coy-html.pdf` in the run's `scratch` folder: the browser's print of the HTML.
+    pub fn print(&self, scratch: &Path) -> PathBuf {
+        call_picture(scratch, &self.target, ".coy-html.pdf")
     }
 
-    /// `<document>.mixdog-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the Word render of page `n` side by side.
+    /// `<document>.coy-compare-page-<n>.png` in the call's `pictures` folder: the HTML and the Word render of page `n` side by side.
     pub fn compare(&self, pictures: &Path, page: usize) -> PathBuf {
-        call_picture(pictures, &self.target, &format!(".mixdog-compare-page-{page}.png"))
+        call_picture(pictures, &self.target, &format!(".coy-compare-page-{page}.png"))
     }
 }
 
@@ -146,7 +146,7 @@ fn logs_of(notes: &[String], chart_warnings: &[Value]) -> Vec<Value> {
 }
 
 /// Lays an HTML document out in the shared render browser, writes it to `output` as a native Word document and keeps the
-/// HTML source and the browser's print of it beside `options.target`.
+/// HTML source beside `options.target`.
 ///
 /// Answers `{ ok: true, output, bytes, kit: 'html', htmlSource, htmlPages, logs, elapsedMs }`, or `{ ok: false, error:
 /// { message }, elapsedMs }` when the browser or the build failed; a cancellation is the only error. `registry` is the
@@ -165,8 +165,8 @@ pub async fn run_docx_html_authoring(
     let artifacts = docx_html_artifacts(target);
     let lanes = AuthorLanes::new(tokens);
     lanes.clear_output(output).await?;
-    let (source, print) = (artifacts.source(), artifacts.print());
-    let scratch = lanes.make_scratch_dir("coy-docx-captures-").await?;
+    let scratch = lanes.make_scratch_dir("mixdog-docx-captures-").await?;
+    let (source, print) = (artifacts.source(), artifacts.print(&scratch));
     let measuring = DocxMeasureOptions { source_path: &source, print_path: &print, scratch: &scratch, timeout, cancel };
     let laid = measure_docx_html(endpoint, &lanes, &*note, html, measuring).await;
     let outcome = match laid {
@@ -203,7 +203,7 @@ async fn finish(
         tokens,
         Arc::clone(&registry),
         Arc::clone(&note),
-        &artifacts.print(),
+        &artifacts.print(scratch),
         RenderPagesOptions { max_width: COMPARE_WIDTH, write_images: false, ..RenderPagesOptions::default() },
     )
     .await
@@ -249,11 +249,11 @@ mod tests {
     use crate::pdf_print::Sheet;
 
     #[test]
-    fn the_artifacts_sit_beside_the_document() {
+    fn only_the_html_source_sits_beside_the_document() {
         let artifacts = docx_html_artifacts(Path::new("out/report.docx"));
-        assert_eq!(artifacts.source(), PathBuf::from("out/report.docx.mixdog-source.html"));
-        assert_eq!(artifacts.print(), PathBuf::from("out/report.docx.mixdog-html.pdf"));
-        assert_eq!(artifacts.compare(Path::new("pictures"), 2), PathBuf::from("pictures/report.docx.mixdog-compare-page-2.png"));
+        assert_eq!(artifacts.source(), PathBuf::from("out/report.docx.coy-source.html"));
+        assert_eq!(artifacts.print(Path::new("scratch")), PathBuf::from("scratch/report.docx.coy-html.pdf"));
+        assert_eq!(artifacts.compare(Path::new("pictures"), 2), PathBuf::from("pictures/report.docx.coy-compare-page-2.png"));
     }
 
     #[test]
@@ -280,12 +280,12 @@ mod tests {
         let (document, pages) = (root.join("work"), root.join("pages"));
         mixdog_testkit::create_dir_all(&document);
         mixdog_testkit::create_dir_all(&pages);
-        let beside = document.join("a.docx.mixdog-html-page-2.png").display().to_string();
+        let beside = document.join("a.docx.coy-html-page-2.png").display().to_string();
         let page = RenderedImage::Page(PageImage { page: 2, path: beside, width: 1, height: 1, png: b"png".to_vec() });
         let lanes = AuthorLanes::new(mixdog_rt::testing::tokens());
         let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
         let listed = runtime.block_on(write_print_pages(&lanes, &pages, &[page]));
-        let written = pages.join("a.docx.mixdog-html-page-2.png");
+        let written = pages.join("a.docx.coy-html-page-2.png");
         assert_eq!(listed, vec![json!({ "page": 2, "path": written.display().to_string() })]);
         assert_eq!(mixdog_testkit::read(&written), b"png");
         assert!(std::fs::read_dir(&document).expect("listed").next().is_none(), "nothing lands beside the document");
@@ -297,7 +297,7 @@ mod tests {
         mixdog_testkit::create_dir_all(&root);
         let pictures = root.join("not-a-folder");
         mixdog_testkit::write(&pictures, b"a file");
-        let page = RenderedImage::Page(PageImage { page: 1, path: "a.docx.mixdog-html-page-1.png".into(), width: 1, height: 1, png: b"png".to_vec() });
+        let page = RenderedImage::Page(PageImage { page: 1, path: "a.docx.coy-html-page-1.png".into(), width: 1, height: 1, png: b"png".to_vec() });
         let lanes = AuthorLanes::new(mixdog_rt::testing::tokens());
         let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
         assert!(runtime.block_on(write_print_pages(&lanes, &pictures, &[page])).is_empty());

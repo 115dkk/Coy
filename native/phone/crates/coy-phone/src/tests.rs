@@ -364,3 +364,38 @@ fn a_turn_that_can_go_on_says_why_it_stopped_and_no_more() {
     let busy = failure(json!({"kind":"overloaded","status":529}), "Provider is busy at capacity.", Value::Null);
     assert_eq!((busy.summary.as_str(), busy.recovery, busy.limit), ("The provider is busy right now.", None, None));
 }
+
+#[test]
+fn the_binding_keeps_a_commands_choices_but_does_not_print_the_answer() {
+    use coy_phone_core as core;
+    let request = Request::from(core::Request {
+        id: "command:1".into(),
+        session: "s".into(),
+        reason: None,
+        folder: None,
+        asked_at: 1,
+        expires_at: None,
+        kind: core::RequestKind::Command(core::CommandQuestion {
+            command: "install".into(),
+            question: "Continue? [Y/n]".into(),
+            before: vec!["ready".into()],
+            kind: core::ShellPromptKind::YesNo,
+            yes_no: Some(("Y".into(), "n".into())),
+            takes_answer: true,
+            can_run_again: false,
+        }),
+    });
+    let RequestKind::Command { kind, yes, no, before, takes_answer, can_run_again, .. } = request.kind else { panic!() };
+    assert_eq!((kind, yes.as_deref(), no.as_deref()), (Asks::YesNo, Some("Y"), Some("n")));
+    assert!(takes_answer && !can_run_again && before == ["ready"]);
+    for (answer, expected) in [
+        (Answer::Type { text: "private".into() }, core::Answer::Type("private".into())),
+        (Answer::TypeSecret { text: "private".into() }, core::Answer::TypeSecret("private".into())),
+        (Answer::RunAgain, core::Answer::RunAgain),
+        (Answer::Stop, core::Answer::Stop),
+        (Answer::Dismiss, core::Answer::Dismiss),
+    ] {
+        assert!(!format!("{answer:?}").contains("private"));
+        assert_eq!(core::Answer::from(answer), expected);
+    }
+}

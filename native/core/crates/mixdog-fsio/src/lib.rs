@@ -19,6 +19,7 @@ mod file;
 mod ops;
 mod place;
 mod proof;
+pub mod space;
 
 pub use dir::DirBuilder;
 pub use dir::DirEntry;
@@ -33,6 +34,7 @@ pub use ops::exists;
 pub use ops::hard_link;
 pub use ops::is_dir;
 pub use ops::is_file;
+pub use ops::is_held_open;
 pub use ops::is_symlink;
 pub use ops::metadata;
 pub use ops::read;

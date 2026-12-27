@@ -6,6 +6,7 @@
 //! `mixdog_services::bots`.
 
 use mixdog_app_protocol::v2::thread::TurnInput;
+use mixdog_core_api::CoreError;
 use mixdog_core_api::Reply;
 use mixdog_core_api::ThreadHandle;
 use mixdog_core_api::call::CallContext;
@@ -83,7 +84,7 @@ async fn enqueue(
     start: RoutineStart,
     options: SubmitOptions,
     ctx: &CallContext,
-) -> Result<Option<String>, ()> {
+) -> Result<Option<String>, CoreError> {
     let content = start.content.clone();
     handle.cell.routine_starts.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_owned(), start);
     let input = TurnInput { prompt: prompt_of(&content), options: Some(options) };
@@ -91,9 +92,9 @@ async fn enqueue(
     let started = handle.request(CoreRequest { method: Method("turn/start"), params, op: Some(op.clone()), ctx: ctx.clone() }).await;
     match started {
         Ok(Reply::Value(value)) => Ok(value["queuedId"].as_str().map(str::to_owned)),
-        _ => {
+        refused => {
             handle.cell.routine_starts.lock().unwrap_or_else(|p| p.into_inner()).remove(id);
-            Err(())
+            Err(refused.err().unwrap_or_else(|| mixdog_core_base::support::failed("session", "The turn was not accepted.")))
         }
     }
 }
@@ -148,6 +149,21 @@ impl SessionDirectory {
         meta: &Map<String, Value>,
         room_row: &str,
     ) -> Option<oneshot::Receiver<SendSettle>> {
+        self.accept_chained_turn(thread, content, id, hop, bot_chain, meta, room_row).await.ok()
+    }
+
+    /// [`Self::submit_chained_turn`] with why the thread did not accept it.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn accept_chained_turn(
+        &self,
+        thread: &ThreadId,
+        content: &Value,
+        id: &str,
+        hop: u32,
+        bot_chain: &[String],
+        meta: &Map<String, Value>,
+        room_row: &str,
+    ) -> Result<oneshot::Receiver<SendSettle>, CoreError> {
         self.submit_message(thread, content, id, hop, bot_chain, meta, room_row, None).await
     }
 
@@ -155,7 +171,7 @@ impl SessionDirectory {
     /// `transcriptMeta: { sender: 'lead', fromAgent?, hop?, botChain? }` (`from_agent`: the bot writing into another's chat).
     /// It runs at once on an idle thread, else rides the queue; false when the thread did not accept it.
     pub async fn submit_session_message(&self, thread: &ThreadId, content: &Value, id: &str, hop: u32, bot_chain: &[String], from_agent: Option<&str>) -> bool {
-        self.submit_message(thread, content, id, hop, bot_chain, &Map::new(), "", Some(from_agent)).await.is_some()
+        self.submit_message(thread, content, id, hop, bot_chain, &Map::new(), "", Some(from_agent)).await.is_ok()
     }
 
     /// `sender`: `Some(from_agent)` stamps `sender: 'lead'` (and `fromAgent`); `None` stamps neither.
@@ -170,9 +186,9 @@ impl SessionDirectory {
         meta: &Map<String, Value>,
         room_row: &str,
         sender: Option<Option<&str>>,
-    ) -> Option<oneshot::Receiver<SendSettle>> {
+    ) -> Result<oneshot::Receiver<SendSettle>, CoreError> {
         let ctx = CallContext::internal("room-turn");
-        let handle = self.open_handle(thread, &ctx).await.ok()?;
+        let handle = self.open_handle(thread, &ctx).await?;
         let (done, outcome) = oneshot::channel();
         let start = RoutineStart {
             hop: (hop > 0).then_some(hop),
@@ -185,12 +201,12 @@ impl SessionDirectory {
         };
         let options = SubmitOptions { client_submission_id: Some(id.to_owned()).filter(|id| !id.is_empty()), ..SubmitOptions::default() };
         let op = OpId::from(format!("room-turn:{}", uuid::Uuid::new_v4()));
-        enqueue(&handle, id, &op, start, options, &ctx).await.ok()?;
+        enqueue(&handle, id, &op, start, options, &ctx).await?;
         let (settled, settle) = oneshot::channel();
         drop(mixdog_rt::spawn("room-turn-settle", mixdog_rt::TaskClass::Work, async move {
             let _ = settled.send(SendSettle::of(outcome.await.ok()));
         }));
-        Some(settle)
+        Ok(settle)
     }
 
     /// `liveSessionBusy`: the thread is loaded here and runs a turn or holds queued input.
@@ -310,6 +326,43 @@ mod tests {
         assert_eq!(body["meta"]["transcript"]["routineTrigger"], json!({ "kind": "schedule", "name": "daily" }));
         assert!(directory.home_thread_open(&handle.id).await.unwrap());
         assert!(!directory.home_thread_open(&ThreadId::from("sess_none")).await.unwrap());
+    }
+
+    /// A person's send and a routine's fire give the model their files as the intake placed them, and the row holds none of
+    /// their bytes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_file_reaches_the_model_placed_whichever_way_it_was_sent() {
+        let rig = Rig::new();
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let record = seen.clone();
+        rig.set_script(Arc::new(move |run| {
+            let record = record.clone();
+            Box::pin(async move {
+                run.port.input_durable().await.expect("input durable");
+                record.lock().unwrap().push(run.input_body["content"].clone());
+                crate::session::RunOutcome::Completed(Box::default())
+            })
+        }));
+        let mut deps = rig.deps_parts(rig.store.clone());
+        deps.prompt_intake = Arc::new(crate::session::testing::PlacesFiles);
+        deps.transcript = Arc::new(crate::session::transcript::RecordTranscript);
+        let directory = Arc::new(SessionDirectory::new(Arc::new(deps)));
+        let handle = start_thread(&directory).await;
+        let content =
+            json!([{ "type": "text", "text": "read it" }, { "type": "file", "data": "JVBERi0xLjQ=", "mimeType": "application/pdf", "filename": "a.pdf" }]);
+
+        let params = json!({ "threadId": handle.id, "opId": "op-file", "input": { "prompt": content } });
+        handle
+            .request(CoreRequest { method: Method("turn/start"), params, op: Some(OpId::from("op-file")), ctx: CallContext::internal("test") })
+            .await
+            .expect("sent");
+        eventually_on!(&[&handle.cell.stepped], || (seen.lock().unwrap().len() == 1 && idle(&handle)).then_some(())).await;
+        directory.run_routine_turn(RoutineTurn { content, ..routine("routine_1", &handle.id) }, Box::new(|| {}), CancellationToken::new()).await;
+        let sent = seen.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        for content in &sent {
+            assert_eq!((&content[1]["reference"], content[1].get("data")), (&json!("[kept on disk]"), None), "{content}");
+        }
     }
 
     /// A wake is one turn with the prompt as its input row, the submission id and the hop in its

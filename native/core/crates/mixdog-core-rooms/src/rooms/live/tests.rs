@@ -236,7 +236,10 @@ fn exchange() -> Arc<TurnState> {
 }
 #[async_trait]
 impl RoomFiles for Files {
-    async fn take_in(&self, _: &str, row: Value) -> Result<Value, String> {
+    async fn take_in(&self, _: &str, row: Value) -> Result<Value, SubmitRefusal> {
+        if row["text"] == json!("broken") {
+            return Err(SubmitRefusal { code: "media-pdf-unreadable".into(), reason: "Invalid PDF structure.".into() });
+        }
         // A message held while it is taken in: the test presses Stop at that moment, then lets it go.
         if row["text"] == json!("gate") {
             TAKING_IN.notify_one();
@@ -276,7 +279,7 @@ impl RoomDaemon for Daemon {
     async fn room_rows(&self, _: &str) -> Result<Vec<Value>, String> {
         Ok(Vec::new())
     }
-    async fn submit(&self, _: &str, _: &RoomPrompt, _: &SubmitOptions) -> Result<bool, String> {
+    async fn submit(&self, _: &str, _: &RoomPrompt, _: &SubmitOptions) -> Result<bool, crate::rooms::member_turn::SubmitRefusal> {
         Ok(true)
     }
     async fn read_snapshot(&self, _: &str) -> Result<Value, String> {

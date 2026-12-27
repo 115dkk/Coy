@@ -1,3 +1,5 @@
+use super::integration::POWERSHELL_RESIZED_KEY;
+use super::prompt_line::PromptLine;
 use super::*;
 use crate::manager::OutputFilter;
 
@@ -7,6 +9,8 @@ pub(super) struct TabState {
     pub(super) scanner: Option<MarkerScanner>,
     pub(super) decoder: Utf8Decoder,
     pub(super) activity: ActivityTracker,
+    /// The line PowerShell reads now, when it is to be told of a new width.
+    pub(super) line: Option<PromptLine>,
     pub(super) exited: bool,
     /// Connections that hold the producer paused (their ids are the `client` keys of `connection_closed`): the PTY reader is one
     /// per tab, so it runs only while no connection holds it. One connection's resume cannot release another's pause.
@@ -291,7 +295,15 @@ impl Tab {
             // After the OS took the size: output admitted before is the old grid's. Output the shell wrote before the resize and the
             // pump has not admitted yet (in the PTY's pipe or the reader's hand) is admitted after and named the new grid: no OS call
             // tells it apart.
-            self.lock().buffer.set_grid(cols, rows);
+            let keys = {
+                let mut state = self.lock();
+                state.buffer.set_grid(cols, rows);
+                state.line.as_mut().map_or(0, |line| line.resized(cols))
+            };
+            if keys > 0 {
+                // Input that finds no room is dropped: the line being typed then stands as the shell puts it.
+                let _ = self.manager.write_input(&self.handle, POWERSHELL_RESIZED_KEY.repeat(keys).into_bytes());
+            }
         }
     }
 
@@ -333,6 +345,13 @@ impl TabFilter {
         }
         let mut changed = false;
         for marker in self.markers.drain(..) {
+            state.line = match marker {
+                Marker::Line(line) => Some(line),
+                _ => None,
+            };
+            if state.line.is_some() {
+                continue;
+            }
             let change = state.activity.marker(marker);
             changed |= change.is_some();
             self.tab.publish_after_output(&mut state, change);

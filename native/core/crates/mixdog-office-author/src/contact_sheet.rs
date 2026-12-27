@@ -166,11 +166,11 @@ mod tests {
     #[test]
     fn the_sheet_lies_beside_the_deck() {
         let sep = if cfg!(windows) { '\\' } else { '/' };
-        assert_eq!(sheet_path("deck.pdf"), "deck.mixdog-contact.png");
-        assert_eq!(sheet_path("/work/out/deck.v2.pdf"), format!("{sep}work{sep}out{sep}deck.v2.mixdog-contact.png"));
-        assert_eq!(sheet_path("/deck"), format!("{sep}deck.mixdog-contact.png"));
-        assert_eq!(sheet_path("/work/.hidden"), format!("{sep}work{sep}.hidden.mixdog-contact.png"));
-        assert_eq!(sheet_path("a/b/deck.pptx"), format!("a{sep}b{sep}deck.mixdog-contact.png"));
+        assert_eq!(sheet_path("deck.pdf"), "deck.coy-contact.png");
+        assert_eq!(sheet_path("/work/out/deck.v2.pdf"), format!("{sep}work{sep}out{sep}deck.v2.coy-contact.png"));
+        assert_eq!(sheet_path("/deck"), format!("{sep}deck.coy-contact.png"));
+        assert_eq!(sheet_path("/work/.hidden"), format!("{sep}work{sep}.hidden.coy-contact.png"));
+        assert_eq!(sheet_path("a/b/deck.pptx"), format!("a{sep}b{sep}deck.coy-contact.png"));
     }
     #[test]
     fn fewer_than_two_pages_make_no_sheet() {
@@ -189,7 +189,7 @@ mod tests {
     }
 }
 
-/// Writes the contact sheet of `images` beside `output` as `<stem>.mixdog-contact.png`, the file reported to `note`
+/// Writes the contact sheet of `images` beside `output` as `<stem>.coy-contact.png`, the file reported to `note`
 /// first. `Ok(None)` for fewer than two pages; an error when a page does not decode, the labels cannot be set or the
 /// file is not written (the review then goes without a sheet).
 pub fn write_contact_sheet<P: WriteProof>(
@@ -246,7 +246,7 @@ pub fn write_contact_sheet<P: WriteProof>(
         data: STANDARD.encode(&data),
     }))
 }
-/// `join(dirname(output), `${basename(output, extname(output))}.mixdog-contact.png`)`.
+/// `join(dirname(output), `${basename(output, extname(output))}.coy-contact.png`)`.
 fn sheet_path(output: &str) -> String {
     let style = Style::host();
     let is_separator = |c: char| c == '/' || (style == Style::Win32 && c == '\\');
@@ -261,7 +261,7 @@ fn sheet_path(output: &str) -> String {
         Some(dot) if dot > 0 && name != ".." => &name[..dot],
         _ => name,
     };
-    let file = format!("{stem}.mixdog-contact.png");
+    let file = format!("{stem}.coy-contact.png");
     let joined = if directory.ends_with(is_separator) { format!("{directory}{file}") } else { format!("{directory}/{file}") };
     nodepath::normalize(style, &joined)
 }
