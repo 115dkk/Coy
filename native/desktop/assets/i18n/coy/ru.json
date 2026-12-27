@@ -1685,5 +1685,13 @@
   "Send a test notification with current settings.": "Отправляет тестовое уведомление с текущими настройками.",
   "The agent stopped to wait for your answer.": "Агент остановился в ожидании вашего ответа.",
   "Thinking": "Думает",
-  "When to delegate to this agent.": "Когда делегировать задачу этому агенту."
+  "When to delegate to this agent.": "Когда делегировать задачу этому агенту.",
+  "Own text": "Свой текст",
+  "Choose a skill": "Выберите навык",
+  "Filter skills": "Фильтровать навыки",
+  "Skill not found": "Навык не найден",
+  "This skill is not there. Choose another one or write your own text.": "Этот навык не найден. Выберите другой или напишите свой текст.",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Навыки, MCP-серверы и хуки выбранных плагинов работают только с этими моделями.",
+  "Models: {{names}}": "Модели: {{names}}",
+  "No model": "Нет модели"
 }

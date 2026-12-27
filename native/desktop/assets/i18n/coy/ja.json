@@ -1687,5 +1687,13 @@
   "Send a test notification with current settings.": "現在の設定でこのデバイスにテスト通知を送信します。",
   "The agent stopped to wait for your answer.": "回答を待つため、エージェントが停止しました。",
   "Thinking": "思考中",
-  "When to delegate to this agent.": "このエージェントに委任する条件です。"
+  "When to delegate to this agent.": "このエージェントに委任する条件です。",
+  "Own text": "自分で入力",
+  "Choose a skill": "スキルを選択",
+  "Filter skills": "スキルを絞り込む",
+  "Skill not found": "スキルが見つかりません",
+  "This skill is not there. Choose another one or write your own text.": "このスキルが見つかりません。別のスキルを選択するか、自分でテキストを入力してください。",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "選択したプラグインのスキル、MCP サーバー、フックは、これらのモデルでのみ動作します。",
+  "Models: {{names}}": "モデル：{{names}}",
+  "No model": "モデルなし"
 }

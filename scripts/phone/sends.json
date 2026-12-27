@@ -91,8 +91,10 @@
       "input.families",
       "input.id",
       "input.models",
+      "input.plugins",
       "input.previousId",
       "input.providers",
+      "input.skill",
       "opId"
     ],
     "instructions/saveSystemRule": ["input", "input.body", "input.expectedRevision", "input.id", "input.label", "opId"],

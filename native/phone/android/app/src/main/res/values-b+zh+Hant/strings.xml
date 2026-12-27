@@ -570,6 +570,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">使用滑鼠和鍵盤操作桌面應用程式。</string>
     <string name="core_out_of_credits">額度不足</string>
     <string name="core_output_style">輸出樣式</string>
+    <string name="core_own_text">自行撰寫</string>
     <string name="core_page">頁 %1$s</string>
     <string name="core_patch_check">檢查修補</string>
     <string name="core_path_of_the_program">程式路徑</string>
@@ -682,7 +683,9 @@
     <string name="core_sign_out">登出</string>
     <string name="core_signed_out_of_mcp_server_name">已登出 MCP 伺服器 %1$s。</string>
     <string name="core_simple">簡潔</string>
+    <string name="core_skill">技能</string>
     <string name="core_skills">技能</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">所選外掛的技能、MCP 伺服器和掛鉤僅適用於這些模型。</string>
     <string name="core_something_went_wrong">發生錯誤。</string>
     <string name="core_stage_changes">暫存變更</string>
     <string name="core_stage_count_changes">暫存 %1$d 項變更</string>
@@ -794,6 +797,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">此伺服器由外掛程式管理，無法在此編輯。</string>
     <string name="core_this_server_is_not_signed_in">此伺服器尚未登入。</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">找不到此登入要求，請重新開始。</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">找不到此技能。請選擇其他技能或自行撰寫文字。</string>
     <string name="core_tidy_check">整理檢查</string>
     <string name="core_tidy_code">整理程式碼</string>
     <string name="core_tidy_code_count_times">整理程式碼 %1$d 次</string>

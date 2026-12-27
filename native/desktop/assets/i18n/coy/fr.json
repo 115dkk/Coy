@@ -1686,5 +1686,13 @@
   "Send a test notification with current settings.": "Envoie une notification test avec les réglages actuels.",
   "The agent stopped to wait for your answer.": "L'agent s'est arrêté pour attendre votre réponse.",
   "Thinking": "Réflexion",
-  "When to delegate to this agent.": "Quand déléguer à cet agent."
+  "When to delegate to this agent.": "Quand déléguer à cet agent.",
+  "Own text": "Texte libre",
+  "Choose a skill": "Choisir une compétence",
+  "Filter skills": "Filtrer les compétences",
+  "Skill not found": "Compétence introuvable",
+  "This skill is not there. Choose another one or write your own text.": "Cette compétence est introuvable. Choisissez-en une autre ou rédigez votre propre texte.",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Les compétences, les serveurs MCP et les hooks des plugins sélectionnés fonctionnent uniquement avec ces modèles.",
+  "Models: {{names}}": "Modèles : {{names}}",
+  "No model": "Aucun modèle"
 }

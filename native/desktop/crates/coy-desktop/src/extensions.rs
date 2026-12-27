@@ -3,6 +3,7 @@
 //! after every change, for a change of one often moves others: a plugin takes its skills along, and of two skills with one name
 //! only one is in use.
 
+use coy_presentation::settings::layers::Layer;
 use coy_presentation::settings::words as settings_words;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -21,11 +22,12 @@ use crate::account::error_text;
 use crate::allotment::Who;
 use crate::connection::Core;
 use crate::fonts;
+use crate::model_scope::ScopeWords;
 use crate::plugins::marketplaces::Marketplaces;
 use crate::plugins::{self, Plugin, PluginsPanel};
 use crate::settings::Place;
 use crate::skills::{Skill, SkillsPanel};
-use crate::strings::t;
+use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
@@ -51,6 +53,8 @@ pub async fn call(client: Arc<Client>, method: &'static str, params: Value) -> R
 struct Lists {
     skills: Value,
     plugins: Value,
+    /// The instructions for models, which can hold a plugin to theirs (ADR 0046).
+    layers: Option<Value>,
     /// They stand in a file of their own. When that cannot be read, the others are there all the same.
     marketplaces: Result<Value, ClientError>,
 }
@@ -58,7 +62,8 @@ struct Lists {
 async fn read(client: Arc<Client>) -> Result<Lists, ClientError> {
     let skills = call(client.clone(), "skills/skillsStatus", json!({})).await?;
     let plugins = call(client.clone(), "plugins/pluginsStatus", json!({})).await?;
-    Ok(Lists { skills, plugins, marketplaces: call(client, "plugins/listMarketplaces", json!({})).await })
+    let layers = call(client.clone(), "instructions/listPromptLayers", json!({})).await.ok();
+    Ok(Lists { skills, plugins, layers, marketplaces: call(client, "plugins/listMarketplaces", json!({})).await })
 }
 
 /// A change on its way.
@@ -173,6 +178,7 @@ pub struct Extensions {
     pub skills: Option<Vec<Skill>>,
     pub plugins: Option<Vec<Plugin>>,
     pub marketplaces: Option<Marketplaces>,
+    layers: Vec<Layer>,
     turns: Turns,
     /// By the id of the plugin, until the lists show it.
     wishes: BTreeMap<String, Wish>,
@@ -193,6 +199,7 @@ impl Extensions {
             skills: None,
             plugins: None,
             marketplaces: None,
+            layers: Vec::new(),
             turns: Turns::default(),
             wishes: BTreeMap::new(),
             line: Line::default(),
@@ -205,6 +212,20 @@ impl Extensions {
 
     pub fn core(&self) -> Option<&Core> {
         self.core.as_ref()
+    }
+
+    /// The models that `plugin` is held to, in words; `None` where no instructions name it. Those that are switched off are for no model.
+    pub fn models_of(&self, plugin: &str, cx: &App) -> Option<SharedString> {
+        let strings = &cx.global::<I18n>().0;
+        let mut naming = self.layers.iter().filter(|layer| layer.plugins.iter().any(|id| id == plugin)).peekable();
+        naming.peek()?;
+        let mut scopes: Vec<String> = Vec::new();
+        for words in naming.filter(|layer| layer.enabled).map(|layer| layer.scope.words(strings)) {
+            if !scopes.contains(&words) {
+                scopes.push(words);
+            }
+        }
+        Some(if scopes.is_empty() { t(cx, "No model") } else { scopes.join(", ").into() })
     }
 
     /// The number of the read that is shown; another number is another list.
@@ -269,12 +290,15 @@ impl Extensions {
     fn answered(&mut self, number: usize, answer: Option<Result<Lists, ClientError>>, cx: &mut Context<Self>) -> Duration {
         if self.turns.answered(number) {
             match answer {
-                Some(Ok(Lists { skills, plugins, marketplaces })) => {
+                Some(Ok(Lists { skills, plugins, layers, marketplaces })) => {
                     if self.skills.is_none() {
                         self.error = None;
                     }
                     self.skills = Some(Skill::list(&skills));
                     self.plugins = Some(Plugin::list(&plugins));
+                    if let Some(layers) = layers {
+                        self.layers = layers["layers"].as_array().into_iter().flatten().filter_map(Layer::read).collect();
+                    }
                     match marketplaces {
                         Ok(marketplaces) => self.marketplaces = Some(Marketplaces::read(&marketplaces)),
                         Err(error) => {

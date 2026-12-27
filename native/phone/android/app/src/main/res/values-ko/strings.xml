@@ -570,6 +570,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">마우스와 키보드로 데스크톱 앱을 조작합니다.</string>
     <string name="core_out_of_credits">크레딧 부족</string>
     <string name="core_output_style">출력 스타일</string>
+    <string name="core_own_text">직접 작성</string>
     <string name="core_page">%1$s페이지</string>
     <string name="core_patch_check">패치 확인</string>
     <string name="core_path_of_the_program">프로그램 경로</string>
@@ -682,7 +683,9 @@
     <string name="core_sign_out">로그아웃</string>
     <string name="core_signed_out_of_mcp_server_name">MCP 서버 %1$s에서 로그아웃했습니다.</string>
     <string name="core_simple">간단히</string>
+    <string name="core_skill">스킬</string>
     <string name="core_skills">스킬</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">선택한 플러그인의 스킬, MCP 서버, 훅은 이 모델에서만 작동합니다.</string>
     <string name="core_something_went_wrong">문제가 발생했습니다.</string>
     <string name="core_stage_changes">Git 변경 스테이징</string>
     <string name="core_stage_count_changes">Git 변경 %1$d건 스테이징</string>
@@ -794,6 +797,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">이 서버는 플러그인이 관리하므로 여기에서 편집할 수 없습니다.</string>
     <string name="core_this_server_is_not_signed_in">이 서버에 로그인되어 있지 않습니다.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">이 로그인 요청을 찾을 수 없습니다. 다시 시작하세요.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">스킬을 찾을 수 없습니다. 다른 스킬을 선택하거나 지침을 직접 작성하세요.</string>
     <string name="core_tidy_check">정리 확인</string>
     <string name="core_tidy_code">코드 정리</string>
     <string name="core_tidy_code_count_times">코드 정리 %1$d회</string>

@@ -24,7 +24,7 @@ pub const HEAD: &str = "lead";
 pub const HEAD_NAME: &str = "Head";
 pub const HEAD_ABOUT: &str = "Talks with you directly, plans the work, and hands parts of it to the agents below.";
 /// Said once wherever somebody changes who has a plugin: a conversation that runs keeps what it began with.
-const FROM_WHEN: &str = "Changes apply to new conversations.";
+pub const FROM_WHEN: &str = "Changes apply to new conversations.";
 /// Said of a plugin while a model is asked who should have it.
 pub const ASKING: &str = "Choosing agents that fit…";
 /// How many names a line of a list has room for.

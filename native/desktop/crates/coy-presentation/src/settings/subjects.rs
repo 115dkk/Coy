@@ -144,10 +144,10 @@ fn server_page(id: &str, s: Server) -> SettingsPage {
     }
     single(id, own(s.name), items)
 }
-async fn skills(c: Client<'_>) -> Result<Vec<Skill>> {
+pub(super) async fn skills(c: Client<'_>) -> Result<Vec<Skill>> {
     Ok(Skill::list(&get(c, "skills/skillsStatus").await?))
 }
-async fn plugins(c: Client<'_>) -> Result<Vec<Plugin>> {
+pub(super) async fn plugins(c: Client<'_>) -> Result<Vec<Plugin>> {
     Ok(Plugin::list(&get(c, "plugins/pluginsStatus").await?))
 }
 fn description(s: &Skill) -> Say {

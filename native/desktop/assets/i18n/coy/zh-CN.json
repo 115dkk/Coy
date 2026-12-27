@@ -1687,5 +1687,13 @@
   "Send a test notification with current settings.": "使用当前设置向此设备发送测试通知。",
   "The agent stopped to wait for your answer.": "代理已暂停，正在等待你的回答。",
   "Thinking": "思考中",
-  "When to delegate to this agent.": "何时委派给此代理。"
+  "When to delegate to this agent.": "何时委派给此代理。",
+  "Own text": "自行编写",
+  "Choose a skill": "选择技能",
+  "Filter skills": "筛选技能",
+  "Skill not found": "未找到技能",
+  "This skill is not there. Choose another one or write your own text.": "未找到此技能。请选择其他技能或自行编写文本。",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "所选插件的技能、MCP 服务器和钩子仅适用于这些模型。",
+  "Models: {{names}}": "模型：{{names}}",
+  "No model": "无模型"
 }

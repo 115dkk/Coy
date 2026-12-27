@@ -1,31 +1,88 @@
 //! Settings, Instructions, Model instructions (ADR 0011, docs/prompt-layers.md): the person's own texts that follow Coy's instructions, for
 //! every model or for some. Each is a Markdown file in the core's `prompt-layers` folder. The core reads, orders, saves and
-//! matches them; this page shows what it answers.
+//! matches them; this page shows what it answers. A skill can stand in the place of the text, and plugins can be for these models alone
+//! (ADR 0046).
 
 use coy_presentation::settings::words as settings_words;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_server_client::ClientError;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use coy_i18n::Arg;
 
 use crate::account::error_text;
+use crate::allotment::{FROM_WHEN, Line};
 use crate::confirm::{Question, ask};
 use crate::connection::Core;
+use crate::extensions::call;
 use crate::fonts;
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::model_scope::{ScopeFields, ScopeWords};
+use crate::plugins::Plugin;
 use crate::provider_model::Tone;
+use crate::skills::{Skill, SkillWords, SourceTitle};
 use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look, fact};
 
 use coy_presentation::settings::layers::Layer;
+
+/// The skills and the plugins that there are.
+#[derive(Default)]
+struct There {
+    skills: Vec<Skill>,
+    plugins: Vec<Plugin>,
+}
+
+impl There {
+    fn skill(&self, key: &str) -> Option<&Skill> {
+        // A hand may have written the name alone.
+        self.skills.iter().find(|skill| skill.key == key).or_else(|| self.skills.iter().find(|skill| skill.name == key))
+    }
+
+    fn plugin(&self, id: &str) -> Option<&Plugin> {
+        self.plugins.iter().find(|plugin| plugin.id == id)
+    }
+}
+
+/// A skill in the list to choose from, with where it comes from.
+#[derive(Clone)]
+struct Offered {
+    key: String,
+    name: SharedString,
+    from: SharedString,
+}
+
+impl SelectItem for Offered {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let app = AppTheme::global(cx);
+        let from = div().min_w_0().truncate().text_size(app.font_meta).text_color(app.text_muted).child(self.from.clone());
+        h_flex().w_full().min_w_0().gap(px(10.)).child(div().flex_none().child(self.name.clone())).child(from)
+    }
+
+    fn value(&self) -> &String {
+        &self.key
+    }
+
+    fn matches(&self, typed: &str) -> bool {
+        let typed = typed.trim().to_lowercase();
+        [&self.name, &self.from].iter().any(|text| text.to_lowercase().contains(&typed))
+    }
+}
 
 /// The text that is being written.
 struct Editor {
@@ -34,6 +91,12 @@ struct Editor {
     name: Entity<InputState>,
     scope: Entity<ScopeFields>,
     body: Entity<TextareaState>,
+    /// A skill stands in the place of the text, and which one.
+    is_skill: bool,
+    skill: Option<String>,
+    choice: Entity<SelectState<SearchableVec<Offered>>>,
+    /// The ids of the plugins that are for these models alone.
+    plugins: Vec<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -46,6 +109,9 @@ impl Editor {
             enabled: previous.is_none_or(|layer| layer.enabled),
             scope: self.scope.read(cx).scope(cx),
             body: self.body.read(cx).value().trim().to_owned(),
+            skill: self.skill.clone().filter(|_| self.is_skill),
+            plugins: self.plugins.clone(),
+            can_bring: true,
             revision: Value::Null,
             problem: None,
         }
@@ -58,6 +124,8 @@ pub struct LayersPanel {
     layers: Option<Vec<Layer>>,
     folder: Option<std::path::PathBuf>,
     models: (Models, Names),
+    /// `None` until the core has listed them.
+    there: Option<There>,
     editor: Option<Editor>,
     saving: bool,
     error: Option<(SharedString, Option<SharedString>)>,
@@ -68,7 +136,8 @@ impl EventEmitter<PickerEvent> for LayersPanel {}
 
 impl LayersPanel {
     pub fn new(core: Option<Core>, cx: &mut Context<Self>) -> Self {
-        let mut panel = LayersPanel { core: None, layers: None, folder: None, models: Default::default(), editor: None, saving: false, error: None };
+        let mut panel =
+            LayersPanel { core: None, layers: None, folder: None, models: Default::default(), there: None, editor: None, saving: false, error: None };
         panel.set_core(core, cx);
         panel
     }
@@ -95,10 +164,22 @@ impl LayersPanel {
             self.layers = None;
             return cx.notify();
         };
-        let asked = core.spawn(Core::prompt_layers(core.client.clone()));
+        let client = core.client.clone();
+        let asked = core.spawn(async move {
+            let layers = Core::prompt_layers(client.clone()).await;
+            let skills = call(client.clone(), "skills/skillsStatus", json!({})).await;
+            let plugins = call(client, "plugins/pluginsStatus", json!({})).await;
+            // Without them the page still has the texts.
+            (layers, skills.and_then(|skills| Ok(There { skills: Skill::list(&skills), plugins: Plugin::list(&plugins?) })))
+        });
         cx.spawn(async move |this, cx| {
-            let answer = asked.await;
+            let (answer, there) = asked.await.unzip();
             let _ = this.update(cx, |panel, cx| {
+                match there {
+                    Some(Ok(there)) => panel.there = Some(there),
+                    Some(Err(error)) => log::warn!("reading the skills and plugins: {error}"),
+                    None => {}
+                }
                 match answer {
                     Some(Ok(answer)) => {
                         panel.layers = Some(answer["layers"].as_array().into_iter().flatten().filter_map(Layer::read).collect());
@@ -138,7 +219,24 @@ impl LayersPanel {
             state.set_value(body, window, cx);
             state
         });
+        let (skill, plugins) = layer.as_ref().map(|layer| (layer.skill.clone(), layer.plugins.clone())).unwrap_or_default();
+        // A name that a hand wrote is chosen by the key it stands for.
+        let skill = skill.map(|held| self.there.as_ref().and_then(|there| there.skill(&held)).map_or(held.clone(), |skill| skill.key.clone()));
+        let offered = self.offered(cx);
+        let choice = cx.new(|cx| {
+            let mut state = SelectState::new(SearchableVec::new(offered), None, window, cx).searchable(true);
+            if let Some(key) = &skill {
+                state.set_selected_value(key, window, cx);
+            }
+            state
+        });
         let subscriptions = vec![
+            cx.subscribe(&choice, |panel, _, event: &SelectEvent<SearchableVec<Offered>>, cx| {
+                if let (SelectEvent::Confirm(Some(key)), Some(editor)) = (event, &mut panel.editor) {
+                    editor.skill = Some(key.clone());
+                    cx.notify();
+                }
+            }),
             cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify()
@@ -158,10 +256,17 @@ impl LayersPanel {
         ];
         name.update(cx, |name, cx| name.focus(window, cx));
         self.error = None;
-        self.editor = Some(Editor { previous: layer, name, scope, body, _subscriptions: subscriptions });
+        self.editor = Some(Editor { previous: layer, name, scope, body, is_skill: skill.is_some(), skill, choice, plugins, _subscriptions: subscriptions });
         // The list says which of the person's models the text is for.
         cx.emit(PickerEvent::Opened);
         cx.notify();
+    }
+
+    /// The skills that can stand in the place of a text. The commands of a plugin are for the person to call.
+    fn offered(&self, cx: &App) -> Vec<Offered> {
+        let Some(there) = &self.there else { return Vec::new() };
+        let skills = there.skills.iter().filter(|skill| !skill.is_command());
+        skills.map(|skill| Offered { key: skill.key.clone(), name: skill.name.clone().into(), from: skill.source.title(&there.plugins, cx) }).collect()
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -246,23 +351,107 @@ impl LayersPanel {
                 }));
                 actions.push(switch.into_any_element());
             }
+            let there = self.there.as_ref();
+            // The skill in the place of its text, then what it brings.
+            let skill = layer.skill.as_ref().map(|key| {
+                let name = there.and_then(|there| there.skill(key)).map_or(key, |skill| &skill.name);
+                fact(format!("{} {name}", t(cx, settings_words::SKILL)))
+            });
+            if let (Some(there), Some(key), None) = (there, &layer.skill, &layer.problem)
+                && there.skill(key).is_none()
+            {
+                pills.push(widgets::pill(t(cx, "Skill not found"), Tone::Warning, app).into_any_element());
+            }
+            let titles: Vec<&str> =
+                layer.plugins.iter().map(|id| there.and_then(|there| there.plugin(id)).map_or(id.as_str(), |plugin| plugin.title.as_str())).collect();
+            let plugins = (!titles.is_empty()).then(|| fact(format!("{} {}", t(cx, settings_words::PLUGINS), titles.join(", "))));
             let first = layer.body.lines().map(|line| line.trim_start_matches(['#', ' ', '-'])).find(|line| !line.trim().is_empty()).unwrap_or_default();
             // For what it is first, and as much of its text as there is room for.
-            let first = Some(first).filter(|first| !first.is_empty()).map(|first| fact(first.to_owned()).gives_way());
-            let meta = [fact(layer.scope.words(&cx.global::<I18n>().0))].into_iter().chain(first);
+            let first = Some(first).filter(|first| !first.is_empty() && skill.is_none()).map(|first| fact(first.to_owned()).gives_way());
+            let meta = [fact(layer.scope.words(&cx.global::<I18n>().0))].into_iter().chain(skill).chain(plugins).chain(first);
             widgets::row_with(layer.id.clone(), pills, meta, actions, at + 1 == layers.len(), app).into_any_element()
         });
         let rows = rows.collect();
         widgets::card(rows, app).into_any_element()
     }
 
-    fn editor(&self, editor: &Editor, app: &AppTheme, cx: &App) -> AnyElement {
+    /// The text of the instructions: the person's own, or that of a skill.
+    fn content(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let tabs = TabBar::new("layer-content")
+            .segmented()
+            .selected_index(editor.is_skill.into())
+            .on_click(cx.listener(|panel, index: &usize, _, cx| {
+                if let Some(editor) = &mut panel.editor {
+                    editor.is_skill = *index == 1;
+                }
+                cx.notify();
+            }))
+            .children([Tab::new().label(t(cx, settings_words::OWN_TEXT)), Tab::new().label(t(cx, settings_words::SKILL))]);
+        let section = widgets::section(t(cx, settings_words::INSTRUCTION_CONTENT), None, false, app).child(h_flex().child(tabs));
+        if !editor.is_skill {
+            return section.child(widgets::text_plate("layer-body", &editor.body, app));
+        }
+        let select = Select::new(&editor.choice)
+            .id("layer-skill")
+            .accessibility_label(t(cx, settings_words::SKILL))
+            .placeholder(t(cx, "Choose a skill"))
+            .search_placeholder(t(cx, "Filter skills"));
+        let chosen = editor.skill.as_ref().zip(self.there.as_ref()).map(|(key, there)| match there.skill(key) {
+            Some(skill) => widgets::muted(skill.about(cx), app).line_clamp(3),
+            None => widgets::muted(t(cx, settings_words::THIS_SKILL_IS_NOT_THERE_CHOOSE_ANOTHER), app).text_color(app.warning),
+        });
+        section.child(div().w(px(360.)).max_w_full().child(select)).children(chosen)
+    }
+
+    /// The plugins, with a tick for each that is for these models alone.
+    fn plugin_lines(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let help = t(cx, settings_words::SKILLS_MCP_SERVERS_AND_HOOKS_OF_THE);
+        let section = widgets::section(t(cx, settings_words::PLUGINS), Some(help), true, app);
+        let Some(there) = &self.there else { return section };
+        // One that is not installed any more stays until the person takes it out.
+        let gone = editor.plugins.iter().filter(|id| there.plugin(id).is_none()).map(|id| (id.clone(), id.clone(), Some("Not found"), String::new()));
+        let known = there.plugins.iter().map(|plugin| {
+            let beside = (!plugin.enabled).then_some(settings_words::OFF);
+            (plugin.id.clone(), plugin.title.clone(), beside, plugin.description.clone())
+        });
+        let lines: Vec<_> = known
+            .chain(gone)
+            .map(|(id, title, beside, about)| {
+                let line = Line {
+                    id: format!("layer-plugin-{id}").into(),
+                    name: title.into(),
+                    beside: beside.map(|word| t(cx, word)),
+                    about: about.into(),
+                    sign: None,
+                    on: editor.plugins.contains(&id),
+                    partly: false,
+                    enabled: true,
+                    within: false,
+                };
+                line.draw(
+                    app,
+                    cx.listener(move |panel, on: &bool, _, cx| {
+                        if let Some(editor) = &mut panel.editor {
+                            editor.plugins.retain(|held| *held != id);
+                            editor.plugins.extend(on.then(|| id.clone()));
+                        }
+                        cx.notify();
+                    }),
+                )
+            })
+            .collect();
+        if lines.is_empty() {
+            return section.child(widgets::muted(t(cx, "No plugins yet"), app));
+        }
+        section.child(v_flex().w_full().gap(px(2.)).children(lines)).child(widgets::muted(t(cx, FROM_WHEN), app))
+    }
+
+    fn editor(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let fields = vec![
             widgets::section(t(cx, settings_words::NAME), None, false, app).child(widgets::field(&editor.name, app)).into_any_element(),
             editor.scope.clone().into_any_element(),
-            widgets::section(t(cx, settings_words::INSTRUCTION_CONTENT), None, true, app)
-                .child(widgets::text_plate("layer-body", &editor.body, app))
-                .into_any_element(),
+            self.content(editor, app, cx).into_any_element(),
+            self.plugin_lines(editor, app, cx).into_any_element(),
         ];
         widgets::card(fields, app).into_any_element()
     }
@@ -270,7 +459,7 @@ impl LayersPanel {
     /// The title over the fields, with what can be done beside it: the fields may be longer than the window.
     fn editor_head(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let (layer, previous) = (editor.layer(cx), editor.previous.clone());
-        let ready = self.core.is_some() && !self.saving && !layer.id.is_empty() && !layer.body.is_empty();
+        let ready = self.core.is_some() && !self.saving && !layer.id.is_empty() && layer.has_content() && (!editor.is_skill || layer.skill.is_some());
         let title = t(cx, if previous.is_some() { "Edit model instruction" } else { "Add model instruction" });
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(title);
         let delete = previous.clone().map(|layer| {
@@ -320,16 +509,26 @@ mod tests {
     #[test]
     fn a_text_goes_back_as_it_came() {
         let layer = layer();
-        assert_eq!((layer.enabled, layer.problem.as_deref()), (true, None));
-        let scope = Scope { models: listed("claude-opus-*\n"), ..layer.scope.clone() };
+        let scope = Scope { models: listed("claude-opus-*"), ..layer.scope.clone() };
         let renamed = Layer { id: "10-claude".into(), scope, ..layer.clone() };
-        assert_eq!(
-            renamed.input(Some(&layer)),
-            json!({ "id": "10-claude", "previousId": "20-claude", "enabled": true, "families": ["claude", "gpt"], "models": ["claude-opus-*"],
-                "providers": null, "body": "Be brief.", "expectedRevision": "r1" })
-        );
+        let sent = json!({ "id": "10-claude", "previousId": "20-claude", "enabled": true, "families": ["claude", "gpt"], "models": ["claude-opus-*"],
+            "providers": null, "body": "Be brief.", "expectedRevision": "r1" });
+        assert_eq!(renamed.input(Some(&layer)), sent, "an older core refuses what it does not know");
         let new = layer.input(None);
         assert!(new["previousId"].is_null() && new["expectedRevision"].is_null(), "a new text replaces none");
+    }
+
+    #[test]
+    fn a_skill_and_plugins_go_back_as_they_came() {
+        let row = json!({ "id": "claude", "families": ["claude"], "body": "", "skill": "plugin:korean-1a:style", "plugins": ["korean-1a"], "revision": "r" });
+        let layer = Layer::read(&row).unwrap();
+        assert!(layer.has_content());
+        let sent = layer.input(Some(&layer));
+        assert_eq!((&sent["skill"], &sent["plugins"]), (&row["skill"], &row["plugins"]));
+        let bare = Layer { skill: None, plugins: Vec::new(), ..layer };
+        assert!(!bare.has_content());
+        let sent = bare.input(None);
+        assert!(sent["skill"].is_null() && sent["plugins"].is_null() && sent.as_object().unwrap().contains_key("plugins"), "null takes them out");
     }
 
     #[test]
@@ -344,6 +543,12 @@ mod tests {
             "Enter instructions to apply to this model.",
             "No instructions added yet.",
             "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.",
+            "Own text",
+            "Choose a skill",
+            "Filter skills",
+            "Skill not found",
+            "This skill is not there. Choose another one or write your own text.",
+            "Skills, MCP servers and hooks of the chosen plugins work with these models only.",
             "That name is already in use. Choose another name.",
             "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file.",
         ] {

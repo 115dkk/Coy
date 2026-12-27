@@ -30,7 +30,10 @@ fn recorded(method: &str, params: &Value) -> Value {
         "instructions/listInstructionFiles" => json!([]),
         "instructions/getInstructionFile" => json!({"body":"Coy"}),
         "instructions/getHarnessMeta" => json!({"disabledBlocks":["other"]}),
-        "instructions/listPromptLayers" => json!({"layers":[{"id":"mine","body":"go","models":["m"],"revision":"r"}]}),
+        "instructions/listPromptLayers" => json!({"layers":[
+            {"id":"mine","body":"go","models":["m"],"revision":"r"},
+            {"id":"claude","body":"Old words.","families":["claude"],"revision":"r","skill":"global:notes","plugins":["gone"]}
+        ]}),
         "agent/getAgentDefinition" => json!({"id":"worker","name":"Worker","body":"Work","userOverride":true}),
         "mcp/mcpStatus" => {
             json!({"servers":[{"name":"issues","status":"connected","configured":true,"transport":"http","oauth":{"signedIn":true},"error":"private","headers":{"private":"private"},"env":{"private":"private"}}]})
@@ -233,6 +236,33 @@ async fn a_text_that_was_changed_at_the_computer_meanwhile_is_not_written_over()
         core.answer(&meta, json!({}));
     });
     answer.unwrap();
+}
+/// ADR 0046. A computer that does not know of it is sent nothing of it: the text "mine" is of one.
+#[tokio::test]
+async fn the_instructions_for_a_model_can_be_a_skill_and_hold_plugins() {
+    let (_net, phone, _app, mut core) = online().await;
+    let id = "instructions/layer/claude";
+    let page = exchange(&mut core, phone.settings_page(id), None).await;
+    assert!(matches!(&find(&page,"skill").kind,SettingKind::OneOf{chosen:Some(key),options} if key=="global:notes" && options[0].id.is_empty()));
+    assert!(!page.groups.iter().flat_map(|g| &g.items).any(|s| s.id == "body"), "the text in the file is not sent");
+    let on = |id: &str| matches!(find(&page, id).kind, SettingKind::Switch { on: true });
+    assert_eq!((on("plugin/mine"), on("plugin/gone")), (false, true));
+    let sent = |skill: Value, plugins: Value| {
+        json!({"input":{"id":"claude","previousId":"claude","enabled":true,"families":["claude"],"models":null,"providers":null,"body":"Old words.",
+            "skill":skill,"plugins":plugins,"expectedRevision":"r"}})
+    };
+    for (setting, change, params) in [
+        ("plugin/mine", On(true), sent(json!("global:notes"), json!(["gone", "mine"]))),
+        ("plugin/gone", On(false), sent(json!("global:notes"), Value::Null)),
+        ("skill", Chosen(String::new()), sent(Value::Null, json!(["gone"]))),
+    ] {
+        exchange(&mut core, phone.change_setting(id, setting, change), Some(("instructions/savePromptLayer", params))).await;
+    }
+    let old = exchange(&mut core, phone.settings_page("instructions/layer/mine"), None).await;
+    assert!(!old.groups.iter().flat_map(|g| &g.items).any(|s| s.id == "skill" || s.id.starts_with("plugin/")));
+    let kept =
+        json!({"input":{"id":"mine","previousId":"mine","enabled":false,"families":null,"models":["m"],"providers":null,"body":"go","expectedRevision":"r"}});
+    exchange(&mut core, phone.change_setting(&old.id, "enabled", On(false)), Some(("instructions/savePromptLayer", kept))).await;
 }
 #[tokio::test]
 async fn a_directive_that_went_away_is_not_the_one_now_in_its_place() {
