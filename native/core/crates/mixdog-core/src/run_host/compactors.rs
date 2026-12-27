@@ -261,7 +261,9 @@ mod tests {
         let open = restorer(true);
         assert!(matches!(open.read_slice("open.rs", None, None, 1_000).await, DiskReadOutcome::Content(slice) if slice.body == "content"));
         assert_eq!(open.read_slice("gone.rs", None, None, 1_000).await, DiskReadOutcome::Deleted);
-        for refused in ["denied.rs", ".env", "server.pem", "id_ed25519", ".npmrc", "data.bin2", "//host/share/open.rs"] {
+        // Elsewhere the last one is a path of this computer like any other.
+        let network = cfg!(windows).then_some("//host/share/open.rs");
+        for refused in ["denied.rs", ".env", "server.pem", "id_ed25519", ".npmrc", "data.bin2"].into_iter().chain(network) {
             assert_eq!(open.read_slice(refused, None, None, 1_000).await, DiskReadOutcome::Unavailable, "{refused}");
         }
         assert_eq!(restorer(false).read_slice("open.rs", None, None, 1_000).await, DiskReadOutcome::Unavailable, "a session not loaded");

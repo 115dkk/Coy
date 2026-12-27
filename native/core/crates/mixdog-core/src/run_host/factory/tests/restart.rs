@@ -376,15 +376,20 @@ async fn a_reply_the_stopping_core_cut_is_followed_by_the_restart_line() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tool_call_the_stopping_core_cut_is_closed_and_followed_by_the_restart_line() {
-    let mut shown = Vec::new();
+    // The call runs a moment before its card stands, and until then a user's Stop takes the prompt back.
+    let reached = async |handle: &mixdog_core_session::session::SessionHandle, blocked: &tokio::sync::Notify| {
+        blocked.notified().await;
+        eventually_on_awaiting(|| "the call's card".to_owned(), &[handle.stepped()], || (shown(handle).len() == 2).then_some(())).await;
+    };
+    let mut left = Vec::new();
     for (by, line, other) in [(By::Core, CUT_BY_RESTART, CUT_BY_USER), (By::User, CUT_BY_USER, CUT_BY_RESTART)] {
-        let (rows, sent) = cut_then_restarted(vec![tool_call("c1", "blocker"), tool_use()], by, async |_, blocked| blocked.notified().await).await;
+        let (rows, sent) = cut_then_restarted(vec![tool_call("c1", "blocker"), tool_use()], by, reached).await;
         let (result, line) = (sent.find("Cancelled").expect("the call's result"), sent.find(line).unwrap_or_else(|| panic!("not {line:?}: {sent}")));
         assert!(result < line && !sent.contains(other), "{sent}");
-        shown.push(rows);
+        left.push(rows);
     }
-    assert_eq!(shown[0], shown[1], "the card and the end look alike");
-    assert_eq!((shown[0].len(), shown[0][2].as_str()), (3, "end Cancelled None"), "{shown:?}");
+    assert_eq!(left[0], left[1], "the card and the end look alike");
+    assert_eq!((left[0].len(), left[0][2].as_str()), (3, "end Cancelled None"), "{left:?}");
 }
 /// Takes the conversation down to a summary once a tool result is in it: the call that result answered leaves the model context.
 #[derive(Default)]

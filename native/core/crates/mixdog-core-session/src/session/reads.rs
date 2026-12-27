@@ -799,20 +799,6 @@ pub(super) fn decorate(shown: &mut Vec<(ThreadItem, usize)>, mut rows: Vec<(Thre
     attach_dividers(host, dividers);
 }
 
-/// [`decorate`] over the records of a page, oldest first: each record's `rows` are asked for with where its turn stores
-/// its end ([`RowDecor::end`](super::seams::RowDecor)).
-fn decorated_rows<'a>(
-    records: impl IntoIterator<Item = &'a mixdog_store::schema::record::ItemRecord>,
-    decor: &[super::seams::RowDecor],
-    rows: impl Fn(&mixdog_store::schema::record::ItemRecord, Option<TurnEndForm>) -> Vec<(ThreadItem, usize)>,
-) -> Vec<(ThreadItem, usize)> {
-    let mut shown = Vec::new();
-    for (at, record) in records.into_iter().enumerate() {
-        decorate(&mut shown, rows(record, end_of(decor, at)), decor.get(at));
-    }
-    shown
-}
-
 /// Where the turn of record `at` of a page stores its end, as its `decor` says; on the message it ended on for a store
 /// that marks none.
 fn end_of(decor: &[super::seams::RowDecor], at: usize) -> Option<TurnEndForm> {
@@ -832,7 +818,15 @@ pub(super) async fn history_tail(
     let (store, thread) = (store.clone(), id.clone());
     let (_, records, decor, complete) = on_lane_wait(lanes.io, &token, move |lane| store.history_tail_decor(lane, &thread, rows)).await??;
     let transcript = transcript.clone();
-    let rows = on_lane_wait(lanes.cpu, &token, move |lane| decorated_rows(&records, &decor, |record, end| transcript.rows_as(lane, record, end))).await?;
+    let rows = on_lane_wait(lanes.cpu, &token, move |lane| {
+        let mut rows = Vec::new();
+        for (at, record) in records.iter().enumerate() {
+            decorate(&mut rows, transcript.rows_as(lane, record, end_of(&decor, at)), decor.get(at));
+            fold_record_result(&mut rows, transcript.as_ref(), lane, record);
+        }
+        rows
+    })
+    .await?;
     Ok((History { rows }, complete))
 }
 
