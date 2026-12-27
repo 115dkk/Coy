@@ -511,6 +511,8 @@ mod saved_login_backend {
 
     struct Rig {
         backend: SavedLoginComputerBackend,
+        #[cfg(windows)]
+        inner: Arc<Inner>,
         desktop: Arc<Desktop>,
         helper: Arc<Helper>,
         registry: Arc<SavedLoginRegistry>,
@@ -531,7 +533,14 @@ mod saved_login_backend {
             Arc::new(Registered(registry.clone())),
             Arc::new(Turn(turn)),
         );
-        Rig { backend, desktop, helper, registry }
+        Rig {
+            backend,
+            #[cfg(windows)]
+            inner,
+            desktop,
+            helper,
+            registry,
+        }
     }
 
     fn login() -> ComputerRequest {

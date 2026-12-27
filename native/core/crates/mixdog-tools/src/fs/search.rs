@@ -745,6 +745,7 @@ mod search_audit_tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn glob_matches_case_insensitively_on_windows() {
+        use super::GlobTool;
         let (_dir, root) = small_dir();
         let ctx = context_seeded_local(
             &root,
