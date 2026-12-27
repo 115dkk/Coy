@@ -5240,6 +5240,11 @@
       "to": "coy@localhost"
     },
     {
+      "id": "client-name",
+      "pattern": "(?<=\"clientInfo\": ?\\{ ?\"name\": \")mixdog(?=\")",
+      "to": "coy"
+    },
+    {
       "id": "product-name-object",
       "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))Mixdog\uc744",
       "to": "Coy를",
