@@ -60,7 +60,7 @@ async fn run(setup: &MediaDefaultSetup, args: Value) -> Result<Value, String> {
 #[tokio::test]
 async fn connector_credit_lanes_cannot_be_pinned_by_an_agent() {
     let (setup, catalog) = setup();
-    let expected = "Dreamina spends connector credits and cannot be pinned by an agent; only the user can pin it in Settings (Extensions → Media generation).";
+    let expected = "Dreamina spends connector credits and cannot be pinned by an agent.";
     assert_eq!(run(&setup, json!({ "kind": "image", "lane": "dreamina" })).await.unwrap_err(), expected);
     assert_eq!(run(&setup, json!({ "kind": "video", "lane": "dreamina", "model": "seedance" })).await.unwrap_err(), expected);
     assert_eq!(run(&setup, json!({ "kind": "image", "lane": "dreamina-out" })).await.unwrap_err(), expected);

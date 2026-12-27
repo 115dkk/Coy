@@ -389,7 +389,9 @@ pub struct SkillGate {
 
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum SkillRefusal {
-    #[error("Error: skill \"{skill}\" needs the {feature} built-in feature, which is not installed or is switched off in Extensions → Plugin → Built-in")]
+    #[error(
+        "Error: skill \"{skill}\" needs the {feature} built-in feature, which is not installed or is switched off (setup: install_builtin, set_builtin_enabled)"
+    )]
     MissingFeature { skill: String, feature: String },
     #[error("Error: skill \"{0}\" is disabled")]
     Disabled(String),

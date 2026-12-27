@@ -67,7 +67,7 @@ async fn an_agent_cannot_turn_on_allow_all_actions_and_a_warned_option_needs_the
     assert_eq!(settings_call(&service, &option("nope", true, None)).await.unwrap_err(), "Unknown developer option \"nope\"; read status developer");
     assert_eq!(
         settings_call(&service, &option("allowAllActions", true, Some(true))).await.unwrap_err(),
-        "\"Allow all actions\" cannot be turned on by an agent; only the person can turn it on in Settings → Developer options.",
+        "\"Allow all actions\" cannot be turned on by an agent.",
         "accepting the risk is no help: the person turns this on"
     );
     let unaccepted = settings_call(&service, &option("cursorOAuth", true, None)).await.unwrap_err();

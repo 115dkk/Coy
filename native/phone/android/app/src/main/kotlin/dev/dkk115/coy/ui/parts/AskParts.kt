@@ -35,6 +35,7 @@ import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Prompt
 import dev.dkk115.coy.model.Request
+import dev.dkk115.coy.model.Say
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.Action
@@ -85,8 +86,19 @@ val Asks.Leave.receiver: String? get() = phone.takeIf { Action.of(tool) == Actio
 /** What the core asks before a file goes to a phone that can hold a secret (`SECRET_QUESTION` in send_to_phone.rs): always the same sentence. */
 internal const val SECRET_QUESTION = "This can hold passwords, keys or other credentials. Send it to your phone?"
 
+/** What the core asks before sessions are deleted (`deletion_question` in setup/mod.rs): the sentence of the settings page with its days. */
+internal const val DELETION_QUESTION =
+    "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses " +
+        "the computer. This cannot be undone."
+
 /** Why something is asked. What an agent or a rule says for it stays as it is. */
-fun Resources.why(request: Request): String? = if (request.reason == SECRET_QUESTION) text(R.string.send_secret) else request.reason
+fun Resources.why(request: Request): String? {
+    val reason = request.reason
+    if (reason == SECRET_QUESTION) return text(R.string.send_secret)
+    val (before, after) = DELETION_QUESTION.split("{{days}}")
+    val days = reason?.removeSurrounding(before, after)?.takeIf { it.toIntOrNull() != null } ?: return reason
+    return text(Say(DELETION_QUESTION, mapOf("days" to days)))
+}
 
 val Asks.icon: ImageVector
     get() =

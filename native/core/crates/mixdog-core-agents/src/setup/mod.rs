@@ -171,6 +171,14 @@ const UNATTENDED_OWN: [&str; 5] = ["save_automation", "set_automation_enabled", 
 
 const DESKTOP_ROUTED: [&str; 2] = ["set_desktop_settings", "set_appearance"];
 
+/// What the page General asks before sessions are deleted. The apps know the sentence and show it in their language.
+fn deletion_question(days: i64) -> String {
+    format!(
+        "A session is deleted for good {days} days after it was archived. Those archived longer ago are deleted the next time nobody uses the \
+         computer. This cannot be undone."
+    )
+}
+
 /// Where to go when no app opens the page.
 const OPEN_TARGETS: [(&str, &str); 20] = [
     ("settings", "Settings (the gear at the lower left)"),
@@ -463,7 +471,7 @@ impl ToolService for SetupService {
         {
             return Err(PortError::Failed {
                 capability: "setup".into(),
-                message: "GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell or Settings → Git.".into(),
+                message: "GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell.".into(),
             });
         }
         self.authorize(call.thread, action, args).await?;
@@ -546,7 +554,7 @@ impl SetupService {
                     )
                 } else {
                     format!(
-                        "Only {name} (the representative agent) or the user's own session can change harness instruction texts (setup {action}); ask the user to do it with {name} or in Settings → Harness configuration"
+                        "Only {name} (the representative agent) or the user's own session can change harness instruction texts (setup {action}); ask the user to do it with {name} or in Settings → Instructions"
                     )
                 }));
             }
@@ -677,6 +685,10 @@ impl SetupService {
             }
             "status" => self.read_status(call).await,
             "open" => self.open_target(call).await,
+            "set_desktop_settings" => {
+                self.confirm_deletion(args).await?;
+                self.hosted(call.thread, args).await
+            }
             action if DESKTOP_ROUTED.contains(&action) => self.hosted(call.thread, args).await,
             other => Err(PortError::Unavailable { capability: format!("setup.{other}"), message: format!("setup {other} is not served by the config actor") }),
         }
@@ -736,6 +748,20 @@ impl SetupService {
         self.settings
             .as_ref()
             .ok_or_else(|| PortError::Unavailable { capability: "config.settings".into(), message: "the scalar settings are not wired".into() })
+    }
+
+    /// Deleting sessions, or deleting them sooner, starts only with the user's own answer.
+    async fn confirm_deletion(&self, args: &Value) -> Result<(), PortError> {
+        let stored = self.config.get(mixdog_protocol::config::keys::DESKTOP_SESSION_AUTO_DELETE_DAYS).and_then(|days| days.as_i64()).filter(|days| *days > 0);
+        let asked = args["desktop"]["sessionAutoDeleteDays"].as_i64().filter(|days| *days > 0);
+        let Some(days) = asked.filter(|days| stored.is_none_or(|stored| *days < stored)) else { return Ok(()) };
+        let why = match GateWidenCards::confirm(args, deletion_question(days)).await {
+            CardOutcome::Settled(Some(answer)) if answer.approved => return Ok(()),
+            CardOutcome::Settled(Some(answer)) if answer.timed_out => "the approval card timed out",
+            CardOutcome::Settled(_) => "the user did not approve it",
+            CardOutcome::NoHook => "nobody is here to approve it",
+        };
+        Err(PortError::Denied(format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → General.")))
     }
 
     async fn hosted(&self, thread: &ThreadId, args: &Value) -> Result<Value, PortError> {

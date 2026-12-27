@@ -383,10 +383,7 @@ async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<V
         json!(if connected {
             format!("{} is already connected.", entry.name)
         } else {
-            format!(
-                "A connect card for {} is shown in this conversation; the user presses it (Desktop: Extensions → 커넥터). Check status mcp afterwards.",
-                entry.name
-            )
+            format!("A connect card for {} is shown in this conversation; the user presses it. Check status mcp afterwards.", entry.name)
         }),
     );
     Ok(Value::Object(out))

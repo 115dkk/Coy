@@ -1,4 +1,5 @@
-//! One link answers for all the windows. A change belongs to the conversation on screen, a read to the desktop itself.
+//! What the agent's tool `setup` asks of the app: open a page, tell or change how the app looks and what it does. One link answers for
+//! all the windows.
 
 use std::sync::Arc;
 
@@ -94,13 +95,6 @@ enum Request {
 }
 
 impl Request {
-    fn thread(&self) -> Option<&str> {
-        match self {
-            Self::Status => None,
-            Self::Open { thread, .. } | Self::Change(thread) => Some(thread),
-        }
-    }
-
     fn params(&self, id: &str) -> Value {
         let mut params = json!({ "id": id, "owner": format!("coy-desktop:{}", std::process::id()) });
         if let Self::Change(thread) = self {
@@ -135,7 +129,13 @@ fn window_for(thread: &str, cx: &App) -> Option<(AnyWindowHandle, Entity<crate::
 }
 
 fn answer(core: &Core, id: String, request: Request, cx: &mut App) {
-    if request.thread().is_some_and(|thread| window_for(thread, cx).is_none()) {
+    // A page opens where the conversation is looked at. What the app looks like and does can change behind another page too.
+    let here = match &request {
+        Request::Status => true,
+        Request::Open { thread, .. } => window_for(thread, cx).is_some(),
+        Request::Change(thread) => windows::all(cx).iter().any(|(_, shell)| shell.read(cx).has_session(thread)),
+    };
+    if !here {
         drop(core.spawn(Core::decline_setup(core.client.clone(), id)));
         return;
     }

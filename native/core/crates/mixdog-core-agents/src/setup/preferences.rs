@@ -33,9 +33,9 @@ const QUIET_DAYS: [&str; 3] = ["every", "weekdays", "weekends"];
 /// The fields a notification write may name; the rest of a device's record stays the person's.
 const SETTABLE: [&str; 3] = ["scope", "events", "quietHours"];
 
-const DEVICE_HANDOFF: &str = "Pairing a device is done in Settings → Connection; letting a device show notifications (its permission and push \
-     subscription) is done on that device in Settings → Notifications.";
-const UI_ONLY_FIELDS: &str = "schedule and webhook results, taskbar flash and skip-if-seen are set in Settings → Notifications";
+const DEVICE_HANDOFF: &str =
+    "Pairing a device is done in Settings → Phone; letting a device show notifications is done on that device in Settings → Notifications.";
+const UI_ONLY_FIELDS: &str = "what else a notification does is set in Settings → Notifications";
 
 /// The live side of Settings → Notifications.
 #[async_trait]

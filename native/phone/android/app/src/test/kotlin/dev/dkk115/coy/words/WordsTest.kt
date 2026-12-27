@@ -17,6 +17,7 @@ import dev.dkk115.coy.model.ToolState
 import dev.dkk115.coy.model.UsedUp
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
+import dev.dkk115.coy.ui.parts.DELETION_QUESTION
 import dev.dkk115.coy.ui.parts.SECRET_QUESTION
 import dev.dkk115.coy.ui.parts.why
 import org.junit.Assert.assertEquals
@@ -239,6 +240,18 @@ class WordsTest {
         assertEquals(SECRET_QUESTION, why("en-rUS", SECRET_QUESTION))
         for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, SECRET_QUESTION, why(phone, SECRET_QUESTION))
         assertEquals("an agent's own words stay", listOf("It is needed.", null), listOf("It is needed.", null).map { why("ko-rKR", it) })
+    }
+
+    @Test
+    fun `what the core asks before sessions are deleted is asked in the person's language`() {
+        val source = File("../../../core/crates/mixdog-core-agents/src/setup/mod.rs").readText().replace(Regex("\\\\\n\\s*"), "")
+        assertTrue("the core asks it in these words", DELETION_QUESTION.replace("{{days}}", "{days}") in source)
+        val asked = DELETION_QUESTION.replace("{{days}}", "30")
+        fun why(phone: String) =
+            words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), Asks.Leave("setup", "", null), asked, null, 0, null))
+        assertEquals(asked, why("en-rUS"))
+        assertTrue(why("ko-rKR").orEmpty(), why("ko-rKR").orEmpty().startsWith("보관한 지 30일이 지난 세션은 영구 삭제됩니다."))
+        for (phone in listOf("de-rDE", "zh-rCN")) assertNotEquals(phone, asked, why(phone))
     }
 
     @Test

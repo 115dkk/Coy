@@ -183,7 +183,7 @@ impl SettingsSetup {
         let label = option["label"].as_str().unwrap_or_default();
         let enabled = truthy(args.get("enabled"));
         if enabled && option["id"] == "allowAllActions" {
-            return Err(failed(format!("\"{label}\" cannot be turned on by an agent; only the person can turn it on in Settings → Developer options.")));
+            return Err(failed(format!("\"{label}\" cannot be turned on by an agent.")));
         }
         if enabled && truthy(option.get("warning")) && !truthy(args.get("riskAccepted")) {
             return Err(failed(format!(

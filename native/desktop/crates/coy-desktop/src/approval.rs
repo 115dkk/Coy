@@ -2,6 +2,7 @@
 //! plate naming what the request touches, and the choices the request offers as `ToolApprovalDecision`s.
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::settings::{retention, words};
 use coy_presentation::{Approval, ApprovalKind};
 use mixdog_protocol::ToolApprovalDecision;
 use serde_json::{Value, json};
@@ -78,8 +79,22 @@ pub fn title(strings: &Strings, approval: &Approval) -> String {
 /// The card's sentence: the request's reason, else Mixdog's prompt to review it.
 pub fn text(strings: &Strings, approval: &Approval) -> String {
     let reason = approval.reason.clone().filter(|reason| !reason.trim().is_empty());
-    let reason = reason.map(|reason| if reason == SECRET_QUESTION { strings.t(SECRET_QUESTION).into_owned() } else { reason });
+    let reason = reason.map(|reason| of_the_core(strings, &reason).unwrap_or(reason));
     reason.unwrap_or_else(|| strings.t("Review this tool request before continuing.").into_owned())
+}
+
+/// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
+fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
+    if reason == SECRET_QUESTION {
+        return Some(strings.t(SECRET_QUESTION).into_owned());
+    }
+    let days = retention::DELETE_AFTER.into_iter().find(|days| reason == deletion_question(*days))?;
+    Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
+}
+
+/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page General.
+fn deletion_question(days: i64) -> String {
+    words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", &days.to_string())
 }
 
 pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
@@ -184,6 +199,20 @@ mod tests {
         assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
         // What a hook asks stays as it is.
         assert_eq!(text(&ko, &shell(json!(["once"]))), "It writes files.");
+    }
+
+    #[test]
+    fn deleting_sessions_is_asked_about_in_the_words_of_the_page() {
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-core-agents/src/setup/mod.rs")).unwrap();
+        let source = source.split("\\\n").map(str::trim_start).collect::<String>();
+        assert!(source.contains(&words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", "{days}")), "the core asks it in these words");
+        let card = approval(json!({"threadId":"t","kind":"builtin","tool":"setup","order":1,"requestedAt":1,"request":{"reason":deletion_question(30),
+            "remember":["once"],"args":{"action":"set_desktop_settings","desktop":{"sessionAutoDeleteDays":30}}}}));
+        let ko = Strings::new(Locale::Ko);
+        assert!(text(&ko, &card).starts_with("보관한 지 30일이 지난 세션은 영구 삭제됩니다."), "{}", text(&ko, &card));
+        assert_eq!(text(&Strings::new(Locale::En), &card), deletion_question(30));
+        assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
     }
 
     #[test]

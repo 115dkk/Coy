@@ -473,9 +473,9 @@ markers are read with `status desktop`.
     or unpair queued: refused, nothing written. UI only: pairing (Settings →
     Phone), the device's permission, taskbar flash.
 - `sessionAutoDeleteDays` permanently deletes archived sessions (never
-  restorable): ask for explicit approval before setting or shortening it, and
-  prefer `sessionAutoArchiveDays` (restorable) when the user only wants a
-  tidier list. Favorite and bot sessions, running or open sessions,
+  restorable). Setting or shortening it shows the user a card, and nothing of
+  the call is saved unless they approve it. Prefer `sessionAutoArchiveDays`
+  (restorable) when the user only wants a tidier list. Favorite and bot sessions, running or open sessions,
   scheduled-task targets and sessions with unread replies are never archived.
 - `set_network_proxy`: `networkProxy` takes any of `mode` (`system` default, `manual`,
   `off`), `url` and `exceptions`; only the given fields change and nothing is stored
