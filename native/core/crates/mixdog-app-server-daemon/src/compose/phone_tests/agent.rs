@@ -75,9 +75,14 @@ struct Desk {
 }
 
 impl Desk {
+    /// The core's pings do not count as a word: they come for as long as somebody waits, and the limit would begin anew with each.
     async fn hear(&mut self) -> Value {
+        mixdog_rt::time::timeout(LIMIT, self.heard()).await.expect("the core says something")
+    }
+
+    async fn heard(&mut self) -> Value {
         loop {
-            let frame = mixdog_rt::time::timeout(LIMIT, self.socket.next()).await.expect("the core says something").expect("it stays open").unwrap();
+            let frame = self.socket.next().await.expect("it stays open").unwrap();
             let Ok(frame) = serde_json::from_str::<Value>(frame.to_text().unwrap_or_default()) else { continue };
             if frame["method"] == "item/tool/requestApproval" {
                 let approved = self.answers.pop_front().unwrap_or_else(|| panic!("a question nobody expects: {frame}"));
@@ -110,11 +115,25 @@ impl Desk {
 
     /// Waits until the turn of `thread` that is under way ends, and gives what the desktop was told meanwhile.
     async fn turn(&mut self, thread: &str) -> Vec<Value> {
-        let ends = |frame: &Value| frame["method"] == "turn/completed" && frame["params"]["threadId"] == thread;
-        while !self.told.iter().any(ends) {
-            let frame = self.hear().await;
-            self.told.push(frame);
-        }
+        // A conversation starts its first turn before it tells the one who asked. A turn that is over by then is in the snapshot, at rest and
+        // with the answer, and its end is not told again.
+        let ends = |frame: &Value| {
+            let params = &frame["params"];
+            let answered = || params["items"].as_array().into_iter().flatten().any(|item| item["type"] == "agentMessage");
+            match frame["method"].as_str() {
+                Some("turn/completed") => params["threadId"] == thread,
+                Some("thread/snapshot") => params["thread"]["id"] == thread && params["state"]["runtime"]["busy"] == false && answered(),
+                _ => false,
+            }
+        };
+        let over = async {
+            while !self.told.iter().any(ends) {
+                let frame = self.heard().await;
+                self.told.push(frame);
+            }
+        };
+        let over = mixdog_rt::time::timeout(LIMIT, over).await.is_ok();
+        assert!(over, "the turn of {thread} does not end: {:?}", self.told);
         std::mem::take(&mut self.told)
     }
 
