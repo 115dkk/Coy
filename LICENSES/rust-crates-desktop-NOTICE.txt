@@ -314,8 +314,6 @@ block-buffer 0.10.4 [MIT OR Apache-2.0]
     Copyright (c) 2018-2019 The RustCrypto Project Developers
 block-buffer 0.12.3 [MIT OR Apache-2.0]
     Copyright (c) 2018-2025 The RustCrypto Project Developers
-block-padding 0.3.3 [MIT OR Apache-2.0]
-    Copyright (c) 2018-2019 The RustCrypto Project Developers
 block-padding 0.4.2 [MIT OR Apache-2.0]
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 blocking 1.7.0 [Apache-2.0 OR MIT]
@@ -360,8 +358,6 @@ chrono 0.4.46 [MIT OR Apache-2.0]
 chrono-tz 0.10.4 [MIT OR Apache-2.0]
     Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers
     Copyright 2016 Djzin
-cipher 0.4.4 [MIT OR Apache-2.0]
-    Copyright (c) 2016-2020 RustCrypto Developers
 cipher 0.5.2 [MIT OR Apache-2.0]
     Copyright (c) 2016-2025 RustCrypto Developers
 cmake 0.1.58 [MIT OR Apache-2.0]
@@ -898,9 +894,6 @@ inotify 0.11.5 [ISC]
     Copyright (c) Hanno Braun and contributors
 inotify-sys 0.1.8 [ISC]
     Copyright (c) Hanno Braun and contributors
-inout 0.1.4 [MIT OR Apache-2.0]
-    Copyright (c) 2022 The RustCrypto Project Developers
-    Copyright (c) 2022 Artyom Pavlov
 inout 0.2.6 [MIT OR Apache-2.0]
     Copyright (c) 2022-2025 The RustCrypto Project Developers
     Copyright (c) 2022 Artyom Pavlov
@@ -2179,7 +2172,7 @@ yoke-derive 0.8.4 [Unicode-3.0]
     Copyright © 2020-2024 Unicode, Inc.
 zbus 5.19.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zbus 6.8.0 [MIT]
+zbus 6.9.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus-lockstep 0.5.2 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Luuk van der Duim <luukvanderduim@gmail.com>; Tait Hoyem<tait@tait.tech>
@@ -2187,7 +2180,7 @@ zbus-lockstep-macros 0.5.2 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Luuk van der Duim <luukvanderduim@gmail.com>
 zbus_macros 5.19.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zbus_macros 6.8.0 [MIT]
+zbus_macros 6.9.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus_names 4.3.5 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors

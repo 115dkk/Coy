@@ -37,8 +37,9 @@ security-framework = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pure Rust (zbus): no system libdbus, so the core starts on a minimal server.
-secret-service = { workspace = true, features = ["rt-async-io-crypto-rust"] }
+secret-service = { workspace = true, features = ["crypto-rust", "rt-default"] }
 zbus = { workspace = true }
+futures = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }
