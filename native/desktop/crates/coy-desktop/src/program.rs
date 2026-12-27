@@ -59,6 +59,8 @@ pub enum Told {
     Listed(Result<Rc<Vec<ThreadSummary>>, Rc<ClientError>>),
     /// What has changed in the model.
     Changed(Rc<Batch>),
+    /// What the core has to tell whoever sits here (section `notice`).
+    News,
 }
 
 pub struct Program {
@@ -338,14 +340,15 @@ impl Program {
         let mut changes = core.client.store().subscribe();
         cx.spawn(async move |this, cx| {
             loop {
-                let [commands, quotas] = match changes.recv().await {
-                    Ok(StoreChange::Section { section: SectionName::Usage, key }) => [false, key.as_deref() == Some(limits::DASHBOARD)],
-                    Ok(StoreChange::Section { section: SectionName::HostShellJobs, .. }) => [true, false],
+                let [commands, quotas, news] = match changes.recv().await {
+                    Ok(StoreChange::Section { section: SectionName::Usage, key }) => [false, key.as_deref() == Some(limits::DASHBOARD), false],
+                    Ok(StoreChange::Section { section: SectionName::HostShellJobs, .. }) => [true, false, false],
+                    Ok(StoreChange::Section { section: SectionName::Notice, .. }) => [false, false, true],
                     Ok(_) => continue,
-                    Err(RecvError::Lagged(_)) => [true, true],
+                    Err(RecvError::Lagged(_)) => [true, true, true],
                     Err(RecvError::Closed) => break,
                 };
-                if !commands && !quotas {
+                if !commands && !quotas && !news {
                     continue;
                 }
                 let told = this.update(cx, |_, cx| {
@@ -354,6 +357,9 @@ impl Program {
                     }
                     if commands {
                         cx.notify();
+                    }
+                    if news {
+                        cx.emit(Told::News);
                     }
                 });
                 if told.is_err() {
