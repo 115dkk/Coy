@@ -143,6 +143,10 @@ async fn a_window_holds_a_thread_from_the_moment_its_subscription_is_registered(
     assert!(rig.outgoing.desktop_windows_on(&ThreadId::from("t2")).is_empty());
     drop(window);
     assert!(rig.outgoing.desktop_windows_on(&ThreadId::from("t1")).is_empty(), "a closed window holds nothing");
+
+    let coy = rig.ready(5, json!({ "openPages": true }));
+    watch(&coy, "t2").await;
+    assert_eq!(rig.outgoing.desktop_windows_on(&ThreadId::from("t2")), [ConnectionId(5)]);
 }
 
 /// Defect caught: a queued `voice/transcribeAudio` request on the `global("voice")` queue was not registered

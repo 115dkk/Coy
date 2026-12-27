@@ -26,7 +26,7 @@ async fn a_status_read_is_claimed_and_completed_only_by_the_desktop_window_that_
     let service = SetupRequestsService::new(broker.clone());
     let pending = tokio::spawn({
         let broker = broker.clone();
-        async move { broker.request(&ThreadId::from("sess_phone"), &json!({ "action": "status", "domain": "connection" })).await }
+        async move { broker.request(&ThreadId::from("sess_phone"), &json!({ "action": "status", "domain": "desktop" })).await }
     });
     let id = loop {
         if let Some(id) = surface.desktop_seen.lock().unwrap().first().cloned() {
@@ -49,13 +49,13 @@ async fn a_status_read_is_claimed_and_completed_only_by_the_desktop_window_that_
 
     assert_eq!(answer_as(&service, phone.clone(), "config/claimSetupRequest", asked(None)).await.unwrap(), Value::Null, "a phone cannot claim it");
     let claim = answer_as(&service, window.clone(), "config/claimSetupRequest", asked(None)).await.unwrap();
-    assert_eq!(claim["args"]["domain"], "connection");
+    assert_eq!(claim["args"]["domain"], "desktop");
     assert_eq!(answer_as(&service, phone.clone(), "config/isSetupRequestActive", asked(None)).await.unwrap(), json!(false));
-    let forged = asked(Some(json!({ "result": { "clients": ["forged"] } })));
+    let forged = asked(Some(json!({ "result": { "keepAwake": true } })));
     assert_eq!(answer_as(&service, phone, "config/completeSetupRequest", forged).await.unwrap(), json!(false), "a phone cannot complete it");
-    let real = asked(Some(json!({ "result": { "clients": [] } })));
+    let real = asked(Some(json!({ "result": { "keepAwake": false } })));
     assert_eq!(answer_as(&service, window, "config/completeSetupRequest", real).await.unwrap(), json!(true));
-    assert_eq!(pending.await.unwrap().unwrap(), DesktopAnswer::Done(json!({ "clients": [] })));
+    assert_eq!(pending.await.unwrap().unwrap(), DesktopAnswer::Done(json!({ "keepAwake": false })));
 }
 
 #[tokio::test(start_paused = true)]

@@ -107,7 +107,7 @@ impl Program {
             looks: HashMap::new(),
             again: None,
             tries: 0,
-            _follows: vec![cx.observe_self(Self::keep_awake), cx.observe_global::<Prefs>(Self::keep_awake)],
+            _follows: vec![cx.observe_self(Self::keep_awake), cx.observe_global::<Prefs>(Self::keep_awake), crate::setup::follow_fonts(cx)],
         });
         cx.set_global(Shared(program.clone()));
         cx.on_system_notification_response(|response, cx| windows::show_session(&response.tag, None, cx));
@@ -262,6 +262,16 @@ impl Program {
                 self.list(cx);
                 cx.emit(Told::Attached);
                 cx.notify();
+            }
+            LinkEvent::App(notification) if notification.method == "setup/hostRequest" => {
+                if let (Some(core), Some(params)) = (&self.core, notification.params) {
+                    crate::setup::host(core, params, cx);
+                }
+            }
+            LinkEvent::SetupChange { thread, id } => {
+                if let Some(core) = &self.core {
+                    crate::setup::change(core, thread, id, cx);
+                }
             }
             LinkEvent::App(notification) if notification.method == SHOW_NOTIFICATION => {
                 if let Some(shown) = notification.params.as_ref().and_then(Shown::read) {

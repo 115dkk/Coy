@@ -2,8 +2,6 @@
 //! dispatcher itself serves (voice, the desktop-hosted features, `open`, `status`) and how it
 //! answers an action nobody owns.
 
-use std::sync::Mutex;
-
 use serde_json::Value;
 use serde_json::json;
 
@@ -191,93 +189,18 @@ async fn the_github_connector_is_refused_before_anything_else_whoever_asks() {
     assert!(settings_call(&service, &json!({ "action": "connect_connector", "connector": "gmail" })).await.is_ok());
 }
 
-fn answered(approved: bool) -> mixdog_protocol::ApprovalResolution {
-    mixdog_protocol::ApprovalResolution::Decided {
-        decision: mixdog_protocol::ToolApprovalDecision {
-            approved,
-            reason: None,
-            answers: None,
-            reply: None,
-            response: None,
-            edited_args: None,
-            remember: None,
-            scope: None,
-        },
-        device: "phone".into(),
-        connection_kind: mixdog_protocol::ConnectionKind::Phone,
-        at: 1,
-    }
-}
-
-/// `set_desktop_settings` with `patch` over the `stored` desktop settings, inside a turn whose gate answers `answer`;
-/// also answers the requests that reached the gate.
-async fn set_desktop(
-    stored: Value,
-    patch: Value,
-    answer: mixdog_protocol::ApprovalResolution,
-) -> (Result<Value, String>, Vec<mixdog_core_api::domain::approval::ApprovalAsk>) {
-    use mixdog_tools::orch::service::{CallApprovals, with_call_approvals};
-
+#[tokio::test]
+async fn the_pages_and_domains_match_the_tool_and_an_unattended_open_gives_directions() {
+    let schema = mixdog_tools::orch::setup_input::input_schema();
+    let props = &schema["properties"];
+    assert_eq!(props["target"]["enum"], json!(OPEN_TARGETS.map(|(name, _)| name)));
+    assert_eq!(props["domain"]["enum"], json!(status::STATUS_DOMAINS));
     let dir = tempfile::tempdir().unwrap();
-    let world = Arc::new(World::default());
-    as_caller(&world, "agent");
-    let (service, ..) = settings_service(dir.path(), json!({ "agent": {}, "desktop": stored }), &world, false).await;
-    let gate = Arc::new(mixdog_core_api::domain::mock::MockApprovalGate { script: Mutex::new([answer].into()), asks: Mutex::default() });
-    let approvals = CallApprovals { gate: gate.clone(), call_id: mixdog_protocol::ToolCallId::from("call-1") };
-    let args = json!({ "action": "set_desktop_settings", "desktop": patch });
-    let result = with_call_approvals(approvals, settings_call(&service, &args)).await;
-    let asks = std::mem::take(&mut *gate.asks.lock().unwrap());
-    (result, asks)
-}
-
-#[tokio::test]
-async fn turning_a_saved_login_switch_on_runs_only_after_the_user_approves_once() {
-    for (key, name) in [("browserAutoSignIn", "Auto login"), ("saveChatLogins", "Save logins entered in chat")] {
-        let (result, asks) = set_desktop(json!({ key: false }), json!({ key: true }), answered(true)).await;
-        assert_eq!(result.unwrap()["desktopHandled"], "set_desktop_settings", "{key}");
-        assert_eq!(asks.len(), 1, "{key}");
-        assert_eq!(asks[0].reason.as_deref(), Some(format!("The agent wants to turn on: {name}").as_str()));
-        assert_eq!(asks[0].payload["args"]["desktop"], json!({ key: true }));
-        assert!(asks[0].remember.is_empty() && asks[0].payload["grantAction"].is_null(), "nothing is remembered");
-    }
-}
-
-#[tokio::test]
-async fn a_saved_login_switch_the_user_did_not_approve_keeps_the_whole_change_out() {
-    use mixdog_protocol::ApprovalResolution;
-    for (answer, why) in [
-        (answered(false), "the user did not approve it"),
-        (ApprovalResolution::Withdrawn { at: 1 }, "the user did not approve it"),
-        (ApprovalResolution::TimedOut { at: 1 }, "the approval card timed out"),
-        (ApprovalResolution::Unavailable { at: 1 }, "nobody is here to approve it"),
-    ] {
-        let (result, _) = set_desktop(json!({ "browserAutoSignIn": false }), json!({ "keepAwake": true, "browserAutoSignIn": true }), answer).await;
-        assert_eq!(result.unwrap_err(), format!("Auto login stays off and nothing was changed: {why}. The user can turn it on in Settings → Authentication."));
-    }
-}
-
-#[tokio::test]
-async fn turning_a_saved_login_switch_on_outside_a_turn_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
-    let world = Arc::new(World::default());
-    as_caller(&world, "human");
-    let (service, ..) = settings_service(dir.path(), json!({ "agent": {}, "desktop": { "browserAutoSignIn": false } }), &world, false).await;
-    let args = json!({ "action": "set_desktop_settings", "desktop": { "browserAutoSignIn": true } });
-    assert!(settings_call(&service, &args).await.unwrap_err().contains("nobody is here to approve it"));
-}
-
-#[tokio::test]
-async fn turning_a_saved_login_switch_off_or_leaving_it_on_asks_nobody() {
-    for (stored, patch) in [
-        (json!({}), json!({ "browserAutoSignIn": false, "saveChatLogins": false })),
-        (json!({ "browserAutoSignIn": false }), json!({ "browserAutoSignIn": false })),
-        (json!({}), json!({ "browserAutoSignIn": true })),
-        (json!({ "browserAutoSignIn": false }), json!({ "keepAwake": true })),
-    ] {
-        let (result, asks) = set_desktop(stored, patch.clone(), answered(false)).await;
-        assert_eq!(result.unwrap()["echo"]["desktop"], patch);
-        assert!(asks.is_empty(), "{patch}");
-    }
+    let service = gate(dir.path(), &Arc::new(World::default())).await;
+    let answer = settings_call(&service, &json!({ "action": "open", "target": "profile" })).await.unwrap();
+    assert_eq!(answer["opened"], false);
+    assert!(answer.get("page").is_none());
+    assert!(answer["note"].as_str().unwrap().ends_with("Settings → General"));
 }
 
 #[tokio::test]

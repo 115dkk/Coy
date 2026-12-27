@@ -60,8 +60,9 @@ impl SetupUiSurface for Surface {
         Vec::new()
     }
 
-    fn tell_open(&self, _: ConnectionId, _: &str, _: &ThreadId, _: &str) -> bool {
-        false
+    fn tell_open(&self, _: ConnectionId, id: &str, _: &ThreadId, _: &str) -> bool {
+        self.seen.lock().unwrap().push(id.to_owned());
+        true
     }
 
     fn terminal(&self, _: &ThreadId) -> Option<ConnectionId> {
@@ -102,7 +103,7 @@ async fn first_id(surface: &Surface) -> String {
 async fn a_matching_single_use_receipt_completes_the_request() {
     let (broker, surface) = requests(true, CLAIM_TIMEOUT);
     let thread = ThreadId::from("session-a");
-    let args = json!({ "action": "save_project", "project": { "path": "/p" } });
+    let args = json!({ "action": "set_appearance", "appearance": { "theme": "white" } });
     let pending = tokio::spawn({
         let (broker, thread, args) = (broker.clone(), thread.clone(), args.clone());
         async move { broker.request(&thread, &args).await }
@@ -203,7 +204,7 @@ async fn a_request_is_settled_once_when_claimed_or_when_it_ends_unclaimed() {
 }
 
 fn status() -> Value {
-    json!({ "action": "status", "domain": "connection" })
+    json!({ "action": "status", "domain": "desktop" })
 }
 
 /// Asks `args` from `thread` on its own task and lets it run until it waits for a claim.
@@ -248,4 +249,20 @@ async fn a_status_read_whose_claiming_window_closes_is_offered_again_or_answers_
     broker.connection_closed(ConnectionId(2));
     assert_eq!(pending.await.unwrap().unwrap(), DesktopAnswer::Unclaimed(NO_DESKTOP.into()));
     assert_eq!(started.elapsed(), Duration::ZERO, "the execution window is not waited out");
+}
+
+#[tokio::test]
+async fn an_open_receipt_can_name_the_page_in_the_apps_language() {
+    for page in [json!("설정 → 모델 연결"), Value::Null, json!(42)] {
+        let (broker, surface) = requests(true, CLAIM_TIMEOUT);
+        let pending = tokio::spawn({
+            let broker = broker.clone();
+            async move { broker.open(&ThreadId::from("s"), "providers").await }
+        });
+        let id = first_id(&surface).await;
+        broker.claim(window(1), &id, "coy").unwrap();
+        let receipt = json!({ "result": { "opened": true, "page": page } });
+        assert!(broker.complete(window(1), &id, "coy", &receipt).unwrap());
+        assert_eq!(pending.await.unwrap(), OpenPage { opened: true, page: page.as_str().map(str::to_owned) });
+    }
 }

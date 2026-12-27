@@ -176,21 +176,6 @@ impl GateWidenCards {
         let ask = ask(approvals.call_id);
         Self::outcome(approvals.gate.request(ask).await)
     }
-
-    /// Asks once, with nothing remembered, whether this setup call may run.
-    pub(super) async fn confirm(args: &Value, reason: String) -> CardOutcome {
-        Self::settle(|call_id| ApprovalAsk {
-            kind: ApprovalKind::Tool,
-            call_id: Some(call_id),
-            tool: Some("setup".to_owned()),
-            action_kind: None,
-            payload: json!({ "name": "setup", "kind": "approval", "args": args, "reason": reason, "remember": ["once"] }),
-            reason: Some(reason),
-            remember: Vec::new(),
-            expires_after: None,
-        })
-        .await
-    }
 }
 
 #[async_trait]

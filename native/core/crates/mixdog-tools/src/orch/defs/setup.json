@@ -108,10 +108,6 @@
           "set_webhook_config",
           "set_desktop_settings",
           "set_appearance",
-          "save_project",
-          "remove_project",
-          "revoke_linked_device",
-          "set_activity_rail_pins",
           "set_developer_option",
           "add_hook_rule",
           "set_hook_rule_enabled",
@@ -150,8 +146,6 @@
           "developer",
           "desktop",
           "appearance",
-          "projects",
-          "connection",
           "schedules",
           "webhooks",
           "hooks",
@@ -168,26 +162,25 @@
         "type": "string",
         "enum": [
           "settings",
-          "providers",
-          "model",
-          "websearch",
-          "workflow",
-          "agents",
-          "outputstyle",
-          "theme",
           "profile",
-          "autoclear",
-          "memory",
+          "providers",
+          "usage",
+          "instructions",
+          "automode",
+          "commandrules",
+          "ultracode",
+          "phone",
           "mcp",
+          "agents",
           "skills",
           "plugins",
+          "notifications",
+          "theme",
+          "storage",
           "update",
-          "usage",
-          "doctor",
-          "context",
-          "developer",
-          "voice",
-          "connection"
+          "automations",
+          "model",
+          "context"
         ],
         "description": "open target surface."
       },
@@ -1335,44 +1328,6 @@
           "runInBackground": {
             "type": "boolean"
           },
-          "usagePinned": {
-            "type": "boolean"
-          },
-          "usageRailShortLong": {
-            "type": "boolean"
-          },
-          "usageAccountsExpanded": {
-            "type": "boolean"
-          },
-          "usageRailPercent": {
-            "type": "boolean"
-          },
-          "usageRailSlotsThree": {
-            "type": "boolean"
-          },
-          "usageRailSlotsAll": {
-            "type": "boolean"
-          },
-          "computerObserveOnly": {
-            "type": "boolean"
-          },
-          "browserAutoSignIn": {
-            "type": "boolean"
-          },
-          "browserHidDevices": {
-            "type": "boolean"
-          },
-          "saveChatLogins": {
-            "type": "boolean"
-          },
-          "autoCleanupFinished": {
-            "type": "boolean"
-          },
-          "notificationVolume": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 400
-          },
           "sessionAutoArchiveDays": {
             "type": "integer",
             "enum": [
@@ -1395,57 +1350,6 @@
           },
           "sessionAutoDeleteCheckpoints": {
             "type": "boolean"
-          },
-          "botOverlay": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "enabled": {
-                "type": "boolean"
-              },
-              "position": {
-                "type": "string",
-                "enum": [
-                  "pinned",
-                  "pinnedHere",
-                  "free",
-                  "onScreen"
-                ]
-              },
-              "keepAbove": {
-                "type": "boolean"
-              },
-              "collapsed": {
-                "type": "boolean"
-              },
-              "autoAdvance": {
-                "type": "boolean"
-              },
-              "autoClose": {
-                "type": "boolean"
-              },
-              "scale": {
-                "type": "integer",
-                "enum": [
-                  50,
-                  60,
-                  70,
-                  80,
-                  90,
-                  100,
-                  110,
-                  120,
-                  130,
-                  140,
-                  150,
-                  160,
-                  170,
-                  180,
-                  190,
-                  200
-                ]
-              }
-            }
           }
         }
       },
@@ -1461,38 +1365,12 @@
               "white"
             ]
           },
-          "displayLanguage": {
-            "type": "string"
-          },
-          "sidePanels": {
-            "type": "string",
-            "enum": [
-              "close-left",
-              "close-right",
-              "close-both",
-              "keep-open"
-            ]
-          },
-          "sidePanelPosition": {
-            "type": "string",
-            "enum": [
-              "right",
-              "bottom",
-              "auto"
-            ]
-          },
-          "timeFormat": {
-            "type": "string",
-            "enum": [
-              "system",
-              "12h",
-              "24h"
-            ]
-          },
           "uiSize": {
-            "type": "number",
-            "minimum": 12,
-            "maximum": 21
+            "type": "integer",
+            "minimum": 85,
+            "maximum": 150,
+            "multipleOf": 5,
+            "description": "Interface size in percent, in steps of 5."
           },
           "codeSize": {
             "type": "integer",
@@ -1502,103 +1380,11 @@
           "codeLigatures": {
             "type": "boolean"
           },
-          "chatTextSize": {
-            "type": "string",
-            "enum": [
-              "small",
-              "default",
-              "large",
-              "extra-large"
-            ]
-          },
-          "markdownDefaultView": {
-            "type": "string",
-            "enum": [
-              "preview",
-              "rich",
-              "source"
-            ]
-          },
-          "linkPreview": {
-            "type": "boolean"
-          },
-          "toolActivityExpansion": {
-            "type": "string",
-            "enum": [
-              "collapsed",
-              "commands",
-              "all"
-            ]
-          },
-          "replyStyle": {
-            "type": "string",
-            "enum": [
-              "concise",
-              "full"
-            ]
-          },
-          "composerStyle": {
-            "type": "string",
-            "enum": [
-              "simple",
-              "basic",
-              "detail",
-              "two"
-            ]
-          },
-          "questionAnswerConfirm": {
-            "type": "boolean"
-          },
           "uiFont": {
             "type": "string"
           },
           "codeFont": {
             "type": "string"
-          },
-          "skinTransparency": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "skinOuterTransparency": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "skinMainTransparency": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "colorTheme": {
-            "type": "string"
-          },
-          "nextMessageSuggestion": {
-            "type": "boolean"
-          },
-          "startScreen": {
-            "type": "string",
-            "enum": [
-              "last",
-              "new-projectless"
-            ]
-          },
-          "sessionTabs": {
-            "type": "string",
-            "enum": [
-              "multiple",
-              "single"
-            ]
-          },
-          "terminalScrollback": {
-            "type": "integer",
-            "enum": [
-              1000,
-              5000,
-              10000,
-              50000,
-              100000
-            ]
           }
         }
       },
@@ -1666,44 +1452,9 @@
         "pattern": "\\S",
         "description": "Model id."
       },
-      "project": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "path": {
-            "type": "string"
-          },
-          "alias": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "path"
-        ]
-      },
       "projectPath": {
         "type": "string",
         "description": "Registered Project root."
-      },
-      "activityRailPins": {
-        "type": "array",
-        "items": {
-          "type": "string",
-          "enum": [
-            "sessions",
-            "agents",
-            "schedules",
-            "workflows",
-            "projects",
-            "extensions",
-            "skills",
-            "source-control",
-            "search",
-            "webhooks",
-            "studio"
-          ]
-        },
-        "description": "Ordered pinned activity rail items."
       },
       "riskAccepted": {
         "type": "boolean",

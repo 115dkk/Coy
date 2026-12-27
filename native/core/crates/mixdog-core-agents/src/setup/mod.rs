@@ -6,8 +6,7 @@
 //! settings. Every other action belongs to the package that owns what it changes (routes,
 //! agents, MCP, plugins, local models, automations, …): the owner registers a
 //! [`SetupActions`] for its action names, and an action nobody registered answers
-//! `Unavailable`. The desktop-hosted features (browser, computer) and the desktop's own
-//! preparation of git and office go through [`SetupDesktop`].
+//! `Unavailable`. The desktop’s pages and preferences go through [`SetupDesktop`].
 
 mod agent_settings;
 mod agents_status;
@@ -96,12 +95,20 @@ pub enum DesktopAnswer {
     Unclaimed(String),
 }
 
+/// A title comes from the app, in the language it shows.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct OpenPage {
+    pub opened: bool,
+    pub page: Option<String>,
+}
+
 /// `requestDesktop`: the window that hosts a feature takes the request.
 #[async_trait]
 pub trait SetupDesktop: Send + Sync {
     async fn request(&self, thread: &ThreadId, args: &Value) -> Result<DesktopAnswer, PortError>;
-    /// Opens the page `target` in the app that shows `thread`; whether one opened it.
-    async fn open(&self, thread: &ThreadId, target: &str) -> bool;
+    async fn open(&self, _thread: &ThreadId, _target: &str) -> OpenPage {
+        OpenPage::default()
+    }
 }
 
 /// `rt.setVoiceEnabled`: the runtime toggle the Built-in card also uses (enabling installs any
@@ -162,41 +169,33 @@ const OWN_AGENT: [&str; 4] = ["set_agent_route", "set_agent_permission", "set_ag
 /// What an unattended run may still change.
 const UNATTENDED_OWN: [&str; 5] = ["save_automation", "set_automation_enabled", "delete_automation", "run_automation", "set_agent_route"];
 
-/// SETUP_DESKTOP_ACTIONS: the desktop window runs these; the executor only forwards the request.
-const DESKTOP_ROUTED: [&str; 6] =
-    ["set_desktop_settings", "set_appearance", "save_project", "remove_project", "revoke_linked_device", "set_activity_rail_pins"];
+const DESKTOP_ROUTED: [&str; 2] = ["set_desktop_settings", "set_appearance"];
 
-/// `set_desktop_settings` keys that let the agent use or keep the user's logins, with their English names in Settings
-/// (`approval-card-model.ts` translates the card by these names).
-const SAVED_LOGIN_SWITCHES: [(&str, &str); 2] = [("browserAutoSignIn", "Auto login"), ("saveChatLogins", "Save logins entered in chat")];
-
-/// `SETUP_OPEN_TARGETS` with `OPEN_TARGET_HINTS` :
-/// the surfaces `open` can take the user to, and what it tells the model when no UI is attached.
-const OPEN_TARGETS: [(&str, &str); 21] = [
-    ("settings", "Desktop: Settings (Ctrl+,) · TUI: /setting"),
-    ("providers", "Desktop: Settings → Providers · TUI: /providers"),
-    ("model", "Desktop: model picker beside the message field · TUI: /model"),
-    ("websearch", "Desktop: Workflow → Built-in agents → Web Search · TUI: /websearch"),
-    ("workflow", "Desktop: Workflow · TUI: /workflow"),
-    ("agents", "Desktop: Workflow → Agents · TUI: /agents"),
-    ("outputstyle", "Desktop: Settings → Harness configuration → Output style · TUI: /OutputStyle"),
-    ("theme", "Desktop: Settings → Theme · TUI: /theme"),
-    ("profile", "Desktop: Settings → General → Profile · TUI: /profile"),
-    ("autoclear", "Desktop: Settings → Context → Auto-clear · TUI: /autoclear"),
-    ("memory", "Desktop: Extensions → Extensions tab → Memory; core memories under Projects → project → Instructions · TUI: /memory"),
-    ("mcp", "Desktop: Extensions → Connectors tab · TUI: /mcp"),
-    ("skills", "Desktop: Skills (activity rail) · TUI: /skills"),
-    ("plugins", "Desktop: Extensions → Extensions tab (plugins that bring MCP servers: Connectors tab → Custom connectors) · TUI: /plugins"),
-    ("update", "Desktop: Settings → System → Update · TUI: /update"),
-    ("usage", "Desktop: /usage in the composer · TUI: /usage"),
-    ("doctor", "Desktop: Settings → System → Diagnostics, or /doctor in the composer · TUI: /doctor"),
-    ("context", "Desktop: /context in the composer · TUI: /context"),
-    ("developer", "Desktop: Settings → Developer options · TUI: /setting → Developer"),
-    ("voice", "Desktop: Extensions → Extensions tab → Voice · TUI: /setting → Voice"),
-    ("connection", "Desktop only: Settings → Connection"),
+/// Where to go when no app opens the page.
+const OPEN_TARGETS: [(&str, &str); 20] = [
+    ("settings", "Settings (the gear at the lower left)"),
+    ("profile", "Settings → General"),
+    ("providers", "Settings → Providers"),
+    ("usage", "Settings → Usage"),
+    ("instructions", "Settings → Instructions"),
+    ("automode", "Settings → Auto mode"),
+    ("commandrules", "Settings → Command permissions"),
+    ("ultracode", "Settings → Ultracode"),
+    ("phone", "Settings → Phone"),
+    ("mcp", "Settings → MCP servers"),
+    ("agents", "Settings → Agents"),
+    ("skills", "Settings → Skills and plugins"),
+    ("plugins", "Settings → Skills and plugins"),
+    ("notifications", "Settings → Notifications"),
+    ("theme", "Settings → Appearance"),
+    ("storage", "Settings → Storage"),
+    ("update", "Settings → About"),
+    ("automations", "Automations (the calendar with a clock at the upper left)"),
+    ("model", "the model beside the message field"),
+    ("context", "the percentage beside the message field (context and compaction)"),
 ];
 
-const NATIVE: [&str; 22] = [
+const NATIVE: [&str; 18] = [
     "open",
     "status",
     "set_memory_enabled",
@@ -215,10 +214,6 @@ const NATIVE: [&str; 22] = [
     "set_output_style",
     "set_desktop_settings",
     "set_appearance",
-    "save_project",
-    "remove_project",
-    "revoke_linked_device",
-    "set_activity_rail_pins",
 ];
 
 /// `ACTION_APPLIES_TO`: when a saved change reaches what already runs.
@@ -294,9 +289,6 @@ fn applies_to(action: &str) -> &'static str {
         "save_harness_text" => "every conversation the text is part of, this one included, from its next turn",
         "set_desktop_settings" => "the Desktop app now",
         "set_appearance" => "the Desktop UI now",
-        "save_project" | "remove_project" => "the Projects list now",
-        "revoke_linked_device" => "that linked device now",
-        "set_activity_rail_pins" => "the Desktop activity rail now",
         "set_developer_option" => "the runtime now; some options apply from the next turn or request",
         "set_worktree_settings" => "new tasks and worktrees created afterwards; existing worktrees are unchanged",
         "set_network_proxy" => {
@@ -685,10 +677,6 @@ impl SetupService {
             }
             "status" => self.read_status(call).await,
             "open" => self.open_target(call).await,
-            "set_desktop_settings" => {
-                self.confirm_saved_logins_on(args).await?;
-                self.hosted(call.thread, args).await
-            }
             action if DESKTOP_ROUTED.contains(&action) => self.hosted(call.thread, args).await,
             other => Err(PortError::Unavailable { capability: format!("setup.{other}"), message: format!("setup {other} is not served by the config actor") }),
         }
@@ -731,13 +719,17 @@ impl SetupService {
             let names: Vec<&str> = OPEN_TARGETS.iter().map(|(name, _)| *name).collect();
             return Err(invalid("target", format!("target must be one of {}", names.join(", "))));
         };
-        let handled = !call.thread.as_str().is_empty() && self.desktop.open(call.thread, command).await;
-        let note = if handled {
+        let OpenPage { opened, page } = if call.thread.as_str().is_empty() { OpenPage::default() } else { self.desktop.open(call.thread, command).await };
+        let note = if opened {
             "The attached app navigated to this surface; the user completes the step there.".to_owned()
         } else {
             format!("No interactive UI is attached to this session. Tell the user where to go: {hint}")
         };
-        Ok(serde_json::json!({ "opened": handled, "target": command, "note": note }))
+        let mut answer = serde_json::json!({ "opened": opened, "target": command, "note": note });
+        if let Some(page) = page {
+            answer["page"] = Value::String(page);
+        }
+        Ok(answer)
     }
 
     fn settings(&self) -> Result<&Settings, PortError> {
@@ -746,27 +738,6 @@ impl SetupService {
             .ok_or_else(|| PortError::Unavailable { capability: "config.settings".into(), message: "the scalar settings are not wired".into() })
     }
 
-    /// The saved-login switches the user turned off come back on only by the user's own answer.
-    async fn confirm_saved_logins_on(&self, args: &Value) -> Result<(), PortError> {
-        let turning_on: Vec<&str> = SAVED_LOGIN_SWITCHES
-            .into_iter()
-            .filter(|(key, _)| args["desktop"][*key] == Value::Bool(true) && self.config.get(&format!("desktop.{key}")) == Some(Value::Bool(false)))
-            .map(|(_, name)| name)
-            .collect();
-        if turning_on.is_empty() {
-            return Ok(());
-        }
-        let names = turning_on.join(", ");
-        let why = match GateWidenCards::confirm(args, format!("The agent wants to turn on: {names}")).await {
-            CardOutcome::Settled(Some(answer)) if answer.approved => return Ok(()),
-            CardOutcome::Settled(Some(answer)) if answer.timed_out => "the approval card timed out",
-            CardOutcome::Settled(_) => "the user did not approve it",
-            CardOutcome::NoHook => "nobody is here to approve it",
-        };
-        Err(PortError::Denied(format!("{names} stays off and nothing was changed: {why}. The user can turn it on in Settings → Authentication.")))
-    }
-
-    /// Browser, computer and the desktop domains run in the desktop window; nobody claiming is an error.
     async fn hosted(&self, thread: &ThreadId, args: &Value) -> Result<Value, PortError> {
         match self.desktop.request(thread, args).await? {
             DesktopAnswer::Done(done) => Ok(done),

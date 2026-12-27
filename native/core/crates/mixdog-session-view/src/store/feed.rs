@@ -38,7 +38,12 @@ impl StoreFeed {
 
     /// The page a `setup/hostRequest` asks for; `bound` is the session this UI shows. Whether it was told to anyone.
     pub(super) fn observe(&self, open: &SetupOpen, bound: Option<&str>) -> bool {
-        if bound != Some(open.thread.as_str()) || !self.has_subscribers() {
+        // Decline before claiming: the slash dispatcher would close the current panel for an unknown command.
+        let known = matches!(
+            open.target.as_str(),
+            "settings" | "profile" | "providers" | "usage" | "mcp" | "agents" | "skills" | "plugins" | "theme" | "update" | "model" | "context"
+        );
+        if !known || bound != Some(open.thread.as_str()) || !self.has_subscribers() {
             return false;
         }
         let seq = self.ui_open_seq.fetch_add(1, Ordering::AcqRel) + 1;
@@ -80,6 +85,8 @@ mod tests {
         assert!(!feed.observe(&open("r0"), Some("t")), "nobody listens");
         let mut events = feed.subscribe();
         assert!(!feed.observe(&open("r0"), Some("other")));
+        let unknown = SetupOpen { target: "phone".into(), ..open("r0") };
+        assert!(!feed.observe(&unknown, Some("t")));
         assert!(feed.observe(&open("r1"), Some("t")) && feed.observe(&open("r2"), Some("t")));
         for (id, seq) in [("r1", 1), ("r2", 2)] {
             assert_eq!(events.try_recv().unwrap(), StoreEvent::UiOpenRequest { id: id.to_owned(), command: "settings".to_owned(), seq });

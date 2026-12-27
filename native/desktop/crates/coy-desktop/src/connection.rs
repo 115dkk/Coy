@@ -9,7 +9,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use coy_presentation::{ChangeReceiver, NullReducer, PresentationModel};
+use coy_presentation::{ChangeReceiver, PresentationModel};
 use mixdog_app_protocol::v1::HostCapabilities;
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::ctl::{CtlClient, CtlError, StopMode, StopReason};
@@ -179,6 +179,10 @@ pub enum LinkEvent {
     Attached(Attachment),
     /// An app-feed notification the session list follows (`thread/started`, `thread/summary/updated`, …).
     App(RpcNotification),
+    SetupChange {
+        thread: String,
+        id: String,
+    },
     /// The client missed events or reconnected: the session list reads `thread/list` again.
     Relist,
 }
@@ -220,11 +224,12 @@ pub fn client_info() -> ClientInfo {
 /// The local core through its discovery file, every pending approval (as the terminal declares), and no thread folded
 /// twice: the presentation model observes the feeds itself. Of the host roles (ADR 0015, decision 9) it takes the one that
 /// shows notifications; the others wait for what they need.
-fn connect_options() -> ConnectOptions {
+fn connect_options(events: mpsc::UnboundedSender<LinkEvent>) -> ConnectOptions {
     let mut options = ConnectOptions::new(Target { id: "local".to_owned() }, Arc::new(WsConnector::local()), client_info());
     let host = HostCapabilities { notifications: true, ..HostCapabilities::default() };
-    options.capabilities = InitializeCapabilities { approvals_inbox: Some(true), host: Some(host), ..InitializeCapabilities::default() };
-    options.thread_reducer = Some(Arc::new(NullReducer));
+    options.capabilities =
+        InitializeCapabilities { approvals_inbox: Some(true), open_pages: Some(true), host: Some(host), ..InitializeCapabilities::default() };
+    options.thread_reducer = Some(Arc::new(crate::setup::Changes(events)));
     options
 }
 
@@ -292,7 +297,7 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
         }
     };
     let started = host.started(&view);
-    let client = match connect(connect_options()).await {
+    let client = match connect(connect_options(events.clone())).await {
         Ok(client) => Arc::new(client),
         Err(error) => {
             send(LinkEvent::Status(LinkStatus::closed(&error)));
@@ -693,6 +698,17 @@ impl Core {
         client.call_raw("browser/surface/clear", json!({}), CallOptions::default()).await.map(drop)
     }
 
+    /// The client gives each operation a fresh v7 id, including the claim and its completion.
+    pub(crate) async fn setup_call(client: Arc<Client>, method: &'static str, params: Value) -> Result<Value, ClientError> {
+        client.call_raw(method, params, CallOptions::default()).await
+    }
+
+    pub(crate) async fn decline_setup(client: Arc<Client>, id: String) {
+        if let Err(error) = client.notify("setup/declined", json!({ "id": id })).await {
+            log::debug!("setup/declined: {error}");
+        }
+    }
+
     /// `config/value/write`: one section of the core's configuration, whole.
     pub async fn write_config(client: Arc<Client>, section: &'static str, value: Value) -> Result<(), ClientError> {
         client.call_raw("config/value/write", json!({ "path": section, "value": value }), CallOptions::default()).await.map(drop)
@@ -829,7 +845,7 @@ pub(crate) mod tests {
     pub(crate) async fn connected_over(net: Arc<MockNetwork>) -> (Arc<Client>, MockConn, Value) {
         mixdog_rt::set_app_version("2.0.0-test");
         let client_info = serde_json::from_value(known()["clientInfo"].clone()).unwrap();
-        let connecting = tokio::spawn(connect(ConnectOptions { connector: net.clone(), client_info, ..connect_options() }));
+        let connecting = tokio::spawn(connect(ConnectOptions { connector: net.clone(), client_info, ..connect_options(mpsc::unbounded_channel().0) }));
         let conn = net.accept().await;
         let hello = greeted(&conn).await;
         (Arc::new(connecting.await.unwrap().unwrap()), conn, hello)

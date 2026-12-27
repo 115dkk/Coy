@@ -91,7 +91,7 @@ impl FontsPanel {
         panel
     }
 
-    fn fill(&mut self, installed: &[String], [interface, code]: [SharedString; 2], window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn fill(&mut self, installed: &[String], [interface, code]: [SharedString; 2], window: &mut Window, cx: &mut Context<Self>) {
         let saved = Prefs::get(cx).fonts.clone();
         let mut fill = |list: &Families, items: Vec<Family>, chosen: Option<String>| {
             list.update(cx, |list, cx| {

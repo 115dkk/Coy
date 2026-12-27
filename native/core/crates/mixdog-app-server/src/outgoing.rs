@@ -152,9 +152,9 @@ struct Claim {
     _attached: Option<Box<dyn Any + Send>>,
 }
 
-/// A desktop window's own socket: a desktop view not reached through the relay, never the desktop host connection.
+/// Coy shares one connection between the host and its windows. A host alone does not offer to open pages.
 fn is_desktop_window(session: &crate::connection::Session) -> bool {
-    session.view && session.client.kind == mixdog_protocol::ConnectionKind::Desktop && session.origin != mixdog_protocol::Origin::Relay
+    (session.view || session.open_pages) && session.client.kind == mixdog_protocol::ConnectionKind::Desktop && session.origin != mixdog_protocol::Origin::Relay
 }
 
 /// The routed capabilities a desktop declared in `capabilities.host`.
@@ -302,7 +302,7 @@ impl Outgoing {
     }
 
     /// The connections live on the app feed, each with whether it is a paired phone (origin relay) and whether it is
-    /// a desktop window (a non-relay desktop view, not the desktop host connection).
+    /// a desktop window (a local view or a desktop that opens pages itself).
     pub fn app_feed_audience(&self) -> Vec<(ConnectionId, bool, bool)> {
         let app = FeedId::from(mixdog_app_protocol::v2::feed::APP_FEED_ID);
         self.all_connections()

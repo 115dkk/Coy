@@ -10,7 +10,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 /// `SETUP_STATUS_DOMAINS`.
-pub(super) const STATUS_DOMAINS: [&str; 32] = [
+pub(super) const STATUS_DOMAINS: [&str; 30] = [
     "summary",
     "model",
     "agents",
@@ -36,8 +36,6 @@ pub(super) const STATUS_DOMAINS: [&str; 32] = [
     "developer",
     "desktop",
     "appearance",
-    "projects",
-    "connection",
     "schedules",
     "webhooks",
     "hooks",
@@ -46,7 +44,7 @@ pub(super) const STATUS_DOMAINS: [&str; 32] = [
 ];
 
 /// `SETUP_DESKTOP_DOMAINS`: read by the window that hosts them.
-pub(super) const DESKTOP_DOMAINS: [&str; 4] = ["desktop", "appearance", "projects", "connection"];
+pub(super) const DESKTOP_DOMAINS: [&str; 2] = ["desktop", "appearance"];
 
 /// `capabilities`: the action field table the tool validates with, the status domains, then the desktop scope and the
 /// hand-offs (`status_capabilities.json`).
