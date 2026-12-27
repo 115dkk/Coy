@@ -2,6 +2,7 @@
 //! plate naming what the request touches, and the choices the request offers as `ToolApprovalDecision`s.
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::settings::{retention, words};
 use coy_presentation::{Approval, ApprovalKind};
 use mixdog_protocol::ToolApprovalDecision;
 use serde_json::{Value, json};
@@ -15,6 +16,7 @@ pub enum PlateIcon {
     File,
     Plug,
     Phone,
+    Setup,
 }
 
 /// What the request touches: a mark, a name and, dimmed, where.
@@ -47,7 +49,7 @@ fn tool_name(approval: &Approval) -> Option<&str> {
     }
 }
 
-/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", or none.
+/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup", or none.
 fn action_noun(tool: &str) -> Option<&'static str> {
     let tool = tool.to_ascii_lowercase();
     if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -58,6 +60,8 @@ fn action_noun(tool: &str) -> Option<&'static str> {
         Some("Network request")
     } else if tool_words::sends_to_phone(&tool) {
         Some("Send to phone")
+    } else if tool == "setup" {
+        Some("Setup")
     } else {
         None
     }
@@ -78,8 +82,22 @@ pub fn title(strings: &Strings, approval: &Approval) -> String {
 /// The card's sentence: the request's reason, else Mixdog's prompt to review it.
 pub fn text(strings: &Strings, approval: &Approval) -> String {
     let reason = approval.reason.clone().filter(|reason| !reason.trim().is_empty());
-    let reason = reason.map(|reason| if reason == SECRET_QUESTION { strings.t(SECRET_QUESTION).into_owned() } else { reason });
+    let reason = reason.map(|reason| of_the_core(strings, &reason).unwrap_or(reason));
     reason.unwrap_or_else(|| strings.t("Review this tool request before continuing.").into_owned())
+}
+
+/// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
+fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
+    if reason == SECRET_QUESTION {
+        return Some(strings.t(SECRET_QUESTION).into_owned());
+    }
+    let days = retention::DELETE_AFTER.into_iter().find(|days| reason == deletion_question(*days))?;
+    Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
+}
+
+/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page General.
+fn deletion_question(days: i64) -> String {
+    words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", &days.to_string())
 }
 
 pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
@@ -94,7 +112,11 @@ pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
         // The files are named by their whole paths. Which phone they are for is what is left to say.
         Plate { icon: PlateIcon::Phone, title: strings.t("Send to phone").into_owned(), address: approval.phone.clone() }
     } else {
-        let icon = if tool.starts_with("mcp__") { PlateIcon::Plug } else { PlateIcon::Terminal };
+        let icon = match lower.as_str() {
+            "setup" => PlateIcon::Setup,
+            _ if tool.starts_with("mcp__") => PlateIcon::Plug,
+            _ => PlateIcon::Terminal,
+        };
         Plate { icon, title: action_noun(tool).map(|noun| strings.t(noun).into_owned()).unwrap_or_else(|| tool.to_owned()), address }
     })
 }
@@ -148,7 +170,7 @@ mod tests {
         assert_eq!(title(&en, &card), "Approval: Run a command");
         assert_eq!(text(&en, &card), "It writes files.");
         assert_eq!(plate(&en, &card), Some(Plate { icon: PlateIcon::Terminal, title: "Terminal".into(), address: Some("/w".into()) }));
-        assert_eq!(title(&Strings::new(Locale::Ko), &card), "커맨드 실행 승인");
+        assert_eq!(title(&Strings::new(Locale::Ko), &card), "명령어 실행 승인");
     }
 
     #[test]
@@ -184,6 +206,22 @@ mod tests {
         assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
         // What a hook asks stays as it is.
         assert_eq!(text(&ko, &shell(json!(["once"]))), "It writes files.");
+    }
+
+    #[test]
+    fn deleting_sessions_is_asked_about_in_the_words_of_the_page() {
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-core-agents/src/setup/mod.rs")).unwrap();
+        let source = source.split("\\\n").map(str::trim_start).collect::<String>();
+        assert!(source.contains(&words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", "{days}")), "the core asks it in these words");
+        let card = approval(json!({"threadId":"t","kind":"builtin","tool":"setup","order":1,"requestedAt":1,"request":{"reason":deletion_question(30),
+            "remember":["once"],"args":{"action":"set_desktop_settings","desktop":{"sessionAutoDeleteDays":30}}}}));
+        let ko = Strings::new(Locale::Ko);
+        assert_eq!(title(&ko, &card), "설정 승인");
+        assert_eq!(plate(&ko, &card), Some(Plate { icon: PlateIcon::Setup, title: "설정".into(), address: None }));
+        assert!(text(&ko, &card).starts_with("보관한 지 30일이 지난 세션은 영구 삭제됩니다."), "{}", text(&ko, &card));
+        assert_eq!(text(&Strings::new(Locale::En), &card), deletion_question(30));
+        assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
     }
 
     #[test]

@@ -38,6 +38,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::DesktopAnswer;
+use super::OpenPage;
 use super::SetupDesktop;
 use super::settings::truthy;
 /// The two ways `ui-requests.mjs` leaves a request unclaimed, with its message.
@@ -283,7 +284,7 @@ impl SetupRequests {
 
     /// Asks `apps` to open the page `target` for `thread`: whether the first that claims it opened it. `None` when none of
     /// them shows the conversation; an app that could not be asked or did not answer may be the one the person looks at.
-    async fn ask_open(&self, thread: &ThreadId, target: &str, apps: Vec<ConnectionId>) -> Option<bool> {
+    async fn ask_open(&self, thread: &ThreadId, target: &str, apps: Vec<ConnectionId>) -> Option<OpenPage> {
         if apps.is_empty() {
             return None;
         }
@@ -296,7 +297,7 @@ impl SetupRequests {
             let mut pending = self.pending.lock().expect("setup requests");
             let told: Vec<ConnectionId> = apps.into_iter().filter(|to| self.surface.tell_open(*to, &id, thread, target)).collect();
             if told.is_empty() {
-                return Some(false);
+                return Some(OpenPage::default());
             }
             all_told = told.len() == asked;
             let args = json!({ "action": "open", "target": target });
@@ -304,9 +305,9 @@ impl SetupRequests {
         }
         let _guard = Pending { requests: self, id: id.clone() };
         match self.outcome(&id, outcome, &moved, NOT_ANSWERED, None).await {
-            Ok(DesktopAnswer::Done(done)) => Some(done["opened"] == true),
+            Ok(DesktopAnswer::Done(done)) => Some(OpenPage { opened: done["opened"] == true, page: done["page"].as_str().map(str::to_owned) }),
             Ok(DesktopAnswer::Unclaimed(message)) if all_told && message == NO_SURFACE => None,
-            _ => Some(false),
+            _ => Some(OpenPage::default()),
         }
     }
 
@@ -418,14 +419,14 @@ impl SetupDesktop for SetupRequests {
 
     /// The app in the person's hands comes first: a phone reports what it shows in the foreground, while a window may show the
     /// conversation on a desk nobody sits at.
-    async fn open(&self, thread: &ThreadId, target: &str) -> bool {
+    async fn open(&self, thread: &ThreadId, target: &str) -> OpenPage {
         if let Some(opened) = self.ask_open(thread, target, self.surface.phones(thread)).await {
             return opened;
         }
         if let Some(opened) = self.ask_open(thread, target, self.surface.holders(thread)).await {
             return opened;
         }
-        self.ask_open(thread, target, self.surface.terminal(thread).into_iter().collect()).await.unwrap_or(false)
+        self.ask_open(thread, target, self.surface.terminal(thread).into_iter().collect()).await.unwrap_or_default()
     }
 }
 

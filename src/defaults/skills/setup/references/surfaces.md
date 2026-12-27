@@ -1,231 +1,116 @@
-# Settings surfaces
+# Where the settings are
 
 Read this only when the user asks where a setting lives, must enter a secret,
 or requests a setting with no mutation action.
 
+The names below are the English ones. The app shows them in the language of the
+system, so prefer `open` to spelling out a path: its answer names the page as
+the user sees it (`page`). Where you name a place without opening it, use the
+user's language and say what the page is for.
+
 ## `open` targets
 
-| Target        | Destination                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `settings`    | Settings home                                                                                |
-| `providers`   | Provider authentication                                                                      |
-| `model`       | Main model selection                                                                         |
-| `websearch`   | Web Search route                                                                             |
-| `workflow`    | Workflow packs                                                                               |
-| `agents`      | Agent definitions and routes                                                                 |
-| `outputstyle` | Output style (Settings → Harness configuration → Output style)                               |
-| `theme`       | Theme surface where supported                                                                |
-| `profile`     | User profile (Response language is in Harness configuration → System prompt)                 |
-| `autoclear`   | Session lifecycle controls                                                                   |
-| `memory`      | Memory capability surface (Built-in card on the Extensions tab)                              |
-| `mcp`         | Extensions → Connectors tab, including OAuth Connect/Reconnect/Disconnect                    |
-| `skills`      | Skills (activity rail destination)                                                           |
-| `plugins`     | Extensions → Extensions tab (plugins that bring MCP servers: Connectors → Custom connectors) |
-| `update`      | Update surface                                                                               |
-| `usage`       | The /usage surface (provider usage); no sign-in                                              |
-| `doctor`      | Runtime diagnostics                                                                          |
-| `context`     | Context and compaction                                                                       |
-| `developer`   | Developer options                                                                            |
-| `voice`       | Voice Built-in card on the Extensions tab                                                    |
-| `connection`  | Web-app pairing; Desktop only                                                                |
+| Target          | Destination                                                      |
+| --------------- | ---------------------------------------------------------------- |
+| `settings`      | Settings, as it was left                                         |
+| `profile`       | Settings → General: about you, network, conversations, folders   |
+| `providers`     | Settings → Providers: sign-ins, API keys, custom providers       |
+| `usage`         | Settings → Usage: plans, limits, credits, continue after a limit |
+| `instructions`  | Settings → Instructions: base texts, and those for each model    |
+| `automode`      | Settings → Auto mode                                             |
+| `commandrules`  | Settings → Command permissions                                   |
+| `ultracode`     | Settings → Ultracode                                             |
+| `phone`         | Settings → Phone: pairing and paired phones                      |
+| `mcp`           | Settings → MCP                                                   |
+| `agents`        | Settings → Agents: models, plugins, who goes on when stopped     |
+| `skills`        | Settings → Skills and plugins                                    |
+| `plugins`       | Settings → Skills and plugins                                    |
+| `notifications` | Settings → Notifications                                         |
+| `theme`         | Settings → Appearance: theme, fonts and sizes                    |
+| `storage`       | Settings → Storage: what Coy's data takes, and deleting it       |
+| `update`        | Settings → About: version, updates, folders, a check, licenses   |
+| `automations`   | Automations: schedules and webhooks                              |
+| `model`         | The model picker beside the message field                        |
+| `context`       | The context of the conversation, and compacting it               |
 
-The app that shows the conversation opens it and returns `opened:true`. There is no dedicated
-`harness` target; open the nearest surface (`outputstyle`, `workflow`, `agents`,
-`profile`, or `settings`) and name the exact Harness configuration page.
+The app that shows the conversation opens the page and returns `opened:true`.
+With `opened:false` nothing was opened: say where the page is instead. A page
+that is not on this list does not exist; do not send the user to one.
 
-## Desktop map
+## Map of the desktop
 
-- Settings → General: profile (title and experience level; Response language
-  moved to Settings → Harness configuration → System prompt, still backed by
-  `set_profile` `language`), the Memory master, Voice transcription,
-  terminal scrollback (`set_appearance` `terminalScrollback`), session
-  retention (auto-archive / auto-delete), Auto cleanup of finished commands and
-  agents (`set_desktop_settings` `autoCleanupFinished`), import conversations
-  from other apps (UI-only), and confirm question answers and next message
-  suggestion (`set_appearance`; on a phone or remote browser these two stay
-  under Display, with that device's settings).
-  Reply style is here too (`set_appearance` `replyStyle`).
-- Settings → Display: display language, time format, start screen, side panels
-  and their position, session tabs, link preview, markdown default view, plus
-  desktop-only "Expand tool activity" (collapsed / commands and edits /
-  everything; `set_appearance` `toolActivityExpansion`, saved per device;
-  `Ctrl+O` toggles everything open for the current window).
-- Settings → AI behavior (rail section): Context, Work style, and Worktrees;
-  Output style and Delegation mode moved to Settings → Harness configuration.
-- Settings → Work style: Web search (Load instruction files moved to
-  Settings → Harness configuration → Project workflow).
-- Settings → Notifications: per-device scope, what to notify and quiet hours
-  of this PC or a paired device (`set_notification_preferences`, read with
-  `status notifications`) and the Windows notification volume
-  (`set_desktop_settings`). Schedule and webhook results, taskbar flash, skip
-  if seen on this PC, the test notification and the device's own permission
-  and push subscription are UI-only.
-- Extensions → Built-in → Voice: Dictation vocabulary
-  (`set_dictation_vocabulary`).
-- Settings → Worktrees: worktree defaults, automatic cleanup and the managed
-  worktree list (`set_worktree_settings` covers the defaults and cleanup).
-- Settings → System → Network proxy: how AI services are reached (system
-  settings, a manual address with exceptions, or direct) and a connection check
-  (`set_network_proxy`; the check itself is UI-only).
-- Settings → Harness configuration (rail section between Integrations and
-  Support): overlays read-only shipped defaults with user overrides under
-  `data_dir/{rules,output-styles,orchestration,projects}` and stores
-  `disabledBlocks`, `order`, and `disabledTools` in `data_dir/harness.json`
-  (editing: see the boundaries in the skill; saving text identical to the shipped default or
-  resetting removes the override so future shipped updates apply automatically).
-  - `System prompt`: `Response language` (moved from General → Profile; still
-    `set_profile` `language`) and system rule blocks (shipped: On/Off, inline
-    Markdown edit, reset to default, reorder; the user's own rules: add with a
-    title and text, edit, On/Off, reorder among the shipped ones, delete;
-    preview — UI-only).
-  - `Model instructions`: model/provider-scoped request-end rules (shipped:
-    On/Off, edit, reset, reorder; custom: add/edit/delete — UI-only).
-  - `Tool use`: per-tool On/Off exclusions across all registered built-in and
-    MCP tools by exact tool ID (UI-only; distinct from feature toggles
-    `set_builtin_enabled`, `set_web_search_enabled`, `set_memory_enabled`).
-    Automatic bridge tools `load_tool`/`call_tool` cannot be disabled;
-    `web_fetch` also governs `local_fetch`/`image_fetch`.
-  - `Output style` (moved from AI behavior): active style choice
-    (`set_output_style`), inline edit/reset of each style and shared output
-    format (UI-only, revision-checked). Built-in style names stay in English.
-  - `Delegation mode` (moved from AI behavior): orchestration mode selection
-    (`set_orchestration_mode`) and inline edit/reset of each mode's text
-    (`none`/Solo, `focused`, `balanced`, `swarm` — UI-only, revision-checked).
-  - `Project workflow`: `Load instruction files` (`AGENTS.md` / `CLAUDE.md` /
-    `all` / `off`, moved from Work style; still `set_instruction_files`),
-    `Project instructions` (`common` for all coding sessions: edit/toggle/clear;
-    per-project `<slug>`: add/edit/toggle/delete — no built-in default, UI-only;
-    separate from Core Memory and external `AGENTS.md` / `CLAUDE.md`), and `Workflows` (`set_workflow`,
-    `read/create/save/delete_definition`; inline edit/add/delete). No
-    new-task/current-session toggle here.
-  - `Agent roles`: four expanded groups (`Lead`, `Bots`, `Mixy`, `Sub-agents`)
-    with shared role Markdown files (On/Off, reset; no delete — UI-only; text
-    via `save_harness_text`) plus agent/bot/Mixy/sub-agent definitions (edit
-    persona/body, reset shipped starter to default — UI-only — and add/delete
-    custom sub-agents; also editable via
-    `read/create/save/delete/restore_definition`, Mixy as agent `lead` with
-    body/persona only, and Workflows / Agent profile).
-- Settings → Authentication (desktop only): every saved login Browser Use may
-  use, with imports and the auto sign-in, save-chat-logins and HID switches.
-  Passwords and authenticator keys are entered only here.
-- Settings → Context: Let AI rename sessions, auto-compact (also on model
-  change, summary model), auto-clear and Anthropic cache warming.
-- Settings → Model management: "Show in /model" and favorites per model.
-- Settings → Theme (one page): System / Dark / Light (`theme: "white"`) or a
-  skin picture (plate, accent, photo, transparency), imported JSON color
-  themes (about 26 color roles; import/export/remove are UI-only), installed
-  fonts, font sizes and chat text size. Saved on this device only. First-run
-  setup has a Theme step with the same System / Dark / Light / skin choice.
-- Settings → Bots: Regular check-ins and their interval, Reactions
-  (`set_heartbeat_enabled`, `set_heartbeat_interval`, `set_reactions_enabled`,
-  every surface). Desktop only: the representative bot overlay, a small
-  window with the representative bot that opens a quick message to it. On
-  by default; options: enable, Position (4-way: pinned above the message box
-  (default), pinned here, free in the app window, free on screen), keep above
-  other windows (default off), collapse bubble, auto-advance long replies,
-  close replies automatically, size, and reset position (UI-only). The
-  overlay's right-click menu has the same options. Saved on this PC.
-- Settings → Providers: API-key and OAuth authentication, custom provider
-  registration, per-account usage caps (`set_provider_account`
-  `usageCap`), and Usage limits (resume automatically). A custom provider's
-  model list waits up to 60 s, can be skipped, and then takes model ids typed
-  by hand. Local models are managed in the Local Provider Built-in detail.
-- Workflows route editors (Main and agent routes): the account a route is
-  pinned to (`route.account` of `set_route` / `set_agent_route`).
-- Skills (activity rail): a skill's user-only switch (`set_disabled_skills`
-  `userOnly`).
-- Settings → Connection (desktop only): web-app pairing, this PC's name and
-  the remote-access switch, connected devices (rename, Disconnect all), "PCs
-  I opened", SSH servers (per-server settings, server logins, cleanup), and
-  "Reopen server windows". Only `revoke_linked_device` has a tool action.
-  SSH connect: the address dialog's collapsed "Advanced options" take a login
-  key file (typed or browsed) and a default server folder; the key file is
-  used for every later connection to that server (reconnects included), and a
-  server is saved only after a connection with those settings worked. A server
-  that is connected already refuses a changed key or folder: disconnect first.
-  Per-server "Model login" is "This PC's accounts" (the default; models run
-  through this PC, only while it is connected) or "Server accounts" (models run
-  with the logins signed in on the server). "Manage server logins" (Server
-  accounts, connected server) logs a provider in or out on the server; an API
-  key saved there is kept in a private file (owner-only) when the server has
-  no keychain, as on Linux. Changing the model login restarts the server's
-  Coy after one confirmation and stops its running sessions.
-- Settings → System: update and auto-update, keep-awake, run in background after the window
-  closes, and Doctor.
-- Settings → Developer options: data-driven sections (approvals, risk-gated
-  providers); read them with `status developer`.
-- Projects: Project registration, name, Project Memories, and Common Memory.
-- Workflows: workflow packs, Main and Web Search defaults, and agent editing.
-- Extensions → Extensions tab: Built-in cards (including Git & GitHub, Media
-  generation and its Default generator) and plugins.
-- Extensions → Connectors tab: MCP servers and catalog connectors (Gmail
-  connects only with an app password; Calendar and Drive offer "Use my
-  Google key"), plus Custom connectors (including plugin MCP servers).
-- Skills (activity rail): skills.
+- General
+  - About you: how the user is addressed, development experience, response
+    language, output style (`set_profile`, `set_output_style`).
+  - Keep system awake while working; Window and tray: what closing the last
+    window does, and starting in the tray at sign-in.
+  - Network: how AI services are reached, and a check of the connection
+    (`set_network_proxy`; the check is in the UI only).
+  - The shell that runs commands, on Windows (`set_system_shell`).
+  - Conversation: the message list beside the chat. Page tab: websites in page
+    tabs, the Gecko engine, cookies and site data. In the UI only.
+  - Prompt cache (`set_prompt_cache`), Context size, Compaction
+    (`set_compaction`).
+  - Sessions: archiving idle ones and deleting archived ones
+    (`set_desktop_settings`). Task folders: deleting those no longer needed
+    (`set_worktree_settings`).
+- Providers: subscription sign-ins, API keys, custom providers and their
+  models. Secrets are entered here and nowhere else.
+- Usage: plan limits, credits, tokens and cost, and "Continue when the limit
+  resets" (`set_quota_auto_resume`).
+- Instructions
+  - Base instructions: the texts every model gets, which can be edited, turned
+    off and reset; the user's own texts; which instruction files are read
+    (`set_instruction_files`).
+  - Model instructions: a text of the user's own, a skill or plugins for one
+    model or a family of models.
+- Auto mode (`set_auto_mode`) and Command permissions (`set_command_rules`).
+- Ultracode: its limits, guide and directives.
+- Phone: letting phones connect, pairing over the network or a USB cable, and
+  the paired phones. In the UI only.
+- MCP: servers, their sign-ins, and which agents have them.
+- Agents: the Lead's plugins, built-in agents, sub-agents with their models
+  and fallback models, and "When a safeguard stops an answer"
+  (`set_when_stopped`).
+- Skills and plugins: the user's skills, built-in ones, marketplaces, plugins
+  and which agents have them.
+- Notifications: what to notify, quiet hours, taskbar flash, a test
+  notification.
+- Appearance: theme (System, Dark, Light), interface and code font, sizes
+  (`set_appearance`).
+- Storage: the size of each kind of data, and deleting it by choice. In the UI
+  only.
+- About: updates, the installed folder and the folder of conversations and
+  settings, "Check for problems", licenses.
 
-Provider authentication is intentionally hidden from the remote web app; guide
-the user to Desktop.
+Beside the conversation: files, changes, pull requests, a terminal and page
+tabs. In the message field: model, effort, the context, attachments and `/`
+commands. A paired phone has pages of its own for most settings of this
+computer; signing in and entering secrets stay here.
+
+## What has no page
+
+These work and are changed with `setup` alone. Say so when the user looks for
+them: the Web Search model, workflow packs and delegation mode, the memory
+switches, built-in features (Git, Office, Browser, Computer, voice, Visualize,
+Media generation), local models, favorite and hidden models, the Projects a
+skill or plugin is limited to, hook rules, cache warming, worktree defaults
+other than the cleanup, developer options, bots and their check-ins.
 
 ## Desktop-backed settings
 
-`set_desktop_settings`, `set_appearance`, `set_activity_rail_pins`,
-`save_project`, `remove_project`, `revoke_linked_device`, and Browser/Computer
-install or toggles run through the attached Desktop; the receipt identifies
-`scope:desktop-host`.
+`set_desktop_settings` and `set_appearance` run in the desktop app that shows
+this conversation; the receipt says `scope:desktop-host`. Without one they
+fail, and nothing is changed.
 
-Computer observe-only and background Memory cycles (`set_recap_enabled`)
-have no settings control in either app; setup is their only supported route.
-Usage pin, the short + long rail bars, expanded accounts and rail slots live
-in the usage card's flyout menu on the activity rail (with the percentage
-under each bar, `usageRailPercent`).
+## What only the user does
 
-Schedules/webhooks and workflow/agent/skill definitions use their runtime
-actions directly. These do not require clicking their Desktop rails.
-
-## User-operated UI handoffs
-
-The setup tool does not mutate:
-
-- API keys, OAuth, and GitHub CLI connection;
-- turning on the developer option "Allow all actions" (only the person turns
-  it on; `set_developer_option` can turn it off);
-- pinning a connector-credit media lane (such as Dreamina) as the default
-  generator (`set_media_default` refuses it; the user sets it in Extensions →
-  Media generation);
-- custom provider registration and edits (non-secret fields included), group
-  room options, bot persona and avatar, import conversations, reset overlay
-  position, SSH and remote-access settings, sidebar/list ordering (except bot order,
-  `set_bot_order`) and other
-  per-device view state;
-- MCP server OAuth sign-in and sign-out (Desktop MCP list/editor; remote
-  windows paste the redirect address);
-- Harness configuration UI-only controls (Settings → Harness configuration):
-  toggling, reordering, or resetting shared system rules (plus add/delete the
-  user's own system rules), shared role files and model instructions (plus
-  add/delete custom); toggling, clearing `common`, or adding/deleting
-  per-project `<slug>` instructions (no built-in default); per-tool exclusions
-  (Tool use); prompt preview; and resetting a shipped starter agent definition
-  to default. Editing an existing text (and Mixy's instructions or persona) is
-  also `save_harness_text` / `save_definition`, only when the user explicitly
-  asked for that change;
-- notification permission and subscription on the receiving device;
-- web-app pairing credentials and OS permission dialogs;
-- importing, exporting or removing a JSON color theme file, choosing a skin or
-  custom skin picture (plate, accent, photo), and the Lead's pixel face
-  (stored on the host as `leadAvatar`, edited from the Desktop or a paired
-  client, and shared by all of them; bots and Mixy have per-bot avatars in
-  the bot profile editor; only the Workflows agent editor has none);
-- approval grants ("항상 허용" is per feature and per bot, never for payment,
-  permanent delete, Lead, workflow, Mixy link, group rooms or schedules) and
-  browser action confirmations (`COY_BROWSER_CONFIRM_ACTIONS`,
-  `COY_BROWSER_CONFIRM_SUBMIT`; see the browser-use skill);
-- widening an agent's authority: action permission `allow`, a connector
-  switched back on for an agent or Project (setup only narrows them; a
-  single connector tool's widening asks the user on an approval card);
-- the remote-access switch ("Use this PC from other devices") and this PC's
-  name: turning it off from a phone would cut that phone off mid-session;
-- permanently deleting an archived bot (Sessions → Archived → delete);
-- the stopped turn's Resume after `continue_in_model`, and the quota card's
-  other-account switch.
+- Signing in, entering API keys and other secrets, custom providers.
+- The sign-in of an MCP server: the page MCP leads through it.
+- Pairing a phone, and answering what the operating system asks.
+- Turning on the developer option "Allow all actions".
+- Widening what an agent may do: an action permission `allow`, a connector
+  switched back on.
+- Deleting data on the page Storage, installing an update, restarting.
 
 Use `open` where a target exists, then let the user act.

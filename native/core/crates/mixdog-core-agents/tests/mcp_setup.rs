@@ -343,6 +343,33 @@ async fn servers_are_added_edited_toggled_and_removed_through_the_mcp_service() 
 }
 
 #[tokio::test]
+async fn a_connector_is_connected_in_ways_that_coy_has() {
+    let f = fixture();
+    let ask = |id: &str| run(&f, json!({"action": "connect_connector", "connector": id}));
+    let notion = ask("notion").await.unwrap();
+    assert_eq!((&notion["connected"], &notion["backend"]), (&json!(false), &json!("oauth")));
+    let said = |answer: &Value| answer["note"].as_str().unwrap().to_owned();
+    assert!(said(&notion).contains("add_mcp_server (name notion, url https://mcp.notion.com/mcp), then open mcp"), "{notion}");
+    // Once it is added on that word, or by hand, it is known by its address.
+    run(&f, json!({"action": "add_mcp_server", "server": {"name": "notion", "url": "https://mcp.notion.com/mcp"}})).await.unwrap();
+    run(&f, json!({"action": "add_mcp_server", "server": {"name": "bugs", "url": "https://mcp.sentry.dev/mcp/"}})).await.unwrap();
+    for (id, server) in [("notion", "notion"), ("sentry", "bugs")] {
+        let added = ask(id).await.unwrap();
+        assert_eq!((&added["server"], &added["connected"]), (&json!(server), &json!(false)));
+        assert!(said(&added).contains("is among the servers and not connected: open mcp"), "{added}");
+    }
+    assert!(ask("linear").await.unwrap().get("server").is_none());
+    // A key stays with the person.
+    for (id, there) in [("stripe", "the address https://mcp.stripe.com and the key"), ("postgres", "the variable POSTGRES_MCP_CONNECTION_STRING")] {
+        let note = said(&ask(id).await.unwrap());
+        assert!(note.contains("must not come into the conversation") && note.contains(there), "{note}");
+    }
+    // Google signs nobody in without a client of Coy's own, and there is none.
+    assert_eq!(said(&ask("google-drive").await.unwrap()), "Coy cannot connect Google Drive yet. Tell the user so.");
+    assert!(ask("slack").await.unwrap_err().starts_with("connector must be one of airtable"));
+}
+
+#[tokio::test]
 async fn skills_and_plugins_actions_reach_their_services_with_the_runtime_api_parameters() {
     let f = fixture();
     let skills = run(&f, json!({"action": "set_disabled_skills", "skills": [" a ", "", "b"]})).await.unwrap();

@@ -615,7 +615,7 @@ mod tests {
         let to_sign_in = "To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable";
         let elsewhere = "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`";
         for (said, refusal) in [
-            ("GitHub CLI is not installed. Open Extensions → Plugin → Git & GitHub to install and connect it.", Refusal::NoGh),
+            ("GitHub CLI is not installed. Install it and sign in with `gh auth login`.", Refusal::NoGh),
             (to_sign_in, Refusal::SignIn),
             ("HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login", Refusal::SignIn),
             (elsewhere, Refusal::NoRemote),

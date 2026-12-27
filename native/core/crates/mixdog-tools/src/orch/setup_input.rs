@@ -124,7 +124,10 @@ pub fn validate(args: &Value, schema: &Value) -> Result<(), ToolError> {
     };
     let action = given;
     if action == "connect_connector" && args.get("connector").and_then(Value::as_str).is_some_and(|c| mixdog_js::js_trim(c).to_lowercase() == "github") {
-        return Err(refuse("GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell or Settings → Git.".to_owned()));
+        return Err(refuse("GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell.".to_owned()));
+    }
+    if action == "set_appearance" && args["appearance"].get("displayLanguage").is_some() {
+        return Err(refuse("Coy has no displayLanguage".to_owned()));
     }
     let empty = Map::new();
     let object = args.as_object().unwrap_or(&empty);
@@ -216,7 +219,7 @@ mod tests {
         let table: Map<String, Value> = serde_json::from_str(ACTION_FIELDS).unwrap();
         let sample = |action: &str, field: &str| -> Value {
             match field {
-                "target" => json!("workflow"),
+                "target" => json!("providers"),
                 "route" => json!({"provider": "openai", "model": "gpt-5"}),
                 "agent" => json!("lead"),
                 "workflow" | "style" | "provider" | "model" | "name" | "modelId" | "jobId" | "query" | "repository" | "previewId" | "confirmationToken"
@@ -252,8 +255,6 @@ mod tests {
                 "webhook" => json!({"enabled": false}),
                 "desktop" => json!({"keepAwake": false}),
                 "appearance" => json!({"theme": "dark"}),
-                "project" => json!({"path": "/tmp/project"}),
-                "activityRailPins" => json!(["sessions"]),
                 "hookRule" => json!({"action": "ask"}),
                 "ruleIndex" => json!(0),
                 "vocabulary" => json!(["Coy"]),

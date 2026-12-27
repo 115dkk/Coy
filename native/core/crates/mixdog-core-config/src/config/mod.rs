@@ -134,6 +134,7 @@ pub use harness::ModelRuleSpec;
 pub use notifications::PairedClient;
 pub use notifications::unstored_device;
 pub use output_style::OutputStyles;
+pub use schema::SESSION_AUTO_DELETE_DAY_CHOICES;
 pub use settings::NoEffects;
 pub use settings::Settings;
 pub use settings::SettingsEffects;

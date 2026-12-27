@@ -82,6 +82,7 @@ pub mod search_field;
 pub mod sent_words;
 pub mod session_search;
 pub mod settings;
+mod setup;
 pub mod shell;
 pub mod silent;
 pub mod skills;

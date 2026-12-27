@@ -350,6 +350,7 @@ enum class Action(val tools: Set<String>, val noun: Int) {
     Edit(setOf("edit", "write", "multi_edit", "apply_patch", "patch", "notebook_edit"), R.string.edit_files),
     Network(setOf("web_fetch", "web_search", "fetch", "http"), R.string.network_request),
     Phone(setOf("send_to_phone"), R.string.send_to_phone),
+    Setup(setOf("setup"), R.string.core_setup),
     ;
 
     companion object {

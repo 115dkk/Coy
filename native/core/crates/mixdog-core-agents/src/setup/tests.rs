@@ -101,10 +101,6 @@ impl SetupDesktop for Desktop {
         }
         Ok(DesktopAnswer::Unclaimed("setup: no attached Desktop surface; nothing was changed".into()))
     }
-
-    async fn open(&self, _: &ThreadId, _: &str) -> bool {
-        false
-    }
 }
 
 struct Voice(Arc<World>);

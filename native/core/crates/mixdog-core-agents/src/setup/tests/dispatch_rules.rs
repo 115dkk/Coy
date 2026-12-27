@@ -150,7 +150,7 @@ async fn a_harness_text_is_saved_only_from_mixy_or_the_persons_own_session_and_r
     let world = Arc::new(World::default());
     let service = gate(dir.path(), &world).await;
     let save = json!({ "action": "save_harness_text", "harnessText": { "group": "role", "id": "lead", "body": "b", "expectedRevision": "r" } });
-    let denied = "Only Mixy (the representative agent) or the user's own session can change harness instruction texts (setup save_harness_text); ask the user to do it with Mixy or in Settings → Harness configuration";
+    let denied = "Only Mixy (the representative agent) or the user's own session can change harness instruction texts (setup save_harness_text); ask the user to do it with Mixy or in Settings → Instructions";
     for (who, refusal) in [
         ("human", None),
         ("mixy_acting", None),
@@ -181,7 +181,7 @@ async fn the_github_connector_is_refused_before_anything_else_whoever_asks() {
     let dir = tempfile::tempdir().unwrap();
     let world = Arc::new(World::default());
     let service = gate(dir.path(), &world).await;
-    let message = "GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell or Settings → Git.";
+    let message = "GitHub uses the signed-in GitHub CLI; no connector needed. Use gh in the shell.";
     for who in ["human", "headless"] {
         as_caller(&world, who);
         for name in ["github", " GitHub "] {
@@ -231,19 +231,27 @@ async fn set_desktop(
 }
 
 #[tokio::test]
-async fn turning_a_saved_login_switch_on_runs_only_after_the_user_approves_once() {
-    for (key, name) in [("browserAutoSignIn", "Auto login"), ("saveChatLogins", "Save logins entered in chat")] {
-        let (result, asks) = set_desktop(json!({ key: false }), json!({ key: true }), answered(true)).await;
-        assert_eq!(result.unwrap()["desktopHandled"], "set_desktop_settings", "{key}");
-        assert_eq!(asks.len(), 1, "{key}");
-        assert_eq!(asks[0].reason.as_deref(), Some(format!("The agent wants to turn on: {name}").as_str()));
-        assert_eq!(asks[0].payload["args"]["desktop"], json!({ key: true }));
+async fn sessions_are_deleted_or_deleted_sooner_only_after_the_user_approves_once() {
+    // 13 is none of the choices, so nothing is deleted while it stands there.
+    let cases = [
+        (json!({}), 90),
+        (json!({ "sessionAutoDeleteDays": 0 }), 30),
+        (json!({ "sessionAutoDeleteDays": 90 }), 7),
+        (json!({ "sessionAutoDeleteDays": 13 }), 30),
+    ];
+    for (stored, days) in cases {
+        let patch = json!({ "keepAwake": true, "sessionAutoDeleteDays": days });
+        let (result, asks) = set_desktop(stored, patch.clone(), answered(true)).await;
+        assert_eq!(result.unwrap()["desktopHandled"], "set_desktop_settings", "{days}");
+        assert_eq!(asks.len(), 1, "{days}");
+        assert!(asks[0].reason.as_deref().unwrap().starts_with(&format!("A session is deleted for good {days} days after it was archived.")));
+        assert_eq!(asks[0].payload["args"]["desktop"], patch);
         assert!(asks[0].remember.is_empty() && asks[0].payload["grantAction"].is_null(), "nothing is remembered");
     }
 }
 
 #[tokio::test]
-async fn a_saved_login_switch_the_user_did_not_approve_keeps_the_whole_change_out() {
+async fn a_deletion_the_user_did_not_approve_keeps_the_whole_change_out() {
     use mixdog_protocol::ApprovalResolution;
     for (answer, why) in [
         (answered(false), "the user did not approve it"),
@@ -251,33 +259,46 @@ async fn a_saved_login_switch_the_user_did_not_approve_keeps_the_whole_change_ou
         (ApprovalResolution::TimedOut { at: 1 }, "the approval card timed out"),
         (ApprovalResolution::Unavailable { at: 1 }, "nobody is here to approve it"),
     ] {
-        let (result, _) = set_desktop(json!({ "browserAutoSignIn": false }), json!({ "keepAwake": true, "browserAutoSignIn": true }), answer).await;
-        assert_eq!(result.unwrap_err(), format!("Auto login stays off and nothing was changed: {why}. The user can turn it on in Settings → Authentication."));
+        let (result, _) = set_desktop(json!({}), json!({ "keepAwake": true, "sessionAutoDeleteDays": 30 }), answer).await;
+        let expected = format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → General.");
+        assert_eq!(result.unwrap_err(), expected);
     }
 }
 
 #[tokio::test]
-async fn turning_a_saved_login_switch_on_outside_a_turn_is_refused() {
+async fn a_deletion_asked_for_outside_a_turn_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let world = Arc::new(World::default());
     as_caller(&world, "human");
-    let (service, ..) = settings_service(dir.path(), json!({ "agent": {}, "desktop": { "browserAutoSignIn": false } }), &world, false).await;
-    let args = json!({ "action": "set_desktop_settings", "desktop": { "browserAutoSignIn": true } });
+    let (service, ..) = settings_service(dir.path(), json!({ "agent": {} }), &world, false).await;
+    let args = json!({ "action": "set_desktop_settings", "desktop": { "sessionAutoDeleteDays": 7 } });
     assert!(settings_call(&service, &args).await.unwrap_err().contains("nobody is here to approve it"));
 }
 
 #[tokio::test]
-async fn turning_a_saved_login_switch_off_or_leaving_it_on_asks_nobody() {
-    for (stored, patch) in [
-        (json!({}), json!({ "browserAutoSignIn": false, "saveChatLogins": false })),
-        (json!({ "browserAutoSignIn": false }), json!({ "browserAutoSignIn": false })),
-        (json!({}), json!({ "browserAutoSignIn": true })),
-        (json!({ "browserAutoSignIn": false }), json!({ "keepAwake": true })),
-    ] {
-        let (result, asks) = set_desktop(stored, patch.clone(), answered(false)).await;
+async fn keeping_sessions_longer_and_the_other_habits_ask_nobody() {
+    let stored = json!({ "sessionAutoDeleteDays": 30 });
+    for patch in
+        [json!({ "sessionAutoDeleteDays": 0 }), json!({ "sessionAutoDeleteDays": 30 }), json!({ "sessionAutoDeleteDays": 90 }), json!({ "keepAwake": true })]
+    {
+        let (result, asks) = set_desktop(stored.clone(), patch.clone(), answered(false)).await;
         assert_eq!(result.unwrap()["echo"]["desktop"], patch);
         assert!(asks.is_empty(), "{patch}");
     }
+}
+
+#[tokio::test]
+async fn the_pages_and_domains_match_the_tool_and_an_unattended_open_gives_directions() {
+    let schema = mixdog_tools::orch::setup_input::input_schema();
+    let props = &schema["properties"];
+    assert_eq!(props["target"]["enum"], json!(OPEN_TARGETS.map(|(name, _)| name)));
+    assert_eq!(props["domain"]["enum"], json!(status::STATUS_DOMAINS));
+    let dir = tempfile::tempdir().unwrap();
+    let service = gate(dir.path(), &Arc::new(World::default())).await;
+    let answer = settings_call(&service, &json!({ "action": "open", "target": "profile" })).await.unwrap();
+    assert_eq!(answer["opened"], false);
+    assert!(answer.get("page").is_none());
+    assert!(answer["note"].as_str().unwrap().ends_with("Settings → General"));
 }
 
 #[tokio::test]

@@ -94,7 +94,7 @@ pub async fn run_text(runner: &dyn GhRunner, command: &GhCommand, cwd: &Path, ca
         Err(ScmFailure::Unavailable { .. }) => {
             return Err(ScmFailure::Command {
                 domain: GITHUB_DOMAIN,
-                text: "GitHub CLI is not installed. Open Extensions → Plugin → Git & GitHub to install and connect it.".into(),
+                text: "GitHub CLI is not installed. Install it and sign in with `gh auth login`.".into(),
             });
         }
         Err(other) => return Err(other),

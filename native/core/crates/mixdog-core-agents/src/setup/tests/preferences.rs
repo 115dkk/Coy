@@ -162,8 +162,8 @@ async fn a_notification_write_for_an_unpaired_device_or_a_value_out_of_range_is_
     let (_dir, service, config, _, _) = setup().await;
     let call = |name: &str, notifications: Value| json!({ "action": "set_notification_preferences", "name": name, "notifications": notifications });
     for (args, wanted) in [
-        (call("tablet", json!({ "scope": "off" })), "Settings → Connection"),
-        (call("gone", json!({ "scope": "off" })), "Settings → Connection"),
+        (call("tablet", json!({ "scope": "off" })), "Settings → Phone"),
+        (call("gone", json!({ "scope": "off" })), "Settings → Phone"),
         (call("phone1", json!({ "scope": "everyone" })), "all (every conversation), bots (bot chats only), off"),
         (call("phone1", json!({ "events": { "typing": true } })), "finished, question, approval and error, each true or false"),
         (call("phone1", json!({ "quietHours": { "start": "25:00" } })), "00:00 to 23:59"),

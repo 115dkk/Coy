@@ -17,6 +17,7 @@ use serde_json::json;
 
 use crate::connectors::Backend;
 use crate::connectors::CATALOG;
+use crate::connectors::Connector;
 use crate::connectors::connector;
 use crate::extension_service::field;
 use crate::plugin_admin::clean;
@@ -355,6 +356,32 @@ pub async fn run(action: &str, args: &Value, rt: &dyn SetupRuntime) -> Result<Va
     }
 }
 
+/// Coy shows no card for a connector. It is added like any other server, and the page of the MCP servers leads through the sign-in or takes the key.
+fn how_to_connect(entry: &Connector, added: bool) -> String {
+    let (id, name) = (entry.id, entry.name);
+    let by_hand = "The key must not come into the conversation: open mcp, and the user adds a server there with";
+    match entry.backend {
+        _ if entry.google_scopes.is_some() => format!("Coy cannot connect {name} yet. Tell the user so."),
+        _ if added => format!("{name} is among the servers and not connected: open mcp, and the user connects it there."),
+        Backend::OAuth { url } => {
+            format!("{name} is not connected. Add it with add_mcp_server (name {id}, url {url}), then open mcp: the user signs in there.")
+        }
+        Backend::ApiKey { url: Some(url), .. } => format!("{name} is not connected and needs a key. {by_hand} the address {url} and the key."),
+        Backend::ApiKey { command, args, env, .. } => {
+            format!("{name} is not connected and needs a key. {by_hand} the command `{command} {}` and the variable {env}.", args.join(" "))
+        }
+    }
+}
+
+/// Whether the server of `answer` (`mcp/getMcpServerConfig`) is the catalog's `entry`: it has its address, or runs its program.
+fn is_of(entry: &Connector, answer: &Value) -> bool {
+    let config = field(answer, "config");
+    match entry.backend {
+        Backend::OAuth { url } | Backend::ApiKey { url: Some(url), .. } => clean(field(config, "url")).trim_end_matches('/') == url,
+        Backend::ApiKey { args, .. } => field(config, "args").as_array().is_some_and(|given| args.iter().all(|arg| given.contains(&json!(arg)))),
+    }
+}
+
 async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<Value, String> {
     let wanted = require_text(field(args, "connector"), "connector")?;
     let Some(entry) = connector(&wanted) else {
@@ -362,7 +389,14 @@ async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<V
         return Err(format!("connector must be one of {}", ids.join(", ")));
     };
     let status = rt.mcp_status().await?;
-    let server = field(&status, "servers").as_array().and_then(|rows| rows.iter().find(|row| field(row, "connector") == &json!(entry.id)));
+    let servers = field(&status, "servers").as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut server = servers.iter().find(|row| field(row, "connector") == &json!(entry.id));
+    // One that was added by hand, or on the note's word, states no connector.
+    for row in servers.iter().filter(|row| !truthy(field(row, "connector"))) {
+        if server.is_none() && is_of(entry, &rt.mcp_server_config(field(row, "name")).await.unwrap_or_default()) {
+            server = Some(row);
+        }
+    }
     let connected = server.is_some_and(|s| field(s, "connected") == &json!(true));
     let mut out = Map::new();
     out.insert("connector".to_owned(), json!(entry.id));
@@ -378,17 +412,7 @@ async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<V
         out.insert("server".to_owned(), field(server, "name").clone());
     }
     out.insert("connected".to_owned(), json!(connected));
-    out.insert(
-        "note".to_owned(),
-        json!(if connected {
-            format!("{} is already connected.", entry.name)
-        } else {
-            format!(
-                "A connect card for {} is shown in this conversation; the user presses it (Desktop: Extensions → 커넥터). Check status mcp afterwards.",
-                entry.name
-            )
-        }),
-    );
+    out.insert("note".to_owned(), json!(if connected { format!("{} is already connected.", entry.name) } else { how_to_connect(entry, server.is_some()) }));
     Ok(Value::Object(out))
 }
 

@@ -597,10 +597,35 @@ impl Shell {
         self.tabs.iter().any(|tab| tab.thread_id.as_deref() == Some(thread))
     }
 
-    /// The session the person is looking at: the open one, while the window is in front and shows it.
-    fn on_screen(&self, cx: &App) -> Option<&String> {
-        let shown = self.in_front && self.page == Page::Sessions && self.gate.is_none() && self.wizard.is_none() && self.bench.read(cx).shows_conversation();
+    /// An open conversation need not be in the foreground for setup.
+    pub(crate) fn shown_thread(&self, cx: &App) -> Option<&String> {
+        let shown = self.page == Page::Sessions && self.gate.is_none() && self.wizard.is_none() && self.bench.read(cx).shows_conversation();
         self.tabs.get(self.active).filter(|_| shown)?.thread_id.as_ref()
+    }
+
+    fn on_screen(&self, cx: &App) -> Option<&String> {
+        self.shown_thread(cx).filter(|_| self.in_front)
+    }
+
+    pub(crate) fn open_for_setup(&mut self, command: crate::commands::Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        use crate::commands::Command;
+        match command {
+            Command::Settings => self.show_page(Page::Settings, cx),
+            Command::Page(category) => self.show_settings(category, cx),
+            Command::Automations => self.show_automations(None, window, cx),
+            Command::Model | Command::Context => {
+                let Some(thread) = self.active_thread() else { return false };
+                if command == Command::Context && self.core.as_ref().and_then(|core| core.model.context(thread)).is_none() {
+                    return false;
+                }
+                if command == Command::Model && (self.blocked_reason(cx).is_some() || self.undoing(thread, cx).is_some()) {
+                    return false;
+                }
+                self.tabs[self.active].composer.update(cx, |composer, cx| composer.give(command, false, window, cx));
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Tells the program which session that is, and it the core.
@@ -1898,6 +1923,7 @@ impl Shell {
                                 PlateIcon::File => Icon::new(IconName::FileText),
                                 PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
                                 PlateIcon::Phone => Icon::new(gpui_kit::assets::IconName::Smartphone),
+                                PlateIcon::Setup => Icon::new(gpui_kit::assets::IconName::Wrench),
                             };
                             frame.child(
                                 h_flex()

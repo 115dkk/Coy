@@ -95,7 +95,7 @@ pub const GIT_CONFIG_KEY: &str = "gitConfig";
 /// The body of the `reviewDiff` publication, the app-wide tell to read the review again: Node's `turn-review-changed` carries no
 /// data, and the windows read nothing from it.
 pub const REVIEW_REREAD: &[u8] = b"{}";
-const GATE_OFF: &str = "Enable Git & GitHub in Extensions → Plugin before using GitHub actions.";
+const GATE_OFF: &str = "Git and GitHub are switched off (setup: set_builtin_enabled with the name git).";
 /// The id of a `git/watch`'s folder watch on the core's `FolderWatcher` is this prefix, the watch's number and its key
 /// (`scm.git:<n>:<key>`): a watch made again after the last unwatch never shares its id with the one still being ended.
 const FOLDER_WATCH_PREFIX: &str = "scm.git:";

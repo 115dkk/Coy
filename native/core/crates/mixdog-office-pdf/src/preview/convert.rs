@@ -54,10 +54,7 @@ fn password_corrupt() -> PreviewError {
 }
 
 fn preview_unavailable() -> PreviewError {
-    PreviewError::coded(
-        "Previewing Office files needs LibreOffice or Microsoft Office, and neither was found. To install LibreOffice, open Extensions → Built-in → Office and choose Install, then try again.",
-        OFFICE_PREVIEW_UNAVAILABLE,
-    )
+    PreviewError::coded("Previewing Office files needs LibreOffice or Microsoft Office, and neither was found.", OFFICE_PREVIEW_UNAVAILABLE)
 }
 
 /// `String(value)` of a host's `error` member.
