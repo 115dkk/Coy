@@ -54,7 +54,12 @@
     <string name="channel_requests">허용 요청</string>
     <string name="channel_staying">연결 상태</string>
     <string name="close">닫기</string>
+    <string name="command_answer">커맨드 답변 입력</string>
+    <string name="command_deaf">지금 실행 상태로는 답할 수 없습니다.</string>
     <string name="command_permissions">명령어 권한</string>
+    <string name="command_run_again">다시 실행하면 여기서 묻습니다.</string>
+    <string name="command_waits">입력을 기다리는 커맨드</string>
+    <string name="command_yes_no">커맨드의 질문</string>
     <string name="compacted">대화 압축 완료</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
@@ -479,7 +484,6 @@
     <string name="core_instructions">지침</string>
     <string name="core_instructions_that_define_how_this_agent_works">이 에이전트의 동작을 정의하는 지침입니다.</string>
     <string name="core_instructions_that_define_how_this_skill_works">이 스킬의 동작을 정의하는 지침입니다.</string>
-    <string name="core_interrupted">중단됨</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">질문 하나에만 답하며, 호출 인수는 이 모델의 프로바이더에도 전송됩니다. 답하지 못하면 2차 판정관이 판정합니다.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">메시지에서 분명히 요청하지 않았다면 이런 호출을 막습니다.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">대화 내용과 관계없이 이런 호출을 막습니다.</string>
@@ -537,6 +541,7 @@
     <string name="core_network">네트워크</string>
     <string name="core_never">사용 안 함</string>
     <string name="core_new_tasks_start_with_ultracode">새 작업을 시작할 때 울트라코드 켜기</string>
+    <string name="core_no_answer">답변 없음</string>
     <string name="core_no_configured_model_matches">현재 설정된 모델 중 맞는 게 없음</string>
     <string name="core_no_list_of_decision_models_from_providers">판정 전용 모델 목록을 받지 못한 프로바이더: %1$s</string>
     <string name="core_no_output">출력 없음</string>
@@ -688,7 +693,6 @@
     <string name="core_still_notify_questions_and_approvals">질문·승인 요청은 받기</string>
     <string name="core_stop_agent">에이전트 중단</string>
     <string name="core_stop_background_task">백그라운드 작업 중단</string>
-    <string name="core_stop_command">커맨드 중단</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">중단 훅 계속 진행 한도(%1$s회)에 도달하여 턴을 종료합니다.</string>
     <string name="core_sub_agents">하위 에이전트</string>
     <string name="core_summarize">요약하기</string>
@@ -910,6 +914,9 @@
     <string name="dismissed">답하지 않고 닫았습니다</string>
     <string name="edit_files">파일 편집</string>
     <string name="effort">추론 강도</string>
+    <string name="enter">입력</string>
+    <string name="enter_code">인증 코드 입력</string>
+    <string name="enter_password">비밀번호 입력</string>
     <string name="enter_secret">비밀 값 입력</string>
     <string name="failed">실패</string>
     <string name="file">파일</string>
@@ -1005,6 +1012,7 @@
     <string name="goes_on_at">%1$s에 계속 예정</string>
     <string name="goes_on_day">%1$s %2$s에 계속 예정</string>
     <string name="goes_on_tomorrow">내일 %1$s에 계속 예정</string>
+    <string name="hide_password">비밀번호 숨기기</string>
     <string name="home_empty">아직 작업이 없습니다</string>
     <string name="home_empty_how">아래에 시킬 일을 적으면 %1$s에서 시작합니다.</string>
     <plurals name="hours_ago">
@@ -1012,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s시간</string>
     <string name="increase">늘리기</string>
+    <string name="interrupted">중단됨</string>
     <string name="just_now">방금</string>
     <string name="keep_connected">계속 연결해 두기</string>
     <string name="keep_connected_why">진행 중인 작업이 없어도 연결을 유지해 새 요청을 바로 알립니다. 배터리를 더 사용합니다.</string>
@@ -1063,6 +1072,7 @@
     <string name="name">이름</string>
     <string name="network_request">네트워크 요청</string>
     <string name="new_task">새 작업</string>
+    <string name="no">아니요</string>
     <string name="no_longer_there">이미 삭제되었거나 다른 곳으로 옮겨졌습니다.</string>
     <string name="no_network">휴대폰이 네트워크에 연결되어 있지 않습니다</string>
     <string name="no_project">프로젝트 없음</string>
@@ -1127,6 +1137,7 @@
     <string name="pair_version">Coy의 버전이 서로 맞지 않습니다</string>
     <string name="pair_version_why">컴퓨터의 Coy와 이 앱을 모두 업데이트한 뒤 다시 연결하세요.</string>
     <string name="pair_where">컴퓨터의 Coy에서 설정 › 휴대폰을 열어 연결을 시작한 뒤, 화면에 나오는 코드를 비추세요.</string>
+    <string name="password">비밀번호</string>
     <string name="permission_request">권한 요청</string>
     <string name="phone_key">휴대폰의 연결 키를 사용할 수 없습니다</string>
     <string name="phone_key_why">휴대폰 잠금을 풀고 다시 시도하세요.</string>
@@ -1150,6 +1161,7 @@
     <string name="plan_updated">%1$s 전 업데이트됨</string>
     <string name="plan_warning">거의 다 쓴 한도: %1$s</string>
     <string name="preparing">준비 중</string>
+    <string name="private_answer">비공개</string>
     <plurals name="questions">
         <item quantity="other">질문 %1$d개</item>
     </plurals>
@@ -1181,6 +1193,7 @@
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>
     <string name="request_whole">전체 보기</string>
     <string name="reset_default">기본값으로</string>
+    <string name="run_again">다시 실행</string>
     <string name="run_command">커맨드 실행</string>
     <string name="save">저장</string>
     <string name="search_models">모델 검색</string>
@@ -1212,6 +1225,7 @@
         <item quantity="other">%1$d줄 모두 보기</item>
     </plurals>
     <string name="show_more">더 보기</string>
+    <string name="show_password">비밀번호 표시</string>
     <string name="start">시작</string>
     <string name="start_again">다시 시작</string>
     <string name="start_refused">작업을 시작하지 못했습니다</string>
@@ -1234,6 +1248,7 @@
         <item quantity="other">도구 %1$d개 사용</item>
     </plurals>
     <string name="stop">중지</string>
+    <string name="stop_command">커맨드 중단</string>
     <string name="switched_to">%1$s(으)로 전환</string>
     <string name="system">시스템</string>
     <string name="take_out">메시지에서 빼기</string>
@@ -1255,9 +1270,11 @@
     <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
+    <string name="typed_answer">답변</string>
     <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
+    <string name="verification_code">인증 코드</string>
     <string name="version">버전</string>
     <string name="version_there">Coy 버전</string>
     <string name="wait_not_cancelled">취소하지 못했습니다. 다시 시도하세요.</string>
@@ -1279,6 +1296,7 @@
     <string name="work_thinking">생각 중…</string>
     <string name="working">작업 중</string>
     <string name="working_as_of">%1$s까지 작업 중</string>
+    <string name="yes">예</string>
     <string name="yesterday">어제</string>
     <string name="language" translatable="false">ko</string>
 </resources>

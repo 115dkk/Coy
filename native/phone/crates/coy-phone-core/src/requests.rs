@@ -1,5 +1,10 @@
 //! What the core waits for the person to decide, and the person's answers.
 
+use std::fmt;
+use std::sync::Arc;
+
+pub use coy_presentation::asking::ShellPromptKind;
+use coy_presentation::asking::{self, CommandReply, ShellPrompt, ShellPromptAction};
 use coy_presentation::{Approval, ApprovalKind, Question};
 use mixdog_app_protocol::v2::approval::ToolApprovalKind;
 use mixdog_app_server_client::{RequestId, ServerRequest};
@@ -7,10 +12,10 @@ use mixdog_protocol::{ApprovalRemember, QuestionAnswer, ToolApprovalDecision};
 
 use crate::PhoneError;
 
-/// A card: a call that needs leave, or questions of an agent.
+/// A card: a call that needs leave, or questions of an agent or a command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The core's own number for it, which stays the same across its restarts and across connections.
+    /// The core's request id, or `command:` followed by the id of one question of a running command.
     pub id: String,
     /// The session that shows it; a sub-agent's request shows in the session it works for.
     pub session: String,
@@ -47,27 +52,102 @@ pub enum RequestKind {
         phone: Option<String>,
     },
     Questions(Vec<Question>),
+    /// A running command asks something, and the person's answer is typed for it.
+    Command(CommandQuestion),
     /// Something that is allowed at the core alone (a secret to type, its screen to take over): the phone can refuse it.
     AtTheCore {
         what: CoreOnly,
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandQuestion {
+    pub command: String,
+    /// The program's own words.
+    pub question: String,
+    /// The last lines that it wrote before it asked. Empty until they are read.
+    pub before: Vec<String>,
+    pub kind: ShellPromptKind,
+    /// The two words that a yes and a no are typed as; none for a question that spells no two.
+    pub yes_no: Option<(String, String)>,
+    /// `false`: nothing can be typed for it. It can be ended, or run again where it can ask with `can_run_again`.
+    pub takes_answer: bool,
+    pub can_run_again: bool,
+}
+
 /// What the person decided.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Answer {
     /// The call runs, this once.
     Allow,
     /// It runs, and its like is not asked about again, for as long as the request offers.
     AllowAlways,
     /// It does not run; the agent is told, with the reason when there is one.
-    Deny { reason: Option<String> },
+    Deny {
+        reason: Option<String>,
+    },
     /// One for each question in their order, `None` for one that was skipped. Without any answer it is [`Answer::Dismiss`].
     Answers(Vec<Option<QuestionAnswer>>),
     /// A message that answers the questions in the person's own words.
     Reply(String),
-    /// The questions are closed without an answer, and the agent goes on by its own judgment.
+    /// The questions are closed without an answer. A command goes on waiting, but asks no more this way.
     Dismiss,
+    /// One line for a command that asks. An empty one is Enter alone.
+    Type(String),
+    /// The same for a password, a code, or whatever else is not to be seen.
+    TypeSecret(String),
+    Stop,
+    /// The command is ended and run again where it can ask.
+    RunAgain,
+}
+
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Allow => "Allow",
+            Self::AllowAlways => "AllowAlways",
+            Self::Deny { .. } => "Deny(…)",
+            Self::Answers(_) => "Answers(…)",
+            Self::Reply(_) => "Reply(…)",
+            Self::Dismiss => "Dismiss",
+            Self::Type(_) => "Type(…)",
+            Self::TypeSecret(_) => "TypeSecret(…)",
+            Self::Stop => "Stop",
+            Self::RunAgain => "RunAgain",
+        })
+    }
+}
+
+pub(crate) const COMMAND: &str = "command:";
+
+struct Command {
+    prompt: Arc<ShellPrompt>,
+    before: Vec<String>,
+}
+
+impl Command {
+    fn request(&self) -> Request {
+        let prompt = &self.prompt;
+        let spelled = asking::yes_and_no(&prompt.question).filter(|_| prompt.kind == ShellPromptKind::YesNo);
+        let yes_no = spelled.map(|(yes, no)| (yes.into(), no.into()));
+        Request {
+            id: format!("{COMMAND}{}", prompt.prompt_id),
+            session: prompt.thread_id.to_string(),
+            kind: RequestKind::Command(CommandQuestion {
+                command: prompt.command.clone(),
+                question: prompt.question.clone(),
+                before: self.before.clone(),
+                kind: prompt.kind,
+                yes_no,
+                takes_answer: prompt.interactive,
+                can_run_again: prompt.can_run_interactively,
+            }),
+            reason: None,
+            folder: Some(prompt.cwd.clone()),
+            asked_at: prompt.asked_at,
+            expires_at: prompt.expires_at,
+        }
+    }
 }
 
 impl Request {
@@ -143,6 +223,8 @@ pub(crate) struct Asked {
     shown: Cards,
     /// What a new connection has brought so far, until all of it is there.
     coming: Option<Cards>,
+    /// The app feed replaces these together, independently of the redelivery of approvals.
+    commands: Vec<Command>,
 }
 
 /// Keep the display request beside the summary used for list marks, not the unbounded original arguments.
@@ -195,7 +277,50 @@ impl Asked {
         &self.shown.approvals
     }
 
+    pub fn asks_in(&self, session: &str) -> bool {
+        self.commands.iter().any(|command| asking::is_asked_in(&command.prompt, session))
+    }
+
+    /// Keep the lines already read, even over a reconnect. Only a new question needs a read.
+    pub fn commands(&mut self, prompts: Vec<Arc<ShellPrompt>>) -> Vec<Arc<ShellPrompt>> {
+        let mut new = Vec::new();
+        let mut previous = std::mem::take(&mut self.commands);
+        for prompt in prompts {
+            let before = if let Some(at) = previous.iter().position(|old| old.prompt.prompt_id == prompt.prompt_id) {
+                previous.swap_remove(at).before
+            } else {
+                new.push(prompt.clone());
+                Vec::new()
+            };
+            self.commands.push(Command { prompt, before });
+        }
+        new
+    }
+
+    pub fn lines(&mut self, id: &str, before: Vec<String>) {
+        if let Some(command) = self.commands.iter_mut().find(|command| command.prompt.prompt_id == id) {
+            command.before = before;
+        }
+    }
+
+    pub fn reply(&self, id: &str, answer: Answer) -> Result<CommandReply, PhoneError> {
+        let prompt = self.commands.iter().map(|command| &command.prompt).find(|prompt| prompt.prompt_id == id).ok_or(PhoneError::NotAsked)?;
+        // One terminal line, with the same limit as the core's shell jobs.
+        let takes = |line: &str| prompt.interactive && !line.chars().any(char::is_control) && line.encode_utf16().count() <= 4_096;
+        Ok(match answer {
+            Answer::Type(line) if !asking::is_secret(prompt.kind) && takes(&line) => CommandReply::Answer(line),
+            Answer::TypeSecret(line) if takes(&line) => CommandReply::Secret(line),
+            Answer::Stop => CommandReply::Act(ShellPromptAction::Stop),
+            Answer::RunAgain if prompt.can_run_interactively => CommandReply::Act(ShellPromptAction::RunInteractively),
+            Answer::Dismiss => CommandReply::Act(ShellPromptAction::Dismiss),
+            _ => return Err(PhoneError::WrongAnswer),
+        })
+    }
+
     pub fn requests(&self) -> Vec<Request> {
-        self.shown.requests.clone()
+        let mut requests = self.shown.requests.clone();
+        requests.extend(self.commands.iter().map(Command::request));
+        requests.sort_by_key(|request| request.asked_at);
+        requests
     }
 }

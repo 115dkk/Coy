@@ -54,7 +54,12 @@
     <string name="channel_requests">Запросы разрешений</string>
     <string name="channel_staying">Состояние подключения</string>
     <string name="close">Закрыть</string>
+    <string name="command_answer">Ответьте на вопрос команды</string>
+    <string name="command_deaf">В текущем запуске команда не может принять ответ.</string>
     <string name="command_permissions">Разрешения для команд</string>
+    <string name="command_run_again">После повторного запуска вопрос появится здесь.</string>
+    <string name="command_waits">Команда ожидает ввода</string>
+    <string name="command_yes_no">Ответьте «да» или «нет»</string>
     <string name="compacted">Беседа сжата</string>
     <string name="compacting">Сжатие беседы</string>
     <string name="computer_choice">Компьютер для работы</string>
@@ -563,7 +568,6 @@
     <string name="core_instructions">Инструкции</string>
     <string name="core_instructions_that_define_how_this_agent_works">Инструкции, определяющие работу этого агента.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Инструкции, определяющие работу этого навыка.</string>
-    <string name="core_interrupted">Прервано</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Отвечает на один вопрос, и его провайдер получает аргументы вызова. Если ответить не может, решает второй судья.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Модель блокирует эти вызовы, если вы прямо не попросили о них в сообщениях.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Модель блокирует эти вызовы независимо от содержания беседы.</string>
@@ -621,6 +625,7 @@
     <string name="core_network">Сеть</string>
     <string name="core_never">Никогда</string>
     <string name="core_new_tasks_start_with_ultracode">Начинать новые задачи с включённым Ultracode</string>
+    <string name="core_no_answer">Нет ответа</string>
     <string name="core_no_configured_model_matches">Ни одна настроенная модель не подходит</string>
     <string name="core_no_list_of_decision_models_from_providers">Нет списка моделей решений от: %1$s</string>
     <string name="core_no_output">Нет вывода</string>
@@ -775,7 +780,6 @@
     <string name="core_still_notify_questions_and_approvals">Уведомлять о вопросах и одобрениях</string>
     <string name="core_stop_agent">Остановка агента</string>
     <string name="core_stop_background_task">Остановка фоновой задачи</string>
-    <string name="core_stop_command">Остановка команды</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Достигнут лимит продолжений хука остановки (%1$s); ход завершается.</string>
     <string name="core_sub_agents">Субагенты</string>
     <string name="core_summarize">Кратко изложить</string>
@@ -997,6 +1001,9 @@
     <string name="dismissed">Закрыто без ответа</string>
     <string name="edit_files">Редактирование файлов</string>
     <string name="effort">Уровень рассуждений</string>
+    <string name="enter">Ввести</string>
+    <string name="enter_code">Введите код подтверждения</string>
+    <string name="enter_password">Введите пароль</string>
     <string name="enter_secret">Ввести секретное значение</string>
     <string name="failed">Сбой</string>
     <string name="file">Файл</string>
@@ -1101,6 +1108,7 @@
     <string name="goes_on_at">Продолжится в %1$s</string>
     <string name="goes_on_day">Продолжится: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Продолжится завтра в %1$s</string>
+    <string name="hide_password">Скрыть пароль</string>
     <string name="home_empty">Задач пока нет</string>
     <string name="home_empty_how">Напишите ниже, что нужно сделать. Coy начнёт работу на компьютере «%1$s».</string>
     <plurals name="hours_ago">
@@ -1111,6 +1119,7 @@
     </plurals>
     <string name="hours_short">%1$s ч</string>
     <string name="increase">Увеличить</string>
+    <string name="interrupted">Прервано</string>
     <string name="just_now">Только что</string>
     <string name="keep_connected">Поддерживать подключение</string>
     <string name="keep_connected_why">Связь сохраняется, даже когда нет активных задач. Новые запросы приходят сразу, но батарея разряжается быстрее.</string>
@@ -1165,6 +1174,7 @@
     <string name="name">Имя</string>
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
+    <string name="no">Нет</string>
     <string name="no_longer_there">Больше не существует.</string>
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
@@ -1229,6 +1239,7 @@
     <string name="pair_version">Версии Coy не совпадают</string>
     <string name="pair_version_why">Обновите Coy на компьютере и это приложение, затем подключитесь снова.</string>
     <string name="pair_where">В Coy на компьютере откройте «Настройки» › «Телефон» и начните подключение. Наведите камеру на появившийся код.</string>
+    <string name="password">Пароль</string>
     <string name="permission_request">Запрос разрешения</string>
     <string name="phone_key">Не удаётся использовать ключ подключения телефона</string>
     <string name="phone_key_why">Разблокируйте телефон и повторите попытку.</string>
@@ -1252,6 +1263,7 @@
     <string name="plan_updated">обновлено %1$s назад</string>
     <string name="plan_warning">Лимиты почти исчерпаны: %1$s</string>
     <string name="preparing">Подготовка</string>
+    <string name="private_answer">Приватный</string>
     <plurals name="questions">
         <item quantity="one">%1$d вопрос</item>
         <item quantity="few">%1$d вопроса</item>
@@ -1289,6 +1301,7 @@
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>
     <string name="request_whole">Показать целиком</string>
     <string name="reset_default">Сбросить по умолчанию</string>
+    <string name="run_again">Запустить снова</string>
     <string name="run_command">Выполнение команды</string>
     <string name="save">Сохранить</string>
     <string name="search_models">Искать модели</string>
@@ -1323,6 +1336,7 @@
         <item quantity="other">Показать %1$d строки</item>
     </plurals>
     <string name="show_more">Показать больше</string>
+    <string name="show_password">Показать пароль</string>
     <string name="start">Начать</string>
     <string name="start_again">Начать заново</string>
     <string name="start_refused">Задача не запущена</string>
@@ -1357,6 +1371,7 @@
         <item quantity="other">Использовано %1$d инструмента</item>
     </plurals>
     <string name="stop">Стоп</string>
+    <string name="stop_command">Остановка команды</string>
     <string name="switched_to">Переключено на %1$s</string>
     <string name="system">Система</string>
     <string name="take_out">Убрать из сообщения</string>
@@ -1378,9 +1393,11 @@
     <string name="turn_cancelled_after">Отменено через %1$s</string>
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
+    <string name="typed_answer">Ответ</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>
+    <string name="verification_code">Код подтверждения</string>
     <string name="version">Версия</string>
     <string name="version_there">Версия Coy</string>
     <string name="wait_not_cancelled">Не удалось отменить. Повторите попытку.</string>
@@ -1402,6 +1419,7 @@
     <string name="work_thinking">Думает</string>
     <string name="working">Работает</string>
     <string name="working_as_of">При последней связи задача выполнялась (%1$s)</string>
+    <string name="yes">Да</string>
     <string name="yesterday">Вчера</string>
     <string name="language" translatable="false">ru</string>
 </resources>

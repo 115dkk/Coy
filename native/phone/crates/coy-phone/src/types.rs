@@ -722,10 +722,29 @@ pub enum RequestKind {
     Questions {
         questions: Vec<Question>,
     },
+    Command {
+        command: String,
+        question: String,
+        before: Vec<String>,
+        kind: Asks,
+        yes: Option<String>,
+        no: Option<String>,
+        takes_answer: bool,
+        can_run_again: bool,
+    },
     /// It is allowed at the core alone. The phone can deny it.
     AtTheCore {
         what: CoreOnly,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Asks {
+    YesNo,
+    Text,
+    Password,
+    Code,
+    Key,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -753,7 +772,9 @@ pub struct Choice {
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+// Kotlin's data classes would otherwise print their fields in toString().
+#[uniffi::export(Debug)]
+#[derive(Clone, PartialEq, uniffi::Enum)]
 pub enum Answer {
     Allow,
     AllowAlways,
@@ -768,8 +789,23 @@ pub enum Answer {
     Reply {
         text: String,
     },
-    /// The questions closed without an answer.
+    /// The questions closed without an answer. A command goes on waiting without its card.
     Dismiss,
+    /// One line for a command, empty for Enter alone.
+    Type {
+        text: String,
+    },
+    TypeSecret {
+        text: String,
+    },
+    Stop,
+    RunAgain,
+}
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        core::Answer::from(self.clone()).fmt(f)
+    }
 }
 
 /// The labels of the options that were picked, or an answer in the person's own words.
@@ -942,6 +978,18 @@ impl From<core::Request> for Request {
                 RequestKind::Tool { tool, target, lasting, change: change.map(Into::into), phone }
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
+            core::RequestKind::Command(command) => {
+                let core::CommandQuestion { command, question, before, kind, yes_no, takes_answer, can_run_again } = command;
+                let kind = match kind {
+                    core::ShellPromptKind::YesNo => Asks::YesNo,
+                    core::ShellPromptKind::Text => Asks::Text,
+                    core::ShellPromptKind::Password => Asks::Password,
+                    core::ShellPromptKind::Code => Asks::Code,
+                    core::ShellPromptKind::Key => Asks::Key,
+                };
+                let (yes, no) = yes_no.unzip();
+                RequestKind::Command { command, question, before, kind, yes, no, takes_answer, can_run_again }
+            }
             core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {
                 what: match what {
                     core::CoreOnly::Secret => CoreOnly::Secret,
@@ -967,6 +1015,10 @@ impl From<Answer> for core::Answer {
             }
             Answer::Reply { text } => Self::Reply(text),
             Answer::Dismiss => Self::Dismiss,
+            Answer::Type { text } => Self::Type(text),
+            Answer::TypeSecret { text } => Self::TypeSecret(text),
+            Answer::Stop => Self::Stop,
+            Answer::RunAgain => Self::RunAgain,
         }
     }
 }

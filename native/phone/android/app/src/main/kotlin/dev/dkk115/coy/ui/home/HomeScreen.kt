@@ -68,6 +68,7 @@ import dev.dkk115.coy.ui.conversation.figure
 import dev.dkk115.coy.ui.files.FileQuestionCard
 import dev.dkk115.coy.ui.files.TrafficRow
 import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.Asked
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
 import dev.dkk115.coy.ui.parts.Deciding
@@ -361,7 +362,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
     val computer = home.computer(request.session.computer)
     val now = rememberNow(everyMs = 30_000)
     val whole = { actions.request(request.ref) }
-    val target = (asks as? Asks.Leave)?.target
+    val target = (asks as? Asks.Leave)?.target ?: (asks as? Asks.Command)?.question
     var legible by remember(target) { mutableStateOf(if (target == null) true else null) }
     Card(modifier.widthIn(max = LIST).padding(horizontal = 12.dp).padding(bottom = 8.dp), padding = 0.dp) {
         Pressable(whole, Modifier.fillMaxWidth(), says = text(R.string.details)) {
@@ -374,6 +375,7 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
                 when (asks) {
                     is Asks.Leave -> asks.target?.let { Target(it, lines = 2, change = asks.change) { whole -> legible = whole } }
                     is Asks.Questions -> Text(asks.questions[0].text, style = Type.entry, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    is Asks.Command -> Asked(asks, lines = 4) { whole -> legible = whole }
                     is Asks.AtTheComputer -> Text(asks.about(), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 val from = facts(ask.session?.title, computer?.name?.takeIf { home.several }).map { it.copy(givesWay = true) }

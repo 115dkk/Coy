@@ -279,6 +279,27 @@ class FakeCore {
         fun request(id: String, session: String, at: Long = 0) =
             Request(id, session, RequestKind.Tool("bash", "ls", Lasting.SESSION, null, null), null, "/w", at, null)
 
+        /** A command that asks, as the shared library tells of it. */
+        fun command(id: String, session: String, asks: Asks, question: String, before: List<String> = emptyList(), command: String = "make", at: Long = 0) =
+            Request(
+                "command:$id",
+                session,
+                RequestKind.Command(
+                    command,
+                    question,
+                    before,
+                    asks,
+                    yes = "Y".takeIf { asks == Asks.YES_NO },
+                    no = "n".takeIf { asks == Asks.YES_NO },
+                    takesAnswer = true,
+                    canRunAgain = false,
+                ),
+                null,
+                "/w",
+                at,
+                null,
+            )
+
         fun file(
             id: String,
             state: FileState,

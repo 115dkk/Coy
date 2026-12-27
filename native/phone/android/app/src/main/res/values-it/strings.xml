@@ -54,7 +54,12 @@
     <string name="channel_requests">Richieste di autorizzazione</string>
     <string name="channel_staying">Stato della connessione</string>
     <string name="close">Chiudi</string>
+    <string name="command_answer">Rispondi alla domanda del comando</string>
+    <string name="command_deaf">Così com’è in esecuzione, non può ricevere una risposta.</string>
     <string name="command_permissions">Autorizzazioni dei comandi</string>
+    <string name="command_run_again">Se lo esegui di nuovo, chiederà qui.</string>
+    <string name="command_waits">Comando in attesa di un input</string>
+    <string name="command_yes_no">Rispondi sì o no</string>
     <string name="compacted">Conversazione compattata</string>
     <string name="compacting">Compattazione della conversazione</string>
     <string name="computer_choice">Computer su cui lavorare</string>
@@ -535,7 +540,6 @@
     <string name="core_instructions">Istruzioni</string>
     <string name="core_instructions_that_define_how_this_agent_works">Istruzioni che definiscono il funzionamento di questo agente.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Istruzioni che definiscono il funzionamento di questa skill.</string>
-    <string name="core_interrupted">Interrotto</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Risponde a una sola domanda e il suo provider riceve gli argomenti della chiamata. Se non può rispondere, decide il secondo giudice.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Blocca queste chiamate a meno che tu non le abbia richieste esplicitamente nei tuoi messaggi.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Blocca queste chiamate indipendentemente da ciò che viene detto nella conversazione.</string>
@@ -593,6 +597,7 @@
     <string name="core_network">Rete</string>
     <string name="core_never">Mai</string>
     <string name="core_new_tasks_start_with_ultracode">Avvia le nuove attività con Ultracode</string>
+    <string name="core_no_answer">Nessuna risposta</string>
     <string name="core_no_configured_model_matches">Nessun modello configurato corrisponde</string>
     <string name="core_no_list_of_decision_models_from_providers">Nessun elenco di modelli decisionali da: %1$s</string>
     <string name="core_no_output">Nessun output</string>
@@ -746,7 +751,6 @@
     <string name="core_still_notify_questions_and_approvals">Notifica comunque domande e approvazioni</string>
     <string name="core_stop_agent">Ferma agente</string>
     <string name="core_stop_background_task">Ferma attività in background</string>
-    <string name="core_stop_command">Ferma comando</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite di continuazioni dell\'hook di arresto (%1$s) raggiunto; chiusura del turno.</string>
     <string name="core_sub_agents">Sotto-agenti</string>
     <string name="core_summarize">Riassumi</string>
@@ -968,6 +972,9 @@
     <string name="dismissed">Chiuso senza risposta</string>
     <string name="edit_files">Modifica file</string>
     <string name="effort">Sforzo</string>
+    <string name="enter">Inserisci</string>
+    <string name="enter_code">Inserisci il codice di verifica</string>
+    <string name="enter_password">Inserisci la password</string>
     <string name="enter_secret">Inserisci un valore segreto</string>
     <string name="failed">Non riuscito</string>
     <string name="file">File</string>
@@ -1069,6 +1076,7 @@
     <string name="goes_on_at">Ripresa: %1$s</string>
     <string name="goes_on_day">Ripresa: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Ripresa domani: %1$s</string>
+    <string name="hide_password">Nascondi password</string>
     <string name="home_empty">Ancora nessuna attività</string>
     <string name="home_empty_how">Scrivi qui sotto cosa vuoi che faccia Coy. L’attività partirà su %1$s.</string>
     <plurals name="hours_ago">
@@ -1078,6 +1086,7 @@
     </plurals>
     <string name="hours_short">%1$s h</string>
     <string name="increase">Aumenta</string>
+    <string name="interrupted">Interrotto</string>
     <string name="just_now">Adesso</string>
     <string name="keep_connected">Mantieni la connessione</string>
     <string name="keep_connected_why">La connessione resta attiva anche quando non ci sono attività in corso. Così ricevi subito le nuove richieste, ma la batteria si scarica più in fretta.</string>
@@ -1131,6 +1140,7 @@
     <string name="name">Nome</string>
     <string name="network_request">Richiesta di rete</string>
     <string name="new_task">Nuova attività</string>
+    <string name="no">No</string>
     <string name="no_longer_there">Non esiste più.</string>
     <string name="no_network">Il telefono non è connesso alla rete</string>
     <string name="no_project">Nessun progetto</string>
@@ -1195,6 +1205,7 @@
     <string name="pair_version">Le versioni di Coy non coincidono</string>
     <string name="pair_version_why">Aggiorna sia Coy sul computer sia questa app, poi riprova a connetterti.</string>
     <string name="pair_where">In Coy sul computer, apri Impostazioni › Telefono e avvia la connessione. Poi inquadra il codice sullo schermo con la fotocamera.</string>
+    <string name="password">Password</string>
     <string name="permission_request">Richiesta di autorizzazione</string>
     <string name="phone_key">Impossibile usare la chiave di connessione del telefono</string>
     <string name="phone_key_why">Sblocca il telefono e riprova.</string>
@@ -1218,6 +1229,7 @@
     <string name="plan_updated">aggiornato %1$s fa</string>
     <string name="plan_warning">Limiti quasi raggiunti: %1$s</string>
     <string name="preparing">Preparazione</string>
+    <string name="private_answer">Privato</string>
     <plurals name="questions">
         <item quantity="one">%1$d domanda</item>
         <item quantity="many">%1$d di domande</item>
@@ -1253,6 +1265,7 @@
     <string name="request_over_why">La risposta è arrivata da un altro dispositivo o il tempo è scaduto.</string>
     <string name="request_whole">Mostra richiesta completa</string>
     <string name="reset_default">Ripristina predefiniti</string>
+    <string name="run_again">Esegui di nuovo</string>
     <string name="run_command">Esegui un comando</string>
     <string name="save">Salva</string>
     <string name="search_models">Cerca modelli</string>
@@ -1286,6 +1299,7 @@
         <item quantity="other">Mostra tutte le %1$d righe</item>
     </plurals>
     <string name="show_more">Mostra di più</string>
+    <string name="show_password">Mostra password</string>
     <string name="start">Avvia</string>
     <string name="start_again">Avvia di nuovo</string>
     <string name="start_refused">L’attività non è partita</string>
@@ -1316,6 +1330,7 @@
         <item quantity="other">%1$d strumenti usati</item>
     </plurals>
     <string name="stop">Ferma</string>
+    <string name="stop_command">Ferma comando</string>
     <string name="switched_to">Passato a %1$s</string>
     <string name="system">Sistema</string>
     <string name="take_out">Togli dal messaggio</string>
@@ -1337,9 +1352,11 @@
     <string name="turn_cancelled_after">Annullato dopo %1$s</string>
     <string name="turn_complete">Completa</string>
     <string name="turn_worked">Ha lavorato per %1$s</string>
+    <string name="typed_answer">Risposta</string>
     <string name="unlock">Sblocca</string>
     <string name="unreachable_why">Verifica che il computer sia acceso. Per connetterti da un’altra rete, apri Impostazioni › Telefono in Coy sul computer e attiva «Connessione da altre reti». Poi apri questa app una volta sulla stessa rete Wi-Fi del computer.</string>
     <string name="use_of_computer">Uso di schermo, mouse e tastiera</string>
+    <string name="verification_code">Codice di verifica</string>
     <string name="version">Versione</string>
     <string name="version_there">Versione di Coy</string>
     <string name="wait_not_cancelled">Annullamento non riuscito. Riprova.</string>
@@ -1361,6 +1378,7 @@
     <string name="work_thinking">Sta pensando</string>
     <string name="working">Al lavoro</string>
     <string name="working_as_of">In corso all’ultima connessione (%1$s)</string>
+    <string name="yes">Sì</string>
     <string name="yesterday">Ieri</string>
     <string name="language" translatable="false">it</string>
 </resources>

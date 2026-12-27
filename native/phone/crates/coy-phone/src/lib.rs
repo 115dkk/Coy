@@ -28,10 +28,10 @@ pub use files::{
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal,
-    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate, Plan,
-    PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem,
-    WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
+    FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate,
+    Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit,
+    SessionItem, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -425,7 +425,7 @@ impl CoreConnection {
         .into())
     }
 
-    /// Answers a request, and returns once the core has taken it. While there is no connection the answer waits for one.
+    /// Answers a request, and returns once the core has taken it. An answer to a command is not repeated after a loss.
     pub async fn answer(&self, request: String, answer: Answer) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.answer(&request, answer.into()).await }).await

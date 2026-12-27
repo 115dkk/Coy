@@ -33,6 +33,7 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
+import dev.dkk115.coy.model.Prompt
 import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -52,10 +53,25 @@ fun Asks.name(): String = when (this) {
         if (questions.size == 1) questions[0].header ?: counted(R.plurals.questions, 1) else counted(R.plurals.questions, questions.size)
     }
 
+    is Asks.Command -> {
+        text(title)
+    }
+
     is Asks.AtTheComputer -> {
         text(R.string.permission_request)
     }
 }
+
+/** What a command wants of the person, as the desktop's card says it. */
+val Asks.Command.title: Int
+    get() =
+        when {
+            !takesAnswer -> R.string.command_waits
+            kind == Prompt.Password -> R.string.enter_password
+            kind == Prompt.Code -> R.string.enter_code
+            kind == Prompt.YesNo -> R.string.command_yes_no
+            else -> R.string.command_answer
+        }
 
 /** What it is about, and whom it goes to. */
 @Composable
@@ -88,6 +104,10 @@ val Asks.icon: ImageVector
                 Icons.Question
             }
 
+            is Asks.Command -> {
+                Icons.Terminal
+            }
+
             is Asks.AtTheComputer -> {
                 Icons.Computer
             }
@@ -116,6 +136,18 @@ fun Target(target: String, lines: Int, modifier: Modifier = Modifier, change: Ch
             Text(shown, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
             if (change != null && change.added + change.removed > 0) Extent(change)
         }
+    }
+}
+
+/** What a command asks, under the last line that it wrote before. [onLaidOut] is told whether all of the question can be read. */
+@Composable
+fun Asked(asks: Asks.Command, lines: Int, modifier: Modifier = Modifier, onLaidOut: (whole: Boolean) -> Unit = {}) {
+    val (command, before, question) =
+        remember(asks) { Triple(withoutDisguise(asks.command), asks.before.lastOrNull()?.let(::withoutDisguise), withoutDisguise(asks.question)) }
+    Column(modifier.fillMaxWidth().clip(InnerShape).background(Coy.colors.layer1).padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Text(command, color = Coy.colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (before != null) Text(before, color = Coy.colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(question, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
     }
 }
 
@@ -199,6 +231,22 @@ fun Deciding(
                     Act(text(R.string.answer), onWhole, Modifier.fillMaxWidth(), Look.Tinted)
                 }
             }
+
+            is Asks.Command -> {
+                val (yes, no) = asks.yes to asks.no
+                if (legible == false || !asks.takesAnswer) {
+                    Act(text(R.string.request_whole), onWhole, Modifier.fillMaxWidth(), Look.Tinted)
+                } else if (asks.written) {
+                    Act(text(R.string.answer), onWhole, Modifier.fillMaxWidth(), Look.Tinted)
+                } else if (yes != null && no != null) {
+                    Choices {
+                        Act(text(R.string.no), { decide(Decision.Typed(no)) })
+                        Act(text(R.string.yes), { if (legible == true) decide(Decision.Typed(yes)) }, look = Look.Tinted)
+                    }
+                } else {
+                    Act(text(R.string.go_on), { if (legible == true) decide(Decision.Typed("")) }, Modifier.fillMaxWidth(), Look.Tinted)
+                }
+            }
         }
     }
 }
@@ -256,6 +304,8 @@ fun FateLine(fate: Fate, there: Boolean, modifier: Modifier = Modifier, whole: B
 private fun Decision.said(): Int = when (this) {
     Decision.Allow, Decision.AllowLasting -> R.string.allowed
     is Decision.Deny -> R.string.denied
-    is Decision.Answers -> R.string.answered
+    is Decision.Answers, is Decision.Typed -> R.string.answered
     Decision.Dismiss -> R.string.dismissed
+    Decision.Stop -> R.string.interrupted
+    Decision.RunAgain -> R.string.run_again
 }

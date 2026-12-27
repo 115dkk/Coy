@@ -6,7 +6,7 @@ pub enum PhoneError {
     /// The prompt was not sent. This is the name from the picker, not its private path.
     #[error("{file}: {why:?}")]
     File { file: String, why: crate::FileRefusal },
-    /// The connection ended while the core had the request, which changes nothing there: it can be asked again.
+    /// The connection ended before the reply arrived. Look again before answering a command.
     #[error("the connection was lost")]
     Lost,
     /// The phone is not connected to this core any more and does not try to be ([`crate::LinkState::Closed`]).

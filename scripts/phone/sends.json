@@ -126,6 +126,9 @@
       "route.disabled",
       "route.fallbacks"
     ],
+    "shell/prompt/act": ["action", "promptId"],
+    "shell/prompt/answer": ["promptId", "text"],
+    "shell/prompt/provideSecret": ["promptId", "secret"],
     "skills/saveSkill": [
       "input",
       "input.description",
@@ -140,6 +143,7 @@
     "skills/skillContent": ["name"],
     "skills/skillsStatus": [],
     "thread/archive": ["opId", "threadId"],
+    "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",

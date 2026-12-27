@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
+mod commands;
 mod contract;
 mod settings;
 

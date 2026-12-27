@@ -54,7 +54,12 @@
     <string name="channel_requests">Yêu cầu cấp phép</string>
     <string name="channel_staying">Trạng thái kết nối</string>
     <string name="close">Đóng</string>
+    <string name="command_answer">Trả lời câu hỏi của lệnh</string>
+    <string name="command_deaf">Với cách chạy hiện tại, lệnh không thể nhận câu trả lời.</string>
     <string name="command_permissions">Quyền chạy lệnh</string>
+    <string name="command_run_again">Khi chạy lại, lệnh sẽ hỏi tại đây.</string>
+    <string name="command_waits">Lệnh đang chờ nhập</string>
+    <string name="command_yes_no">Trả lời có hoặc không</string>
     <string name="compacted">Đã nén cuộc trò chuyện</string>
     <string name="compacting">Đang nén cuộc trò chuyện</string>
     <string name="computer_choice">Máy tính để làm việc</string>
@@ -479,7 +484,6 @@
     <string name="core_instructions">Hướng dẫn</string>
     <string name="core_instructions_that_define_how_this_agent_works">Hướng dẫn xác định cách agent này hoạt động.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Hướng dẫn xác định cách kỹ năng này hoạt động.</string>
-    <string name="core_interrupted">Bị gián đoạn</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Chỉ trả lời một câu hỏi, và nhà cung cấp của nó nhận được đối số của lệnh gọi. Khi không trả lời được, bộ phán xét thứ hai quyết định.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Mô hình chặn các lần gọi này trừ khi bạn đã yêu cầu rõ ràng trong tin nhắn.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Mô hình luôn chặn các lần gọi này bất kể nội dung cuộc trò chuyện.</string>
@@ -537,6 +541,7 @@
     <string name="core_network">Mạng</string>
     <string name="core_never">Không bao giờ</string>
     <string name="core_new_tasks_start_with_ultracode">Bật Ultracode khi bắt đầu tác vụ mới</string>
+    <string name="core_no_answer">Không có câu trả lời</string>
     <string name="core_no_configured_model_matches">Không có mô hình đã thiết lập nào khớp</string>
     <string name="core_no_list_of_decision_models_from_providers">Không có danh sách mô hình quyết định từ: %1$s</string>
     <string name="core_no_output">Không có đầu ra</string>
@@ -688,7 +693,6 @@
     <string name="core_still_notify_questions_and_approvals">Vẫn thông báo câu hỏi và phê duyệt</string>
     <string name="core_stop_agent">Dừng agent</string>
     <string name="core_stop_background_task">Dừng tác vụ nền</string>
-    <string name="core_stop_command">Dừng lệnh</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Đã đạt giới hạn tiếp tục của hook dừng (%1$s); đang kết thúc lượt.</string>
     <string name="core_sub_agents">Agent phụ</string>
     <string name="core_summarize">Tóm tắt</string>
@@ -910,6 +914,9 @@
     <string name="dismissed">Đã đóng mà không trả lời</string>
     <string name="edit_files">Chỉnh sửa tệp</string>
     <string name="effort">Mức suy luận</string>
+    <string name="enter">Nhập</string>
+    <string name="enter_code">Nhập mã xác minh</string>
+    <string name="enter_password">Nhập mật khẩu</string>
     <string name="enter_secret">Nhập giá trị bí mật</string>
     <string name="failed">Thất bại</string>
     <string name="file">Tệp</string>
@@ -1005,6 +1012,7 @@
     <string name="goes_on_at">Tiếp tục lúc %1$s</string>
     <string name="goes_on_day">Tiếp tục lúc %2$s, %1$s</string>
     <string name="goes_on_tomorrow">Tiếp tục lúc %1$s ngày mai</string>
+    <string name="hide_password">Ẩn mật khẩu</string>
     <string name="home_empty">Chưa có tác vụ nào</string>
     <string name="home_empty_how">Nhập việc cần làm bên dưới. Coy sẽ bắt đầu làm việc trên %1$s.</string>
     <plurals name="hours_ago">
@@ -1012,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s giờ</string>
     <string name="increase">Tăng</string>
+    <string name="interrupted">Bị gián đoạn</string>
     <string name="just_now">Vừa xong</string>
     <string name="keep_connected">Duy trì kết nối</string>
     <string name="keep_connected_why">Ứng dụng vẫn giữ kết nối khi không có tác vụ nào đang chạy. Bạn sẽ nhận được yêu cầu mới ngay, nhưng điện thoại sẽ tốn pin hơn.</string>
@@ -1063,6 +1072,7 @@
     <string name="name">Tên</string>
     <string name="network_request">Yêu cầu mạng</string>
     <string name="new_task">Tác vụ mới</string>
+    <string name="no">Không</string>
     <string name="no_longer_there">Mục này không còn tồn tại.</string>
     <string name="no_network">Điện thoại chưa kết nối mạng</string>
     <string name="no_project">Không có dự án</string>
@@ -1127,6 +1137,7 @@
     <string name="pair_version">Hai phiên bản Coy không khớp</string>
     <string name="pair_version_why">Cập nhật cả Coy trên máy tính và ứng dụng này rồi kết nối lại.</string>
     <string name="pair_where">Trong Coy trên máy tính, mở Cài đặt › Điện thoại và bắt đầu kết nối. Sau đó, hướng camera vào mã trên màn hình.</string>
+    <string name="password">Mật khẩu</string>
     <string name="permission_request">Yêu cầu quyền</string>
     <string name="phone_key">Không thể dùng khóa kết nối của điện thoại này</string>
     <string name="phone_key_why">Mở khóa điện thoại rồi thử lại.</string>
@@ -1150,6 +1161,7 @@
     <string name="plan_updated">cập nhật %1$s trước</string>
     <string name="plan_warning">Giới hạn sắp hết: %1$s</string>
     <string name="preparing">Đang chuẩn bị</string>
+    <string name="private_answer">Riêng tư</string>
     <plurals name="questions">
         <item quantity="other">%1$d câu hỏi</item>
     </plurals>
@@ -1181,6 +1193,7 @@
     <string name="request_over_why">Đã có câu trả lời từ thiết bị khác hoặc đã hết thời gian trả lời.</string>
     <string name="request_whole">Xem toàn bộ yêu cầu</string>
     <string name="reset_default">Về mặc định</string>
+    <string name="run_again">Chạy lại</string>
     <string name="run_command">Chạy lệnh</string>
     <string name="save">Lưu</string>
     <string name="search_models">Tìm mô hình</string>
@@ -1212,6 +1225,7 @@
         <item quantity="other">Xem tất cả %1$d dòng</item>
     </plurals>
     <string name="show_more">Xem thêm</string>
+    <string name="show_password">Hiện mật khẩu</string>
     <string name="start">Bắt đầu</string>
     <string name="start_again">Bắt đầu lại</string>
     <string name="start_refused">Không thể bắt đầu tác vụ</string>
@@ -1234,6 +1248,7 @@
         <item quantity="other">Đã dùng %1$d công cụ</item>
     </plurals>
     <string name="stop">Dừng</string>
+    <string name="stop_command">Dừng lệnh</string>
     <string name="switched_to">Đã chuyển sang %1$s</string>
     <string name="system">Hệ thống</string>
     <string name="take_out">Bỏ khỏi tin nhắn</string>
@@ -1255,9 +1270,11 @@
     <string name="turn_cancelled_after">Đã hủy sau %1$s</string>
     <string name="turn_complete">Hoàn tất</string>
     <string name="turn_worked">Đã làm việc trong %1$s</string>
+    <string name="typed_answer">Câu trả lời</string>
     <string name="unlock">Mở khóa</string>
     <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”. Sau đó, mở ứng dụng này một lần khi điện thoại và máy tính dùng chung mạng Wi-Fi.</string>
     <string name="use_of_computer">Sử dụng màn hình, chuột và bàn phím</string>
+    <string name="verification_code">Mã xác minh</string>
     <string name="version">Phiên bản</string>
     <string name="version_there">Phiên bản Coy</string>
     <string name="wait_not_cancelled">Không hủy được. Hãy thử lại.</string>
@@ -1279,6 +1296,7 @@
     <string name="work_thinking">Đang suy nghĩ</string>
     <string name="working">Đang làm việc</string>
     <string name="working_as_of">Đang làm việc khi kết nối lần cuối (%1$s)</string>
+    <string name="yes">Có</string>
     <string name="yesterday">Hôm qua</string>
     <string name="language" translatable="false">vi</string>
 </resources>

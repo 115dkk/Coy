@@ -54,7 +54,12 @@
     <string name="channel_requests">Anfragen zur Freigabe</string>
     <string name="channel_staying">Verbindungsstatus</string>
     <string name="close">Schließen</string>
+    <string name="command_answer">Frage des Befehls beantworten</string>
+    <string name="command_deaf">So, wie er läuft, kann er keine Antwort annehmen.</string>
     <string name="command_permissions">Befehlsrechte</string>
+    <string name="command_run_again">Erneut ausgeführt, fragt er hier.</string>
+    <string name="command_waits">Befehl wartet auf Eingabe</string>
+    <string name="command_yes_no">Mit Ja oder Nein antworten</string>
     <string name="compacted">Unterhaltung komprimiert</string>
     <string name="compacting">Unterhaltung wird komprimiert</string>
     <string name="computer_choice">Computer für die Aufgabe</string>
@@ -507,7 +512,6 @@
     <string name="core_instructions">Anweisungen</string>
     <string name="core_instructions_that_define_how_this_agent_works">Anweisungen, die die Arbeitsweise dieses Agenten festlegen.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Anweisungen, die die Funktionsweise dieses Skills festlegen.</string>
-    <string name="core_interrupted">Unterbrochen</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">Sie beantwortet eine einzige Frage, und ihr Provider erhält die Argumente des Aufrufs. Kann sie nicht antworten, entscheidet die zweite Instanz.</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">Das Modell blockiert diese Aufrufe, es sei denn, Sie haben in Ihren Nachrichten ausdrücklich darum gebeten.</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">Das Modell blockiert diese Aufrufe unabhängig vom Gesprächsverlauf.</string>
@@ -565,6 +569,7 @@
     <string name="core_network">Netzwerk</string>
     <string name="core_never">Nie</string>
     <string name="core_new_tasks_start_with_ultracode">Neue Aufgaben mit Ultracode starten</string>
+    <string name="core_no_answer">Keine Antwort</string>
     <string name="core_no_configured_model_matches">Kein eingerichtetes Modell passt</string>
     <string name="core_no_list_of_decision_models_from_providers">Keine Liste der Entscheidungsmodelle von: %1$s</string>
     <string name="core_no_output">Keine Ausgabe</string>
@@ -717,7 +722,6 @@
     <string name="core_still_notify_questions_and_approvals">Fragen und Genehmigungen weiterhin benachrichtigen</string>
     <string name="core_stop_agent">Agent stoppen</string>
     <string name="core_stop_background_task">Hintergrundaufgabe stoppen</string>
-    <string name="core_stop_command">Befehl stoppen</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Fortsetzungslimit für Stop-Hooks (%1$s) erreicht; Durchgang wird beendet.</string>
     <string name="core_sub_agents">Sub-Agenten</string>
     <string name="core_summarize">Zusammenfassen</string>
@@ -939,6 +943,9 @@
     <string name="dismissed">Ohne Antwort geschlossen</string>
     <string name="edit_files">Dateien bearbeiten</string>
     <string name="effort">Aufwand</string>
+    <string name="enter">Eingeben</string>
+    <string name="enter_code">Bestätigungscode eingeben</string>
+    <string name="enter_password">Passwort eingeben</string>
     <string name="enter_secret">Geheimen Wert eingeben</string>
     <string name="failed">Fehlgeschlagen</string>
     <string name="file">Datei</string>
@@ -1037,6 +1044,7 @@
     <string name="goes_on_at">Wird um %1$s fortgesetzt</string>
     <string name="goes_on_day">Fortsetzung: %1$s um %2$s</string>
     <string name="goes_on_tomorrow">Wird morgen um %1$s fortgesetzt</string>
+    <string name="hide_password">Passwort verbergen</string>
     <string name="home_empty">Noch keine Aufgaben</string>
     <string name="home_empty_how">Geben Sie unten eine Aufgabe ein. Coy startet sie auf %1$s.</string>
     <plurals name="hours_ago">
@@ -1045,6 +1053,7 @@
     </plurals>
     <string name="hours_short">%1$s Std.</string>
     <string name="increase">Erhöhen</string>
+    <string name="interrupted">Unterbrochen</string>
     <string name="just_now">Gerade eben</string>
     <string name="keep_connected">Verbindung halten</string>
     <string name="keep_connected_why">Auch wenn keine Aufgabe läuft, bleibt die Verbindung bestehen. So erhalten Sie neue Anfragen sofort. Das verbraucht mehr Akku.</string>
@@ -1097,6 +1106,7 @@
     <string name="name">Name</string>
     <string name="network_request">Netzwerkanfrage</string>
     <string name="new_task">Neue Aufgabe</string>
+    <string name="no">Nein</string>
     <string name="no_longer_there">Es ist nicht mehr vorhanden.</string>
     <string name="no_network">Dieses Smartphone hat keine Netzwerkverbindung</string>
     <string name="no_project">Kein Projekt</string>
@@ -1161,6 +1171,7 @@
     <string name="pair_version">Die Coy-Versionen stimmen nicht überein</string>
     <string name="pair_version_why">Aktualisieren Sie Coy auf dem Computer und diese App. Verbinden Sie sich dann erneut.</string>
     <string name="pair_where">Öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und starten Sie die Verbindung. Richten Sie dann die Kamera auf den angezeigten Code.</string>
+    <string name="password">Passwort</string>
     <string name="permission_request">Berechtigungsanfrage</string>
     <string name="phone_key">Der Verbindungsschlüssel dieses Smartphones ist nicht verfügbar</string>
     <string name="phone_key_why">Entsperren Sie das Smartphone und versuchen Sie es erneut.</string>
@@ -1184,6 +1195,7 @@
     <string name="plan_updated">vor %1$s aktualisiert</string>
     <string name="plan_warning">Fast aufgebraucht: %1$s</string>
     <string name="preparing">Wird vorbereitet</string>
+    <string name="private_answer">Privat</string>
     <plurals name="questions">
         <item quantity="one">%1$d Frage</item>
         <item quantity="other">%1$d Fragen</item>
@@ -1217,6 +1229,7 @@
     <string name="request_over_why">Sie wurde auf einem anderen Gerät beantwortet oder die Zeit ist abgelaufen.</string>
     <string name="request_whole">Vollständig anzeigen</string>
     <string name="reset_default">Auf Standard zurücksetzen</string>
+    <string name="run_again">Erneut ausführen</string>
     <string name="run_command">Befehl ausführen</string>
     <string name="save">Speichern</string>
     <string name="search_models">Modelle suchen</string>
@@ -1249,6 +1262,7 @@
         <item quantity="other">Alle %1$d Zeilen anzeigen</item>
     </plurals>
     <string name="show_more">Mehr anzeigen</string>
+    <string name="show_password">Passwort anzeigen</string>
     <string name="start">Starten</string>
     <string name="start_again">Erneut starten</string>
     <string name="start_refused">Aufgabe nicht gestartet</string>
@@ -1275,6 +1289,7 @@
         <item quantity="other">%1$d Tools verwendet</item>
     </plurals>
     <string name="stop">Stopp</string>
+    <string name="stop_command">Befehl stoppen</string>
     <string name="switched_to">Zu %1$s gewechselt</string>
     <string name="system">System</string>
     <string name="take_out">Aus der Nachricht entfernen</string>
@@ -1296,9 +1311,11 @@
     <string name="turn_cancelled_after">Nach %1$s abgebrochen</string>
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
+    <string name="typed_answer">Antwort</string>
     <string name="unlock">Entsperren</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.</string>
     <string name="use_of_computer">Bildschirm, Maus und Tastatur verwenden</string>
+    <string name="verification_code">Bestätigungscode</string>
     <string name="version">Version</string>
     <string name="version_there">Coy-Version</string>
     <string name="wait_not_cancelled">Abbrechen nicht möglich. Versuchen Sie es erneut.</string>
@@ -1320,6 +1337,7 @@
     <string name="work_thinking">Denkt nach</string>
     <string name="working">Arbeitet</string>
     <string name="working_as_of">Zuletzt in Arbeit: %1$s</string>
+    <string name="yes">Ja</string>
     <string name="yesterday">Gestern</string>
     <string name="language" translatable="false">de</string>
 </resources>

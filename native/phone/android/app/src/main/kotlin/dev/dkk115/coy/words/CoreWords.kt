@@ -136,7 +136,7 @@ internal val CONDUCTS: Map<String, Int> =
         "Check running tasks" to R.string.core_check_running_tasks,
         "Check result" to R.string.core_check_result,
         "Stop background task" to R.string.core_stop_background_task,
-        "Stop command" to R.string.core_stop_command,
+        "Stop command" to R.string.stop_command,
     )
 
 /** What a result was counted in. */
@@ -175,7 +175,7 @@ internal val STATES: Map<String, Int> =
         "Completed" to R.string.core_completed,
         "Pending" to R.string.core_pending,
         "Failed" to R.string.failed,
-        "Interrupted" to R.string.core_interrupted,
+        "Interrupted" to R.string.interrupted,
         "Cancelled" to R.string.turn_cancelled,
         "Denied" to R.string.core_denied,
         "Running" to R.string.core_running,
@@ -184,6 +184,7 @@ internal val STATES: Map<String, Int> =
         "Timeout" to R.string.core_timed_out,
         "Timed out" to R.string.core_timed_out,
         "Stale" to R.string.core_stale,
+        "No answer" to R.string.core_no_answer,
     )
 
 internal val PHRASES: List<Phrase> =

@@ -84,6 +84,7 @@ import dev.dkk115.coy.ui.files.FilesActions
 import dev.dkk115.coy.ui.files.FilesTrouble
 import dev.dkk115.coy.ui.files.TroubleOfFile
 import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.Asked
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Card
 import dev.dkk115.coy.ui.parts.Deciding
@@ -528,7 +529,7 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
     val request = ask.request
     val asks = request.asks
     val highest = LocalWindowInfo.current.containerDpSize.height * 0.36f
-    val target = (asks as? Asks.Leave)?.target
+    val target = (asks as? Asks.Leave)?.target ?: (asks as? Asks.Command)?.question
     var uncut by remember(target) { mutableStateOf(if (target == null) true else null) }
     // The panel scrolls when it has no room for all of it: then the lines may be whole, and some of them below the edge.
     var room by remember { mutableIntStateOf(0) }
@@ -551,21 +552,14 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
                     if (talk.asks.size > 1) Text("1/${talk.asks.size}", color = colors.muted, style = Type.meta)
                     Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
                 }
+                val placed = Modifier.onPlaced { ends = (it.positionInParent().y + it.size.height).roundToInt() }
                 when (asks) {
                     is Asks.Leave -> {
-                        asks.target?.let {
-                            Target(
-                                it,
-                                lines = 4,
-                                Modifier.onPlaced { place ->
-                                    ends =
-                                        (place.positionInParent().y + place.size.height).roundToInt()
-                                },
-                                asks.change,
-                            ) { whole ->
-                                uncut = whole
-                            }
-                        }
+                        asks.target?.let { Target(it, lines = 4, placed, asks.change) { whole -> uncut = whole } }
+                    }
+
+                    is Asks.Command -> {
+                        Asked(asks, lines = 6, placed) { whole -> uncut = whole }
                     }
 
                     is Asks.Questions -> {

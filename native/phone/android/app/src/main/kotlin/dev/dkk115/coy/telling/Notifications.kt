@@ -30,6 +30,7 @@ import dev.dkk115.coy.ui.files.isApp
 import dev.dkk115.coy.ui.files.viewing
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.receiver
+import dev.dkk115.coy.ui.parts.title
 import dev.dkk115.coy.ui.parts.why
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.words
@@ -92,7 +93,7 @@ class Notifications(
     internal fun drawn(note: Note): Notification = note.drawn(quietly = false)
 
     private fun kind(note: Note) = when (note) {
-        is Note.Asks -> if (note.request.asks is Asks.Questions) Kind.Questions else Kind.Requests
+        is Note.Asks -> if (note.request.asks.let { it is Asks.Questions || it is Asks.Command }) Kind.Questions else Kind.Requests
         is Note.Ended -> Kind.Ended
         is Note.Failed -> Kind.Failed
     }
@@ -166,6 +167,10 @@ class Notifications(
                     asks.questions.singleOrNull()?.header ?: resources.counted(R.plurals.questions, asks.questions.size)
                 }
 
+                is Asks.Command -> {
+                    resources.text(asks.title)
+                }
+
                 is Asks.AtTheComputer -> {
                     resources.text(R.string.permission_request)
                 }
@@ -185,6 +190,7 @@ class Notifications(
     private fun dev.dkk115.coy.model.Request.words(): String = when (val asks = asks) {
         is Asks.Leave -> listOfNotNull(asks.target?.let(::withoutDisguise) ?: asks.tool, asks.receiver).joinToString("\n")
         is Asks.Questions -> asks.questions.joinToString("\n") { it.text }
+        is Asks.Command -> withoutDisguise(asks.question)
         is Asks.AtTheComputer -> asks.about(resources)
     }
 

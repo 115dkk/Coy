@@ -54,7 +54,12 @@
     <string name="channel_requests">授權請求</string>
     <string name="channel_staying">連線狀態</string>
     <string name="close">關閉</string>
+    <string name="command_answer">回答命令的問題</string>
+    <string name="command_deaf">以目前的執行方式無法接收回答。</string>
     <string name="command_permissions">命令權限</string>
+    <string name="command_run_again">再次執行後，會在這裡詢問。</string>
+    <string name="command_waits">命令正在等待輸入</string>
+    <string name="command_yes_no">回答是或否</string>
     <string name="compacted">對話已壓縮</string>
     <string name="compacting">正在壓縮對話</string>
     <string name="computer_choice">選擇要使用的電腦</string>
@@ -479,7 +484,6 @@
     <string name="core_instructions">指示</string>
     <string name="core_instructions_that_define_how_this_agent_works">定義此代理運作方式的指示。</string>
     <string name="core_instructions_that_define_how_this_skill_works">定義此技能運作方式的指示。</string>
-    <string name="core_interrupted">已中斷</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">只回答一個問題，其供應商也會收到呼叫參數。無法回答時，由第二評判判定。</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">除非你在訊息中明確提出要求，否則會封鎖這些呼叫。</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">無論對話內容為何，都會封鎖這些呼叫。</string>
@@ -537,6 +541,7 @@
     <string name="core_network">網路</string>
     <string name="core_never">從未</string>
     <string name="core_new_tasks_start_with_ultracode">開始新任務時開啟 Ultracode</string>
+    <string name="core_no_answer">無回答</string>
     <string name="core_no_configured_model_matches">目前設定的模型中沒有符合項目</string>
     <string name="core_no_list_of_decision_models_from_providers">無法取得判定專用模型清單的供應商：%1$s</string>
     <string name="core_no_output">無輸出</string>
@@ -688,7 +693,6 @@
     <string name="core_still_notify_questions_and_approvals">仍然通知提問與核准</string>
     <string name="core_stop_agent">停止代理</string>
     <string name="core_stop_background_task">停止背景工作</string>
-    <string name="core_stop_command">停止命令</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已達停止掛鉤續行上限（%1$s 次），正在結束本回合。</string>
     <string name="core_sub_agents">子代理</string>
     <string name="core_summarize">總結</string>
@@ -910,6 +914,9 @@
     <string name="dismissed">已關閉，未回答</string>
     <string name="edit_files">編輯檔案</string>
     <string name="effort">推理強度</string>
+    <string name="enter">輸入</string>
+    <string name="enter_code">輸入驗證碼</string>
+    <string name="enter_password">輸入密碼</string>
     <string name="enter_secret">輸入機密值</string>
     <string name="failed">失敗</string>
     <string name="file">檔案</string>
@@ -1005,6 +1012,7 @@
     <string name="goes_on_at">將於 %1$s 繼續</string>
     <string name="goes_on_day">將於 %1$s %2$s 繼續</string>
     <string name="goes_on_tomorrow">將於明天 %1$s 繼續</string>
+    <string name="hide_password">隱藏密碼</string>
     <string name="home_empty">還沒有任務</string>
     <string name="home_empty_how">在下方寫下你想讓 Coy 做的事，任務就會在 %1$s 上開始。</string>
     <plurals name="hours_ago">
@@ -1012,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s 小時</string>
     <string name="increase">增加</string>
+    <string name="interrupted">已中斷</string>
     <string name="just_now">剛剛</string>
     <string name="keep_connected">保持連線</string>
     <string name="keep_connected_why">即使沒有執行中的任務，仍會保持連線，讓你立即收到新請求。這樣會比較耗電。</string>
@@ -1063,6 +1072,7 @@
     <string name="name">名稱</string>
     <string name="network_request">網路請求</string>
     <string name="new_task">新增任務</string>
+    <string name="no">否</string>
     <string name="no_longer_there">該項目已不存在。</string>
     <string name="no_network">手機未連上網路</string>
     <string name="no_project">無專案</string>
@@ -1127,6 +1137,7 @@
     <string name="pair_version">Coy 版本不相符</string>
     <string name="pair_version_why">請更新電腦上的 Coy 和這個應用程式，然後重新連線。</string>
     <string name="pair_where">請在電腦上的 Coy 中開啟「設定」›「手機」並開始連線，然後將手機鏡頭對準螢幕上的 QR 碼。</string>
+    <string name="password">密碼</string>
     <string name="permission_request">權限請求</string>
     <string name="phone_key">無法使用這支手機的連線金鑰</string>
     <string name="phone_key_why">請解鎖手機後再試一次。</string>
@@ -1150,6 +1161,7 @@
     <string name="plan_updated">%1$s 前更新</string>
     <string name="plan_warning">即將用盡：%1$s</string>
     <string name="preparing">準備中</string>
+    <string name="private_answer">私人</string>
     <plurals name="questions">
         <item quantity="other">%1$d 個問題</item>
     </plurals>
@@ -1181,6 +1193,7 @@
     <string name="request_over_why">已在其他裝置上回答，或已超過回答期限。</string>
     <string name="request_whole">查看完整請求</string>
     <string name="reset_default">還原預設值</string>
+    <string name="run_again">再次執行</string>
     <string name="run_command">執行指令</string>
     <string name="save">儲存</string>
     <string name="search_models">搜尋模型</string>
@@ -1212,6 +1225,7 @@
         <item quantity="other">顯示全部 %1$d 行</item>
     </plurals>
     <string name="show_more">顯示更多</string>
+    <string name="show_password">顯示密碼</string>
     <string name="start">開始</string>
     <string name="start_again">重新開始</string>
     <string name="start_refused">任務未能啟動</string>
@@ -1234,6 +1248,7 @@
         <item quantity="other">使用了 %1$d 個工具</item>
     </plurals>
     <string name="stop">停止</string>
+    <string name="stop_command">停止命令</string>
     <string name="switched_to">已切換到 %1$s</string>
     <string name="system">系統</string>
     <string name="take_out">從訊息中移除</string>
@@ -1255,9 +1270,11 @@
     <string name="turn_cancelled_after">%1$s 後取消</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="typed_answer">回答</string>
     <string name="unlock">解鎖</string>
     <string name="unreachable_why">請確認電腦已開機。若要從其他網路連線，請在電腦上的 Coy 中開啟「設定」›「手機」，然後啟用「允許從其他網路連線」。接著讓手機和電腦連上同一個 Wi-Fi 網路，再開啟一次這個應用程式。</string>
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>
+    <string name="verification_code">驗證碼</string>
     <string name="version">版本</string>
     <string name="version_there">Coy 版本</string>
     <string name="wait_not_cancelled">無法取消。請再試一次。</string>
@@ -1279,6 +1296,7 @@
     <string name="work_thinking">思考中</string>
     <string name="working">作業中</string>
     <string name="working_as_of">上次連線時仍在作業（%1$s）</string>
+    <string name="yes">是</string>
     <string name="yesterday">昨天</string>
     <string name="language" translatable="false">zh-Hant</string>
 </resources>

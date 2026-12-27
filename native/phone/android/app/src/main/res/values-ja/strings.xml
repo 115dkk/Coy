@@ -54,7 +54,12 @@
     <string name="channel_requests">許可のリクエスト</string>
     <string name="channel_staying">接続状態</string>
     <string name="close">閉じる</string>
+    <string name="command_answer">コマンドの質問に回答</string>
+    <string name="command_deaf">現在の実行状態では回答できません。</string>
     <string name="command_permissions">コマンドの権限</string>
+    <string name="command_run_again">もう一度実行すると、ここで質問が表示されます。</string>
+    <string name="command_waits">入力待ちのコマンド</string>
+    <string name="command_yes_no">はい・いいえで回答</string>
     <string name="compacted">会話を圧縮しました</string>
     <string name="compacting">会話を圧縮中</string>
     <string name="computer_choice">作業するコンピューター</string>
@@ -479,7 +484,6 @@
     <string name="core_instructions">指示</string>
     <string name="core_instructions_that_define_how_this_agent_works">このエージェントの動作を定義する指示です。</string>
     <string name="core_instructions_that_define_how_this_skill_works">このスキルの動作を定義する指示です。</string>
-    <string name="core_interrupted">中断</string>
     <string name="core_it_answers_one_question_and_its_provider_receives_the">1つの質問にだけ答えます。そのプロバイダーにも呼び出しの引数が送信されます。答えられない場合は第2判定者が判定します。</string>
     <string name="core_it_blocks_these_unless_your_messages_clearly_asked_for">メッセージで明確に依頼していない限り、これらの呼び出しをブロックします。</string>
     <string name="core_it_blocks_these_whatever_the_conversation_says">会話の内容にかかわらず、これらの呼び出しをブロックします。</string>
@@ -537,6 +541,7 @@
     <string name="core_network">ネットワーク</string>
     <string name="core_never">なし</string>
     <string name="core_new_tasks_start_with_ultracode">新規タスクの開始時に Ultracode をオンにする</string>
+    <string name="core_no_answer">回答なし</string>
     <string name="core_no_configured_model_matches">設定済みのモデルに該当なし</string>
     <string name="core_no_list_of_decision_models_from_providers">判定専用モデルの一覧を取得できなかったプロバイダー: %1$s</string>
     <string name="core_no_output">出力なし</string>
@@ -688,7 +693,6 @@
     <string name="core_still_notify_questions_and_approvals">質問と承認は引き続き通知</string>
     <string name="core_stop_agent">エージェント停止</string>
     <string name="core_stop_background_task">バックグラウンドタスク停止</string>
-    <string name="core_stop_command">コマンド停止</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">停止フックの続行上限（%1$s回）に達したため、ターンを終了します。</string>
     <string name="core_sub_agents">サブエージェント</string>
     <string name="core_summarize">要約する</string>
@@ -910,6 +914,9 @@
     <string name="dismissed">回答せずに閉じました</string>
     <string name="edit_files">ファイルを編集</string>
     <string name="effort">推論の強さ</string>
+    <string name="enter">入力</string>
+    <string name="enter_code">認証コードを入力</string>
+    <string name="enter_password">パスワードを入力</string>
     <string name="enter_secret">シークレットの値を入力</string>
     <string name="failed">失敗</string>
     <string name="file">ファイル</string>
@@ -1005,6 +1012,7 @@
     <string name="goes_on_at">%1$sに続行します</string>
     <string name="goes_on_day">%1$s %2$sに続行します</string>
     <string name="goes_on_tomorrow">明日 %1$sに続行します</string>
+    <string name="hide_password">パスワードを隠す</string>
     <string name="home_empty">タスクはまだありません</string>
     <string name="home_empty_how">下に依頼内容を入力すると、%1$s で作業が始まります。</string>
     <plurals name="hours_ago">
@@ -1012,6 +1020,7 @@
     </plurals>
     <string name="hours_short">%1$s時間</string>
     <string name="increase">増やす</string>
+    <string name="interrupted">中断</string>
     <string name="just_now">たった今</string>
     <string name="keep_connected">接続を維持</string>
     <string name="keep_connected_why">実行中のタスクがなくても接続を維持し、新しいリクエストをすぐにお知らせします。バッテリーの消費量が増えます。</string>
@@ -1063,6 +1072,7 @@
     <string name="name">名前</string>
     <string name="network_request">ネットワークリクエスト</string>
     <string name="new_task">新規タスク</string>
+    <string name="no">いいえ</string>
     <string name="no_longer_there">もう存在しません。</string>
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
@@ -1127,6 +1137,7 @@
     <string name="pair_version">Coy のバージョンが一致しません</string>
     <string name="pair_version_why">コンピューターの Coy とこのアプリを両方とも更新してから、もう一度接続してください。</string>
     <string name="pair_where">コンピューターの Coy で「設定」›「スマートフォン」を開き、接続を開始してください。画面に表示されたコードにカメラを向けてください。</string>
+    <string name="password">パスワード</string>
     <string name="permission_request">権限のリクエスト</string>
     <string name="phone_key">このスマートフォンの接続キーを使用できません</string>
     <string name="phone_key_why">スマートフォンのロックを解除して、もう一度お試しください。</string>
@@ -1150,6 +1161,7 @@
     <string name="plan_updated">%1$s 前に更新</string>
     <string name="plan_warning">上限まであとわずか: %1$s</string>
     <string name="preparing">準備中</string>
+    <string name="private_answer">非公開</string>
     <plurals name="questions">
         <item quantity="other">質問%1$d件</item>
     </plurals>
@@ -1181,6 +1193,7 @@
     <string name="request_over_why">別の端末で回答済みか、回答期限が過ぎています。</string>
     <string name="request_whole">全体を表示</string>
     <string name="reset_default">初期設定に戻す</string>
+    <string name="run_again">もう一度実行</string>
     <string name="run_command">コマンドの実行</string>
     <string name="save">保存</string>
     <string name="search_models">モデルを検索</string>
@@ -1212,6 +1225,7 @@
         <item quantity="other">全%1$d行を表示</item>
     </plurals>
     <string name="show_more">もっと見る</string>
+    <string name="show_password">パスワードを表示</string>
     <string name="start">開始</string>
     <string name="start_again">もう一度開始</string>
     <string name="start_refused">タスクを開始できませんでした</string>
@@ -1234,6 +1248,7 @@
         <item quantity="other">ツールを%1$d個使用</item>
     </plurals>
     <string name="stop">停止</string>
+    <string name="stop_command">コマンド停止</string>
     <string name="switched_to">%1$s に変更</string>
     <string name="system">システム</string>
     <string name="take_out">メッセージから外す</string>
@@ -1255,9 +1270,11 @@
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
+    <string name="typed_answer">回答</string>
     <string name="unlock">ロックを解除</string>
     <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>
+    <string name="verification_code">認証コード</string>
     <string name="version">バージョン</string>
     <string name="version_there">Coy のバージョン</string>
     <string name="wait_not_cancelled">キャンセルできませんでした。もう一度お試しください。</string>
@@ -1279,6 +1296,7 @@
     <string name="work_thinking">思考中</string>
     <string name="working">作業中</string>
     <string name="working_as_of">最終接続時は作業中（%1$s）</string>
+    <string name="yes">はい</string>
     <string name="yesterday">昨日</string>
     <string name="language" translatable="false">ja</string>
 </resources>
