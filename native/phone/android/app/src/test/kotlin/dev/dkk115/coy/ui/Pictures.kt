@@ -416,6 +416,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "request-computer" to request { requestAtTheComputer() },
                 "request-asks" to request { requestCommandAsks() },
                 "request-password" to request { requestPassword() },
+                // The field has the keys as soon as the page is there.
+                "request-password-keys" to { shown, wide -> OverKeyboard { request { requestPassword() }(shown, wide) } },
                 "request-name" to request { requestName() },
                 "request-deaf" to request { requestDeaf() },
                 "talk-command-asks" to talk { talkCommandAsks() },

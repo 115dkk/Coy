@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -111,6 +112,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
     val colors = Coy.colors
     val request = ask.request
     val picks = rememberPicks()
+    val list = rememberLazyListState()
     val fate = ask.fate ?: Fate.TooLate.takeIf { !open }
     Column(
         modifier
@@ -136,6 +138,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
         Hairline()
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
+            list,
             contentPadding = PaddingValues(horizontal = Edge, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -148,7 +151,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
                 }
 
                 is Asks.Command -> {
-                    item { Box(column.padding(bottom = 20.dp)) { Terminal(asks) } }
+                    item { Box(column.padding(bottom = 20.dp)) { Terminal(asks, list) } }
                 }
 
                 is Asks.AtTheComputer -> {

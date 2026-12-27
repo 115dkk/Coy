@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,18 +58,24 @@ import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
+import kotlinx.coroutines.flow.collectLatest
 
-/** The command, the last lines that it wrote and its question, as its terminal has them. */
+/** The command, the last lines that it wrote and its question, as its terminal has them. It stands in [list]. */
 @Composable
-internal fun Terminal(asks: Asks.Command) {
+internal fun Terminal(asks: Asks.Command, list: LazyListState) {
     val code = Type.code.copy(fontSize = Type.body.fontSize, lineHeight = Type.body.lineHeight)
+    val sight = remember { BringIntoViewRequester() }
+    if (asks.written) {
+        // The keyboard comes up over a long command, and the person has to see what they answer.
+        LaunchedEffect(sight, list) { snapshotFlow { list.layoutInfo.viewportSize }.collectLatest { sight.bringIntoView() } }
+    }
     SelectionContainer {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Coy.colors.layer1)) {
             Text(remember(asks.command) { withoutDisguise(asks.command) }, Modifier.padding(14.dp), style = code)
             Hairline()
             Column(Modifier.padding(14.dp), Arrangement.spacedBy(2.dp)) {
                 asks.before.forEach { line -> Text(remember(line) { withoutDisguise(line) }, color = Coy.colors.muted, style = code) }
-                Text(remember(asks.question) { withoutDisguise(asks.question) }, style = code)
+                Text(remember(asks.question) { withoutDisguise(asks.question) }, Modifier.bringIntoViewRequester(sight), style = code)
             }
         }
     }
@@ -90,7 +100,7 @@ internal fun CommandChoices(asks: Asks.Command, decide: (Decision) -> Unit) {
         Act(text(R.string.go_on), { decide(Decision.Typed("")) }, Modifier.fillMaxWidth(), Look.Filled)
     }
     // While the person types, what the command asks has to stay in sight.
-    if (!roomOverKeyboard(if (largeText) 620.dp else 460.dp)) return
+    if (!roomOverKeyboard(if (largeText) 760.dp else 460.dp)) return
     Choices(Modifier.calmTaps(), ranked = false) {
         Act(text(R.string.stop_command), { decide(Decision.Stop) }, look = Look.Bare)
         Act(text(R.string.dismiss), { decide(Decision.Dismiss) }, look = Look.Bare)
