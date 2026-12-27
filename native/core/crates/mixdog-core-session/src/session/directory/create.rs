@@ -209,6 +209,11 @@ impl SessionDirectory {
             self.inner.deps.new_route.adopt(&id, pick.as_ref()).await
         }
         .map_err(|message| mixdog_core_base::support::failed("route", message))?;
+        // Coy: a script's session or a schedule's says nothing of what the person wants next.
+        let by_person = matches!(req.ctx.caller, Caller::Connection(_)) && super::super::session_options::header_tool_profile(&header).is_none();
+        if !control && by_person && pick.as_ref().is_some_and(|pick| pick.contains_key("effort")) {
+            self.inner.deps.new_route.chosen_by_person(&id).await;
+        }
         // A first prompt the route does not take is refused while nothing of the thread exists.
         if !control && let Some(input) = &params.initial_input {
             let named = |key: &str| route.get(key).and_then(Value::as_str).unwrap_or_default();

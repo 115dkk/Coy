@@ -111,6 +111,12 @@ impl NewThreadRoute for LateNewRoute {
             route.prepare(thread).await;
         }
     }
+
+    async fn chosen_by_person(&self, thread: &ThreadId) {
+        if let Some(route) = self.0.get() {
+            route.chosen_by_person(thread).await;
+        }
+    }
 }
 
 impl Bound for LateNewRoute {

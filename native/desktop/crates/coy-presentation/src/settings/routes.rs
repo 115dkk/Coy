@@ -42,9 +42,10 @@ pub struct RoutePick {
 }
 
 impl RoutePick {
-    /// `model`, on the effort in use when it offers that one, else on its own, with the parameters last chosen for it.
+    /// `model`, on the effort last chosen for it, else on the one in use when it offers that, else on its own, with the parameters
+    /// last chosen for it.
     pub fn of(model: &ModelChoice, in_use: Option<&str>) -> RoutePick {
-        let kept = in_use.filter(|effort| model.efforts.iter().any(|offered| offered == effort)).map(str::to_owned);
+        let kept = in_use.filter(|effort| !model.effort_chosen && model.efforts.iter().any(|offered| offered == effort)).map(str::to_owned);
         let effort = kept.or_else(|| model.effort.clone());
         RoutePick { provider: model.provider.clone(), model: model.id.clone(), effort, parameters: Some(model.parameters.clone()) }
     }

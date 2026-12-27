@@ -154,6 +154,7 @@ pub(super) fn plan(selection: &Obj, selected: &Obj) -> Plan {
         only_if_empty: flag("onlyIfEmpty"),
         session_only,
         validate_only: flag("validateOnly"),
+        by_person: flag("applyToCurrentSession") && flag("keepMainModel"),
         follow: FollowOptions {
             apply_to_current_session: flag("applyToCurrentSession"),
             switch_established: true,

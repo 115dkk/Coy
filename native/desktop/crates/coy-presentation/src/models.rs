@@ -38,6 +38,8 @@ pub struct ModelChoice {
     pub efforts: Vec<String>,
     /// The effort it starts on: the one last chosen for it, else the core's own for the model.
     pub effort: Option<String>,
+    /// Somebody has chosen that effort for it.
+    pub effort_chosen: bool,
     /// What was last chosen for it beside the effort.
     pub parameters: Parameters,
     /// The values of [`DAYBREAK`] that turn it on.
@@ -74,6 +76,7 @@ impl ModelChoice {
             name: name.unwrap_or(id).to_owned(),
             efforts: Vec::new(),
             effort: None,
+            effort_chosen: false,
             parameters: Parameters::default(),
             daybreak: Vec::new(),
             answers: Answers::Words,
@@ -106,7 +109,9 @@ impl ModelChoice {
         let efforts: Vec<String> =
             row["effortOptions"].as_array().into_iter().flatten().filter_map(|option| option["value"].as_str()).map(str::to_owned).collect();
         let offered = |key: &str| text(key).filter(|effort| efforts.contains(effort));
-        let effort = offered("savedEffort").or_else(|| offered("resolvedEffort")).or_else(|| offered("defaultEffort"));
+        let chosen = offered("savedEffort");
+        let effort_chosen = chosen.is_some();
+        let effort = chosen.or_else(|| offered("resolvedEffort")).or_else(|| offered("defaultEffort"));
         let (provider, id) = (text("provider")?, text("id")?);
         let daybreak = row["modelParameterOptions"].as_array().into_iter().flatten().filter(|parameter| parameter["id"] == DAYBREAK);
         let daybreak = daybreak.flat_map(|parameter| parameter["options"].as_array().into_iter().flatten());
@@ -117,6 +122,7 @@ impl ModelChoice {
             id,
             efforts,
             effort,
+            effort_chosen,
             parameters: parameters(&row["savedModelParameters"]).unwrap_or_default(),
             daybreak: daybreak.filter_map(|option| option["value"].as_str()).filter(|value| daybreak_name(value).is_some()).map(str::to_owned).collect(),
             answers: Answers::Words,

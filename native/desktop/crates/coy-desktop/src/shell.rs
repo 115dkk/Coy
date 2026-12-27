@@ -367,7 +367,8 @@ impl Shell {
                 };
                 let sizes =
                     matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(context_settings::SECTION));
-                if !accounts && !onboarding && !config {
+                let models = matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some("agent"));
+                if !accounts && !onboarding && !config && !models {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -377,6 +378,10 @@ impl Shell {
                     if sizes {
                         // Every model may have another default size now.
                         shell.read_models(cx);
+                    }
+                    if models {
+                        // The model of new tasks or its effort may be another one now, chosen here or on a phone.
+                        shell.read_default_route(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);

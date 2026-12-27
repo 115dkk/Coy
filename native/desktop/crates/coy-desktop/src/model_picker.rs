@@ -777,17 +777,17 @@ mod tests {
     use super::{ModelChoice, RouteLabel, RoutePick, effort_key, matches_route};
 
     #[test]
-    fn a_pick_keeps_the_effort_in_use_when_the_model_offers_it() {
+    fn a_pick_takes_the_effort_last_chosen_for_the_model_else_the_one_in_use() {
         let models = ModelChoice::list(&json!([
             { "provider": "anthropic", "id": "claude-opus", "effortOptions": [{ "value": "low" }, { "value": "high" }], "resolvedEffort": "high" },
-            { "provider": "openai", "id": "gpt-6", "effortOptions": [{ "value": "max" }], "savedEffort": "max" },
+            { "provider": "openai", "id": "gpt-6", "effortOptions": [{ "value": "low" }, { "value": "max" }], "savedEffort": "max" },
             { "provider": "anthropic", "id": "claude-haiku" },
         ]));
         assert_eq!(RoutePick::of(&models[0], Some("low")).effort.as_deref(), Some("low"));
         assert_eq!(RoutePick::of(&models[0], Some("minimal")).effort.as_deref(), Some("high"));
         let none = RoutePick::of(&models[2], Some("high"));
         assert_eq!(none.value(), json!({ "provider": "anthropic", "model": "claude-haiku", "modelParameters": {} }));
-        let pick = RoutePick::of(&models[1], None);
+        let pick = RoutePick::of(&models[1], Some("low"));
         assert_eq!(pick.value(), json!({ "provider": "openai", "model": "gpt-6", "effort": "max", "modelParameters": {} }));
         assert!(matches_route(&models[1], &pick.label()) && !matches_route(&models[0], &pick.label()));
         assert_eq!(RoutePick::in_use(&pick.label()), Some(pick));
