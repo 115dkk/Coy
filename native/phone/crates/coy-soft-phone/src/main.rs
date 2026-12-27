@@ -263,7 +263,7 @@ struct Screen {
     working: bool,
     printer: Printer,
     lines: UnboundedReceiver<String>,
-    /// The requests that the person was asked, by id.
+    /// The cards as they were printed last. A command can gain its context a little later.
     asking: Vec<Request>,
 }
 
@@ -389,6 +389,8 @@ impl Screen {
     async fn open(&mut self, session: &str) -> Result<(), PhoneError> {
         let (phone, opened) = (self.phone.clone(), session.to_owned());
         self.meanwhile(session, async move { phone.open(&opened).await }).await?;
+        // A new task can ask before we know its session id.
+        self.questions(session, self.phone.requests());
         // Even an empty conversation has a state, which is told with its rows.
         while self.rows.is_empty() {
             self.follow(session).await?;
@@ -448,18 +450,20 @@ impl Screen {
             }
             Update::ConversationEnded { .. } => return Err(PhoneError::Protocol("the session was deleted or archived".into())),
             Update::GivenBack { text, .. } => eprintln!("another device stopped it, and the message comes back: {text}"),
-            Update::Requests(requests) => {
-                let here: Vec<_> = requests.into_iter().filter(|request| request.session == session).collect();
-                for request in &here {
-                    if !self.asking.contains(request) {
-                        eprintln!("{}", print::request(request));
-                    }
-                }
-                self.asking = here;
-            }
+            Update::Requests(requests) => self.questions(session, requests),
             Update::Conversation { .. } | Update::Sessions { .. } => {}
         }
         Ok(())
+    }
+
+    fn questions(&mut self, session: &str, requests: Vec<Request>) {
+        let here: Vec<_> = requests.into_iter().filter(|request| request.session == session).collect();
+        for request in &here {
+            if !self.asking.contains(request) {
+                eprintln!("{}", print::request(request));
+            }
+        }
+        self.asking = here;
     }
 
     /// A command is answered by id, never by its place: an answer meant for it must not go to an agent.
@@ -503,11 +507,10 @@ fn read<'a>(requests: &'a [Request], line: &str) -> Option<(&'a Request, Answer)
         };
         return Some((request, answer));
     }
-    let request = requests.first()?;
+    let request = requests.iter().find(|request| !matches!(request.kind, RequestKind::Command(_)))?;
     let line = line.trim();
     let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let answer = match (&request.kind, word) {
-        (RequestKind::Command(_), _) => None,
         (RequestKind::Questions(questions), _) if line.is_empty() => (!questions.is_empty()).then_some(Answer::Dismiss),
         (RequestKind::Questions(questions), _) => Some(options(questions, line).map_or_else(|| Answer::Reply(line.to_owned()), Answer::Answers)),
         (_, "deny") => Some(Answer::Deny { reason: Some(rest.trim().to_owned()).filter(|reason| !reason.is_empty()) }),
