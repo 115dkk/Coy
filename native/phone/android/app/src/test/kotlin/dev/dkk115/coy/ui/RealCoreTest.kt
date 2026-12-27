@@ -8,6 +8,10 @@ import android.provider.MediaStore
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -288,6 +292,7 @@ class RealCoreTest {
         until("both in the field") { rule.onAllNodesWithText("plan.txt").fetchSemanticsNodes().isNotEmpty() && picked()?.state == Inside.State.Ready }
         rule.onNodeWithContentDescription("새 작업").performTextInput("살펴봐 주세요")
         settle()
+        choose()
         picture("task-with-files")
         rule.onNodeWithContentDescription("시작").performClick()
         until("the plan there") { word("landed").endsWith("plan.txt") }
@@ -302,7 +307,30 @@ class RealCoreTest {
         val title = first()?.text?.lines()?.first()
         until("its name, which is of the words alone") { computer().sessions.single { it.ref == ref }.title == title }
         assertEquals("it was started once", before.size + 1, computer().sessions.size)
+        val about = { app.cores.conversation(ref).value.about }
+        assertEquals("the computer has it on the chosen model", "other", about()?.model?.model)
+        assertEquals("with ultracode", true, about()?.ultracode)
         picture("task-begun")
+        until("the end of the turn") { offers("보관") }
+        rule.onNodeWithContentDescription("보관").performClick()
+        until("the list without it") { shows("실행 취소") && computer().sessions.none { it.ref == ref } }
+        picture("archived")
+        rule.onNodeWithText("실행 취소").performClick()
+        until("the list with it") { computer().sessions.any { it.ref == ref } && !shows("실행 취소") }
+    }
+
+    private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** The other model of the provider, and ultracode. */
+    private fun choose() {
+        until("the model") { offers("사용할 모델") }
+        rule.onAllNodesWithContentDescription("사용할 모델", substring = true).onFirst().performClick()
+        until("the models") { shows("울트라코드") && shows("other") }
+        rule.onNode(hasText("울트라코드", substring = true) and isToggleable()).performClick()
+        settle()
+        picture("models")
+        rule.onAllNodesWithText("other").onLast().performClick()
+        until("the choice") { offers("사용할 모델, other") && offers("사용할 모델, 울트라코드") }
     }
 
     @Test

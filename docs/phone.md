@@ -50,6 +50,20 @@ If another router stands in front of yours, you may need to forward a port on bo
 
 The phone learns new addresses while connected. If the PC's address changes while you are away, you may have to connect at home again. Turning off access from other networks leaves home connections alone. It also goes off when you remove the last phone in **Settings → Phone**.
 
+## Choose the model
+
+Tap the field for a new task or for a message. The model and its reasoning effort stand under it. Tap them to see the models of the provider in use, go back for the other providers, and pick a model and then its effort.
+
+What you pick for a new task also holds for the next ones on that PC. **Default model** goes back to what the PC would take itself. In a conversation the change counts from the next message.
+
+The switch for ultracode is in the same place. For a new task it holds for that one alone.
+
+A run of ultracode has a line over the field, with how many of its agents are done and a button that stops it.
+
+## Archive a conversation
+
+Tap the box at the top of a conversation in which nothing goes on, or press long on it in the list. **Undo** brings it back while the line for it is there. After that you find it on the PC with `/archived`.
+
 ## Files from an agent
 
 Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.
