@@ -726,8 +726,6 @@ class Cores(
 
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 
-    suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
-
     suspend fun more(computer: String) = asking { connection(computer).moreSessions() }
 
     /** The models that a setting of the computer can have, with how much each can be told to think. */
