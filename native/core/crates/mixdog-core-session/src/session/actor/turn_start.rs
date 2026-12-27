@@ -215,9 +215,9 @@ impl SessionActor {
             #[cfg(any(test, feature = "test-support"))]
             self.ledger(format!("run:deferred:{}", work.id));
             self.promote_resumed_tools();
-            let unsaved = self.outbox.has_unsaved();
-            self.retry_due = unsaved;
-            self.deferred_start = Some(DeferredStart { input, body, op_ref, reply, prompt, wake, retried: unsaved, work });
+            let retried = self.saves_anew();
+            self.retry_due = self.outbox.has_unsaved();
+            self.deferred_start = Some(DeferredStart { input, body, op_ref, reply, prompt, wake, retried, work });
             return;
         }
         // Compact before a held Desktop pick takes effect, using the still-seated route.
@@ -908,6 +908,12 @@ impl SessionActor {
         });
     }
 
+    /// Whether the fresh save that a waiting start gets begins with it. A save under way began before, and its failure says nothing of
+    /// the disk as it is now: the fresh one follows it ([`Self::hold_failed`]).
+    fn saves_anew(&self) -> bool {
+        self.outbox.has_unsaved() && self.outbox.handed().is_empty()
+    }
+
     /// A start a gate closed on while its row was read waits in `deferred_start`, with its agent or routine start parked for
     /// its submission, until the gate opens.
     fn defer_gated_start(&mut self, start: InputStart, submitter: Option<Submitter>) {
@@ -926,9 +932,9 @@ impl SessionActor {
         }
         self.submitter = submitter;
         self.pending_work = None;
-        let unsaved = self.outbox.has_unsaved();
-        self.retry_due = unsaved;
-        self.deferred_start = Some(DeferredStart { input, body, op_ref, reply, prompt, wake, retried: unsaved, work });
+        let retried = self.saves_anew();
+        self.retry_due = self.outbox.has_unsaved();
+        self.deferred_start = Some(DeferredStart { input, body, op_ref, reply, prompt, wake, retried, work });
         self.wake_undo_idle_waiters();
     }
 

@@ -586,6 +586,44 @@ async fn a_record_still_encoding_when_a_barrier_fails_is_written_with_the_held_o
     let texts: Vec<String> = stored(&rig, &handle.id).into_iter().filter(|text| !text.is_empty()).collect();
     assert_eq!(texts, ["first task", "A", "B", "second task"]);
 }
+/// The save that is under way as the next turn comes began before it: when that one fails, the turn still gets its own, and starts
+/// once the disk takes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_turn_is_not_refused_for_a_save_that_began_before_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let rig = Rig::new();
+    let arm: Arc<Mutex<Option<Arc<str>>>> = Arc::default();
+    rig.set_script(failing_from_the_answer(rig.store.failing.clone(), arm.clone()));
+    let directory = SessionDirectory::new(rig.deps());
+    let handle = start_thread(&directory).await;
+    *arm.lock().unwrap() = Some("EIO: injected".into());
+    turn(&handle, "first task", "op-1").await;
+    crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && !handle.turn_busy() && rows(&handle).len() == 2).then_some(())).await;
+
+    // The disk takes writes again, but for the one that is held here.
+    *rig.store.failing.lock().unwrap() = None;
+    rig.store.fail_next.store(true, SeqCst);
+    let (go, held) = std::sync::mpsc::channel();
+    let arrived = Arc::new(tokio::sync::Notify::new());
+    *rig.store.commit_gate.lock().unwrap() = Some((arrived.clone(), held));
+    let title = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.request(internal_title(&handle, "next")).await }
+    });
+    crate::session::testing::awaiting(|| "the save under way".to_owned(), arrived.notified()).await;
+    let second = tokio::spawn({
+        let handle = handle.clone();
+        async move { turn(&handle, "second task", "op-2").await }
+    });
+    let waits = || handle.cell.stop_ledger.lock().unwrap().iter().any(|event| event.starts_with("run:deferred:")).then_some(());
+    crate::eventually_on!(&[&handle.cell.stepped], waits).await;
+    go.send(()).expect("the save waits");
+    second.await.expect("the second turn starts");
+    let _ = title.await;
+    crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && rows(&handle).len() == 4).then_some(())).await;
+    let texts: Vec<String> = stored(&rig, &handle.id).into_iter().filter(|text| !text.is_empty()).collect();
+    assert_eq!(texts, ["first task", "re: first task", "second task", "re: second task"]);
+}
 /// A recovery at open that cannot read the model context closes the crashed run without what it left, its draft given up,
 /// ahead of anything the session writes next: the turn sent after the open follows the close, and no later open finalizes
 /// the run behind that turn.
