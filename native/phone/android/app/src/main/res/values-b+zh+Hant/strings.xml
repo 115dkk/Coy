@@ -130,6 +130,7 @@
     <string name="core_add_mcp_server">新增 MCP 伺服器</string>
     <string name="core_add_to_favorites">加入我的最愛</string>
     <string name="core_address">位址</string>
+    <string name="core_agent_call">呼叫代理</string>
     <string name="core_agent_cancellations">代理取消</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s 無法重新開啟先前的對話工作階段，因此已將上方對話摘要供新工作階段使用。</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s 未連線到 Coy 的工具伺服器，因此僅使用其自有工具運作。</string>
@@ -146,7 +147,10 @@
     <string name="core_agent_provider_does_not_run_model">%1$s（%2$s）不執行「%3$s」。</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s（%2$s）不執行「%3$s」。請在 %4$s（%5$s）下選擇。</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s（%2$s）無法在此電腦上執行。</string>
-    <string name="core_agent_response">代理回應</string>
+    <plurals name="core_agent_replies">
+        <item quantity="other">%1$d 個代理回應</item>
+    </plurals>
+    <string name="core_agent_reply">代理回應</string>
     <string name="core_agent_responses">代理回應</string>
     <string name="core_agent_s_version_could_not_be_read">無法讀取 %1$s 的版本。</string>
     <string name="core_agent_status">代理狀態</string>
@@ -195,15 +199,15 @@
     <string name="core_call_tool">呼叫工具</string>
     <string name="core_calling_explore">呼叫 Explore</string>
     <string name="core_calling_several_tools">呼叫多個工具</string>
-    <string name="core_cancel_count_tasks">取消 %1$d 個任務</string>
-    <string name="core_cancel_task">取消任務</string>
     <string name="core_cancelled">已取消</string>
     <plurals name="core_change_count_files">
         <item quantity="other">變更 %1$d 個檔案</item>
     </plurals>
+    <string name="core_check_agent_result">查看代理結果</string>
+    <string name="core_check_agent_status">查看代理狀態</string>
     <string name="core_check_connection">檢查連線</string>
-    <string name="core_check_count_tasks">檢查 %1$d 個任務</string>
-    <string name="core_check_task">檢查任務</string>
+    <string name="core_check_result">查看結果</string>
+    <string name="core_check_running_tasks">查看進行中的工作</string>
     <string name="core_check_that_the_address_and_the_port_are_right">請檢查位址和連接埠是否正確，以及 Proxy 是否正在執行。</string>
     <string name="core_check_the_connection_then_try_again">請檢查連線後再試一次。</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">請檢查網際網路連線。在公司網路或 VPN 中，可能需要 Proxy。</string>
@@ -222,6 +226,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude 的安全機制判定此請求涉及網路安全工作，並中斷了回答。請改寫訊息，或改用其他模型繼續。加入 Anthropic 的 Cyber Verification Program 的帳戶較少被攔截。</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude 的安全機制判定此請求涉及破解常用加密技術的研究，並中斷了回答。請改寫訊息，或改用其他模型繼續。</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude 的安全機制判定此請求涉及加速前沿 AI 開發的工作，並中斷了回答。請改寫訊息，或改用其他模型繼續。</string>
+    <string name="core_clean_up_agents">清理代理</string>
     <string name="core_code_structure">程式碼結構</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">不使用代理的位址，以逗號分隔。</string>
     <string name="core_command">命令</string>
@@ -491,10 +496,10 @@
     <string name="core_let_through_up_to">允許通過的最高機率</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">只能使用小寫英文字母（a 到 z）、數字、半形句點、連字號和底線。儲存後就無法變更名稱。</string>
     <string name="core_limits">限制</string>
+    <string name="core_list_agents">代理清單</string>
     <string name="core_list_count_directories">列出 %1$d 個目錄</string>
     <string name="core_list_directory">列出目錄</string>
     <string name="core_list_of_steps">步驟清單</string>
-    <string name="core_list_tasks">列出任務</string>
     <string name="core_loaded">已載入 %1$s</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">找出安全性問題。不會修改檔案。</string>
     <string name="core_makes_changes_features_fixes_and_tests">修改程式碼，新增功能、修正錯誤並撰寫測試。</string>
@@ -516,6 +521,7 @@
     <string name="core_memory_listing">列出記憶</string>
     <string name="core_memory_lookup">尋找記憶</string>
     <string name="core_memory_saving">儲存記憶</string>
+    <string name="core_merge_agent_changes">合併代理的變更</string>
     <string name="core_message_for_the_agent">給代理的訊息</string>
     <string name="core_minimal">精簡</string>
     <string name="core_model">模型</string>
@@ -680,6 +686,9 @@
     <string name="core_status">狀態</string>
     <string name="core_step_updates">更新步驟</string>
     <string name="core_still_notify_questions_and_approvals">仍然通知提問與核准</string>
+    <string name="core_stop_agent">停止代理</string>
+    <string name="core_stop_background_task">停止背景工作</string>
+    <string name="core_stop_command">停止命令</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已達停止掛鉤續行上限（%1$s 次），正在結束本回合。</string>
     <string name="core_sub_agents">子代理</string>
     <string name="core_summarize">總結</string>
@@ -825,8 +834,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">直接使用專業術語，不解釋基礎知識。</string>
     <string name="core_vibe_coder">氛圍編碼者</string>
     <string name="core_visualize">視覺化</string>
-    <string name="core_wait_for_count_tasks">等待 %1$d 個任務</string>
-    <string name="core_wait_for_task">等待任務</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">等待限制重設或選擇其他帳戶。</string>
     <string name="core_way_of_working">工作方式</string>
     <string name="core_web_search">網頁搜尋</string>

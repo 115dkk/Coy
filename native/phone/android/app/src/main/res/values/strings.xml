@@ -131,6 +131,7 @@
     <string name="core_add_mcp_server">Add MCP server</string>
     <string name="core_add_to_favorites">Add to favorites</string>
     <string name="core_address">Address</string>
+    <string name="core_agent_call">Agent call</string>
     <string name="core_agent_cancellations">Agent cancellations</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s could not reopen its earlier session, so the conversation above was summarized for the new one.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s did not connect to Coy\'s tool server, so it is working with its own tools only.</string>
@@ -147,7 +148,11 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) does not run \"%3$s\".</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) does not run \"%3$s\". Choose it under %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) does not run on this computer.</string>
-    <string name="core_agent_response">Agent response</string>
+    <plurals name="core_agent_replies">
+        <item quantity="one">%1$d agent reply</item>
+        <item quantity="other">%1$d agent replies</item>
+    </plurals>
+    <string name="core_agent_reply">Agent reply</string>
     <string name="core_agent_responses">Agent responses</string>
     <string name="core_agent_s_version_could_not_be_read">%1$s\'s version could not be read.</string>
     <string name="core_agent_status">Agent status</string>
@@ -196,16 +201,16 @@
     <string name="core_call_tool">Call tool</string>
     <string name="core_calling_explore">Calling Explore</string>
     <string name="core_calling_several_tools">Calling several tools</string>
-    <string name="core_cancel_count_tasks">Cancel %1$d tasks</string>
-    <string name="core_cancel_task">Cancel task</string>
     <string name="core_cancelled">cancelled</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Change %1$d file</item>
         <item quantity="other">Change %1$d files</item>
     </plurals>
+    <string name="core_check_agent_result">Check agent result</string>
+    <string name="core_check_agent_status">Check agent status</string>
     <string name="core_check_connection">Check connection</string>
-    <string name="core_check_count_tasks">Check %1$d tasks</string>
-    <string name="core_check_task">Check task</string>
+    <string name="core_check_result">Check result</string>
+    <string name="core_check_running_tasks">Check running tasks</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Check that the address and the port are right and that the proxy is running.</string>
     <string name="core_check_the_connection_then_try_again">Check the connection, then try again.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Check the internet connection. On a company network or a VPN, a proxy may be needed.</string>
@@ -224,6 +229,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude’s safeguards took this for research on breaking widely used encryption and stopped the answer. Rephrase the message, or go on with another model.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude’s safeguards took this for work that speeds up frontier AI development and stopped the answer. Rephrase the message, or go on with another model.</string>
+    <string name="core_clean_up_agents">Clean up agents</string>
     <string name="core_code_structure">Code structure</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Comma-separated addresses bypassing the proxy.</string>
     <string name="core_command">Command</string>
@@ -518,10 +524,10 @@
     <string name="core_let_through_up_to">Let through up to</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Letters a to z, digits, dots, hyphens and underscores. It cannot be changed later.</string>
     <string name="core_limits">Limits</string>
+    <string name="core_list_agents">List agents</string>
     <string name="core_list_count_directories">List %1$d directories</string>
     <string name="core_list_directory">List directory</string>
     <string name="core_list_of_steps">List of steps</string>
-    <string name="core_list_tasks">List tasks</string>
     <string name="core_loaded">Loaded %1$s</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Looks for security problems. It does not edit files.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Makes changes: features, fixes and tests.</string>
@@ -543,6 +549,7 @@
     <string name="core_memory_listing">Memory listing</string>
     <string name="core_memory_lookup">Memory lookup</string>
     <string name="core_memory_saving">Memory saving</string>
+    <string name="core_merge_agent_changes">Merge agent changes</string>
     <string name="core_message_for_the_agent">Message for the agent</string>
     <string name="core_minimal">Minimal</string>
     <string name="core_model">Model</string>
@@ -708,6 +715,9 @@
     <string name="core_status">Status</string>
     <string name="core_step_updates">Step updates</string>
     <string name="core_still_notify_questions_and_approvals">Still notify questions and approvals</string>
+    <string name="core_stop_agent">Stop agent</string>
+    <string name="core_stop_background_task">Stop background task</string>
+    <string name="core_stop_command">Stop command</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Stop hook continuation limit (%1$s) reached; ending turn.</string>
     <string name="core_sub_agents">Sub-agents</string>
     <string name="core_summarize">Summarize</string>
@@ -853,8 +863,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Uses technical terms and does not explain the basics.</string>
     <string name="core_vibe_coder">Vibe coder</string>
     <string name="core_visualize">Visualize</string>
-    <string name="core_wait_for_count_tasks">Wait for %1$d tasks</string>
-    <string name="core_wait_for_task">Wait for task</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Wait for the limit to reset, or choose another account.</string>
     <string name="core_way_of_working">Way of working</string>
     <string name="core_web_search">Web search</string>

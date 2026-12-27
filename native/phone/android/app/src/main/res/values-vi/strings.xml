@@ -130,6 +130,7 @@
     <string name="core_add_mcp_server">Thêm máy chủ MCP</string>
     <string name="core_add_to_favorites">Thêm vào yêu thích</string>
     <string name="core_address">Địa chỉ</string>
+    <string name="core_agent_call">Gọi agent</string>
     <string name="core_agent_cancellations">Hủy agent</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s không thể mở lại phiên trước đó, nên cuộc trò chuyện phía trên đã được tóm tắt cho phiên mới.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s không kết nối với máy chủ công cụ của Coy nên chỉ sử dụng công cụ riêng của mình.</string>
@@ -146,7 +147,10 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) không chạy \"%3$s\".</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) không chạy \"%3$s\". Hãy chọn trong %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) không chạy trên máy tính này.</string>
-    <string name="core_agent_response">Phản hồi của agent</string>
+    <plurals name="core_agent_replies">
+        <item quantity="other">%1$d phản hồi của agent</item>
+    </plurals>
+    <string name="core_agent_reply">Phản hồi của agent</string>
     <string name="core_agent_responses">Phản hồi agent</string>
     <string name="core_agent_s_version_could_not_be_read">Không thể đọc phiên bản của %1$s.</string>
     <string name="core_agent_status">Trạng thái agent</string>
@@ -195,15 +199,15 @@
     <string name="core_call_tool">Gọi công cụ</string>
     <string name="core_calling_explore">Gọi Explore</string>
     <string name="core_calling_several_tools">Gọi nhiều công cụ</string>
-    <string name="core_cancel_count_tasks">Hủy %1$d tác vụ</string>
-    <string name="core_cancel_task">Hủy tác vụ</string>
     <string name="core_cancelled">đã hủy</string>
     <plurals name="core_change_count_files">
         <item quantity="other">Thay đổi %1$d tệp</item>
     </plurals>
+    <string name="core_check_agent_result">Kiểm tra kết quả của agent</string>
+    <string name="core_check_agent_status">Kiểm tra trạng thái agent</string>
     <string name="core_check_connection">Kiểm tra kết nối</string>
-    <string name="core_check_count_tasks">Kiểm tra %1$d tác vụ</string>
-    <string name="core_check_task">Kiểm tra tác vụ</string>
+    <string name="core_check_result">Kiểm tra kết quả</string>
+    <string name="core_check_running_tasks">Kiểm tra tác vụ đang chạy</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Kiểm tra xem địa chỉ và cổng có đúng không và proxy có đang chạy không.</string>
     <string name="core_check_the_connection_then_try_again">Kiểm tra kết nối rồi thử lại.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Kiểm tra kết nối internet. Nếu dùng mạng công ty hoặc VPN, bạn có thể cần proxy.</string>
@@ -222,6 +226,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Cơ chế bảo vệ của Claude cho rằng yêu cầu này liên quan đến an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Các tài khoản tham gia Cyber Verification Program của Anthropic ít bị chặn hơn.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Cơ chế bảo vệ của Claude cho rằng yêu cầu này liên quan đến nghiên cứu cách phá các hệ mã phổ biến nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Cơ chế bảo vệ của Claude cho rằng yêu cầu này giúp đẩy nhanh quá trình phát triển AI tiên tiến nhất nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
+    <string name="core_clean_up_agents">Dọn dẹp agent</string>
     <string name="core_code_structure">Cấu trúc mã</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Các địa chỉ bỏ qua proxy, ngăn cách bằng dấu phẩy.</string>
     <string name="core_command">Lệnh</string>
@@ -491,10 +496,10 @@
     <string name="core_let_through_up_to">Cho qua tối đa</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Chỉ dùng chữ cái từ a đến z, chữ số, dấu chấm, dấu gạch nối và dấu gạch dưới. Sau khi lưu, bạn không thể đổi tên.</string>
     <string name="core_limits">Giới hạn</string>
+    <string name="core_list_agents">Danh sách agent</string>
     <string name="core_list_count_directories">Liệt kê %1$d thư mục</string>
     <string name="core_list_directory">Liệt kê thư mục</string>
     <string name="core_list_of_steps">Danh sách các bước</string>
-    <string name="core_list_tasks">Liệt kê tác vụ</string>
     <string name="core_loaded">Đã nạp %1$s</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Tìm các vấn đề bảo mật. Không chỉnh sửa tệp.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Chỉnh sửa mã nguồn: thêm tính năng, sửa lỗi và viết bài kiểm thử.</string>
@@ -516,6 +521,7 @@
     <string name="core_memory_listing">Liệt kê bộ nhớ</string>
     <string name="core_memory_lookup">Tìm trong bộ nhớ</string>
     <string name="core_memory_saving">Lưu ghi nhớ</string>
+    <string name="core_merge_agent_changes">Hợp nhất thay đổi của agent</string>
     <string name="core_message_for_the_agent">Tin nhắn cho agent</string>
     <string name="core_minimal">Tối giản</string>
     <string name="core_model">Mô hình</string>
@@ -680,6 +686,9 @@
     <string name="core_status">Trạng thái</string>
     <string name="core_step_updates">Cập nhật các bước</string>
     <string name="core_still_notify_questions_and_approvals">Vẫn thông báo câu hỏi và phê duyệt</string>
+    <string name="core_stop_agent">Dừng agent</string>
+    <string name="core_stop_background_task">Dừng tác vụ nền</string>
+    <string name="core_stop_command">Dừng lệnh</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Đã đạt giới hạn tiếp tục của hook dừng (%1$s); đang kết thúc lượt.</string>
     <string name="core_sub_agents">Agent phụ</string>
     <string name="core_summarize">Tóm tắt</string>
@@ -825,8 +834,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Dùng thuật ngữ kỹ thuật và không giải thích kiến thức cơ bản.</string>
     <string name="core_vibe_coder">Vibe coder</string>
     <string name="core_visualize">Trực quan hóa</string>
-    <string name="core_wait_for_count_tasks">Chờ %1$d tác vụ</string>
-    <string name="core_wait_for_task">Chờ tác vụ</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Đợi đặt lại giới hạn hoặc chọn tài khoản khác.</string>
     <string name="core_way_of_working">Cách làm việc</string>
     <string name="core_web_search">Tìm kiếm web</string>

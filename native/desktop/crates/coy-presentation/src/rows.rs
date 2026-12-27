@@ -31,6 +31,8 @@ pub struct ToolCard {
     /// The summary is words for a reader (a question, a search, what a command is for), not a path or a command.
     #[serde(skip)]
     pub summary_is_prose: bool,
+    /// What the agent is called that the call starts, stops or asks about.
+    pub agent_tag: Option<String>,
     pub header_failure_text: String,
     pub detail_line: String,
     pub displayed_result_body_text: String,

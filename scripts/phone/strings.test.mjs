@@ -139,7 +139,8 @@ test('upstream names the program it was written for', () => {
 
 test('the tables of the desktop are found, and a change of their shape is noticed', () => {
   const { core } = collect();
-  assert.ok(core.counted.length >= 27 && core.named.length >= 49 && core.ofTool.length >= 14, 'headers');
+  assert.ok(core.counted.length >= 24 && core.named.length >= 52 && core.ofTool.length >= 14, 'headers');
+  assert.ok(core.conducts.length >= 12, 'agents and tasks');
   assert.ok(core.results.length >= 24 && core.states.length >= 13, 'outcomes');
   assert.ok(core.phrases.length >= 70 && core.sentences.length >= 30, 'notices and failures');
   assert.ok(core.phrases.some(({ code, when }) => code === 'acp-images-not-sent' && when.length === 2));

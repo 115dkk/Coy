@@ -86,6 +86,10 @@ class WordsTest {
                 tool("mcp__playwright__browser_click", "Used 2 Playwright tools") to "MCP Playwright 2회",
                 tool("frobnicate", "Called 1 tool") to "도구 호출 | frobnicate",
                 tool("goal", "Called 1 tool") to "목표",
+                tool("agent", "Stop agent") to "에이전트 중단",
+                tool("agent", "3 agent replies") to "에이전트 응답 3개",
+                tool("task", "Check result") to "결과 확인",
+                tool("task", "Stopped 2 background tasks") to "백그라운드 작업 중단 2회",
                 tool("bash", "A label nobody knows") to "A label nobody knows",
             )
         for ((tool, meant) in cases) assertEquals(meant, ko.header(tool).apart())
@@ -107,6 +111,7 @@ class WordsTest {
         assertEquals("a.rs:10-29", ko.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")).apart())
         assertEquals("needle | src", ko.summary(tool("grep", summary = "pattern: needle \u00b7 path: src")).apart())
         assertEquals("ls -la \u00b7 lines 3", ko.summary(tool("bash", summary = "ls -la \u00b7 lines 3")).apart())
+        assertEquals("npm test \u00b7 3 files", ko.summary(tool("task", summary = "npm test \u00b7 3 files")).apart())
     }
 
     @Test

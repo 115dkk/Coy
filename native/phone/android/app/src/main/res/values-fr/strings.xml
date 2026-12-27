@@ -132,6 +132,7 @@
     <string name="core_add_mcp_server">Ajouter un serveur MCP</string>
     <string name="core_add_to_favorites">Ajouter aux favoris</string>
     <string name="core_address">Adresse</string>
+    <string name="core_agent_call">Appel d\'un agent</string>
     <string name="core_agent_cancellations">Annulations d\'agents</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$s n\'a pas pu rouvrir sa session précédente ; la conversation ci-dessus a donc été résumée pour la nouvelle.</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$s ne s\'est pas connecté au serveur d\'outils de Coy ; il fonctionne uniquement avec ses propres outils.</string>
@@ -148,7 +149,12 @@
     <string name="core_agent_provider_does_not_run_model">%1$s (%2$s) n’exécute pas « %3$s ».</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s (%2$s) n’exécute pas « %3$s ». Choisissez-le sous %4$s (%5$s).</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s (%2$s) ne fonctionne pas sur cet ordinateur.</string>
-    <string name="core_agent_response">Réponse de l\'agent</string>
+    <plurals name="core_agent_replies">
+        <item quantity="one">%1$d réponse d’agent</item>
+        <item quantity="many">%1$d réponses d’agents</item>
+        <item quantity="other">%1$d réponses d’agents</item>
+    </plurals>
+    <string name="core_agent_reply">Réponse de l’agent</string>
     <string name="core_agent_responses">Réponses d\'agents</string>
     <string name="core_agent_s_version_could_not_be_read">Impossible de lire la version de %1$s.</string>
     <string name="core_agent_status">Statut de l’agent</string>
@@ -197,17 +203,17 @@
     <string name="core_call_tool">Appeler un outil</string>
     <string name="core_calling_explore">Appel d’Explore</string>
     <string name="core_calling_several_tools">Appels à plusieurs outils</string>
-    <string name="core_cancel_count_tasks">Annuler %1$d tâches</string>
-    <string name="core_cancel_task">Annuler la tâche</string>
     <string name="core_cancelled">annulé</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Modifier %1$d fichier</item>
         <item quantity="many">Modifier %1$d fichiers</item>
         <item quantity="other">Modifier %1$d fichiers</item>
     </plurals>
+    <string name="core_check_agent_result">Vérification du résultat de l’agent</string>
+    <string name="core_check_agent_status">Vérification de l’état de l’agent</string>
     <string name="core_check_connection">Vérifier la connexion</string>
-    <string name="core_check_count_tasks">Vérifier %1$d tâches</string>
-    <string name="core_check_task">Vérifier la tâche</string>
+    <string name="core_check_result">Vérifier le résultat</string>
+    <string name="core_check_running_tasks">Vérifier les tâches en cours</string>
     <string name="core_check_that_the_address_and_the_port_are_right">Vérifiez que l’adresse et le port sont corrects et que le proxy fonctionne.</string>
     <string name="core_check_the_connection_then_try_again">Vérifiez la connexion, puis réessayez.</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">Vérifiez la connexion à Internet. Sur un réseau d’entreprise ou un VPN, un proxy peut être nécessaire.</string>
@@ -226,6 +232,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Les protections de Claude ont interprété votre message comme un travail de cybersécurité et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle. Les comptes du Cyber Verification Program d’Anthropic sont moins souvent bloqués.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Les protections de Claude ont interprété votre message comme une recherche visant à casser un chiffrement courant et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Les protections de Claude ont interprété votre message comme un travail qui accélère le développement de l’IA de pointe et ont interrompu la réponse. Reformulez le message ou continuez avec un autre modèle.</string>
+    <string name="core_clean_up_agents">Nettoyage des agents</string>
     <string name="core_code_structure">Structure du code</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Adresses séparées par des virgules sans proxy.</string>
     <string name="core_command">Commande</string>
@@ -545,10 +552,10 @@
     <string name="core_let_through_up_to">Laisser passer jusqu\'à</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Utilisez uniquement des lettres de a à z, des chiffres, des points, des traits d’union et des tirets bas. Une fois enregistré, le nom ne peut plus être modifié.</string>
     <string name="core_limits">Limites</string>
+    <string name="core_list_agents">Liste des agents</string>
     <string name="core_list_count_directories">Lister %1$d répertoires</string>
     <string name="core_list_directory">Lister le répertoire</string>
     <string name="core_list_of_steps">Liste des étapes</string>
-    <string name="core_list_tasks">Lister les tâches</string>
     <string name="core_loaded">%1$s chargé</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">Recherche les problèmes de sécurité. Ne modifie aucun fichier.</string>
     <string name="core_makes_changes_features_fixes_and_tests">Modifie le code : ajoute des fonctionnalités, corrige des bugs et écrit des tests.</string>
@@ -570,6 +577,7 @@
     <string name="core_memory_listing">Liste de la mémoire</string>
     <string name="core_memory_lookup">Recherche en mémoire</string>
     <string name="core_memory_saving">Enregistrement en mémoire</string>
+    <string name="core_merge_agent_changes">Fusion des modifications de l’agent</string>
     <string name="core_message_for_the_agent">Message pour l’agent</string>
     <string name="core_minimal">Minimaliste</string>
     <string name="core_model">Modèle</string>
@@ -736,6 +744,9 @@
     <string name="core_status">État</string>
     <string name="core_step_updates">Mises à jour des étapes</string>
     <string name="core_still_notify_questions_and_approvals">Toujours notifier les questions et les approbations</string>
+    <string name="core_stop_agent">Arrêter l’agent</string>
+    <string name="core_stop_background_task">Arrêter la tâche en arrière-plan</string>
+    <string name="core_stop_command">Arrêter la commande</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite de continuations du hook d’arrêt (%1$s) atteinte ; fin du tour.</string>
     <string name="core_sub_agents">Sous-agents</string>
     <string name="core_summarize">Résumer</string>
@@ -881,8 +892,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Emploie les termes techniques sans expliquer les bases.</string>
     <string name="core_vibe_coder">Vibe coder</string>
     <string name="core_visualize">Visualiser</string>
-    <string name="core_wait_for_count_tasks">Attendre %1$d tâches</string>
-    <string name="core_wait_for_task">Attendre la tâche</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">Attendez que la limite soit réinitialisée ou choisissez un autre compte.</string>
     <string name="core_way_of_working">Façon de travailler</string>
     <string name="core_web_search">Recherche web</string>

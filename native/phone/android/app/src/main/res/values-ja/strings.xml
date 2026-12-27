@@ -130,6 +130,7 @@
     <string name="core_add_mcp_server">MCP サーバーを追加</string>
     <string name="core_add_to_favorites">お気に入りに追加</string>
     <string name="core_address">アドレス</string>
+    <string name="core_agent_call">エージェント呼び出し</string>
     <string name="core_agent_cancellations">エージェント取り消し</string>
     <string name="core_agent_could_not_reopen_its_earlier_session_so_the">%1$sは以前のセッションを再度開けなかったため、上の会話を新しいセッション用に要約しました。</string>
     <string name="core_agent_did_not_connect_to_coy_s_tool_server">%1$sはCoyのツールサーバーに接続しなかったため、独自のツールのみで動作しています。</string>
@@ -146,7 +147,10 @@
     <string name="core_agent_provider_does_not_run_model">%1$s（%2$s）は「%3$s」を実行できません。</string>
     <string name="core_agent_provider_does_not_run_model_choose_it_under">%1$s（%2$s）は「%3$s」を実行できません。%4$s（%5$s）で選択してください。</string>
     <string name="core_agent_provider_does_not_run_on_this_computer">%1$s（%2$s）はこのコンピューターでは実行できません。</string>
-    <string name="core_agent_response">エージェントの応答</string>
+    <plurals name="core_agent_replies">
+        <item quantity="other">エージェントの応答%1$d件</item>
+    </plurals>
+    <string name="core_agent_reply">エージェントの応答</string>
     <string name="core_agent_responses">エージェント応答</string>
     <string name="core_agent_s_version_could_not_be_read">%1$s のバージョンを読み取れませんでした。</string>
     <string name="core_agent_status">エージェントの状態</string>
@@ -195,15 +199,15 @@
     <string name="core_call_tool">ツール呼び出し</string>
     <string name="core_calling_explore">Explore の呼び出し</string>
     <string name="core_calling_several_tools">複数のツールの呼び出し</string>
-    <string name="core_cancel_count_tasks">タスク %1$d 件をキャンセル</string>
-    <string name="core_cancel_task">タスクをキャンセル</string>
     <string name="core_cancelled">キャンセル済み</string>
     <plurals name="core_change_count_files">
         <item quantity="other">%1$d 件のファイルを変更</item>
     </plurals>
+    <string name="core_check_agent_result">エージェントの結果確認</string>
+    <string name="core_check_agent_status">エージェントの状態確認</string>
     <string name="core_check_connection">接続の確認</string>
-    <string name="core_check_count_tasks">%1$d 件のタスクを確認</string>
-    <string name="core_check_task">タスク確認</string>
+    <string name="core_check_result">結果確認</string>
+    <string name="core_check_running_tasks">実行中タスクの確認</string>
     <string name="core_check_that_the_address_and_the_port_are_right">アドレスとポートが正しいか、プロキシが動作しているか確認してください。</string>
     <string name="core_check_the_connection_then_try_again">接続を確認して、もう一度お試しください。</string>
     <string name="core_check_the_internet_connection_on_a_company_network_or">インターネット接続を確認してください。会社のネットワークや VPN では、プロキシが必要な場合があります。</string>
@@ -222,6 +226,7 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude の安全機能がこの依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Cyber Verification Program で承認されたアカウントでは、中断されにくくなります。</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude の安全機能がこの依頼を広く使われている暗号を破る研究と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude の安全機能がこの依頼を最先端 AI の開発を加速させる作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
+    <string name="core_clean_up_agents">エージェントの整理</string>
     <string name="core_code_structure">コード構造の確認</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">プロキシを経由しないアドレス（カンマ区切り）。</string>
     <string name="core_command">コマンド</string>
@@ -491,10 +496,10 @@
     <string name="core_let_through_up_to">通過させる確率の上限</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">英小文字（a～z）、数字、ドット、ハイフン、アンダースコアが使えます。保存後は名前を変更できません。</string>
     <string name="core_limits">上限</string>
+    <string name="core_list_agents">エージェント一覧</string>
     <string name="core_list_count_directories">ディレクトリ一覧を %1$d 回表示</string>
     <string name="core_list_directory">ディレクトリ一覧表示</string>
     <string name="core_list_of_steps">ステップ一覧</string>
-    <string name="core_list_tasks">タスク一覧</string>
     <string name="core_loaded">%1$s を読み込み</string>
     <string name="core_looks_for_security_problems_it_does_not_edit_files">セキュリティ上の問題を探します。ファイルは編集しません。</string>
     <string name="core_makes_changes_features_fixes_and_tests">コードを変更して、機能の追加やバグの修正、テストの作成を行います。</string>
@@ -516,6 +521,7 @@
     <string name="core_memory_listing">メモリ一覧</string>
     <string name="core_memory_lookup">メモリの検索</string>
     <string name="core_memory_saving">メモリの保存</string>
+    <string name="core_merge_agent_changes">エージェントの変更をマージ</string>
     <string name="core_message_for_the_agent">エージェントへのメッセージ</string>
     <string name="core_minimal">簡潔</string>
     <string name="core_model">モデル</string>
@@ -680,6 +686,9 @@
     <string name="core_status">状態</string>
     <string name="core_step_updates">ステップの更新</string>
     <string name="core_still_notify_questions_and_approvals">質問と承認は引き続き通知</string>
+    <string name="core_stop_agent">エージェント停止</string>
+    <string name="core_stop_background_task">バックグラウンドタスク停止</string>
+    <string name="core_stop_command">コマンド停止</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">停止フックの続行上限（%1$s回）に達したため、ターンを終了します。</string>
     <string name="core_sub_agents">サブエージェント</string>
     <string name="core_summarize">要約する</string>
@@ -825,8 +834,6 @@
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">専門用語をそのまま使い、基礎は説明しません。</string>
     <string name="core_vibe_coder">バイブコーダー</string>
     <string name="core_visualize">可視化</string>
-    <string name="core_wait_for_count_tasks">タスク %1$d 件を待機</string>
-    <string name="core_wait_for_task">タスクを待機</string>
     <string name="core_wait_for_the_limit_to_reset_or_choose_another">制限がリセットされるまで待つか、別のアカウントを選択してください。</string>
     <string name="core_way_of_working">作業の進め方</string>
     <string name="core_web_search">Web検索</string>

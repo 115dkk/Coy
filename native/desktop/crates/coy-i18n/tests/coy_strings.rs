@@ -187,7 +187,8 @@ fn no_middle_dot_stands_between_two_facts() {
     for locale in translated() {
         let (own, upstream) = (read(&format!("coy/{}.json", locale.tag())), read(&format!("locales/{}.json", locale.tag())));
         let used = |key: &str| strings.contains(key) || key.rsplit_once('_').is_some_and(|(key, _)| strings.contains(key));
-        for (key, text) in own.iter().filter(|(key, _)| *key != SIGNS).chain(upstream.iter().filter(|(key, _)| used(key))) {
+        let shown = upstream.iter().filter(|(key, _)| used(key) && !own.contains_key(*key));
+        for (key, text) in own.iter().filter(|(key, _)| *key != SIGNS).chain(shown) {
             assert!(!text.contains(" \u{b7} "), "{locale:?}: {key:?} is {text:?}: give it a string of Coy's own, or take its facts apart");
         }
     }

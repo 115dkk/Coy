@@ -70,10 +70,13 @@ fn every_translation_preserves_placeholders_and_has_its_plural_forms() {
         let mut forms = BTreeSet::new();
         let strings = Strings::new(locale);
         let catalog = read_catalog(&format!("locales/{}.json", locale.tag()));
+        let own = read_catalog(&format!("coy/{}.json", locale.tag()));
         for (key, text) in &catalog {
             // Upstream's strings are shown with Coy's name.
             let shown = strings.t(&key.replace("Mixdog", "Coy")).into_owned();
-            if text.contains("Mixdog") {
+            if let Some(own) = own.get(key) {
+                assert_eq!(shown, *own, "{locale:?}: {key}: Coy's words go before upstream's");
+            } else if text.contains("Mixdog") {
                 assert!(shown.contains("Coy") && !shown.contains("Mixdog"), "{locale:?}: {key}: {shown}");
             } else {
                 assert_eq!(shown, *text, "{locale:?}: {key}");
