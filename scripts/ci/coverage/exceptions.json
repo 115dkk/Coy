@@ -2036,30 +2036,6 @@
       }
     },
     {
-      "id": ["rust", "native/core/crates/mixdog-ooxml/Cargo.toml", "test", "it", "soffice_lifecycle::fake_flood"],
-      "platform": "linux",
-      "kind": "ignored",
-      "reasonCode": "nextest-ignored",
-      "owner": "release-engineering",
-      "reason": "the fake LibreOffice of the lifecycle tests (the `flood` job): returns at once unless MIXDOG_FAKE_SOFFICE_JOB names it; no LibreOffice is involved",
-      "replacement": {
-        "kind": "none",
-        "reason": "no test starts the flood job; the ignored helper remains in the lifecycle test binary"
-      }
-    },
-    {
-      "id": ["rust", "native/core/crates/mixdog-ooxml/Cargo.toml", "test", "it", "soffice_lifecycle::fake_flood"],
-      "platform": "windows",
-      "kind": "ignored",
-      "reasonCode": "nextest-ignored",
-      "owner": "release-engineering",
-      "reason": "the fake LibreOffice of the lifecycle tests (the `flood` job): returns at once unless MIXDOG_FAKE_SOFFICE_JOB names it; no LibreOffice is involved",
-      "replacement": {
-        "kind": "none",
-        "reason": "no test starts the flood job; the ignored helper remains in the lifecycle test binary"
-      }
-    },
-    {
       "id": ["rust", "native/core/crates/mixdog-ooxml/Cargo.toml", "test", "it", "soffice_lifecycle::fake_launcher"],
       "platform": "linux",
       "kind": "ignored",
