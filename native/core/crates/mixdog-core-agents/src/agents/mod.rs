@@ -865,9 +865,14 @@ impl AgentDefinitions {
         Ok(route.as_object().is_some_and(|map| !map.is_empty()).then_some(route))
     }
 
-    /// `getLeadHomeRoute`: her own route, else Main's; `Null` when neither is set.
+    /// `getLeadHomeRoute`: her own route, else Main's; `Null` when neither is set. Coy: new tasks begin on it, with the effort
+    /// that was last chosen for its model, wherever that was.
     pub async fn mixy_home_route(&self) -> Result<Value, AgentsError> {
-        Ok(self.mixy_route().await?.or_else(|| self.main()).unwrap_or(Value::Null))
+        let mut route = self.mixy_route().await?.or_else(|| self.main()).unwrap_or(Value::Null);
+        if let Some(effort) = self.routes.kept_effort(&route) {
+            route["effort"] = effort;
+        }
+        Ok(route)
     }
 
     pub(crate) async fn lead_manifest(&self) -> Result<(Option<bool>, String, Value), AgentsError> {

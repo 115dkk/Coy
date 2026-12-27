@@ -428,19 +428,23 @@ impl RouteService {
         Ok((after, lead.filter(|_| writes_lead)))
     }
 
-    /// Coy: the next task on the main model begins with the effort a person chose last. The model, its fast mode and its
-    /// chain stay as they are configured. `config` as this runtime adopts the write.
+    /// Coy: the next task on a model begins with the effort a person chose for it last, on the main model too. Which model
+    /// that is, its fast mode and its chain stay as they are configured. `config` as this runtime adopts the write.
     pub async fn remember_effort(&self, mut config: Obj, chosen: &Obj) -> Result<Obj, String> {
         let chosen = chosen.clone();
         let write = move |agent: &mut Obj| {
             let Some(effort) = chosen.get("effort").filter(|effort| truthy(Some(effort))) else { return false };
-            let Some(main) = lead_route(agent).and_then(|lead| lead.as_object().cloned()).filter(|main| same_model(main, &chosen)) else { return false };
-            let key = route_fast_key(main.get("provider"), main.get("model"));
-            // A model's saved effort stands before that of the preset.
-            let saved = agent.get_mut("modelSettings").and_then(|all| all.get_mut(&key)).and_then(Value::as_object_mut);
-            let mut changed = saved.is_some_and(|saved| saved.insert("effort".into(), effort.clone()).as_ref() != Some(effort));
+            let key = route_fast_key(chosen.get("provider"), chosen.get("model"));
+            if key.is_empty() {
+                return false;
+            }
+            // What a model's own settings leave out, a route on the preset takes from that.
+            let all = agent.entry("modelSettings").or_insert_with(|| json!({}));
+            let Some(saved) = all.as_object_mut().and_then(|all| all.entry(key).or_insert_with(|| json!({})).as_object_mut()) else { return false };
+            let mut changed = saved.insert("effort".into(), effort.clone()).as_ref() != Some(effort);
+            let main = lead_route(agent).and_then(|lead| lead.as_object().cloned()).filter(|main| same_model(main, &chosen));
             let presets = agent.get_mut("presets").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut);
-            for preset in presets.filter(|preset| **preset == main) {
+            for preset in presets.filter(|preset| main.as_ref() == Some(&**preset)) {
                 changed |= preset.insert("effort".into(), effort.clone()).as_ref() != Some(effort);
             }
             changed

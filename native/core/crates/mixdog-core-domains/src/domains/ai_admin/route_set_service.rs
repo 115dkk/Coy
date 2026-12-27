@@ -183,7 +183,14 @@ impl RouteSetService {
         // An agent's route is the agent's, whatever thread the call is addressed to: Node's `setAgentRoute(agentId, route)` never reads
         // the session it is called on, and the desktop addresses every call it makes with no session to its control thread.
         if let Some(agent) = params.agent_id.as_deref() {
-            return self.agents.set_agent_route(agent, selection).await.map_err(|m| failed(DOMAIN, m));
+            let set = self.agents.set_agent_route(agent, selection).await.map_err(|m| failed(DOMAIN, m))?;
+            // Coy: the model of new tasks is set with its effort, which is the one chosen last then.
+            if agent == mixdog_core_base::rooms::ids::MIXY_AGENT_ID
+                && let Some(route) = set.as_object().filter(|_| selection.contains_key("effort"))
+            {
+                self.routes.remember_effort(self.routes.config.agent(), route).await.map_err(|m| failed(DOMAIN, m))?;
+            }
+            return Ok(set);
         }
         let thread = params.thread_id.unwrap_or_else(|| ThreadId::from(PRE_SESSION));
         let selected = self.routes.selected_route(&thread).await.map_err(|e| failed(DOMAIN, super::route_service::port(e)))?;

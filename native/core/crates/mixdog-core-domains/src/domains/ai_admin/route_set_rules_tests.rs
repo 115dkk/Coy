@@ -462,6 +462,21 @@ async fn a_selection_that_does_not_keep_the_main_model_makes_it_the_lead_preset_
     assert_eq!(saved["modelSettings"]["openai/gpt-5"]["effort"], "low");
 }
 
+/// Coy: the settings name the model of new tasks with its effort, and that choice is the last one, as one in a conversation is.
+#[tokio::test]
+async fn the_effort_set_for_new_tasks_is_the_one_chosen_last() {
+    let rig = build(gpt_5_row(), false).await;
+    let kept = || rig.saved_agent()["modelSettings"]["openai/gpt-5"]["effort"].clone();
+    let chosen = json!({ "provider": "openai", "model": "gpt-5", "effort": "low", "applyToCurrentSession": true, "keepMainModel": true });
+    value(&rig.service, request(ROUTE_SET, with_op(json!({ "threadId": "t", "route": chosen }), 1), Some(1))).await.expect("an answer");
+    assert_eq!(kept(), "low");
+    let set = |agent: &str, effort: &str, op| with_op(json!({ "agentId": agent, "route": { "provider": "openai", "model": "gpt-5", "effort": effort } }), op);
+    value(&rig.service, request(ROUTE_SET, set("lead", "high", 2), Some(2))).await.expect("an answer");
+    assert_eq!(kept(), "high");
+    value(&rig.service, request(ROUTE_SET, set("bench", "low", 3), Some(3))).await.expect("an answer");
+    assert_eq!(kept(), "high", "an agent's effort is its own");
+}
+
 #[tokio::test]
 async fn explicit_effort_is_saved_and_fast_can_be_toggled() {
     let rig = build(gpt_5_row(), false).await;
