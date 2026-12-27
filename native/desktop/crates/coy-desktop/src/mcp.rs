@@ -66,6 +66,10 @@ async fn configs(client: &Arc<Client>, answer: &Value) -> Value {
     Value::Object(configs)
 }
 
+/// The core has no key for a service in the system's store, and says it in these words.
+const KEY_MISSING: &str = "The key is not saved on this computer. Connect again.";
+const KEY_REFUSED: &str = "Check your sign-in or API key, then try again.";
+
 /// Why a server is not connected, as far as the core's text tells.
 #[derive(Debug, PartialEq)]
 struct Reason {
@@ -82,8 +86,9 @@ impl Reason {
         let message = message.strip_prefix("transport error: ").unwrap_or(message);
         let words = match message {
             _ if message.contains("timed out") => Some(("The server did not respond in time.", None)),
-            _ if message.starts_with("HTTP 401") => Some(("Check your sign-in or API key, then try again.", None)),
-            "The key is not saved on this computer. Connect again." => Some(("The key is not saved on this computer. Connect again.", None)),
+            _ if message.starts_with("HTTP 401") => Some((KEY_REFUSED, None)),
+            KEY_MISSING => Some((KEY_MISSING, None)),
+            _ if message.starts_with("MCP OAuth credential store:") => code_key("MCP_CREDENTIAL_STORE").map(|words| (words, None)),
             _ if message.starts_with("request failed") => Some(("Could not reach the server. Check the address and try again.", None)),
             _ if message.ends_with("Connection closed") || message == "transport closed" => Some(("The server ended before it was ready.", None)),
             _ => message
@@ -903,6 +908,10 @@ impl McpPanel {
             self.button(id("mcp-sign-in"), t(cx, "Sign in"), Look::Primary, idle, app)
                 .when(idle, |button| button.on_click(cx.listener(move |this, _, window, cx| this.sign_in(&server, window, cx))))
         });
+        let key = connect::wants_a_key(server).map(|service| {
+            self.button(id("mcp-key"), t(cx, "Replace key"), Look::Primary, idle, app)
+                .when(idle, |button| button.on_click(cx.listener(move |this, _, window, cx| this.join(service, window, cx))))
+        });
         let switch = Switch::new(id("mcp-on")).checked(on).disabled(!idle || !server.switchable).on_click({
             let name = server.name.clone();
             cx.listener(move |this, on: &bool, _, cx| this.switch(&name, *on, cx))
@@ -914,7 +923,7 @@ impl McpPanel {
             .gap(px(16.))
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
             .child(copy)
-            .child(h_flex().flex_none().min_h(px(28.)).gap(px(8.)).children(sign_in).child(switch).child(self.menu(server, idle, app, cx)))
+            .child(h_flex().flex_none().min_h(px(28.)).gap(px(8.)).children(sign_in).children(key).child(switch).child(self.menu(server, idle, app, cx)))
             .into_any_element()
     }
 
@@ -1153,7 +1162,9 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{Draft, Entry, FAILURES, Forms, Kind, Problem, Reason, Saved, Server, State, Words, code_key, command_line, reference};
+    use super::{
+        Draft, Entry, FAILURES, Forms, KEY_MISSING, KEY_REFUSED, Kind, Problem, Reason, Saved, Server, State, Words, code_key, command_line, reference,
+    };
 
     fn draft(kind: Kind) -> Draft {
         Draft { name: "issues".into(), kind, command: "npx".into(), arguments: vec!["-y".into()], address: "https://a.example/mcp".into(), pairs: Vec::new() }
@@ -1366,10 +1377,11 @@ mod tests {
         assert_eq!(read(ended), (Some("The server ended before it was ready."), "two\nthree\nfour".into()));
         assert_eq!(Reason::read("spawn no-such ENOENT").words, Some(("{{name}} was not found. Install it, then check again.", Some("no-such".into()))));
         assert_eq!(read("transport error: request failed: error sending request").0, Some("Could not reach the server. Check the address and try again."));
-        let missing = "The key is not saved on this computer. Connect again.";
-        assert_eq!(read(missing), (Some(missing), String::new()));
+        assert_eq!(read(KEY_MISSING), (Some(KEY_MISSING), String::new()));
+        let locked = "MCP OAuth credential store: [keychain] secret service lookup failed: the keyring is locked";
+        assert_eq!(read(locked), (code_key("MCP_CREDENTIAL_STORE"), String::new()));
         let core = include_str!("../../../../core/crates/mixdog-mcp/src/connector_keys.rs");
-        assert!(core.contains(missing), "the core says it in other words");
+        assert!(core.contains(KEY_MISSING), "the core says it in other words");
         assert_eq!(read("request failed: timed out").0, Some("The server did not respond in time."));
         assert_eq!(read("transport error: HTTP 403: no"), (None, "HTTP 403: no".into()));
         assert_eq!(read("transport error: HTTP 401: {}"), (Some("Check your sign-in or API key, then try again."), String::new()));
@@ -1388,7 +1400,7 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let states = [State::Connected, State::Connecting, State::SignIn, State::Failed, State::Off, State::Away].map(|state| state.words().0);
         let kinds = Kind::ALL.iter().flat_map(|kind| [kind.label(), kind.about(), kind.pairs().1, kind.pairs().2]);
-        let reasons = ["The server did not respond in time.", "The server ended before it was ready.", "The key is not saved on this computer. Connect again."];
+        let reasons = ["The server did not respond in time.", "The server ended before it was ready.", KEY_MISSING, KEY_REFUSED];
         for text in FAILURES.iter().map(|(_, key)| *key).chain(states).chain(kinds).chain(reasons) {
             assert_ne!(ko.t(text), text);
         }

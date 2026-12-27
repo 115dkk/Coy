@@ -13,7 +13,7 @@ use mixdog_app_server_client::ClientError;
 use mixdog_app_server_client::engine::Client;
 use serde_json::{Value, json};
 
-use super::{McpPanel, Reason, Server, State, Words, call, secret_field, settings_words};
+use super::{KEY_MISSING, KEY_REFUSED, McpPanel, Reason, Server, State, Words, call, secret_field, settings_words};
 use crate::account::SignInTarget;
 use crate::connection::Core;
 use crate::fonts;
@@ -66,9 +66,20 @@ fn waits(service: &Service, answer: &Value, servers: &[Server]) -> Option<String
     account.filter(|_| server.account.is_some() && server.state != State::Connected)
 }
 
-/// Has the core add a service. One that does not work with what the person `typed` is taken out again, and the core's reason comes back in
-/// its place: they correct what they typed, and no server is left behind.
-async fn add(client: Arc<Client>, service: &'static Service, input: Value, typed: bool) -> Result<(Value, Option<String>), ClientError> {
+/// The service of a server whose key is gone or is refused, when a new one would help: nothing is left to lose with the old one.
+pub(super) fn wants_a_key(server: &Server) -> Option<&'static Service> {
+    let service = server.service.filter(|service| matches!(service.needs, Needs::Key { .. }) && server.state == State::Failed && server.removable)?;
+    let words = Reason::read(server.error.as_deref()?).words?.0;
+    [KEY_MISSING, KEY_REFUSED].contains(&words).then_some(service)
+}
+
+/// Has the core add a service, in place of the server `old` that has it and whose key does not do. One that does not work with what the
+/// person `typed` is taken out again, and the core's reason comes back in its place: they correct what they typed, and no server is left
+/// behind.
+async fn add(client: Arc<Client>, service: &'static Service, input: Value, typed: bool, old: Option<String>) -> Result<(Value, Option<String>), ClientError> {
+    if let Some(old) = old {
+        call(client.clone(), "mcp/removeMcpServer", json!({ "name": old })).await?;
+    }
     let answer = call(client.clone(), "connector/addConnectorAccount", json!({ "input": input })).await?;
     let Some((name, error)) = typed.then_some(&answer).and_then(|answer| failed(service, answer)) else { return Ok((answer, None)) };
     let after = call(client, "mcp/removeMcpServer", json!({ "name": name })).await?;
@@ -94,7 +105,7 @@ fn why(error: &str, cx: &App) -> SharedString {
 
 impl McpPanel {
     /// Connects a service at once, or asks for its key first.
-    fn join(&mut self, service: &'static Service, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn join(&mut self, service: &'static Service, window: &mut Window, cx: &mut Context<Self>) {
         let mut subscriptions = Vec::new();
         let mut fields = Vec::new();
         for (key, title, like, secret) in wanted(service.needs) {
@@ -139,7 +150,9 @@ impl McpPanel {
         }
         joining.problem = None;
         let service = joining.service;
-        let asked = core.spawn(add(core.client.clone(), service, input, !joining.fields.is_empty()));
+        let servers = self.servers.as_deref().unwrap_or_default();
+        let old = servers.iter().find(|server| wants_a_key(server).is_some_and(|its| its.id == service.id)).map(|server| server.name.clone());
+        let asked = core.spawn(add(core.client.clone(), service, input, !joining.fields.is_empty(), old));
         cx.spawn_in(window, async move |this, cx| {
             let answer = asked.await;
             let _ = this.update_in(cx, |panel, window, cx| panel.joined(core, service, answer, window, cx));
@@ -260,7 +273,7 @@ mod tests {
     use coy_presentation::settings::connectors::{FAILURES, SERVICES};
     use serde_json::{Value, json};
 
-    use super::{Server, failed, source, waits, wanted};
+    use super::{Server, failed, source, waits, wanted, wants_a_key};
 
     fn service(id: &str) -> &'static super::Service {
         SERVICES.iter().find(|service| service.id == id).unwrap()
@@ -287,6 +300,20 @@ mod tests {
         assert_eq!(failed(service("stripe"), &answer("failed", json!("HTTP 401: {}"))), Some(("stripe".into(), "HTTP 401: {}".into())));
         assert_eq!(failed(service("stripe"), &answer("connected", Value::Null)), None);
         assert_eq!(failed(service("notion"), &answer("failed", json!("HTTP 401: {}"))), None, "that is another one");
+    }
+
+    #[test]
+    fn a_new_key_is_asked_for_only_when_the_old_one_is_what_fails() {
+        let server = |id: &str, status: &str, error: &str| {
+            let row = json!({ "name": id, "configured": true, "status": status, "connector": id, "error": error });
+            Server::list(&json!({ "servers": [row] }), &Value::Null).unwrap().remove(0)
+        };
+        let asks = |id: &str, status: &str, error: &str| wants_a_key(&server(id, status, error)).map(|service| service.id);
+        assert_eq!(asks("stripe", "failed", super::KEY_MISSING), Some("stripe"));
+        assert_eq!(asks("stripe", "failed", "HTTP 401: {}"), Some("stripe"));
+        assert_eq!(asks("stripe", "failed", "request failed: error sending request"), None, "the old key may do once the network is back");
+        assert_eq!(asks("stripe", "connected", super::KEY_MISSING), None);
+        assert_eq!(asks("notion", "failed", "HTTP 401: {}"), None, "there one signs in");
     }
 
     #[test]
