@@ -1762,7 +1762,12 @@ async fn edit_resolves_the_spelling_its_guard_judged() {
     let (composed, decomposed) = ("\u{AC00}.txt", "\u{1100}\u{1161}.txt");
     let full = root.as_path().join(composed).to_string_lossy().replace('\\', "/");
     let below_drive = full.split_once(":/").map_or(full.trim_start_matches('/'), |(_, rest)| rest);
-    let mut spellings = vec![composed.to_owned(), decomposed.to_owned(), format!("~/{}{below_drive}", "../".repeat(12))];
+    let mut spellings = vec![composed.to_owned(), decomposed.to_owned()];
+    // No steps up lead from the home to another drive: in CI the temporary folder is on one.
+    let drive = |path: &str| cfg!(windows).then(|| path[..1].to_lowercase());
+    if super::read_paths::home_dir().is_some_and(|home| drive(&home) == drive(&full)) {
+        spellings.push(format!("~/{}{below_drive}", "../".repeat(12)));
+    }
     if cfg!(windows) {
         spellings.push(format!("/{}/{below_drive}", &full[..1]));
     }

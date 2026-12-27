@@ -381,6 +381,7 @@ async fn an_entry_that_cannot_be_measured_stays() {
         let done = std::process::Command::new("icacls").arg(closed).args(args).output().unwrap();
         assert!(done.status.success(), "{done:?}");
     };
+    crate::plain_token::without_backup_privileges();
     icacls(&["/deny", "*S-1-1-0:(RD)"]);
     let (data, folder) = (rig.data(), rig.folder("sess_a"));
     let looked = move |lane: &InLane<MaintenanceIo>| held(lane, &data, &folder, true, SystemTime::now());
