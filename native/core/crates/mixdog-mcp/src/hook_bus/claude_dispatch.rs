@@ -98,7 +98,9 @@ async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &H
         if event == "SubagentStop" {
             payload["agent_transcript_path"] = payload["transcript_path"].clone();
         }
-        if let Some(path) = payload["transcript_path"].as_str().map(PathBuf::from)
+        // The transcript gets the answer only after the hooks: what it ends with is the answer of a turn that has none now.
+        if payload.get("last_assistant_message").is_none()
+            && let Some(path) = payload["transcript_path"].as_str().map(PathBuf::from)
             && let Ok(Some(answer)) = hooks_io::run(move || last_answer(&path)).await
         {
             payload["last_assistant_message"] = json!(answer);
@@ -449,5 +451,9 @@ mod tests {
         assert_eq!(payload["model"], "model");
         assert_eq!(payload["permission_mode"], "default");
         assert_eq!(payload["stop_hook_active"], true);
+        // The answer that the turn ends with is not in the transcript yet.
+        payload["last_assistant_message"] = json!("the last one");
+        common_fields(dir.path(), "Stop", &mut payload, &common).await;
+        assert_eq!(payload["last_assistant_message"], "the last one");
     }
 }

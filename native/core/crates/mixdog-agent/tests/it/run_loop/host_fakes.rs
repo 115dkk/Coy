@@ -616,19 +616,22 @@ pub(super) struct StopHook {
     pub(super) blocks: usize,
     pub(super) reason: &'static str,
     pub(super) asked: Mutex<Vec<bool>>,
+    /// The text the turn was to end with, each time.
+    pub(super) answers: Mutex<Vec<Option<String>>>,
     /// What the loop made of each verdict (`stop_settled`): `true` where the turn went on.
     pub(super) settled: Mutex<Vec<bool>>,
 }
 
 impl StopHook {
     pub(super) fn new(blocks: usize, reason: &'static str) -> Self {
-        Self { blocks, reason, asked: Mutex::new(Vec::new()), settled: Mutex::new(Vec::new()) }
+        Self { blocks, reason, asked: Mutex::default(), answers: Mutex::default(), settled: Mutex::default() }
     }
 }
 
 #[async_trait]
 impl ToolHooks for StopHook {
-    async fn on_stop(&self, stop_hook_active: bool) -> StopVerdict {
+    async fn on_stop(&self, stop_hook_active: bool, answer: Option<&str>) -> StopVerdict {
+        self.answers.lock().unwrap().push(answer.map(str::to_owned));
         let mut asked = self.asked.lock().unwrap();
         asked.push(stop_hook_active);
         if asked.len() <= self.blocks { StopVerdict::Continue(self.reason.to_owned()) } else { StopVerdict::Proceed }

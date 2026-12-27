@@ -649,13 +649,24 @@ impl HookBus {
 
     /// `SubagentStop` fired by the worker's loop when its model ends the turn: the verdict, for the
     /// loop to continue on a block like `Stop`. `stop_hook_active` is `true` on every continuation a
-    /// block already made in the turn.
-    pub async fn subagent_stop(&self, session_id: &str, agent_type: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
+    /// block already made in the turn, `answer` the text the turn ends with, where it is known.
+    pub async fn subagent_stop(
+        &self,
+        session_id: &str,
+        agent_type: &str,
+        cwd: &Path,
+        common: &HookCommon,
+        stop_hook_active: bool,
+        answer: Option<&str>,
+    ) -> Dispatched {
         let field = (!agent_type.is_empty()).then_some(agent_type);
         self.dispatch_lazy("SubagentStop", cwd, field, common, || {
             let mut payload = base_payload("SubagentStop", session_id, cwd, common);
             payload.insert("agent_type".into(), field.map_or(Value::Null, |a| json!(a)));
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
+            if let Some(answer) = answer {
+                payload.insert("last_assistant_message".into(), json!(answer));
+            }
             Value::Object(payload)
         })
         .await
@@ -718,12 +729,15 @@ impl HookBus {
     /// `Stop`, fired by the agent loop when the model ends its turn (Node fires it at settle, after
     /// the final answer is written, and reads nothing; owner-approved difference, B-5). No matcher
     /// field. `stop_hook_active` is `true` on every continuation a Stop block already made in this
-    /// turn. The caller reads `blocked` / `reason`: a block with a reason continues the turn, unless a
+    /// turn, `answer` the text it ends with, where that is known. The caller reads `blocked` / `reason`: a block with a reason continues the turn, unless a
     /// handler answered `continue: false` (`prevent_continuation`), which ends it.
-    pub async fn stop(&self, session_id: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
+    pub async fn stop(&self, session_id: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool, answer: Option<&str>) -> Dispatched {
         self.dispatch_lazy("Stop", cwd, None, common, || {
             let mut payload = base_payload("Stop", session_id, cwd, common);
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
+            if let Some(answer) = answer {
+                payload.insert("last_assistant_message".into(), json!(answer));
+            }
             Value::Object(payload)
         })
         .await

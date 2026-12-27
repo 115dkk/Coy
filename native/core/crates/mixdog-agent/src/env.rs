@@ -1327,9 +1327,10 @@ pub trait ToolHooks: Send + Sync {
         None
     }
     /// Stop: the model ended its turn. `stop_hook_active` is `true` on every continuation a Stop
-    /// block already made in this turn. The default lets the turn end.
-    async fn on_stop(&self, stop_hook_active: bool) -> StopVerdict {
-        let _ = stop_hook_active;
+    /// block already made in this turn. Coy: `answer` is the text the turn ends with, which the transcript does not hold
+    /// yet; `None` where the turn ends without one. The default lets the turn end.
+    async fn on_stop(&self, stop_hook_active: bool, answer: Option<&str>) -> StopVerdict {
+        let _ = (stop_hook_active, answer);
         StopVerdict::Proceed
     }
     /// What the loop made of the [`on_stop`](Self::on_stop) verdict just given: `true` when the turn goes on, `false`

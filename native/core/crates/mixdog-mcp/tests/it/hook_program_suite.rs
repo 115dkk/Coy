@@ -193,7 +193,7 @@ async fn a_hook_that_ends_with_another_number_is_a_failure() {
     rig.own("UserPromptSubmit", &[ends(json!({"onFailure": "block"}))]);
     assert!(rig.bus.user_prompt_submit("s", &json!("go"), rig.dir.path(), &common).await.blocked);
     rig.own("Stop", &[ends(json!({"onFailure": "block"}))]);
-    assert!(!rig.bus.stop("s", rig.dir.path(), &common, false).await.blocked);
+    assert!(!rig.bus.stop("s", rig.dir.path(), &common, false, None).await.blocked);
 }
 
 /// Each of two hooks waits for a file that the other one makes: one after the other they would wait for ever.
