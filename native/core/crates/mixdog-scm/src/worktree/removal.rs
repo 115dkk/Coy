@@ -365,11 +365,11 @@ impl Worktrees {
     }
 
     pub(crate) async fn lease_alive(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<bool, ScmFailure> {
-        Ok(self.read_owner_lease(record, cancel).await?.and_then(|lease| lease.owner.pid).is_some_and(|pid| pid_alive_or_unknown(Some(pid))))
+        Ok(self.lease_holds(self.read_owner_lease(record, cancel).await?.as_ref()))
     }
 
-    /// Whether a lease keeps an automatic removal out: another core's always, one of this process only
-    /// while nothing here can say who works in the folder.
+    /// Whether a lease keeps a removal out: another core's always, one of this process only while nothing here can say who
+    /// works in the folder. This process keeps its leases for as long as it runs, also those of conversations that are gone.
     pub(crate) fn lease_holds(&self, lease: Option<&Lease>) -> bool {
         lease
             .and_then(|lease| lease.owner.pid)
@@ -1227,12 +1227,7 @@ impl Worktrees {
             return Ok(Err(kept(KeepReason::Changed)));
         }
         let current = self.read_owner_lease(checked, cancel).await?;
-        let held = if options.idle.is_some() {
-            self.lease_holds(current.as_ref())
-        } else {
-            current.as_ref().and_then(|lease| lease.owner.pid).is_some_and(|pid| pid_alive_or_unknown(Some(pid)))
-        };
-        if held || current.as_ref() != lease {
+        if self.lease_holds(current.as_ref()) || current.as_ref() != lease {
             return Ok(Err(kept(KeepReason::InUse)));
         }
         let users = match self.hold_users(checked).await {

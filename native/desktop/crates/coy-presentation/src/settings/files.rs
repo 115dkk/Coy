@@ -117,6 +117,8 @@ pub struct Held {
     pub off: Vec<String>,
     /// The line by which the model knows that it is Coy.
     pub introduction: String,
+    /// Which of [`FILE_KINDS`] go along with them.
+    pub files: [bool; 2],
 }
 
 impl Held {
@@ -125,7 +127,7 @@ impl Held {
         let mut texts: Vec<Text> = [shared, roles].into_iter().filter_map(Value::as_array).flatten().filter_map(Text::read).collect();
         let place = |text: &Text| if text.own { 0 } else { 1 + KNOWN.iter().position(|(key, ..)| *key == text.key).unwrap_or(KNOWN.len()) };
         texts.sort_by_key(place);
-        Held { texts, off: off(switches), introduction: introduction["body"].as_str().unwrap_or_default().trim().to_owned() }
+        Held { texts, off: off(switches), introduction: introduction["body"].as_str().unwrap_or_default().trim().to_owned(), files: [false; 2] }
     }
 
     pub fn text(&self, key: &str) -> Option<&Text> {
@@ -135,6 +137,27 @@ impl Held {
     pub fn is_on(&self, key: &str) -> bool {
         !self.off.iter().any(|off| off == key)
     }
+}
+
+/// The files that people write for agents: the core's word for each kind, their name, and where they are looked for.
+pub const FILE_KINDS: [(&str, &str, &str); 2] =
+    [("agents", "AGENTS.md", words::IN_THE_PROJECT_S_FOLDERS_AND_IN_CODEX), ("claude", "CLAUDE.md", words::IN_THE_PROJECT_S_FOLDERS_AND_IN_CLAUDE)];
+
+/// Which of them go along with the instructions, from `config/getToolModuleSettings` or the answer to a change.
+pub fn files_read(settings: &Value) -> [bool; 2] {
+    let mode = settings["instructionFiles"].as_str().unwrap_or_default();
+    FILE_KINDS.map(|(kind, ..)| mode == kind || mode == "all")
+}
+
+/// The call that sets them.
+pub fn reading(files: [bool; 2]) -> (&'static str, Value) {
+    let mode = match files {
+        [true, true] => "all",
+        [true, false] => "agents",
+        [false, true] => "claude",
+        [false, false] => "off",
+    };
+    ("instructions/setInstructionFiles", json!({ "mode": mode }))
 }
 
 /// The keys that the core's `harness.json` has as switched off.

@@ -1701,5 +1701,12 @@
   "Still connecting, not counted yet: {{names}}": "Ещё подключаются, пока не учтены: {{names}}",
   "This goes with every request, together with the conversation.": "Эти данные отправляются с каждым запросом вместе с историей диалога.",
   "Starts with about {{tokens}} tokens": "Начинается примерно с {{tokens}} токенов",
-  "Open {{name}}": "Открыть {{name}}"
+  "Open {{name}}": "Открыть {{name}}",
+  "Files with rules for agents. What they say goes with every request.": "Файлы с правилами для агентов. Их содержимое отправляется модели с каждым запросом.",
+  "Read from the project's folders and from .codex in your home folder.": "Читать файлы из папок проекта и из .codex в домашней папке.",
+  "Read from the project's folders and from .claude in your home folder.": "Читать файлы из папок проекта и из .claude в домашней папке.",
+  "Items no longer needed": "Элементы, которые больше не нужны",
+  "Delete {{items}} ({{size}})": "Удалить {{items}} ({{size}})",
+  "Worktrees with uncommitted files that stay: {{n}}": "Останется worktree с незафиксированными файлами: {{n}}",
+  "Items no longer needed: {{size}}": "Элементы, которые больше не нужны: {{size}}"
 }

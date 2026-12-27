@@ -29,6 +29,7 @@ use crate::own_folders;
 use crate::phone_settings::PhonePanel;
 use crate::prefs::Prefs;
 use crate::providers::{PanelMode, ProvidersPanel};
+use crate::storage::StoragePanel;
 use crate::strings::t;
 use crate::theme::{self, AppTheme};
 use crate::ultracode_settings::UltracodePanel;
@@ -53,11 +54,12 @@ pub enum Category {
     Extensions,
     Notifications,
     Appearance,
+    Storage,
     About,
 }
 
 impl Category {
-    pub const ALL: [Category; 14] = [
+    pub const ALL: [Category; 15] = [
         Category::General,
         Category::Providers,
         Category::Usage,
@@ -71,6 +73,7 @@ impl Category {
         Category::Extensions,
         Category::Notifications,
         Category::Appearance,
+        Category::Storage,
         Category::About,
     ];
 
@@ -89,6 +92,7 @@ impl Category {
             Category::Extensions => "Skills and plugins",
             Category::Notifications => settings_words::NOTIFICATIONS,
             Category::Appearance => "Appearance",
+            Category::Storage => "Settings: Storage",
             Category::About => "About",
         }
     }
@@ -108,6 +112,7 @@ impl Category {
             Category::Extensions => gpui_kit::assets::IconName::Blocks,
             Category::Notifications => gpui_kit::assets::IconName::Bell,
             Category::Appearance => gpui_kit::assets::IconName::Palette,
+            Category::Storage => gpui_kit::assets::IconName::HardDrive,
             Category::About => gpui_kit::assets::IconName::Heart,
         }
     }
@@ -189,6 +194,8 @@ pub struct SettingsView {
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
+    /// Made when it is first shown.
+    storage: Option<Entity<StoragePanel>>,
     /// Made when About is first shown.
     updates: Option<Entity<UpdatesPanel>>,
     /// Made when About is first shown.
@@ -233,6 +240,7 @@ impl SettingsView {
             extensions: None,
             notifications,
             fonts: None,
+            storage: None,
             updates: None,
             checkup: None,
             models: Default::default(),
@@ -271,6 +279,9 @@ impl SettingsView {
         if let Some(checkup) = &self.checkup {
             checkup.update(cx, |checkup, cx| checkup.set_core(core.clone(), cx));
         }
+        if let Some(panel) = &self.storage {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
         self.lists.update(cx, |lists, cx| lists.set_core(core.clone(), cx));
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
@@ -300,8 +311,11 @@ impl SettingsView {
 
     /// What the core tells a page without being asked.
     pub fn told(&mut self, notification: &RpcNotification, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(panel) = &self.phone {
+        if let Some(panel) = self.phone.as_ref().filter(|_| notification.method.starts_with("reach/")) {
             panel.update(cx, |panel, cx| panel.told(notification, window, cx));
+        }
+        if let Some(panel) = self.storage.as_ref().filter(|_| notification.method.starts_with("storage/")) {
+            panel.update(cx, |panel, cx| panel.told(notification, cx));
         }
     }
 
@@ -309,6 +323,9 @@ impl SettingsView {
     pub fn reread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(panel) = &self.phone {
             panel.update(cx, |panel, cx| panel.reread(window, cx));
+        }
+        if let Some(panel) = &self.storage {
+            panel.update(cx, |panel, cx| panel.reread(cx));
         }
     }
 
@@ -453,6 +470,11 @@ impl SettingsView {
         self.phone.get_or_insert_with(|| cx.new(|cx| PhonePanel::new(core, window, cx))).clone()
     }
 
+    fn storage(&mut self, cx: &mut Context<Self>) -> Entity<StoragePanel> {
+        let (core, place) = (self.core.clone(), Place::new(self.scroll.clone()));
+        self.storage.get_or_insert_with(|| cx.new(|cx| StoragePanel::new(core, place, cx))).clone()
+    }
+
     pub fn show(&mut self, category: Category, cx: &mut Context<Self>) {
         // Another page begins at its top.
         if self.category != category {
@@ -482,6 +504,9 @@ impl SettingsView {
         if let (Category::Extensions, Some(page)) = (category, &self.extensions) {
             page.update(cx, |page, cx| page.shown(cx));
         }
+        if let (Category::Storage, Some(panel)) = (category, &self.storage) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
         cx.notify();
     }
 
@@ -496,6 +521,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.left(cx));
         }
         if let (Category::CommandRules, Some(panel)) = (self.category, &self.command_rules) {
+            panel.update(cx, |panel, _| panel.left());
+        }
+        if let (Category::Storage, Some(panel)) = (self.category, &self.storage) {
             panel.update(cx, |panel, _| panel.left());
         }
     }
@@ -519,7 +547,9 @@ impl SettingsView {
                 .child(t(cx, category.label()))
                 .on_click(cx.listener(move |this, _, _, cx| this.show(category, cx)))
         });
-        v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(4.)).border_r_1().border_color(app.border_muted).bg(app.window_band).children(buttons)
+        let rail = v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(4.)).border_r_1().border_color(app.border_muted).bg(app.window_band);
+        // A low window has no room for all of them.
+        rail.id("settings-rail").overflow_y_scroll().children(buttons)
     }
 
     fn appearance(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -664,8 +694,11 @@ impl Render for SettingsView {
                 .child(self.appearance(&app, cx))
                 .child(div().pt(px(16.)).child(self.fonts.get_or_insert_with(|| cx.new(|cx| FontsPanel::new(window, cx))).clone()))
                 .into_any_element(),
+            Category::Storage => self.storage(cx).into_any_element(),
             Category::About => self.about(&app, window, cx),
         };
+        // A long list there scrolls by itself, below what can be done with it.
+        let fills = self.category == Category::Storage && self.storage.as_ref().is_some_and(|panel| panel.read(cx).fills());
         h_flex().size_full().min_h_0().child(self.rail(&app, cx)).child(
             v_flex()
                 .flex_1()
@@ -690,7 +723,7 @@ impl Render for SettingsView {
                         .min_h_0()
                         .overflow_y_scroll()
                         .track_scroll(&self.scroll)
-                        .child(v_flex().w_full().max_w(px(860.)).pt(px(8.)).px(px(40.)).pb(px(40.)).child(body)),
+                        .child(v_flex().w_full().max_w(px(860.)).when(fills, |page| page.h_full()).pt(px(8.)).px(px(40.)).pb(px(40.)).child(body)),
                 ),
         )
     }
@@ -751,6 +784,7 @@ mod tests {
                 "Skills and plugins",
                 "Notifications",
                 "Appearance",
+                "Settings: Storage",
                 "About"
             ]
         );

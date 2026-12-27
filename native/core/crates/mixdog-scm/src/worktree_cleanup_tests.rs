@@ -111,6 +111,15 @@ struct World {
     began: i64,
 }
 
+/// A process that stands in for another core.
+fn running_elsewhere() -> std::process::Child {
+    std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
+        .args(if cfg!(windows) { &["-n", "600", "127.0.0.1"][..] } else { &["600"][..] })
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
 fn owner(session: &str) -> Owner {
     Owner { session_id: session.into(), runtime_token: "this-run".into(), pid: Some(std::process::id()) }
 }
@@ -418,11 +427,7 @@ async fn work_doubt_and_use_keep_an_idle_worktree() {
     git(&path, &["reset", "-q", "--hard", &before]);
 
     // What another core of the same data directory runs in it keeps it too.
-    let mut elsewhere = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" })
-        .args(if cfg!(windows) { &["-n", "600", "127.0.0.1"][..] } else { &["600"][..] })
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut elsewhere = running_elsewhere();
     world.worktrees.release_owner(&first.id, owner("s1"), false, &world.cancel).await.unwrap();
     let other_core = Owner { session_id: "s1".into(), runtime_token: "other-run".into(), pid: Some(elsewhere.id()) };
     world.worktrees.claim_owner(&first.id, other_core.clone(), &world.cancel).await.unwrap();
@@ -957,6 +962,38 @@ async fn both_states_are_listed_and_one_can_be_made_again_or_kept() {
 
 /// Chosen among others once its conversation is gone, the one the user keeps stays, its loss agreed to or not; the other goes. A deletion
 /// decided before work came into the folder is not finished over it.
+/// A core has its leases for as long as it runs, so its own say nothing of a conversation that is gone: whoever works in the folder
+/// does. The lease of another core that runs keeps the worktree.
+#[tokio::test]
+async fn a_lease_of_this_core_alone_keeps_no_worktree() {
+    let (world, [gone, clean, theirs]) = world([FIRST, SECOND, ("s3", "third")]).await;
+    let row = async |id: &str| world.worktrees.inspected(Some(id), true, &world.sessions(), &HashSet::new(), &world.cancel).await.unwrap().remove(0);
+    let live: Arc<dyn Fn() -> HashSet<String> + Send + Sync> = Arc::new(HashSet::new);
+    let ours: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| true);
+    let remove = async |id: &str| world.worktrees.remove_chosen(id, None, &world.sessions(), &live, &ours, &world.cancel).await;
+    world.know(|known| known.stored.clear());
+
+    assert_eq!((&row(&gone.id).await["ownerLive"], &row(&gone.id).await["removable"]), (&json!(false), &json!(true)));
+    world.users.busy.store(true, Ordering::SeqCst);
+    assert_eq!(remove(&gone.id).await.unwrap_err().code(), Some(errors::WORKTREE_BUSY_JOBS));
+    world.users.busy.store(false, Ordering::SeqCst);
+    assert_eq!(remove(&gone.id).await.unwrap()["removed"], true);
+
+    // Deleting a conversation takes its clean worktree along at once.
+    let taken = world.worktrees.cleanup_deleted_session_worktree("s2", &world.cancel).await.unwrap().unwrap();
+    assert_eq!(taken["removed"], true, "{taken}");
+    assert!(!Path::new(&clean.path).exists());
+
+    let mut elsewhere = running_elsewhere();
+    let other_core = Owner { session_id: "s3".into(), runtime_token: "other-run".into(), pid: Some(elsewhere.id()) };
+    world.worktrees.release_owner(&theirs.id, owner("s3"), false, &world.cancel).await.unwrap();
+    world.worktrees.claim_owner(&theirs.id, other_core, &world.cancel).await.unwrap();
+    assert_eq!(row(&theirs.id).await["ownerLive"], true);
+    assert!(remove(&theirs.id).await.is_err() && Path::new(&theirs.path).exists());
+    elsewhere.kill().unwrap();
+    elsewhere.wait().unwrap();
+}
+
 #[tokio::test]
 async fn a_chosen_worktree_the_user_keeps_or_worked_in_stays() {
     let (world, [kept, other, worked]) = world([FIRST, SECOND, ("s3", "third")]).await;

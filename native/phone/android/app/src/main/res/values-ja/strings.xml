@@ -165,6 +165,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">%1$s %2$s は古すぎます。%3$s 以降が必要です。設定から更新してください。</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">このセッションに承認できる人がいないため、%1$sによる「%2$s」の実行は許可されませんでした。</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">このセッションでは%1$sによる「%2$s」の実行が許可されませんでした。</string>
+    <string name="core_agent_work">エージェントの作業</string>
     <string name="core_agents_at_once">同時に作業するエージェント数</string>
     <string name="core_agents_per_run">実行1回あたりのエージェント数</string>
     <string name="core_all_conversations">すべての会話</string>
@@ -174,11 +175,13 @@
     <string name="core_always_block">常にブロック</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">添付された画像がプロバイダーの制限を超えています。</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">このコンピューターで動く MCP サーバーです。</string>
+    <string name="core_another_cleanup_is_running">別の整理を実行中です。</string>
     <string name="core_another_program">別のプログラム</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">別のプログラムが設定ファイルを使用しています。そのプログラムを閉じてから、もう一度お試しください。</string>
     <string name="core_archive_session">セッションをアーカイブ</string>
     <string name="core_as_large_as_the_model_has">モデルの最大サイズ</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">100% にすると、すべての呼び出しが通過し、ルールは適用されません。</string>
+    <string name="core_attachments">添付ファイル</string>
     <string name="core_auto_archive_inactive_sessions">使っていないセッションを自動でアーカイブ</string>
     <string name="core_auto_compact">自動圧縮</string>
     <string name="core_auto_compact_is_off_so_everything_stays">自動圧縮がオフのため、会話はそのまま残ります。</string>
@@ -204,10 +207,12 @@
     <string name="core_call_tool">ツール呼び出し</string>
     <string name="core_calling_explore">Explore の呼び出し</string>
     <string name="core_calling_several_tools">複数のツールの呼び出し</string>
+    <string name="core_can_t_be_checked_now">現在確認不可</string>
     <string name="core_cancelled">キャンセル済み</string>
     <plurals name="core_change_count_files">
         <item quantity="other">%1$d 件のファイルを変更</item>
     </plurals>
+    <string name="core_changed_since">その後変更済み</string>
     <string name="core_check_agent_result">エージェントの結果確認</string>
     <string name="core_check_agent_status">エージェントの状態確認</string>
     <string name="core_check_connection">接続の確認</string>
@@ -231,7 +236,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude の安全機能がこの依頼をサイバーセキュリティの作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。Anthropic の Cyber Verification Program で承認されたアカウントでは、中断されにくくなります。</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude の安全機能がこの依頼を広く使われている暗号を破る研究と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude の安全機能がこの依頼を最先端 AI の開発を加速させる作業と判断して応答を中断しました。メッセージの表現を変えるか、別のモデルで続けてください。</string>
+    <string name="core_clean_up">整理</string>
     <string name="core_clean_up_agents">エージェントの整理</string>
+    <string name="core_clean_up_name">%1$s を整理</string>
+    <string name="core_cleaning_up">整理中…</string>
     <string name="core_code_structure">コード構造の確認</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">プロキシを経由しないアドレス（カンマ区切り）。</string>
     <string name="core_command">コマンド</string>
@@ -257,6 +265,7 @@
     <string name="core_content_search">内容の検索</string>
     <string name="core_context_too_long">コンテキスト超過</string>
     <string name="core_conversation">会話</string>
+    <string name="core_conversation_history">会話履歴</string>
     <string name="core_could_not_reach_host_through_proxy_code">%2$s 経由で %1$s に到達できませんでした (%3$s)。</string>
     <string name="core_could_not_reach_the_provider">プロバイダーに接続できません</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">会話を要約した後にセッションプロンプトを再構築できませんでした。</string>
@@ -367,6 +376,7 @@
     <string name="core_delete_directive">追加指示を削除しますか？</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">%1$sを完全に削除しますか？この操作は元に戻せません。</string>
     <string name="core_delete_their_copies_of_changed_files_too">そのセッションで変更したファイルのコピーも削除</string>
+    <string name="core_deleted_conversation">削除された会話</string>
     <string name="core_denied">拒否しました</string>
     <string name="core_detailed">詳細</string>
     <string name="core_development_experience">開発経験</string>
@@ -411,6 +421,7 @@
     <string name="core_fetch_count_pages">%1$d 件のページを取得</string>
     <string name="core_fetch_message">メッセージ取得</string>
     <string name="core_fetch_page">ページ取得</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">エージェント用のルールを記載したファイルです。リクエストごとに内容がモデルに送信されます。</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">結論や答えだけを1〜2文で書きます</string>
     <string name="core_find_count_paths">%1$d 件のパスを検索</string>
     <string name="core_find_count_symbols">%1$d 件のシンボルを検索</string>
@@ -477,8 +488,10 @@
     <string name="core_how_you_are_addressed">呼びかけ方です。</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">プロキシにユーザー名とパスワードが必要な場合は、両方を含むアドレス全体を環境変数 HTTPS_PROXY に設定してください。次に Coy を再起動し、「%1$s」を選択してください。</string>
     <string name="core_image_viewing">画像の確認</string>
+    <string name="core_images_and_video">画像と動画</string>
     <string name="core_in_files">%2$sで%1$s</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">サイレント時間帯には、Coy からの通知は表示されず、タスクバーも点滅しません。</string>
+    <string name="core_in_use">使用中</string>
     <string name="core_in_use_path">使用中: %1$s</string>
     <string name="core_instruction_content">指示の内容</string>
     <string name="core_instructions">指示</string>
@@ -492,10 +505,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">これらの呼び出しを許可し、通常ならユーザーに確認する場面で代わりに回答できます。</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">会話全体を読み直すため、使用量が増えます。有害な依頼やモデルの推論過程を求める依頼は引き継ぎません。</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">不要になった内容をコンテキストから外します。会話には残り、すべて元に戻せます。</string>
+    <string name="core_items_no_longer_needed">不要になった項目</string>
+    <string name="core_items_no_longer_needed_size">不要になった項目: %1$s</string>
+    <string name="core_items_that_can_t_be_restored">元に戻せない項目</string>
     <string name="core_judge">判定者</string>
     <string name="core_judges_and_rules">判定者とルール</string>
     <string name="core_junior">ジュニア</string>
+    <string name="core_just_used">使用直後</string>
     <string name="core_keep_the_cache_during_breaks">休憩中もキャッシュを維持</string>
+    <string name="core_kept_by_the_app">アプリが保持</string>
     <string name="core_leave_everything">そのまま残す</string>
     <string name="core_let_through_up_to">通過させる確率の上限</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">英小文字（a～z）、数字、ドット、ハイフン、アンダースコアが使えます。保存後は名前を変更できません。</string>
@@ -541,6 +559,7 @@
     <string name="core_new_tasks_start_with_ultracode">新規タスクの開始時に Ultracode をオンにする</string>
     <string name="core_no_answer">回答なし</string>
     <string name="core_no_configured_model_matches">設定済みのモデルに該当なし</string>
+    <string name="core_no_items_to_delete">削除する項目はありません。</string>
     <string name="core_no_list_of_decision_models_from_providers">判定専用モデルの一覧を取得できなかったプロバイダー: %1$s</string>
     <string name="core_no_output">出力なし</string>
     <string name="core_no_proxy">プロキシを使わない</string>
@@ -549,6 +568,7 @@
     <string name="core_none_of_your_business">余計なお世話</string>
     <string name="core_not_connected">未接続</string>
     <string name="core_not_included_in_the_plan">プラン対象外</string>
+    <string name="core_not_merged">未マージ</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">保存できませんでした。時刻は 23:00 や 08:30 のように入力してください。</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">プロンプトに開発経験を含めません。</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">このメッセージには %1$s に送信できる内容がありません。</string>
@@ -565,7 +585,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">ルールは自分の言葉で1行に1つずつ書いてください。どのルールにも当てはまらない呼び出しは、そのまま実行します。</string>
     <string name="core_only_when_i_ask">自分で呼び出したときだけ</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">エージェントが回答待ちで停止したときのみ。</string>
+    <string name="core_open_in_another_program">別のプログラムで使用中</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">マウスとキーボードでデスクトップアプリを操作します。</string>
+    <string name="core_other">その他</string>
     <string name="core_out_of_credits">クレジット不足</string>
     <string name="core_output_style">出力スタイル</string>
     <string name="core_own_text">自分で入力</string>
@@ -580,6 +602,7 @@
     <string name="core_prepare_a_summary">要約を用意</string>
     <string name="core_probability">確率</string>
     <string name="core_profile_title">呼称</string>
+    <string name="core_project">プロジェクト</string>
     <string name="core_project_check">作業プロジェクトの確認</string>
     <string name="core_project_listing">プロジェクト一覧</string>
     <string name="core_project_selection">作業プロジェクトの指定</string>
@@ -601,10 +624,13 @@
     <string name="core_read_count_files">%1$d 件のファイルを読み込み</string>
     <string name="core_read_create_and_edit_pdf_documents">PDF文書を閲覧・作成・編集します。</string>
     <string name="core_read_file">ファイル読み込み</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">プロジェクト内のフォルダーとホームフォルダー内の .claude から読み込む。</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">プロジェクト内のフォルダーとホームフォルダー内の .codex から読み込む。</string>
     <string name="core_reading_the_project">プロジェクトの調査</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">コードと変更内容を確認し、問題点を報告します。ファイルは編集しません。</string>
     <string name="core_reconnect">再接続</string>
     <string name="core_refresh_it">キャッシュを更新</string>
+    <string name="core_refused">拒否</string>
     <string name="core_reload">再読み込み</string>
     <string name="core_remove_from_favorites">お気に入りから削除</string>
     <string name="core_remove_mcp_server">MCP サーバーを削除しますか？</string>
@@ -665,6 +691,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">開いているセッションと作業中のセッションは対象になりません。</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">クリーンアップを有効にするには、アーカイブ済みセッションの削除期間を設定してください。</string>
     <string name="core_set_no_model">モデルを設定しない</string>
+    <string name="core_settings_storage">ストレージ</string>
     <string name="core_setup">セットアップ</string>
     <string name="core_shell_program">シェル</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">モックアップや文書などの成果物をチャットの横に表示します。</string>
@@ -681,6 +708,8 @@
     <string name="core_sign_out">サインアウト</string>
     <string name="core_signed_out_of_mcp_server_name">MCP サーバー %1$s からサインアウトしました。</string>
     <string name="core_simple">シンプル</string>
+    <string name="core_size">サイズ</string>
+    <string name="core_size_freed">%1$sを解放</string>
     <string name="core_skill">スキル</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">選択したプラグインのスキル、MCP サーバー、フックは、これらのモデルでのみ動作します。</string>
     <string name="core_something_went_wrong">問題が発生しました。</string>
@@ -694,6 +723,8 @@
     <string name="core_stop_agent">エージェント停止</string>
     <string name="core_stop_background_task">バックグラウンドタスク停止</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">停止フックの続行上限（%1$s回）に達したため、ターンを終了します。</string>
+    <string name="core_storage_and_n_more">ほか %1$s 件</string>
+    <string name="core_storage_total">合計</string>
     <string name="core_sub_agents">サブエージェント</string>
     <string name="core_summarize">要約する</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">標準ティアに切り替えるか、後でもう一度お試しください。</string>
@@ -703,6 +734,7 @@
     <string name="core_talking_with_you">会話の進め方</string>
     <string name="core_taskbar_flash">タスクバーの点滅</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">モデルにスクリプトの書き方を説明します。Claude モデルはすでに書き方を知っているため、このテキストは送信されません。</string>
+    <string name="core_temporary_files">一時ファイル</string>
     <string name="core_terminal_commands">ターミナルコマンド</string>
     <string name="core_terminal_output">ターミナル出力</string>
     <string name="core_terminal_tabs">ターミナルタブ</string>
@@ -826,6 +858,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">セッションのアーカイブを解除</string>
     <string name="core_unavailable">利用不可</string>
+    <string name="core_uncommitted">未コミット</string>
+    <string name="core_uncommitted_files">未コミットのファイル</string>
+    <string name="core_unread_report">未読のレポート</string>
+    <string name="core_untitled_session">無題のセッション</string>
     <string name="core_up_to_size">最大 %1$s</string>
     <string name="core_up_to_size_default">最大 %1$s（既定）</string>
     <string name="core_update">更新</string>
@@ -835,6 +871,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">画像を小さくするか枚数を減らして、もう一度お試しください。</string>
     <string name="core_use_the_second_judge_s">第2判定者のモデルを使用</string>
     <string name="core_use_the_system_setting">システム設定を使う</string>
+    <string name="core_used_by_a_conversation">会話で使用中</string>
     <string name="core_used_in_place_of_the_model_when_that_one">通常のモデルが使えないときに代わりに使います。</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">専門用語をそのまま使い、基礎は説明しません。</string>
     <string name="core_vibe_coder">バイブコーダー</string>

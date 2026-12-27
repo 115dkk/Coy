@@ -49,12 +49,12 @@ pub enum Leads {
 /// The page of a part; `None` for what no page changes.
 fn page(kind: Kind) -> Option<Leads> {
     Some(match kind {
-        Kind::Base => Leads::To(Category::Instructions),
+        Kind::Base | Kind::Files => Leads::To(Category::Instructions),
         Kind::Model => Leads::ToModelInstructions,
         Kind::Agents => Leads::To(Category::Agents),
         Kind::Skills => Leads::To(Category::Extensions),
         Kind::Mcp => Leads::To(Category::Mcp),
-        Kind::Files | Kind::Project | Kind::Memory | Kind::Tools => return None,
+        Kind::Project | Kind::Memory | Kind::Tools => return None,
     })
 }
 
@@ -296,6 +296,7 @@ mod tests {
     fn a_part_leads_to_the_page_that_changes_it() {
         assert_eq!(page(Kind::Model), Some(Leads::ToModelInstructions));
         assert_eq!(page(Kind::Mcp), Some(Leads::To(Category::Mcp)));
+        assert_eq!(page(Kind::Files), Some(Leads::To(Category::Instructions)));
         assert_eq!(page(Kind::Tools), None);
     }
 }

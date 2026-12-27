@@ -91,6 +91,7 @@ pub mod standby;
 pub mod start_line;
 pub mod step_ring;
 pub mod steps_strip;
+pub mod storage;
 pub mod strings;
 pub mod task_folder;
 pub mod theme;

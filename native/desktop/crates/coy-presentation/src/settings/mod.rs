@@ -27,6 +27,7 @@ pub mod servers;
 pub mod shell;
 pub mod skills;
 pub mod stopped;
+pub mod storage;
 mod subjects;
 pub mod ultra;
 pub mod words;
@@ -108,7 +109,7 @@ fn version(value: &Value) -> String {
 fn part(id: &str) -> (&str, &str) {
     id.split_once('/').unwrap_or((id, ""))
 }
-const CATEGORIES: [(&str, &str); 10] = [
+const CATEGORIES: [(&str, &str); 11] = [
     ("general", words::GENERAL),
     ("auto", words::AUTO_MODE),
     ("commands", words::COMMAND_PERMISSIONS),
@@ -119,6 +120,7 @@ const CATEGORIES: [(&str, &str); 10] = [
     ("skills", words::SKILLS),
     ("plugins", words::PLUGINS),
     ("notifications", words::NOTIFICATIONS),
+    ("storage", words::STORAGE),
 ];
 
 pub async fn page(client: Client<'_>, id: &str) -> Result<SettingsPage, Refused> {
@@ -130,6 +132,7 @@ pub async fn page(client: Client<'_>, id: &str) -> Result<SettingsPage, Refused>
     match category {
         "general" if subject.is_empty() => general::read(client, None).await,
         "auto" | "commands" | "ultracode" | "notifications" => sections::read(client, id, title).await,
+        "storage" => storage::read(client, id, subject).await,
         "instructions" => instructions::read(client, id, subject).await,
         "agents" | "mcp" | "skills" | "plugins" => subjects::read(client, id, category, subject, title).await,
         _ => Err(Refused::Gone),
@@ -142,6 +145,7 @@ pub async fn change(client: Client<'_>, id: &str, setting: &str, change: Setting
     let removed = match category {
         "general" if subject.is_empty() => return general::write(client, setting, change).await,
         "auto" | "commands" | "ultracode" | "notifications" => sections::write(client, category, subject, setting, change, seen).await?,
+        "storage" => return storage::write(client, id, subject, setting, change).await,
         "instructions" => instructions::write(client, subject, setting, change, seen).await?,
         "agents" | "mcp" | "skills" | "plugins" => subjects::write(client, category, subject, setting, change, seen).await?,
         _ => return Err(Refused::Gone),

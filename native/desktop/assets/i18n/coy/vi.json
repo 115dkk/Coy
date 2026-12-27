@@ -1704,5 +1704,12 @@
   "Still connecting, not counted yet: {{names}}": "Đang kết nối, chưa tính: {{names}}",
   "This goes with every request, together with the conversation.": "Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.",
   "Starts with about {{tokens}} tokens": "Bắt đầu với khoảng {{tokens}} token",
-  "Open {{name}}": "Mở {{name}}"
+  "Open {{name}}": "Mở {{name}}",
+  "Files with rules for agents. What they say goes with every request.": "Tệp chứa các quy tắc cho tác nhân. Nội dung tệp được gửi đến mô hình trong mỗi yêu cầu.",
+  "Read from the project's folders and from .codex in your home folder.": "Đọc tệp từ các thư mục của dự án và từ .codex trong thư mục cá nhân của bạn.",
+  "Read from the project's folders and from .claude in your home folder.": "Đọc tệp từ các thư mục của dự án và từ .claude trong thư mục cá nhân của bạn.",
+  "Items no longer needed": "Mục không còn cần thiết",
+  "Delete {{items}} ({{size}})": "Xóa {{items}} ({{size}})",
+  "Worktrees with uncommitted files that stay: {{n}}": "Worktree được giữ lại vì có tệp chưa commit: {{n}}",
+  "Items no longer needed: {{size}}": "Mục không còn cần thiết: {{size}}"
 }

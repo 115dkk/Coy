@@ -124,7 +124,7 @@ fn now_ms() -> u64 {
 }
 
 /// How long ago something was, in the largest unit alone: whoever looks for the phone they lost needs no seconds. `None` for just now.
-fn ago(at: u64, now: u64, strings: &Strings) -> Option<String> {
+pub fn ago(at: u64, now: u64, strings: &Strings) -> Option<String> {
     let ago = now.saturating_sub(at);
     let unit = [86_400_000, 3_600_000, 60_000].into_iter().find(|unit| ago >= *unit)?;
     Some(elapsed(strings, ago / unit * unit))

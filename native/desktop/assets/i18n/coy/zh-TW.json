@@ -1703,5 +1703,12 @@
   "Still connecting, not counted yet: {{names}}": "仍在連線，尚未計入：{{names}}",
   "This goes with every request, together with the conversation.": "每次請求都會將這些內容與對話紀錄一併傳送。",
   "Starts with about {{tokens}} tokens": "開始時約有 {{tokens}} 個 token",
-  "Open {{name}}": "開啟 {{name}}"
+  "Open {{name}}": "開啟 {{name}}",
+  "Files with rules for agents. What they say goes with every request.": "這些檔案包含代理程式應遵守的規則。每次請求都會將檔案內容一併傳送給模型。",
+  "Read from the project's folders and from .codex in your home folder.": "從專案的各個資料夾和家目錄下的 .codex 讀取檔案。",
+  "Read from the project's folders and from .claude in your home folder.": "從專案的各個資料夾和家目錄下的 .claude 讀取檔案。",
+  "Items no longer needed": "不再需要的項目",
+  "Delete {{items}} ({{size}})": "刪除 {{items}}（{{size}}）",
+  "Worktrees with uncommitted files that stay: {{n}}": "因有未提交的檔案而保留的工作樹：{{n}}",
+  "Items no longer needed: {{size}}": "不再需要的項目：{{size}}"
 }
