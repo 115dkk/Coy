@@ -110,7 +110,7 @@ impl Trial {
         all
     }
 
-    /// Everybody has come to an end but one.
+    /// Everybody has come to an end but one. That goes for the starters too, so the state of the home says by now who was started.
     fn until_one_runs(&mut self) -> u32 {
         let until = Instant::now() + LONG;
         loop {
@@ -303,12 +303,12 @@ fn a_start_that_waited_for_the_end_of_the_first_one_counts_as_any_other() {
     trial.does("arrives mute");
     trial.start(&[]);
     trial.until("it has arrived", |trial| trial.state().arrived().is_some());
+    let first = trial.until_one_runs();
     trial.start(&["--clicked"]);
     trial.until("it says nothing yet", |trial| trial.count("starts 0.2.0 --clicked") == 1 && trial.state().starts().is_empty());
     trial.does("mute");
-    trial.says("end");
-    trial.until_noted("ends", 1);
-    std::fs::remove_file(trial.runtime.with_extension("end")).unwrap();
+    // Only the first one: the other is up in the next moment, and would end as well.
+    trial.says(&format!("end {first}"));
     trial.until_noted("up 0.2.0", 2);
     let one = trial.until_one_runs();
     assert_eq!((trial.count("starts 0.2.0 --clicked"), trial.state().starts()), (1, vec![one]), "it is there, and has not arrived yet");
@@ -323,6 +323,7 @@ fn when_the_first_one_dies_before_it_can_be_reached_another_takes_over() {
         trial.until_noted("handed over", 4);
         let firsts = trial.notes().into_iter().filter(|(_, note)| note.starts_with("first")).count();
         assert_eq!(firsts, 2);
+        trial.until_one_runs();
         if trial.home.is_some() {
             assert_eq!(trial.state().starts().len(), 2, "the one that died, and the one that is there and has not arrived");
         }
