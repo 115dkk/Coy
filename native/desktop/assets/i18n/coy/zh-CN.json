@@ -373,6 +373,7 @@
   "Goes the usual way": "按常规方式处理",
   "There is no command in it.": "其中没有命令。",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "{{total}} 个命令中只有 {{allowed}} 个在允许列表中。只有全部列出才能直接运行，因此要由自动模式判断或请求批准。",
+  "The key is not saved on this computer. Connect again.": "此电脑上未保存密钥。请重新连接。",
   "The lists do not decide. Auto mode or an approval does.": "无法根据这两个列表判断，需由自动模式判断或请求批准。",
   "On the allowed list": "在允许列表中",
   "On the forbidden list": "在禁止列表中",

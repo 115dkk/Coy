@@ -390,6 +390,7 @@
   "Goes the usual way": "평소대로 처리됨",
   "There is no command in it.": "명령어가 없습니다.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "명령어 {{total}}개 중 {{allowed}}개만 허용 목록에 있습니다. 모두 있어야 허용되므로 자동 모드나 승인 절차를 거칩니다.",
+  "The key is not saved on this computer. Connect again.": "이 컴퓨터에 저장된 키가 없습니다. 다시 연결하세요.",
   "The lists do not decide. Auto mode or an approval does.": "두 목록으로 정해지지 않아 자동 모드나 승인 절차를 거칩니다.",
   "On the allowed list": "허용 목록에 있음",
   "On the forbidden list": "금지 목록에 있음",

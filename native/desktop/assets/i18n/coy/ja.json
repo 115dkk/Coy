@@ -373,6 +373,7 @@
   "Goes the usual way": "通常どおりに処理",
   "There is no command in it.": "コマンドがありません。",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "許可リストにあるのは {{total}} 件中 {{allowed}} 件だけです。全件がリストにない限り、自動モードか承認手続きで判断します。",
+  "The key is not saved on this computer. Connect again.": "このコンピューターにはキーが保存されていません。もう一度接続してください。",
   "The lists do not decide. Auto mode or an approval does.": "リストで判定できないため、自動モードか承認手続きで判断します。",
   "On the allowed list": "許可リストにあり",
   "On the forbidden list": "禁止リストにあり",

@@ -373,6 +373,7 @@
   "Goes the usual way": "Обрабатывается как обычно",
   "There is no command in it.": "В строке нет команд.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "В списке разрешённых команд только {{allowed}} из {{total}}, а нужны все. Поэтому требуется проверка в автоматическом режиме или ваше одобрение.",
+  "The key is not saved on this computer. Connect again.": "Ключ не сохранён на этом компьютере. Подключитесь снова.",
   "The lists do not decide. Auto mode or an approval does.": "Списки не дают ответа. Нужна проверка в автоматическом режиме или ваше одобрение.",
   "On the allowed list": "В списке разрешённых",
   "On the forbidden list": "В списке запрещённых",

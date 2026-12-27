@@ -374,6 +374,7 @@
   "Goes the usual way": "Xử lý như thường lệ",
   "There is no command in it.": "Không có lệnh nào trong dòng.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Chỉ {{allowed}}/{{total}} lệnh có trong danh sách được phép, nhưng phải có đủ tất cả. Vì vậy, các lệnh phải qua chế độ tự động hoặc chờ bạn phê duyệt.",
+  "The key is not saved on this computer. Connect again.": "Khóa không được lưu trên máy tính này. Hãy kết nối lại.",
   "The lists do not decide. Auto mode or an approval does.": "Không thể quyết định dựa trên hai danh sách. Lệnh phải qua chế độ tự động hoặc chờ bạn phê duyệt.",
   "On the allowed list": "Trong danh sách cho phép",
   "On the forbidden list": "Trong danh sách cấm",

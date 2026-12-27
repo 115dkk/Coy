@@ -373,6 +373,7 @@
   "Goes the usual way": "Tratado como de costume",
   "There is no command in it.": "Não há nenhum comando na linha.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Comandos permitidos: {{allowed}} de {{total}}. Como nem todos estão na lista, o modo automático entra em ação ou sua aprovação é solicitada.",
+  "The key is not saved on this computer. Connect again.": "A chave não está salva neste computador. Conecte-se novamente.",
   "The lists do not decide. Auto mode or an approval does.": "Nenhuma lista se aplica. O modo automático entra em ação ou sua aprovação é solicitada.",
   "On the allowed list": "Permitido",
   "On the forbidden list": "Proibido",

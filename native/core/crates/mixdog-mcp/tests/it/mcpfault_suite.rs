@@ -73,7 +73,8 @@ impl McpRuntime for Runtime {
     }
 
     async fn status(&self) -> Value {
-        json!({"servers": []})
+        let servers: Vec<_> = self.catalog().await.servers.keys().map(|name| json!({"name": name})).collect();
+        json!({"servers": servers})
     }
 
     async fn server_config(&self, name: &str) -> Result<Value, mixdog_mcp::mcp_error_codes::McpFailure> {
@@ -140,6 +141,8 @@ struct Ops {
     gate: tokio::sync::Notify,
     released: Mutex<Vec<String>>,
     fail_gmail_forget: AtomicBool,
+    refuse_write: AtomicBool,
+    wrote_key: AtomicBool,
 }
 
 impl Ops {
@@ -178,6 +181,12 @@ impl SecretOps for Ops {
     }
 
     async fn write_secret(&self, account: &str, value: Option<&str>) -> Result<(), String> {
+        if let Some(value) = value {
+            if self.refuse_write.load(Ordering::SeqCst) {
+                return Err(format!("cannot store {value}"));
+            }
+            self.wrote_key.store(true, Ordering::SeqCst);
+        }
         match value {
             Some(value) => self.keychain.lock().unwrap().insert(account.to_owned(), value.to_owned()),
             None => self.keychain.lock().unwrap().remove(account),
@@ -240,6 +249,8 @@ fn fixture_over(servers: Value, host: Host) -> Fixture {
         gate: tokio::sync::Notify::new(),
         released: Mutex::default(),
         fail_gmail_forget: AtomicBool::new(false),
+        refuse_write: AtomicBool::new(false),
+        wrote_key: AtomicBool::new(false),
     });
     let secrets = Arc::new(McpServerSecrets::new(ops.clone(), Default::default()));
     let host = Arc::new(host);
@@ -255,6 +266,84 @@ async fn call(f: &Fixture, method: &'static str, params: Value) -> Result<Value,
         Err(CoreError::DomainError { message: Some(message), .. }) => Err(message.to_string()),
         Err(other) => Err(other.to_string()),
     }
+}
+
+async fn add_key(f: &Fixture, connector: &str, key: &str) -> Result<Value, String> {
+    call(f, "connector/addConnectorAccount", json!({"input": {"connector": connector, "key": key}})).await
+}
+
+#[tokio::test]
+async fn catalog_keys_stay_in_the_keychain_through_edits_and_toggles() {
+    let f = fixture(json!({}));
+    for (connector, field, prefix) in [
+        ("hugging-face", "/headers/Authorization", "Bearer "),
+        ("stripe", "/headers/Authorization", "Bearer "),
+        ("postgres", "/env/POSTGRES_MCP_CONNECTION_STRING", ""),
+    ] {
+        let key = format!("{connector}-private-value");
+        let result = add_key(&f, connector, &key).await.unwrap();
+        assert!(!result.to_string().contains(&key));
+        let config = f.config.agent();
+        assert!(!config["mcpServers"].to_string().contains(&key));
+        let account = &config["mcpServers"][connector]["accounts"][0];
+        let id = account["id"].as_str().unwrap();
+        let reference = format!("{prefix}${{COY_KEY_{}}}", id.replace('-', "").to_uppercase());
+        assert_eq!(account.pointer(field), Some(&json!(reference)));
+        for enabled in [false, true] {
+            call(&f, "mcp/setMcpServerEnabled", json!({"name": connector, "enabled": enabled})).await.unwrap();
+        }
+        call(&f, "mcp/saveMcpServer", json!({"input": {"name": connector, "timeoutMs": 2500}})).await.unwrap();
+        assert_eq!(f.config.agent()["mcpServers"][connector]["accounts"][0].pointer(field), Some(&json!(reference)));
+        assert_eq!(f.ops.kept(&format!("mcp-connector-key.{id}")), Some(key));
+    }
+}
+
+#[tokio::test]
+async fn a_refused_connector_key_saves_nothing_and_the_error_keeps_the_key_private() {
+    let f = fixture(json!({}));
+    f.ops.refuse_write.store(true, Ordering::SeqCst);
+    let request = CoreRequest {
+        method: Method("connector/addConnectorAccount"),
+        params: json!({"input": {"connector": "stripe", "key": "private-value"}}),
+        op: None,
+        ctx: CallContext::internal("test"),
+    };
+    let Err(CoreError::DomainError { code: Some(code), message: Some(message), .. }) = f.service.call(request).await else { panic!("expected a store error") };
+    assert_eq!(code.to_string(), "MCP_CREDENTIAL_STORE");
+    assert!(!message.contains("private-value"));
+    assert_eq!(f.config.agent()["mcpServers"], json!({}));
+    assert!(f.ops.keychain.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_save_removes_the_connector_key_written_before_it() {
+    let f = fixture(json!({}));
+    f.config.fail_save.store(true, Ordering::SeqCst);
+    assert_eq!(add_key(&f, "postgres", "private-value").await.unwrap_err(), "disk full");
+    assert!(f.ops.wrote_key.load(Ordering::SeqCst));
+    assert!(f.ops.keychain.lock().unwrap().is_empty());
+    assert_eq!(f.config.agent()["mcpServers"], json!({}));
+}
+
+#[tokio::test]
+async fn removing_one_account_then_the_server_releases_only_their_connector_keys() {
+    let f = fixture(json!({}));
+    for key in ["first", "second", "third"] {
+        add_key(&f, "stripe", key).await.unwrap();
+    }
+    let mut servers = f.config.agent()["mcpServers"].clone();
+    let accounts = &mut servers["stripe"]["accounts"];
+    let first = format!("mcp-connector-key.{}", accounts[0]["id"].as_str().unwrap());
+    assert_eq!(f.ops.kept(&first).as_deref(), Some("first"));
+    accounts[0]["id"] = json!("changed-by-merge");
+    f.config.agent.lock().unwrap().insert("mcpServers".into(), servers);
+    call(&f, "mcp/removeMcpServer", json!({"name": "stripe"})).await.unwrap();
+    assert_eq!(f.ops.kept(&first), None);
+    let mut kept: Vec<_> = f.ops.keychain.lock().unwrap().values().cloned().collect();
+    kept.sort();
+    assert_eq!(kept, ["second", "third"]);
+    call(&f, "mcp/removeMcpServer", json!({"name": "stripe"})).await.unwrap();
+    assert!(f.ops.keychain.lock().unwrap().is_empty());
 }
 
 fn web_server() -> Value {

@@ -14,6 +14,7 @@ pub mod claude_components;
 pub mod config;
 pub mod connector_accounts;
 pub use mixdog_tools::orch::connector_instructions;
+mod connector_keys;
 pub mod connector_merges;
 pub mod connector_model;
 pub mod connector_transport;

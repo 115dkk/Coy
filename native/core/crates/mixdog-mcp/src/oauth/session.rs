@@ -339,7 +339,7 @@ impl From<OAuthError> for Stop {
     }
 }
 
-fn store_error(error: super::store::StoreError) -> OAuthError {
+pub(crate) fn store_error(error: super::store::StoreError) -> OAuthError {
     if error.unrun { OAuthError::Unavailable } else { OAuthError::Store(error.message) }
 }
 

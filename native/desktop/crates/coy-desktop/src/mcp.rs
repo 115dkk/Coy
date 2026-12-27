@@ -83,6 +83,7 @@ impl Reason {
         let words = match message {
             _ if message.contains("timed out") => Some(("The server did not respond in time.", None)),
             _ if message.starts_with("HTTP 401") => Some(("Check your sign-in or API key, then try again.", None)),
+            "The key is not saved on this computer. Connect again." => Some(("The key is not saved on this computer. Connect again.", None)),
             _ if message.starts_with("request failed") => Some(("Could not reach the server. Check the address and try again.", None)),
             _ if message.ends_with("Connection closed") || message == "transport closed" => Some(("The server ended before it was ready.", None)),
             _ => message
@@ -1365,6 +1366,10 @@ mod tests {
         assert_eq!(read(ended), (Some("The server ended before it was ready."), "two\nthree\nfour".into()));
         assert_eq!(Reason::read("spawn no-such ENOENT").words, Some(("{{name}} was not found. Install it, then check again.", Some("no-such".into()))));
         assert_eq!(read("transport error: request failed: error sending request").0, Some("Could not reach the server. Check the address and try again."));
+        let missing = "The key is not saved on this computer. Connect again.";
+        assert_eq!(read(missing), (Some(missing), String::new()));
+        let core = include_str!("../../../../core/crates/mixdog-mcp/src/connector_keys.rs");
+        assert!(core.contains(missing), "the core says it in other words");
         assert_eq!(read("request failed: timed out").0, Some("The server did not respond in time."));
         assert_eq!(read("transport error: HTTP 403: no"), (None, "HTTP 403: no".into()));
         assert_eq!(read("transport error: HTTP 401: {}"), (Some("Check your sign-in or API key, then try again."), String::new()));
@@ -1383,7 +1388,7 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let states = [State::Connected, State::Connecting, State::SignIn, State::Failed, State::Off, State::Away].map(|state| state.words().0);
         let kinds = Kind::ALL.iter().flat_map(|kind| [kind.label(), kind.about(), kind.pairs().1, kind.pairs().2]);
-        let reasons = ["The server did not respond in time.", "The server ended before it was ready."];
+        let reasons = ["The server did not respond in time.", "The server ended before it was ready.", "The key is not saved on this computer. Connect again."];
         for text in FAILURES.iter().map(|(_, key)| *key).chain(states).chain(kinds).chain(reasons) {
             assert_ne!(ko.t(text), text);
         }

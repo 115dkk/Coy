@@ -1166,7 +1166,7 @@ impl McpServer {
             let scope_root = Arc::clone(&self.scope_root);
             client.serve_roots(Arc::new(move || roots_result(follow, fixed.as_deref(), &scope_root)));
         }
-        let init = client
+        let mut init = client
             .request(
                 "initialize",
                 json!({
@@ -1177,13 +1177,17 @@ impl McpServer {
                 RequestOptions::default(),
             )
             .await?;
+        if let Some(key) = crate::connector_keys::resolved(&self.config) {
+            crate::connector_keys::scrub_answer(&mut init, key);
+        }
         if let Some(version) = init.get("protocolVersion").and_then(Value::as_str) {
             client.transport().set_protocol_version(version);
         }
         client.notify_and_wait("notifications/initialized", json!({})).await?;
         client.transport().initialized();
         let capabilities = init.get("capabilities").cloned().unwrap_or(Value::Null);
-        let tools = if capabilities.get("tools").is_some_and(Value::is_object) { list_tools(&client).await? } else { Vec::new() };
+        let mut tools = if capabilities.get("tools").is_some_and(Value::is_object) { list_tools(&client).await? } else { Vec::new() };
+        self.scrub_listing(&mut tools);
         let outputs = OutputValidators::of(&tools).map_err(ConnectError::Failed)?;
         Ok(Ready {
             catalog: Arc::new(build_catalog(&self.config.name, &tools, &capabilities)),
@@ -1260,15 +1264,24 @@ impl McpServer {
                     return None;
                 }
                 Err(PageError::Rpc(error)) => {
-                    tracing::warn!(server = self.name(), %error, "tools/list failed after list_changed");
+                    tracing::warn!(server = self.name(), error = %self.scrub(&error.to_string()), "tools/list failed after list_changed");
                     return None;
                 }
             }
         }
     }
 
+    fn scrub_listing(&self, tools: &mut [Value]) {
+        if let Some(key) = crate::connector_keys::resolved(&self.config) {
+            for tool in tools {
+                crate::connector_keys::scrub_answer(tool, key);
+            }
+        }
+    }
+
     async fn relist(&self, generation: u64, client: &Arc<RpcClient>) {
-        let Some(tools) = self.list_all_pages(client).await else { return };
+        let Some(mut tools) = self.list_all_pages(client).await else { return };
+        self.scrub_listing(&mut tools);
         let current = self.state();
         let ServerState::Ready(ready) = &*current else { return };
         if !Arc::ptr_eq(&ready.client, client) {
@@ -1282,7 +1295,7 @@ impl McpServer {
         // The SDK's `listTools` throws on schemas that do not resolve: the previous listing stays.
         let outputs = match OutputValidators::of(&tools) {
             Ok(outputs) => outputs,
-            Err(error) => return tracing::warn!(server = self.name(), %error, "tools/list failed after list_changed"),
+            Err(error) => return tracing::warn!(server = self.name(), error = %self.scrub(&error), "tools/list failed after list_changed"),
         };
         let relisted = ServerState::Ready(Arc::new(Ready {
             client: Arc::clone(&ready.client),
@@ -1821,10 +1834,14 @@ impl McpServer {
             }
             (error, _) => CallError::Rpc(error),
         });
+        let mut result = result?;
+        if let Some(key) = crate::connector_keys::resolved(&self.config) {
+            crate::connector_keys::scrub_answer(&mut result, key);
+        }
         match request {
-            Request::Tool(tool) => self.checked(ready, tool, result?, cancel).await,
+            Request::Tool(tool) => self.checked(ready, tool, result, cancel).await,
             // The server's answer, as the text of a call that succeeded.
-            Request::Feature(_) => Ok(json!({"content": [{"type": "text", "text": mixdog_js::json_stringify_indent(&result?, 2)}], "isError": false})),
+            Request::Feature(_) => Ok(json!({"content": [{"type": "text", "text": mixdog_js::json_stringify_indent(&result, 2)}], "isError": false})),
         }
     }
 
