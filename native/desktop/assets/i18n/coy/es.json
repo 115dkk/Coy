@@ -1643,6 +1643,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Commits que aún no están en GitHub y se publican primero: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "Archivos con cambios sin confirmar, que no entran en la pull request: {{count}}",
   "Discard the new pull request": "Descartar la nueva pull request",
+  "Disconnect {{name}}": "Desconectar {{name}}",
   "The title and the description that you have written are lost.": "Se perderán el título y la descripción que has escrito.",
   "Let Coy write it": "Pedir a Coy que lo escriba",
   "Opening the pull request…": "Abriendo la pull request…",
@@ -1737,5 +1738,7 @@
   "Stage {{count}} changes": "Preparar {{count}} cambios",
   "The sign-in to {{name}} has expired or was refused.": "El inicio de sesión en {{name}} ha caducado o se ha rechazado.",
   "The MCP server {{name}} needs a new sign-in.": "Debes volver a iniciar sesión en el servidor MCP {{name}}.",
+  "Sends mail that you have approved.": "Envía los correos que hayas aprobado.",
+  "The saved sign-in is deleted too.": "También se elimina el inicio de sesión guardado.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Carpetas de tareas que ya no se necesitan: {{count}}. Se eliminarán automáticamente en un día. Las ramas se conservarán. Al retomar una tarea, se volverá a crear su carpeta."
 }

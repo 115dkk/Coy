@@ -356,21 +356,23 @@ pub async fn run(action: &str, args: &Value, rt: &dyn SetupRuntime) -> Result<Va
     }
 }
 
-/// Coy shows no card for a connector. It is added like any other server, and the page of the MCP servers leads through the sign-in or takes the key.
+/// Coy shows no card for a connector. The page of the MCP servers lists them, and the person connects one there: a sign-in needs them, and a
+/// key must not come into the conversation.
 fn how_to_connect(entry: &Connector, added: bool) -> String {
-    let (id, name) = (entry.id, entry.name);
-    let by_hand = "The key must not come into the conversation: open mcp, and the user adds a server there with";
-    match entry.backend {
-        _ if entry.google_scopes.is_some() => format!("Coy cannot connect {name} yet. Tell the user so."),
-        _ if added => format!("{name} is among the servers and not connected: open mcp, and the user connects it there."),
-        Backend::OAuth { url } => {
-            format!("{name} is not connected. Add it with add_mcp_server (name {id}, url {url}), then open mcp: the user signs in there.")
-        }
-        Backend::ApiKey { url: Some(url), .. } => format!("{name} is not connected and needs a key. {by_hand} the address {url} and the key."),
-        Backend::ApiKey { command, args, env, .. } => {
-            format!("{name} is not connected and needs a key. {by_hand} the command `{command} {}` and the variable {env}.", args.join(" "))
-        }
+    let name = entry.name;
+    // Google signs nobody in without a client of Coy's own. Gmail does without one.
+    if entry.google_scopes.is_some() && !entry.app_password_only {
+        return format!("Coy cannot connect {name} yet. Tell the user so.");
     }
+    let by_hand = |what: &str| format!("the user presses Connect at {name} there and types {what}, which must not come into the conversation");
+    let there = match entry.backend {
+        _ if added => "the user finishes it there".to_owned(),
+        _ if entry.app_password_only => by_hand("the address and an app password"),
+        Backend::ApiKey { env: "", .. } => by_hand("the key"),
+        Backend::ApiKey { .. } => by_hand("the connection string"),
+        Backend::OAuth { .. } => format!("the user presses Connect at {name} there and signs in"),
+    };
+    format!("{name} is {}not connected. Open mcp: {there}.", if added { "among the servers and " } else { "" })
 }
 
 /// Whether the server of `answer` (`mcp/getMcpServerConfig`) is the catalog's `entry`: it has its address, or runs its program.

@@ -1643,6 +1643,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "還有 {{count}} 筆提交不在 GitHub 上，將先推送這些提交。",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "有 {{count}} 個檔案的變更尚未提交，因此這些檔案不會納入拉取請求。",
   "Discard the new pull request": "捨棄新的拉取請求",
+  "Disconnect {{name}}": "中斷 {{name}} 的連線",
   "The title and the description that you have written are lost.": "你填寫的標題和說明將會遺失。",
   "Let Coy write it": "讓 Coy 撰寫",
   "Opening the pull request…": "正在建立拉取請求…",
@@ -1733,5 +1734,7 @@
   "Stage {{count}} changes": "暫存 {{count}} 項變更",
   "The sign-in to {{name}} has expired or was refused.": "登入 {{name}} 的工作階段已過期，或登入要求遭拒。",
   "The MCP server {{name}} needs a new sign-in.": "需要重新登入 MCP 伺服器 {{name}}。",
+  "Sends mail that you have approved.": "傳送你已核准的郵件。",
+  "The saved sign-in is deleted too.": "已儲存的登入資訊也會一併刪除。",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "不再需要的任務資料夾：{{count}} 個。這些資料夾將在 1 天後自動刪除，分支會保留。繼續任務時，系統會重新建立對應的資料夾。"
 }

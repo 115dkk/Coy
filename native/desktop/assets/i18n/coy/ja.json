@@ -1643,6 +1643,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "まだ GitHub になく、先にプッシュするコミット: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "コミットされておらず、プルリクエストに含まれないファイル: {{count}}",
   "Discard the new pull request": "新しいプルリクエストを破棄",
+  "Disconnect {{name}}": "{{name}}の接続を解除",
   "The title and the description that you have written are lost.": "入力したタイトルと説明は失われます。",
   "Let Coy write it": "Coy に書いてもらう",
   "Opening the pull request…": "プルリクエストを作成中…",
@@ -1733,5 +1734,7 @@
   "Stage {{count}} changes": "{{count}} 件の変更をステージング",
   "The sign-in to {{name}} has expired or was refused.": "{{name}} へのログインの有効期限が切れたか、ログインが拒否されました。",
   "The MCP server {{name}} needs a new sign-in.": "MCP サーバー {{name}} に再度ログインする必要があります。",
+  "Sends mail that you have approved.": "承認されたメールを送信します。",
+  "The saved sign-in is deleted too.": "保存されたログイン情報も削除されます。",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "不要になった作業フォルダ：{{count}} 件。1 日後に自動で削除されます。ブランチは残り、タスクを再開するとフォルダが再作成されます。"
 }

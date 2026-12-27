@@ -4,6 +4,7 @@ pub mod allotment;
 pub mod auto_mode;
 pub mod cache;
 pub mod commands;
+pub mod connectors;
 pub mod context;
 pub mod extensions;
 pub mod failure;

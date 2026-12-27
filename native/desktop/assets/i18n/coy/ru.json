@@ -1641,6 +1641,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Коммиты, которых ещё нет на GitHub, будут отправлены сначала: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "Файлы с незакоммиченными изменениями не попадут в пул-реквест: {{count}}",
   "Discard the new pull request": "Отменить создание пул-реквеста",
+  "Disconnect {{name}}": "Отключить {{name}}",
   "The title and the description that you have written are lost.": "Написанные заголовок и описание пропадут.",
   "Let Coy write it": "Поручить Coy",
   "Opening the pull request…": "Создание пул-реквеста…",
@@ -1737,5 +1738,7 @@
   "Stage {{count}} changes": "Индексация изменений: {{count}}",
   "The sign-in to {{name}} has expired or was refused.": "Срок действия сеанса в {{name}} истёк или вход был отклонён.",
   "The MCP server {{name}} needs a new sign-in.": "Для работы с MCP-сервером {{name}} нужно снова войти в систему.",
+  "Sends mail that you have approved.": "Отправляет письма, которые вы одобрили.",
+  "The saved sign-in is deleted too.": "Сохранённые данные для входа также удаляются.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Папки задач, которые больше не нужны: {{count}}. Через сутки они будут автоматически удалены. Ветки сохранятся. Когда вы продолжите задачу, её папка будет создана заново."
 }

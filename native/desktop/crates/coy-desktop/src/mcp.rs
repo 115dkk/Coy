@@ -3,6 +3,9 @@
 //! It hands out the values of environment variables and headers as they are saved, so this page forgets them as it reads them: a
 //! change names only what is new and what goes, and the core keeps the rest.
 
+mod connect;
+
+use coy_presentation::settings::connectors;
 use coy_presentation::settings::words as settings_words;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -43,7 +46,8 @@ pub use coy_presentation::settings::servers::*;
 /// The catalog key of a failed call, when the core gave a code for it.
 pub fn failure_key(error: &ClientError) -> Option<&'static str> {
     let ClientError::Rpc(body) = error else { return None };
-    code_key(body.data.as_ref()?.get("code")?.as_str()?)
+    let code = body.data.as_ref()?.get("code")?.as_str()?;
+    code_key(code).or_else(|| connectors::FAILURES.iter().find(|(known, _)| *known == code).map(|(_, key)| *key))
 }
 
 async fn call(client: Arc<Client>, method: &'static str, params: Value) -> Result<Value, ClientError> {
@@ -78,6 +82,7 @@ impl Reason {
         let message = message.strip_prefix("transport error: ").unwrap_or(message);
         let words = match message {
             _ if message.contains("timed out") => Some(("The server did not respond in time.", None)),
+            _ if message.starts_with("HTTP 401") => Some(("Check your sign-in or API key, then try again.", None)),
             _ if message.starts_with("request failed") => Some(("Could not reach the server. Check the address and try again.", None)),
             _ if message.ends_with("Connection closed") || message == "transport closed" => Some(("The server ended before it was ready.", None)),
             _ => message
@@ -444,6 +449,7 @@ pub struct McpPanel {
     /// Their entries in the person's configuration, by their names ([`configs`]).
     configs: Value,
     forms: Forms<Form>,
+    joining: Option<connect::Joining>,
     /// The servers with a change on its way, and how their switch will stand after it.
     changing: BTreeMap<String, Option<bool>>,
     /// What went wrong with the list or a server in it.
@@ -462,6 +468,7 @@ impl McpPanel {
             servers: None,
             configs: Value::Null,
             forms: Forms::default(),
+            joining: None,
             changing: BTreeMap::new(),
             error: None,
             reads: 0,
@@ -585,7 +592,7 @@ impl McpPanel {
 
     fn sign_in(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(core), Some(account)) = (self.core.clone(), server.account.clone()) else { return };
-        let dialog = SignInView::open(core, account, server.name.clone(), SignInTarget::McpServer, window, cx);
+        let dialog = SignInView::open(core, account, shown(server).to_owned(), SignInTarget::McpServer, window, cx);
         cx.observe_release(&dialog, |panel, _, cx| panel.read_now(cx)).detach();
     }
 
@@ -594,8 +601,12 @@ impl McpPanel {
     }
 
     fn remove(&mut self, server: &Server, window: &mut Window, cx: &mut Context<Self>) {
-        let about = t_with(cx, settings_words::NAME_WILL_BE_REMOVED, &[("name", Arg::Str(&server.name))]);
-        let question = Question { title: t(cx, settings_words::REMOVE_MCP_SERVER), about, confirm: t(cx, settings_words::REMOVE), look: ButtonVariant::Danger };
+        let named = [("name", Arg::Str(shown(server)))];
+        let (title, about, confirm) = match server.service {
+            Some(_) => (t_with(cx, "Disconnect {{name}}", &named), t(cx, "The saved sign-in is deleted too."), "Disconnect"),
+            None => (t(cx, settings_words::REMOVE_MCP_SERVER), t_with(cx, settings_words::NAME_WILL_BE_REMOVED, &named), settings_words::REMOVE),
+        };
+        let question = Question { title, about, confirm: t(cx, confirm), look: ButtonVariant::Danger };
         let (panel, name) = (cx.entity().downgrade(), server.name.clone());
         ask(question, window, cx, move |_, cx| {
             let _ = panel.update(cx, |panel, cx| panel.change(&name, None, "mcp/removeMcpServer", json!({ "name": name }), cx));
@@ -836,6 +847,7 @@ impl McpPanel {
             let waiting = if self.core.is_some() { "Loading MCP servers…" } else { settings_words::NOT_CONNECTED };
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
+        let servers = connectors::sorted(servers).1;
         if servers.is_empty() {
             let about = t(cx, settings_words::MCP_SERVERS_GIVE_THE_AGENT_MORE_TOOLS);
             let words = v_flex()
@@ -850,8 +862,8 @@ impl McpPanel {
     }
 
     fn row(&self, server: &Server, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let name = SharedString::from(server.name.clone());
-        let id = |what: &str| SharedString::from(format!("{what}-{name}"));
+        let id = |what: &str| SharedString::from(format!("{what}-{}", server.name));
+        let name = SharedString::from(shown(server).to_owned());
         let changing = self.changing.get(&server.name);
         let idle = self.core.is_some() && changing.is_none();
         let on = changing.copied().flatten().unwrap_or(server.enabled);
@@ -946,7 +958,7 @@ impl McpPanel {
                 false => {}
             }
         }
-        let remove = server.removable.then(|| t(cx, settings_words::REMOVE));
+        let remove = server.removable.then(|| t(cx, if server.service.is_some() { "Disconnect" } else { settings_words::REMOVE }));
         let nothing = offers.is_empty() && remove.is_none();
         let (panel, server) = (cx.entity().downgrade(), server.clone());
         Button::new(SharedString::from(format!("mcp-more-{}", server.name)))
@@ -1084,6 +1096,11 @@ impl McpPanel {
     }
 }
 
+/// What a server is called on the page: a service by its own name.
+fn shown(server: &Server) -> &str {
+    server.service.map_or(&server.name, |service| service.name)
+}
+
 /// The cross at the end of a line of the form.
 fn remove_button(name: &'static str, id: usize, app: &AppTheme, cx: &App) -> Button {
     Button::new((name, id))
@@ -1112,7 +1129,11 @@ impl Render for McpPanel {
         let notice = |words: &Option<Words>| words.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let page = v_flex().w_full().gap(px(16.));
         let Some(form) = &self.forms.open else {
-            return page.children(notice(&self.error)).child(self.list(&app, cx));
+            let (list, services) = (self.list(&app, cx), self.services(&app, cx));
+            // The person's own servers stand first. While there are none, the services do.
+            let own = self.servers.as_ref().is_none_or(|servers| !connectors::sorted(servers).1.is_empty());
+            let page = page.gap(px(28.)).children(notice(&self.error));
+            return if own { page.child(list).children(services) } else { page.children(services).child(list) };
         };
         page.on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
             let escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
@@ -1346,6 +1367,7 @@ mod tests {
         assert_eq!(read("transport error: request failed: error sending request").0, Some("Could not reach the server. Check the address and try again."));
         assert_eq!(read("request failed: timed out").0, Some("The server did not respond in time."));
         assert_eq!(read("transport error: HTTP 403: no"), (None, "HTTP 403: no".into()));
+        assert_eq!(read("transport error: HTTP 401: {}"), (Some("Check your sign-in or API key, then try again."), String::new()));
     }
 
     #[test]
