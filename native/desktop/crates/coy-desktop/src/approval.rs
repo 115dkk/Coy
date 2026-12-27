@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(title(&en, &card), "Approval: Run a command");
         assert_eq!(text(&en, &card), "It writes files.");
         assert_eq!(plate(&en, &card), Some(Plate { icon: PlateIcon::Terminal, title: "Terminal".into(), address: Some("/w".into()) }));
-        assert_eq!(title(&Strings::new(Locale::Ko), &card), "커맨드 실행 승인");
+        assert_eq!(title(&Strings::new(Locale::Ko), &card), "명령어 실행 승인");
     }
 
     #[test]

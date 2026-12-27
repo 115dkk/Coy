@@ -85,8 +85,8 @@ class WordsTest {
             mapOf(
                 tool("read", "Read 3 files") to "파일 3개 읽기",
                 tool("read", "Read 1 file") to "파일 1개 읽기",
-                tool("apply_patch", "Edited 2 files, Ran 1 command") to "파일 2개 편집, 커맨드 1회 실행",
-                tool("bash", "Failed while running 1 command") to "커맨드 1회 실행",
+                tool("apply_patch", "Edited 2 files, Ran 1 command") to "파일 2개 편집, 명령어 1회 실행",
+                tool("bash", "Failed while running 1 command") to "명령어 1회 실행",
                 tool("mcp__playwright__browser_click", "Used 2 Playwright tools") to "MCP Playwright 2회",
                 tool("frobnicate", "Called 1 tool") to "도구 호출 | frobnicate",
                 tool("goal", "Called 1 tool") to "목표",

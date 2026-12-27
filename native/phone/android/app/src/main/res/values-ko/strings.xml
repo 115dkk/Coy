@@ -56,11 +56,11 @@
     <string name="close">닫기</string>
     <string name="command_answer">답변 입력</string>
     <string name="command_deaf">지금 상태에서는 입력할 수 없습니다.</string>
-    <string name="command_maybe">입력을 기다리는 것으로 보이는 커맨드</string>
+    <string name="command_maybe">입력을 기다리는 것으로 보이는 명령어</string>
     <string name="command_permissions">명령어 권한</string>
     <string name="command_run_again">다시 실행하면 여기서 입력할 수 있습니다.</string>
-    <string name="command_waits">입력을 기다리는 커맨드</string>
-    <string name="command_yes_no">커맨드의 질문</string>
+    <string name="command_waits">입력을 기다리는 명령어</string>
+    <string name="command_yes_no">명령어의 질문</string>
     <string name="compacted">대화 압축됨</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
@@ -243,7 +243,7 @@
     <string name="core_cleaning_up">정리하는 중…</string>
     <string name="core_code_structure">코드 구조 확인</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">프록시 없이 연결할 주소입니다(쉼표로 구분).</string>
-    <string name="core_command">커맨드</string>
+    <string name="core_command">명령어</string>
     <string name="core_compact_automatically_as_the_active_context_reaches_its_limit">대화가 컨텍스트 한도에 가까워지면 자동으로 압축합니다.</string>
     <string name="core_compact_session">세션 압축</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>
@@ -397,7 +397,7 @@
     <string name="core_enabled">활성화</string>
     <string name="core_ended_agents">에이전트 종료</string>
     <string name="core_ended_with_an_error">오류로 끝남</string>
-    <string name="core_enter_a_server_command_or_url">서버 커맨드 또는 URL을 입력하세요.</string>
+    <string name="core_enter_a_server_command_or_url">서버 명령어 또는 URL을 입력하세요.</string>
     <string name="core_enter_a_server_name">서버 이름을 입력하세요.</string>
     <string name="core_enter_instructions">내용을 입력하세요.</string>
     <string name="core_enter_instructions_to_apply_to_this_model">이 모델에 추가로 적용할 지침을 입력하세요.</string>
@@ -650,10 +650,10 @@
     <string name="core_route_unavailable">사용 불가</string>
     <string name="core_rules">규칙</string>
     <plurals name="core_run_count_commands">
-        <item quantity="other">커맨드 %1$d회 실행</item>
+        <item quantity="other">명령어 %1$d회 실행</item>
     </plurals>
-    <string name="core_run_count_git_commands">Git 커맨드 %1$d회 실행</string>
-    <string name="core_run_git_command">Git 커맨드 실행</string>
+    <string name="core_run_count_git_commands">Git 명령어 %1$d회 실행</string>
+    <string name="core_run_git_command">Git 명령어 실행</string>
     <string name="core_running">실행 중</string>
     <string name="core_running_commands">명령어 실행</string>
     <string name="core_runs_the_project_in_a_copy_of_its_own">보안 문제가 실제로 일어나는지 프로젝트 사본에서 직접 실행해 확인합니다.</string>
@@ -737,7 +737,7 @@
     <string name="core_taskbar_flash">작업 표시줄 깜빡임</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">스크립트 작성 방법을 모델에 전달합니다. Claude 모델은 작성 방법을 이미 알고 있으므로 전달 대상에서 제외됩니다.</string>
     <string name="core_temporary_files">임시 파일</string>
-    <string name="core_terminal_commands">터미널 커맨드</string>
+    <string name="core_terminal_commands">터미널 명령어</string>
     <string name="core_terminal_output">터미널 출력</string>
     <string name="core_terminal_tabs">터미널 탭</string>
     <string name="core_text">텍스트</string>
@@ -776,7 +776,7 @@
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">이 내용을 모델에 더 이상 전달하지 않습니다. 삭제한 지시 사항은 복원할 수 없습니다.</string>
     <string name="core_the_model_of_the_conversation">대화의 모델</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">안전 정책에 따라 모델이 응답을 거부했습니다. 다시 시도하거나 메시지를 다르게 작성해 주세요.</string>
-    <string name="core_the_program_that_starts_the_server_you_can_paste">서버를 시작하는 프로그램입니다. 커맨드 한 줄을 그대로 붙여 넣어도 됩니다.</string>
+    <string name="core_the_program_that_starts_the_server_you_can_paste">서버를 시작하는 프로그램입니다. 명령어 한 줄을 그대로 붙여 넣어도 됩니다.</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">요청한 모델 또는 엔드포인트를 찾을 수 없습니다.</string>
     <string name="core_the_provider_did_not_respond_in_time">프로바이더 응답 시간이 초과되었습니다</string>
     <string name="core_the_provider_is_busy_right_now">프로바이더 서버가 혼잡합니다.</string>
@@ -1234,7 +1234,7 @@
     <string name="request_whole">전체 보기</string>
     <string name="reset_default">기본값으로</string>
     <string name="run_again">다시 실행</string>
-    <string name="run_command">커맨드 실행</string>
+    <string name="run_command">명령어 실행</string>
     <string name="save">저장</string>
     <string name="search_models">모델 검색</string>
     <string name="seconds_short">%1$s초</string>
@@ -1300,7 +1300,7 @@
         <item quantity="other">도구 %1$d개 사용</item>
     </plurals>
     <string name="stop">중지</string>
-    <string name="stop_command">커맨드 중단</string>
+    <string name="stop_command">명령어 중단</string>
     <string name="switched_to">%1$s(으)로 전환</string>
     <string name="system">시스템</string>
     <string name="take_out">메시지에서 빼기</string>

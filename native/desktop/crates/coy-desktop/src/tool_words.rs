@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(header(&ko, "edit", "Edited 1 file"), "파일 1개 편집");
         assert_eq!(header(&ko, "edit", "Editing 12 files"), "파일 12개 편집");
         assert_eq!(header(&ko, "edit", "Failed while editing 1 file"), "파일 1개 편집");
-        assert_eq!(header(&ko, "", "Read 6 files, Listed 2 directories, Ran 1 Git command"), "파일 6개 읽기, 폴더 목록 2회 조회, Git 커맨드 1회 실행");
+        assert_eq!(header(&ko, "", "Read 6 files, Listed 2 directories, Ran 1 Git command"), "파일 6개 읽기, 폴더 목록 2회 조회, Git 명령어 1회 실행");
         assert_eq!(header(&ko, "ask_user", "Asked 1 user"), "질문");
         assert_eq!(header(&ko, "mcp__a__b", "Used 3 MCP tools"), "MCP 도구 사용 3회");
         assert_eq!(header(&ko, "mcp__playwright__click", "Used 1 Playwright tool"), "MCP Playwright");
