@@ -27,9 +27,12 @@ sealed interface Asks {
     /**
      * A running command asks something ([question], in the program's own words), and the answer is typed for it. [before]: the last lines that
      * it wrote. [yes] and [no] are what it wants typed for the two. Without [takesAnswer] nothing can be typed for it as it runs now.
+     * [said]: what the agent says that it does. It may only work on in silence while it is not [sure].
      */
     data class Command(
         val command: String,
+        val said: String?,
+        val sure: Boolean,
         val question: String,
         val before: List<String>,
         val kind: Prompt,

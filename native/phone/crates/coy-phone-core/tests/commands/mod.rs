@@ -8,7 +8,8 @@ const OUTPUT: &str = "thread/backgroundTerminals/output";
 
 fn question(kind: &str, interactive: bool) -> Value {
     json!({ "promptId": "task:1", "threadId": "a", "originThreadId": "worker", "taskId": "task", "command": "install", "cwd": "/w/src",
-        "question": "Continue? [Y/n]", "kind": kind, "interactive": interactive, "canRunInteractively": !interactive, "askedAt": 6, "expiresAt": 17 })
+        "question": "Continue? [Y/n]", "kind": kind, "certainty": "asked", "description": "Installs it", "interactive": interactive,
+        "canRunInteractively": !interactive, "askedAt": 6 })
 }
 
 fn section(revision: u64, prompts: Value) -> Value {
@@ -41,11 +42,13 @@ async fn a_command_stands_among_the_other_requests_before_its_lines_arrive() {
     assert_eq!(app.requests.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["first", CARD, "later"]);
     let request = &app.requests[1];
     assert_eq!((request.session.as_str(), request.folder.as_deref(), &request.reason), ("a", Some("/w/src"), &None));
-    assert_eq!((request.asked_at, request.expires_at), (6, Some(17)));
+    assert_eq!((request.asked_at, request.expires_at), (6, None));
     assert_eq!(
         command(request),
         &CommandQuestion {
             command: "install".into(),
+            said: Some("Installs it".into()),
+            sure: true,
             question: "Continue? [Y/n]".into(),
             before: vec![],
             kind: ShellPromptKind::YesNo,
@@ -116,6 +119,22 @@ async fn only_an_answer_that_fits_is_sent_and_only_accepted_counts() {
         });
         assert_eq!(result, if outcome == "accepted" { Ok(()) } else { Err(PhoneError::NotAsked) });
     }
+}
+
+/// It keeps its name when it turns out to be a question, and is not a second one.
+#[tokio::test]
+async fn what_may_only_be_a_question_says_so_until_it_is_one() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let mut unsure = question("text", true);
+    (unsure["certainty"], unsure["description"]) = (json!("maybe"), json!(" \n"));
+    show(&mut core, &mut app, unsure).await;
+    let asked = command(&app.requests[0]);
+    assert_eq!((asked.sure, asked.said.as_deref(), asked.kind), (false, None, ShellPromptKind::Text));
+    core.tell("app", 2, "shell/prompts/updated", section(2, json!([question("password", true)])));
+    app.until("a password", |app| command(&app.requests[0]).sure).await;
+    let asked = command(&app.requests[0]);
+    assert_eq!((app.requests.len(), asked.said.as_deref(), asked.kind), (1, Some("Installs it"), ShellPromptKind::Password));
+    drop(phone);
 }
 
 #[tokio::test]

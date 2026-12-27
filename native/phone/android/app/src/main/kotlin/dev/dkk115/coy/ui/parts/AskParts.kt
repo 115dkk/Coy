@@ -66,6 +66,7 @@ fun Asks.name(): String = when (this) {
 val Asks.Command.title: Int
     get() =
         when {
+            !sure -> R.string.command_maybe
             !takesAnswer -> R.string.command_waits
             kind == Prompt.Password -> R.string.enter_password
             kind == Prompt.Code -> R.string.enter_code
@@ -143,9 +144,9 @@ fun Target(target: String, lines: Int, modifier: Modifier = Modifier, change: Ch
 @Composable
 fun Asked(asks: Asks.Command, lines: Int, modifier: Modifier = Modifier, onLaidOut: (whole: Boolean) -> Unit = {}) {
     val (command, before, question) =
-        remember(asks) { Triple(withoutDisguise(asks.command), asks.before.lastOrNull()?.let(::withoutDisguise), withoutDisguise(asks.question)) }
+        remember(asks) { Triple(withoutDisguise(asks.said ?: asks.command), asks.before.lastOrNull()?.let(::withoutDisguise), withoutDisguise(asks.question)) }
     Column(modifier.fillMaxWidth().clip(InnerShape).background(Coy.colors.layer1).padding(horizontal = 12.dp, vertical = 9.dp)) {
-        Text(command, color = Coy.colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(command, color = Coy.colors.muted, style = if (asks.said == null) Type.code else Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (before != null) Text(before, color = Coy.colors.muted, style = Type.code, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(question, style = Type.code, maxLines = lines, overflow = TextOverflow.Ellipsis, onTextLayout = { onLaidOut(!it.hasVisualOverflow) })
     }
@@ -234,7 +235,8 @@ fun Deciding(
 
             is Asks.Command -> {
                 val (yes, no) = asks.yes to asks.no
-                if (legible == false || !asks.takesAnswer) {
+                // What may be no question has no answer in its card.
+                if (legible == false || !asks.takesAnswer || !asks.sure) {
                     Act(text(R.string.request_whole), onWhole, Modifier.fillMaxWidth(), Look.Tinted)
                 } else if (asks.written) {
                     Act(text(R.string.answer), onWhole, Modifier.fillMaxWidth(), Look.Tinted)

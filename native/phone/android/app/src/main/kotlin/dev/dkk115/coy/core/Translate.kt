@@ -175,7 +175,18 @@ internal fun Request.toModel(computer: String): ModelRequest = ModelRequest(
             }
 
             is RequestKind.Command -> {
-                Asks.Command(kind.command, kind.question, kind.before, kind.kind.toModel(), kind.yes, kind.no, kind.takesAnswer, kind.canRunAgain)
+                Asks.Command(
+                    kind.command,
+                    kind.said,
+                    kind.sure,
+                    kind.question,
+                    kind.before,
+                    kind.kind.toModel(),
+                    kind.yes,
+                    kind.no,
+                    kind.takesAnswer,
+                    kind.canRunAgain,
+                )
             }
 
             is RequestKind.AtTheCore -> {

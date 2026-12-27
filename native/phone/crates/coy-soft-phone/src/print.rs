@@ -45,7 +45,8 @@ pub fn request(request: &Request) -> String {
             lines.push(if lasting.is_some() { "  allow, always or deny?".into() } else { "  allow or deny?".into() });
         }
         RequestKind::Command(asked) => {
-            lines.push(format!("? {}", asked.command));
+            lines.push(format!("? {}{}", asked.command, if asked.sure { "" } else { " (may be asking)" }));
+            lines.extend(asked.said.iter().map(|said| format!("  {said}")));
             lines.extend(request.folder.as_ref().map(|folder| format!("  in {folder}")));
             lines.extend(asked.before.iter().map(|line| format!("  {line}")));
             lines.push(format!("  {}", asked.question));
