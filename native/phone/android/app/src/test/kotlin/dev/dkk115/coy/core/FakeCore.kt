@@ -18,7 +18,7 @@ class FakeCore {
     var onAnswer: suspend (String) -> Unit = {}
     var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
-    var onStarting: suspend (String?) -> StartContext? = { null }
+    var onStarting: suspend (String?, ModelChoice?) -> StartContext? = { _, _ -> null }
     var onOpen: suspend (String) -> Unit = {}
     var onNetwork: () -> Unit = {}
 
@@ -28,6 +28,13 @@ class FakeCore {
     var onWay: suspend () -> NoWay? = { null }
     var onStopWaiting: suspend () -> Unit = {}
     var onModels: suspend () -> List<Provider> = { emptyList() }
+
+    /** The model that the computer takes for a new task by itself, and what becomes of a change to another. */
+    var onUsual: suspend () -> ModelChoice? = { null }
+    var onSetModel: suspend (ModelChoice) -> Unit = {}
+
+    /** The models that tasks were started on, the last one's at the end; null where it was left to the computer. */
+    val startedOn = ArrayList<ModelChoice?>()
     var onSize: suspend (Long) -> Unit = {}
 
     /** The computer's settings: a page as it is asked for, and what becomes of a change. */
@@ -111,6 +118,7 @@ class FakeCore {
 
         override suspend fun startTask(task: NewTask): SessionItem {
             asked += "start ${task.folder} ${task.text}"
+            startedOn += task.model
             prompts += task.files
             names += task.name
             return onStart(task.folder, task.text)
@@ -118,6 +126,7 @@ class FakeCore {
 
         override suspend fun openTask(task: OpenTask): SessionItem {
             openings += task
+            startedOn += task.model
             return onStart(task.folder, "")
         }
 
@@ -139,11 +148,14 @@ class FakeCore {
             return onSetting(page, setting, change)
         }
 
-        override suspend fun newTaskModel(): ModelChoice? = null
+        override suspend fun newTaskModel(): ModelChoice? = onUsual()
 
-        override suspend fun startingContext(folder: String?): StartContext? = onStarting(folder)
+        override suspend fun startingContext(folder: String?, model: ModelChoice?): StartContext? = onStarting(folder, model)
 
-        override suspend fun setModel(session: String, choice: ModelChoice) = Unit
+        override suspend fun setModel(session: String, choice: ModelChoice) {
+            asked += "model $session ${choice.provider} ${choice.model} ${choice.effort}"
+            onSetModel(choice)
+        }
 
         override suspend fun askPlan(session: String, anew: Boolean) {
             asked += if (anew) "plan $session anew" else "plan $session"
@@ -330,7 +342,23 @@ class FakeCore {
             steps: Steps? = null,
             ways: WaysOn? = null,
             goesOnAt: Long? = null,
-        ) = ConversationState("A title", working, null, waiting, null, null, null, use, plan, null, emptyList(), steps, ways, goesOnAt)
+            model: ModelChoice? = null,
+        ) = ConversationState(
+            "A title",
+            working,
+            null,
+            waiting,
+            model?.provider,
+            model?.model,
+            model?.effort,
+            use,
+            plan,
+            null,
+            emptyList(),
+            steps,
+            ways,
+            goesOnAt,
+        )
 
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */
         fun stopped(id: String, until: Long? = null, provider: String? = "Claude"): RowItem {

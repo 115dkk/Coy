@@ -10,6 +10,7 @@ import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcel
@@ -682,17 +683,31 @@ class Cores(
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
-    /** What a task in [folder] would begin with; null where the computer does not reckon it. */
-    suspend fun startingContext(computer: String, folder: String?): StartContext? = asking { connection(computer).startingContext(folder)?.toModel() }
+    /** What a task in [folder] would begin with on [model]; null where the computer does not reckon it. */
+    suspend fun startingContext(computer: String, folder: String?, model: ModelChoice? = null): StartContext? =
+        asking { connection(computer).startingContext(folder, model?.toCore())?.toModel() }
 
-    /** Starts a task with its first message, whose [name] says the same as in [send]. */
-    suspend fun startTask(computer: String, folder: String?, name: String, text: String, files: List<PromptFile> = emptyList()): SessionRef = asking {
-        val task = NewTask(model = null, files = files, name = name, folder = folder, text = text, ultracode = null)
+    /** The model that a new task begins on when nobody chooses one; null where the computer does not say. */
+    suspend fun newTaskModel(computer: String): ModelChoice? = asking { connection(computer).newTaskModel()?.toModel() }
+
+    /** Has a conversation go on in another model from its next message on. */
+    suspend fun setModel(ref: SessionRef, model: ModelChoice) = asking { connection(ref.computer).setModel(ref.session, model.toCore()) }
+
+    /** Starts a task with its first message, whose [name] says the same as in [send]. [model]: null leaves it to the computer. */
+    suspend fun startTask(
+        computer: String,
+        folder: String?,
+        name: String,
+        text: String,
+        files: List<PromptFile> = emptyList(),
+        model: ModelChoice? = null,
+    ): SessionRef = asking {
+        val task = NewTask(model = model?.toCore(), files = files, name = name, folder = folder, text = text, ultracode = null)
         SessionRef(computer, connection(computer).startTask(task).id)
     }
 
-    suspend fun openTask(computer: String, folder: String?, name: String): SessionRef = asking {
-        SessionRef(computer, connection(computer).openTask(OpenTask(folder, null, null, name)).id)
+    suspend fun openTask(computer: String, folder: String?, name: String, model: ModelChoice? = null): SessionRef = asking {
+        SessionRef(computer, connection(computer).openTask(OpenTask(folder, model?.toCore(), null, name)).id)
     }
 
     suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }

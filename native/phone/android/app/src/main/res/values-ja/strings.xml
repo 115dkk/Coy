@@ -547,7 +547,6 @@
     <string name="core_merge_agent_changes">エージェントの変更をマージ</string>
     <string name="core_message_for_the_agent">エージェントへのメッセージ</string>
     <string name="core_minimal">簡潔</string>
-    <string name="core_model">モデル</string>
     <string name="core_model_not_available">モデル利用不可</string>
     <string name="core_models">モデル</string>
     <string name="core_modified">変更されました</string>
@@ -1106,6 +1105,11 @@
         <item quantity="other">%1$d分前</item>
     </plurals>
     <string name="minutes_short">%1$s分</string>
+    <string name="model">モデル</string>
+    <string name="model_choice">使用するモデル</string>
+    <string name="model_going">モデルを変更中</string>
+    <string name="model_unset">モデルを変更できませんでした。もう一度お試しください。</string>
+    <string name="model_usual">既定のモデル</string>
     <string name="models_failed">モデルを読み込めませんでした</string>
     <string name="models_none">利用可能なモデルがありません。</string>
     <string name="must_connect_anew">再接続が必要です</string>
@@ -1202,6 +1206,7 @@
     <string name="plan_warning">上限まであとわずか: %1$s</string>
     <string name="preparing">準備中</string>
     <string name="private_answer">非公開</string>
+    <string name="providers">プロバイダー</string>
     <plurals name="questions">
         <item quantity="other">質問%1$d件</item>
     </plurals>

@@ -547,7 +547,6 @@
     <string name="core_merge_agent_changes">Hợp nhất thay đổi của agent</string>
     <string name="core_message_for_the_agent">Tin nhắn cho agent</string>
     <string name="core_minimal">Tối giản</string>
-    <string name="core_model">Mô hình</string>
     <string name="core_model_not_available">mô hình không khả dụng</string>
     <string name="core_models">Mô hình</string>
     <string name="core_modified">Đã sửa đổi</string>
@@ -1106,6 +1105,11 @@
         <item quantity="other">%1$d phút trước</item>
     </plurals>
     <string name="minutes_short">%1$s phút</string>
+    <string name="model">Mô hình</string>
+    <string name="model_choice">Mô hình sử dụng</string>
+    <string name="model_going">Đang đổi mô hình</string>
+    <string name="model_unset">Không thể đổi mô hình. Hãy thử lại.</string>
+    <string name="model_usual">Mô hình mặc định</string>
     <string name="models_failed">Không thể tải mô hình</string>
     <string name="models_none">Không có mô hình khả dụng.</string>
     <string name="must_connect_anew">Cần kết nối lại</string>
@@ -1202,6 +1206,7 @@
     <string name="plan_warning">Giới hạn sắp hết: %1$s</string>
     <string name="preparing">Đang chuẩn bị</string>
     <string name="private_answer">Riêng tư</string>
+    <string name="providers">Nhà cung cấp</string>
     <plurals name="questions">
         <item quantity="other">%1$d câu hỏi</item>
     </plurals>

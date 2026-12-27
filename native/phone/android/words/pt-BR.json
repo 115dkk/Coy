@@ -182,6 +182,9 @@
     "many": "há {{count}} de minutos",
     "other": "há {{count}} min"
   },
+  "model_choice": "Modelo a usar",
+  "model_going": "Alterando o modelo",
+  "model_unset": "Não foi possível alterar o modelo. Tente novamente.",
   "must_connect_anew": "É preciso conectar de novo",
   "no_network": "Este celular não está conectado à rede",
   "note_ended": "Tarefa concluída",

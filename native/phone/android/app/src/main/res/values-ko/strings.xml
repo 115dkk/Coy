@@ -547,7 +547,6 @@
     <string name="core_merge_agent_changes">에이전트 변경 사항 병합</string>
     <string name="core_message_for_the_agent">에이전트에게 보낼 메시지</string>
     <string name="core_minimal">간결</string>
-    <string name="core_model">모델</string>
     <string name="core_model_not_available">모델 사용 불가</string>
     <string name="core_models">모델</string>
     <string name="core_modified">수정됨</string>
@@ -1106,6 +1105,11 @@
         <item quantity="other">%1$d분 전</item>
     </plurals>
     <string name="minutes_short">%1$s분</string>
+    <string name="model">모델</string>
+    <string name="model_choice">사용할 모델</string>
+    <string name="model_going">모델 변경 중</string>
+    <string name="model_unset">모델을 바꾸지 못했습니다. 다시 시도하세요.</string>
+    <string name="model_usual">기본 모델</string>
     <string name="models_failed">모델을 불러올 수 없습니다</string>
     <string name="models_none">사용 가능한 모델 없음</string>
     <string name="must_connect_anew">다시 연결해야 합니다</string>
@@ -1202,6 +1206,7 @@
     <string name="plan_warning">거의 다 쓴 한도: %1$s</string>
     <string name="preparing">준비 중</string>
     <string name="private_answer">비공개</string>
+    <string name="providers">프로바이더</string>
     <plurals name="questions">
         <item quantity="other">질문 %1$d개</item>
     </plurals>

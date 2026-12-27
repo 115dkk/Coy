@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
-import dev.dkk115.coy.model.ModelGroup
+import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.WaysOn
@@ -54,15 +54,6 @@ import dev.dkk115.coy.words.text
 // How a conversation goes on that a limit or an error has stopped: the buttons under the words that say why, the models to go on in, and the
 // line over the field while the computer waits for the limit. Which ways there are is decided in Rust, for the desktop too (`ways_on.rs`).
 
-/** The models that a stopped conversation can go on in, as far as they are known. */
-sealed interface ModelsToGoOn {
-    data object Reading : ModelsToGoOn
-
-    data object Failed : ModelsToGoOn
-
-    data class Known(val all: List<ModelGroup>) : ModelsToGoOn
-}
-
 /** What has become of the ways on that the person has chosen. */
 @Immutable
 data class WaysAsked(
@@ -74,7 +65,7 @@ data class WaysAsked(
     val cancelling: Boolean = false,
     /** It did not take that. */
     val notCancelled: Boolean = false,
-    val models: ModelsToGoOn = ModelsToGoOn.Reading,
+    val models: ModelsRead = ModelsRead.Reading,
 )
 
 @Immutable
@@ -178,7 +169,7 @@ internal fun WaitLine(at: Long, asked: WaysAsked, there: Boolean, typing: Boolea
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ModelsSheet(models: ModelsToGoOn, onPick: (provider: String, model: String) -> Unit, onAgain: () -> Unit, onClose: () -> Unit) {
+internal fun ModelsSheet(models: ModelsRead, onPick: (provider: String, model: String) -> Unit, onAgain: () -> Unit, onClose: () -> Unit) {
     val colors = Coy.colors
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -191,7 +182,7 @@ internal fun ModelsSheet(models: ModelsToGoOn, onPick: (provider: String, model:
 
 /** The models by their providers, in the order of the desktop's list. A tap goes on in one at once. */
 @Composable
-internal fun ModelsDetail(models: ModelsToGoOn, onPick: (provider: String, model: String) -> Unit, onAgain: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ModelsDetail(models: ModelsRead, onPick: (provider: String, model: String) -> Unit, onAgain: () -> Unit, modifier: Modifier = Modifier) {
     val colors = Coy.colors
     Column(modifier.fillMaxWidth()) {
         Text(
@@ -201,21 +192,21 @@ internal fun ModelsDetail(models: ModelsToGoOn, onPick: (provider: String, model
         )
         val note = Modifier.padding(horizontal = Edge, vertical = 16.dp)
         when (models) {
-            ModelsToGoOn.Reading -> {
+            ModelsRead.Reading -> {
                 Row(note, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     WorkingMark(color = colors.muted)
                     Text(text(R.string.loading), color = colors.muted, style = Type.body)
                 }
             }
 
-            ModelsToGoOn.Failed -> {
+            ModelsRead.Failed -> {
                 Column(note, Arrangement.spacedBy(10.dp)) {
                     Text(text(R.string.models_failed), color = colors.muted, style = Type.body.breaking)
                     Act(text(R.string.try_again), onAgain)
                 }
             }
 
-            is ModelsToGoOn.Known -> {
+            is ModelsRead.Known -> {
                 if (models.all.isEmpty()) Text(text(R.string.models_none), note, color = colors.muted, style = Type.body.breaking)
                 LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
                     models.all.forEach { group ->

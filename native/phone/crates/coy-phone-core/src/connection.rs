@@ -692,11 +692,14 @@ impl Connection {
         Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
     }
 
-    /// What a task in `folder` would begin with on the model for new tasks, before anything is said. None from a host that does not
-    /// reckon it.
-    pub async fn starting_context(&self, folder: Option<&str>) -> Result<Option<StartContext>, PhoneError> {
+    /// What a task in `folder` would begin with on `model`, or else on the one for new tasks, before anything is said. None from a host that
+    /// does not reckon it.
+    pub async fn starting_context(&self, folder: Option<&str>, model: Option<&ModelChoice>) -> Result<Option<StartContext>, PhoneError> {
         let client = self.inner.client().await?;
-        let params = folder.map_or_else(|| json!({}), |folder| json!({ "cwd": folder }));
+        let mut params = folder.map_or_else(|| json!({}), |folder| json!({ "cwd": folder }));
+        if let Some(choice) = model {
+            (params["provider"], params["model"]) = (json!(choice.provider), json!(choice.model));
+        }
         loop {
             match client.call_raw("thread/startingContext", params.clone(), CallOptions::default()).await {
                 Ok(answer) => return Ok(StartContext::read(&answer)),

@@ -172,6 +172,9 @@
   "minutes_ago": {
     "other": "{{count}}分前"
   },
+  "model_choice": "使用するモデル",
+  "model_going": "モデルを変更中",
+  "model_unset": "モデルを変更できませんでした。もう一度お試しください。",
   "must_connect_anew": "再接続が必要です",
   "no_network": "スマートフォンがネットワークに接続されていません",
   "note_ended": "タスクが完了しました",

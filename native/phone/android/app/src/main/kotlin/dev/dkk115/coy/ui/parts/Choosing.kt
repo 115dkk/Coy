@@ -60,19 +60,30 @@ internal fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> 
 
 /** The same within the frame of a field, where the words of the person come first. The finger has as much room. */
 @Composable
-internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    SmallChip(name, says, modifier, { Glyph(icon, size = 16.dp, tint = Coy.colors.muted) }, onClick)
+internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: Modifier = Modifier, after: String? = null, onClick: () -> Unit) =
+    SmallChip(name, says, modifier, { Glyph(icon, size = 16.dp, tint = Coy.colors.muted) }, onClick, after = after)
 
-/** [mark]: what stands before the name. [choice]: one of several is chosen there, and not only something looked at. */
+/**
+ * [mark]: what stands before the name. [choice]: one of several is chosen there, and not only something looked at. [after]: what belongs to the
+ * name, and stays whole where that is cut.
+ */
 @Composable
-internal fun SmallChip(name: String, says: String, modifier: Modifier, mark: @Composable () -> Unit, onClick: () -> Unit, choice: Boolean = true) {
+internal fun SmallChip(
+    name: String,
+    says: String,
+    modifier: Modifier,
+    mark: @Composable () -> Unit,
+    onClick: () -> Unit,
+    choice: Boolean = true,
+    after: String? = null,
+) {
     val colors = Coy.colors
     val source = remember { MutableInteractionSource() }
     Box(
         modifier
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .heightIn(min = TouchSize)
-            .semantics { contentDescription = "$says, $name" },
+            .semantics { contentDescription = listOfNotNull(says, name, after).joinToString(", ") },
         Alignment.Center,
     ) {
         Row(
@@ -87,6 +98,7 @@ internal fun SmallChip(name: String, says: String, modifier: Modifier, mark: @Co
         ) {
             mark()
             Text(name, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (after != null) Text(after, color = colors.muted, style = Type.label, maxLines = 1)
             if (choice) Glyph(Icons.Unfold, size = 14.dp, tint = colors.muted)
         }
     }

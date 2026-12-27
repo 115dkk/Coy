@@ -172,6 +172,9 @@
   "minutes_ago": {
     "other": "{{count}} 分鐘前"
   },
+  "model_choice": "要使用的模型",
+  "model_going": "正在更換模型",
+  "model_unset": "無法更換模型。請再試一次。",
   "must_connect_anew": "需要重新連線",
   "no_network": "手機未連上網路",
   "note_ended": "任務已完成",

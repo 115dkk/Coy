@@ -177,6 +177,9 @@
     "one": "{{count}} min ago",
     "other": "{{count}} min ago"
   },
+  "model_choice": "Model to use",
+  "model_going": "Changing the model",
+  "model_unset": "The model couldn’t be changed. Try again.",
   "must_connect_anew": "Needs to be connected again",
   "no_network": "This phone has no network connection",
   "note_ended": "Task finished",

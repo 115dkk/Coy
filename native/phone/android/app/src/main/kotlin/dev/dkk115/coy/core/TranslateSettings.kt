@@ -31,7 +31,7 @@ private fun SettingKind.toModel(): ModelSettingKind = when (this) {
     is SettingKind.Number -> ModelSettingKind.Number(value, least, most)
     is SettingKind.Written -> ModelSettingKind.Written(text, lines, hint?.toModel(), usual, code)
     is SettingKind.Listed -> ModelSettingKind.Listed(entries.map { ModelEntry(it.first, it.second) }, first.toModel(), second?.toModel(), code)
-    is SettingKind.AModel -> ModelSettingKind.AModel(chosen?.let { ModelModelChoice(it.provider, it.model, it.effort) }, none?.toModel())
+    is SettingKind.AModel -> ModelSettingKind.AModel(chosen?.toModel(), none?.toModel())
     is SettingKind.Further -> ModelSettingKind.Further(page, says?.toModel())
     is SettingKind.Shown -> ModelSettingKind.Shown(says.toModel())
     is SettingKind.Press -> ModelSettingKind.Press(danger)
@@ -43,7 +43,11 @@ internal fun ModelSettingChange.toCore(): SettingChange = when (this) {
     is ModelSettingChange.Amount -> SettingChange.Amount(value)
     is ModelSettingChange.Text -> SettingChange.Text(text)
     is ModelSettingChange.Entries -> SettingChange.Entries(entries.map { Entry(it.first, it.second) })
-    is ModelSettingChange.Model -> SettingChange.Model(choice?.let { ModelChoice(it.provider, it.model, it.effort) })
+    is ModelSettingChange.Model -> SettingChange.Model(choice?.toCore())
     is ModelSettingChange.Filled -> SettingChange.Filled(fields)
     ModelSettingChange.Pressed -> SettingChange.Pressed
 }
+
+internal fun ModelChoice.toModel() = ModelModelChoice(provider, model, effort)
+
+internal fun ModelModelChoice.toCore() = ModelChoice(provider, model, effort)

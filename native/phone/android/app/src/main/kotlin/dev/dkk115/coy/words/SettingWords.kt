@@ -208,7 +208,7 @@ internal val SETTINGS: Map<String, Int> =
         "Memory" to R.string.start_memory,
         "Message for the agent" to R.string.core_message_for_the_agent,
         "Minimal" to R.string.core_minimal,
-        "Model" to R.string.core_model,
+        "Model" to R.string.model,
         "Model instructions" to R.string.start_model,
         "Models" to R.string.core_models,
         "Modified" to R.string.core_modified,

@@ -96,6 +96,10 @@ import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.LinkLine
+import dev.dkk115.coy.ui.parts.ModelActions
+import dev.dkk115.coy.ui.parts.ModelChip
+import dev.dkk115.coy.ui.parts.ModelField
+import dev.dkk115.coy.ui.parts.ModelSheet
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TopBar
@@ -143,6 +147,8 @@ data class Talk(
     val trouble: FilesTrouble? = null,
     val usage: UsageAsked = UsageAsked(),
     val ways: WaysAsked = WaysAsked(),
+    /** The model that the next message goes to. */
+    val model: ModelField = ModelField(),
 ) {
     val working: Boolean get() = conversation?.about?.working == true
 }
@@ -170,6 +176,7 @@ data class TalkActions(
     val sent: FilesActions = FilesActions(),
     val usage: UsageActions = UsageActions(),
     val ways: WaysActions = WaysActions(),
+    val model: ModelActions = ModelActions(),
 )
 
 /**
@@ -462,7 +469,8 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         val progress = talk.conversation?.about?.progress?.takeIf { room && (ask == null || !largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
         if (room && ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
-        val waiting = if (room) talk.conversation?.about?.waiting.orEmpty() else emptyList()
+        // Over the keyboard a large text has room for what is written and for little else.
+        val waiting = if (room && !(typing && largeText)) talk.conversation?.about?.waiting.orEmpty() else emptyList()
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
@@ -472,6 +480,11 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
         val where = text(if (talk.metered) R.string.file_into_folder_metered else R.string.file_into_folder)
+        var picks by rememberSaveable { mutableStateOf(false) }
+        // A computer that is away takes no other model, and before it has said which one it is there is nothing to change.
+        val model = @Composable { _: Boolean ->
+            Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp)) { ModelChip(talk.model, Modifier.widthIn(max = 320.dp)) { picks = true } }
+        }
         Composer(
             field,
             text(R.string.message_hint),
@@ -479,7 +492,10 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             onSend,
             Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && there },
+            covered = picks,
+            under = model.takeIf { there && talk.model.chosen != null },
         )
+        if (picks) ModelSheet(talk.model, actions.model) { picks = false }
     }
 }
 

@@ -182,6 +182,9 @@
     "many": "hace {{count}} de minutos",
     "other": "hace {{count}} min"
   },
+  "model_choice": "Modelo que se usará",
+  "model_going": "Cambiando el modelo",
+  "model_unset": "No se pudo cambiar el modelo. Inténtalo de nuevo.",
   "must_connect_anew": "Es necesario volver a conectarse",
   "no_network": "Este teléfono no tiene conexión a la red",
   "note_ended": "Tarea finalizada",

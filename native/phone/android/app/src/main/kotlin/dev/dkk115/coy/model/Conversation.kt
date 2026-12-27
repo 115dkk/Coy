@@ -22,7 +22,8 @@ data class About(
     val doing: Doing?,
     /** The messages that wait for the running turn, the next one first. */
     val waiting: List<Waiting>,
-    val model: String?,
+    /** The model of the next turn. */
+    val model: ModelChoice?,
     /** Null before the first reply. */
     val use: ContextUse? = null,
     val plan: Plan? = null,

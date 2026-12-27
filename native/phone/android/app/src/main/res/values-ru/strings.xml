@@ -631,7 +631,6 @@
     <string name="core_merge_agent_changes">Слияние изменений агента</string>
     <string name="core_message_for_the_agent">Сообщение для агента</string>
     <string name="core_minimal">Минимальный</string>
-    <string name="core_model">Модель</string>
     <string name="core_model_not_available">модель недоступна</string>
     <string name="core_models">Модели</string>
     <string name="core_modified">Изменено</string>
@@ -1208,6 +1207,11 @@
         <item quantity="other">%1$d мин назад</item>
     </plurals>
     <string name="minutes_short">%1$s мин</string>
+    <string name="model">Модель</string>
+    <string name="model_choice">Используемая модель</string>
+    <string name="model_going">Смена модели</string>
+    <string name="model_unset">Не удалось сменить модель. Повторите попытку.</string>
+    <string name="model_usual">Модель по умолчанию</string>
     <string name="models_failed">Не удалось загрузить модели</string>
     <string name="models_none">Нет доступных моделей.</string>
     <string name="must_connect_anew">Нужно подключить заново</string>
@@ -1304,6 +1308,7 @@
     <string name="plan_warning">Лимиты почти исчерпаны: %1$s</string>
     <string name="preparing">Подготовка</string>
     <string name="private_answer">Приватный</string>
+    <string name="providers">Провайдеры</string>
     <plurals name="questions">
         <item quantity="one">%1$d вопрос</item>
         <item quantity="few">%1$d вопроса</item>

@@ -172,6 +172,9 @@
   "minutes_ago": {
     "other": "{{count}}분 전"
   },
+  "model_choice": "사용할 모델",
+  "model_going": "모델 변경 중",
+  "model_unset": "모델을 바꾸지 못했습니다. 다시 시도하세요.",
   "must_connect_anew": "다시 연결해야 합니다",
   "no_network": "휴대폰이 네트워크에 연결되어 있지 않습니다",
   "note_ended": "작업이 끝났습니다",

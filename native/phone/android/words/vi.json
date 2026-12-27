@@ -172,6 +172,9 @@
   "minutes_ago": {
     "other": "{{count}} phút trước"
   },
+  "model_choice": "Mô hình sử dụng",
+  "model_going": "Đang đổi mô hình",
+  "model_unset": "Không thể đổi mô hình. Hãy thử lại.",
   "must_connect_anew": "Cần kết nối lại",
   "no_network": "Điện thoại chưa kết nối mạng",
   "note_ended": "Tác vụ đã hoàn tất",

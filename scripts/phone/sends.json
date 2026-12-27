@@ -191,7 +191,7 @@
     ],
     "thread/setOutputStyle": ["opId", "value"],
     "thread/setUltracode": ["on", "opId", "threadId"],
-    "thread/startingContext": ["cwd"],
+    "thread/startingContext": ["cwd", "model", "provider"],
     "thread/start": [
       "draft",
       "draft.projectPath",

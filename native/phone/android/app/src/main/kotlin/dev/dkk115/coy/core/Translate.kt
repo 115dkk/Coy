@@ -43,6 +43,7 @@ import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
+import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
 import dev.dkk115.coy.model.NoWay as ModelNoWay
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
@@ -255,7 +256,7 @@ internal fun ConversationState.toModel(): About = About(
     working = working,
     doing = doing?.toModel()?.takeIf { working },
     waiting = waiting.map { Waiting(it.name, it.text) },
-    model = model,
+    model = provider?.let { from -> model?.let { ModelModelChoice(from, it, effort) } },
     use = context?.toModel(),
     plan = plan?.toModel(),
     progress = steps?.toModel(),

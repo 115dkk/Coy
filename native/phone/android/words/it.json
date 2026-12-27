@@ -182,6 +182,9 @@
     "many": "{{count}} di minuti fa",
     "other": "{{count}} min fa"
   },
+  "model_choice": "Modello da usare",
+  "model_going": "Cambio del modello in corso",
+  "model_unset": "Impossibile cambiare il modello. Riprova.",
   "must_connect_anew": "Ricollega il computer",
   "no_network": "Il telefono non è connesso alla rete",
   "note_ended": "Attività completata",

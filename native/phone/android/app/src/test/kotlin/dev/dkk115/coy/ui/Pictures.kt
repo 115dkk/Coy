@@ -47,6 +47,7 @@ import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
@@ -54,7 +55,6 @@ import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.ModelsDetail
-import dev.dkk115.coy.ui.conversation.ModelsToGoOn
 import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
 import dev.dkk115.coy.ui.conversation.Talk
@@ -290,7 +290,7 @@ class Pictures(private val name: String, private val held: Held) {
         }
 
         /** The models to go on in, over the conversation that a limit has stopped. */
-        private fun models(state: Shown.() -> ModelsToGoOn): Screen = { shown, wide ->
+        private fun models(state: Shown.() -> ModelsRead): Screen = { shown, wide ->
             val talk = remember { shown.talkLimit() }
             Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
             Sheet { ModelsDetail(shown.state(), { _, _ -> }, {}) }
@@ -389,9 +389,9 @@ class Pictures(private val name: String, private val held: Held) {
                 "limit-refused" to talk { talkLimit(refused = NoWay.NotPlanned) },
                 "limit-over" to talk { talkLimitOver() },
                 "limit-left" to talk { talkLimitLeft() },
-                "limit-models" to models { ModelsToGoOn.Known(models) },
-                "limit-models-none" to models { ModelsToGoOn.Known(emptyList()) },
-                "limit-models-failed" to models { ModelsToGoOn.Failed },
+                "limit-models" to models { ModelsRead.Known(models) },
+                "limit-models-none" to models { ModelsRead.Known(emptyList()) },
+                "limit-models-failed" to models { ModelsRead.Failed },
                 "error-again" to talk { talkBroken() },
                 "waits" to talk { talkWaits() },
                 "waits-late" to talk { talkWaits(late = true) },

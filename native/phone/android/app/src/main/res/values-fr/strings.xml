@@ -603,7 +603,6 @@
     <string name="core_merge_agent_changes">Fusion des modifications de l’agent</string>
     <string name="core_message_for_the_agent">Message pour l’agent</string>
     <string name="core_minimal">Minimaliste</string>
-    <string name="core_model">Modèle</string>
     <string name="core_model_not_available">modèle indisponible</string>
     <string name="core_models">Modèles</string>
     <string name="core_modified">Modifié</string>
@@ -1174,6 +1173,11 @@
         <item quantity="other">il y a %1$d min</item>
     </plurals>
     <string name="minutes_short">%1$s min</string>
+    <string name="model">Modèle</string>
+    <string name="model_choice">Modèle à utiliser</string>
+    <string name="model_going">Changement de modèle</string>
+    <string name="model_unset">Impossible de changer de modèle. Réessayez.</string>
+    <string name="model_usual">Modèle par défaut</string>
     <string name="models_failed">Impossible de charger les modèles</string>
     <string name="models_none">Aucun modèle disponible.</string>
     <string name="must_connect_anew">Reconnexion nécessaire</string>
@@ -1270,6 +1274,7 @@
     <string name="plan_warning">Limites presque atteintes : %1$s</string>
     <string name="preparing">Préparation</string>
     <string name="private_answer">Privé</string>
+    <string name="providers">Fournisseurs</string>
     <plurals name="questions">
         <item quantity="one">%1$d question</item>
         <item quantity="many">%1$d de questions</item>

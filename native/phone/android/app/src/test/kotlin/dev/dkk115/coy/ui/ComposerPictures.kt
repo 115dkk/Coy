@@ -34,6 +34,8 @@ import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelChoice
+import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
@@ -53,6 +55,8 @@ import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.parts.LocalShots
+import dev.dkk115.coy.ui.parts.ModelField
+import dev.dkk115.coy.ui.parts.ModelPages
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.task.ComputerList
@@ -100,8 +104,23 @@ internal fun taskOf(
     val words = remember { TextFieldState(typed) }
     val held = remember { Keys().apply { if (keys) want() } }
     val files = FieldFiles(pieces, computer.there, text(R.string.file_into_task_folder), {}, null, adding)
-    return TaskField(words, computer, folder, open, Folders.Known(listOf(Folder(FOLDER, "coy"), Folder(LONG, "payments"))), files, keys = held, start = begins)
+    return TaskField(
+        words,
+        computer,
+        folder,
+        open,
+        Folders.Known(listOf(Folder(FOLDER, "coy"), Folder(LONG, "payments"))),
+        files,
+        keys = held,
+        start = begins,
+        model = modelNow,
+    )
 }
+
+private val manyShown by lazy { ConfigShown(korean = false) }
+
+/** The model that the computer begins a task on, among those that it has. */
+internal val modelNow by lazy { ModelField(ModelsRead.Known(manyShown.models), usual = ModelChoice("anthropic-oauth", "c", "high")) }
 
 /** What a task would begin with where a person has written much, has a plugin with a server, and another server is slow. */
 internal val begins =
@@ -182,8 +201,17 @@ internal val COMPOSER: Map<String, Screen> =
         "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
         "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
         "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
+        "task-models" to over({ busy() }) { task, _ -> ModelPages(task.model, {}, {}) },
+        "task-models-reading" to over({ busy() }) { _, _ -> ModelPages(ModelField(), {}, {}) },
+        "task-models-failed" to over({ busy() }) { _, _ -> ModelPages(ModelField(ModelsRead.Failed), {}, {}) },
+        "task-models-providers" to
+            over({ busy() }) { _, _ -> ModelPages(ModelField(ModelsRead.Known(manyShown.manyModels), usual = ModelChoice("gone", "Claude Opus 5.6")), {}, {}) },
+        "task-models-many" to
+            over({ busy() }) { _, _ -> ModelPages(ModelField(ModelsRead.Known(manyShown.manyModels), ModelChoice("openrouter", "m20")), {}, {}) },
+        "talk-models-refused" to over({ busy() }) { _, _ -> ModelPages(modelNow.copy(chosen = modelNow.usual, usual = null, refused = true), {}, {}) },
         "task-start" to over({ busy() }) { task, _ -> StartDetail(task.start!!, {}) },
         "talk-keys" to talk(keys = true) { talkWorking() },
+        "talk-model" to talk({ line }, keys = true) { talkWorking().copy(model = modelNow.copy(chosen = modelNow.usual, usual = null)) },
         "talk-photos" to talk({ line }, keys = true) { talkWorking().copy(pieces = photos(READY, READY, Inside.State.Preparing).there()) },
         "talk-photos-files" to talk { talkDone().copy(pieces = (photos(READY, Inside.State.TooLarge) + FILES).there()) },
         "talk-photos-sent" to

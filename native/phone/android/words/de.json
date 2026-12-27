@@ -177,6 +177,9 @@
     "one": "vor {{count}} Min.",
     "other": "vor {{count}} Min."
   },
+  "model_choice": "Verwendetes Modell",
+  "model_going": "Modell wird gewechselt",
+  "model_unset": "Das Modell konnte nicht gewechselt werden. Versuchen Sie es erneut.",
   "must_connect_anew": "Erneute Verbindung nötig",
   "no_network": "Dieses Smartphone hat keine Netzwerkverbindung",
   "note_ended": "Aufgabe abgeschlossen",

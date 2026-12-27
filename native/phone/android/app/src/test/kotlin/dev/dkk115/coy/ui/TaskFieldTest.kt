@@ -185,7 +185,7 @@ class TaskFieldTest {
                 StartPart(StartKind.BASE, "4.9k", emptyList(), "instructions"),
                 StartPart(StartKind.FILES, "2.1k", listOf(StartItem("/w/app/AGENTS.md", "2.1k")), null),
             )
-        core.onStarting = { folder -> if (folder == null) null else StartContext("7k", "200k", 4u, false, parts, listOf("linear")) }
+        core.onStarting = { folder, _ -> if (folder == null) null else StartContext("7k", "200k", 4u, false, parts, listOf("linear")) }
         write("Build it")
         assertTrue("a computer that does not say", !offers("Expected starting context"))
         press("Folder to work in, No project")

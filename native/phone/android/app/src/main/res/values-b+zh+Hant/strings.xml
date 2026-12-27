@@ -547,7 +547,6 @@
     <string name="core_merge_agent_changes">合併代理的變更</string>
     <string name="core_message_for_the_agent">給代理的訊息</string>
     <string name="core_minimal">精簡</string>
-    <string name="core_model">模型</string>
     <string name="core_model_not_available">模型無法使用</string>
     <string name="core_models">模型</string>
     <string name="core_modified">修改</string>
@@ -1106,6 +1105,11 @@
         <item quantity="other">%1$d 分鐘前</item>
     </plurals>
     <string name="minutes_short">%1$s 分鐘</string>
+    <string name="model">模型</string>
+    <string name="model_choice">要使用的模型</string>
+    <string name="model_going">正在更換模型</string>
+    <string name="model_unset">無法更換模型。請再試一次。</string>
+    <string name="model_usual">預設模型</string>
     <string name="models_failed">無法載入模型</string>
     <string name="models_none">沒有可用的模型。</string>
     <string name="must_connect_anew">需要重新連線</string>
@@ -1202,6 +1206,7 @@
     <string name="plan_warning">即將用盡：%1$s</string>
     <string name="preparing">準備中</string>
     <string name="private_answer">私人</string>
+    <string name="providers">提供者</string>
     <plurals name="questions">
         <item quantity="other">%1$d 個問題</item>
     </plurals>

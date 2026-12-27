@@ -575,7 +575,6 @@
     <string name="core_merge_agent_changes">Merge agent changes</string>
     <string name="core_message_for_the_agent">Message for the agent</string>
     <string name="core_minimal">Minimal</string>
-    <string name="core_model">Model</string>
     <string name="core_model_not_available">model not available</string>
     <string name="core_models">Models</string>
     <string name="core_modified">Modified</string>
@@ -1140,6 +1139,11 @@
         <item quantity="other">%1$d min ago</item>
     </plurals>
     <string name="minutes_short">%1$sm</string>
+    <string name="model">Model</string>
+    <string name="model_choice">Model to use</string>
+    <string name="model_going">Changing the model</string>
+    <string name="model_unset">The model couldn’t be changed. Try again.</string>
+    <string name="model_usual">Default model</string>
     <string name="models_failed">Couldn\'t load models</string>
     <string name="models_none">No models are available.</string>
     <string name="must_connect_anew">Needs to be connected again</string>
@@ -1236,6 +1240,7 @@
     <string name="plan_warning">Nearly used up: %1$s</string>
     <string name="preparing">Preparing</string>
     <string name="private_answer">Private</string>
+    <string name="providers">Providers</string>
     <plurals name="questions">
         <item quantity="one">%1$d question</item>
         <item quantity="other">%1$d questions</item>
