@@ -1179,7 +1179,7 @@ pub async fn real_store_and_index(data: &std::path::Path) -> (Arc<dyn super::Thr
     (Arc::new(store), index)
 }
 
-const MARKED_CODE: &str = "482913";
+const MARKED_CODE: &str = "q482913k";
 
 async fn thread_store_over(data: &std::path::Path) -> Arc<super::StoreThreads> {
     use mixdog_core_api::domain::mock::MockOwnership;

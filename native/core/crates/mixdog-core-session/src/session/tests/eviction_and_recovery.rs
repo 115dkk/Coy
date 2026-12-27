@@ -756,7 +756,7 @@ async fn a_live_run_keeps_the_thread_loaded_until_it_ends() {
 /// `memory-ingest.mjs` passes the loaded session's messages as they are).
 #[tokio::test(start_paused = true)]
 async fn an_unloading_thread_goes_to_memory_with_its_sensitive_values_as_the_marker() {
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let rig = Rig::new();
     let fill = json!({ "id": "c1", "name": "browser", "arguments": { "action": "fill", "input": { "sensitive": true, "text": CODE } } });
     let body = json!({ "role": "assistant", "content": "", "toolCalls": [fill.clone()] });

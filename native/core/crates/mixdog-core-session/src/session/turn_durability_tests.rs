@@ -606,11 +606,19 @@ async fn a_turn_is_not_refused_for_a_save_that_began_before_it() {
     let (go, held) = std::sync::mpsc::channel();
     let arrived = Arc::new(tokio::sync::Notify::new());
     *rig.store.commit_gate.lock().unwrap() = Some((arrived.clone(), held));
-    let title = tokio::spawn({
-        let handle = handle.clone();
-        async move { handle.request(internal_title(&handle, "next")).await }
-    });
-    crate::session::testing::awaiting(|| "the save under way".to_owned(), arrived.notified()).await;
+    // A change that is handed on before the failure of the turn's own save is heard falls with that save: the next one is saved anew.
+    let under_way = async {
+        for next in 0.. {
+            let handle = handle.clone();
+            let mut title = tokio::spawn(async move { handle.request(internal_title(&handle, &format!("next {next}"))).await });
+            tokio::select! {
+                () = arrived.notified() => return title,
+                answered = &mut title => drop(answered.expect("the title's request ends").expect("the title is taken")),
+            }
+        }
+        unreachable!("titles without end")
+    };
+    let title = crate::session::testing::awaiting(|| "the save under way".to_owned(), under_way).await;
     let second = tokio::spawn({
         let handle = handle.clone();
         async move { turn(&handle, "second task", "op-2").await }
