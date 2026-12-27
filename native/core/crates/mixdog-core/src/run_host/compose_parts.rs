@@ -170,6 +170,7 @@ pub fn common_of_header(header: &Header) -> HookCommon {
         effort: (!effort.is_empty()).then(|| json!({ "level": effort })),
         provider: named("provider"),
         model: named("model"),
+        other_models_plugins: super::session_plugins::other_models(header),
     }
 }
 

@@ -41,7 +41,7 @@ impl Directive {
             Value::Null => true,
             other => other.as_bool()?,
         };
-        Some(Directive { text, keys: LayerKeys { enabled, families: names(&entry["families"])?, models: names(&entry["models"])?, providers: None } })
+        Some(Directive { text, keys: LayerKeys { enabled, families: names(&entry["families"])?, models: names(&entry["models"])?, ..LayerKeys::default() } })
     }
 }
 

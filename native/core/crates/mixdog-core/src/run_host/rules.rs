@@ -115,6 +115,15 @@ pub fn builtin_agent_user_text(files: &dyn PromptFiles, data_dir: &Path, agent_r
 
 /// Reads, through `files`, `harness.json` and the shipped/user rule files [`build_base_rules`] asks for.
 pub fn read_base_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) {
+    read_before_layers(files, plugin_root, data_dir);
+    if let Some(dir) = data_dir.map(prompt_layer_dir) {
+        for name in layer_names(files, &dir) {
+            files.read(&dir.join(name));
+        }
+    }
+}
+
+pub(super) fn read_before_layers(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) {
     if let Some(data) = data_dir {
         files.read(&harness_meta_path(data));
         for id in custom_system_rule_ids(files, data) {
@@ -130,11 +139,6 @@ pub fn read_base_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_di
             } else {
                 files.read(&dir.join(name));
             }
-        }
-    }
-    if let Some(dir) = data_dir.map(prompt_layer_dir) {
-        for name in layer_names(files, &dir) {
-            files.read(&dir.join(name));
         }
     }
 }
@@ -476,10 +480,61 @@ pub struct AppliedLayer {
     pub body: String,
 }
 
-/// The prompt layers of `data_dir` (ADR 0011) that apply to this provider and model, in BP1's order (see
-/// [`LayerKeys::rank`]; file-name order within a rank), each body without its frontmatter and with the
-/// `<!-- tools: … -->` blocks of tools the session may not call dropped, as route rules drop them. A layer whose body
-/// is left empty is not listed.
+/// The same files decide which plugins the model has and what BP1 says. Read them once, before taking tools.
+#[derive(Debug, Default, Clone)]
+pub struct PromptLayers {
+    files: Vec<(String, String)>,
+    pub plugins: mixdog_core_config::config::prompt_layers::ModelPlugins,
+}
+
+impl PromptLayers {
+    pub(super) fn read(files: &dyn PromptFiles, data_dir: &Path) -> Self {
+        let dir = prompt_layer_dir(data_dir);
+        let files: Vec<_> = layer_names(files, &dir)
+            .into_iter()
+            .map(|name| {
+                let raw = read_optional(files, &dir.join(&name));
+                (name, raw)
+            })
+            .collect();
+        let plugins = mixdog_core_config::config::prompt_layers::ModelPlugins::of(files.iter().map(|(_, raw)| raw.as_str()));
+        Self { files, plugins }
+    }
+
+    /// File order within each rank. Do not read a skill until its layer matches.
+    fn matching(&self, provider: &str, model: &str) -> Vec<(LayerKeys, &str, &str)> {
+        let mut layers: Vec<_> = self
+            .files
+            .iter()
+            .filter_map(|(name, raw)| {
+                if raw.is_empty() || unclosed_frontmatter(raw) {
+                    return None;
+                }
+                let keys = LayerKeys::read(raw);
+                keys.apply(provider, model).then_some((keys, name.as_str(), raw.as_str()))
+            })
+            .collect();
+        layers.sort_by_key(|(keys, ..)| keys.rank());
+        layers
+    }
+
+    pub(super) async fn resolve(&self, skills: &dyn super::prompt_rebuild::PromptSkills, provider: &str, model: &str, session: &str) -> Vec<AppliedLayer> {
+        let mut layers = Vec::new();
+        for (keys, file, raw) in self.matching(provider, model) {
+            let body = match keys.skill {
+                Some(key) => match skills.layer(&key, session).await {
+                    Some(body) => body,
+                    None => continue,
+                },
+                None => strip_frontmatter(raw),
+            };
+            layers.push(AppliedLayer { file: file.to_owned(), body });
+        }
+        layers
+    }
+}
+
+/// A synchronous caller without a catalog must not bring back the text a skill replaced.
 pub fn applied_prompt_layers(
     files: &dyn PromptFiles,
     data_dir: &Path,
@@ -488,25 +543,17 @@ pub fn applied_prompt_layers(
     omit_tools: &[String],
     allow_tools: Option<&[String]>,
 ) -> Vec<AppliedLayer> {
-    let dir = prompt_layer_dir(data_dir);
-    let mut layers = Vec::new();
-    for name in layer_names(files, &dir) {
-        let raw = read_optional(files, &dir.join(&name));
-        if raw.is_empty() || unclosed_frontmatter(&raw) {
-            continue;
-        }
-        let keys = LayerKeys::read(&raw);
-        if !keys.apply(provider, model) {
-            continue;
-        }
-        let body = omit_tool_routes(&strip_frontmatter(&raw), omit_tools, allow_tools, false);
-        if !body.is_empty() {
-            layers.push((keys.rank(), AppliedLayer { file: name, body }));
-        }
-    }
-    // Stable: file-name order stays within a rank.
-    layers.sort_by_key(|(rank, _)| *rank);
-    layers.into_iter().map(|(_, layer)| layer).collect()
+    PromptLayers::read(files, data_dir)
+        .matching(provider, model)
+        .into_iter()
+        .filter_map(|(keys, file, raw)| {
+            if keys.skill.is_some() {
+                return None;
+            }
+            let body = omit_tool_routes(&strip_frontmatter(raw), omit_tools, allow_tools, false);
+            (!body.is_empty()).then(|| AppliedLayer { file: file.to_owned(), body })
+        })
+        .collect()
 }
 
 /// `_buildBaseRules` (BP1): the shared tool policy, then this route's rules, then the prompt layers of `data_dir` that
@@ -514,6 +561,7 @@ pub fn applied_prompt_layers(
 #[allow(clippy::too_many_arguments, reason = "the composition's inputs as its callers hold them")]
 pub fn build_base_rules(
     files: &dyn PromptFiles,
+    resolved: Option<&[AppliedLayer]>,
     plugin_root: &Path,
     data_dir: Option<&Path>,
     provider: &str,
@@ -524,8 +572,16 @@ pub fn build_base_rules(
     bot_mode: bool,
 ) -> String {
     let base = base_before_layers(files, plugin_root, data_dir, provider, model, omit_tools, allow_tools, owner_is_agent, bot_mode);
-    let layers = data_dir.map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools)).unwrap_or_default();
-    std::iter::once(base).chain(layers.into_iter().map(|layer| layer.body)).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(PART_SEPARATOR)
+    let layers: Vec<_> = match resolved {
+        Some(layers) => layers.iter().map(|layer| omit_tool_routes(&layer.body, omit_tools, allow_tools, false)).collect(),
+        None => data_dir
+            .map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|layer| layer.body)
+            .collect(),
+    };
+    std::iter::once(base).chain(layers).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(PART_SEPARATOR)
 }
 
 /// The stable prefix used to recognize BP1 even if a layer changed since composition. Includes harness overrides.
@@ -857,8 +913,10 @@ fn composed_base(session: &Value) -> Option<&str> {
 /// says that the core composed the prompt ([`composed_base`]). It is replaced by the new route's variant, its route
 /// rules and the prompt layers of `data_dir` included; a custom prompt without that block, and a same-variant switch,
 /// are left alone. Whether a message was replaced.
+#[allow(clippy::too_many_arguments, reason = "the previous route and the new route’s rule inputs")]
 pub fn refresh_rule_variants(
     session: &mut Value,
+    resolved: Option<&[AppliedLayer]>,
     files: &dyn PromptFiles,
     plugin_root: &Path,
     data_dir: Option<&Path>,
@@ -894,7 +952,7 @@ pub fn refresh_rule_variants(
     if previous.is_empty() && composed.is_none() {
         return false;
     }
-    let next = build_base_rules(files, plugin_root, data_dir, &provider, &model, &omit(&model), allow.as_deref(), owner_is_agent, bot_mode);
+    let next = build_base_rules(files, resolved, plugin_root, data_dir, &provider, &model, &omit(&model), allow.as_deref(), owner_is_agent, bot_mode);
     let begins_as_previous =
         |content: &str| !previous.is_empty() && content.strip_prefix(previous.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with(PART_SEPARATOR));
     let composed_for_previous = |content: &str| content != next && (composed.as_deref() == Some(content) || begins_as_previous(content));
@@ -1306,7 +1364,7 @@ mod tests {
     }
 
     fn base_rules(files: &dyn PromptFiles, data_dir: Option<&str>, provider: &str, model: &str) -> String {
-        build_base_rules(files, Path::new("/plugin"), data_dir.map(Path::new), provider, model, &[], None, false, false)
+        build_base_rules(files, None, Path::new("/plugin"), data_dir.map(Path::new), provider, model, &[], None, false, false)
     }
 
     /// After the shared and route rules come the layers that name no family and no model, then the family layers, then
@@ -1426,7 +1484,7 @@ mod tests {
         let layer = |omit: &[&str], allow: Option<&[&str]>| {
             let omit: Vec<String> = omit.iter().map(|name| (*name).to_owned()).collect();
             let allow: Option<Vec<String>> = allow.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
-            build_base_rules(&files, Path::new("/plugin"), Some(Path::new("/data")), "openai", "gpt-5", &omit, allow.as_deref(), false, false)
+            build_base_rules(&files, None, Path::new("/plugin"), Some(Path::new("/data")), "openai", "gpt-5", &omit, allow.as_deref(), false, false)
         };
         assert_eq!(layer(&[], None), "- Use the worktree tool.\n\n- Always said.");
         assert_eq!(layer(&["worktree"], None), "- Always said.");
@@ -1476,7 +1534,7 @@ mod tests {
     /// BP1 as the composition gives it, with `omit` left out besides the edit tool the model does not call.
     fn composed(files: &dyn PromptFiles, provider: &str, model: &str, omit: &[&str]) -> String {
         let omit: Vec<String> = omit.iter().map(|name| (*name).to_owned()).chain([unused_model_edit_tool_name(model).to_owned()]).collect();
-        build_base_rules(files, Path::new("/plugin"), Some(Path::new("/data")), provider, model, &omit, None, false, false)
+        build_base_rules(files, None, Path::new("/plugin"), Some(Path::new("/data")), provider, model, &omit, None, false, false)
     }
 
     /// A thread on GPT-5 switched to Claude Opus: whether the refresh replaced BP1, and BP1 after it.
@@ -1485,7 +1543,7 @@ mod tests {
         session["provider"] = json!("anthropic");
         session["model"] = json!("claude-opus-5-5");
         session["messages"] = json!([{ "role": "system", "content": stored }]);
-        let replaced = refresh_rule_variants(&mut session, files, Path::new("/plugin"), Some(Path::new("/data")), "gpt-5", Some("openai"), &NoPolicy);
+        let replaced = refresh_rule_variants(&mut session, None, files, Path::new("/plugin"), Some(Path::new("/data")), "gpt-5", Some("openai"), &NoPolicy);
         (replaced, session["messages"][0]["content"].as_str().unwrap_or_default().to_owned())
     }
 
@@ -1523,7 +1581,7 @@ mod tests {
         session["provider"] = json!("openai");
         session["model"] = json!("gpt-5");
         session["messages"] = json!([{ "role": "system", "content": stored }]);
-        assert!(!refresh_rule_variants(&mut session, &files, Path::new("/plugin"), Some(Path::new("/data")), "gpt-5", Some("openai"), &NoPolicy));
+        assert!(!refresh_rule_variants(&mut session, None, &files, Path::new("/plugin"), Some(Path::new("/data")), "gpt-5", Some("openai"), &NoPolicy));
     }
 
     /// A readonly thread's BP1 leaves `worktree` out, and so does the switch's rebuild of it: the switch finds BP1.

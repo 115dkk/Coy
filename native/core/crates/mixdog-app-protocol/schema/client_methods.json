@@ -9215,6 +9215,16 @@
             "null"
           ]
         },
+        "plugins": {
+          "description": "Absent keeps the file's plugins, null removes the key.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "previousId": {
           "type": [
             "string",
@@ -9227,6 +9237,13 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "skill": {
+          "description": "Absent keeps the file's skill, null removes it.",
+          "type": [
+            "string",
             "null"
           ]
         }

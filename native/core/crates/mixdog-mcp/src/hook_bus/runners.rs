@@ -276,6 +276,7 @@ mod tests {
             raw: serde_json::json!({"type": "http", "url": "http://hook.invalid/hook"}),
             source: std::path::PathBuf::new(),
             plugin_root: None,
+            plugin_id: None,
             plugin_data: None,
             untrusted: false,
         };
@@ -298,6 +299,7 @@ mod tests {
             raw: serde_json::json!({"command": "cat", "args": []}),
             source: std::path::PathBuf::new(),
             plugin_root: None,
+            plugin_id: None,
             plugin_data: None,
             untrusted: false,
         };
@@ -321,6 +323,7 @@ mod tests {
             raw: serde_json::json!({"command": "cat", "args": [], "async": true}),
             source: std::path::PathBuf::new(),
             plugin_root: None,
+            plugin_id: None,
             plugin_data: None,
             untrusted: false,
         };
@@ -350,7 +353,7 @@ mod tests {
     }
 
     async fn run_hook(runner: &CommandRunner, raw: Value, payload: &Value) -> HandlerRun {
-        let handler = HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_data: None, untrusted: false };
+        let handler = HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
         let dir = std::env::temp_dir();
         let ctx = CommandContext { project_dir: &dir, project_exists: true, plugin_data_dir: &dir, payload, event: "Stop", report_detached: None };
         runner.run(&handler, &ctx).await
@@ -456,6 +459,7 @@ mod tests {
                 raw: serde_json::json!({"command": command, "shell": "powershell"}),
                 source: std::path::PathBuf::new(),
                 plugin_root: None,
+                plugin_id: None,
                 plugin_data: None,
                 untrusted: false,
             };

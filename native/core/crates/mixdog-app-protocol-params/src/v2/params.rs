@@ -1592,6 +1592,14 @@ pub struct InstructionsPromptLayerInput {
     pub models: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub providers: Option<Vec<String>>,
+    /// Absent keeps the file's skill, null removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "super::thread::present_or_null")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "string | null"))]
+    pub skill: Option<Option<String>>,
+    /// Absent keeps the file's plugins, null removes the key.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "super::thread::present_or_null")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "string[] | null"))]
+    pub plugins: Option<Option<Vec<String>>>,
     pub body: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<String>,

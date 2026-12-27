@@ -82,8 +82,15 @@ fn only_true_or_an_absent_enabled_key_turns_a_layer_on() {
 #[test]
 fn serialization_preserves_unknown_lines_and_removes_only_owned_lists() {
     let prior = "---\r\n# header\r\nFamilies:\r\n  - gpt\r\n  # comment\r\n  - claude\r\nother:\r\n  - keep me\r\nenabled:\r\n  - false\r\nmodels: []\r\nproviders: old\r\n---\r\nOld.";
-    let spec =
-        PromptLayerSpec { enabled: false, families: items(&["claude", "gpt"]), models: items(&["X-*"]), providers: items(&["Local"]), body: "New.".into() };
+    let spec = PromptLayerSpec {
+        enabled: false,
+        families: items(&["claude", "gpt"]),
+        models: items(&["X-*"]),
+        providers: items(&["Local"]),
+        skill: None,
+        plugins: None,
+        body: "New.".into(),
+    };
     assert_eq!(
         serialize(&spec, Some(prior)),
         "---\nenabled: false\nfamilies: [claude, gpt]\nmodels: [X-*]\nproviders: [Local]\n# header\r\n  # comment\r\nother:\r\n  - keep me\r\n---\n\nNew.\n"
@@ -102,13 +109,15 @@ fn layer_documents_round_trip_and_serialize_idempotently() {
         Some("---\n---\n# previous body\n---\nold"),
         Some("---\n\n---\n---\nbody"),
     ] {
-        for bits in 0..16 {
+        for bits in 0..64 {
             for body in ["안녕", "# Notes\n\n한국어", "---", "---\nbody", "---\nmodels: [gpt]\n---\nbody", "---  \n\n---\n# A", "---marker"] {
                 let spec = PromptLayerSpec {
                     enabled: bits & 1 == 0,
                     families: (bits & 2 != 0).then(|| vec!["gpt".into(), "claude".into()]),
                     models: (bits & 4 != 0).then(|| vec!["Opus-*".into(), "한 글".into()]),
                     providers: (bits & 8 != 0).then(|| vec!["Local".into()]),
+                    skill: (bits & 16 != 0).then(|| "plugin:local:korean".into()),
+                    plugins: (bits & 32 != 0).then(|| vec!["a".into(), "b".into()]),
                     body: body.into(),
                 };
                 let bytes = serialize(&spec, previous);
@@ -120,6 +129,8 @@ fn layer_documents_round_trip_and_serialize_idempotently() {
                     families: keys.families,
                     models: keys.models,
                     providers: keys.providers,
+                    skill: keys.skill,
+                    plugins: keys.plugins,
                     body: strip_frontmatter(raw),
                 };
                 assert_eq!(read, spec, "{bytes}");
@@ -130,4 +141,29 @@ fn layer_documents_round_trip_and_serialize_idempotently() {
             }
         }
     }
+}
+
+#[test]
+fn skill_and_plugins_do_not_select_or_rank_a_layer() {
+    for written in ["skill: style", "Skill:  ' style ' ", "skill: \"style\""] {
+        assert_eq!(keys(written).skill.as_deref(), Some("style"));
+    }
+    assert_eq!(keys("skill: plugin:one:style").skill.as_deref(), Some("plugin:one:style"));
+    for written in ["plugins: a, b", "plugins: ['a', \"b\"]", "Plugins:\n - a\n - b"] {
+        assert_eq!(keys(written).plugins, items(&["a", "b"]));
+    }
+    let empty = keys("skill: old\nskill: ''\nplugins: a\nplugins:");
+    assert_eq!((empty.rank(), empty.apply("x", "y")), (0, true));
+    assert_eq!((empty.skill, empty.plugins), (None, Some(vec![])));
+}
+
+#[test]
+fn a_plugin_is_available_on_the_union_of_its_layers() {
+    let first = "---\nmodels: a*\nplugins: z, b, z\n---";
+    assert_eq!(ModelPlugins::of([]).withheld("p", "b"), Vec::<String>::new());
+    assert_eq!(ModelPlugins::of([first]).withheld("p", "b"), ["b", "z"]);
+    let plugins = ModelPlugins::of([first, "---\nproviders: q\nplugins: b\n---", "---\nenabled: false\nplugins: b, a\n---", "---\nplugins: never"]);
+    assert_eq!(plugins.withheld("p", "b"), ["a", "b", "z"]);
+    assert_eq!(plugins.withheld("q", "b"), ["a", "z"]);
+    assert_eq!(plugins.withheld("p", "abc"), ["a"]);
 }

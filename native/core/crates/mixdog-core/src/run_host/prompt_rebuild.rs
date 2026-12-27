@@ -41,6 +41,7 @@ use super::prompt_session::read_session_prompt_sections_files;
 use super::prompt_session::session_prompt_sections_wants;
 use super::prompt_session::session_prompt_wants;
 use super::route_surface::is_agent_owner;
+use super::rules::{AppliedLayer, PromptLayers};
 use super::tool_pool::model_surface::workflow_disallows_agent_tool;
 use super::tool_surface::unused_model_edit_tool_name;
 use mixdog_core_prompt::prompt::probes::StartupObservations;
@@ -66,12 +67,18 @@ pub struct RebuildRequest {
     pub preview: bool,
     /// The plugins whose skills the prompt does not list ([`super::session_plugins::unlisted`]).
     pub unlisted: Vec<String>,
+    /// The files already read when the surface took its plugins.
+    pub layers: Option<Arc<PromptLayers>>,
 }
 
 /// Composes a thread's prompt from the settings as they stand.
 #[async_trait]
 pub trait PromptRebuild: Send + Sync + 'static {
     async fn rebuild(&self, request: RebuildRequest) -> Result<SessionPrompt, String>;
+
+    async fn layers(&self) -> Result<Arc<PromptLayers>, String> {
+        Ok(Arc::default())
+    }
 
     /// Lightweight prompt-settings sections without rebuilding the full prompt or running
     /// shell/git/cwd startup probes. Returns `Ok(None)` when the implementation does not offer a
@@ -86,6 +93,11 @@ pub trait PromptRebuild: Send + Sync + 'static {
 #[async_trait]
 pub trait PromptSkills: Send + Sync + 'static {
     async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String>;
+
+    /// A standing instruction, not a tool call: no arguments or tool dependencies.
+    async fn layer(&self, _key: &str, _session: &str) -> Option<String> {
+        None
+    }
 }
 
 /// [`PromptSkills`] over the skill catalog: the skills not switched off, with their feature available
@@ -95,6 +107,11 @@ pub struct CatalogPromptSkills(pub Arc<SkillCatalog>);
 
 #[async_trait]
 impl PromptSkills for CatalogPromptSkills {
+    async fn layer(&self, key: &str, session: &str) -> Option<String> {
+        let resource = self.0.resource(key).await.inspect_err(|error| tracing::warn!(%error, "could not read a prompt layer skill")).ok()??;
+        Some(resource.instruction(session))
+    }
+
     async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String> {
         let visible = self.0.model_skills(Path::new(cwd), unlisted).await.map_err(|error| error.to_string())?;
         let listed: Vec<&Skill> = visible.iter().map(Arc::as_ref).collect();
@@ -135,6 +152,7 @@ struct Owned {
     omit: Vec<String>,
     core_memory: String,
     skill_manifest: String,
+    layers: Vec<AppliedLayer>,
     isolated_worktree_root: Option<String>,
     ultracode: String,
 }
@@ -170,6 +188,7 @@ impl Owned {
             core_memory_context: &self.core_memory,
             instruction_files_context: None,
             skill_manifest: &self.skill_manifest,
+            layers: Some(&self.layers),
             isolated_worktree_root: self.isolated_worktree_root.as_deref(),
         }
     }
@@ -264,7 +283,14 @@ impl ComposedPrompt {
         } else {
             String::new()
         };
+        let layers = match &request.layers {
+            Some(layers) if !tool_free_role && !flag("skipAgentRules") => {
+                layers.resolve(self.skills.as_ref(), &request.provider, &request.model, &text("id")).await
+            }
+            _ => Vec::new(),
+        };
         let owned = Arc::new(Owned {
+            layers,
             session_id: text("id"),
             system_prompt: identity.get("systemPrompt").and_then(Value::as_str).unwrap_or_default().to_owned(),
             skip_agent_rules: flag("skipAgentRules"),
@@ -296,7 +322,22 @@ impl ComposedPrompt {
 
 #[async_trait]
 impl PromptRebuild for ComposedPrompt {
-    async fn rebuild(&self, request: RebuildRequest) -> Result<SessionPrompt, String> {
+    async fn layers(&self) -> Result<Arc<PromptLayers>, String> {
+        let facts = self.facts.clone();
+        super::prewarm::waited(self.io.interactive, &turn_cancel(), "prompt layers", move |lane| {
+            let files = mixdog_core_prompt::prompt::source_files::FileReads::new(lane);
+            Arc::new(PromptLayers::read(&files, &facts.data_dir))
+        })
+        .await
+    }
+
+    async fn rebuild(&self, mut request: RebuildRequest) -> Result<SessionPrompt, String> {
+        if request.layers.is_none() {
+            let layers = self.layers().await?;
+            super::session_plugins::stamp_model(&mut request.header, &layers.plugins, &request.provider, &request.model);
+            request.unlisted = super::session_plugins::unlisted(&request.header);
+            request.layers = Some(layers);
+        }
         let observed = self.observations(&request);
         let (owned, workflow_name) = self.prepare_owned(request).await?;
         let reads = {
@@ -320,7 +361,9 @@ impl PromptRebuild for ComposedPrompt {
 
     async fn sections(&self, request: &RebuildRequest) -> Result<Option<OwnedSections>, String> {
         let observed = self.observations(request);
-        let (owned, workflow_name) = self.prepare_owned(request.clone()).await?;
+        let mut request = request.clone();
+        request.layers = None; // Sections do not include BP1.
+        let (owned, workflow_name) = self.prepare_owned(request).await?;
         let reads = {
             let owned = owned.clone();
             Arc::new(move |paths: PromptPaths<'_>| read_session_prompt_sections_files(&owned.input(), &paths))
@@ -381,7 +424,65 @@ pub(crate) mod tests {
         assert!(listed.contains("- skill-089: use it when asked") && !listed.contains("omitted"));
     }
 
-    struct NoSkills;
+    /// A real Claude-format plugin, read through the same catalog as the Skill tool.
+    #[allow(clippy::disallowed_methods, reason = "the test creates its plugin on the test thread")]
+    pub(crate) fn style_plugin(data: &Path) -> (CatalogPromptSkills, PathBuf) {
+        use mixdog_mcp::skill_catalog::{SkillSettings, SkillSettingsSource};
+        use mixdog_mcp::skills::SkillRoot;
+        use mixdog_mcp::skills_watch::SkillsWatch;
+        struct Settings;
+        impl SkillSettingsSource for Settings {
+            fn current(&self) -> SkillSettings {
+                SkillSettings::default()
+            }
+        }
+        let dir = data.join("plugins/installed/pdf");
+        let skill = dir.join("skills/forms/SKILL.md");
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(dir.join(".claude-plugin")).unwrap();
+        std::fs::write(dir.join(".claude-plugin/plugin.json"), r#"{"name":"pdf"}"#).unwrap();
+        let text = "---\nname: forms\ndescription: Fill forms.\n---\nUse ${CLAUDE_SKILL_DIR} in ${CLAUDE_PLUGIN_ROOT} $ARGUMENTS\n\n\
+                    <!-- tools: worktree -->\n- Conditional advice.\n";
+        std::fs::write(&skill, text).unwrap();
+        let root = SkillRoot { dir, source: SkillSource::Plugin, plugin: Some("pdf".to_owned()) };
+        let catalog = SkillCatalog::new(
+            data.to_owned(),
+            mixdog_rt::testing::tokens().maintenance_io,
+            Arc::new(move |_| vec![root.clone()]),
+            Arc::new(Settings),
+            &SkillsWatch::new(),
+        );
+        (CatalogPromptSkills(catalog), skill)
+    }
+
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "the test edits a skill between compositions")]
+    async fn bp1_reads_the_skill_afresh_and_never_falls_back_to_the_replaced_text() {
+        let data = tempfile::tempdir().unwrap();
+        let mut composer = composer(data.path());
+        let (skills, path) = style_plugin(data.path());
+        composer.skills = Arc::new(skills);
+        let layers = data.path().join("prompt-layers");
+        std::fs::create_dir_all(&layers).unwrap();
+        std::fs::write(layers.join("one.md"), "---\nfamilies: claude\nskill: plugin:pdf:forms\n---\nReplaced text.").unwrap();
+        let mut input = request(worker_header(data.path(), Value::Null), None);
+        input.denied.push("worktree".into());
+        let first = composer.rebuild(input.clone()).await.unwrap().blocks.base.unwrap();
+        let dir = path.parent().unwrap().to_string_lossy().replace('\\', "/");
+        assert!(first.contains(&format!("The skill \"forms\" is loaded. It holds for the whole conversation.\n<base-dir>{dir}</base-dir>")));
+        assert!(first.contains(&format!("Use {dir} in ")) && !first.contains("${CLAUDE_") && !first.contains("$ARGUMENTS"));
+        assert!(!first.contains("Replaced text.") && !first.contains("Conditional advice.") && !first.contains("description: Fill forms."));
+        input.preview = true;
+        input.denied.clear();
+        assert!(composer.rebuild(input.clone()).await.unwrap().blocks.base.unwrap().contains("Conditional advice."));
+        std::fs::write(&path, "---\nname: forms\n---\nChanged advice.").unwrap();
+        assert!(composer.rebuild(input.clone()).await.unwrap().blocks.base.unwrap().contains("Changed advice."));
+        std::fs::remove_file(&path).unwrap();
+        let gone = composer.rebuild(input).await.unwrap().blocks.base.unwrap();
+        assert!(!gone.contains("Changed advice.") && !gone.contains("Replaced text.") && !gone.contains("The skill \"forms\""));
+    }
+
+    pub(crate) struct NoSkills;
     #[async_trait]
     impl PromptSkills for NoSkills {
         async fn manifest(&self, _: &str, _: &[String]) -> Result<String, String> {
@@ -464,6 +565,7 @@ pub(crate) mod tests {
             project: None,
             preview: false,
             unlisted: Vec::new(),
+            layers: None,
         }
     }
 

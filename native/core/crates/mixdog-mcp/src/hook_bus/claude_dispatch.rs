@@ -199,7 +199,7 @@ impl HookBus {
                     continue;
                 }
                 let mut adapted = None;
-                for handler in &group.handlers {
+                for handler in group.handlers.iter().filter(|handler| common.allows(handler)) {
                     let input = if let Some(call) = call
                         && handler.raw.get("if").is_some()
                     {
@@ -294,7 +294,7 @@ impl HookBus {
     pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
         let mut agg = Aggregate::default();
         let config = &loaded.config;
-        if config.disabled || !config.standard {
+        if config.disabled_for(common) || !config.standard {
             return agg;
         }
         let Some(groups) = config.events.get(event) else { return agg };
@@ -391,7 +391,7 @@ impl HookBus {
     }
 
     pub(super) async fn check_pre(&self, input: &ToolCall<'_>, loaded: &SharedLoaded, question: bool) -> Option<Outcome> {
-        if !has_matching_handlers(&loaded.config, "PreToolUse", Some(input.name)) {
+        if !has_matching_handlers(&loaded.config, input.common, "PreToolUse", Some(input.name)) {
             return if question { None } else { self.legacy_decision(&loaded.config, input) };
         }
         let payload = build_payload_owned("PreToolUse", input, None);

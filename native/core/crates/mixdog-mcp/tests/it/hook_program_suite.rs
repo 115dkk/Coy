@@ -479,7 +479,8 @@ async fn a_tool_is_asked_with_the_input_that_its_handler_names() {
     let dir = tempfile::tempdir().unwrap();
     let (_bus, hub) = super::lifecycle_suite::wired(dir.path(), "Stop", None, &[json!("fine"), json!({"error": "no rules"})]).await;
     let ask = |raw: Value| {
-        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_data: None, untrusted: false };
+        let handler =
+            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
         let hub = hub.clone();
         async move {
             let payload = json!({"cwd": "/w", "tool_input": {"file_path": "a.rs", "edits": [{"n": 1}]}});
@@ -555,7 +556,7 @@ async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
     let ask = |hub: &Arc<mixdog_mcp::McpHub>, server: &str, from: Option<&str>| {
         let raw = json!({"type": "mcp_tool", "server": server, "tool": "fixture_0"});
         let plugin_root = from.map(|id| root(id).into());
-        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root, plugin_data: None, untrusted: false };
+        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root, plugin_id: None, plugin_data: None, untrusted: false };
         let hub = hub.clone();
         async move {
             let ran = run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &tokio_util::sync::CancellationToken::new()).await;
@@ -588,7 +589,14 @@ async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
 fn the_same_words_in_two_plugins_are_two_hooks() {
     let key = |root: &str| {
         let raw = json!({"type": "mcp_tool", "server": "plugin:twin:rules", "tool": "check"});
-        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: Some(root.into()), plugin_data: None, untrusted: false };
+        let handler = mixdog_mcp::hooks::HookHandler {
+            raw,
+            source: Default::default(),
+            plugin_root: Some(root.into()),
+            plugin_id: None,
+            plugin_data: None,
+            untrusted: false,
+        };
         mixdog_mcp::hook_bus::rules::dedupe_key(&handler)
     };
     assert_ne!(key("/plugins/twin-a"), key("/plugins/twin-b"));
@@ -608,7 +616,8 @@ async fn no_more_is_kept_of_a_tools_error_than_of_its_answer() {
     let hub = super::lifecycle_suite::hub_of(dir.path(), json!({"guard": entry}).as_object().unwrap()).await;
     for (i, failed) in [(0, false), (1, true)] {
         let raw = json!({"type": "mcp_tool", "server": "guard", "tool": "check", "input": {"i": i}});
-        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_data: None, untrusted: false };
+        let handler =
+            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
         let cancel = tokio_util::sync::CancellationToken::new();
         let ran = mixdog_mcp::hook_runner::run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &cancel).await;
         assert_eq!((ran.tool_error, ran.cut), (failed, true), "{}", ran.stderr);
@@ -617,4 +626,44 @@ async fn no_more_is_kept_of_a_tools_error_than_of_its_answer() {
         assert!((kept - 1..=kept).contains(&ran.stdout.len()), "{}", ran.stdout.len());
     }
     hub.close_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_handlers_follow_the_model_without_reloading_the_config() {
+    let rig = Rig::new();
+    rig.plugin(".claude-plugin/plugin.json", &[refusing("model guard")]);
+    let start = rig.printing("start.txt", r#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"model note"}}"#);
+    let path = rig.dir.path().join("plugins/guard/hooks/hooks.json");
+    let mut hooks: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    hooks["hooks"]["SessionStart"] = json!([{"hooks":[start]}]);
+    std::fs::write(&path, hooks.to_string()).unwrap();
+    let cwd = rig.dir.path();
+    for allowed in [true, false, true] {
+        let common = HookCommon { other_models_plugins: if allowed { vec![] } else { vec!["guard".into()] }, ..Default::default() };
+        let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({"command":"ls"}), cwd, common: &common };
+        assert_eq!(rig.bus.before_tool(&call).await.is_some(), allowed);
+        let notes = rig.bus.session_start("s", "startup", None, cwd, &common).await;
+        assert_eq!(notes.iter().any(|text| text.contains("model note")), allowed, "{notes:?}");
+    }
+    rig.own("PreToolUse", &[refusing("own guard")]);
+    let common = HookCommon { other_models_plugins: vec!["guard".into()], ..Default::default() };
+    let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({"command":"ls"}), cwd, common: &common };
+    assert!(rig.bus.before_tool(&call).await.unwrap().reason.unwrap().contains("own guard"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_for_other_models_supplies_neither_legacy_rules_nor_a_global_switch() {
+    let rig = Rig::new();
+    rig.plugin(".codex-plugin/plugin.json", &[]);
+    let cwd = rig.dir.path();
+    let file = cwd.join("plugins/guard/hooks/hooks.json");
+    std::fs::write(&file, r#"[{"tool":"shell","action":"block"}]"#).unwrap();
+    let common = HookCommon { other_models_plugins: vec!["guard".into()], ..Default::default() };
+    let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({}), cwd, common: &common };
+    assert!(rig.refusal("s").await.is_some());
+    assert!(rig.bus.before_tool(&call).await.is_none());
+    rig.own("PreToolUse", &[refusing("own guard")]);
+    std::fs::write(&file, r#"{"disableAllHooks":true}"#).unwrap();
+    assert!(rig.refusal("s").await.is_none());
+    assert!(rig.bus.before_tool(&call).await.unwrap().reason.unwrap().contains("own guard"));
 }

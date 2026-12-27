@@ -41,7 +41,9 @@ pub struct HookConfig {
     pub standard: bool,
     pub disabled: bool,
     pub events: HookEvents,
-    pub legacy_rules: Vec<Value>,
+    /// The last applicable switch wins. A plugin kept for other models cannot switch off this model's hooks.
+    switches: Vec<(Option<String>, bool)>,
+    pub(super) legacy_rules: Vec<(Option<String>, Value)>,
     /// `(file, problem)` in words that quote nothing of the file, reported once when the configuration is (re)parsed: a
     /// status or a `hook:error` shown outside the hook bus never carries the file's text, a credential in it included.
     pub problems: Vec<(PathBuf, FileProblem)>,
@@ -63,6 +65,13 @@ pub enum FileProblem {
 }
 
 impl HookConfig {
+    pub(super) fn disabled_for(&self, common: &super::HookCommon) -> bool {
+        if common.other_models_plugins.is_empty() {
+            return self.disabled;
+        }
+        self.switches.iter().rev().find(|(id, _)| common.has_plugin(id.as_ref())).is_some_and(|(_, off)| *off)
+    }
+
     fn unread(&mut self, path: &Path, unreadable: Unreadable) {
         let shown = match unreadable {
             Unreadable::Damaged(damage) => damage.shown,
@@ -361,10 +370,11 @@ fn cache_key(entries: &[HookConfigEntry]) -> (String, bool) {
                 Some("error".to_owned())
             });
             format!(
-                "{}|{}|{:?}|{:?}|{:?}|{}|{}|{}",
+                "{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
                 e.path.display(),
                 stamp.unwrap_or_default(),
                 e.source_type,
+                e.plugin_id,
                 e.plugin_root,
                 e.plugin_data,
                 e.untrusted,
@@ -473,6 +483,7 @@ fn read_in_place_fast(path: &Path) -> Result<Option<Value>, Unreadable> {
 fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Value) {
     if parsed.get("disableAllHooks").is_some() {
         config.disabled = parsed.get("disableAllHooks") == Some(&Value::Bool(true));
+        config.switches.push((entry.plugin_id.clone(), config.disabled));
     }
     let report = config_report(parsed);
     if report.standard {
@@ -485,7 +496,7 @@ fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Valu
         if rules.is_empty() && !report.invalid_events.is_empty() {
             config.partial(&entry.path, format!("no usable hooks: {} malformed event(s) under \"hooks\"", report.invalid_events.len()));
         }
-        config.legacy_rules.extend(rules);
+        config.legacy_rules.extend(rules.into_iter().map(|rule| (entry.plugin_id.clone(), rule)));
     }
 }
 

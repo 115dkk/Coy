@@ -1,8 +1,9 @@
 //! Prompt layer files and the frontmatter and matching rules they share with route rules.
 use super::model_family::model_family;
 use mixdog_js::{JsRegex, js_trim};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
 static FRONTMATTER: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)", ""));
@@ -115,18 +116,20 @@ pub fn prompt_layer_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("prompt-layers")
 }
 
-/// A layer's selectors. An absent key is unrestricted, a present empty list matches nothing.
+/// A layer's keys. Among selectors, an absent key is unrestricted, a present empty list matches nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LayerKeys {
     pub enabled: bool,
     pub families: Option<Vec<String>>,
     pub models: Option<Vec<String>>,
     pub providers: Option<Vec<String>>,
+    pub skill: Option<String>,
+    pub plugins: Option<Vec<String>>,
 }
 
 impl Default for LayerKeys {
     fn default() -> Self {
-        Self { enabled: true, families: None, models: None, providers: None }
+        Self { enabled: true, families: None, models: None, providers: None, skill: None, plugins: None }
     }
 }
 
@@ -153,6 +156,13 @@ fn layer_lists(markdown: &str, mut keep: impl FnMut(&str)) -> LayerKeys {
                 "families" => &mut keys.families,
                 "models" => &mut keys.models,
                 "providers" => &mut keys.providers,
+                "plugins" => &mut keys.plugins,
+                "skill" => {
+                    let name = QUOTE_EDGES.replace_all_with(value, |_| String::new());
+                    let name = js_trim(&name);
+                    keys.skill = (!name.is_empty()).then(|| name.to_owned());
+                    continue;
+                }
                 "enabled" => {
                     keys.enabled = value.eq_ignore_ascii_case("true");
                     if value.is_empty() {
@@ -214,6 +224,29 @@ impl LayerKeys {
     }
 }
 
+/// Which plugins the layers of a folder tie to models (ADR 0046).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelPlugins(BTreeMap<String, Vec<Arc<LayerKeys>>>);
+
+impl ModelPlugins {
+    pub fn of<'a>(layers: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut plugins = Self::default();
+        for markdown in layers {
+            // With no closing fence, header() gives us no keys.
+            let keys = Arc::new(LayerKeys::read(js_trim(markdown)));
+            for id in keys.plugins.iter().flatten() {
+                plugins.0.entry(id.clone()).or_default().push(keys.clone());
+            }
+        }
+        plugins
+    }
+
+    /// A plugin belongs to the union of its layers. A switched-off layer matches no model.
+    pub fn withheld(&self, provider: &str, model: &str) -> Vec<String> {
+        self.0.iter().filter(|(_, layers)| !layers.iter().any(|keys| keys.apply(provider, model))).map(|(id, _)| id.clone()).collect()
+    }
+}
+
 /// The editable part of a layer. Omit an unrestricted selector rather than saving an empty list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptLayerSpec {
@@ -221,6 +254,8 @@ pub struct PromptLayerSpec {
     pub families: Option<Vec<String>>,
     pub models: Option<Vec<String>>,
     pub providers: Option<Vec<String>>,
+    pub skill: Option<String>,
+    pub plugins: Option<Vec<String>>,
     pub body: String,
 }
 
@@ -234,6 +269,12 @@ pub fn serialize(spec: &PromptLayerSpec, previous: Option<&str>) -> String {
         if let Some(items) = list {
             lines.push_str(&format!("{name}: [{}]\n", items.join(", ")));
         }
+    }
+    if let Some(skill) = &spec.skill {
+        lines.push_str(&format!("skill: {skill}\n"));
+    }
+    if let Some(plugins) = &spec.plugins {
+        lines.push_str(&format!("plugins: [{}]\n", plugins.join(", ")));
     }
     if let Some(raw) = previous {
         let previous = js_trim(raw);

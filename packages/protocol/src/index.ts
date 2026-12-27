@@ -3918,7 +3918,15 @@ export type InstructionsPromptLayerCandidate = { provider: string, model: string
 /**
  * The editable fields of one prompt layer.
  */
-export type InstructionsPromptLayerInput = { id: string, previousId?: string, enabled: boolean, families?: Array<string>, models?: Array<string>, providers?: Array<string>, body: string, expectedRevision?: string, };
+export type InstructionsPromptLayerInput = { id: string, previousId?: string, enabled: boolean, families?: Array<string>, models?: Array<string>, providers?: Array<string>,
+/**
+ * Absent keeps the file's skill, null removes it.
+ */
+skill?: string | null,
+/**
+ * Absent keeps the file's plugins, null removes the key.
+ */
+plugins?: string[] | null, body: string, expectedRevision?: string, };
 
 /**
  * Params of `instructions/resetHarnessCategory`.

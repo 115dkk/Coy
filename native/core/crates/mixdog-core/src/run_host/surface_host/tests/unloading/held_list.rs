@@ -62,7 +62,10 @@ fn pool(names: &[&str], build: &str) -> Pool {
 
 struct Servers(Mutex<Pool>);
 impl SessionMcp for Servers {
-    fn tools(&self, _: Option<&str>, _: &std::path::Path, _: &[String]) -> Pool {
+    fn tools(&self, _: Option<&str>, _: &std::path::Path, held: &[String]) -> Pool {
+        if held.iter().any(|id| id == "pdf") {
+            return Vec::new();
+        }
         self.0.lock().expect("servers").clone()
     }
 }
@@ -201,6 +204,7 @@ impl Core {
             hidden_agent: Arc::new(|_| false),
             scopes: Arc::new(Scopes),
             resumed_surface: self.host.clone(),
+            layer_skills: Arc::new(crate::run_host::prompt_rebuild::tests::NoSkills),
             prompt_facts: Arc::new(crate::run_host::prewarm::PromptFacts::from_process(dir.path().join("plugin"), dir.path().join("data"), None)),
             interactive_io: mixdog_rt::testing::tokens().interactive_io,
             sent_prefix: self.cache.clone(),
@@ -208,10 +212,14 @@ impl Core {
     }
 
     /// The conversation moved to another route by this core, as a fallback inside a turn writes it.
-    async fn hop(&self, (provider, model): (&str, &str)) {
-        use mixdog_core_session::session::route_session::RouteChange as _;
+    async fn hop(&self, route: (&str, &str)) {
         let dir = tempfile::tempdir().expect("dir");
-        let change = crate::run_host::route_change::RunHostRouteChange::new(Arc::new(self.facts(&dir).await), self.cache.clone());
+        self.hop_with(route, Arc::new(self.facts(&dir).await)).await;
+    }
+
+    async fn hop_with(&self, (provider, model): (&str, &str), facts: Arc<AiRouteFacts>) {
+        use mixdog_core_session::session::route_session::RouteChange as _;
+        let change = crate::run_host::route_change::RunHostRouteChange::new(facts, self.cache.clone());
         let previous = self.header();
         let route = json!({ "provider": provider, "model": model }).as_object().cloned().expect("a route");
         let lookups = change.lookups(&previous, &route).await;
@@ -777,5 +785,34 @@ async fn a_list_the_build_cannot_serve_is_rebuilt_at_once() {
         assert!(sent_list::unservable(&core.header(), &Registry(core.pool.clone())));
         core.resume().await;
         assert!(core.listed().contains(&"call_tool".to_owned()), "{:?}", core.listed());
+    }
+}
+
+/// A fallback changes the route inside a turn, before another full composition can run.
+#[tokio::test]
+#[allow(clippy::disallowed_methods, reason = "the test lays out its own rule files")]
+async fn a_fallback_uses_the_destination_layers_before_the_next_turn() {
+    use crate::run_host::compose_parts::common_of_header;
+    use crate::run_host::prompt_rebuild::tests::style_plugin;
+    let core = sent_by_v1(ROUTES[0], json!({})).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut facts = core.facts(&dir).await;
+    let rules = facts.prompt_facts.plugin_root.join("rules/shared");
+    let layers = facts.prompt_facts.data_dir.join("prompt-layers");
+    std::fs::create_dir_all(&rules).unwrap();
+    std::fs::create_dir_all(&layers).unwrap();
+    std::fs::write(rules.join("base.md"), "base").unwrap();
+    std::fs::write(layers.join("forms.md"), "---\nfamilies: claude\nplugins: pdf\nskill: forms\n---\nHidden text.").unwrap();
+    facts.layer_skills = Arc::new(style_plugin(&facts.prompt_facts.data_dir).0);
+    let facts = Arc::new(facts);
+    for route in [ROUTES[1], ROUTES[0]] {
+        core.hop_with(route, facts.clone()).await;
+        let header = core.header();
+        let has = route == ROUTES[0];
+        assert_eq!(common_of_header(&header).other_models_plugins.is_empty(), has);
+        assert_eq!(header["promptBase"].as_str().unwrap().contains("The skill \"forms\" is loaded."), has);
+        assert!(!header["promptBase"].as_str().unwrap().contains("Hidden text."));
+        assert_eq!(names(&header, "deferredMcpToolNames").iter().any(|name| name == "mcp__srv__echo"), has);
+        assert_eq!(core.sent_tools().await.iter().any(|tool| tool.name == "mcp__srv__echo"), has);
     }
 }
