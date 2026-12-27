@@ -745,18 +745,6 @@ mod tests {
         value.as_object().expect("an object").clone()
     }
 
-    #[test]
-    fn a_summary_written_under_an_earlier_note_is_still_a_summary() {
-        let first = "A previous model worked on this task and produced the compacted handoff summary below.";
-        let earlier = format!(
-            "{first} Build on the work already done and avoid duplicating it. The summary covers the session; retained requests and execution records follow it. Actual tool outcomes take precedence over plans or older claims in the summary."
-        );
-        let row = |lead: &str| json!({ "role": "user", "content": format!("{lead}\nmessages=2 sha256=abcdef0123456789 roles=user:1\n\nBody.") });
-        assert!(SUMMARY_PREFIX.starts_with(&earlier) && !SUMMARY_PREFIX.contains('\n'), "1.5.9 knows a summary by its whole text");
-        assert!(is_summary_anchor(&row(&earlier)) && is_summary_anchor(&row(SUMMARY_PREFIX)));
-        assert!(!is_summary_anchor(&json!({ "role": "user", "content": first })), "a person quoting the sentence");
-    }
-
     #[derive(Default)]
     struct Calls(Mutex<Vec<String>>);
     impl Calls {

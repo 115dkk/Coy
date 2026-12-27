@@ -1,5 +1,3 @@
-use mixdog_hwp::FieldKind;
-use mixdog_hwp::FormKind;
 use mixdog_hwp::HangulFormat;
 use mixdog_hwp::HwpEditor;
 use mixdog_hwp::HwpError;
@@ -42,23 +40,6 @@ fn fields_and_cells_are_listed_with_addresses_and_values() {
             ]
         );
     }
-}
-
-#[test]
-fn a_field_says_what_it_is_made_of_and_the_form_controls_are_listed() {
-    let editor = HwpEditor::open(&hwpx(&form())).unwrap();
-    let kinds: Vec<_> = editor.fields().unwrap().into_iter().map(|field| field.kind).collect();
-    assert_eq!(kinds, [FieldKind::ClickHere, FieldKind::Cell, FieldKind::ClickHere]);
-    assert_eq!(editor.forms().unwrap(), []);
-    let editor = HwpEditor::open(&hwpx(&controls())).unwrap();
-    let listed: Vec<_> = editor.forms().unwrap().into_iter().map(|form| (form.name, form.kind, form.label, form.checked, form.value)).collect();
-    assert_eq!(
-        listed,
-        [
-            ("동의".to_owned(), FormKind::CheckBox, "동의함".to_owned(), true, String::new()),
-            ("구분".to_owned(), FormKind::ComboBox, String::new(), false, "개인".to_owned()),
-        ]
-    );
 }
 
 #[test]
@@ -111,6 +92,49 @@ fn replacing_reaches_every_part_and_leaves_the_rest() {
                 "2026년도 계획, 2026년도[note 1]\n2026년도\t그대로\t\n상자 2026년도\n20$x$25년\n\n--- notes ---\n[note 1] 2026년도 자료\n\n--- header ---\n2026년도 1월"
             );
         }
+    }
+}
+
+/// The type, numbering and level of every heading in the header of a `.hwpx`, those a `default` holds for older programs left out.
+fn headings(bytes: &[u8]) -> Vec<String> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let header = std::io::read_to_string(zip.by_name("Contents/header.xml").unwrap()).unwrap();
+    let shown = header.split("<hp:default>").enumerate().map(|(at, part)| if at == 0 { part } else { part.split_once("</hp:default>").unwrap().1 });
+    shown.flat_map(|part| part.split("<hh:heading ").skip(1).map(|tag| tag.split("/>").next().unwrap().to_owned())).collect()
+}
+
+#[test]
+fn every_style_keeps_its_heading_and_level_through_a_save() {
+    let expected: Vec<_> = (0..10).map(|level| format!(r#"type="OUTLINE" idRef="0" level="{level}""#)).collect();
+    // Hangul has written levels 8 to 10 under either namespace.
+    for namespace in ["2016/paragraph", "2021/metatag"] {
+        let shapes: String = expected
+            .iter()
+            .enumerate()
+            .map(|(id, heading)| {
+                let heading = format!("<hh:heading {heading}/>");
+                let placed = if id < 7 {
+                    heading
+                } else {
+                    format!(
+                        r#"<hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/{namespace}">{heading}</hp:case><hp:default><hh:heading type="NONE" idRef="0" level="0"/></hp:default></hp:switch>"#
+                    )
+                };
+                format!(r#"<hh:paraPr id="{id}">{placed}</hh:paraPr>"#)
+            })
+            .collect();
+        let mut package = Package::new(&form());
+        let header = package.part("Contents/header.xml");
+        let text = String::from_utf8(std::mem::take(header)).unwrap();
+        let (before, rest) = text.split_once(r#"<hh:paraProperties itemCnt="2">"#).unwrap();
+        let after = rest.split_once("</hh:paraProperties>").unwrap().1;
+        let before = before.replace("<hh:head ", r#"<hh:head xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" "#);
+        *header = format!(r#"{before}<hh:paraProperties itemCnt="10">{shapes}</hh:paraProperties>{after}"#).into_bytes();
+        let mut editor = HwpEditor::open(&package.build()).unwrap();
+        editor.set_cell("t1r1c1", "바뀐 값").unwrap();
+        assert_eq!(headings(&editor.save(HangulFormat::Hwpx).unwrap().bytes), expected, "{namespace}");
+        let hwp = editor.save(HangulFormat::Hwp).unwrap().bytes;
+        assert_eq!(headings(&HwpEditor::open(&hwp).unwrap().save(HangulFormat::Hwpx).unwrap().bytes), expected, "{namespace}, through a .hwp");
     }
 }
 

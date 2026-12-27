@@ -372,7 +372,7 @@ impl AppTheme {
             text: c("var(--mx-text)"),
             text_soft: c("var(--mx-text-soft)"),
             text_muted: c("var(--mx-text-muted)"),
-            text_time: c("var(--mx-text-time)"),
+            text_time: c("color-mix(in srgb, var(--mx-text-muted) 70%, var(--mx-accent))"),
             icon: c("var(--mx-icon)"),
             icon_muted: c("var(--mx-icon-muted)"),
             row_title: c("var(--mx-row-title-ink)"),

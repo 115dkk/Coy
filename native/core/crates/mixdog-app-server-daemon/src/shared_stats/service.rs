@@ -49,8 +49,9 @@ impl StatsService {
     }
 
     fn sharing(&self, standing: Standing) -> StatsSharing {
-        let asked = self.config.get(DESKTOP_STATS_ASKED) == Some(Value::Bool(true));
-        StatsSharing { offered: standing.offered, joined: standing.since.is_some(), asked, since: standing.since }
+        let joined = standing.since.is_some();
+        let asked = joined || self.config.get(DESKTOP_STATS_ASKED) == Some(Value::Bool(true));
+        StatsSharing { offered: standing.offered, joined, asked, since: standing.since, awaits: standing.awaits }
     }
 
     async fn standing(&self) -> Result<StatsSharing, CoreError> {
@@ -62,7 +63,7 @@ impl StatsService {
         let sharing = self.standing().await?;
         let figures = match params.input.period {
             None => Figures::default(),
-            Some(period @ (1 | 7 | 30)) => self.house.figures(period).await.map_err(|error| failed(DOMAIN, error))?,
+            Some(period @ (1 | 7 | 30)) => self.house.figures(period, params.input.held).await.map_err(|error| failed(DOMAIN, error))?,
             Some(_) => return Err(CoreError::InvalidParams { path: "input.period".into(), expected: "1, 7 or 30".into() }),
         };
         told(SharedStats { sharing, figures: figures.figures, checked_at: figures.checked_at, unreachable: figures.unreachable })
@@ -71,7 +72,10 @@ impl StatsService {
     async fn set(&self, req: &CoreRequest) -> Result<Value, CoreError> {
         let params: StatsSetStatsSharingParams = decode(req)?;
         let standing = self.house.set_sharing(params.enabled).await.map_err(|error| failed(DOMAIN, error))?;
-        self.config.write(DESKTOP_STATS_ASKED, true.into(), ConfigWriteMode::Replace).await.map_err(|error| failed(DOMAIN, error.to_string()))?;
+        // The choice is made by now: a mark that was not kept must not tell otherwise.
+        if let Err(error) = self.config.write(DESKTOP_STATS_ASKED, true.into(), ConfigWriteMode::Replace).await {
+            tracing::warn!("shared statistics: that the person was asked is not written down: {error}");
+        }
         told(self.sharing(standing))
     }
 

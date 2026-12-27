@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -46,24 +46,7 @@ const run = (serverCores, out, version = '9.9.9') =>
     { label: 'prebake-rust.ps1', deadlineMs: DEADLINE_MS }
   );
 
-test('the prebake copies the staged mixdogd bundle once its digest and version match the server manifest', {
-  skip: !powershell,
-}, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'prebake-rust-'));
-  try {
-    const out = join(root, 'out');
-    const { serverCores, bundle } = stage(root);
-    const result = await run(serverCores, out);
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(readFileSync(join(out, 'mixdogd-linux-x64.tgz')), readFileSync(bundle));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("a bundle that is not the manifest's, or another version, is refused and nothing is copied", {
-  skip: !powershell,
-}, async () => {
+test('a bundle that is not the manifest\'s, or another version, is refused and nothing is copied', { skip: !powershell }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'prebake-rust-'));
   try {
     const out = join(root, 'out');

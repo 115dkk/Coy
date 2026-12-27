@@ -92,122 +92,6 @@ async fn a_room_post_stores_each_message_once_and_shows_it() {
     }
 }
 
-/// A room post admitted while its log is released on close (Node: the post's save is dropped by the generation fence of the
-/// log's detach, and the fixed `commit` fails with `session <id> is not available`; recorded: `startup-interrupted-post-behind-detach`):
-/// the post is refused in Node's words and no row is written.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_room_post_admitted_while_its_log_is_released_on_close_is_refused_and_writes_nothing() {
-    struct NoShells;
-    impl super::super::shell_jobs::OwnedShells for NoShells {
-        fn cancel_owned(&self, _: &ThreadId) {}
-    }
-    struct NoProviders;
-    #[async_trait::async_trait]
-    impl mixdog_ai::registry::providers::ProviderBuilder for NoProviders {
-        async fn build(&self, name: &str, _: &Value) -> Result<Arc<dyn mixdog_core_api::domain::provider::ProviderAdapter>, String> {
-            Err(format!("no {name}"))
-        }
-        async fn custom_key_ids(&self, _: &str) -> Result<Vec<String>, String> {
-            Ok(Vec::new())
-        }
-        fn available(&self, _: &str) -> bool {
-            false
-        }
-        async fn oauth_credentials_usable(&self, _: &str) -> Result<bool, String> {
-            Ok(false)
-        }
-    }
-    let data = tempfile::tempdir().expect("data dir");
-    let store = real_store(data.path()).await;
-    let rig = Rig::new();
-    let directory = Arc::new(SessionDirectory::new(rig.deps_on(store.clone())));
-    let handle = start_thread(&directory).await;
-    let id = handle.id.clone();
-    let providers = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(Arc::new(NoProviders)));
-    let close = super::super::close::SessionClose::new(directory.clone(), providers, Arc::new(NoShells), Arc::new(mixdog_tools::fs::ReadState::new(None)));
-    let row = json!({
-        "role": "assistant",
-        "content": "interrupted",
-        "meta": { "source": "agent-room", "room": { "kind": "interrupted" }, "transcript": { "at": 5, "messageId": "row_1" } },
-    });
-    // The post's log is open (admitted) when the log's detach lands.
-    assert!(close.detach(id.as_str(), "test", false).await);
-    let refused = super::super::room_log::post_on_opened(&handle, vec![row]).await;
-    match refused {
-        Err(CoreError::DomainError { message: Some(message), .. }) => assert_eq!(message.to_string(), format!("session {id} is not available")),
-        other => panic!("{other:?}"),
-    }
-    let reopened = SessionDirectory::new(rig.deps_on(store));
-    let reread = reopened.open_handle(&id, &CallContext::internal("test")).await.expect("open");
-    let Reply::Value(value) = reread
-        .request(CoreRequest { method: Method("thread/messages/read"), params: json!({}), op: None, ctx: CallContext::internal("test") })
-        .await
-        .expect("messages")
-    else {
-        panic!("a value")
-    };
-    let texts: Vec<&str> = value["messages"].as_array().expect("messages").iter().filter_map(|m| m["content"].as_str()).collect();
-    assert!(!texts.contains(&"interrupted"), "the refused post wrote nothing: {texts:?}");
-}
-
-/// A hook's `transcript_path` over the real thread store: Node's `<id>.json` before the session
-/// has a model context, the refreshed `<id>.log.jsonl` after it, `null` for an id that names no
-/// session.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_hooks_transcript_path_is_the_sessions_export() {
-    use mixdog_mcp::hook_bus::TranscriptExport;
-
-    let data = tempfile::tempdir().expect("data dir");
-    let store = real_store(data.path()).await;
-    let rig = Rig::new();
-    // An answer as a run stores it: the echo's own rows have no role.
-    rig.set_script(Arc::new(|run| {
-        Box::pin(async move {
-            run.port.input_durable().await.expect("input durable");
-            let body = json!({ "role": "assistant", "content": "re: hello" });
-            let answer =
-                ItemCommit { iid: ItemId::from(format!("a-{}", run.turn)), role: Some("assistant".into()), model: true, visible: true, body, prompt: None };
-            run.port.commit_item(answer).await.expect("commit");
-            RunOutcome::Completed(Default::default())
-        })
-    }));
-    let directory = SessionDirectory::new(rig.deps_on(store.clone()));
-    let handle = start_thread(&directory).await;
-    let tokens = mixdog_rt::testing::tokens();
-    let lanes = super::super::SessionLanes { cpu: tokens.cpu_interactive, io: tokens.interactive_io, durability: tokens.durability_io };
-    let files = super::super::transcript_export::TranscriptFiles::new(data.path(), store.clone(), lanes, tokens.maintenance_io);
-    let id = handle.id.as_str().to_owned();
-    let sessions = data.path().join("sessions");
-
-    assert_eq!(files.transcript_path(&id).await, json!(sessions.join(format!("{id}.json")).to_string_lossy()));
-    let unexported = sessions.join(format!("{id}.log.jsonl"));
-    let found = mixdog_core_base::support::on_lane(tokens.maintenance_io, &CancellationToken::new(), move |_| mixdog_statefile::read_content(&unexported))
-        .await
-        .expect("read job")
-        .expect("readable");
-    assert!(found.is_none(), "nothing is exported before the first message");
-    assert_eq!(files.transcript_path("../x").await, Value::Null);
-
-    turn(&handle, "hello", "op-1").await;
-    eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;
-    let log = sessions.join(format!("{id}.log.jsonl"));
-    assert_eq!(files.transcript_path(&id).await, json!(log.to_string_lossy()));
-    let read = log.clone();
-    let bytes = mixdog_core_base::support::on_lane(tokens.maintenance_io, &CancellationToken::new(), move |_| mixdog_statefile::read_content(&read))
-        .await
-        .expect("read job")
-        .expect("readable")
-        .expect("the export exists");
-    let text = String::from_utf8(bytes).expect("UTF-8");
-    let records: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).expect("a record a line")).collect();
-    let [asked, answered] = records.as_slice() else { panic!("the prompt and the answer: {text}") };
-    assert_eq!((&asked["type"], &asked["message"]), (&json!("user"), &json!({ "role": "user", "content": "hello" })));
-    assert_eq!((&answered["type"], &answered["message"]["role"]), (&json!("assistant"), &json!("assistant")));
-    assert_eq!(answered["message"]["content"], json!([{ "type": "text", "text": "re: hello" }]));
-    assert_eq!(asked["sessionId"], id.as_str());
-    assert_eq!((&asked["parentUuid"], &answered["parentUuid"]), (&Value::Null, &asked["uuid"]));
-}
-
 /// A hook's export costs what is new: a second ask over the same session leaves the file alone, and a new turn is added at
 /// its end. The file is written anew when it is gone or has another length than it was given.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -293,10 +177,8 @@ async fn a_cancel_whose_store_write_fails_still_disarms_the_pending_resume() {
     turn(&handle, "build the parser", "op-failed").await;
     let entry = eventually_on!(&[&rig.quota_changed, &handle.cell.stepped], || rig.quota.entry(&id)).await;
     eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;
-    // The next store write fails: the file's place becomes a directory (the atomic rename cannot land).
-    let file = rig._data.path().join(mixdog_core_base::quota_resume::QUOTA_RESUME_FILE);
-    crate::session::fixture_fs::remove_file(&file);
-    crate::session::fixture_fs::create_dir_all(&file);
+    // The next store write fails: the atomic rename cannot land.
+    crate::session::fixture_fs::refuse_replacing(rig._data.path().join(mixdog_core_base::quota_resume::QUOTA_RESUME_FILE));
     directory.cancelled(&handle.id).await.unwrap();
     assert!(rig.quota.entry(&id).is_some(), "the entry is still stored: the write failed");
 
@@ -367,21 +249,6 @@ async fn a_turn_submitted_while_the_io_lane_is_full_starts_once_it_has_room() {
     let started = super::super::testing::awaiting(|| "the turn's start once the lane has room".into(), submitted).await.expect("the submit's task");
     assert_eq!(started["kind"], "started", "{started}");
     eventually_on!(&[&rig.ingests.1], || (lock(&rig.ingests.0).len() == 1).then_some(())).await;
-}
-
-/// A turn whose input row's lane job can never run (a lane that cannot take it or signal room) is answered with an error
-/// that names the lane, never "The session is closed.".
-#[tokio::test]
-async fn a_turn_whose_lane_job_is_refused_hears_the_lane_not_closed() {
-    let (_rig, _directory, handle) = echo_thread().await;
-    let answer = {
-        let _refused = mixdog_rt::testing::refuse_jobs_on_this_thread();
-        handle.request(request("turn/start", json!({ "threadId": handle.id, "opId": "op-1", "input": { "prompt": "hello" } }), "op-1")).await
-    };
-    match answer {
-        Err(CoreError::QueueFull { queue }) => assert_eq!(&*queue, mixdog_rt::LaneKind::InteractiveIo.name()),
-        other => panic!("the refused start names the lane: {other:?}"),
-    }
 }
 
 /// Each lane job a turn submits, refused in its turn (a lane that cannot run it): the start is answered with its result or

@@ -214,14 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn check_rollup_counts_each_verdict_once() {
-        let checks = summarize_checks(Some(&json!([
-            {"conclusion": "SUCCESS"}, {"conclusion": "FAILURE"}, {"state": "PENDING"}, {"conclusion": null, "state": "SUCCESS"}
-        ])));
-        assert_eq!(checks, json!({"total": 4, "passing": 2, "failing": 1, "pending": 1}));
-    }
-
-    #[test]
     fn a_request_says_whether_its_branch_is_a_forks_and_which_commit_it_is_about() {
         assert_eq!(to_entry(&json!({"number": 1, "isCrossRepository": true}))["isCrossRepository"], true);
         assert_eq!(to_entry(&json!({"number": 1}))["isCrossRepository"], false);

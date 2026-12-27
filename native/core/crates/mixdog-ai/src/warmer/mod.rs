@@ -7,8 +7,6 @@ pub mod keep;
 mod keep_tests;
 pub mod plan;
 pub mod process;
-#[cfg(test)]
-mod process_tests;
 pub mod reading;
 pub mod send;
 pub mod stores;

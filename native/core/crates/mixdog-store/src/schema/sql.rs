@@ -82,6 +82,3 @@ pub enum LedgerShape {
 
 /// Scripts that create a new v3 ledger, in order, in one transaction.
 pub const LEDGER_NEW_SCRIPTS: [&str; 2] = [LEDGER_V2_BASE, LEDGER_V3_DELTA];
-
-/// Object counts of a v3 ledger: tables, indexes with SQL, views, triggers.
-pub const LEDGER_V3_OBJECTS: (usize, usize, usize, usize) = (19, 7, 1, 31);

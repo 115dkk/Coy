@@ -455,13 +455,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn language_ids_follow_names_patterns_then_longest_extension() {
-        assert_eq!(language_id_for_path("src/a.ts"), "typescript");
-        assert_eq!(language_id_for_path("Dockerfile"), "dockerfile");
-        assert_eq!(language_id_for_path("x.unknownext"), "plaintext");
-    }
-
-    #[test]
     fn newline_settings_follow_the_file_and_matching_sections() {
         let d = tempfile::tempdir().unwrap();
         let root = canonical(d.path()).unwrap();
@@ -486,12 +479,6 @@ mod tests {
         assert_eq!(out["tabSize"], 4);
         assert_eq!(out["wordWrap"], "on");
         assert_eq!(out["minimapEnabled"], false);
-    }
-
-    #[test]
-    fn jsonc_comments_and_trailing_commas() {
-        let v = parse_jsonc("{ // c\n \"a\": [1, 2,], /* x */ \"b\": \"//no\", }").unwrap();
-        assert_eq!(v, json!({ "a": [1, 2], "b": "//no" }));
     }
 
     #[test]

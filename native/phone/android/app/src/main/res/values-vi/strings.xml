@@ -56,6 +56,7 @@
     <string name="close">Đóng</string>
     <string name="command_answer">Trả lời câu hỏi của lệnh</string>
     <string name="command_deaf">Với cách chạy hiện tại, lệnh không thể nhận câu trả lời.</string>
+    <string name="command_maybe">Có thể đang chờ nhập liệu</string>
     <string name="command_permissions">Quyền chạy lệnh</string>
     <string name="command_run_again">Khi chạy lại, lệnh sẽ hỏi tại đây.</string>
     <string name="command_waits">Lệnh đang chờ nhập</string>
@@ -266,6 +267,7 @@
     <string name="core_context_too_long">ngữ cảnh quá dài</string>
     <string name="core_conversation">Cuộc trò chuyện</string>
     <string name="core_conversation_history">Lịch sử trò chuyện</string>
+    <string name="core_conversations_without_your_messages">Cuộc trò chuyện không có tin nhắn của bạn</string>
     <string name="core_could_not_reach_host_through_proxy_code">Không thể kết nối tới %1$s qua %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Không thể kết nối tới nhà cung cấp</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Không thể tạo lại lời nhắc phiên sau khi tóm tắt cuộc trò chuyện.</string>
@@ -445,7 +447,7 @@
     <string name="core_for_single_tools">Theo từng công cụ</string>
     <string name="core_forbidden_commands">Lệnh bị cấm</string>
     <string name="core_fork_session">Tách phiên</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">Định dạng, lint và dọn dẹp mã trên nhiều ngôn ngữ.</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">Định dạng, lint và dọn dẹp mã, đồng thời loại bỏ các kiểm thử vô ích.</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s không còn được cung cấp — tiếp tục bằng %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s hiện được Google cung cấp dưới tên %2$s (chuyển hướng có hiệu lực từ %3$s; tính phí theo mức giá của %2$s).</string>
     <string name="core_from_reason_switched_to_to">%1$s: %2$s — đã chuyển sang %3$s.</string>
@@ -920,7 +922,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">Chạy ngầm để đặt tiêu đề cho các phiên và sắp xếp thông tin trong bộ nhớ.</string>
     <string name="core_worktree_management">Quản lý worktree</string>
     <string name="core_worktrees">Worktree</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">Viết, chạy và duy trì kiểm thử mà không làm quá tải máy.</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">Viết và chạy các kiểm thử mà một thay đổi cần, và tìm nguyên nhân khi chúng thất bại.</string>
     <string name="core_writing_code">Viết mã</string>
     <string name="core_writing_files_with_apply_patch">Ghi tệp bằng apply_patch</string>
     <string name="core_writing_files_with_edit">Ghi tệp bằng edit</string>

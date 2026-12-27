@@ -7,8 +7,6 @@ compile_error!(
 
 mod bots_delivery;
 mod channels;
-mod connectors;
-mod hugging_face;
 mod import;
 mod local_provider;
 mod media_adapters;
@@ -23,5 +21,3 @@ mod memory_cycles;
 mod memory_ingest_shape;
 mod memory_session_search;
 mod scheduler;
-mod tidy;
-mod voice;

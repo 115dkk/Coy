@@ -138,7 +138,7 @@ fn discard(data: &Path, entry: &Retired, attempt: &str) -> Option<String> {
     {
         return Some(blocker);
     }
-    housekeeping::prune_registration(common, &folder, true);
+    housekeeping::prune_registration(&housekeeping::store_mark(data), common, &folder, true);
     for registration in housekeeping::admin_registrations(common) {
         if signature_in(&registration.admin, attempt).is_some() {
             let _ = std::fs::remove_dir_all(&registration.admin);
@@ -253,6 +253,19 @@ impl Worktrees {
         })
     }
 
+    /// Whether a sub-agent may go on at `cwd`, where it worked or was put at `since`: `WORKTREE_MISSING` when the managed folder is
+    /// gone, which no agent makes again, or belongs to a worktree made later at the same place.
+    pub async fn checkout_for_agent(&self, cwd: &Path, since: i64, cancel: &CancellationToken) -> Result<(), ScmFailure> {
+        let (store, wanted) = (self.data_dir().join(STORE_DIR), cwd.to_path_buf());
+        let (managed, there) = on_lane(self.scm().lane, cancel, move || (lies_in(&store, &wanted), wanted.is_dir())).await?;
+        if !managed {
+            return Ok(());
+        }
+        let record = self.record_containing(cwd, cancel).await?;
+        let its_own = record.as_ref().is_none_or(|record| record.state == "ready" && record.created_at <= since);
+        if there && its_own { Ok(()) } else { Err(errors::missing(None, record.map(|record| record.id), Some(cwd.to_string_lossy().into_owned()))) }
+    }
+
     /// Makes the retired worktree of the owner's session again, if it has one.
     pub async fn restore_session_worktree(&self, owner: &Owner, cancel: &CancellationToken) -> Result<Option<WorktreeRecord>, ScmFailure> {
         match self.retired_of_session(&owner.session_id, cancel).await? {
@@ -352,7 +365,8 @@ impl Worktrees {
     /// One attempt, from the checks to the record: made whole, or taken back.
     async fn build(&self, entry: &Retired, top_level: &Path, cancel: &CancellationToken) -> Result<WorktreeRecord, ScmFailure> {
         let path = PathBuf::from(&entry.record.path);
-        if !on_lane(self.scm().lane, cancel, move || housekeeping::is_gone(&path)).await? {
+        let mark = housekeeping::store_mark(self.data_dir());
+        if !on_lane(self.scm().lane, cancel, move || housekeeping::is_gone_from(&mark, &path)).await? {
             return Err(occupied(&entry.record));
         }
         self.assert_branch_as_left(entry, cancel).await?;

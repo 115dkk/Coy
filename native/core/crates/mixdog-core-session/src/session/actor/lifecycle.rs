@@ -172,13 +172,14 @@ impl SessionActor {
     /// checked, a compaction runs, or any input is queued (`queued.length > 0`: one waiting for the previous turn to land, for the
     /// scheduled compaction to end or for a quota resume, which keeps Node's daemon up until the resume). The one input not counted
     /// is what the core's own hold keeps queued once nothing but the hold keeps it from starting: under Node's hold a client's submit
-    /// is refused and nothing queues, and counting it would hold the core the drain waits to see idle.
+    /// is refused and nothing queues, and counting it would hold the core the drain waits to see idle. Nor is any once the core
+    /// stops: it waits for the next start.
     pub(super) fn core_busy(&self) -> bool {
         self.turn_held()
             || self.goal_checking
             || self.goal_scheduled
             || self.compactions > 0
-            || (!self.restored_queue && (self.starts_gated() || self.core_hold() == StartHold::Open) && self.queue_holds_work())
+            || (!self.restored_queue && !self.core_stops() && (self.starts_gated() || self.core_hold() == StartHold::Open) && self.queue_holds_work())
     }
 
     /// The session's hold on the core follows [`Self::core_busy`], after every step.
@@ -196,17 +197,38 @@ impl SessionActor {
         &**self.core_busy_hold.get_or_insert_with(|| self.deps.core_work.busy(&self.id, title))
     }
 
+    /// Registers the running work `cancel` ends with the core's lifecycle: a confirmed stop aborts it with the reason the shutdown
+    /// that follows gives, so it reads the same whichever of the two comes first.
+    pub(super) fn abort_with_core(&mut self, cancel: &mixdog_agent::cancel::Cancel) -> Box<dyn Send + Sync> {
+        let (cancel, abort) = (cancel.clone(), mixdog_agent::cancel::Abort::core_stop(self.id.as_str()));
+        self.hold_core().run(Box::new(move || {
+            cancel.abort_with(&abort);
+        }))
+    }
+
     /// `evictable` (`retention.mjs`): unwatched with nothing live ([`Self::quiet`]) and not busy ([`Self::session_busy`]), with no
     /// in-core start waiting out the core's hold on it (`ControlCell::deferring`) or `turn_start` waiting on pre-admission gates,
-    /// and no side question waiting for its answer (an unload cancels it). The background work `sessionBusy` also counts is read
-    /// apart, off the actor ([`Self::on_idle_evict`]).
+    /// no side question waiting for its answer (an unload cancels it), and no request of another session waiting here
+    /// ([`Self::shows_waiting_request`]). The background work `sessionBusy` also counts is read apart, off the actor
+    /// ([`Self::on_idle_evict`]).
     fn evictable(&self) -> bool {
         self.quiet()
             && !self.session_busy()
             && !self.side_asks.in_flight()
+            && !self.shows_waiting_request()
             && self.cell.deferring.load(SeqCst) == 0
             && self.cell.starting_turns.load(SeqCst) == 0
             && !self.cell.retention.held()
+    }
+
+    /// The chat shows a request another session waits on: a question of one it handed work to (its answered copy carries `record`),
+    /// or on a room's log what the room's members wait on.
+    fn shows_waiting_request(&self) -> bool {
+        let sections = &self.projected.sections;
+        let handed = sections.approvals.as_ref().and_then(|approvals| approvals.handoff_questions.as_ref());
+        let room = sections.room_view.as_ref();
+        let members = room.and_then(|view| view.handoff_questions.as_ref());
+        room.is_some_and(|view| view.tool_approval.is_some()) || handed.into_iter().chain(members).flatten().any(|question| question.get("record").is_none())
     }
 
     /// Work that ends by itself is still under way: a delete, a turn's settle, a start, a Goal check, the run, a Project move
@@ -473,6 +495,7 @@ impl SessionActor {
             (!self.restored_queue && self.queue_holds_work(), "queued"),
             (!self.projected.approvals.is_empty(), "approvals"),
             (self.side_asks.in_flight(), "side-question"),
+            (self.shows_waiting_request(), "request-shown"),
             (self.turn_busy(), "turn-busy"),
             (self.pending_undo_blocking(), "pending-undo"),
             (self.goal_scheduled, "goal-scheduled"),

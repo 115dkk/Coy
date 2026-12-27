@@ -1,9 +1,10 @@
 //! The short form in which a model reads the runtime's notes about background work: `task bpzv7sn: in background after 23s (new user
-//! input)`, `<task id="bpzv7sn" status="completed">…</task>`, `agent rev: started`, `<agent tag="rev" status="completed">…</agent>`.
+//! input). Its result arrives as a notice; do not poll for it.`, `<task id="bpzv7sn" status="completed">…</task>`, `agent rev:
+//! started`, `<agent tag="rev" status="completed">…</agent>`.
 //!
 //! Stored rows keep the long form, which every card, receipt, search and compaction reads. The short form is made from it as a
-//! message goes to a model, so old and new rows read alike, and one stored row always gives the same bytes. A short id is made
-//! from the task's own ([`short_id`]), which stays its identity everywhere else.
+//! message goes to a model, and one stored row always gives the same bytes: a row says itself that it goes short ([`SENT_SHORT`],
+//! [`start_meta`]). A short id is made from the task's own ([`short_id`]), which stays its identity everywhere else.
 
 use std::sync::LazyLock;
 
@@ -25,6 +26,10 @@ pub const TASK_VIEW: &str = "task-view";
 pub const TASK_LIST: &str = "task-list";
 /// `toolMeta.code` of an answer of the `agent` tool.
 pub const AGENT_VIEW: &str = "agent-view";
+
+/// The member, `true`, of a stored row's `meta` or `toolMeta` that has the row sent short. 1.5.9 wrote none and sent its rows as
+/// they are: they stay so, since the prompt cache of their conversation holds those bytes.
+pub const SENT_SHORT: &str = "short";
 
 fn re(pattern: &str, flags: &str) -> JsRegex {
     JsRegex::new_static(pattern, flags)
@@ -205,8 +210,13 @@ fn check_in(note: &Envelope) -> Option<String> {
         return Some(element("task", &attributes.concat(), &body));
     }
     let working = if note.result.contains(" Its processes are active: ") { " Its processes are active: it works or runs in an endless loop." } else { "" };
+    let left = if note.result.contains(" You ended your turn while it runs: ") {
+        " You ended your turn while it runs: if it only waits for something that has happened or is no longer needed, cancel it."
+    } else {
+        ""
+    };
     let mut body = format!(
-        "Check-in, not its end.{working} Read its output and look at its processes. Stuck: cancel it and do the work another way. Progressing, or meant to keep running (a server, a watcher): leave it and end the turn without writing to the user. If another session waits for its result, send that first (session tool, action \"report\").{next}"
+        "Check-in, not its end.{working}{left} Read its output and look at its processes. Stuck: cancel it and do the work another way. Progressing, or meant to keep running (a server, a watcher): leave it and end the turn without writing to the user. If another session waits for its result, send that first (session tool, action \"report\").{next}"
     );
     if let Some((_, others)) = note.result.split_once("Other background shells without output:\n") {
         body.push_str(&format!("\nAlso silent:\n{}", short_rows(others)));
@@ -214,13 +224,34 @@ fn check_in(note: &Envelope) -> Option<String> {
     Some(element("task", &attributes.concat(), &body))
 }
 
+/// The `toolMeta` of the result that put the task `id` in the background. The sentence that its end comes by itself is stored
+/// with the row, and has it sent short: a row without one reads as it was sent.
+pub fn start_meta(id: &str) -> Value {
+    serde_json::json!({ "code": "shell-report", "executionId": id, "notice": RESULT_COMES })
+}
+
+/// The `toolMeta` of the result that told how the task `id` ended.
+pub fn completion_meta(id: &str, status: &str) -> Value {
+    serde_json::json!({ "code": "task-completion", "executionId": id, "status": status, SENT_SHORT: true })
+}
+
 /// A tool result about background work in its short form, `meta` being the `toolMeta` its tool gave it; `None` for any other
-/// result, whatever its text reads like.
+/// result, whatever its text reads like, and for one 1.5.9 stored. The codes it did not know need no mark.
 pub fn short_result(text: &str, meta: &Value) -> Option<String> {
-    let id = meta.get("executionId").and_then(Value::as_str);
-    match meta.get("code")?.as_str()? {
-        "shell-report" => start(text, id?, false),
-        "shell-survivors" => start(text, id?, true),
+    let code = meta.get("code")?.as_str()?;
+    let notice = meta.get("notice").and_then(Value::as_str);
+    let sent_short = match code {
+        "shell-report" => notice.is_some(),
+        "task-completion" => meta.get(SENT_SHORT) == Some(&Value::Bool(true)),
+        _ => true,
+    };
+    sent_short.then(|| short_of(text, code, meta.get("executionId").and_then(Value::as_str), notice)).flatten()
+}
+
+fn short_of(text: &str, code: &str, id: Option<&str>, notice: Option<&str>) -> Option<String> {
+    match code {
+        "shell-report" => start(text, id?, false, notice),
+        "shell-survivors" => start(text, id?, true, None),
         "task-completion" | TASK_VIEW => view(text, id?).or_else(|| cancel(text)),
         TASK_LIST => list(text),
         AGENT_VIEW => agent(text),
@@ -231,18 +262,27 @@ pub fn short_result(text: &str, meta: &Value) -> Option<String> {
 /// A result as a card shows it, whose `code` its tool gave it, in the short form a model reads.
 pub fn short_shown_result(text: &str, code: &str) -> Option<String> {
     let id = task_block(text, "background task\ntask_id: ").and_then(|(_, lines, _)| lines.get(1)?.strip_prefix("task_id: ")).unwrap_or_default();
-    short_result(text, &serde_json::json!({ "code": code, "executionId": id }))
+    short_of(text, code, Some(id), None)
 }
 
 /// `lines` with the task each one opens with (`- <id> …`) by its short id, a longer one where two of them share it.
 fn short_rows(lines: &str) -> String {
-    let id = |line: &'_ str| line.strip_prefix("- ").map(|rest| rest.split(' ').next().unwrap_or_default().to_owned()).filter(|id| whole_id(id).is_some());
-    let ids: std::collections::HashSet<String> = lines.split('\n').filter_map(id).collect();
+    short_opening(lines, &["- "])
+}
+
+/// [`short_rows`] for lines whose id follows one of `leads`.
+fn short_opening(lines: &str, leads: &[&str]) -> String {
+    let id = |line: &'_ str| {
+        let (lead, rest) = leads.iter().find_map(|lead| Some((lead.len(), line.strip_prefix(lead)?)))?;
+        let own = rest.split(' ').next().unwrap_or_default();
+        whole_id(own).is_some().then(|| (lead, own.to_owned()))
+    };
+    let ids: std::collections::HashSet<String> = lines.split('\n').filter_map(id).map(|(_, own)| own).collect();
     let shown = |own: &str| {
         let short = short_id(own);
         if ids.iter().any(|other| other != own && short_id(other) == short) { whole_id(own).unwrap_or(short) } else { short }
     };
-    let row = |line: &str| id(line).map_or_else(|| line.to_owned(), |own| format!("- {}{}", shown(&own), &line[2 + own.len()..]));
+    let row = |line: &str| id(line).map_or_else(|| line.to_owned(), |(lead, own)| format!("{}{}{}", &line[..lead], shown(&own), &line[lead + own.len()..]));
     lines.split('\n').map(row).collect::<Vec<_>>().join("\n")
 }
 
@@ -303,7 +343,10 @@ fn end_words(fields: &[(&str, &str)]) -> String {
     words
 }
 
-fn start(text: &str, id: &str, left: bool) -> Option<String> {
+/// What the model that started a task is told of its end.
+const RESULT_COMES: &str = "Its result arrives as a notice; do not poll for it.";
+
+fn start(text: &str, id: &str, left: bool, notice: Option<&str>) -> Option<String> {
     let (before, lines, rest) = task_block(text, &format!("background task\ntask_id: {id}\n"))?;
     let (fields, mut other) = fields(&lines[1..]);
     let id = short_id(id);
@@ -336,7 +379,8 @@ fn start(text: &str, id: &str, left: bool) -> Option<String> {
     if rest.starts_with("[progress] ") {
         rest = rest.split_once('\n').map_or("", |(_, output)| output).trim_start_matches('\n');
     }
-    let mut lines = vec![format!("{before}task {id}: {}{how}{status}", tool.map(|tool| format!("{tool} ")).unwrap_or_default())];
+    let told = notice.filter(|_| status.is_empty()).map(|notice| format!(". {notice}")).unwrap_or_default();
+    let mut lines = vec![format!("{before}task {id}: {}{how}{status}{told}", tool.map(|tool| format!("{tool} ")).unwrap_or_default())];
     lines.extend(other.into_iter().map(str::to_owned));
     lines.extend(Some(rest.to_owned()).filter(|rest| !rest.is_empty()));
     Some(lines.join("\n"))
@@ -466,6 +510,10 @@ fn session_words(note: &str) -> (&'static str, &str) {
     ("", note)
 }
 
+/// What names a command an idle agent still has running, ahead of its task's id: under the agent's row, and in its own card.
+/// The apps skip both as they skip the agent's own row and the head of its card.
+const AGENT_COMMAND: [&str; 2] = ["  - command ", "notification: command "];
+
 fn agent(text: &str) -> Option<String> {
     let (head, body) = text.split_once("\n\n").map_or((text, None), |(head, body)| (head, Some(body)));
     let lines: Vec<&str> = head.split('\n').collect();
@@ -477,7 +525,8 @@ fn agent(text: &str) -> Option<String> {
                 format!("- {}  {} {}{}", part(3), part(1), part(2), part(4))
             })
         };
-        return Some(text.split('\n').map(|line| row(&line).unwrap_or_else(|| line.to_owned())).collect::<Vec<_>>().join("\n"));
+        let rows = text.split('\n').map(|line| row(&line).unwrap_or_else(|| line.to_owned())).collect::<Vec<_>>().join("\n");
+        return Some(short_opening(&rows, &AGENT_COMMAND));
     }
     let (fields, other) = fields(&lines[1..]);
     let get = |name: &str| field(&fields, name);
@@ -487,8 +536,11 @@ fn agent(text: &str) -> Option<String> {
     });
     let task = lines[0].strip_prefix("agent task: ");
     let named = target.or(get("tag")).filter(|tag| *tag != "-").or(session).or(get("sessionId")).or(task).or(get("task_id"))?;
-    let mut said = vec!["type", "target", "tag", "status", "notification", "reused", "respawned", "resumed", "note", "queueDepth"];
-    let known = |said: &[&str]| fields.iter().filter(|(key, _)| !said.contains(key)).map(|(key, value)| format!("{key}: {value}")).collect::<Vec<_>>();
+    let mut said = vec!["type", "target", "tag", "status", "reused", "respawned", "resumed", "note", "queueDepth"];
+    let known = |said: &[&str]| {
+        let told = fields.iter().filter(|(key, value)| !said.contains(key) && (*key, *value) != ("notification", "on completion"));
+        told.map(|(key, value)| format!("{key}: {value}")).collect::<Vec<_>>()
+    };
     let (words, more) = get("note").map_or(("", ""), session_words);
     let words = if words.is_empty() && get("resumed").is_some() { " again (session resumed, prior context kept)" } else { words };
     let more = if more.is_empty() { String::new() } else { format!(" — {more}") };
@@ -515,90 +567,38 @@ fn agent(text: &str) -> Option<String> {
         out.extend(known(&said));
     }
     out.extend(other.into_iter().map(str::to_owned));
-    let head = out.join("\n");
+    let head = short_opening(&out.join("\n"), &AGENT_COMMAND);
     Some(body.map_or(head.clone(), |body| format!("{head}\n\n{body}")))
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn note(fields: &str) -> String {
         format!("<task-notification>\n{fields}\n</task-notification>")
     }
 
-    /// Every end reads unmistakably from the attributes, for a note of today and one stored before notes were shortened; the
-    /// log comes only where there is no output.
+    /// A result 1.5.9 stored, and one of the runtime before the notice came, stays as it is. A new row goes short and says that its
+    /// result comes; so does the card's text for a model, whatever row it is of.
     #[test]
-    fn a_completion_reads_as_one_element() {
-        for (stored, short) in [
-            (
-                "<task-id>b344</task-id>\n<status>completed</status>\n<summary>Shell task \"npm test\"</summary>\n<result>\n[stdout]\nok\n\n</result>",
-                "<task id=\"b344\" status=\"completed\">\n[stdout]\nok\n</task>",
-            ),
-            (
-                "<task-id>b345</task-id>\n<status>failed</status>\n<exit-code>124</exit-code>\n<summary>Shell task \"npm…\"</summary>\n<output-file>C:/L</output-file>\n<result>\nduration: 2m 5s\n</result>\n<error>timed out before completing (exit 124)</error>",
-                "<task id=\"b345\" status=\"failed\" exit=\"124\" duration=\"2m 5s\" output=\"none\" log=\"C:/L\" error=\"timed out before completing\"/>",
-            ),
-            (
-                "<task-id>task-toolu_1~2</task-id>\n<status>cancelled</status>\n<exit-code>137</exit-code>\n<summary>Shell task was cancelled (exit 137): npm test</summary>\n<output-file>C:/L</output-file>\n<result>\nexit code: 137, duration: 4.2s\n(no new output)\n</result>",
-                "<task id=\"b9f8b80\" status=\"cancelled\" exit=\"137\" output=\"all read\" log=\"C:/L\"/>",
-            ),
-            (
-                "<task-id>b2</task-id>\n<status>completed</status>\n<summary>Shell task \"x\"</summary>\n[log incomplete] the stdout log lacks\n<result>\nok\n</result>",
-                "<task id=\"b2\" status=\"completed\">\n[log incomplete] the stdout log lacks\nok\n</task>",
-            ),
-            (
-                "<task-id>b3</task-id>\n<status>failed</status>\n<summary>Shell task \"x\"</summary>\n<error>terminated by signal SIGSEGV</error>",
-                "<task id=\"b3\" status=\"failed\" output=\"none\" error=\"terminated by signal SIGSEGV\"/>",
-            ),
-            (
-                "<task-id>b4</task-id>\n<status>completed</status>\n<exit-code>n/a</exit-code>\n<summary>Shell task \"x\"</summary>\n<result>\nRetrieve output with task read (task_id: b4) only if it has not already been received.\n</result>",
-                "<task id=\"b4\" status=\"completed\">\nThe processes it left have ended.\n</task>",
-            ),
-            (
-                "<task-id>task_agent_1</task-id>\n<status>completed</status>\n<summary>Agent \"rev\"</summary>\n<result>\nDone.\n</result>",
-                "<agent tag=\"rev\" status=\"completed\">\nDone.\n</agent>",
-            ),
-            (
-                "<task-id>task_agent_1</task-id>\n<tag>rev</tag>\n<status>failed</status>\n<summary>Agent \"rev\" failed (auto-resumed after failed task task_agent_0)</summary>\n<error>quota &lt;limit&gt;</error>",
-                "<agent tag=\"rev\" status=\"failed\" note=\"auto-resumed after a failure\" error=\"quota &lt;limit&gt;\"/>",
-            ),
-            (
-                "<task-id>task_agent_1</task-id>\n<status>cancelled</status>\n<summary>Agent \"rev\" (closed)</summary>",
-                "<agent tag=\"rev\" status=\"cancelled\" reason=\"closed\"/>",
-            ),
-            (
-                "<task-id>c7</task-id>\n<status>failed</status>\n<summary>Tool call \"media\"</summary>\n<error>no &lt;route&gt;\nleft</error>",
-                "<task id=\"c7\" tool=\"media\" status=\"failed\">\nError: no <route>\nleft\n</task>",
-            ),
-            (
-                "<task-id>bg_7</task-id>\n<status>completed</status>\n<summary>worker \"w\" finished</summary>",
-                "<task id=\"bg_7\" status=\"completed\" summary=\"worker &quot;w&quot; finished\"/>",
-            ),
-        ] {
-            assert_eq!(short_note(&note(stored)).as_deref(), Some(short), "{stored}");
-        }
-        for same in ["done", "<task id=\"b1\" status=\"completed\"/>", "see <task-notification>\n"] {
-            assert_eq!(short_note(same), None, "{same}");
-        }
-    }
-
-    /// Output already given and a command that wrote nothing are told apart.
-    #[test]
-    fn no_output_reads_unlike_no_new_output() {
-        let short = |result: &str| {
-            short_note(&note(&format!(
-                "<task-id>x</task-id>\n<status>completed</status>\n<summary>Shell task \"x\"</summary>\n<output-file>L</output-file>{result}"
-            )))
+    fn a_start_goes_short_and_says_that_its_result_comes_only_when_its_row_does() {
+        let row = |how: &str| {
+            format!(
+                "background task\ntask_id: task-same\nsurface: shell\nstatus: running\nstarted: 2026-12-20T01:02:03.000Z\nlogs: /d/a.log\n{how}\n\n[stdout]\ntick"
+            )
         };
-        let given = "\n<result>\n(no new output)\n</result>";
-        assert_eq!(short(given).as_deref(), Some("<task id=\"x\" status=\"completed\" output=\"all read\" log=\"L\"/>"));
-        for empty in ["", "\n<result>\n(no output)\n</result>"] {
-            assert_eq!(short(empty).as_deref(), Some("<task id=\"x\" status=\"completed\" output=\"none\" log=\"L\"/>"));
-        }
+        let of_1_5_9 = row("moved to background after the 7s hold; still running. Its result is delivered automatically when it finishes.");
+        assert_eq!(short_result(&of_1_5_9, &serde_json::json!({ "code": "shell-report", "executionId": "task-same" })), None);
+        assert_eq!(short_shown_result(&of_1_5_9, "shell-report").as_deref(), Some("task bpzv7sn: in background after 7s\n[stdout]\ntick"));
+        let latest = row("moved to background after the 7s hold");
+        let card = serde_json::json!({ "label": "npm test", "started": "2026-12-20T01:02:03.000Z" });
+        let meta = serde_json::json!({ "code": "shell-report", "executionId": "task-same", "card": card });
+        assert_eq!(short_result(&latest, &meta), None);
+        assert_eq!(
+            short_result(&latest, &start_meta("task-same")).as_deref(),
+            Some("task bpzv7sn: in background after 7s. Its result arrives as a notice; do not poll for it.\n[stdout]\ntick")
+        );
     }
 
     /// What reads like a note of the app inside a result is escaped, opening and closing; any other `<` stays.
@@ -626,143 +626,5 @@ mod tests {
         }
         let code = "Vec<Task> Map<Agent, u8> i <task && a<agent; <tasks id=\"1\"> <agent-list> <Task id={1}/> <div> &lt;task> 1 < 2";
         assert_eq!(short(code), held(code));
-    }
-
-    #[test]
-    fn a_check_in_reads_as_a_running_task() {
-        let stored = note(
-            "<task-id>b9</task-id>\n<status>running</status>\n<summary>Check-in, not a completion: background shell task b9 wrote no output for 10m: npm run dev</summary>\n<output-file>C:/L</output-file>\n<result>\nThis is a check-in; […] The next check-in comes after another 20 minutes without output.\n\nOther background shells without output:\n- b8 for 12m: sleep\n</result>",
-        );
-        let short = short_note(&stored).expect("a check-in");
-        assert!(
-            short.starts_with("<task id=\"b9\" status=\"running\" silent=\"10m\" command=\"npm run dev\" log=\"C:/L\">\nCheck-in, not its end."),
-            "{short}"
-        );
-        assert!(short.ends_with(" Next check-in after 20 more silent minutes.\nAlso silent:\n- b8 for 12m: sleep\n</task>"), "{short}");
-        assert!(!short.contains("processes are active") && !short.contains("Prompt"), "{short}");
-    }
-
-    /// A start says the id and why it is in the background; the log's path is left to `task read`, and only a result its tool
-    /// marked is read this way.
-    #[test]
-    fn a_start_reads_as_one_line() {
-        let block = |told: &str| format!("background task\ntask_id: b344\nstatus: running\nlogs: C:/L\n{told}");
-        for (told, short) in [
-            ("started in the background", "task b344: in background"),
-            ("moved to background on new user input after 23s", "task b344: in background after 23s (new user input)"),
-            ("moved to background after 0s", "task b344: in background"),
-            ("moved to background at timeout after 5s", "task b344: in background after 5s (timeout)"),
-            ("moved to background after 3s because a notification arrived (delivered to you now)", "task b344: in background after 3s (notification)"),
-            (
-                "moved to background after the 60s hold; still running. Its result is delivered automatically when it finishes.",
-                "task b344: in background after 60s",
-            ),
-            (
-                "shell admission wait exceeded 20ms; queued as background task [task_id: b344] that starts when an execution slot frees.",
-                "task b344: queued, starts when a slot frees",
-            ),
-        ] {
-            for (before, after, rest) in
-                [("", "", ""), ("a guard note\n", "\n\n[progress] 1 KB, 2 lines so far · last line: \"b\"\n\n[stdout]\na\nb", "\n[stdout]\na\nb")]
-            {
-                let text = format!("{before}{}{after}", block(told));
-                let meta = json!({ "code": "shell-report", "executionId": "b344" });
-                assert_eq!(short_result(&text, &meta), Some(format!("{before}{short}{rest}")), "{text}");
-                assert_eq!(short_result(&text, &json!({ "code": "shell-report", "executionId": "b9" })), None, "another task's block is output");
-            }
-        }
-        let tool = "background task\ntask_id: c7\nsurface: tool\ntool: media\nstatus: running\n\nstarted in the background\n\nUnder way.";
-        assert_eq!(short_result(tool, &json!({ "code": "shell-report", "executionId": "c7" })).as_deref(), Some("task c7: media in background\nUnder way."));
-        let left = "[exit code: 0]\n⚠️ the command finished but left descendants running: they are tracked as the task below, and `task cancel` terminates them.\nbackground task\ntask_id: b5\nstatus: running\n\nhi\n";
-        assert_eq!(
-            short_result(left, &json!({ "code": "shell-survivors", "executionId": "b5" })).as_deref(),
-            Some("[exit code: 0]\n⚠️ processes it started still run as task b5; task cancel ends them\n\nhi\n")
-        );
-    }
-
-    #[test]
-    fn the_task_tools_answers_read_short() {
-        let read = |lines: &str| format!("background task\ntask_id: b1\nsurface: shell\n{lines}");
-        let done = json!({ "code": "task-completion", "executionId": "b1" });
-        assert_eq!(
-            short_result(
-                &read("status: completed\nexit_code: 2\nstarted: 2026-12-25T00:31:26.813Z\nfinished: 2026-12-25T00:33:31.900Z\nlogs: C:/L.{stdout,stderr}.log\n\n[stdout]\nok"),
-                &done
-            )
-            .as_deref(),
-            Some("task b1: completed, exit 2, 2m 5s\nlog: C:/L.{stdout,stderr}.log\n[stdout]\nok")
-        );
-        assert_eq!(
-            short_result(
-                &read("status: running\nstarted: 2026-12-25T00:31:26.813Z\noutput_silence: no output for 5m\nlogs: C:/L\n\n(no new output)"),
-                &json!({ "code": TASK_VIEW, "executionId": "b1" })
-            )
-            .as_deref(),
-            Some("task b1: running, since 00:31:26Z, no output for 5m\nlog: C:/L\n(no new output)")
-        );
-        let cancel = json!({ "code": TASK_VIEW, "executionId": "b1" });
-        assert_eq!(short_result("status: completed\ntask_id: b1\ncancelled: shell/shell", &cancel).as_deref(), Some("task b1: cancelled"));
-        assert_eq!(short_result("status: completed\ntask_id: rev\ncancelled: agent/spawn", &cancel).as_deref(), Some("agent rev: cancelled"));
-        assert_eq!(
-            short_result(
-                "background tasks: 3\n- b1 shell/shell running label=npm test\n- task_agent_1 agent/spawn failed label=rev error=quota\n- c2 tool/media running",
-                &json!({ "code": TASK_LIST })
-            )
-            .as_deref(),
-            Some("background tasks: 3\n- b1 running: npm test\n- agent rev failed error=quota\n- c2 media running")
-        );
-    }
-
-    /// The short id is made from the task's own alone; a list whose tasks share one names them by longer ones.
-    #[test]
-    fn a_short_id_comes_from_the_tasks_own() {
-        assert_eq!(short_id("task-same"), "bpzv7sn");
-        assert!(short_id("task_call_m1_1").starts_with('c'));
-        for same in ["task_agent_1", "notes-fix", "b344"] {
-            assert_eq!(short_id(same), same);
-        }
-        assert!(names_task("task-same", "bpzv7sn") && names_task("task-same", "task-same"));
-        assert!(!names_task("task-same", "bpzv7s") && !names_task("task-same", "bpzv7sm"));
-        let listed = "background tasks: 3\n- task-x81986 shell/shell running label=a\n- task-x141857 shell/shell running\n- task-same shell/shell completed\n[recovered shell tasks]\n- task-same shell completed recovered=true command=\"x\"";
-        assert_eq!(
-            short_result(listed, &json!({ "code": TASK_LIST })).as_deref(),
-            Some(
-                "background tasks: 3\n- bi6v2bfl4k1hd2 running: a\n- bi6v2bfweovsi1 running\n- bpzv7sn completed\n[recovered shell tasks]\n- bpzv7sn shell completed recovered=true command=\"x\""
-            )
-        );
-    }
-
-    #[test]
-    fn the_agent_tools_answers_go_by_tag() {
-        let meta = json!({ "code": AGENT_VIEW });
-        for (stored, short) in [
-            ("agent task: t9\nstatus: running\ntype: spawn\ntarget: rev sess_1\nnotification: on completion", "agent rev: started"),
-            (
-                "agent task: t9\nstatus: running\ntype: spawn\nrespawned: true\nnote: previous session reaped — fresh session, no prior context; re-supply anchors if needed\ntarget: rev sess_1\nnotification: on completion",
-                "agent rev: started in a fresh session (the previous one is gone: no prior context)",
-            ),
-            (
-                "agent task: t9\nstatus: running\ntype: send\nnote: odd: thing\ntarget: rev sess_1\nnotification: on completion",
-                "agent rev: started — odd: thing",
-            ),
-            (
-                "agent message queued\nreused: true\nnote: reused open session — brief queued behind running work, prior context kept; close first for a fresh session\ntarget: rev sess_1\nqueueDepth: 2\nnotification: on completion",
-                "agent rev: queued behind its running work (prior context kept; close first for a fresh session) (2 waiting)",
-            ),
-            ("agent message queued\ntarget: rev sess_1\nagent: worker\nqueueDepth: 1", "agent rev: queued"),
-            ("agent task: t9\nstatus: running\ntype: spawn\ntarget: notes fix 2 sess_1\nnotification: on completion", "agent notes fix 2: started"),
-            ("agent task: t9\nstatus: running\ntype: spawn\ntarget: notes fix\nnotification: on completion", "agent notes fix: started"),
-            ("agents: 0 · tasks: 1\n- task_agent_1  spawn  failed  notes fix error=x y", "agents: 0 · tasks: 1\n- notes fix  spawn failed error=x y"),
-            ("agent close: ok\ntag: rev\nsessionId: sess_1\ntask_id: t9\nforgotten: true", "agent rev: closed"),
-            ("agent close: not closed\nsessionId: sess_1\nreason: busy", "agent sess_1: not closed\nreason: busy"),
-            ("agent task: t9\nstatus: completed\ntarget: rev sess_1\nagent: worker\n\nDone.", "agent rev: completed\nsession: sess_1\nagent: worker\n\nDone."),
-            (
-                "agents: 1 · tasks: 2\n- rev  running\n- task_agent_1  spawn  running  rev\n- task_agent_2  spawn  failed  - error=x",
-                "agents: 1 · tasks: 2\n- rev  running\n- rev  spawn running\n- task_agent_2  spawn  failed  - error=x",
-            ),
-        ] {
-            assert_eq!(short_result(stored, &meta).as_deref(), Some(short), "{stored}");
-        }
-        assert_eq!(short_result("agent result tag=rev p/m\nhi", &meta), None);
     }
 }

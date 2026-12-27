@@ -16,9 +16,8 @@ export const CORE_INPUTS = [
   /^native\/core\//,
   // The libraries the core builds from these trees; mixdog-testkit native_mirrors reads their manifests and build scripts.
   /^native\/(mixdog-spawn|mixdog-patch|mixdog-graph|mixdog-secure-desktop)\//,
-  // mixdog-tools desktop/computer_recovery.rs reads the helper's sources; computer_gnome_extension.rs looks for
-  // native/gnome-extension above the executable, which in a test run is the checkout's.
-  /^native\/mixdog-computer\/src\//,
+  // mixdog-tools desktop/computer_gnome_extension.rs looks for native/gnome-extension above the executable, which in a test
+  // run is the checkout's.
   /^native\/gnome-extension\//,
   // The Gecko that the core downloads (docs/adr/0040).
   /^native\/coy-gecko\/version\.json$/,
@@ -60,7 +59,6 @@ export const INPUT_READERS = [
     inputs: /^packages\/protocol-client\/conformance\//,
     tests: ['mixdog-app-server-client', 'mixdog-connections', 'mixdog-protocol', 'mixdog-session-view'],
   },
-  { inputs: /^packages\/protocol-client\/src\/actions\//, tests: ['mixdog-session-view'] },
   // The launcher the daemon-lifecycle test imports, with the modules it imports.
   { inputs: /^packages\/protocol-client\/src\//, tests: ['mixdog-daemon-lifecycle'] },
   { inputs: /^package\.json$/, tests: ['mixdog-app-server-daemon', 'mixdog-cli', ...NODE_RUNTIME_TESTS] },
@@ -75,7 +73,6 @@ export const INPUT_READERS = [
       'mixdog-core-agents',
       'mixdog-core-config',
       'mixdog-core-domains',
-      'mixdog-core-replays',
       'mixdog-skill-scripts',
       ...NODE_RUNTIME_TESTS,
     ],
@@ -90,10 +87,8 @@ export const INPUT_READERS = [
     product: ['mixdog-services'],
   },
   { inputs: /^src\/runtime\/memory\/data\/runtime-manifest\.json$/, product: ['mixdog-import'] },
-  { inputs: /^src\/defaults\/skills\//, tests: ['mixdog-mcp'] },
-  { inputs: /^src\/defaults\/agents\.json$/, product: ['mixdog-core-config'], tests: ['mixdog-agent'] },
+  { inputs: /^src\/defaults\/agents\.json$/, product: ['mixdog-core-config'] },
   { inputs: /^src\/rules\/agent\//, product: ['mixdog-agent', 'mixdog-core-config', 'mixdog-tools'] },
-  { inputs: /^native\/mixdog-computer\/src\//, tests: ['mixdog-tools'] },
 ];
 
 /** The crates INPUT_READERS names for a path, or null when no entry does. */
@@ -178,10 +173,6 @@ export const REVIEWED = {
   'native/core/crates/mixdog-skill-scripts/tests/launch.rs': {
     reads: ['src/'],
     why: 'repo_file() of the shipped skill scripts',
-  },
-  'native/core/crates/mixdog-core-replays/tests/workflow/context.rs': {
-    reads: ['src/'],
-    why: 'the shipped workflow packs under src',
   },
   'native/core/crates/mixdog-daemon-lifecycle/src/discovery/tests.rs': {
     reads: ['packages/protocol-client/src/launch/ensure-core.mjs'],

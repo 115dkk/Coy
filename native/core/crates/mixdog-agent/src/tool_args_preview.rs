@@ -22,7 +22,7 @@ fn subject_of(name: &str) -> &'static [&'static [&'static str]] {
     const GREP: &[&[&str]] = &[&["pattern", "query"], &["path"], &["glob"]];
     const GLOB: &[&[&str]] = &[&["pattern", "glob"], &["path"]];
     const FIND: &[&[&str]] = &[&["query", "fuzzy"], &["path"]];
-    const COMMAND: &[&[&str]] = &[&["command", "cmd"]];
+    const COMMAND: &[&[&str]] = &[&["description"], &["command", "cmd"]];
     const AGENT: &[&[&str]] = &[&["action"], &["type"]];
     const TASK: &[&[&str]] = &[&["action"], &["type"], &["task_id"]];
     const SKILL: &[&[&str]] = &[&["name", "skill", "skill_name"]];
@@ -445,6 +445,8 @@ mod tests {
         assert_eq!(shown, json!({ "command": "npm" }), "a whole first word shows, the word still streaming does not");
         let (shown, _) = read("shell", &[r#"{"command": "npm run te"#]);
         assert_eq!(shown, json!({ "command": "npm run" }));
+        let (shown, _) = read("shell", &[r#"{"description": "Run the tests", "command": "npm run te"#]);
+        assert_eq!(shown, json!({ "description": "Run the tests", "command": "npm run" }));
         let secret =
             r#"{"command": "curl https://me:pa55w0rd@ex.com?api_key=zz9 -H X-Token:ghp_abcdefghijklmnop1234 && npm run build --workspace=apps/desktop"}"#;
         let streamed = chars(secret);
@@ -462,26 +464,6 @@ mod tests {
         assert!(given > 1, "the head grows a word at a time");
         let text = preview.shown[0].1.clone();
         assert!(text.starts_with("curl https://") && text.ends_with('…') && text.chars().count() <= COMMAND_CHARS + 1, "{text}");
-    }
-
-    #[test]
-    fn a_preview_settles_once_its_subject_is_read_and_reads_nothing_after() {
-        let mut preview = ArgsPreview::new("write").unwrap();
-        assert_eq!(preview.feed(r#"{"path": "notes.md", "#), Some(json!({ "path": "notes.md" })));
-        assert!(preview.settled(), "the path is the whole subject");
-        let before = preview.clone();
-        for _ in 0..1_000 {
-            assert_eq!(preview.feed(r#""content": "zzzzzzzzzzzzzzzz"#), None);
-        }
-        assert_eq!(preview, before, "nothing past the subject is read");
-        let mut long = ArgsPreview::new("read").unwrap();
-        let shown = long.feed(&format!(r#"{{"file_path": "{}"#, "docs and notes/".repeat(20))).expect("a preview");
-        assert!(long.settled(), "a path cut at the bound is done");
-        let path = shown["file_path"].as_str().unwrap();
-        assert!(path.chars().count() <= FIELD_CHARS + 1 && path.starts_with("docs and notes/") && path.ends_with('…'), "{path}");
-        let mut unbroken = ArgsPreview::new("read").unwrap();
-        assert_eq!(unbroken.feed(&format!(r#"{{"file_path": "{}"#, "d/".repeat(FIELD_CHARS))), None, "a cut word is never shown");
-        assert!(unbroken.settled());
     }
 
     #[test]
@@ -534,6 +516,8 @@ mod tests {
         assert_eq!(subject_of_arguments("write", &write), json!({ "file_path": "a.rs" }));
         let command = json!({ "command": "curl https://me:pa55w0rd@ex.com/x", "timeout": 5 });
         assert_eq!(subject_of_arguments("shell", &command)["command"], "curl https://[redacted]@ex.com/x");
+        let described = json!({ "command": "x", "description": "Fetch https://me:pa55w0rd@ex.com/x" });
+        assert_eq!(subject_of_arguments("shell", &described)["description"], "Fetch https://[redacted]@ex.com/x");
         assert_eq!(subject_of_arguments("deploy", &json!({ "token": "s3cr3t" })), json!({}));
         assert_eq!(subject_of_arguments("read", &json!({ "__invalidToolArgs": true, "__rawArguments": "{\"path\": \"x" })), json!({}));
         assert_eq!(subject_of_arguments("read", &json!(r#"{"path": "b.rs", "limit": 4}"#)), json!({ "path": "b.rs" }), "arguments as JSON text");

@@ -350,8 +350,8 @@ const BUILT_IN: [(&str, &str); 17] = [
     ("setup", "Configure models, tools, and application settings."),
     ("setup-guide", "Guide first setup and explain Coy concepts."),
     ("skill-creator", "Create, review, and improve reusable skills."),
-    ("code-tidy", "Format, lint, and tidy code across languages."),
-    ("test-suite", "Write, run, and maintain tests without overloading your machine."),
+    ("code-tidy", "Format, lint, and tidy code, and clear out useless tests."),
+    ("test-suite", "Write, run, and troubleshoot the tests a change needs."),
     ("visualize", "Show mockups, documents, and other results beside the chat."),
 ];
 

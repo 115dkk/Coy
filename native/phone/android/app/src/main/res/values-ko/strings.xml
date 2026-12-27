@@ -54,13 +54,14 @@
     <string name="channel_requests">허용 요청</string>
     <string name="channel_staying">연결 상태</string>
     <string name="close">닫기</string>
-    <string name="command_answer">커맨드 답변 입력</string>
-    <string name="command_deaf">지금 실행 상태로는 답할 수 없습니다.</string>
+    <string name="command_answer">답변 입력</string>
+    <string name="command_deaf">지금 상태에서는 입력할 수 없습니다.</string>
+    <string name="command_maybe">입력을 기다리는 것으로 보이는 커맨드</string>
     <string name="command_permissions">명령어 권한</string>
-    <string name="command_run_again">다시 실행하면 여기서 묻습니다.</string>
+    <string name="command_run_again">다시 실행하면 여기서 입력할 수 있습니다.</string>
     <string name="command_waits">입력을 기다리는 커맨드</string>
     <string name="command_yes_no">커맨드의 질문</string>
-    <string name="compacted">대화 압축 완료</string>
+    <string name="compacted">대화 압축됨</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
     <string name="computer_must_update">%1$s의 Coy를 업데이트하세요</string>
@@ -266,6 +267,7 @@
     <string name="core_context_too_long">컨텍스트 초과</string>
     <string name="core_conversation">대화</string>
     <string name="core_conversation_history">대화 기록</string>
+    <string name="core_conversations_without_your_messages">메시지를 보내지 않은 대화</string>
     <string name="core_could_not_reach_host_through_proxy_code">%2$s 프록시를 통해 %1$s에 연결할 수 없습니다(%3$s).</string>
     <string name="core_could_not_reach_the_provider">프로바이더에 연결할 수 없습니다</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">대화를 요약한 뒤 세션 프롬프트를 다시 구성하지 못했습니다.</string>
@@ -445,7 +447,7 @@
     <string name="core_for_single_tools">도구별 지침</string>
     <string name="core_forbidden_commands">금지</string>
     <string name="core_fork_session">세션 분할</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">다양한 언어의 코드를 포맷팅, 린트 및 정리합니다.</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">코드를 포맷하고 린트로 검사해 정리합니다. 필요 없는 테스트도 삭제합니다.</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s은(는) 더 이상 제공되지 않아 %2$s(으)로 계속 진행합니다.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s은(는) 이제 Google에서 %2$s(으)로 제공됩니다(%3$s부터 리디렉션 적용, %2$s 요금 적용).</string>
     <string name="core_from_reason_switched_to_to">%1$s (%2$s) — %3$s(으)로 전환했습니다.</string>
@@ -920,7 +922,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">백그라운드에서 세션 제목을 짓고 메모리를 정리합니다.</string>
     <string name="core_worktree_management">워크트리 관리</string>
     <string name="core_worktrees">워크트리</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">컴퓨터에 부담을 주지 않고 테스트를 작성, 실행, 관리합니다.</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">변경에 필요한 테스트를 작성하고 실행하며, 실패 원인을 찾습니다.</string>
     <string name="core_writing_code">코드 작성</string>
     <string name="core_writing_files_with_apply_patch">apply_patch로 파일 쓰기</string>
     <string name="core_writing_files_with_edit">edit로 파일 쓰기</string>
@@ -1317,7 +1319,7 @@
     <string name="tomorrow_at">내일 %1$s</string>
     <string name="try_again">다시 시도</string>
     <string name="turn_cancelled">취소됨</string>
-    <string name="turn_cancelled_after">%1$s 후 작업 취소됨</string>
+    <string name="turn_cancelled_after">%1$s 작업 후 취소됨</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
     <string name="typed_answer">답변</string>

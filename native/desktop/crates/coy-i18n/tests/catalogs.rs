@@ -46,6 +46,15 @@ fn placeholders(text: &str) -> Vec<&str> {
     names
 }
 
+/// Whether a form says everything that its key does. The one of a single thing may say it in words (`searched code once`).
+fn is_whole(key: &str, form: &str, single: bool) -> bool {
+    let (mut asked, given) = (placeholders(key), placeholders(form));
+    if single && !given.contains(&"count") {
+        asked.retain(|name| *name != "count");
+    }
+    asked == given
+}
+
 fn read_catalog(file: &str) -> HashMap<String, String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/i18n").join(file);
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
@@ -57,7 +66,7 @@ fn every_translation_preserves_placeholders_and_has_its_plural_forms() {
     let english = read_catalog("ui-plurals.json");
     let en = Strings::new(Locale::En);
     for (key, singular) in &english {
-        assert_eq!(placeholders(key), placeholders(singular), "en: {key}");
+        assert!(is_whole(key, singular, true), "en: {key}");
         assert_eq!(en.t(&format!("{key}_one")), singular.as_str());
         assert_eq!(en.t(&format!("{key}_other")), en.t(key));
     }
@@ -81,7 +90,7 @@ fn every_translation_preserves_placeholders_and_has_its_plural_forms() {
             } else {
                 assert_eq!(shown, *text, "{locale:?}: {key}");
             }
-            assert_eq!(placeholders(key), placeholders(text), "{locale:?}: {key}");
+            assert!(is_whole(key, text, key.ends_with("_one")), "{locale:?}: {key}: {text}");
             if let Some((base, "zero" | "one" | "two" | "few" | "many" | "other")) = key.rsplit_once('_') {
                 bases.insert(base.to_owned());
                 if !text.is_empty() {

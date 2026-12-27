@@ -8488,6 +8488,13 @@
             "null"
           ]
         },
+        "openPages": {
+          "description": "Opens a page for the person looking at it: answers a `setup/hostRequest` with `open`. A client without it is never sent one.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "optOutNotificationMethods": {
           "description": "Exact notification methods suppressed for this connection.",
           "items": {
@@ -12460,7 +12467,7 @@
           ]
         },
         "worktree": {
-          "description": "Today's `DesktopNewTaskWorktree`."
+          "description": "Today's `DesktopNewTaskWorktree`. `newWorktree`, beside a `branch` and only for a core whose `project/getProjectBranchMenu` says `acceptsNewWorktree`: `false` works in the checkout that holds the branch, else in the project folder switched to it (`create` makes it there), and never makes a worktree; `true` makes a worktree with a new branch that starts at `branch` and merges into it (with `create`: as without the field)."
         }
       },
       "type": "object"
@@ -18586,6 +18593,11 @@
     "RemoteCapabilities": {
       "description": "The features Node's relay announced to a phone in its challenge, each true when this core serves it. Node offered every flag but `nativePush` always; `nativePush` only while the relay could deliver a native push (`relayNativePlatforms().length > 0`).",
       "properties": {
+        "activityRailLayout": {
+          "default": false,
+          "description": "`desktop.activityRailLayout` is written: every item of the activity rail moves. A core without it stores the pins alone, even where its config still holds a layout.",
+          "type": "boolean"
+        },
         "browserDrive": {
           "description": "The remote browser pane may send the `viewport` control.",
           "type": "boolean"
@@ -19541,6 +19553,7 @@
         "remote": {
           "$ref": "#/definitions/RemoteCapabilities",
           "default": {
+            "activityRailLayout": false,
             "browserDrive": false,
             "browserFit": false,
             "browserInputOrder": false,
@@ -19762,6 +19775,10 @@
     "SharedStatsQuery": {
       "additionalProperties": false,
       "properties": {
+        "held": {
+          "description": "Answers with the figures kept and asks the server nothing; otherwise it is asked for the newest each time.",
+          "type": "boolean"
+        },
         "period": {
           "description": "Days the figures cover: 1, 7 or 30. Without it only `sharing` is answered and nothing is fetched.",
           "format": "uint32",
@@ -19792,7 +19809,7 @@
     "ShellPromptAction": {
       "oneOf": [
         {
-          "description": "Close the card; the command goes on waiting and shows none again.",
+          "description": "Close the card; the command goes on waiting, and a later question of it is shown.",
           "enum": [
             "dismiss"
           ],
@@ -19836,13 +19853,12 @@
           "enum": [
             "answered",
             "stopped",
-            "runInteractively",
-            "expired"
+            "runInteractively"
           ],
           "type": "string"
         },
         {
-          "description": "Closed by a person: this command shows no further card.",
+          "description": "Closed by a person: the command waits on, and its next question is shown.",
           "enum": [
             "dismissed"
           ],
@@ -21942,6 +21958,14 @@
       ],
       "type": "object"
     },
+    "StatsAwaits": {
+      "description": "`report`: the server has not taken the first report yet. `file`: it just has, and the published figures are about to follow.",
+      "enum": [
+        "report",
+        "file"
+      ],
+      "type": "string"
+    },
     "StatsGetSharedStatsParams": {
       "additionalProperties": false,
       "description": "Params of `stats/getSharedStats`.",
@@ -22048,6 +22072,17 @@
         "asked": {
           "description": "The person answered whether to take part, or put it off, on any client: the `desktop.statsAsked` of the `config` section, written with `config/value/write` or by an answer (`stats/setStatsSharing`).",
           "type": "boolean"
+        },
+        "awaits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/StatsAwaits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What is still on its way in the first two minutes after joining."
         },
         "joined": {
           "type": "boolean"
@@ -22906,6 +22941,13 @@
           "description": "Its conversation is gone.",
           "enum": [
             "orphan"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Conversations the person wrote nothing in, listed together as one nameless item.",
+          "enum": [
+            "unwritten"
           ],
           "type": "string"
         }

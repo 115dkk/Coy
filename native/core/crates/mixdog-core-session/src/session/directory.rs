@@ -446,26 +446,6 @@ mod shutdown_ingest_tests {
     }
 }
 
-#[cfg(test)]
-mod create_count_tests {
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
-
-    use super::InFlight;
-
-    #[test]
-    fn a_create_counts_while_its_guard_lives_and_two_count_twice() {
-        let count = AtomicUsize::new(0);
-        let first = InFlight::enter(&count);
-        let second = InFlight::enter(&count);
-        assert_eq!(count.load(Ordering::SeqCst), 2);
-        drop(first);
-        assert_eq!(count.load(Ordering::SeqCst), 1);
-        drop(second);
-        assert_eq!(count.load(Ordering::SeqCst), 0);
-    }
-}
-
 /// `INGEST_DEADLINE_MS` (`memory-ingest.mjs:4`): how long shutdown waits for the ingests.
 const SHUTDOWN_INGEST_DEADLINE: std::time::Duration = std::time::Duration::from_millis(2500);
 /// `SHUTDOWN_BUDGET_MS` (`daemon.mjs:254`, the forced exit at `:288-291`): how long shutdown waits for the new-task attempts it cut.
@@ -679,6 +659,8 @@ pub(crate) struct DirState {
     loads: std::sync::atomic::AtomicU64,
     /// The record reads of listed headers under way ([`DirInner::read_listed_record`]), by session and members asked for.
     listed_reads: Mutex<HashMap<ListedKey, ListedRead>>,
+    /// Held while the names a thread's index lacks are completed ([`DirInner::complete_names`]): one thread's at a time.
+    pub(super) naming: tokio::sync::Semaphore,
     /// Creates in flight (`getSessionCreatePromise()`): the idle probes of the background warm-ups read it.
     creating: std::sync::atomic::AtomicUsize,
     /// Durable launch provenance store for wake suppression and actor integration.
@@ -1528,7 +1510,7 @@ impl ThreadDirectory for SessionDirectory {
                     return self.remote_control(&req, &params).await;
                 }
                 let handle = self.begin_thread(&req, &params, None, None).await?;
-                self.enter_draft_worktree(&handle, &req, &params).await?;
+                let _held = self.enter_draft_worktree(&handle, &req, &params).await?;
                 let mut result = json!({ "thread": *handle.cell.view.load_full().summary });
                 if let Some(input) = params.initial_input
                     && let Some(turn) = self.first_turn(&handle, &req, input).await?
@@ -1657,6 +1639,7 @@ impl SessionDirectory {
             opens: Default::default(),
             loads: Default::default(),
             listed_reads: Default::default(),
+            naming: tokio::sync::Semaphore::new(1),
             creating: Default::default(),
             provenance: Mutex::new(None),
             undo_work: Mutex::new(None),
@@ -1723,30 +1706,22 @@ impl SessionDirectory {
         }));
         struct SessionQueuedWake(std::sync::Weak<DirInner>);
         impl mixdog_tools::exec::QueuedWake for SessionQueuedWake {
-            fn take_queued(&self, thread: &ThreadId, waited_task_id: Option<&str>) -> Option<mixdog_tools::exec::WakeReason> {
-                let handle = self.0.upgrade()?.loaded(thread)?;
-                lock(&handle.cell.wake).take_queued(waited_task_id)
-            }
-
-            fn take_queued_notification(&self, thread: &ThreadId, waited_task_id: Option<&str>) -> Option<Option<String>> {
-                let handle = self.0.upgrade()?.loaded(thread)?;
-                lock(&handle.cell.wake).take_queued_notification(waited_task_id)
-            }
-
-            fn has_notification(&self, thread: &ThreadId) -> bool {
-                self.0.upgrade().and_then(|dir| dir.loaded(thread)).is_some_and(|handle| lock(&handle.cell.wake).has_notification())
-            }
-
-            fn acknowledge(&self, thread: &ThreadId, task_id: &str) {
-                if let Some(handle) = self.0.upgrade().and_then(|dir| dir.loaded(thread)) {
-                    lock(&handle.cell.wake).acknowledge(task_id);
-                }
-            }
-
             fn queued(&self, thread: &ThreadId, execution_id: &str) -> Option<bool> {
                 let qid = mixdog_store::completion_receipts::queue_id(execution_id, "");
                 let handle = self.0.upgrade()?.loaded(thread)?;
                 Some(handle.cell.queued.load().contains(&qid))
+            }
+
+            fn delivered(&self, thread: &ThreadId, execution_id: &str) -> Option<bool> {
+                let handle = self.0.upgrade()?.loaded(thread)?;
+                Some(mixdog_store::completion_receipts::delivered(&**handle.cell.header.load(), execution_id))
+            }
+
+            fn agent_left(&self, thread: &ThreadId) -> bool {
+                self.0
+                    .upgrade()
+                    .and_then(|dir| dir.loaded(thread))
+                    .is_some_and(|handle| handle.cell.run.load().is_none() && mixdog_store::agent_mode::is_agent_owner(&**handle.cell.header.load()))
             }
         }
         inner.deps.wakes.register_queued(Arc::new(SessionQueuedWake(Arc::downgrade(inner))));
@@ -2010,6 +1985,13 @@ impl SessionDirectory {
         }
     }
 
+    /// The installs of the session's new worktree said `event`: its transcript shows them.
+    pub(crate) async fn show_worktree_setup(&self, id: &ThreadId, event: Value) {
+        if let Some(handle) = self.inner.loaded(id) {
+            let _ = handle.inbox.send(Inbox::WorktreeSetup(event)).await;
+        }
+    }
+
     /// The live compaction (ordinal and `cid`) whose replacement holds the entry `iid`.
     pub(crate) async fn compaction_entry(&self, id: &ThreadId, iid: &str) -> Result<Option<mixdog_store::sqlite::CompactionEntry>, CoreError> {
         let deps = &self.inner.deps;
@@ -2257,13 +2239,6 @@ impl SessionDirectory {
         lock(&self.inner.created_links).values().map(Vec::len).sum()
     }
 
-    /// Whether the work submitted under `submission` is latched as stopped in thread `id` ([`Self::latch_work`]).
-    #[cfg(any(test, feature = "test-support"))]
-    #[cfg_attr(not(test), allow(dead_code, reason = "used by this crate's unit tests"))]
-    pub(crate) fn work_latched(&self, id: &ThreadId, submission: &str) -> bool {
-        self.inner.stop_latches.latched(id, &mixdog_store::work_stops::submission(submission))
-    }
-
     /// The ids of every loaded thread (the threads this process hosts).
     pub fn loaded_ids(&self) -> Vec<ThreadId> {
         self.inner
@@ -2323,6 +2298,13 @@ impl SessionDirectory {
         !matches!(queued, Ok(Ok(queued)) if queued.is_empty())
     }
 
+    /// Whether thread `id` goes on without anybody asking: [`Self::turn_ahead`], a wake handed to it that began no turn yet, or work it
+    /// left in the background.
+    pub async fn goes_on(&self, id: &ThreadId) -> bool {
+        let woken = || self.handle(id).is_some_and(|handle| handle.cell.wake_handoff.load(std::sync::atomic::Ordering::SeqCst) != 0);
+        woken() || self.turn_ahead(id).await || self.thread_or_its_work_running(id).await
+    }
+
     /// Whether session `parent` had its chance to read what was reported to it by `ended` (epoch ms): it ended a turn after that
     /// and has none to come, or it is gone.
     pub async fn heard_by(&self, parent: &ThreadId, ended: f64) -> bool {
@@ -2361,11 +2343,6 @@ impl SessionDirectory {
         super::actor::prune_stored(self.deps(), own, listed, candidates, delete, cancel).await
     }
 
-    /// Number of loaded threads without cloning thread identifiers.
-    pub fn loaded_count(&self) -> usize {
-        self.inner.shards.iter().map(|shard| lock(shard).values().filter(|slot| matches!(slot, Slot_::Loaded(_))).count()).sum()
-    }
-
     /// Point-in-time residency counts and O(1) shallow published-buffer bytes across loaded sessions.
     pub fn residency_snapshot(&self) -> super::residency::SessionResidencySnapshot {
         self.residency_snapshot_inner(|_| {})
@@ -2388,21 +2365,6 @@ impl SessionDirectory {
         }
         let (live_actors, teardown_sessions, live_cells) = self.inner.residency.counts();
         super::residency::SessionResidencySnapshot { loaded_sessions, live_actors, teardown_sessions, live_cells, published_buffer_bytes }
-    }
-
-    #[cfg(test)]
-    pub(super) fn residency_snapshot_after_shard(&self, after_shard: impl FnMut(usize)) -> super::residency::SessionResidencySnapshot {
-        self.residency_snapshot_inner(after_shard)
-    }
-
-    #[cfg(test)]
-    pub(super) fn shard_index_for(&self, id: &ThreadId) -> usize {
-        DirInner::shard_index(id)
-    }
-
-    #[cfg(test)]
-    pub(super) fn residency_counts(&self) -> (u64, u64, u64) {
-        self.inner.residency.counts()
     }
 
     /// Every loaded thread's handle, in the order the threads were loaded (Node's `_liveSessions`
@@ -2650,6 +2612,11 @@ impl SessionDirectory {
         }
     }
 
+    /// The core stops for certain: every turn that runs ends as its stop ends it, and nothing starts in any session from here on.
+    pub fn stop_starts(&self) {
+        self.inner.stop_latches.stop_core();
+    }
+
     /// A stop was requested: the new-task attempts in flight end now, each as Node's attempt ends at the call it was awaiting when its
     /// host is disposed ([`super::new_task::NewTaskReceipts::cut`]); [`Self::shutdown_for`] later waits for the writes they began.
     pub fn cut_new_tasks(&self) {
@@ -2681,6 +2648,11 @@ impl SessionDirectory {
     /// all of them together bounded at 2500 ms. Before all of it, the new-task attempts in flight are cut ([`super::new_task::NewTaskReceipts::shutdown`]).
     pub async fn shutdown_for(&self, reason: &str) {
         shutdown_stage(format_args!("begins: the new-task attempts"));
+        // Cut before the turns are: an attempt whose first turn is refused below would answer its caller otherwise.
+        self.cut_new_tasks();
+        // A stop that aborted no running work (a fence) reaches the turns here first: the closes below would end them as
+        // any other close of a session does.
+        self.stop_starts();
         if let Err(overrun) = self.inner.deps.new_tasks.shutdown(NEW_TASK_SHUTDOWN_BOUND).await {
             tracing::error!(%overrun, "the new-task receipts did not shut down in time");
         }

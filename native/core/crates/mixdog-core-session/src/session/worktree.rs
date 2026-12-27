@@ -100,6 +100,7 @@ pub use self::worktree_host::LeadActivity;
 pub use self::worktree_host::LiveSession;
 pub use self::worktree_host::Move;
 pub use self::worktree_host::SessionView;
+pub use self::worktree_host::TerminalFolder;
 pub use self::worktree_host::Undo;
 pub use self::worktree_host::WorkspaceChange;
 pub use self::worktree_host::WorkspaceHost;
@@ -145,6 +146,7 @@ pub use self::worktree_state::replacement_session_cwd;
 pub use self::worktree_state::restore_workspace_after_resume;
 pub use self::worktree_state::workspace_for_project_selection;
 pub use self::worktree_texts::RECOVERY_TURN_REFUSAL;
+pub use self::worktree_texts::agent_folder_refusal;
 pub use self::worktree_texts::thrown_message;
 pub use mixdog_scm::worktree::errors::is_unsupported_repo_fallback;
 
@@ -173,6 +175,9 @@ pub struct RequestWorktree {
     pub prompt: String,
     pub tx_id: String,
     pub expected_revision: Option<u64>,
+    /// The branch the new worktree's own branch starts at and merges into, whoever has it checked out; without one the project
+    /// folder's.
+    pub base: Option<String>,
 }
 
 /// `selectBranch`: run in `branch`'s checkout.
@@ -238,6 +243,8 @@ enum Target {
     },
     Remove {
         force: bool,
+        /// The user asked for it in the app ([`Inner::take_unused`]).
+        by_user: bool,
     },
     /// Out of the managed worktree to the project folder, then to the Project folder `cwd`: the pending Project move
     /// `pending` carried out.
@@ -248,6 +255,9 @@ enum Target {
     },
 }
 
+/// Holds a new task's folder until its first turn runs there ([`AdmissionGate::expect_turn`]).
+type FirstTurn = Arc<Mutex<Option<TurnGuard>>>;
+
 #[derive(Default)]
 struct Options {
     expected_revision: Option<u64>,
@@ -256,6 +266,10 @@ struct Options {
     tx_id: String,
     name_hint: Option<String>,
     changes: Option<String>,
+    base: Option<String>,
+    /// No worktree is made: a branch no checkout holds is checked out in the project folder. What holds the folder for the first
+    /// turn goes in here.
+    in_place: Option<FirstTurn>,
 }
 
 struct Fields {
@@ -527,16 +541,16 @@ impl TurnAdmission for SessionWorkspaces {
 }
 
 impl SessionWorkspaces {
-    /// The admission of project-branch merges and folder cleanups; `actor` is the session
+    /// The admission of the project-branch merges and folder removals the user asks for in the app; `actor` is the session
     /// acting on its own checkout, whose own turn and workers its caller already checked.
     pub fn folder_admission(&self, actor: Option<&str>) -> Arc<dyn FolderAdmission> {
-        Arc::new(Admission { inner: self.inner.clone(), actor: actor.map(str::to_owned), hold_external: false })
+        Arc::new(Admission { inner: self.inner.clone(), actor: actor.map(str::to_owned), hold_external: false, by_user: true })
     }
 
     /// Admits and holds `folder` (including external linked checkouts) while per-project cleanup
     /// runs, blocking overlapping turns and readers until dropped.
     pub async fn admit_project_cleanup(&self, folder: &str) -> Result<mixdog_scm::worktree::branches::Admitted, ScmFailure> {
-        Admission { inner: self.inner.clone(), actor: None, hold_external: true }.admit(&[PathBuf::from(folder)], false).await
+        Admission { inner: self.inner.clone(), actor: None, hold_external: true, by_user: false }.admit(&[PathBuf::from(folder)], false).await
     }
 
     /// Read-only check matching [`Self::folder_admission`] without installing a mutating hold.
@@ -598,6 +612,11 @@ impl SessionWorkspaces {
         self.inner.branch_menu(session, cancel).await
     }
 
+    /// Whether each worktree of a branch menu's `occupancy` is in use.
+    pub async fn mark_in_use(&self, occupancy: &mut JsonValue, cancel: &CancellationToken) -> Result<(), ScmFailure> {
+        self.inner.mark_in_use(occupancy, cancel).await
+    }
+
     /// `getSessionWorktreeWork`: of `session_ids`, the ones owning a managed worktree whose
     /// removal would be refused without `force`.
     pub async fn session_worktree_work(&self, session_ids: &[String], cancel: &CancellationToken) -> Result<JsonValue, ScmFailure> {
@@ -609,13 +628,29 @@ impl SessionWorkspaces {
     }
 
     pub async fn select_branch(&self, session: &str, input: SelectBranch, own_turn: bool, cancel: &CancellationToken) -> Result<JsonValue, ScmFailure> {
-        self.inner.select_branch(session, input, own_turn, cancel).await
+        self.inner.select_branch(session, input, own_turn, None, cancel).await
     }
 
+    /// [`Self::select_branch`] of a new task that wants no worktree: a branch no checkout holds is checked out in the project folder.
+    /// Until the guard drops the folder stays on it.
+    pub(crate) async fn select_branch_in_place(
+        &self,
+        session: &str,
+        input: SelectBranch,
+        cancel: &CancellationToken,
+    ) -> Result<(JsonValue, Option<TurnGuard>), ScmFailure> {
+        let first_turn = FirstTurn::default();
+        let entered = self.inner.select_branch(session, input, false, Some(first_turn.clone()), cancel).await?;
+        let held = first_turn.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        Ok((entered, held))
+    }
+
+    /// The user's own merge in the app, with the cleanup it may ask for.
     pub async fn merge_workspace(&self, session: &str, input: MergeWorkspace, own_turn: bool, cancel: &CancellationToken) -> Result<JsonValue, ScmFailure> {
-        self.inner.merge_workspace(session, input, own_turn, cancel).await
+        self.inner.merge_workspace(session, input, own_turn, true, cancel).await
     }
 
+    /// The user's own removal in the app.
     pub async fn remove_worktree(
         &self,
         session: &str,
@@ -624,7 +659,7 @@ impl SessionWorkspaces {
         own_turn: bool,
         cancel: &CancellationToken,
     ) -> Result<JsonValue, ScmFailure> {
-        self.inner.remove_worktree(session, force, expected_revision, own_turn, cancel).await
+        self.inner.remove_worktree(session, force, expected_revision, own_turn, true, cancel).await
     }
 
     /// Makes the worktree the cleanup took again now, as the next turn of its conversation would.
@@ -644,17 +679,24 @@ impl Checkouts for Inner {
         let folder = PathBuf::from(folder);
         self.ops
             .on_disk(cancel, move || {
+                // The turn, its commands and its workers name their folder as the session does; a removal names the real one.
+                mixdog_scm::worktree::paths::learn(&folder);
                 let Ok(identity) = mixdog_scm::repo::discover(&folder) else { return Ok(None) };
                 let Some(top) = identity.work_tree else { return Ok(None) };
-                let key = |p: &std::path::Path| mixdog_scm::locks::path_key(p);
-                if key(&identity.git_dir) == key(&identity.common_dir) {
+                if same_path(&text(&identity.git_dir), &text(&identity.common_dir)) {
                     return Ok(Some(Checkout { top_level: text(&top), external: false }));
                 }
                 let entries = registry.read().map_err(|_| errors::busy(RefusalReason::WorkspaceAdmissionUnreadable))?;
-                let managed = entries.values().any(|r| key(std::path::Path::new(&r.path)) == key(&top));
+                let managed = entries.values().any(|r| same_path(&r.path, &text(&top)));
                 Ok(Some(Checkout { top_level: text(&top), external: !managed }))
             })
             .await?
+    }
+
+    async fn real(&self, folders: Vec<String>) -> Result<Vec<String>, ScmFailure> {
+        let named: Vec<PathBuf> = folders.iter().filter(|folder| !folder.is_empty()).map(PathBuf::from).collect();
+        let mut real = self.ops.wt.canonical_paths(named, &CancellationToken::new()).await?.into_iter();
+        Ok(folders.into_iter().map(|folder| if folder.is_empty() { folder } else { text(&real.next().expect("one path in, one out")) }).collect())
     }
 }
 
@@ -781,15 +823,16 @@ impl Inner {
 
 /// The agent tool's spawn admission over this runtime's gate (`spawn-prep.mjs:127`
 /// `enterWorkerSpawn`, `spawn-plan.mjs` `workspaceCwdLock`).
+#[async_trait]
 impl mixdog_agent::agent_tool::flow::world::SpawnAdmission for SessionWorkspaces {
     fn workspace_cwd_lock(&self, owner_ids: &[String]) -> Option<String> {
         let ids: Vec<&str> = owner_ids.iter().map(String::as_str).collect();
         self.inner.gate.workspace_cwd_lock(&ids)
     }
 
-    fn enter_worker_spawn(&self, owner_ids: &[String]) -> Result<Box<dyn Send>, String> {
+    async fn enter_worker_spawn(&self, owner_ids: &[String], cwd: &str) -> Result<Box<dyn Send>, String> {
         let ids: Vec<&str> = owner_ids.iter().map(String::as_str).collect();
-        match self.inner.gate.enter_worker_spawn(&ids) {
+        match self.inner.gate.enter_worker_spawn(&ids, cwd, &*self.inner).await {
             Ok(guard) => Ok(Box::new(guard)),
             Err(failure) => Err(thrown_message(&failure)),
         }

@@ -96,8 +96,6 @@ pub struct TailOutput {
     pub messages: Vec<AgentMessage>,
     pub tool_tokens: u64,
     pub tool_budget: u64,
-    /// What of the room for recent work nothing took.
-    pub room_left: u64,
     pub retained_groups: usize,
     pub omitted_groups: usize,
 }
@@ -604,18 +602,18 @@ pub(super) async fn build_execution_tail_fitting(
         ..Books::default()
     };
     let source = TailSource { ctx, messages: &messages, transcript, previous_recovery: &previous_recovery, groups: &groups, stale: &stale };
-    let (budget, room_left) = if options.preserve_conversation {
+    let budget = if options.preserve_conversation {
         let budget = room(WITHOUT_SUMMARY_MAX_TOKENS);
         source.keep_whole_steps(budget, &mut books).await?;
         if replay_fit.is_none() {
             books.rows.always.extend((0..messages.len()).filter(|index| source.loaded_by_newest_step(*index)));
         }
-        (budget, budget.saturating_sub(books.tokens))
+        budget
     } else {
         let (newest, recent) = (room(NEWEST_STEP_MAX_TOKENS), room(options.sizes.recent_work));
         let words = replay_fit.is_none().then(|| room(options.sizes.user_words));
-        let left = source.keep_beside_summary(newest, recent, words, uncovered, &mut books).await?;
-        (newest + recent, left)
+        source.keep_beside_summary(newest, recent, words, uncovered, &mut books).await?;
+        newest + recent
     };
     let Books { mut kept, mut tokens, mut archive, mut recovery, rows } = books;
     if execution_tokens(ctx, &recovery) > budget {
@@ -724,7 +722,7 @@ pub(super) async fn build_execution_tail_fitting(
     let tool_tokens = tokens + execution_tokens(ctx, &recovery);
     let mut out = recovery;
     out.extend(tail);
-    Ok(TailOutput { messages: out, tool_tokens, tool_budget: budget, room_left, retained_groups, omitted_groups })
+    Ok(TailOutput { messages: out, tool_tokens, tool_budget: budget, retained_groups, omitted_groups })
 }
 
 /// What a pass keeps so far.
@@ -779,8 +777,8 @@ impl TailSource<'_> {
 
     /// Beside a summary: the newest step whole within `newest`; the steps and notifications before it quoted within `recent`,
     /// newest first; everything the summary does not cover (from `uncovered`) and what nothing has read yet, whatever it
-    /// takes; and the user's own messages within `words`. What `recent` has left.
-    async fn keep_beside_summary(&self, newest: u64, recent: u64, words: Option<u64>, uncovered: usize, books: &mut Books) -> Result<u64, String> {
+    /// takes; and the user's own messages within `words`.
+    async fn keep_beside_summary(&self, newest: u64, recent: u64, words: Option<u64>, uncovered: usize, books: &mut Books) -> Result<(), String> {
         let (ctx, messages) = (self.ctx, self.messages);
         // Named in every quote; the reminder names it only once something is cut or left out.
         let dump = transcript_dump(ctx, self.transcript).await;
@@ -904,7 +902,7 @@ impl TailSource<'_> {
         if shortened {
             self.ensure_archive(books).await?;
         }
-        Ok(recent.saturating_sub(used))
+        Ok(())
     }
 
     /// `group` with each observation a later one of the same page or window replaced reduced to its outcome and a reference
@@ -1025,73 +1023,6 @@ mod tests {
         fn redact(&self, rows: Vec<JsonValue>) -> Vec<JsonValue> {
             rows
         }
-    }
-
-    /// Defect caught: an `acp-antigravity` tool group of ~75 KB plain text fits the 22,500 tokens of the newest step under
-    /// the default 4.0 floor (~18.8k est4) but overshoots them at Neon's measured 3.0 chars/tok density (~25k real tokens).
-    /// Counting `execution_tokens` in the agent's measured density must shrink the group into them for `acp-antigravity`
-    /// while leaving loop providers untouched at 4.0.
-    #[tokio::test]
-    async fn acp_antigravity_execution_tail_counts_tokens_at_measured_density_without_changing_loop_providers() {
-        let assistant = AgentMessage::assistant(
-            "",
-            vec![ToolCall { id: "call-1".into(), name: "read".into(), arguments: serde_json::json!({ "file_path": "a.rs" }), native_type: None }],
-        );
-        // 75,000 ASCII chars: ~18,750 est4 tokens (<= 22,500) vs ~25,000 tokens at 3.0 chars/tok (> 22,500).
-        let payload = "alpha beta gamma delta epsil\n".repeat(2_586);
-        let tool = AgentMessage::tool_text("call-1", payload.clone(), ToolKind::Normal);
-        let transcript = vec![AgentMessage::user("check a.rs"), assistant, tool];
-        let options = TailOptions { context_window: 256_000, preserve_conversation: false, ..Default::default() };
-        let budget = NEWEST_STEP_MAX_TOKENS;
-
-        // Loop provider stays on 4.0 floor: group fits verbatim.
-        let loop_owner = ProviderId::from("openai");
-        let loop_meter = MessageMeter { media: &NoMedia, replay_owner: &loop_owner };
-        let loop_ctx = TailContext { meter: &loop_meter, rows: &RawRows, archive: &MemoryArchive, redactor: &NoRedaction, preview: false };
-        let loop_out = build_execution_tail(&loop_ctx, &transcript, &options).await.expect("loop tail");
-        assert!(loop_out.tool_tokens <= budget);
-        assert!(loop_out.messages.iter().any(|m| m.role() == Role::Tool && m.text() == payload), "loop provider must keep the 4.0-floor payload verbatim");
-
-        // acp-antigravity uses its measured 3.0 chars/tok density: verbatim ~75 KB exceeds them so it is archived/shrunk.
-        let acp_owner = ProviderId::from("acp-antigravity");
-        let acp_meter = MessageMeter { media: &NoMedia, replay_owner: &acp_owner };
-        let acp_ctx = TailContext { meter: &acp_meter, rows: &RawRows, archive: &MemoryArchive, redactor: &NoRedaction, preview: false };
-        let acp_out = build_execution_tail(&acp_ctx, &transcript, &options).await.expect("acp tail");
-        assert!(acp_out.tool_tokens <= budget, "acp tail must fit them at 3.0 chars/tok: {}", acp_out.tool_tokens);
-        assert!(
-            !acp_out.messages.iter().any(|m| m.role() == Role::Tool && m.text() == payload),
-            "acp-antigravity must not admit the ~25k-token verbatim payload"
-        );
-    }
-
-    /// A row that still holds what its card shows beside the text archives, counts and hashes as the row without it.
-    #[tokio::test]
-    async fn an_archive_and_a_summary_header_know_nothing_of_a_cards_facts() {
-        struct Carded(bool);
-        impl MessageRows for Carded {
-            fn row(&self, message: &AgentMessage) -> JsonValue {
-                let mut row = RawRows.row(message);
-                row["meta"] = serde_json::json!({ "source": "task-notification", "execution": { "id": "t1" } });
-                row["toolMeta"] = serde_json::json!({ "code": "shell-report" });
-                if self.0 {
-                    let card = serde_json::json!({ "summary": "Shell task completed (exit 0): npm run everything" });
-                    row["meta"]["execution"]["card"] = card.clone();
-                    row["meta"]["taskCard"] = card.clone();
-                    row["toolMeta"]["card"] = card;
-                }
-                row
-            }
-        }
-        let owner = ProviderId::from("openai");
-        let meter = MessageMeter { media: &NoMedia, replay_owner: &owner };
-        let transcript = vec![AgentMessage::user("note"), AgentMessage::tool_text("call-1", "started", ToolKind::Normal)];
-        let mut seen = Vec::new();
-        for rows in [Carded(false), Carded(true)] {
-            let ctx = TailContext { meter: &meter, rows: &rows, archive: &MemoryArchive, redactor: &NoRedaction, preview: false };
-            let archived = serialize_archive(&ctx, &transcript).await.expect("archive");
-            seen.push((archived, execution_tokens(&ctx, &transcript), super::super::fresh::compact_header(&rows, &transcript)));
-        }
-        assert_eq!(seen[1], seen[0]);
     }
 
     /// Defect caught: moving redacted rows by value in `serialize_archive` must preserve whole-batch

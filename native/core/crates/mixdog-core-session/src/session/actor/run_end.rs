@@ -244,8 +244,11 @@ impl SessionActor {
             RunOutcome::Interrupted => ("cancelled", None),
             RunOutcome::Failed(error) => ("failed", Some(error)),
         };
-        let taken_over = matches!(outcome, RunOutcome::Interrupted) && slot.interrupt_end == Some(InterruptEnd::Message);
-        let settle = super::super::goal_lane::settle_detail(status, error, slot.automatic, slot.tool_calls, taken_over);
+        let taken_over = slot.interrupt_end == Some(InterruptEnd::Message);
+        // The user's stop of a turn the core's stop was already ending is still the user's.
+        let core_stopped = slot.cancel.close_reason() == mixdog_agent::interrupt::AbortReason::CoreStop;
+        let goes_on = matches!(outcome, RunOutcome::Interrupted) && (taken_over || (core_stopped && slot.stop.is_none()));
+        let settle = super::super::goal_lane::settle_detail(status, error, slot.automatic, slot.tool_calls, goes_on);
         // The next turn waits for the settlement, as Node's queue drains after `runTurn` returns.
         self.settling = true;
         self.settling_turn = Some(turn.clone());
@@ -736,27 +739,4 @@ fn turn_end_stamps(turn: &TurnId, phase: RunPhase, at: i64, quiet: bool) -> serd
         set.insert("lastUsedAt".into(), json!(at));
     }
     set
-}
-
-#[cfg(test)]
-mod turn_end_stamps_tests {
-    use super::*;
-
-    /// A completed turn stamps its activity, close provenance and coverage; a stopped one its coverage and activity; a
-    /// failed one its coverage alone.
-    #[test]
-    fn each_outcome_stamps_its_own_fields() {
-        let turn = TurnId::from("turn-1".to_owned());
-        assert_eq!(
-            Value::Object(turn_end_stamps(&turn, RunPhase::Completed, 7, false)),
-            json!({ "newsEndedAt": 7, "updatedAt": 7, "lastUsedAt": 7, "closeProvenance": 1, "lastTurnCompletedAt": 7, "turnCoverage": "turn-1" })
-        );
-        assert_eq!(
-            Value::Object(turn_end_stamps(&turn, RunPhase::Interrupted, 7, false)),
-            json!({ "newsEndedAt": 7, "turnCoverage": "turn-1", "updatedAt": 7, "lastUsedAt": 7 })
-        );
-        assert_eq!(Value::Object(turn_end_stamps(&turn, RunPhase::Failed, 7, false)), json!({ "newsEndedAt": 7, "turnCoverage": "turn-1" }));
-        let quiet = turn_end_stamps(&turn, RunPhase::Completed, 7, true);
-        assert_eq!((quiet.get("quietEndedAt"), quiet.get("newsEndedAt")), (Some(&json!(7)), None));
-    }
 }

@@ -24,17 +24,18 @@ alt: Uma aba de conversa sendo arrastada da janela principal para sua própria j
 open: window:conversation
 -->
 
-Esta versão permite personalizar o campo de mensagem no PC e no celular, abrir conversas e ferramentas no modo de janela separada e recolher o trabalho de cada turno em uma única linha acima da resposta.
+Esta versão permite personalizar o campo de mensagem e o menu esquerdo no PC e no celular, abrir conversas e ferramentas no modo de janela separada e recolher o uso de ferramentas em uma única linha acima da resposta.
 
 ### Novos recursos
 
-- **Exibição da resposta** — Adicionada a opção de recolher o trabalho de cada turno em uma única linha acima da resposta, com o tempo decorrido e o número de ferramentas. Escolha “Concisa” (padrão), “Completa” ou “Só a resposta” em Configurações → Geral → Exibição da resposta.
-- **Exibição do raciocínio** — Adicionada a opção de manter o raciocínio do modelo recolhido acima da resposta para expandir quando precisar.
+- **Exibição da resposta** — Adicionada a opção de escolher “Concisa” (padrão) ou “Completa” em Configurações → Geral → Exibição da resposta. Quando recolhida, uma única linha acima da resposta exibe apenas as ferramentas — a ferramenta em execução ou, ao concluir, o que foi feito como arquivos editados, comandos executados e arquivos lidos com o total de linhas adicionadas e removidas —; ao clicar, todo o trabalho se expande conectado por uma linha, incluindo o raciocínio, enquanto o andamento, a espera de agentes e o horário de conclusão aparecem abaixo da resposta.
+- **Exibição do raciocínio** — Adicionada a opção de ver o raciocínio do modelo. Ele fica oculto quando recolhido e aparece junto ao restante do trabalho ao expandir a linha de trabalho acima da resposta.
 - **Armazenamento** — Adicionada a seção Configurações → Armazenamento para ver o que ocupa espaço, conferir uma prévia do que será removido e limpar itens um a um ou com “Limpar tudo”. Novos downloads e a geração de imagens ou vídeos também pausam quando o espaço livre em disco fica baixo.
-- **Estatísticas** — Adicionada a janela Estatísticas para comparar modelos populares, assinaturas e desempenho. Ela inclui apenas usuários que aceitam o aviso único “Participar das estatísticas” (desativado até você concordar), nunca coleta dados pessoais, chats, código ou arquivos e abre cada página assim que houver participantes suficientes.
+- **Estatísticas** — Adicionada a janela Estatísticas para comparar modelos populares, todas as contas de assinatura conectadas e o desempenho, incluindo um gráfico de linhas de desempenho ao longo do tempo com escolha da métrica e de 1, 7 ou 30 dias; um pop-up pergunta uma única vez se você quer participar, contabilizando seus últimos 7 dias imediatamente e exibindo os números desde o primeiro participante. Coleta apenas números de uso — nunca dados pessoais nem o conteúdo de chats, código ou arquivos — e você pode desativar sua participação em Configurações → Geral a qualquer momento, enquanto o número de conexões e a versão do aplicativo são contabilizados independentemente da participação.
 - **Layout do campo de mensagem** — Adicionados layouts separados para o campo de mensagem no PC e no celular, bem como para Nova tarefa e chats. Em Configurações → Campo de mensagem, escolha entre Uso, Contexto, Horário, Projeto, Outras conversas, PR, Resultados, Agendamentos e Studio; cada item abre logo acima do campo de mensagem.
 - **Modo de janela separada** — Adicionadas janelas separadas para conversas, terminal, navegador, Visualizar, Studio e Configurações, até em outro monitor. Arraste uma aba ou o título de um painel para fora para abrir e de volta para retornar; fechar a janela de um terminal destacado encerra o terminal (#420).
 - **Painéis flexíveis** — Adicionada a opção de empilhar, reordenar e destacar painéis como Arquivos e Uso entre painéis laterais e divisões arrastando seus ícones ou títulos.
+- **Layout do menu esquerdo** — Adicionada a opção de arrastar os itens do menu esquerdo da tela principal e “Uso” no PC e no celular para reordená-los, ocultá-los em “Mais” e trazê-los de volta. Em “Mais”, “Restaurar a disposição padrão” volta à organização inicial.
 - **Documentos Hangul** — Adicionados leitura, preenchimento de campos e células de tabela, edição de texto e salvamento de arquivos `.hwp` e `.hwpx`. Cópias de distribuição são somente leitura; arquivos com senha e DRM não são suportados (#463, #391).
 - **Abertura de links de arquivos** — Adicionada a escolha entre abrir links de arquivos no Mixdog ou no seu aplicativo padrão. Escolha uma vez e os próximos links abrem lá diretamente; arquivos executáveis continuam pedindo confirmação.
 - **Arquivos grandes e mídia** — Adicionada a leitura por partes de PDFs com mais de 10 páginas, arquivos de texto grandes e ZIPs conforme o modelo precisa. Modelos compatíveis também aceitam áudio e vídeo abaixo de 20 MB, e celulares agora podem enviar todos os tipos de arquivo que um PC envia (#538, #354).
@@ -46,30 +47,43 @@ Esta versão permite personalizar o campo de mensagem no PC e no celular, abrir 
 
 ### Alterações
 
-- Comandos de terminal aguardando entrada (como `sudo`, senhas ou `y/n`) agora perguntam no mesmo estilo de cartão dos cartões de aprovação para que você possa responder na hora.
+- Quando um comando de terminal aguarda entrada (como `sudo`, senhas ou `y/n`), agora aparece acima do campo de mensagem um cartão explicando o que informar e por quê, para que você possa responder na hora. Se não estiver claro se há entrada pendente, um aviso aparece primeiro acima do campo de mensagem e você pode tocar nele para responder.
 - Atualizações que incluem novos recursos agora abrem uma vez um pequeno pop-up mostrando os destaques.
 - Pop-ups, campos de texto, caixas de seleção e botões agora compartilham um visual consistente no PC e no celular.
-- Os cartões de aprovação agora perguntam em linguagem simples e mostram o comando ou o conteúdo primeiro. PC e celular mantêm “Negar”, “Permitir sempre” e “Permitir uma vez” lado a lado e nunca destacam uma ação irreversível.
+- Linhas, cartões e listas de comandos agora mostram no seu idioma o que o comando faz em vez do comando bruto. As solicitações de aprovação continuam exibindo o comando original.
+- Os cartões de aprovação agora perguntam em linguagem simples e mostram o comando ou o conteúdo primeiro. Ao lado de “Negar” e “Permitir uma vez”, há no máximo um botão para manter a permissão, como “Permitir nesta conversa”, conforme a solicitação; nenhuma ação irreversível é destacada.
 - As sessões no PC agora abrem em “Aba única” por padrão para economizar memória; volte para “Várias abas” em Configurações → Exibição → Abas de sessão.
 - Conversas reabertas agora carregam primeiro as mensagens visíveis, e o aplicativo móvel exibe na hora sua última conversa local criptografada e a lista de chats enquanto se conecta ao PC.
-- Em comandos longos, o agente verifica o andamento de vez em quando e fica em silêncio quando não há nada a informar. A lista em segundo plano mostra comandos apenas após 5 segundos.
+- Em comandos longos, o agente verifica o andamento de vez em quando e fica em silêncio quando não há nada a informar. A lista em segundo plano mostra comandos apenas após 5 segundos. Quando um comando em segundo plano ou um agente termina, o resultado é informado brevemente uma única vez na conversa para consumir menos da sua cota.
 - Saídas longas de comandos, resultados extensos de busca e imagens antigas foram ajustados para consumir menos da sua cota, preservando falhas e totais finais.
-- Em Contexto, os valores de tokens por seção ficam mais próximos do uso real quando suportado e não mostram mais o sinal de aproximação antes dos números.
+- Depois de compactar uma conversa, os arquivos e skills em que você estava trabalhando são recarregados automaticamente para continuar sem reler o mesmo conteúdo. O tempo de espera para resumir conversas longas também aumentou para até 10 minutos, reduzindo interrupções durante a compactação.
+- Em Contexto, os valores de tokens por seção ficam mais próximos do uso real quando suportado e não mostram mais o sinal de aproximação antes dos números; além disso, o espaçamento e o rodapé da janela Contexto foram ajustados.
+- O rótulo dos valores calculados pelo preço de tabela foi padronizado em todo o aplicativo como “Valor API”.
 - A lista Uso e Configurações → Provedores agora compartilham uma mesma ordem personalizada de provedores; arraste os nomes dos provedores para reordenar.
 - A seleção automática de skills agora lê até 250 caracteres da descrição de cada skill em vez de 100 (#570).
+- O Studio no celular passou a ter o layout de uma conversa, reunindo no topo as ferramentas de tamanho, seleção e limpeza, e exibe imagens grandes com nitidez em vez de borradas.
+- O menu de branches de “Nova tarefa” agora inclui a caixa “Nova worktree” para criar uma worktree com nome legível de duas palavras — compartilhada pela conversa e seus agentes — apenas quando marcada ou solicitada, mantendo as worktrees sem uso recolhidas.
+- A limpeza de worktrees agora considera quando a pasta foi usada pela última vez, remove várias worktrees de uma vez em Configurações → Worktrees e ignora qualquer worktree ainda em uso.
+- As respostas em streaming agora deslizam para cima com suavidade enquanto novas palavras surgem gradualmente, animações repetitivas como indicadores de carregamento rodam de forma fluida e as linhas de ferramentas abrem e fecham juntas.
 
 ### Correções de bugs
 
+- Corrigida a lentidão ao digitar no campo de mensagem na visualização dividida e enquanto uma resposta estava em andamento, incluindo digitação em coreano e japonês.
+- Corrigido o problema em que, durante tarefas longas, as etapas concluídas não eram marcadas na lista de tarefas à medida que terminavam e etapas concluídas por um agente podiam ser informadas como pendentes; agora a lista acompanha o progresso real.
 - Corrigido o indicador de conclusão do agente que sumia e reaparecia.
 - Corrigida a falha ao abrir o Visualizar depois de o aplicativo ficar aberto por muito tempo.
 - Corrigidas memórias de conversas excluídas que permaneciam, valores sensíveis aparecendo na saída e comportamento inconsistente ao editar documentos repetidamente ou usar abas de terminal compartilhadas (#702).
+- Corrigido o problema em que encerrar ou atualizar o aplicativo descartava mensagens aguardando na fila e pausava um objetivo ativo; agora ambos continuam após reiniciar (#705).
+- Corrigido o problema em que mensagens devolvidas ao campo de mensagem perdiam anexos com o mesmo nome ou misturavam detalhes de imagem ao texto.
+- Corrigido o problema em que, em conversas longas, o painel Alterações exibia “Este arquivo é grande demais para ser exibido aqui.” mesmo para arquivos pequenos recém-alterados.
 - Corrigida uma entrada de 0.0% que aparecia rapidamente e sumia na lista Contexto, deixando um espaço em branco.
 - Corrigido o problema em que itens criados, editados ou excluídos em Bots, Projetos, Agendamentos, Webhooks ou Skills no celular não apareciam no PC (e vice-versa) até reabrir a tela; agora as alterações aparecem na hora.
-- Corrigidas listas suspensas no navegador integrado que não abriam ou não selecionavam itens, além de travamentos na tela do celular em conexões lentas ou permanência da página anterior após trocar de aba.
+- Corrigidas listas suspensas no navegador integrado que não abriam ou não selecionavam itens, endereços `localhost` e IP digitados na barra de endereços que falhavam por abrir em `https`, além de travamentos na tela do celular em conexões lentas ou permanência da página anterior após trocar de aba.
 - Corrigidas conversas que paravam com erro após trocar de provedor, conta ou modelo no meio do chat.
-- Corrigida a falha de chaves da OpenAI API de organizações não verificadas em modelos de raciocínio.
+- Corrigida a falha de chaves da OpenAI API de organizações não verificadas em modelos de raciocínio, e a falha de provedores personalizados no endpoint compatível com OpenAI do Google assim que um modelo Gemini usava uma ferramenta.
+- Corrigido o cálculo incorreto de alguns valores de Valor API, incluindo buscas na web, entrada de áudio, modo rápido, solicitações longas do Grok Fast e imagens criadas com assinatura do ChatGPT. Valores anteriores que os registros mostram estarem errados, como buscas na web contadas duas vezes ou tarifa incorreta, também são corrigidos uma única vez.
 - Corrigidas as teclas do terminal ilegíveis no tema claro do celular e o tema escuro que não era aplicado ao campo de mensagem móvel.
-- Corrigidos os saltos na posição de leitura ao redimensionar a janela, enquanto uma resposta longa é escrita ou quando uma ferramenta ou resposta termina, além do texto que continuava se movendo após rolar um pouco para cima durante uma resposta.
+- Corrigidos os saltos na posição de leitura ao redimensionar a janela, ao enviar uma mensagem, ao iniciar ou encerrar uma ferramenta ou ao terminar um turno, além do texto que continuava se movendo após rolar um pouco para cima durante uma resposta.
 - Corrigido o corte do lado direito da lista de sessões em uma janela estreita.
 - Corrigido o Google Antigravity bloqueando modelos Gemini por até vários dias após o limite de uso ser reabastecido (#700).
 - Corrigida a rejeição da primeira mensagem em Nova tarefa por falta de modelo selecionado mesmo quando um modelo era exibido sem nenhum Modelo principal salvo.
@@ -77,12 +91,14 @@ Esta versão permite personalizar o campo de mensagem no PC e no celular, abrir 
 - Corrigidos espaços vazios no lugar da branch ou dos arquivos acima do campo de mensagem móvel ao voltar ao aplicativo; leituras interrompidas por queda de conexão agora tentam novamente em vez de exibir falhas.
 - Corrigido o Visualizar no celular que falhava ao abrir enquanto o PC calculava alterações, cobria outro painel lateral aberto ao terminar uma resposta ou não mostrava imagem nem versão no cartão Visualizar em conversas no celular.
 - Corrigida a impossibilidade de alterar “Visualização padrão de Markdown” em Configurações → Geral no celular.
-- Corrigido o texto digitado que se sobrepunha ao caminho da pasta no início da linha no Windows após mover um terminal para um espaço mais estreito ou redimensionar sua largura.
+- Corrigido o terminal posicionado no final que subia ao mudar o tamanho ou o zoom, e o texto digitado que se sobrepunha ao caminho da pasta no início da linha no Windows após mover um terminal para um espaço mais estreito ou redimensionar sua largura.
 - Corrigidos travamentos no Windows após processamento prolongado de imagens (#699) e o encerramento do processo em segundo plano quando o Windows recusa memória para uma nova thread.
 - Corrigido um travamento na inicialização no macOS 15 no processo em segundo plano e respostas ignorando o idioma preferido do macOS, inclusive ao abrir pelo Dock (#695).
-- Corrigido o Agendamentos que não exibia o próximo horário de execução de um agendamento recém-salvo e os horários de commit no histórico de Controle de código-fonte que apareciam sempre em inglês.
+- Corrigido o Agendamentos que não exibia o próximo horário de execução de um agendamento recém-salvo, os horários de commit no histórico de Controle de código-fonte que apareciam sempre em inglês e as partículas coreanas que não combinavam com a pronúncia do nome em inglês anterior.
 - Corrigidos comandos `gh api` somente leitura direcionados via pipe para outro programa que pediam aprovação de exclusão (#697).
-- Corrigidos documentos do Word criados a partir de HTML que deixavam um PDF de verificação na mesma pasta (#338).
+- Corrigidos documentos do Word criados a partir de HTML que deixavam um PDF de verificação na mesma pasta e documentos editados salvos com outro nome que deixavam ali uma cópia de trabalho (#338).
+- Corrigida a falha ao iniciar agentes que trabalham em uma cópia separada do projeto quando suas dependências não podiam ser instaladas.
+- Corrigido o problema em que agentes já encerrados impediam a remoção de worktrees.
 
 ## v1.5.9 - 2026-12-24
 

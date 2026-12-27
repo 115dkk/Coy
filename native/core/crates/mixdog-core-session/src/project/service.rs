@@ -196,7 +196,7 @@ impl ProjectService {
     }
 
     /// A Project's branch menu with no session: the project folder's workspace and the real
-    /// occupancy (current / session / external / free).
+    /// occupancy (current / session / external / free). `acceptsNewWorktree`: this core reads `newWorktree` of a new task's draft.
     async fn branch_menu(&self, input: &Value, cancel: &CancellationToken) -> Result<Value, ScmFailure> {
         let input = fields(input, "projectPath")?;
         let path = self.registered_project(input.get("projectPath")).await?;
@@ -205,16 +205,17 @@ impl ProjectService {
             Ok(facts) => self.worktrees.branch_occupancy(project, None, cancel).await.map(|menu| (facts, menu)),
             Err(failure) => Err(failure),
         };
-        let (facts, menu) = match inspected {
+        let (facts, mut menu) = match inspected {
             Ok(found) => found,
             // A folder with no usable repository has no branches: an answer, not a failure the
             // menu would retry.
             Err(failure) if failure.code() == Some(errors::WORKTREE_UNSUPPORTED_REPO) => {
                 let workspace = Workspace::project(&path, &path).to_value();
-                return Ok(json!({ "workspace": workspace, "branches": [], "occupancy": [], "retainedWorktree": null }));
+                return Ok(json!({ "workspace": workspace, "branches": [], "occupancy": [], "retainedWorktree": null, "acceptsNewWorktree": true }));
             }
             Err(failure) => return Err(failure),
         };
+        self.workspaces.mark_in_use(&mut menu["occupancy"], cancel).await?;
         let mut workspace = Workspace::project(&path, &path);
         workspace.repo_common_dir = Some(path_text(&facts.common_dir));
         workspace.branch = facts.current_branch.clone();
@@ -230,6 +231,7 @@ impl ProjectService {
             "branches": branch_menu_entries(&names, &occupancy, &menu["committedAt"]),
             "occupancy": occupancy,
             "retainedWorktree": null,
+            "acceptsNewWorktree": true,
         }))
     }
 
@@ -362,8 +364,8 @@ impl ProjectService {
         self.worktrees.remove_chosen(id, agreed, &self.sessions, &self.live, ours, cancel).await
     }
 
-    /// Delete managed worktree `entryId` from the worktree list, whoever owns it: a live owner or a
-    /// session or background command working in the folder refuses; dirty or unmerged work needs
+    /// Delete managed worktree `entryId` from the worktree list, whoever owns it: an owner that has it open or
+    /// whatever works in the folder refuses; dirty or unmerged work needs
     /// `force`.
     pub async fn delete_worktree(&self, input: &Value, cancel: &CancellationToken) -> Result<Value, ScmFailure> {
         let input = fields(input, "entryId")?;
@@ -384,11 +386,11 @@ impl ProjectService {
             .find(|row| entry_id.is_some() && row["id"].as_str() == entry_id.as_deref())
             .ok_or_else(|| errors::missing(entry_id.clone(), None, None))?;
         let folder = row["path"].as_str().unwrap_or_default().to_owned();
-        let _admitted = self.workspaces.folder_admission(None).admit(&[PathBuf::from(&folder)], false).await?;
+        let _admitted = self.workspaces.folder_admission(None).admit(&[PathBuf::from(&folder)], true).await?;
         // The scope is read again under the admission, as the callback of `withManagementFolders` does.
         let live = (self.live)();
-        let retained = self.sessions.stored_session_ids().await?;
-        let removed = self.worktrees.remove_orphaned(entry_id.as_deref().unwrap_or_default(), flag(&input, "force"), &live, &retained, true, cancel).await?;
+        let removed =
+            self.worktrees.remove_orphaned(entry_id.as_deref().unwrap_or_default(), flag(&input, "force"), &live, &self.sessions, true, cancel).await?;
         Ok(json!({ "removed": removed, "entryId": entry_id, "path": folder }))
     }
 

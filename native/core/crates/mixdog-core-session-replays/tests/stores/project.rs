@@ -9,7 +9,6 @@
 //! test fails when a recorded step is never replayed.
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "tests drive git and the disk directly")]
 
-use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -28,7 +27,7 @@ use mixdog_mcp::permissions::PolicyIo;
 use mixdog_protocol::Origin;
 use mixdog_rt::CancellationToken;
 use mixdog_scm::error::ScmFailure;
-use mixdog_scm::worktree::maintenance::SessionActivity;
+use mixdog_scm::worktree::maintenance::SessionPlace;
 use mixdog_scm::worktree::maintenance::SessionSource;
 use mixdog_scm::worktree::maintenance::ShellJob;
 use serde_json::Map;
@@ -87,8 +86,8 @@ impl SessionSource for Sessions {
         None
     }
 
-    async fn activity(&self, _ids: &[String]) -> HashMap<String, SessionActivity> {
-        HashMap::new()
+    async fn places(&self) -> Result<Vec<SessionPlace>, ScmFailure> {
+        Ok(Vec::new())
     }
 
     async fn running_jobs(&self) -> Result<Vec<ShellJob>, ScmFailure> {
@@ -217,6 +216,10 @@ async fn a_retired_worktree_is_listed_kept_made_again_and_given_up() {
     let dir = tempfile::tempdir().unwrap();
     let service = service_over(&rig, &repo, dir.path()).await;
     let entered = run(&rig, enter("feat", "c1")).await.unwrap();
+    let menu = call_project(&service, testing::request("project/getProjectBranchMenu", json!({ "input": { "projectPath": repo } }), None)).await.unwrap();
+    assert_eq!(menu["acceptsNewWorktree"], true);
+    let held = menu["occupancy"].as_array().unwrap().iter().find(|row| row["branch"] == "feat").unwrap();
+    assert_eq!((&held["kind"], &held["inUse"]), (&json!("session"), &json!(false)));
     let id = entered["workspace"]["worktreeId"].as_str().unwrap().to_owned();
     let cancel = CancellationToken::new();
     let take = async || {

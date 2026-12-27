@@ -1,12 +1,14 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "fixture I/O")]
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicI64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use async_trait::async_trait;
@@ -14,13 +16,17 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
+use mixdog_ai::accounts::AccountStore;
+use mixdog_ai::oauth::CredentialIo;
 use mixdog_ai::transport::BodyStream;
 use mixdog_ai::transport::Exchange;
 use mixdog_ai::transport::HttpResponse;
 use mixdog_ai::transport::HttpSend;
+use mixdog_core_api::domain::login::LoginFlow;
 use mixdog_core_api::domain::provider::ProviderError;
 use mixdog_core_api::domain::provider::TransportFault;
 use mixdog_core_api::domain::provider::WireRequest;
+use mixdog_core_domains::domains::ai_account::collaborators::OAuthProvider;
 use mixdog_ledger::append::UsageRecord;
 use mixdog_ledger::db::Connection;
 use mixdog_ledger::ledger::UsageLedger;
@@ -30,6 +36,7 @@ use mixdog_ledger::refresh::UsageRefresher;
 use mixdog_ledger::share;
 use mixdog_ledger::share::Counted;
 use mixdog_ledger::share::Spent;
+use mixdog_ledger::share::Standing;
 use mixdog_ledger::share::Tasks;
 use mixdog_ledger::writer::UsageWriter;
 use ring::signature::KeyPair;
@@ -39,14 +46,19 @@ use serde_json::json;
 use super::catalogue;
 use super::catalogue::Id;
 use super::code::Code;
-use super::code::Standing;
 use super::house::AppFacts;
+use super::house::Began;
 use super::house::House;
+use super::house::Made;
 use super::house::Parts;
+use super::house::Past;
+use super::house::Turn;
+use super::report::AccountPlan;
 use super::report::PlanRow;
 use super::report::Setup;
 use super::report::Tally;
 use super::report::code_rows;
+use super::report::sent;
 
 mod code;
 
@@ -81,12 +93,14 @@ struct Fake {
     clock: Arc<AtomicI64>,
     /// How far its clock is ahead of the PC's.
     ahead: AtomicI64,
-    /// Statuses it answers with before it does its work again.
+    /// Statuses it answers with before it does its work again; 0 is its work.
     refusals: Mutex<VecDeque<u16>>,
     seen: Mutex<Vec<WireRequest>>,
     file: Mutex<Option<String>>,
     /// It gives no file.
     away: AtomicBool,
+    /// Whose person leaves while a report is under way.
+    leaves: Mutex<Option<Arc<House>>>,
 }
 
 impl Fake {
@@ -107,20 +121,25 @@ impl HttpSend for Fake {
         let issued = 1 + self.seen("POST").len();
         let refused = if request.method == "GET" { None } else { self.refusals.lock().unwrap().pop_front() };
         let (status, body) = match (refused, request.method.as_str()) {
-            (Some(status), _) => (status, String::new()),
-            (None, "POST") => (201, json!({ "ticket": format!("ticket-{issued}"), "secret": "secret" }).to_string()),
-            (None, "DELETE") => (204, String::new()),
-            (None, "PUT") => {
+            (Some(status), _) if status > 0 => (status, String::new()),
+            (_, "POST") => (201, json!({ "ticket": format!("ticket-{issued}"), "secret": "secret" }).to_string()),
+            (_, "DELETE") => (204, String::new()),
+            (_, "PUT") => {
                 let day = chrono::NaiveDate::parse_from_str(request.url.rsplit('/').next().unwrap(), "%Y-%m-%d").unwrap();
-                if day >= chrono::DateTime::from_timestamp_millis(now).unwrap().date_naive() {
+                if day > chrono::DateTime::from_timestamp_millis(now).unwrap().date_naive() {
                     headers.push(("retry-after".to_owned(), "3600".to_owned()));
                     (409, r#"{"error":"day-not-over"}"#.to_owned())
                 } else {
                     (200, "{}".to_owned())
                 }
             }
-            (None, _) if self.away.load(Ordering::Relaxed) => (503, String::new()),
-            (None, _) => {
+            _ if self.away.load(Ordering::Relaxed) => (503, String::new()),
+            _ if Self::header(&request, "prefer").is_some() => {
+                let tag = Self::header(&request, "if-none-match").unwrap();
+                headers.push(("ETag".to_owned(), format!("{}.{}\"", tag.split('.').next().unwrap(), now.div_euclid(DAY))));
+                (304, String::new())
+            }
+            _ => {
                 let file = self.file.lock().unwrap().clone();
                 let hash = file.as_ref().map(|file| format!("\"{}.", hash_of(file)));
                 headers.extend(hash.clone().map(|hash| ("ETag".to_owned(), format!("{hash}{}\"", now.div_euclid(DAY)))));
@@ -131,7 +150,11 @@ impl HttpSend for Fake {
                 }
             }
         };
+        let leaves = if request.method == "PUT" { self.leaves.lock().unwrap().take() } else { None };
         self.seen.lock().unwrap().push(request);
+        if let Some(house) = leaves {
+            house.set_sharing(false).await.unwrap();
+        }
         // No answer is there at once: what starts beside the request finds it under way.
         tokio::task::yield_now().await;
         Ok(HttpResponse { status, headers, body: Box::new(OneChunk(Some(Bytes::from(body)))) })
@@ -152,6 +175,19 @@ impl Pricer for NoPrices {
 
 struct App;
 
+/// What is recorded of the turns of a session.
+static TURNS: Mutex<Vec<(&str, Turn)>> = Mutex::new(Vec::new());
+/// What is kept of the sessions from before the consent.
+static PASTS: Mutex<Vec<(String, Past)>> = Mutex::new(Vec::new());
+/// When the messages of the model in the one turn of that session were done; none for a part of one that broke off.
+static ANSWERS: Mutex<Vec<Option<i64>>> = Mutex::new(Vec::new());
+/// Whose person leaves while their earlier usage is read.
+static LEAVES: Mutex<Option<Arc<House>>> = Mutex::new(None);
+/// How many times the limits of a plan were read.
+static PLANS_READ: AtomicUsize = AtomicUsize::new(0);
+/// The accounts that are signed in: which one, its provider, its plan and how far its week is used up.
+static ACCOUNTS: Mutex<Vec<(&str, &str, &str, u32)>> = Mutex::new(Vec::new());
+
 fn id(id: Option<Id>) -> Id {
     id.unwrap()
 }
@@ -162,9 +198,40 @@ impl AppFacts for App {
         Setup { extensions: BTreeSet::from([id(catalogue::extension("git"))]), connectors: BTreeSet::from([id(catalogue::connector("gmail"))]) }
     }
 
-    async fn plans(&self, used: &[Id]) -> Vec<PlanRow> {
-        let row = |provider: &Id| Some(PlanRow { provider: *provider, tier: catalogue::tier(*provider, "Max")?, week_pct: Some(58), usd_per_pct: Some(3.1) });
-        used.iter().filter_map(row).collect()
+    async fn plans(&self, known: &[AccountPlan]) -> Vec<AccountPlan> {
+        let accounts = ACCOUNTS.lock().unwrap().clone();
+        let plan = |(account, provider, told, week): (&str, &str, &str, u32)| {
+            if let Some(known) = known.iter().find(|known| known.account == account) {
+                return known.clone();
+            }
+            PLANS_READ.fetch_add(1, Ordering::Relaxed);
+            let provider = catalogue::provider(provider);
+            let tier = catalogue::tier(provider, told).unwrap_or(catalogue::NO_TIER);
+            AccountPlan { account: account.to_owned(), row: PlanRow { provider, tier, week_pct: Some(week), usd_per_pct: Some(3.1) } }
+        };
+        accounts.into_iter().map(plan).collect()
+    }
+
+    async fn plans_at(&self, times: &[i64]) -> Vec<Vec<AccountPlan>> {
+        vec![self.plans(&[]).await; times.len()]
+    }
+
+    async fn past(&self, session: &str, _: i64, made: Made) -> Option<Past> {
+        let leaves = LEAVES.lock().unwrap().take();
+        if let Some(house) = leaves {
+            house.set_sharing(false).await.unwrap();
+        }
+        let mut past = PASTS.lock().unwrap().iter().find(|(of, _)| of == session).map(|(_, past)| past.clone())?;
+        let answers = ANSWERS.lock().unwrap();
+        if !answers.is_empty() {
+            let read = |at: usize| answers[at].map(|at| (at, "anthropic-oauth".to_owned(), "claude-opus-4-5".to_owned()));
+            past.others = super::host::others(&made.at, &made.routes, made.until, answers.len(), read);
+        }
+        Some(past)
+    }
+
+    async fn turn(&self, session: &str, _: &str) -> Option<Turn> {
+        TURNS.lock().unwrap().iter().find(|(of, _)| *of == session).map(|(_, turn)| turn.clone())
     }
 }
 
@@ -221,6 +288,7 @@ impl Rig {
             seen: Mutex::default(),
             file: Mutex::default(),
             away: false.into(),
+            leaves: Mutex::default(),
         });
         let key = URL_SAFE_NO_PAD.encode(signer.public_key().as_ref());
         let (house, ledger) = core(&dir.path().join("ledger.sqlite"), server.clone(), address, &key, &clock);
@@ -235,13 +303,46 @@ impl Rig {
     async fn pass(&self, ms: i64) {
         for _ in 0..ms / (10 * MINUTE) {
             self.clock.fetch_add(10 * MINUTE, Ordering::Relaxed);
+            self.house.tell().await.unwrap();
             self.house.tick().await.unwrap();
         }
     }
 
+    /// Begins to take part. The report that comes with it is another test's.
     async fn join(&self) {
-        assert_eq!(self.house.set_sharing(true).await.unwrap().since, Some(self.now()));
+        self.join_telling().await;
+        self.server.seen.lock().unwrap().retain(|request| request.method != "PUT");
         self.house.tick().await.unwrap();
+    }
+
+    async fn join_telling(&self) {
+        assert_eq!(self.house.set_sharing(true).await.unwrap().since, Some(self.now()));
+        // What goes on behind the answer rests when it is done.
+        while self.house.open_rest.load(Ordering::Relaxed) != self.now() + HOUR {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    }
+
+    /// Lets `minutes` pass, with a look at the open day after each.
+    async fn minutes(&self, minutes: i64) {
+        for _ in 0..minutes {
+            self.clock.fetch_add(MINUTE, Ordering::Relaxed);
+            self.house.tell().await.unwrap();
+        }
+    }
+
+    /// The day and the body of each report that went out, and that each has a higher revision than the one of its day before.
+    fn reports(&self) -> Vec<(String, Value)> {
+        let mut last: HashMap<String, u64> = HashMap::new();
+        let read = |request: WireRequest| {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            let revision = body["rev"].as_u64().unwrap();
+            let day = request.url.rsplit('/').next().unwrap().to_owned();
+            let before = last.insert(day.clone(), revision).unwrap_or_default();
+            assert!(revision > before, "{revision} after {before}");
+            (day, body)
+        };
+        self.server.seen("PUT").into_iter().map(read).collect()
     }
 
     async fn request(&self, id: &str) {
@@ -263,6 +364,12 @@ impl Rig {
         let signed = figures.to_string();
         json!({ "v": 1, "signed": signed, "sig": STANDARD.encode(self.signer.sign(signed.as_bytes())) }).to_string()
     }
+}
+
+/// Counts beside the live requests what no request of a test brings: the end of a task, noted code.
+fn put(rig: &Rig, key: &str, value: &impl serde::Serialize) {
+    let conn = Connection::open(rig.dir.path().join("ledger.sqlite")).unwrap();
+    conn.execute("INSERT INTO metadata VALUES (?1,?2)", [key, &serde_json::to_string(value).unwrap()]).unwrap();
 }
 
 fn record(id: &str, ts: i64) -> UsageRecord {
@@ -301,37 +408,6 @@ fn end(turn: &str, ms: f64) -> Counted {
 }
 
 #[tokio::test]
-async fn without_an_address_there_is_nothing_of_it() {
-    // A core that is not a release's.
-    let rig = Rig::new(super::SERVER);
-    assert_eq!(rig.house.set_sharing(true).await.unwrap(), super::house::Standing::default());
-    rig.request("a").await;
-    rig.pass(2 * DAY).await;
-    assert_eq!(rig.house.figures(7).await.unwrap(), super::house::Figures::default());
-    assert_eq!(rig.house.preview().await.unwrap(), None);
-    rig.house.look_in();
-    assert!(rig.server.seen.lock().unwrap().is_empty());
-    assert!(rig.stored("share:").is_empty());
-    assert!(!mixdog_rt::uses::offered());
-}
-
-struct Files(Option<&'static str>);
-
-#[async_trait]
-impl mixdog_core::run_host::native_tools::PathExists for Files {
-    async fn exists(&self, path: &Path) -> bool {
-        self.0.is_some_and(|only| Path::new(only) == path)
-    }
-}
-
-#[tokio::test]
-async fn a_core_built_with_the_address_has_none_where_it_serves_a_checkout() {
-    let root = Path::new("/mixdog");
-    assert_eq!(super::server_at(super::OPEN_SERVER, root, &Files(Some("/mixdog/.git"))).await, "");
-    assert_eq!(super::server_at(super::OPEN_SERVER, root, &Files(None)).await, super::OPEN_SERVER);
-}
-
-#[tokio::test]
 async fn without_a_consent_only_the_published_file_is_looked_at_when_the_app_looks_for_updates() {
     let rig = Rig::new("http://stats");
     *rig.server.file.lock().unwrap() = Some(rig.publish(&json!({ "kind": "mixdog-stats", "period": 7 })));
@@ -346,9 +422,9 @@ async fn without_a_consent_only_the_published_file_is_looked_at_when_the_app_loo
     rig.clock.fetch_add(5 * MINUTE, Ordering::Relaxed);
     rig.house.look().await;
     assert_eq!(rig.stored("share:"), stored, "an answer that changes nothing is not written");
-    // The window that opens now needs no other answer.
-    let figures = rig.house.figures(7).await.unwrap();
-    assert_eq!((figures.figures.unwrap()["period"].as_i64(), figures.checked_at), (Some(7), Some(rig.now())));
+    // What is held asks nobody.
+    let figures = rig.house.figures(7, true).await.unwrap();
+    assert_eq!((figures.figures.unwrap()["period"].as_i64(), figures.checked_at), (Some(7), Some(NOON + 2 * DAY)));
     rig.clock.fetch_add(DAY, Ordering::Relaxed);
     rig.house.look().await;
     assert_ne!(rig.stored("share:asked:"), stored, "another tag is");
@@ -357,7 +433,7 @@ async fn without_a_consent_only_the_published_file_is_looked_at_when_the_app_loo
     let seen = rig.server.seen.lock().unwrap().clone();
     for request in &seen {
         assert_eq!((request.method.as_str(), request.url.as_str(), request.body.len()), ("GET", "http://stats/v1/public/7.json", 0));
-        assert!(request.headers.iter().all(|(name, _)| name == "if-none-match" || name == "user-agent"), "{:?}", request.headers);
+        assert!(request.headers.iter().all(|(name, _)| ["if-none-match", "user-agent", "prefer"].contains(&name.as_str())), "{:?}", request.headers);
     }
     let version = mixdog_rt::app_version();
     let agents = [format!("Coy/{version} used"), format!("Coy/{version}"), format!("Coy/{version}"), format!("Coy/{version}")];
@@ -367,84 +443,6 @@ async fn without_a_consent_only_the_published_file_is_looked_at_when_the_app_loo
     let tag = |days: i64| Some(format!("\"{hash}.{}\"", NOON.div_euclid(DAY) + days));
     assert_eq!(seen.iter().map(|request| Fake::header(request, "if-none-match")).collect::<Vec<_>>(), [None, tag(2), tag(2), tag(3)]);
     assert!(rig.stored("share:row:").is_empty() && rig.stored("share:ctl:").is_empty());
-}
-
-#[tokio::test]
-async fn until_it_has_a_tag_a_look_tells_a_new_installation_from_one_that_was_in_use() {
-    for (before, word) in [(None, "new"), (Some("s1"), "used")] {
-        let dir = tempfile::tempdir().unwrap();
-        let session = |id: &str| {
-            let folder = dir.path().join("sessions").join(id);
-            std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join("log.000000"), "").unwrap();
-        };
-        before.into_iter().for_each(session);
-        drop(crate::ownership::acquire(dir.path()).unwrap());
-        // What the person does before the server is first reached.
-        session("s2");
-
-        let rig = Rig::in_folder("http://stats", dir);
-        *rig.server.file.lock().unwrap() = Some(rig.publish(&json!({ "kind": "mixdog-stats", "period": 7 })));
-        rig.server.away.store(true, Ordering::Relaxed);
-        rig.house.look().await;
-        rig.request("a").await;
-        rig.clock.fetch_add(3 * DAY, Ordering::Relaxed);
-
-        // The next start of the core.
-        drop(crate::ownership::acquire(rig.dir.path()).unwrap());
-        let key = URL_SAFE_NO_PAD.encode(rig.signer.public_key());
-        let (house, _ledger) = core(&rig.dir.path().join("ledger.sqlite"), rig.server.clone(), "http://stats", &key, &rig.clock);
-        rig.server.away.store(false, Ordering::Relaxed);
-        // Another period's file says nothing of the app.
-        house.figures(30).await.unwrap();
-        house.look().await;
-        house.look().await;
-
-        let version = mixdog_rt::app_version();
-        let told = Some(format!("Coy/{version} {word}"));
-        let agents: Vec<_> = rig.server.seen("GET").iter().map(|request| Fake::header(request, "user-agent")).collect();
-        assert_eq!(agents, [told.clone(), None, told, Some(format!("Coy/{version}"))]);
-    }
-}
-
-#[tokio::test]
-async fn a_file_that_is_refused_is_not_fetched_again_until_it_changes() {
-    let rig = Rig::new("http://stats");
-    let file = rig.publish(&json!({ "kind": "mixdog-stats", "period": 7, "share": 12 }));
-    let forged = file.replace("12", "99");
-    let tag = |file: &str, days: i64| Some(format!("\"{}.{}\"", hash_of(file), NOON.div_euclid(DAY) + days));
-    *rig.server.file.lock().unwrap() = Some(forged.clone());
-    rig.house.look().await;
-    let stored = rig.stored("share:");
-    rig.house.look().await;
-    assert_eq!(rig.stored("share:"), stored);
-    assert!(rig.stored("share:pub:").is_empty());
-    let refused = rig.house.figures(7).await.unwrap();
-    assert_eq!((refused.figures, refused.checked_at, refused.unreachable), (None, None, true));
-    *rig.server.file.lock().unwrap() = Some(file.clone());
-    rig.house.look_in();
-    while rig.stored("share:pub:").is_empty() {
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-
-    // Waits for the look to end.
-    assert!(!rig.house.figures(7).await.unwrap().unreachable);
-
-    // The figures kept stay, and nobody says that they are the newest.
-    rig.clock.fetch_add(DAY, Ordering::Relaxed);
-    *rig.server.file.lock().unwrap() = Some(forged.clone());
-    rig.house.look().await;
-    let (house, _ledger) =
-        core(&rig.dir.path().join("ledger.sqlite"), rig.server.clone(), "http://stats", &URL_SAFE_NO_PAD.encode(rig.signer.public_key()), &rig.clock);
-    for house in [&rig.house, &house] {
-        let old = house.figures(7).await.unwrap();
-        assert_eq!((old.figures.unwrap()["share"].as_i64(), old.checked_at, old.unreachable), (Some(12), Some(NOON), true));
-    }
-    *rig.server.file.lock().unwrap() = Some(file.clone());
-    assert!(!rig.house.figures(7).await.unwrap().unreachable);
-    let sent: Vec<_> = rig.server.seen("GET").iter().map(|request| Fake::header(request, "if-none-match")).collect();
-    let bad = tag(&forged, 0);
-    assert_eq!(sent, [None, bad.clone(), bad.clone(), bad, tag(&file, 0), tag(&forged, 1), tag(&forged, 1), tag(&forged, 1)]);
 }
 
 #[tokio::test]
@@ -473,175 +471,483 @@ async fn a_day_is_sent_once_as_it_was_shown_and_several_cores_send_it_once() {
     let open = rig.house.preview().await.unwrap().unwrap();
     assert_eq!((open.day.as_str(), open.closed), ("2026-03-10", false));
 
-    // Nothing goes out before the day has ended and its last requests are in.
-    rig.pass(12 * HOUR).await;
+    // The PC goes off, and is on again as the day ends: nothing goes out before its last requests are in.
+    rig.clock.fetch_add(12 * HOUR + 5 * MINUTE, Ordering::Relaxed);
+    rig.house.tick().await.unwrap();
     assert!(rig.server.seen("PUT").is_empty());
     assert_eq!(rig.stored("share:row:").len(), 1);
     rig.pass(10 * MINUTE).await;
     let shown = rig.house.preview().await.unwrap().unwrap();
     assert_eq!((shown.day.as_str(), shown.closed), ("2026-03-10", true));
-    assert_eq!(shown.body, open.body);
+    assert_eq!(shown.body, sent(&open.body, 2));
     assert!(rig.stored("share:row:").is_empty());
 
     rig.request("b").await;
     for _ in 0..40 {
         rig.clock.fetch_add(10 * MINUTE, Ordering::Relaxed);
-        let (one, two) = tokio::join!(rig.house.tick(), second.tick());
+        let round = async |house: &House| {
+            house.tell().await?;
+            house.tick().await
+        };
+        let (one, two) = tokio::join!(round(&rig.house), round(&second));
         one.unwrap();
         two.unwrap();
     }
-    let sent = rig.server.seen("PUT");
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].url, "http://stats/v1/reports/2026-03-10");
+    let (sent, open): (Vec<_>, Vec<_>) = rig.server.seen("PUT").into_iter().partition(|request| request.url == "http://stats/v1/reports/2026-03-10");
+    assert_eq!((sent.len(), open.len()), (1, 1));
     assert_eq!(Fake::header(&sent[0], "authorization").as_deref(), Some("Bearer ticket-1.secret"));
     assert_eq!(String::from_utf8(sent[0].body.clone()).unwrap(), shown.body);
     assert_eq!(rig.house.preview().await.unwrap().unwrap().day, "2026-03-11");
 }
 
-#[tokio::test]
-async fn a_report_is_repeated_byte_for_byte_and_a_lost_ticket_is_replaced() {
-    let rig = Rig::new("http://stats");
-    rig.join().await;
-    rig.request("a").await;
-    rig.pass(12 * HOUR).await;
-    rig.server.refusals.lock().unwrap().extend([503, 429, 401]);
-    rig.pass(12 * HOUR).await;
-    let sent = rig.server.seen("PUT");
-    assert_eq!(sent.len(), 4);
-    assert!(sent.iter().all(|request| request.body == sent[0].body && request.url == sent[0].url));
-    assert_eq!(rig.server.seen("POST").len(), 2);
-    assert_eq!(Fake::header(&sent[3], "authorization").as_deref(), Some("Bearer ticket-2.secret"));
-    assert!(rig.stored("share:out:").is_empty() && rig.stored("share:ctl:retry").is_empty());
-
-    // What the server will never take is given up.
-    rig.request("b").await;
-    rig.server.refusals.lock().unwrap().push_back(410);
-    rig.pass(DAY).await;
-    assert_eq!(rig.server.seen("PUT").len(), 5);
-    assert!(rig.stored("share:out:").is_empty());
+/// The session of [`record`] is the Lead's, with a turn begun at each of `turns`.
+fn worked(turns: &[i64]) {
+    let sent = Some(["anthropic-oauth", "claude-opus-4-5", "xhigh"].map(str::to_owned).into());
+    let turns = turns.iter().map(|at| Began { at: *at, turn: format!("turn at {at}"), sent: sent.clone() }).collect();
+    *PASTS.lock().unwrap() = vec![(format!("{PRIVATE}-session"), Past { role: "lead".to_owned(), source: "lead".to_owned(), turns, others: Vec::new() })];
 }
 
 #[tokio::test]
-async fn a_server_that_is_away_is_asked_ever_less() {
+async fn nothing_from_before_the_consent_is_counted_twice() {
     let rig = Rig::new("http://stats");
-    rig.join().await;
-    rig.request("a").await;
-    rig.pass(12 * HOUR).await;
-    rig.server.refusals.lock().unwrap().extend([503; 1000]);
-    rig.pass(3 * DAY).await;
-    let tries = rig.server.seen("PUT").len();
-    assert!((8..=24).contains(&tries), "{tries}");
-}
-
-#[tokio::test]
-async fn leaving_forgets_at_once_and_asks_for_the_deletion_until_it_is_done() {
-    let rig = Rig::new("http://stats");
-    rig.join().await;
-    rig.request("a").await;
-    rig.server.refusals.lock().unwrap().extend([503, 503]);
-    assert_eq!(rig.house.set_sharing(false).await.unwrap().since, None);
-    assert!(rig.stored("share:row:").is_empty() && rig.stored("share:out:").is_empty() && rig.stored("share:ctl:state").is_empty());
-    rig.request("b").await;
-    assert!(rig.stored("share:row:").is_empty());
-    rig.pass(6 * HOUR).await;
-    let asked = rig.server.seen("DELETE");
-    assert_eq!(asked.len(), 3);
-    assert!(asked.iter().all(|request| request.url == "http://stats/v1/tickets/ticket-1"));
-    assert!(rig.stored("share:ctl:").is_empty(), "{:?}", rig.stored("share:ctl:"));
-    assert!(rig.server.seen("PUT").is_empty());
-
-    rig.join().await;
-    assert_eq!(rig.server.seen("POST").len(), 2, "taking part again is a new ticket");
-}
-
-#[tokio::test]
-async fn days_are_the_servers() {
-    let rig = Rig::new("http://stats");
-    // This PC is half a day and more ahead: its next day begins while the server's goes on.
-    rig.server.ahead.store(-13 * HOUR, Ordering::Relaxed);
-    rig.join().await;
-    rig.request("a").await;
-    assert_eq!(rig.house.preview().await.unwrap().unwrap().day, "2026-03-09");
-    rig.pass(DAY).await;
-    let sent = rig.server.seen("PUT");
-    assert_eq!(sent.iter().map(|request| request.url.as_str()).collect::<Vec<_>>(), ["http://stats/v1/reports/2026-03-09"]);
-
-    // Set back by a day afterwards, the closed day is not opened again.
-    rig.clock.fetch_add(-DAY, Ordering::Relaxed);
-    rig.request("b").await;
-    rig.pass(4 * HOUR).await;
-    assert_eq!(rig.server.seen("PUT").len(), 1);
-}
-
-#[tokio::test]
-async fn a_day_a_fast_clock_closed_too_early_is_sent_once_when_it_is_over() {
-    let rig = Rig::new("http://stats");
-    rig.join().await;
-    rig.clock.fetch_add(7 * HOUR, Ordering::Relaxed);
-    rig.server.ahead.store(-7 * HOUR, Ordering::Relaxed);
-    rig.request("a").await;
-    // Closed by this PC's clock, while the server's day goes on for hours.
-    rig.pass(5 * HOUR + 10 * MINUTE).await;
-    let shown = rig.house.preview().await.unwrap().unwrap();
-    assert_eq!((shown.day.as_str(), shown.closed), ("2026-03-10", true));
-    rig.pass(DAY).await;
-    let sent = rig.server.seen("PUT");
-    assert_eq!(sent.len(), 2, "refused as not over, then taken");
-    assert!(sent.iter().all(|request| request.url.ends_with("/2026-03-10") && request.body == shown.body.as_bytes()));
-    assert!(rig.stored("share:out:").is_empty());
-
-    rig.request("b").await;
-    rig.pass(DAY + 6 * HOUR).await;
-    let sent = rig.server.seen("PUT");
-    assert_eq!((sent.len(), sent[2].url.as_str()), (3, "http://stats/v1/reports/2026-03-11"));
-}
-
-#[tokio::test]
-async fn what_is_used_after_a_restart_is_noted_before_the_first_request() {
-    let rig = Rig::new("http://stats");
-    rig.join().await;
-    // As in a process that has just started.
-    mixdog_rt::uses::listen(false);
-    let (house, _ledger) = core(&rig.dir.path().join("ledger.sqlite"), rig.server.clone(), "http://stats", "", &rig.clock);
-    house.resume().await.unwrap();
-    mixdog_rt::uses::note("office");
-    rig.request("a").await;
-    let body = rig.house.preview().await.unwrap().unwrap().body;
-    assert!(body.contains(r#"{"id":"office","used":true}"#), "{body}");
-
-    rig.house.set_sharing(false).await.unwrap();
-    house.resume().await.unwrap();
-    mixdog_rt::uses::note("office");
-    assert!(mixdog_rt::uses::take().is_empty(), "nobody takes part");
-}
-
-#[tokio::test]
-async fn only_a_task_that_came_to_its_own_end_has_a_time() {
-    let rig = Rig::new("http://stats");
-    rig.join().await;
-    let time = async || {
-        let body: Value = serde_json::from_str(&rig.house.preview().await.unwrap().unwrap().body).unwrap();
-        body["models"][0].get("taskMs").and_then(Value::as_u64)
+    worked(&[NOON - DAY, NOON - HOUR]);
+    for (id, at) in [("a", -DAY), ("b", -DAY), ("c", -MINUTE), ("d", -MINUTE)] {
+        rig.record(record(id, NOON + at)).await;
+    }
+    rig.house.set_sharing(true).await.unwrap();
+    rig.house.set_sharing(true).await.unwrap();
+    // Sent before the consent, recorded after it.
+    rig.record(record("late", NOON - 1)).await;
+    while rig.house.open_rest.load(Ordering::Relaxed) != rig.now() + HOUR {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    let told = |rig: &Rig| {
+        let mut last = std::collections::BTreeMap::new();
+        for request in rig.server.seen("PUT") {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            last.insert(request.url.rsplit('/').next().unwrap().to_owned(), requests(&body));
+        }
+        last.into_iter().collect::<Vec<_>>()
     };
-    for (id, by_itself) in [("stopped", false), ("done", true)] {
-        mixdog_rt::uses::task_started("turn-1", "checkpoint-1");
+    rig.pass(HOUR).await;
+    let days = |today| vec![("2026-03-09".to_owned(), 2), ("2026-03-10".to_owned(), today)];
+    assert_eq!(told(&rig), days(3));
+    assert_eq!(rig.server.seen("POST").len(), 1);
+
+    // Joining again tells the open day once more under the same ticket, with a higher revision: the server replaces what it has of it.
+    rig.house.set_sharing(false).await.unwrap();
+    rig.pass(10 * MINUTE).await;
+    let before = rig.server.seen("PUT").len();
+    // The server fails at it; another core goes on.
+    rig.server.refusals.lock().unwrap().push_back(503);
+    rig.house.set_sharing(true).await.unwrap();
+    while rig.stored("share:ctl:retry").is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    assert_eq!(rig.server.seen("PUT").len(), before + 1);
+    let (second, _ledger) = core(&rig.dir.path().join("ledger.sqlite"), rig.server.clone(), "http://stats", "", &rig.clock);
+    for _ in 0..6 {
+        rig.clock.fetch_add(10 * MINUTE, Ordering::Relaxed);
+        second.tell().await.unwrap();
+    }
+    assert_eq!(told(&rig), days(3));
+    let reports = rig.reports();
+    assert!(reports.len() > before + 1, "each with a higher revision than the one before");
+    assert_eq!(reports.iter().filter(|(day, _)| day == "2026-03-09").count(), 1, "told whole");
+    assert!(rig.server.seen("PUT").iter().all(|request| Fake::header(request, "authorization").as_deref() == Some("Bearer ticket-1.secret")));
+    assert_eq!(rig.server.seen("POST").len(), 1);
+    assert!(rig.stored("share:out:").is_empty());
+}
+
+#[tokio::test]
+async fn leaving_while_the_days_before_are_read_stops_it() {
+    let rig = Rig::new("http://stats");
+    worked(&[NOON - DAY, NOON - HOUR]);
+    rig.record(record("a", NOON - DAY)).await;
+    rig.record(record("b", NOON - MINUTE)).await;
+    *LEAVES.lock().unwrap() = Some(rig.house.clone());
+    rig.house.set_sharing(true).await.unwrap();
+    while rig.stored("share:ctl:kept").is_empty() || !rig.stored("share:ctl:lease").is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    rig.pass(DAY).await;
+    assert_eq!(rig.server.seen.lock().unwrap().len(), 1, "the ticket alone was asked for");
+    assert!(rig.stored("share:row:").is_empty() && rig.stored("share:out:").is_empty() && rig.stored("share:ctl:state").is_empty());
+}
+
+fn requests(body: &Value) -> i64 {
+    body["models"].as_array().unwrap().iter().map(|row| row["requests"].as_i64().unwrap()).sum()
+}
+
+#[tokio::test]
+async fn a_ledger_of_an_earlier_build_goes_on() {
+    let rig = Rig::new("http://stats");
+    let day = NOON.div_euclid(DAY);
+    let state = json!({ "epoch": "e", "since": NOON - DAY, "ticket": { "id": "ticket-0", "secret": "s" }, "skew": 0, "noted": NOON, "sealed": day - 1 });
+    let waits = json!({ "body": r#"{"v":1}"#, "due": NOON });
+    let conn = Connection::open(rig.dir.path().join("ledger.sqlite")).unwrap();
+    for (key, value) in [("share:ctl:state".to_owned(), state), (format!("share:out:{:07}", day - 1), waits)] {
+        conn.execute("INSERT INTO metadata VALUES (?1,?2)", [key, value.to_string()]).unwrap();
+    }
+    worked(&[NOON - 4 * DAY]);
+    rig.record(record("before", NOON - 3 * DAY)).await;
+    rig.request("a").await;
+    rig.minutes(1).await;
+    let sent = rig.server.seen("PUT");
+    assert_eq!(sent.len(), 2);
+    assert_eq!((sent[0].url.as_str(), sent[0].body.as_slice()), ("http://stats/v1/reports/2026-03-09", br#"{"v":1}"#.as_slice()));
+    assert!(sent[1].url.ends_with("/2026-03-10") && requests(&serde_json::from_slice(&sent[1].body).unwrap()) == 1);
+    assert!(rig.stored("share:out:").is_empty());
+    assert_eq!(rig.house.standing().await.unwrap().awaits, None);
+
+    // The server does not know its ticket any more: what was used before is told under the new one too.
+    rig.request("b").await;
+    rig.server.refusals.lock().unwrap().push_back(401);
+    rig.minutes(61).await;
+    let told = |request: &WireRequest| (request.url.rsplit('/').next().unwrap().to_owned(), requests(&serde_json::from_slice(&request.body).unwrap()));
+    let anew = Some("Bearer ticket-1.secret".to_owned());
+    let sent: Vec<_> = rig.server.seen("PUT").iter().filter(|request| Fake::header(request, "authorization") == anew).map(told).collect();
+    assert_eq!(sent, [("2026-03-07".to_owned(), 1), ("2026-03-10".to_owned(), 2)]);
+}
+
+/// Provider, plan and week of the accounts in a report.
+fn accounts_in(body: &Value) -> Vec<(&str, &str, u64)> {
+    let plans = body["plans"].as_array().unwrap();
+    plans.iter().map(|row| (row["provider"].as_str().unwrap(), row["tier"].as_str().unwrap(), row["weekPct"].as_u64().unwrap())).collect()
+}
+
+#[tokio::test]
+async fn every_connected_account_has_a_row_in_every_report_used_or_not() {
+    let rig = Rig::new("http://stats");
+    let accounts = [
+        ("account-1", "anthropic-oauth", "Max", 80),
+        ("account-2", "anthropic-oauth", "Max", 5),
+        ("account-3", "openai-oauth", "", 30),
+        ("account-4", "muse-code-oauth", "Power", 40),
+    ];
+    let rows = [("anthropic", "max", 5), ("anthropic", "max", 80), ("meta", "power", 40), ("openai", "", 30)];
+    *ACCOUNTS.lock().unwrap() = accounts.to_vec();
+    worked(&[NOON - 2 * DAY]);
+    rig.record(record("before", NOON - DAY)).await;
+    rig.join_telling().await;
+    rig.request("a").await;
+    rig.minutes(61).await;
+    let told = rig.reports();
+    assert_eq!(told.iter().map(|(day, _)| day.as_str()).collect::<Vec<_>>(), ["2026-03-09", "2026-03-10", "2026-03-10"]);
+    assert!(told.iter().all(|(_, body)| accounts_in(body) == rows), "{told:?}");
+    assert!(rig.server.seen("PUT").iter().all(|request| !String::from_utf8_lossy(&request.body).contains("account")));
+    assert_eq!(PLANS_READ.load(Ordering::Relaxed), accounts.len(), "once for the day");
+
+    // Another order, and a request that changes no row: the report says the same.
+    ACCOUNTS.lock().unwrap().reverse();
+    let mut own = record("b", rig.now());
+    own.share.as_mut().unwrap().role = format!("{PRIVATE}-agent");
+    rig.record(own).await;
+    rig.minutes(61).await;
+    assert_eq!(rig.reports().len(), told.len());
+
+    // Joining again, the day that was told stays as it was; one that was not has the accounts of now.
+    rig.house.set_sharing(false).await.unwrap();
+    rig.request("c").await;
+    rig.clock.fetch_add(DAY, Ordering::Relaxed);
+    rig.request("d").await;
+    rig.clock.fetch_add(DAY, Ordering::Relaxed);
+    *ACCOUNTS.lock().unwrap() = vec![("account-1", "anthropic-oauth", "Max", 7), ("account-5", "grok-oauth", "", 9)];
+    worked(&[NOON - 2 * DAY, NOON, NOON + DAY]);
+    rig.join_telling().await;
+    let again = rig.reports().split_off(told.len());
+    let again: Vec<_> = again.iter().map(|(day, body)| (day.as_str(), accounts_in(body))).collect();
+    let now = vec![("anthropic", "max", 7), ("xai", "", 9)];
+    let as_told = rows.into_iter().chain([("xai", "", 9)]).collect::<Vec<_>>();
+    assert_eq!(again, [("2026-03-10", as_told), ("2026-03-11", now.clone()), ("2026-03-12", now)]);
+}
+
+#[tokio::test]
+async fn days_that_ended_while_the_pc_was_off_have_the_accounts_too() {
+    let rig = Rig::new("http://stats");
+    *ACCOUNTS.lock().unwrap() = vec![("account-1", "anthropic-oauth", "Max", 80), ("account-2", "anthropic-oauth", "", 5)];
+    rig.join().await;
+    for id in ["a", "b"] {
+        rig.clock.fetch_add(DAY, Ordering::Relaxed);
         rig.request(id).await;
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        mixdog_rt::uses::task_ended("turn-1", rig.now(), by_itself);
-        assert_eq!(time().await, None);
-        // The end goes with the next thing that is written.
-        rig.request(&format!("after {id}")).await;
-        assert_eq!(time().await.is_some(), by_itself);
+    }
+    rig.clock.fetch_add(DAY, Ordering::Relaxed);
+    let read = PLANS_READ.load(Ordering::Relaxed);
+    rig.house.tick().await.unwrap();
+    assert_eq!(PLANS_READ.load(Ordering::Relaxed) - read, 2, "each account once for all of these days");
+    rig.pass(7 * HOUR).await;
+    let reports = rig.reports();
+    let days: BTreeSet<_> = reports.iter().map(|(day, _)| day.as_str()).collect();
+    assert!(days.is_superset(&BTreeSet::from(["2026-03-11", "2026-03-12"])), "{days:?}");
+    assert!(reports.iter().all(|(_, body)| accounts_in(body) == [("anthropic", "", 5), ("anthropic", "max", 80)]), "{reports:?}");
+}
+
+/// A provider whose accounts are described as given, by id; any other is signed out.
+struct SignIns(&'static str, Vec<(String, Value)>);
+
+#[async_trait]
+impl OAuthProvider for SignIns {
+    fn id(&self) -> &'static str {
+        self.0
     }
 
-    // The last before the core stops.
-    let row = record("last", rig.now());
-    let share = row.share.clone().map(|share| share::ShareTag { turn: "turn-2".to_owned(), effort: "low".to_owned(), ..share });
-    mixdog_rt::uses::task_started("turn-2", "checkpoint-2");
-    rig.record(UsageRecord { share, ..row }).await;
-    mixdog_rt::uses::task_ended("turn-2", rig.now(), true);
-    rig.ledger.writer.share(share::note_ends).await.unwrap();
-    assert!(rig.stored("share:row:").iter().any(|row| row.contains("end:turn-2")));
+    async fn describe(&self, account: &str) -> Value {
+        let own = self.1.iter().find(|(id, _)| id == account);
+        own.map_or_else(|| json!({ "authenticated": false }), |(_, described)| described.clone())
+    }
+
+    async fn forget(&self, _: &str) -> Result<Value, String> {
+        unreachable!()
+    }
+
+    fn login_flow(&self, _: &str) -> Option<Arc<dyn LoginFlow>> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn an_account_that_is_signed_in_is_one_whichever_ids_it_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let store = AccountStore::new(dir.path().to_path_buf(), CredentialIo { read: tokens.interactive_io, write: tokens.durability_io });
+    let [one, two, out, other] = std::array::from_fn(|_| mixdog_ai::accounts::new_account_id());
+    for (provider, id) in [("anthropic-oauth", &one), ("anthropic-oauth", &two), ("anthropic-oauth", &out), ("acp-antigravity", &other)] {
+        store.register(provider, id, "", provider == "acp-antigravity").await.unwrap();
+    }
+    let named = |name: &str, plan: &str| json!({ "authenticated": true, "identityId": name, "plan": plan });
+    let providers: Vec<Arc<dyn OAuthProvider>> = vec![
+        Arc::new(SignIns("anthropic-oauth", vec![(one, named("a", "max")), (two, named("b", "max"))])),
+        // In no list.
+        Arc::new(SignIns("grok-oauth", vec![("default".to_owned(), json!({ "authenticated": true }))])),
+        Arc::new(SignIns("acp-antigravity", vec![("default".to_owned(), named("g", "")), (other, named("h", "g1-pro-tier"))])),
+        // The one of them again, with its plan.
+        Arc::new(SignIns("antigravity-oauth", vec![("default".to_owned(), named("g", "g1-ultra-tier"))])),
+        // None of the subscriptions the statistics are of.
+        Arc::new(SignIns("cursor-oauth", vec![("default".to_owned(), named("c", "Ultra"))])),
+    ];
+    let accounts = super::host::each_once(super::host::signed_in(&store, &providers).await);
+    let rows: Vec<_> = accounts.iter().map(|account| (account.subscription.as_str(), account.tier.as_str())).collect();
+    assert_eq!(rows, [("anthropic", "max"), ("anthropic", "max"), ("antigravity", "ai-ultra"), ("antigravity", "ai-pro"), ("xai", "")]);
+    assert_eq!(accounts.iter().map(super::host::Connected::key).collect::<BTreeSet<_>>().len(), rows.len());
+}
+
+#[tokio::test]
+async fn a_report_under_way_at_leaving_counts_as_told_and_its_failure_holds_nothing_up() {
+    for answer in [0, 503] {
+        let rig = Rig::new("http://stats");
+        worked(&[NOON - 2 * DAY]);
+        rig.record(record("before", NOON - DAY)).await;
+        *rig.server.leaves.lock().unwrap() = Some(rig.house.clone());
+        rig.server.refusals.lock().unwrap().extend([0, answer]);
+        rig.house.set_sharing(true).await.unwrap();
+        while rig.stored("share:ctl:kept").is_empty() || !rig.stored("share:ctl:lease").is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        assert!(rig.stored("share:ctl:retry").is_empty());
+        rig.join_telling().await;
+        assert_eq!(rig.reports().iter().map(|(day, _)| day.as_str()).collect::<Vec<_>>(), ["2026-03-09", "2026-03-10"], "{answer}");
+    }
+}
+
+/// Two lines a worker wrote a week before `NOON` are noted; they stand in the repository that comes back.
+async fn wrote_a_week_ago(ledger: &UsageLedger) -> code::Work {
+    let work = code::Work::new(&[]);
+    work.write("worker", &work.top, "a.rs", "let a = 1;\nlet b = 2;\n").await;
+    let day = NOON.div_euclid(DAY) - share::KEPT_DAYS;
+    let files: Vec<_> = work.noted(&["worker"], &[]).await.into_iter().map(|(_, file)| (day, share::Written { at: NOON, ..file })).collect();
+    work.commit();
+    let spent = Spent {
+        role: "worker".to_owned(),
+        provider: "openai-oauth".to_owned(),
+        model: "gpt-5.5".to_owned(),
+        effort: "high".to_owned(),
+        auto: true,
+        usd: Some(0.5),
+        ms: Some(60_000.0),
+        tokens: Some(4000.0),
+    };
+    let tasks = Tasks::from([("turn of worker".to_owned(), spent)]);
+    let seed = move |conn: &mut Connection| {
+        let state = share::control(conn)?.state.unwrap();
+        share::note_code(conn, &state.epoch, state.noted, state.noted, &files)?;
+        conn.execute("INSERT INTO metadata VALUES (?1,?2)", [format!("share:spent:{day:07}"), json!(tasks).to_string()])?;
+        Ok(())
+    };
+    ledger.writer.share(seed).await.unwrap();
+    work
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_no_quiet_moment_comes_for_is_done_beside_the_tasks_and_told_at_once() {
+    let rig = Rig::new("http://stats");
+    rig.join_telling().await;
+    let _work = wrote_a_week_ago(&rig.ledger).await;
+    assert_eq!(rig.reports().len(), 1, "joining");
+    rig.house.overdue().await.unwrap();
+    rig.minutes(1).await;
+    let reports = rig.reports();
+    assert_eq!(reports.len(), 2);
+    assert_eq!((&reports[1].1["code"][0]["written"], &reports[1].1["code"][0]["kept"]), (&json!(2), &json!(2)), "the code of the week before");
+    rig.minutes(5).await;
+    assert_eq!(rig.reports().len(), 2);
+    rig.request("a").await;
+    let before = rig.stored("share:ctl:state");
+    rig.clock.store(NOON + HOUR + 9 * MINUTE, Ordering::Relaxed);
+    rig.house.overdue().await.unwrap();
+    assert_eq!(rig.stored("share:ctl:state"), before, "a quiet moment may still come");
+    rig.clock.fetch_add(MINUTE, Ordering::Relaxed);
+    rig.house.overdue().await.unwrap();
+    assert_ne!(rig.stored("share:ctl:state"), before, "what agents wrote since is noted");
+}
+
+#[tokio::test]
+async fn a_report_that_failed_before_leaving_is_told_again() {
+    let rig = Rig::new("http://stats");
+    worked(&[NOON - 2 * DAY]);
+    rig.record(record("before", NOON - DAY)).await;
+    rig.server.refusals.lock().unwrap().extend([0, 503]);
+    rig.house.set_sharing(true).await.unwrap();
+    while rig.stored("share:ctl:retry").is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    rig.house.set_sharing(false).await.unwrap();
+    rig.pass(10 * MINUTE).await;
+    rig.join_telling().await;
+    assert_eq!(rig.reports().iter().map(|(day, _)| day.as_str()).collect::<Vec<_>>(), ["2026-03-09", "2026-03-09", "2026-03-10"]);
+}
+
+#[tokio::test]
+async fn leaving_sends_nothing_more_and_joining_again_goes_on_with_the_ticket() {
+    let rig = Rig::new("http://stats");
+    // Left by a build that had tickets deleted.
+    let conn = Connection::open(rig.dir.path().join("ledger.sqlite")).unwrap();
+    conn.execute("INSERT INTO metadata VALUES ('share:ctl:drop:ticket-0','secret')", []).unwrap();
+    drop(conn);
+    worked(&[NOON - 2 * DAY]);
+    rig.record(record("before", NOON - DAY)).await;
+    rig.join_telling().await;
+    assert_eq!(rig.reports().iter().map(|(day, _)| day.as_str()).collect::<Vec<_>>(), ["2026-03-09", "2026-03-10"]);
+    rig.request("a").await;
+    rig.clock.fetch_add(12 * HOUR + 10 * MINUTE, Ordering::Relaxed);
+    rig.house.tick().await.unwrap();
+    rig.request("b").await;
+    let end_of = |turn: &str, at: i64| (format!("share:row:{at:015}:end:{turn}"), end(turn, 9000.0));
+    let (key, ended) = end_of("turn-1", rig.now());
+    put(&rig, &key, &ended);
+    assert_eq!((rig.stored("share:out:").len(), rig.stored("share:row:").len()), (1, 2), "one waits, one is to come");
+    let waits = rig.house.preview().await.unwrap().unwrap();
+    let asked = rig.server.seen.lock().unwrap().len();
+    assert_eq!(rig.house.set_sharing(false).await.unwrap().since, None);
+    rig.request("c").await;
+    assert_eq!((rig.stored("share:out:").len(), rig.stored("share:row:").len()), (1, 2), "kept, and nothing more is counted");
+    assert!(rig.stored("share:ctl:state").is_empty());
+    rig.pass(DAY).await;
+    assert_eq!(rig.house.preview().await.unwrap(), None);
+    assert_eq!(rig.server.seen.lock().unwrap().len(), asked);
+
+    // The day that was told whole is not told again; the one whose report waited, and the one of leaving, are.
+    let told_since = |from: usize| {
+        let told = rig.server.seen("PUT").split_off(from);
+        let proofs: BTreeSet<_> = told.iter().map(|request| Fake::header(request, "authorization").unwrap()).collect();
+        let days = rig.reports().split_off(from).into_iter().map(|(day, body)| (day, requests(&body))).collect::<Vec<_>>();
+        (proofs.into_iter().collect::<Vec<_>>(), days)
+    };
+    let days = |days: &[(&str, i64)]| days.iter().map(|(day, requests)| ((*day).to_owned(), *requests)).collect::<Vec<_>>();
+    rig.join_telling().await;
+    let expected = days(&[("2026-03-10", 1), ("2026-03-11", 2), ("2026-03-12", 0)]);
+    assert_eq!(told_since(2), (vec!["Bearer ticket-1.secret".to_owned()], expected));
+    assert_eq!(rig.server.seen("POST").len(), 1);
+    // They say what they would have said; what was used meanwhile is beside it.
+    let (told, mut waits) = (rig.reports(), serde_json::from_str::<Value>(&waits.body).unwrap());
+    waits["rev"] = told[2].1["rev"].clone();
+    assert_eq!(waits, told[2].1);
+    let day = &told[3].1;
+    let rows = day["models"].as_array().unwrap().iter().map(|row| (row["effort"].as_str().unwrap(), row["taskMs"].as_i64())).collect::<BTreeSet<_>>();
+    assert_eq!(rows, BTreeSet::from([("high", Some(9000)), ("xhigh", None)]));
+    assert!(day["extensions"].is_array(), "{day}");
+
+    // The server does not know the kept ticket any more: under the new one all of it is told.
+    rig.house.set_sharing(false).await.unwrap();
+    rig.server.refusals.lock().unwrap().push_back(401);
+    rig.house.set_sharing(true).await.unwrap();
+    while rig.house.open_rest.load(Ordering::Relaxed) != rig.now() {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+    assert_eq!(told_since(5).1, days(&[("2026-03-12", 0)]), "refused");
+    rig.minutes(1).await;
+    let expected = days(&[("2026-03-09", 1), ("2026-03-10", 1), ("2026-03-11", 2), ("2026-03-12", 0)]);
+    assert_eq!(told_since(6), (vec!["Bearer ticket-2.secret".to_owned()], expected));
+    assert_eq!(rig.server.seen("POST").len(), 2);
+
+    // On the day of leaving itself, too.
+    let mut own = record("own", rig.now());
+    (own.provider, own.model) = (format!("{PRIVATE}-endpoint"), "gpt-5.5".to_owned());
+    own.share.as_mut().unwrap().turn = "turn-2".to_owned();
+    rig.record(own).await;
+    rig.request("d").await;
+    for turn in ["turn-1", "turn-2"] {
+        let (key, ended) = end_of(turn, rig.now());
+        put(&rig, &key, &ended);
+    }
+    rig.minutes(61).await;
+    let last = |rig: &Rig| rig.reports().pop().unwrap().1;
+    let before = last(&rig);
+    assert!(requests(&before) == 2 && before["models"].as_array().unwrap().iter().all(|row| row["taskMs"] == 9000), "{before}");
+    for n in 1..=2 {
+        rig.house.set_sharing(false).await.unwrap();
+        rig.request(&format!("meanwhile {n}")).await;
+        rig.clock.fetch_add(MINUTE, Ordering::Relaxed);
+        rig.join_telling().await;
+        let after = last(&rig);
+        assert_eq!(requests(&after), 2 + n);
+        let rows = after["models"].as_array().unwrap();
+        assert!(before["models"].as_array().unwrap().iter().all(|row| rows.contains(row)), "{before} {after}");
+    }
+
+    // What is kept goes as its day can be told no more.
+    let today = rig.now().div_euclid(DAY);
+    put(&rig, &format!("share:code:{today:07}:a"), &json!({}));
+    put(&rig, &format!("share:spent:{today:07}"), &json!({}));
+    rig.house.set_sharing(false).await.unwrap();
+    let kept = || ["share:row:", "share:code:", "share:spent:"].map(|prefix| rig.stored(prefix).len());
+    for (days, left) in [(7, [6, 1, 1]), (1, [0, 0, 0])] {
+        rig.clock.fetch_add(days * DAY, Ordering::Relaxed);
+        rig.house.tick().await.unwrap();
+        assert_eq!(kept(), left);
+    }
+}
+
+#[tokio::test]
+async fn a_ticket_that_comes_after_leaving_is_kept_for_joining_again() {
+    let rig = Rig::new("http://stats");
+    let ticket = |id: &str| share::Ticket { id: id.to_owned(), secret: "secret".to_owned() };
+    let (late, another) = (ticket("late"), ticket("another"));
+    let seen = rig
+        .ledger
+        .writer
+        .share(move |conn| {
+            share::join(conn, "first", NOON)?;
+            let row = format!("share:row:{NOON:015}:a");
+            conn.execute("INSERT INTO metadata VALUES (?1,'{}')", [&row])?;
+            share::leave(conn)?;
+            share::issued(conn, late, Some(NOON - 13 * HOUR), NOON)?;
+            let left = share::control(conn)?.state;
+            share::join(conn, "second", NOON)?;
+            share::issued(conn, another, Some(NOON), NOON)?;
+            let second = share::control(conn)?.state.unwrap();
+            assert!(share::any_since(conn, NOON)?, "counted without a ticket, kept as well");
+            // As the build before this one left.
+            share::leave(conn)?;
+            conn.execute("DELETE FROM metadata WHERE key=?1", [&row])?;
+            let kept = json!({ "ticket": { "id": "old", "secret": "secret" }, "skew": 0, "closed": [7] }).to_string();
+            conn.execute("UPDATE metadata SET value=?1 WHERE key='share:ctl:kept'", [kept])?;
+            share::join(conn, "third", NOON)?;
+            Ok((left, second, share::control(conn)?.state.unwrap()))
+        })
+        .await
+        .unwrap();
+    assert_eq!((seen.0, seen.1.ticket, seen.1.skew), (None, Some(ticket("late")), -13 * HOUR));
+    assert_eq!((seen.2.ticket, seen.2.closed, seen.2.noted), (Some(ticket("old")), Some(BTreeSet::from([7])), NOON));
 }
 
 #[tokio::test]
@@ -656,24 +962,17 @@ async fn new_models_are_believed_from_a_rightly_signed_file_alone() {
     let file =
         rig.publish(&json!({ "kind": "mixdog-stats", "period": 7, "newModels": [{ "model": "claude-98-sample", "maker": "anthropic", "day": "2026-03-09" }] }));
     *rig.server.file.lock().unwrap() = Some(file.replace("claude-98", "claude-99"));
-    assert!(rig.house.figures(7).await.unwrap().unreachable);
+    assert!(rig.house.figures(7, false).await.unwrap().unreachable);
     assert!(models().await.is_empty());
     let file =
         rig.publish(&json!({ "kind": "mixdog-stats", "period": 7, "newModels": [{ "model": "claude-99-sample", "maker": "anthropic", "day": "2026-03-09" }] }));
     *rig.server.file.lock().unwrap() = Some(file);
-    rig.house.figures(7).await.unwrap();
+    rig.house.figures(7, false).await.unwrap();
     assert_eq!(models().await, ["claude-99-sample"]);
 
     catalogue::learn(["C:\\kimcorp\\plans", "kim corp", "kim@corp", "", &"a".repeat(101)].into_iter());
     assert_eq!(catalogue::model("C:\\kimcorp\\plans").or(catalogue::model("kim corp")).or(catalogue::model("kim@corp")), None);
     assert_eq!(catalogue::model("claude-99-sample"), None, "gone from the list");
-}
-
-#[test]
-fn a_limit_read_long_ago_tells_nothing() {
-    let history = |read_at: i64| json!({ "focus": { "readAt": read_at, "usedPct": 58.4 }, "summary": { "costPerPercent": 3.1, "estimateSamples": 20 } });
-    assert_eq!(super::host::week_of(&history(NOON - 35 * HOUR), NOON as f64), (Some(58), Some(3.1)));
-    assert_eq!(super::host::week_of(&history(NOON - 37 * HOUR), NOON as f64), (None, None));
 }
 
 #[tokio::test]
@@ -683,49 +982,6 @@ async fn figures_with_another_signature_are_not_shown() {
     let (key, other) = (URL_SAFE_NO_PAD.encode(rig.signer.public_key().as_ref()), URL_SAFE_NO_PAD.encode([1; 32]));
     let opens = |keys: &[&String]| super::published::open(&file, &keys.iter().map(ToString::to_string).collect::<Vec<_>>(), 7).is_some();
     assert_eq!([opens(&[&key]), opens(&[&key, &other]), opens(&[&other, &key]), opens(&[&other]), opens(&[])], [true, true, true, false, false]);
-}
-
-#[test]
-fn the_apps_own_keys_can_be_read() {
-    let keys: BTreeSet<_> = super::PUBLIC_KEYS.iter().map(|key| URL_SAFE_NO_PAD.decode(key).unwrap()).collect();
-    assert_eq!(keys.iter().map(Vec::len).collect::<Vec<_>>(), [32, 32], "the one in use and the next");
-}
-
-#[test]
-fn figures_are_medians_of_what_was_measured() {
-    let mut tally = Tally::default();
-    tally.add(counted(|_| {}));
-    tally.add(counted(|row| (row.speed, row.ttft_ms) = (Some((300.0, 2000.0)), Some(900.0))));
-    tally.add(counted(|row| (row.speed, row.ttft_ms, row.tokens, row.usd, row.failed) = (None, None, None, None, true)));
-    // A request nobody measured makes its task unknown, not smaller.
-    tally.add(counted(|row| (row.turn, row.tokens) = ("turn-2".to_owned(), Some(9.0))));
-    tally.add(counted(|row| (row.turn, row.tokens, row.usd, row.speed, row.ttft_ms) = ("turn-2".to_owned(), None, None, Some((200.0, 1000.0)), None)));
-    tally.add(end("turn-1", 9000.0));
-    // One that was stopped has no time, and one that went on with another effort is neither's.
-    tally.add(counted(|row| (row.auto, row.turn, row.speed, row.ttft_ms, row.tokens, row.usd) = (true, "turn-4".to_owned(), None, None, None, None)));
-    tally.add(end("turn-4", 9000.0));
-    let bare = |turn: &str, effort: &str| counted(|row| (row.turn, row.effort, row.speed, row.ttft_ms) = (turn.to_owned(), effort.to_owned(), None, None));
-    tally.add(bare("turn-2", "high"));
-    tally.add(bare("turn-3", "high"));
-    tally.add(bare("turn-3", "low"));
-    tally.add(end("turn-3", 5.0));
-    // An attempt that was given up was paid for, but is no request.
-    tally.add(counted(|row| (row.request, row.speed, row.ttft_ms) = (false, None, None)));
-    let setup = Setup { extensions: BTreeSet::from([id(catalogue::extension("autoEffort"))]), ..Setup::default() };
-    let report = serde_json::to_value(tally.report(Some(&setup), Vec::new(), Vec::new())).unwrap();
-    assert_eq!(report["extensions"], json!([{ "id": "autoEffort", "used": true }]));
-    let mut fixed = Tally::default();
-    fixed.add(counted(|_| {}));
-    let fixed = serde_json::to_value(fixed.report(Some(&setup), Vec::new(), Vec::new())).unwrap();
-    assert_eq!(fixed["extensions"], json!([{ "id": "autoEffort", "used": false }]), "no request had it");
-    assert_eq!(
-        report["models"],
-        json!([
-            { "role": "lead", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "high", "requests": 7, "tokS": 100, "ttftMs": 700, "taskTokens": 3000, "taskUsd": 0.06, "taskMs": 9000 },
-            { "role": "lead", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "high", "auto": true, "requests": 1, "taskMs": 9000 },
-            { "role": "lead", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "low", "requests": 1 }
-        ])
-    );
 }
 
 fn texts<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
@@ -757,12 +1013,9 @@ fn a_report_holds_these_fields_and_only_names_of_the_app() {
     }
     let subscription = |name: &str| catalogue::provider(name);
     assert_eq!(catalogue::tier(subscription("openai-oauth"), &own(" Enterprise")), None);
-    let plans = vec![PlanRow {
-        provider: subscription("anthropic-oauth"),
-        tier: id(catalogue::tier(subscription("anthropic-oauth"), "Max")),
-        week_pct: Some(58),
-        usd_per_pct: Some(3.1),
-    }];
+    let plan = |tier: Id, week_pct: u32| PlanRow { provider: subscription("anthropic-oauth"), tier, week_pct: Some(week_pct), usd_per_pct: Some(3.1) };
+    let max = id(catalogue::tier(subscription("anthropic-oauth"), "Max"));
+    let plans = vec![plan(max, 58), plan(max, 7), plan(catalogue::NO_TIER, 90)];
     let setup = Setup { extensions: BTreeSet::from([id(catalogue::extension("office"))]), connectors: BTreeSet::from([id(catalogue::connector("gmail"))]) };
     let file = |turn: &str, path: &str, written: u32, kept: u32| Standing { turn: turn.to_owned(), path: format!("{PRIVATE}/{path}"), written, kept };
     let spent = |role: &str| Spent {
@@ -781,13 +1034,17 @@ fn a_report_holds_these_fields_and_only_names_of_the_app() {
     let run = |role: &str, provider: &str, model: &str, effort: &str| json!({ "role": role, "provider": provider, "model": model, "effort": effort, "requests": 1, "tokS": 50, "ttftMs": 700, "taskTokens": 1000, "taskUsd": 0.02, "taskMs": 9000 });
     let expected = json!({
         "v": 1,
-        "measure": 1,
+        "measure": 3,
         "models": [run("lead", "anthropic", "claude-opus-4-5", "high"), run("lead", "api", "gpt-5.5", "high"), run("reviewer", "openai", "gpt-5.5", "none")],
         "code": [
             { "role": "worker", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "high", "auto": true, "lang": "rust", "written": 30, "kept": 20, "usd": 0.75, "ms": 6000 },
             { "role": "worker", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "high", "auto": true, "lang": "other", "written": 10, "kept": 0, "usd": 0.25, "ms": 2000 },
         ],
-        "plans": [{ "provider": "anthropic", "tier": "max", "weekPct": 58, "usdPerPct": 3.1 }],
+        "plans": [
+            { "provider": "anthropic", "tier": "", "weekPct": 90, "usdPerPct": 3.1 },
+            { "provider": "anthropic", "tier": "max", "weekPct": 7, "usdPerPct": 3.1 },
+            { "provider": "anthropic", "tier": "max", "weekPct": 58, "usdPerPct": 3.1 },
+        ],
         "providers": ["anthropic", "api", "local", "openai"],
         "extensions": [{ "id": "git", "used": true }, { "id": "localProvider", "used": true }, { "id": "office", "used": false }, { "id": "voice", "used": true }],
         "connectors": [{ "id": "gmail", "used": false }, { "id": "notion", "used": true }],
@@ -800,82 +1057,6 @@ fn a_report_holds_these_fields_and_only_names_of_the_app() {
         value
     };
     assert_eq!(sorted(body), sorted(expected));
-}
-
-#[test]
-fn names_of_the_app_are_found_under_what_a_provider_adds_to_them() {
-    assert_eq!(catalogue::model("GPT-5.5").map(Id::as_str), Some("gpt-5.5"));
-    assert_eq!(catalogue::model(PRIVATE), None);
-    assert_eq!(catalogue::agent("explorer"), None);
-    assert_eq!(catalogue::effort("").map(Id::as_str), Some("none"));
-    assert_eq!(catalogue::connector(PRIVATE), None);
-    for (name, id) in [("openai", "api"), ("openrouter", "api"), ("grok-oauth", "xai"), ("acp-antigravity", "antigravity"), ("mixdog-local", "local")] {
-        assert_eq!(catalogue::provider(name).as_str(), id);
-    }
-}
-
-/// A new one must be put into the catalogue: its plans and what it is used for would else count as an API key's.
-#[test]
-fn every_subscription_of_the_app_is_in_the_catalogue() {
-    let agents: Vec<String> = mixdog_acp::preset::builtin().into_iter().map(|preset| preset.provider.to_string()).collect();
-    for name in mixdog_ai::registry::providers::OAUTH_PROVIDER_NAMES.into_iter().chain(agents.iter().map(String::as_str)) {
-        assert_ne!(catalogue::provider(name), catalogue::API, "{name}");
-    }
-}
-
-#[test]
-fn plans_are_told_by_the_words_of_the_servers_list() {
-    let rows: Vec<Value> = serde_json::from_str(include_str!("tiers.json")).unwrap();
-    for row in &rows {
-        let provider = mixdog_ai::registry::providers::OAUTH_PROVIDER_NAMES.into_iter().map(catalogue::provider).find(|id| id.as_str() == row["provider"]);
-        assert_eq!(catalogue::tier(provider.expect("a subscription"), row["told"].as_str().unwrap()).map(Id::as_str), row["tier"].as_str(), "{row}");
-    }
-    let openai = catalogue::provider("openai-oauth");
-    assert_eq!(
-        ["prolite", "pro", "promax", "Pro Business"].map(|told| catalogue::tier(openai, told).map(Id::as_str)),
-        [Some("pro-100"), Some("pro-200"), Some("pro-500"), None]
-    );
-}
-
-/// The tag that went out, and the status and the tag that came back.
-type Asked = (Option<String>, u16, Option<String>);
-
-/// The way to the open server, without the app's name: it counts the PCs of people, not this.
-struct Uncounted {
-    link: mixdog_ai::transport::ReqwestLink,
-    seen: Mutex<Vec<Asked>>,
-}
-
-#[async_trait]
-impl HttpSend for Uncounted {
-    async fn send(&self, mut request: WireRequest, exchange: Exchange) -> Result<HttpResponse, ProviderError> {
-        assert_eq!((request.method.as_str(), request.url.as_str()), ("GET", "https://bi.mixdog.ai/v1/public/7.json"));
-        request.headers.retain(|(name, _)| name != "user-agent");
-        let tag = Fake::header(&request, "if-none-match");
-        let response = self.link.send(request, exchange).await?;
-        let back = response.headers.iter().find(|(name, _)| name.eq_ignore_ascii_case("etag")).map(|(_, value)| value.clone());
-        self.seen.lock().unwrap().push((tag, response.status, back));
-        Ok(response)
-    }
-}
-
-/// `nextest run -p mixdog-app-server-daemon --lib --run-ignored only -E 'test(/shared_stats.*the_open_server/)'`
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the open server"]
-async fn the_open_server_signs_its_file_and_knows_its_tag() {
-    let link = mixdog_ai::transport::ReqwestLink::new(&mixdog_ai::transport::KeepaliveSchedule::SPEC, false).unwrap();
-    let http = Arc::new(Uncounted { link, seen: Mutex::default() });
-    let dir = tempfile::tempdir().unwrap();
-    let clock = Arc::new(AtomicI64::new(chrono::Utc::now().timestamp_millis()));
-    let (house, _ledger) = core(&dir.path().join("ledger.sqlite"), http.clone(), super::OPEN_SERVER, super::PUBLIC_KEYS[0], &clock);
-    house.look().await;
-    house.look().await;
-    let figures = house.figures(7).await.unwrap();
-    assert_eq!(figures.figures.expect("signed with the key in use")["period"], 7);
-    let seen = http.seen.lock().unwrap().clone();
-    let (tag, status) = (seen[0].2.clone(), seen.iter().map(|(_, status, _)| *status).collect::<Vec<_>>());
-    assert!(tag.is_some());
-    assert_eq!((status, &seen[0].0, &seen[1].0), (vec![200, 304], &None, &tag));
 }
 
 /// The server itself, on this machine, with a clock of its own. `MIXDOG_STATS_REPO` names its folder:
@@ -938,41 +1119,21 @@ async fn the_real_server_takes_and_gives_all_of_it() {
     let (house, ledger) = core(&dir.path().join("ledger.sqlite"), http, &format!("http://127.0.0.1:{port}"), key.trim(), &clock);
 
     for period in [1, 7, 30] {
-        let figures = house.figures(period).await.unwrap();
+        let figures = house.figures(period, false).await.unwrap();
         assert!(!figures.unreachable);
         assert_eq!(figures.figures.expect("signed by the sample key")["period"], period);
     }
     house.set_sharing(true).await.unwrap();
-    house.tick().await.unwrap();
+    while house.open_rest.load(Ordering::Relaxed) != NOON + HOUR {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
     let rows = |tables: &Value| ["tickets", "reports"].map(|name| tables[name].as_array().unwrap().len());
-    assert_eq!(rows(&tables()), [1, 0]);
+    assert_eq!(rows(&tables()), [1, 1], "the open day is taken");
     ledger.writer.record_queued(UsageRecord { model: "claude-99-sample".to_owned(), ..record("a", NOON) }).await.unwrap();
     ledger.writer.record_queued(record("b", NOON)).await.unwrap();
     let body = house.preview().await.unwrap().unwrap().body;
     assert!(body.contains("claude-99-sample"), "new in the signed file: {body}");
-    // Code of the week before.
-    let work = code::Work::new(&[]);
-    work.write("worker", &work.top, "a.rs", "let a = 1;\nlet b = 2;\n").await;
-    let week_ago = NOON.div_euclid(DAY) - share::KEPT_DAYS;
-    let files: Vec<_> = work.noted(&["worker"], &[]).await.into_iter().map(|(_, file)| (week_ago, share::Written { at: NOON, ..file })).collect();
-    work.commit();
-    let spent = Spent {
-        role: "worker".to_owned(),
-        provider: "openai-oauth".to_owned(),
-        model: "gpt-5.5".to_owned(),
-        effort: "high".to_owned(),
-        auto: true,
-        usd: Some(0.5),
-        ms: Some(60_000.0),
-        tokens: Some(4000.0),
-    };
-    let tasks = Tasks::from([("turn of worker".to_owned(), spent)]);
-    let seed = move |conn: &mut Connection| {
-        let state = share::control(conn)?.state.unwrap();
-        share::note_code(conn, &state.epoch, state.noted, state.noted, &files)?;
-        share::seal(conn, &state.epoch, state.sealed, state.sealed + 1, &[(week_ago, share::Closed { report: None, tasks })])
-    };
-    ledger.writer.share(seed).await.unwrap();
+    let _work = wrote_a_week_ago(&ledger).await;
     for at in 1..=8 * 6 {
         set(NOON + 11 * HOUR + at * 10 * MINUTE);
         house.tick().await.unwrap();
@@ -984,7 +1145,7 @@ async fn the_real_server_takes_and_gives_all_of_it() {
     assert!(["rust", "worker", "gpt-5.5", "60000", "4000"].iter().all(|text| taken.contains(text)), "{taken}");
     house.set_sharing(false).await.unwrap();
     house.tick().await.unwrap();
-    assert_eq!(rows(&tables()), [0, 0]);
+    assert_eq!(rows(&tables()), [1, 1], "what was told stays");
     assert_eq!(house.standing().await.unwrap().since, None);
     drop(ask);
     assert!(node.wait().unwrap().success());

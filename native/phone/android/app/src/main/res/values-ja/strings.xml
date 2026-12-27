@@ -56,6 +56,7 @@
     <string name="close">閉じる</string>
     <string name="command_answer">コマンドの質問に回答</string>
     <string name="command_deaf">現在の実行状態では回答できません。</string>
+    <string name="command_maybe">入力を待っているようです</string>
     <string name="command_permissions">コマンドの権限</string>
     <string name="command_run_again">もう一度実行すると、ここで質問が表示されます。</string>
     <string name="command_waits">入力待ちのコマンド</string>
@@ -266,6 +267,7 @@
     <string name="core_context_too_long">コンテキスト超過</string>
     <string name="core_conversation">会話</string>
     <string name="core_conversation_history">会話履歴</string>
+    <string name="core_conversations_without_your_messages">メッセージを送っていない会話</string>
     <string name="core_could_not_reach_host_through_proxy_code">%2$s 経由で %1$s に到達できませんでした (%3$s)。</string>
     <string name="core_could_not_reach_the_provider">プロバイダーに接続できません</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">会話を要約した後にセッションプロンプトを再構築できませんでした。</string>
@@ -445,7 +447,7 @@
     <string name="core_for_single_tools">ツールごとの指示</string>
     <string name="core_forbidden_commands">禁止するコマンド</string>
     <string name="core_fork_session">セッションを分割</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">さまざまな言語のコードのフォーマット、リント、および整理を行います。</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">コードのフォーマット、リント、整理を行い、不要なテストを取り除きます。</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s の提供は終了しました — %2$s で続行します。</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s は現在 Google により %2$s として提供されています（%3$s よりリダイレクト適用、%2$s の料金で課金）。</string>
     <string name="core_from_reason_switched_to_to">%1$s: %2$s — %3$s に切り替えました。</string>
@@ -920,7 +922,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">バックグラウンドでセッションにタイトルを付け、メモリに保存された情報を整理します。</string>
     <string name="core_worktree_management">ワークツリー管理</string>
     <string name="core_worktrees">ワークツリー</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">マシンに負荷をかけずに、テストを作成・実行・保守します。</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">変更に必要なテストを作成・実行し、失敗の原因を調べます。</string>
     <string name="core_writing_code">コードの作成</string>
     <string name="core_writing_files_with_apply_patch">apply_patch でのファイル書き込み</string>
     <string name="core_writing_files_with_edit">edit でのファイル書き込み</string>

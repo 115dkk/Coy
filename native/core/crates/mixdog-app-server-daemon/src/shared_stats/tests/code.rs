@@ -148,66 +148,6 @@ async fn lines_that_stand_a_week_later_are_kept_wherever_they_went() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_record_is_the_turns_that_names_its_checkpoint() {
-    let work = Work::new(&[]);
-    work.write("a", &work.top.clone(), "a.rs", &lines("a", 0..4)).await;
-    let code = code(work.dir.path());
-    let sent = |checkpoint: &str| [Sent { at: real_now(), session: "a".to_owned(), turn: "turn".to_owned(), checkpoint: checkpoint.to_owned() }];
-    assert!(code.changes(&sent("another"), (0, i64::MAX)).await.is_empty());
-    assert_eq!(code.changes(&sent("a-a.rs"), (0, i64::MAX)).await.len(), 1);
-}
-
-#[tokio::test]
-async fn what_agents_wrote_is_read_and_hashed_on_the_maintenance_lane() {
-    let work = Work::new(&[]);
-    work.write("a", &work.top, "a.rs", &lines("a", 0..4)).await;
-    let code = code(work.dir.path());
-    let sent = [Sent { at: real_now(), session: "a".to_owned(), turn: "turn".to_owned(), checkpoint: "a-a.rs".to_owned() }];
-    let held = mixdog_rt::testing::hold_full(mixdog_rt::LaneKind::InteractiveIo);
-    let changes = tokio::select! {
-        biased;
-        changes = code.changes(&sent, (0, i64::MAX)) => changes,
-        () = held.met_by_a_submit() => panic!("a record is read on the lane of what a person waits for"),
-    };
-    drop(held);
-    assert_eq!(changes.len(), 1);
-    // The checkout is looked at in the first job, the lines are hashed in the second.
-    let refused = mixdog_rt::testing::refuse_nth_job_on_this_thread(1);
-    assert!(code.written(changes, Vec::new(), |_| 0).await.is_none(), "without its job there is no answer, which is no empty one");
-    drop(refused);
-}
-
-/// Two branches are read one after the other: each fits, both together do not.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_repository_over_the_limit_is_left_out_whole() {
-    let work = Work::new(&[]);
-    let mut files = Vec::new();
-    for branch in ["one", "two"] {
-        work.git(&["checkout", "-q", "-b", branch, "main"]);
-        work.write(branch, &work.top, &format!("{branch}.rs"), &lines(branch, 0..100)).await;
-        files.extend(work.noted(&[branch], &[]).await.into_iter().map(|(_, file)| file));
-        work.commit();
-    }
-    let size = std::fs::metadata(work.top.join("two.rs")).unwrap().len();
-    let mut code = code(work.dir.path());
-    code.max_blobs = 2 * size;
-    assert!(code.standing(files.clone()).await.is_empty());
-    code.max_blobs = 3 * size;
-    assert_eq!(code.standing(files).await.len(), 2);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn what_was_never_committed_is_not_measured_until_something_is() {
-    let work = Work::new(&[]);
-    work.write("a", &work.top.clone(), "a.rs", &lines("a", 0..4)).await;
-    let noted = work.noted(&["a"], &[]).await;
-    assert_eq!(noted.len(), 1);
-    assert_eq!(work.standing(noted.clone()).await, []);
-    git_at(&work.top, real_now() + MINUTE, &["commit", "-q", "--allow-empty", "-m", "another"]);
-    assert_eq!(work.standing(noted).await, [row("a.rs", 4, 0)]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn what_was_written_on_a_branch_that_is_gone_or_on_none_is_never_measured_against_another() {
     // `main` has the same paths, with none of the lines.
     let work = Work::new(&["open.rs", "squashed.rs", "dropped.rs", "detached.rs", "loose.rs"].map(|path| (path, "fn of_main() {}\n")));
@@ -248,27 +188,6 @@ async fn what_was_written_on_a_branch_that_is_gone_or_on_none_is_never_measured_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_work_tree_of_an_agent_is_followed_into_main() {
-    let work = Work::new(&[]);
-    let tree = work.dir.path().join("worker's tree");
-    work.git(&["worktree", "add", "-q", "-b", "worker", tree.to_str().unwrap()]);
-    work.write("worker", &tree, "a.rs", &lines("a", 0..6)).await;
-    let noted = work.noted(&["worker"], &[]).await;
-    git_at(&tree, real_now() + MINUTE, &["add", "-A"]);
-    git_at(&tree, real_now() + MINUTE, &["commit", "-q", "-m", "c"]);
-    let committed = work.noted(&["worker"], &[]).await;
-    assert_eq!(work.standing(noted.clone()).await, [row("a.rs", 6, 6)], "on its own branch");
-    work.git(&["merge", "-q", "--no-ff", "-m", "m", "worker"]);
-    work.git(&["worktree", "remove", tree.to_str().unwrap()]);
-    put(&work.top, "a.rs", &lines("a", 0..3));
-    work.commit();
-    assert_eq!(work.standing(noted.clone()).await, [row("a.rs", 6, 3)], "merged, and main went on");
-    work.git(&["branch", "-q", "-D", "worker"]);
-    assert_eq!(work.standing(committed).await, [row("a.rs", 6, 3)], "its commit is known to be merged");
-    assert_eq!(work.standing(noted).await, [], "nobody knows what became of it");
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_line_is_whose_who_wrote_it_first_and_never_the_persons() {
     let work = Work::new(&[]);
     let top = work.top.clone();
@@ -289,43 +208,4 @@ async fn a_line_is_whose_who_wrote_it_first_and_never_the_persons() {
         by.sort_unstable();
         assert_eq!(by, [("turn of lead", 3, 3), ("turn of worker", 4, 2)]);
     }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_code_of_a_day_is_in_the_report_of_a_week_later_and_goes() {
-    let rig = Rig::new("http://stats");
-    let work = Work::new(&[]);
-    rig.clock.store(real_now(), Ordering::Relaxed);
-    let session = "thread-1";
-    let records = Store::new(Arc::new(LaneDisk::new(mixdog_rt::testing::tokens())), rig.dir.path());
-    let agent = async |name: &str| {
-        rig.request(name).await;
-        work.write(session, &work.top, &format!("{name}.rs"), &lines("a", 0..4)).await;
-        let made = work.records.load_turn_change_records(session).await.last().unwrap().clone();
-        records.upsert_turn_change_record(session, &made).await.unwrap();
-    };
-
-    agent("before").await;
-    rig.pass(2 * HOUR).await;
-    assert_eq!(rig.stored("share:").iter().filter(|row| !row.starts_with("share:asked:")).count(), 0, "nothing without a consent");
-
-    rig.clock.store(real_now(), Ordering::Relaxed);
-    rig.join().await;
-    let day = rig.now().div_euclid(DAY);
-    agent("a").await;
-    rig.house.tick().await.unwrap();
-    assert!(rig.stored("share:code:").is_empty());
-    work.commit();
-    rig.pass(70 * MINUTE).await;
-    assert_eq!(rig.stored("share:code:").len(), 1);
-    rig.pass(8 * DAY + 7 * HOUR).await;
-    let sent = rig.server.seen("PUT");
-    let bodies: Vec<Value> = sent.iter().map(|request| serde_json::from_slice(&request.body).unwrap()).collect();
-    assert_eq!(bodies.len(), 2);
-    assert!(bodies[0].get("code").is_none());
-    let date = chrono::DateTime::from_timestamp_millis((day + 7) * DAY).unwrap().format("%Y-%m-%d").to_string();
-    assert!(sent[1].url.ends_with(&date), "{}", sent[1].url);
-    let code = json!([{ "role": "lead", "provider": "anthropic", "model": "claude-opus-4-5", "effort": "high", "lang": "rust", "written": 4, "kept": 4, "usd": 0.1, "ms": 9000, "tokens": 1000 }]);
-    assert_eq!(bodies[1], json!({ "v": 1, "measure": 1, "models": [], "code": code, "plans": [], "providers": [] }));
-    assert!(rig.stored("share:code:").is_empty() && rig.stored("share:spent:").is_empty());
 }

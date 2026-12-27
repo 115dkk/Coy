@@ -4587,6 +4587,13 @@
         "scripts/lib/test-failure-records.mjs:13"
       ]
     },
+    "MIXDOG_TEST_CTRL_C_ROLE": {
+      "class": "test",
+      "to": null,
+      "seen": [
+        "native/core/crates/mixdog-cli/src/main.rs:557"
+      ]
+    },
     "MIXDOG_TEST_TSX_CACHE_DIR": {
       "class": "test",
       "to": null,

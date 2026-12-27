@@ -5223,7 +5223,6 @@ dependencies = [
  "mixdog-testkit",
  "mixdog-workspace-hack",
  "serde",
- "serde_json",
  "tokio",
  "url",
 ]
@@ -5880,7 +5879,6 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "bytes",
  "chrono",
  "fancy-regex",
  "flate2",
@@ -8050,6 +8048,7 @@ name = "mixdog-trace"
 version = "0.0.0"
 dependencies = [
  "mixdog-js",
+ "mixdog-protocol",
  "mixdog-testkit",
  "mixdog-trace",
  "mixdog-workspace-hack",
@@ -8096,6 +8095,7 @@ dependencies = [
  "mixdog-migrate",
  "mixdog-office-com",
  "mixdog-parcel",
+ "mixdog-protocol",
  "mixdog-reach",
  "mixdog-rt",
  "mixdog-scm",

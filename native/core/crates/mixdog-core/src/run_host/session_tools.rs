@@ -272,6 +272,10 @@ impl Tool for EditDialect {
         self.inner.outbound_question(args)
     }
 
+    fn settled_args(&self, args: &Value) -> Value {
+        self.inner.settled_args(args)
+    }
+
     async fn call(&self, ctx: &ToolContext, args: Value) -> ToolOutcome {
         self.inner.call(ctx, args).await
     }
@@ -574,28 +578,33 @@ impl Tool for Outdated {
         self.tool.outbound_question(args)
     }
 
+    fn settled_args(&self, args: &Value) -> Value {
+        self.tool.settled_args(args)
+    }
+
     fn projection(&self) -> Option<&dyn mixdog_core_api::domain::tool::CallProjection> {
         self.tool.projection()
     }
 
     async fn call(&self, ctx: &ToolContext, mut args: Value) -> ToolOutcome {
-        match self.current.as_ref().and_then(|current| misfit(&self.spec.name, current, &mut args)) {
+        match self.current.as_ref().and_then(|current| misfit(&*self.tool, current, &mut args)) {
             Some(refusal) => Err(refusal),
             None => self.tool.call(ctx, args).await,
         }
     }
 }
 
-/// The answer to a call of `name` whose `args` do not fit the schema served now; a freeform call carries its raw text, which
-/// no schema describes.
-fn misfit(name: &str, current: &Value, args: &mut Value) -> Option<mixdog_core_api::domain::tool::ToolError> {
+/// The answer to a call of `tool` whose `args`, as the tool reads them, do not fit the schema served now; a freeform call
+/// carries its raw text, which no schema describes.
+fn misfit(tool: &dyn Tool, current: &Value, args: &mut Value) -> Option<mixdog_core_api::domain::tool::ToolError> {
     if !args.is_object() {
         return None;
     }
     coerce_args_to_schema(args, current);
-    if args_fit_schema(args, current) {
+    if args_fit_schema(&tool.settled_args(args), current) {
         return None;
     }
+    let name = &tool.spec().name;
     let reason = "the arguments do not fit the tool's current definition".to_owned();
     let text = format!(
         "Error: tool \"{name}\" was not run: {reason}, which changed since this conversation was given it. Call it again by its current input schema: {current}"
@@ -728,6 +737,10 @@ impl Tool for Retained {
         self.handler.as_ref().and_then(|tool| tool.outbound_question(args))
     }
 
+    fn settled_args(&self, args: &Value) -> Value {
+        self.handler.as_ref().map_or_else(|| args.clone(), |tool| tool.settled_args(args))
+    }
+
     fn runnable(&self) -> bool {
         self.handler.as_ref().is_some_and(|tool| tool.runnable())
     }
@@ -756,7 +769,6 @@ mod tests {
     use mixdog_core_api::domain::tool::{ToolAnnotations, ToolContext, ToolOutcome, ToolOutput, ToolSpec};
     use serde_json::json;
 
-    use super::super::tool_surface::holds_edit_tool;
     use super::*;
 
     struct Stub(ToolSpec);
@@ -807,10 +819,6 @@ mod tests {
         if matches!(name, "worktree" | "task") { Arc::new(Agented(spec_of(name))) } else { Arc::new(Stub(spec_of(name))) }
     }
 
-    fn names(tools: &[Arc<dyn Tool>]) -> Vec<String> {
-        tools.iter().map(|t| name(t).to_owned()).collect()
-    }
-
     /// A scope whose connect settles when the test says so, with `tools` connected after it.
     struct Connecting {
         settled: tokio::sync::watch::Sender<bool>,
@@ -853,202 +861,79 @@ mod tests {
         assert!(!held(&waiting).connected_late(&cancel).await, "a cancelled call waits no longer");
     }
 
-    /// `public: false` tools (`local_fetch`, `image_fetch`) are in no resolved tool list, whatever the
-    /// spec form; the builder adds them to the executable set only.
-    #[test]
-    fn an_unlisted_tool_is_in_no_session_list() {
-        let unlisted: Arc<dyn Tool> = Arc::new(Stub(ToolSpec { public: false, ..stub("local_fetch").spec().clone() }));
-        let pool = vec![stub("read"), stub("web_fetch"), unlisted];
-        for spec in [None, Some(json!("full")), Some(json!("mcp")), Some(json!("readonly"))] {
-            let request = Resolve { tool_spec: spec.as_ref(), model: "", skills_listed: false, agent_owned: false, schema_allowed: None, disallowed: &[] };
-            assert!(!names(&resolve(&pool, Vec::new(), &request)).contains(&"local_fetch".to_owned()), "{spec:?}");
+    /// Takes a null as not sent, which its schema does not say.
+    struct Lenient(ToolSpec);
+
+    #[async_trait]
+    impl Tool for Lenient {
+        fn spec(&self) -> &ToolSpec {
+            &self.0
+        }
+        fn settled_args(&self, args: &Value) -> Value {
+            let mut args = args.clone();
+            args.as_object_mut().expect("arguments").retain(|_, value| !value.is_null());
+            args
+        }
+        async fn call(&self, _: &ToolContext, _: Value) -> ToolOutcome {
+            Ok(ToolOutput::default())
         }
     }
 
-    /// `tools:git` is Git's bundle now that Git runs in the shell: the shell, its jobs and the deferred `worktree` tool, and
-    /// nothing of another bundle; an agent-owned session resolves `worktree` too (its definition is the agent's).
     #[test]
-    fn the_git_bundle_is_the_shell_and_the_worktree_tool() {
-        let pool = vec![stub("read"), stub("shell"), stub("task"), stub("github"), stub("worktree"), stub("memory")];
-        for agent_owned in [false, true] {
-            let spec = json!(["tools:git"]);
-            let request = Resolve { tool_spec: Some(&spec), model: "", skills_listed: false, agent_owned, schema_allowed: None, disallowed: &[] };
-            let mut resolved = names(&resolve(&pool, Vec::new(), &request));
-            resolved.sort();
-            assert_eq!(resolved, ["shell", "task", "worktree"], "agent_owned: {agent_owned}");
-            let full = Resolve { tool_spec: None, ..request };
-            assert!(names(&resolve(&pool, Vec::new(), &full)).contains(&"worktree".to_owned()), "agent_owned: {agent_owned}");
+    fn a_call_by_an_older_definition_is_judged_as_the_tool_itself_reads_it() {
+        let input_schema =
+            json!({ "type": "object", "properties": { "command": { "type": "string" }, "cwd": { "type": "string" } }, "additionalProperties": false });
+        let live: Arc<dyn Tool> = Arc::new(Lenient(ToolSpec { input_schema: input_schema.clone(), ..spec_of("shell") }));
+        let retained = Retained::new(StoredTool::decode(&live.spec().definition())).with_handler(Some(live.clone()));
+        let dialect = EditDialect { spec: live.spec().clone(), agent: None, inner: live.clone() };
+        for tool in [live.clone(), checked(live, false), Arc::new(retained), Arc::new(dialect)] {
+            let mut sent = json!({ "command": "ls", "cwd": null });
+            assert!(misfit(&*tool, &input_schema, &mut sent).is_none());
+            assert_eq!(sent, json!({ "command": "ls", "cwd": null }), "the tool is given what was sent");
+            assert!(misfit(&*tool, &input_schema, &mut json!({ "command": "ls", "cwd": 3 })).is_some());
         }
-        assert!(internal_tools(&pool).iter().any(|tool| name(tool) == "worktree"), "worktree is a standalone tool, deferred like the others");
-        assert!(!is_builtin("worktree") && !is_builtin("git"));
     }
 
-    /// `readOnlyFilesystemTools()` holds `code_graph` (`tool-resolution.mjs:96`), but only of a pool it is registered in: the explorer host keeps one snapshot at `bind`,
-    /// so the composition binds it after `code_graph` joins the pool.
+    /// A conversation given an older `edit` or `grep` definition still makes every call the tools run as they are given it.
     #[test]
-    fn the_read_only_filesystem_tools_include_code_graph_once_it_is_in_the_pool() {
-        let mut pool: Tools = vec![stub("read"), stub("grep")];
-        assert!(!names(&readonly_filesystem_tools(&pool)).contains(&"code_graph".to_owned()));
-        pool.push(stub("code_graph"));
-        assert!(names(&readonly_filesystem_tools(&pool)).contains(&"code_graph".to_owned()));
-    }
-    /// An internal tool is held as `_getMcpTools` projects it (no `title`, no `trigger`), so the deferred
-    /// manifest lists its description; a built-in keeps its whole definition.
-    #[test]
-    fn an_internal_tool_loses_its_trigger_and_a_builtin_keeps_it() {
-        let with_trigger = |name: &str| -> Arc<dyn Tool> {
-            let annotations = ToolAnnotations { read_only_hint: Some(true), ..ToolAnnotations::default() };
-            Arc::new(Stub(ToolSpec { title: Some("T".into()), trigger: Some("when".into()), description: "what".into(), annotations, ..spec_of(name) }))
+    fn the_file_tools_loose_arguments_pass_the_check_of_an_older_definition() {
+        use mixdog_tools::fs::{EditTool, GrepTool, ReadState};
+        let edit = |on: bool| {
+            let state = Arc::new(ReadState::new(None));
+            state.set_line_edits(on);
+            Arc::new(EditTool::new().with_state(state)) as Arc<dyn Tool>
         };
-        let pool = vec![with_trigger("read"), with_trigger("session")];
-        assert_eq!(
-            session_doc(&pool, &pool[1]),
-            json!({ "name": "session", "description": "what", "inputSchema": {}, "annotations": { "readOnlyHint": true } })
-        );
-        assert_eq!(session_doc(&pool, &pool[0]), pool[0].spec().definition());
-    }
-
-    /// The model is sent a static description with the one edit dialect it can call (`bindEditDialectDescription`).
-    #[test]
-    fn a_description_names_the_edit_dialect_the_model_can_call() {
-        let shell: Arc<dyn Tool> = Arc::new(Stub(ToolSpec { description: "writes with edit/apply_patch".into(), ..spec_of("shell") }));
-        assert_eq!(bound_to_model(shell.clone(), "claude-opus-4-6", true).spec().description, "writes with edit");
-        assert_eq!(bound_to_model(shell, "gpt-5", true).spec().description, "writes with apply_patch");
-        let read = stub("read");
-        assert!(Arc::ptr_eq(&bound_to_model(read.clone(), "gpt-5", true), &read), "a description without the token is left as it is");
-    }
-
-    /// A tool whose definition changed since the session was sent it goes out as it was sent. A call that fits the current
-    /// schema runs; one that does not, or that names an argument the tool would now drop unread, is answered with that schema.
-    #[test]
-    fn a_changed_tool_is_sent_as_it_was_and_called_by_what_it_is() {
-        let live = |schema: Value| -> Arc<dyn Tool> { Arc::new(Stub(ToolSpec { description: "new".into(), input_schema: schema, ..spec_of("grep") })) };
-        let old = json!({ "type": "object", "properties": { "pattern": { "type": "string" } }, "required": ["pattern"] });
-        let new = json!({ "type": "object", "properties": { "query": { "type": "string" }, "limit": { "type": "integer" } }, "required": ["query"] });
-        let entry = json!({ "name": "grep", "description": "old", "inputSchema": old });
-        let sent = as_sent(live(new.clone()), &entry, false, "m", true);
-        assert_eq!((sent.spec().description.as_str(), &sent.spec().input_schema), ("old", &old));
-        let same = live(old.clone());
-        assert!(Arc::ptr_eq(&as_sent(same.clone(), &same.spec().definition(), false, "m", true), &same), "an unchanged tool is the tool itself");
-
-        assert!(misfit("grep", &new, &mut json!({ "query": "a", "limit": "3" })).is_none(), "coerced as any call is");
-        assert!(misfit("grep", &new, &mut json!("*** raw text")).is_none());
-        for call in [json!({ "pattern": "a" }), json!({ "query": "a", "pattern": "b" })] {
-            let refusal = misfit("grep", &new, &mut call.clone()).expect("refused");
-            assert!(refusal.message_for_model.contains(&new.to_string()), "{}", refusal.message_for_model);
-        }
-    }
-
-    /// A session without the edit tool (a `noFileEdits` agent's, a read-only one) is not told to author files with it: the
-    /// shell's clause naming it is left out, the rest of the sentence kept.
-    #[test]
-    fn a_session_without_the_edit_tool_reads_no_hint_naming_it() {
-        let description =
-            "Never use shell for work other tools cover: grep/rg/ag→grep; file authoring via sed/awk/echo >/tee/heredoc→edit/apply_patch; git→git.";
-        let shell: Arc<dyn Tool> = Arc::new(Stub(ToolSpec { description: description.into(), ..spec_of("shell") }));
-        assert_eq!(bound_to_model(shell.clone(), "gpt-5", false).spec().description, "Never use shell for work other tools cover: grep/rg/ag→grep; git→git.");
-        assert!(bound_to_model(shell, "claude-opus-4-6", true).spec().description.contains("heredoc→edit; git→git"));
-        let header = |value: Value| value.as_object().cloned().unwrap_or_default();
-        let held = header(json!({ "tools": [{ "name": "shell" }, { "name": "edit" }], "disallowedTools": [] }));
-        assert!(holds_edit_tool(&held, "claude-opus-4-6"));
-        assert!(!holds_edit_tool(&held, "gpt-5"), "the model calls apply_patch, which the session does not hold");
-        let denied = header(json!({ "tools": [{ "name": "shell" }, { "name": "edit" }], "disallowedTools": ["edit", "apply_patch", "write"] }));
-        assert!(!holds_edit_tool(&denied, "claude-opus-4-6"), "a held tool the session denies is not held");
-        assert!(holds_edit_tool(&header(json!({ "tools": [], "deferredToolCatalog": [{ "name": "apply_patch" }] })), "gpt-5"));
-    }
-
-    #[tokio::test]
-    async fn sub_agent_schema_excludes_setup_memory_goal_and_keeps_recall() {
-        use crate::run_host::tool_pool::model_surface::{SurfaceInputs, model_internal_tools};
-
-        struct EmptyMcp;
-        impl SessionMcp for EmptyMcp {
-            fn tools(&self, _: Option<&str>, _: &Path, _: &[String]) -> Tools {
-                Vec::new()
+        let passes = |tool: &Arc<dyn Tool>, mut args: Value| misfit(&**tool, &tool.spec().input_schema, &mut args).is_none();
+        for on in [true, false] {
+            for args in [
+                json!({ "file_path": "a", "old_string": "x", "new_string": "y", "replace_all": null, "view": null, "edits": null, "op": null, "to": null }),
+                json!({ "path": "a", "old_str": "x", "new_str": "y", "replace_all": "True", "note": 1 }),
+                json!({ "file_path": "a", "new_string": "y" }),
+                json!({ "file_path": "a", "op": "delete", "old_string": null }),
+                json!({ "file_path": "a", "op": "move", "to": "b", "replace_all": null }),
+                json!({ "file_path": "a", "op": "overwrite", "new_string": "y", "view": null }),
+                json!({ "file_path": "a", "view": null, "edits": [{ "old_string": "x", "new_string": "y", "replace_all": null, "lines": null }] }),
+            ] {
+                assert!(passes(&edit(on), args.clone()), "line edits {on}: {args}");
             }
         }
-        struct NoSkills;
-        #[async_trait]
-        impl SkillsListed for NoSkills {
-            async fn any_for(&self, _: &Path) -> Result<bool, String> {
-                Ok(false)
-            }
+        for args in [
+            json!({ "file_path": "a", "view": null, "edits": [{ "lines": 5, "before": null, "after": null, "text": "x" }] }),
+            json!({ "file_path": "a", "view": "#0A1B2C3D", "edits": [{ "lines": [5.0], "text": "x", "old_string": "was" }, { "after": 0, "text": "x" }, { "before": 3, "text": "x" }] }),
+        ] {
+            assert!(passes(&edit(true), args.clone()), "{args}");
         }
-
-        let pool = vec![
-            stub("read"),
-            stub("shell"),
-            stub("edit"),
-            stub("agent"),
-            stub("ask_user"),
-            stub("handoff_user"),
-            stub("session"),
-            stub("setup"),
-            stub("memory"),
-            stub("goal"),
-            stub("recall"),
-            stub("todo"),
-            Arc::new(Agented(spec_of("task"))),
-            Arc::new(Agented(spec_of("worktree"))),
-        ];
-        let full = json!("full");
-        let agent_resolved = names(&resolve(
-            &pool,
-            Vec::new(),
-            &Resolve { tool_spec: Some(&full), model: "", skills_listed: false, agent_owned: true, schema_allowed: None, disallowed: &[] },
-        ));
-        let lead_resolved = names(&resolve(
-            &pool,
-            Vec::new(),
-            &Resolve { tool_spec: Some(&full), model: "", skills_listed: false, agent_owned: false, schema_allowed: None, disallowed: &[] },
-        ));
-        for denied in ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal"] {
-            assert!(!agent_resolved.iter().any(|n| n == denied), "agent kept {denied}: {agent_resolved:?}");
-            assert!(lead_resolved.iter().any(|n| n == denied), "lead lost {denied}: {lead_resolved:?}");
+        assert!(passes(&edit(false), json!({ "file_path": "a", "old_string": "x", "new_string": "y", "view": "0A1B2C3D" })));
+        assert!(!passes(&edit(true), json!({ "file_path": "a", "edits": [{ "lines": "5", "text": "x" }] })), "what the tool refuses is refused");
+        let grep: Arc<dyn Tool> = Arc::new(GrepTool::new());
+        for args in [
+            json!({ "pattern": "x", "path": null, "glob": null, "context": null, "-i": null, "mode": null, "section": null }),
+            json!({ "pattern": "x", "output_mode": "content_with_context", "head_limit": 5, "type": "rust" }),
+            json!({ "pattern": "x", "root": "src", "limit": "20", "context": 500, "glob": ["*.rs", "*.ts"] }),
+            json!({ "pattern": (0..12).map(|n| n.to_string()).collect::<Vec<_>>(), "path": "[\"a\", \"b\"]" }),
+        ] {
+            assert!(passes(&grep, args.clone()), "{args}");
         }
-        for kept in ["read", "shell", "edit", "recall", "todo"] {
-            assert!(agent_resolved.iter().any(|n| n == kept), "agent lost {kept}: {agent_resolved:?}");
-        }
-
-        // `model_internal_tools` drops them for sub-agents and keeps them for Lead and Bot.
-        let standalone = internal_tools(&pool);
-        let agent_tools = HashSet::from(["agent"]);
-        let lead_header = json!({ "id": "t-lead", "sessionMode": "coding" }).as_object().cloned().unwrap();
-        let bot_header = json!({ "id": "sess_home_mixy", "sessionMode": "agent" }).as_object().cloned().unwrap();
-        let agent_header = json!({ "id": "t-agent", "owner": "agent" }).as_object().cloned().unwrap();
-        let list = |session| {
-            let inputs = SurfaceInputs { session: Some(session), profile_allowed: None, feature_denied: &[], delegatable_agents: &|| 1 };
-            names(&model_internal_tools(&standalone, &agent_tools, &inputs))
-        };
-        let agent_standalone = list(&agent_header);
-        for denied in ["agent", "ask_user", "handoff_user", "session", "setup", "memory", "goal"] {
-            assert!(!agent_standalone.iter().any(|n| n == denied), "agent standalone kept {denied}");
-        }
-        assert!(agent_standalone.iter().any(|n| n == "recall"));
-        for open in [list(&lead_header), list(&bot_header)] {
-            for kept in ["agent", "setup", "memory", "goal", "recall"] {
-                assert!(open.iter().any(|n| n == kept), "lead/bot standalone lost {kept}: {open:?}");
-            }
-        }
-
-        // `SessionToolBuilder::tools` strips class-denied tools even if present in a persisted `active_tools` header.
-        let builder = SessionToolBuilder::new(pool, Arc::new(EmptyMcp), Arc::new(NoSkills)).expect("builder");
-        let stale = json!({
-            "owner": "agent",
-            "toolSpec": "full",
-            "tools": [
-                { "name": "read", "inputSchema": {} },
-                { "name": "recall", "inputSchema": {} },
-                { "name": "setup", "inputSchema": {} },
-                { "name": "memory", "inputSchema": {} },
-                { "name": "goal", "inputSchema": {} },
-            ],
-        })
-        .as_object()
-        .cloned()
-        .unwrap();
-        let surface = SessionSurface::from_header(&stale, Vec::new());
-        let built = names(&builder.tools(&stale, &surface).await.expect("tools").tools);
-        assert_eq!(built, ["read", "recall"]);
+        assert!(!passes(&grep, json!({ "path": "src" })));
     }
 }

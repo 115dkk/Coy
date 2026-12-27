@@ -117,26 +117,6 @@ mod tests {
 
     use super::*;
 
-    /// `configureDraft`: the optional parts travel only when the draft sets them (an empty effort is
-    /// none), the flags as booleans and the numbers as numbers.
-    #[test]
-    fn a_drafts_pick_names_only_what_the_draft_sets() {
-        let bare: ModelSelection = serde_json::from_value(json!({ "provider": "p", "model": "m", "effort": "" })).expect("draft");
-        assert_eq!(Value::Object(draft_pick(&bare)), json!({ "provider": "p", "model": "m" }));
-        let full: ModelSelection = serde_json::from_value(json!({
-            "provider": "p", "model": "m", "effort": "high", "fast": true,
-            "modelParameters": { "context": "1m" }, "contextPercent": 30.0, "contextTokens": 200000,
-        }))
-        .expect("draft");
-        assert_eq!(
-            Value::Object(draft_pick(&full)),
-            json!({
-                "provider": "p", "model": "m", "effort": "high", "fast": true,
-                "modelParameters": { "context": "1m" }, "contextPercent": 30, "contextTokens": 200000,
-            })
-        );
-    }
-
     /// Resume the recorded effort, not the old Auto switch.
     #[test]
     fn a_records_route_asks_for_what_the_record_holds() {

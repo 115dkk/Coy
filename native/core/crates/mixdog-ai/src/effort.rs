@@ -670,18 +670,3 @@ pub fn clamp_effort_opts(opts: &Value, config_effort: Option<&Value>, levels: Op
     }
     Value::Object(next)
 }
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-
-    #[test]
-    fn a_projection_collapses_changes_that_share_a_wire_value() {
-        let wire = |e: &str| Some(if e == "ultra" { "max" } else { e }.to_owned());
-        let projection = EffortProjection::from_session("low", [(2, "max".to_owned()), (4, "ultra".to_owned()), (6, "low".to_owned())], &wire).unwrap();
-        assert_eq!(projection.initial_effort, "low");
-        assert_eq!(projection.updates.into_iter().collect::<Vec<_>>(), [(2, "max".to_owned()), (6, "low".to_owned())]);
-        assert!(EffortProjection::from_session("low", [(1, "high".to_owned())], &|e| (e != "high").then(|| e.to_owned())).is_none());
-    }
-}

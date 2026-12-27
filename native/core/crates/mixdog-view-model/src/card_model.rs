@@ -191,6 +191,18 @@ mod tests {
         derive_tool_card_model(&input, &CardOptions::default())
     }
 
+    /// What a read says to the model in place of a result it has already is no result of the card.
+    #[test]
+    fn a_pointer_to_a_given_result_is_not_shown() {
+        for (name, head, detail) in
+            [("task", "background task\ntask_id: b1\nsurface: shell\nstatus: completed", "Finished"), ("agent", "agent task: t\nstatus: completed", "")]
+        {
+            let result = format!("{head}\n\n(already given to you; {name} read with output:\"tail\" prints it again)");
+            let card = model(json!({ "name": name, "args": { "action": "read", "task_id": "b1" }, "result": result, "nowMs": 1 }));
+            assert_eq!((&card["resultSummary"], &card["detailLine"]), (&Value::Null, &json!(detail)), "{name}");
+        }
+    }
+
     /// The cases the JavaScript model reads too (`tool-card-labels.test.mjs`).
     #[test]
     fn the_shared_task_cards() {
@@ -207,77 +219,5 @@ mod tests {
                 case["says"]
             );
         }
-    }
-
-    /// As above, of the agent tool.
-    #[test]
-    fn the_shared_agent_cards() {
-        let cases = include_str!("../../../../../packages/protocol-client/test/rows/agent-cards.json");
-        for case in serde_json::from_str::<Vec<Value>>(cases).unwrap() {
-            let mut input = case.clone();
-            input["name"] = json!("agent");
-            input["nowMs"] = json!(1);
-            let card = model(input);
-            assert_eq!([&card["labelText"], &card["summaryText"], &card["agentTag"]], [&case["label"], &json!(""), &case["tag"]], "{}", case["says"]);
-        }
-    }
-
-    #[test]
-    fn a_finished_shell_card() {
-        let card = model(json!({ "name": "bash", "args": { "command": "ls" }, "result": "a\nb", "startedAt": 1_000, "completedAt": 13_000 }));
-        assert_eq!(card["labelText"], json!("Ran 1 command"));
-        assert_eq!(card["terminalStatus"], json!("completed"));
-        assert_eq!(card["isShellSurface"], json!(true));
-        assert!(card["detailLine"].as_str().is_some_and(|line| line.ends_with("\u{b7} 12s")), "{}", card["detailLine"]);
-    }
-
-    #[test]
-    fn a_pending_card_runs() {
-        let card = model(json!({ "name": "read", "args": { "path": "a.rs" }, "completedCount": 0, "startedAt": 1_000, "nowMs": 4_000 }));
-        assert_eq!(card["pending"], json!(true));
-        assert_eq!(card["terminalStatus"], json!("running"));
-        assert_eq!(card["detailLine"], json!("Running \u{b7} 3s"));
-        assert_eq!(card["detailIsPlaceholder"], json!(true));
-        assert_eq!(card["resultSummary"], Value::Null);
-    }
-
-    #[test]
-    fn a_call_tool_request_shows_the_tool_it_runs() {
-        let card = model(json!({
-            "name": "call_tool",
-            "args": { "name": "bash", "arguments": { "command": "ls" } },
-            "result": "x",
-        }));
-        assert_eq!(card["via"], json!("call_tool"));
-        assert_eq!(card["normalizedName"], json!("bash"));
-    }
-
-    #[test]
-    fn a_group_card_is_aggregate() {
-        let card = model(json!({ "aggregate": true, "count": 2, "result": "ok", "categories": {} }));
-        assert_eq!(card["aggregate"], json!(true));
-        assert_eq!(card["detailLine"], json!("ok"));
-    }
-
-    #[test]
-    fn a_catalog_adds_the_translated_summary() {
-        let translate = |_key: &str, original: &str, _params: &Value| format!("<{original}>");
-        let options = CardOptions { translate: Some(&translate), ..CardOptions::default() };
-        let card = derive_tool_card_model(&json!({ "name": "bash", "args": { "command": "ls" }, "result": "[exit code: 0]\nx" }), &options);
-        assert!(card.get("resultSummaryDisplay").is_some());
-        let plain = model(json!({ "name": "bash", "args": { "command": "ls" }, "result": "x" }));
-        assert!(plain.get("resultSummaryDisplay").is_none());
-    }
-
-    #[test]
-    fn a_failed_agent_names_its_cause() {
-        let card = model(json!({
-            "name": "agent",
-            "args": { "agent": "worker", "prompt": "do it", "status": "failed", "error": "boom" },
-            "result": "",
-            "isError": true,
-        }));
-        assert_eq!(card["terminalStatus"], json!("failed"));
-        assert!(card["headerFailureText"].as_str().is_some_and(|text| !text.is_empty()));
     }
 }

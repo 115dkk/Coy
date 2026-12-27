@@ -34,6 +34,7 @@ pub fn refusal_label(reason: StorageRefusal) -> &'static str {
 pub fn unnamed(kind: Option<StorageKind>, owner: Option<StorageOwner>) -> &'static str {
     match (owner, kind) {
         (Some(StorageOwner::Orphan), _) => words::DELETED_CONVERSATION,
+        (Some(StorageOwner::Unwritten), _) => words::UNWRITTEN,
         (_, Some(StorageKind::Conversations)) | (Some(_), _) => words::UNTITLED_SESSION,
         (None, kind) => kind_label(kind.unwrap_or(StorageKind::Other)),
     }

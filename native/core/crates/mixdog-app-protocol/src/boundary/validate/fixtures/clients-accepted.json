@@ -4781,6 +4781,7 @@
           "windows": true
         },
         "modelProxy": true,
+        "openPages": true,
         "optOutNotificationMethods": [
           "optOutNotificationMethods-1"
         ],
@@ -11161,6 +11162,7 @@
     "params": {
       "threadId": "thread-1",
       "input": {
+        "held": true,
         "period": 1
       }
     },

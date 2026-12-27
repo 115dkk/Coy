@@ -32,7 +32,10 @@ use crate::worktree::housekeeping::remnant;
 use crate::worktree::housekeeping::repo_cwd;
 use crate::worktree::include;
 use crate::worktree::maintenance::JobsInUse;
+use crate::worktree::maintenance::SessionPlace;
 use crate::worktree::maintenance::SessionSource;
+use crate::worktree::maintenance::owner_works_in;
+use crate::worktree::maintenance::worked_in;
 use crate::worktree::manager::Worktrees;
 use crate::worktree::manager::is_pinned;
 use crate::worktree::manager::is_snapshot;
@@ -114,6 +117,10 @@ impl InUse for InUseOrNotOurs {
     async fn in_use(&self, record: &WorktreeRecord) -> bool {
         self.1.in_use(record).await || !(self.0)()
     }
+
+    async fn folder_in_use(&self, record: &WorktreeRecord) -> bool {
+        self.1.folder_in_use(record).await || !(self.0)()
+    }
 }
 
 /// The removal of a merged worktree whose conversation is kept: nothing in it may have been used
@@ -166,11 +173,23 @@ pub struct AutoOptions {
     pub idle: Option<Idle>,
     /// The stamp of the work the user agreed to lose with it ([`Worktrees::inspected`]): any other work keeps it.
     pub agreed: Option<String>,
+    /// Its conversation works elsewhere: only what runs in the folder keeps it, not that it is open.
+    pub owner_elsewhere: bool,
+    /// The user asked for it: the terminals that stand idle in the folder are closed with it and do not keep it.
+    pub by_user: bool,
 }
 
 impl Default for AutoOptions {
     fn default() -> Self {
-        Self { in_use: Arc::new(NeverInUse), preserve_branch: false, final_check_timeout: FINAL_DIRTY_CHECK_TIMEOUT, idle: None, agreed: None }
+        Self {
+            in_use: Arc::new(NeverInUse),
+            preserve_branch: false,
+            final_check_timeout: FINAL_DIRTY_CHECK_TIMEOUT,
+            idle: None,
+            agreed: None,
+            owner_elsewhere: false,
+            by_user: false,
+        }
     }
 }
 
@@ -376,6 +395,11 @@ impl Worktrees {
             .is_some_and(|pid| (pid != std::process::id() || self.folder_users().is_none()) && pid_alive_or_unknown(Some(pid)))
     }
 
+    /// Whether another core works in the checkout, as [`Self::lease_holds`] tells it.
+    pub async fn leased_elsewhere(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<bool, ScmFailure> {
+        Ok(self.lease_holds(self.read_owner_lease(record, cancel).await?.as_ref()))
+    }
+
     pub(crate) async fn remove_owner_lease(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<(), ScmFailure> {
         let path = lease_path(self.data_dir(), record);
         on_lane(self.scm().lane, cancel, move || match std::fs::remove_file(path) {
@@ -418,7 +442,7 @@ impl Worktrees {
     /// The HEAD commit of a branch worktree's checkout, read while it still exists.
     pub(crate) async fn checkout_head_commit(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<Option<String>, ScmFailure> {
         let path = PathBuf::from(&record.path);
-        if is_snapshot(record) || !path.exists() {
+        if is_snapshot(record) || self.is_gone(&path) {
             return Ok(None);
         }
         let (ok, stdout, _) = self.git_try(cancel, &path, &["rev-parse", "--verify", "-q", "HEAD"]).await?;
@@ -464,7 +488,7 @@ impl Worktrees {
         if path.exists() {
             self.stop_file_watcher(&path, cancel).await?;
         }
-        let unused = self.process_in(record, cancel).await?.is_none();
+        let unused = self.left_alone(record, cancel).await?;
         let (store, folder) = (self.data_dir().join(STORE_DIR), self.stored_path(record));
         let last = Last { unused, unchanged, allowed: true };
         let cleared = on_lane(self.scm().lane, cancel, move || crate::worktree::trash::remove_tree(&store, &folder, last)).await?;
@@ -490,7 +514,7 @@ impl Worktrees {
         let root = crate::worktree::names::managed_root(self.data_dir(), Path::new(&record.repo_common_dir));
         let store = self.data_dir().join(STORE_DIR);
         let moved = on_lane(self.scm().lane, cancel, move || {
-            // The caller has looked at it under its hold: free, as it was judged, and with no work but what was agreed to.
+            // As it was judged, with no work but what was agreed to, and with nobody in it: the caller has looked under its hold.
             let last = Last { unused: true, unchanged: true, allowed: true };
             crate::worktree::trash::into_trash(&store, &folder, &root, &id, last)
         })
@@ -546,7 +570,7 @@ impl Worktrees {
     ) -> Result<(Vec<RemovalRemnant>, Option<PathBuf>), ScmFailure> {
         self.assert_recovery_stores_clear(record, cancel).await?;
         self.assert_managed_path(record, cancel).await?;
-        if Path::new(&record.path).exists() {
+        if !self.is_gone(Path::new(&record.path)) {
             let Some(registration) = self.registration_for(record, cancel).await? else {
                 return Ok((vec![remnant("directory", Some(&record.path), Some("not-registered"))], None));
             };
@@ -563,18 +587,21 @@ impl Worktrees {
     /// Folder-only cleanup never force-removes a checkout or user files.
     async fn remove_checkout_safely(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<Option<PathBuf>, ScmFailure> {
         let registration = self.registration_for(record, cancel).await?;
-        if registration.is_none() && !Path::new(&record.path).exists() {
+        if registration.is_none() && self.is_gone(Path::new(&record.path)) {
             return Ok(None);
         }
         self.assert_managed_path(record, cancel).await?;
         self.assert_recovery_stores_clear(record, cancel).await?;
+        if !self.left_alone(record, cancel).await? {
+            return Err(errors::busy_with("folder-in-use", None, Some(record.id.clone()), None));
+        }
         self.assert_removable(record, cancel).await?;
         let owned_lock = format!("{MIXDOG_LOCK_PREFIX}{}", record.owner_session_id.as_deref().unwrap_or("undefined"));
         let locked = registration.as_ref().and_then(|r| r.locked.clone());
         if locked.as_deref().is_some_and(|reason| reason != owned_lock) {
             return Err(errors::busy_text("The worktree has an external Git lock.".into()));
         }
-        if !Path::new(&record.path).exists() {
+        if self.is_gone(Path::new(&record.path)) {
             self.prune_registration(record, true, cancel).await?;
             return Ok(None);
         }
@@ -716,7 +743,7 @@ impl Worktrees {
 
     /// What follows the folder: the branch, the commits only it held, and the record, or what is left over on it.
     async fn end_deletion(&self, record: &mut WorktreeRecord, remaining: Vec<RemovalRemnant>, cancel: &CancellationToken) -> Result<Deletion, ScmFailure> {
-        if !remaining.is_empty() && deleting_flag(record, "automatic") && Path::new(&record.path).exists() {
+        if !remaining.is_empty() && deleting_flag(record, "automatic") && !self.is_gone(Path::new(&record.path)) {
             return self.keep_incomplete_removal(record, remaining, "git-remove-failed", cancel).await;
         }
         if !remaining.is_empty() {
@@ -777,17 +804,14 @@ impl Worktrees {
 
     /// After a removal, the recorded branch Mixdog created goes when git's `branch -d` accepts
     /// it, or when its changes are all in the merge reference (head-guarded). A branch checked
-    /// out in any worktree stays. Unmerged work stays and is reported `preserved`. An automatic
-    /// removal only measures: `branch -d` also accepts a branch merged into its upstream alone.
+    /// out in any worktree stays, be its folder there or not (its drive can be away). Unmerged work
+    /// stays and is reported `preserved`. An automatic removal only measures: `branch -d` also
+    /// accepts a branch merged into its upstream alone.
     pub(crate) async fn delete_created_branch(&self, record: &WorktreeRecord, name: &str, cancel: &CancellationToken) -> Result<BranchFate, ScmFailure> {
         let cwd = repo_cwd(record);
         let Some(head) = self.branch_commit(&cwd, name, cancel).await? else { return Ok(BranchFate::default()) };
-        let holders: Vec<_> = self.list_git_worktrees(&cwd, cancel).await?.into_iter().filter(|row| row.branch.as_deref() == Some(name)).collect();
-        if holders.iter().any(|row| !row.prunable) {
+        if self.list_git_worktrees(&cwd, cancel).await?.iter().any(|row| row.branch.as_deref() == Some(name)) {
             return Ok(BranchFate::default());
-        }
-        if !holders.is_empty() {
-            self.git_try(cancel, &cwd, &["worktree", "prune"]).await?;
         }
         if !deleting_flag(record, "automatic") && self.git_try(cancel, &cwd, &["branch", "-d", "--", name]).await?.0 {
             return Ok(BranchFate { deleted: true, head: Some(head), ..BranchFate::default() });
@@ -1014,7 +1038,7 @@ impl Worktrees {
     /// as they are here; for a list (`listed`) these are read only where their times do not tell.
     pub(crate) async fn automatic_keep_paths(&self, record: &WorktreeRecord, listed: bool, cancel: &CancellationToken) -> Result<Local, ScmFailure> {
         let path = PathBuf::from(&record.path);
-        if !path.exists() {
+        if self.is_gone(&path) {
             return Ok(Local { dirty: Vec::new(), ignored: Vec::new(), made_again: Vec::new(), artefacts: Vec::new() });
         }
         // Node runs the two reads together (`Promise.all` in `automaticKeepPaths`).
@@ -1047,7 +1071,7 @@ impl Worktrees {
         cancel: &CancellationToken,
     ) -> Result<Option<Kept>, ScmFailure> {
         let path = PathBuf::from(&record.path);
-        if !path.exists() {
+        if self.is_gone(&path) {
             return Ok(None);
         }
         let started = std::time::Instant::now();
@@ -1117,7 +1141,7 @@ impl Worktrees {
             return judged(Some(kept(KeepReason::Unmerged)), Files::new());
         }
         // As assert_removable: an operation in progress keeps the checkout; one git cannot open is not proven free of any.
-        if Path::new(&record.path).exists() {
+        if !self.is_gone(Path::new(&record.path)) {
             let opened = self.scm().open(Path::new(&record.path), cancel).await?;
             if operation_in_progress(&opened.identity.git_dir).is_some() {
                 return judged(Some(kept(KeepReason::Dirty)), Files::new());
@@ -1134,7 +1158,7 @@ impl Worktrees {
     /// that is not merged into the recorded target, or settings of this checkout alone.
     async fn unfit(&self, record: &WorktreeRecord, options: &AutoOptions, cancel: &CancellationToken) -> Result<Option<Kept>, ScmFailure> {
         let path = PathBuf::from(&record.path);
-        if !path.exists() {
+        if self.is_gone(&path) {
             return Ok(options.idle.is_some().then(|| kept(KeepReason::Missing)));
         }
         let before = options.idle.as_ref().map_or(i64::MAX, |idle| idle.before);
@@ -1191,18 +1215,32 @@ impl Worktrees {
         Ok(Some(json!({ "branch": branch, "head": head, "installed": installed, "links": links })))
     }
 
-    /// Whether a session that keeps the worktree was used after `before`.
+    /// Whether a session that works in the checkout did so after `before`; sessions nobody can list may have.
     pub(crate) async fn sessions_used_since(&self, record: &WorktreeRecord, idle: &Idle) -> bool {
-        let ids: Vec<String> = record.owner_session_id.iter().chain(record.shared_session_ids.iter()).cloned().collect();
-        idle.sessions.activity(&ids).await.values().any(|activity| activity.last_active_at.is_some_and(|at| at > idle.before))
+        let Ok(places) = idle.sessions.places().await else { return true };
+        worked_in(std::slice::from_ref(record), &places).values().any(|at| *at > idle.before)
     }
 
-    /// Keeps new work out of the folder and refuses while anything runs there. `None`: nothing
-    /// here knows who works in folders, or there is no folder.
-    pub(crate) async fn hold_users(&self, record: &WorktreeRecord) -> Result<Option<Box<dyn Send>>, ScmFailure> {
+    /// Whether somebody who can go on in the checkout at any time has it open: another core, or the conversation that opened it
+    /// unless it works elsewhere.
+    pub(crate) async fn opened(
+        &self,
+        record: &WorktreeRecord,
+        live: &HashSet<String>,
+        places: &[SessionPlace],
+        cancel: &CancellationToken,
+    ) -> Result<bool, ScmFailure> {
+        let lease = self.read_owner_lease(record, cancel).await?;
+        let open = record.owner_session_id.as_ref().is_some_and(|id| live.contains(id));
+        Ok(self.lease_holds(lease.as_ref()) || open && owner_works_in(record, places))
+    }
+
+    /// Keeps new work out of the folder and refuses while anything runs there, and unless it goes `by_user` while a terminal is
+    /// open there. `None`: nothing here knows who works in folders, or there is no folder.
+    pub(crate) async fn hold_users(&self, record: &WorktreeRecord, by_user: bool) -> Result<Option<Box<dyn Send>>, ScmFailure> {
         let path = Path::new(&record.path);
         match self.folder_users() {
-            Some(users) if path.join(".git").exists() => users.hold(path).await.map(Some),
+            Some(users) if path.join(".git").exists() => users.hold(path, by_user).await.map(Some),
             _ => Ok(None),
         }
     }
@@ -1227,17 +1265,19 @@ impl Worktrees {
             return Ok(Err(kept(KeepReason::Changed)));
         }
         let current = self.read_owner_lease(checked, cancel).await?;
+        let by_folder = options.idle.is_some() || options.owner_elsewhere;
         if self.lease_holds(current.as_ref()) || current.as_ref() != lease {
             return Ok(Err(kept(KeepReason::InUse)));
         }
-        let users = match self.hold_users(checked).await {
+        let users = match self.hold_users(checked, options.by_user).await {
             Ok(users) => users,
             Err(error) if error.code() == Some(errors::WORKTREE_BUSY_JOBS) => return Ok(Err(kept(KeepReason::InUse))),
             Err(error) => return Err(error),
         };
         // With nobody to ask who works in the folder, an open owner may.
-        let busy = if options.idle.is_some() && users.is_some() { options.in_use.folder_in_use(checked).await } else { options.in_use.in_use(checked).await };
-        if busy || self.process_in(checked, cancel).await?.is_some() {
+        let busy = if by_folder && users.is_some() { options.in_use.folder_in_use(checked).await } else { options.in_use.in_use(checked).await };
+        // The shell of a terminal that closes with the folder is such a process: the user's own removal asks once it is closed.
+        if busy || !options.by_user && self.process_in(checked, cancel).await?.is_some() {
             return Ok(Err(kept(KeepReason::InUse)));
         }
         if let Some(idle) = &options.idle
@@ -1314,6 +1354,15 @@ impl Worktrees {
         Judged { artefacts, agreed, .. }: Judged,
         cancel: &CancellationToken,
     ) -> Result<Auto, ScmFailure> {
+        // What a terminal there still began is seen by the checks below, as nothing begins anew once it is closed.
+        if options.by_user {
+            for (name, error) in self.run_root_cleanups(record, |cleanup| !cleanup.only_when_given_up()).await {
+                tracing::warn!(id = %record.id, "worktree cleanup {name}: {error}");
+            }
+            if !self.left_alone(record, cancel).await? {
+                return Ok(Auto::Kept(kept(KeepReason::InUse)));
+            }
+        }
         if self.checkout_token(record, cancel).await? != token {
             return Ok(Auto::Kept(kept(KeepReason::Changed)));
         }
@@ -1352,7 +1401,7 @@ impl Worktrees {
         if self.record(cancel, &record.id).await?.as_ref() != Some(record) {
             return Ok(None);
         }
-        if !Path::new(&record.path).exists() {
+        if self.is_gone(Path::new(&record.path)) {
             return self.finish_deletion_held(record, cancel).await.map(Some);
         }
         let deleting = record.extra.get("deleting").cloned().unwrap_or(Value::Null);
@@ -1370,7 +1419,7 @@ impl Worktrees {
     /// was there is told by its marker, and an earlier version's, which does not tell, is only good for a folder without work.
     /// What git cannot answer is an error.
     pub(crate) async fn worked_in_since(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<bool, ScmFailure> {
-        if is_snapshot(record) || !Path::new(&record.path).join(".git").exists() {
+        if is_snapshot(record) || self.is_gone(&Path::new(&record.path).join(".git")) {
             return Ok(false);
         }
         let told = |key: &str| record.extra.get("deleting").and_then(|deleting| deleting.get(key));
@@ -1461,7 +1510,7 @@ impl Worktrees {
             }
             let head = self.checkout_head_commit(current, cancel).await?;
             let mut deleting = json!({ "force": request.force, "safeOnly": request.safe_only, "headCommit": head, "startedAt": now_ms(), "remaining": [] });
-            if !is_snapshot(current) && Path::new(&current.path).join(".git").exists() {
+            if !is_snapshot(current) && !self.is_gone(&Path::new(&current.path).join(".git")) {
                 let local = self.automatic_keep_paths(current, false, cancel).await?;
                 let files = self.files_now(current, local.work(), false, cancel).await?;
                 deleting["held"] = json!(Decided { files, made_again: local.made_again });
@@ -1476,13 +1525,13 @@ impl Worktrees {
     /// Removes a worktree whose owner is gone, on an explicit request: its retention is read
     /// again under the lock, so an owner that came back or a session the store still keeps it
     /// for refuses. `allow_retained` (the user deleting it from the list): a retained session
-    /// no longer protects it; a live owner or another session's shared reference still does.
+    /// no longer protects it; one that has it open or another session's shared reference still does.
     pub async fn remove_orphaned(
         &self,
         entry_id: &str,
         force: bool,
         live: &HashSet<String>,
-        retained: &HashSet<String>,
+        sessions: &Arc<dyn SessionSource>,
         allow_retained: bool,
         cancel: &CancellationToken,
     ) -> Result<Value, ScmFailure> {
@@ -1491,8 +1540,10 @@ impl Worktrees {
         let _lock = opened.lock_repository().await?;
         let mut current =
             self.record(cancel, entry_id).await?.filter(|r| !is_snapshot(r)).ok_or_else(|| errors::missing(Some(entry_id.to_owned()), None, None))?;
-        let (owner_live, _, removable) = self.retention_of(&current, live, retained, cancel).await?;
-        if owner_live {
+        let retained = sessions.stored_session_ids().await?;
+        let (owner_live, _, removable) = self.retention_of(&current, live, &retained, cancel).await?;
+        let open = if allow_retained { self.opened(&current, live, &sessions.places().await?, cancel).await? } else { owner_live };
+        if open {
             return Err(errors::busy_with(errors::RefusalReason::WorkspaceLease.wire(), None, Some(entry_id.to_owned()), None));
         }
         let request = RemoveRequest { entry_id: entry_id.to_owned(), force, session_id: current.owner_session_id.clone(), ..RemoveRequest::default() };
@@ -1556,7 +1607,7 @@ impl Worktrees {
         }
     }
 
-    /// Removes the worktree `entry_id` the user chose among others. One the user keeps stays, and one its owner has open, both
+    /// Removes the worktree `entry_id` the user chose among others. One the user keeps stays, and one its owner works in, both
     /// read under the lock. It is verified like any the cleanup takes: under its hold, against any work but the one whose stamp the
     /// user agreed to (`agreed`), users and repositories of its own inside it. `ours`: this core still owns the data folder, asked before anything goes.
     pub async fn remove_chosen(
@@ -1572,14 +1623,14 @@ impl Worktrees {
         let refused = |why: &str| errors::busy_with(why, None, Some(entry_id.to_owned()), Some(why.to_owned()));
         let found = self.record(cancel, entry_id).await?.ok_or_else(missing)?;
         let opened = self.scm().open(&repo_cwd(&found), cancel).await?;
-        let retained = sessions.stored_session_ids().await?;
+        let places = sessions.places().await?;
         let mut current = {
             let _lock = opened.lock_repository().await?;
             let mut current = self.record(cancel, entry_id).await?.filter(|record| !is_snapshot(record)).ok_or_else(missing)?;
             if is_pinned(&current) {
                 return Err(refused("pinned"));
             }
-            if self.retention_of(&current, &live(), &retained, cancel).await?.0 {
+            if self.opened(&current, &live(), &places, cancel).await? {
                 return Err(refused("in-use"));
             }
             self.assert_recovery_stores_clear(&current, cancel).await?;
@@ -1596,8 +1647,8 @@ impl Worktrees {
             } else if current.state == "deleting" && self.worked_in_since(&current, cancel).await? {
                 self.take_back_deletion(&mut current, cancel).await?;
             }
-            if current.state != "ready" || !Path::new(&current.path).exists() {
-                let _users = self.hold_users(&current).await?;
+            if current.state != "ready" || self.is_gone(Path::new(&current.path)) {
+                let _users = self.hold_users(&current, true).await?;
                 // Of a folder that is gone only commits can still be missed.
                 let (tip, unmerged) = self.checkout_unmerged(&current, cancel).await?;
                 let told = || agreed.is_some() && stamp_of_work(tip.as_deref(), &unmerged, &Files::new()) == agreed;
@@ -1611,6 +1662,8 @@ impl Worktrees {
             in_use: Arc::new(InUseOrNotOurs(ours.clone(), JobsInUse { sessions: sessions.clone(), live: HashSet::new(), current_live: live.clone() })),
             preserve_branch: !self.current_settings().await.delete_branch,
             agreed,
+            owner_elsewhere: !owner_works_in(&current, &places),
+            by_user: true,
             ..AutoOptions::default()
         };
         self.remove_verified(&mut current, &options, cancel).await?.ok_or_else(missing)

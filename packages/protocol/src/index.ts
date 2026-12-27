@@ -3554,10 +3554,15 @@ export type HostNotificationClickedParams = { threadId: ThreadId,
 connectionId?: string, };
 
 /**
- * `host/notification/close`: closes the toasts still showing for a server's connection (its notifier ended), so a toast cannot be
- * clicked after the link it is about is gone.
+ * `host/notification/close`: closes the notification of one approval or question (`waitId`) that was answered or withdrawn, or
+ * without one every toast still showing for a server's connection (its notifier ended), so a toast cannot be clicked after what
+ * it is about is gone.
  */
-export type HostNotificationCloseParams = { connectionId: string, };
+export type HostNotificationCloseParams = {
+/**
+ * The server connection the notification is for; none for this PC's own.
+ */
+connectionId?: string, waitId?: string, };
 
 export type HostNotificationShowParams = { title: string, body: string, threadId?: ThreadId, sound?: string, volume?: number,
 /**
@@ -3567,7 +3572,11 @@ connectionId?: string,
 /**
  * The server's name, shown as the notification's source.
  */
-label?: string, };
+label?: string,
+/**
+ * The approval or question the notification tells of: `host/notification/close` names it once nothing waits any more.
+ */
+waitId?: string, };
 
 /**
  * Result of `host/notification/status` (Node's host method `notificationStatus`).
@@ -3768,6 +3777,11 @@ feedRanges?: boolean,
  * value whole.
  */
 sectionPatches?: boolean,
+/**
+ * Opens a page for the person looking at it: answers a `setup/hostRequest` with `open`. A client without it is never sent
+ * one.
+ */
+openPages?: boolean,
 /**
  * What this connection shows of a tool's output (a phone). The core sends the rows of `thread/snapshot`, `thread/window/changed`,
  * `thread/transcript/changed` and the feed's item events with each tool output already cut to it, and says on the row how long
@@ -4816,7 +4830,10 @@ export type NewTaskDraft = { projectPath?: string, route?: ModelSelection, workf
  */
 ultracode?: boolean,
 /**
- * Today's `DesktopNewTaskWorktree`.
+ * Today's `DesktopNewTaskWorktree`. `newWorktree`, beside a `branch` and only for a core whose
+ * `project/getProjectBranchMenu` says `acceptsNewWorktree`: `false` works in the checkout that holds the branch, else in the
+ * project folder switched to it (`create` makes it there), and never makes a worktree; `true` makes a worktree with a new
+ * branch that starts at `branch` and merges into it (with `create`: as without the field).
  */
 worktree?: JsonValue,
 /**
@@ -6407,6 +6424,11 @@ browserInputOrder: boolean,
  */
 terminalNumbers: boolean,
 /**
+ * `desktop.activityRailLayout` is written: every item of the activity rail moves. A core without it stores the pins alone, even
+ * where its config still holds a layout.
+ */
+activityRailLayout: boolean,
+/**
  * The encrypted HTTP media lane.
  */
 mediaE2ee: boolean, };
@@ -6863,15 +6885,22 @@ export type SettingsScope = "desktop" | "git" | "permissions" | "notifications" 
 /**
  * `setup/declined`, from a Desktop window: it was told the setup change `id` (its conversation's `setupUiRequest`) but does
  * not show that conversation, so it will not claim it. The core answers the change once every window it told has declined
- * or closed.
+ * or closed. A page to open is declined the same way, from a paired phone too.
  */
 export type SetupDeclinedParams = { id: string, };
 
 /**
  * `setup/hostRequest`, to each Desktop window's own socket and never to a paired phone: a setup `status` read of the
  * Desktop host's own state, which any of those windows may claim (`config/claimSetupRequest`) until its claim window ends.
+ * With `open`, to the apps that show its conversation, a paired phone included: the page the first that claims it opens, and
+ * completes with `{ result: { opened } }`; one that does not show the conversation answers `setup/declined`.
  */
-export type SetupHostRequestParams = { id: string, };
+export type SetupHostRequestParams = { id: string, open?: SetupOpenPage, };
+
+/**
+ * The page `target` (a setup `open` target) for the person who has the conversation `thread_id` on screen.
+ */
+export type SetupOpenPage = { threadId: ThreadId, target: string, };
 
 /**
  * The setup tool's desktop request waiting for a window to claim it (Node's session store
@@ -6901,7 +6930,11 @@ export type SharedStatsQuery = {
 /**
  * Days the figures cover: 1, 7 or 30. Without it only `sharing` is answered and nothing is fetched.
  */
-period?: number, };
+period?: number,
+/**
+ * Answers with the figures kept and asks the server nothing; otherwise it is asked for the newest each time.
+ */
+held: boolean, };
 
 /**
  * One question a command waits on.
@@ -6922,7 +6955,11 @@ originThreadId?: ThreadId,
 /**
  * The background task id the command has or would get (`thread/backgroundTerminals/output` reads its output).
  */
-taskId: string, command: string, cwd: string,
+taskId: string,
+/**
+ * What the agent says the command does, in the user's language, when its call said it.
+ */
+description?: string, command: string, cwd: string,
 /**
  * The program's own words, the line its cursor stands on.
  */
@@ -6930,15 +6967,11 @@ question: string,
 /**
  * The last line the program wrote between the previous answer and this question ("wrong password").
  */
-reply?: string, kind: ShellPromptKind,
+reply?: string, kind: ShellPromptKind, certainty: ShellPromptCertainty,
 /**
  * `false`: an ordinary command found waiting. It takes no answer and is only stopped or, with `canRunInteractively`, run again.
  */
-interactive: boolean, canRunInteractively: boolean, askedAt: number,
-/**
- * When the command is ended unanswered.
- */
-expiresAt?: number, };
+interactive: boolean, canRunInteractively: boolean, askedAt: number, };
 
 export type ShellPromptActParams = { promptId: string, action: ShellPromptAction, };
 
@@ -6949,7 +6982,12 @@ export type ShellPromptAction = "dismiss" | "stop" | "runInteractively";
  */
 export type ShellPromptAnswerParams = { promptId: string, text: string, };
 
-export type ShellPromptEndReason = "answered" | "dismissed" | "stopped" | "runInteractively" | "expired" | "withdrawn";
+/**
+ * How surely the command asks.
+ */
+export type ShellPromptCertainty = "asked" | "maybe";
+
+export type ShellPromptEndReason = "answered" | "dismissed" | "stopped" | "runInteractively" | "withdrawn";
 
 export type ShellPromptEnded = { promptId: string, reason: ShellPromptEndReason,
 /**
@@ -7497,6 +7535,11 @@ keychain?: SshKeychainIssue, };
 export type SshUpdateSettingsParams = { id: string, settings: SshHostSettings, };
 
 /**
+ * `report`: the server has not taken the first report yet. `file`: it just has, and the published figures are about to follow.
+ */
+export type StatsAwaits = "report" | "file";
+
+/**
  * Params of `stats/getSharedStats`.
  */
 export type StatsGetSharedStatsParams = { threadId?: ThreadId, input: SharedStatsQuery, };
@@ -7558,7 +7601,11 @@ asked: boolean,
 /**
  * Since when it takes part; absent when it does not.
  */
-since?: number, };
+since?: number,
+/**
+ * What is still on its way in the first two minutes after joining.
+ */
+awaits?: StatsAwaits, };
 
 /**
  * Params of `statusline/read`.
@@ -7872,7 +7919,7 @@ stamp?: string, };
 /**
  * Whose an item is.
  */
-export type StorageOwner = "conversation" | "agent" | "bot" | "orphan";
+export type StorageOwner = "conversation" | "agent" | "bot" | "orphan" | "unwritten";
 
 /**
  * Params of `storage/previewStorageClean`.

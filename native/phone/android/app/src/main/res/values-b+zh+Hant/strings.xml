@@ -56,6 +56,7 @@
     <string name="close">關閉</string>
     <string name="command_answer">回答命令的問題</string>
     <string name="command_deaf">以目前的執行方式無法接收回答。</string>
+    <string name="command_maybe">可能正在等待輸入</string>
     <string name="command_permissions">命令權限</string>
     <string name="command_run_again">再次執行後，會在這裡詢問。</string>
     <string name="command_waits">命令正在等待輸入</string>
@@ -266,6 +267,7 @@
     <string name="core_context_too_long">內容過長</string>
     <string name="core_conversation">對話</string>
     <string name="core_conversation_history">對話紀錄</string>
+    <string name="core_conversations_without_your_messages">沒有您訊息的對話</string>
     <string name="core_could_not_reach_host_through_proxy_code">無法透過 %2$s 連線至 %1$s（%3$s）。</string>
     <string name="core_could_not_reach_the_provider">無法連線至提供者</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">摘要對話後無法重建工作階段提示詞。</string>
@@ -445,7 +447,7 @@
     <string name="core_for_single_tools">各工具的指示</string>
     <string name="core_forbidden_commands">禁止的命令</string>
     <string name="core_fork_session">分割工作階段</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">跨多種語言格式化、檢查和整理程式碼。</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">格式化、檢查和整理程式碼，並清除無用的測試。</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s 已停止提供 — 正在改用 %2$s 繼續。</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s 現已由 Google 作為 %2$s 提供服務（自 %3$s 起重新導向生效，按 %2$s 費率計費）。</string>
     <string name="core_from_reason_switched_to_to">%1$s %2$s — 已切換至 %3$s。</string>
@@ -920,7 +922,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">在背景為工作階段設定標題並整理記憶。</string>
     <string name="core_worktree_management">工作樹管理</string>
     <string name="core_worktrees">工作樹</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">撰寫、執行及維護測試，而不會讓裝置過載。</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">撰寫和執行變更所需的測試，並查明測試失敗的原因。</string>
     <string name="core_writing_code">撰寫程式碼</string>
     <string name="core_writing_files_with_apply_patch">用 apply_patch 寫檔案</string>
     <string name="core_writing_files_with_edit">用 edit 寫檔案</string>
