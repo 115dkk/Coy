@@ -485,7 +485,7 @@ dependencies = [
  "compression-codecs",
  "compression-core",
  "pin-project-lite",
- "tokio 1.54.2",
+ "tokio",
 ]
 
 [[package]]
@@ -1413,7 +1413,7 @@ dependencies = [
  "similar",
  "sys-locale",
  "tempfile",
- "tokio 1.54.2",
+ "tokio",
  "tokio-util",
  "unicode-linebreak",
  "unicode-normalization",
@@ -1488,7 +1488,7 @@ dependencies = [
  "mixdog-view-model",
  "serde",
  "serde_json",
- "tokio 1.54.2",
+ "tokio",
  "url",
 ]
 
@@ -3637,7 +3637,7 @@ dependencies = [
  "http",
  "indexmap",
  "slab",
- "tokio 1.54.2",
+ "tokio",
  "tokio-util",
  "tracing",
 ]
@@ -3875,7 +3875,7 @@ dependencies = [
  "itoa",
  "pin-project-lite",
  "smallvec",
- "tokio 1.54.2",
+ "tokio",
  "want",
 ]
 
@@ -3890,7 +3890,7 @@ dependencies = [
  "hyper-util",
  "rustls",
  "rustls-native-certs",
- "tokio 1.54.2",
+ "tokio",
  "tokio-rustls",
  "tower-service",
  "webpki-roots",
@@ -3917,7 +3917,7 @@ dependencies = [
  "socket2",
  "sync_wrapper",
  "system-configuration",
- "tokio 1.54.2",
+ "tokio",
  "tower-service",
  "tracing",
  "windows-registry 0.101.0",
@@ -4974,7 +4974,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "tokio 1.54.2",
+ "tokio",
  "tokio-tungstenite",
  "uuid",
 ]
@@ -5008,7 +5008,7 @@ dependencies = [
  "mixdog-workspace-hack",
  "serde",
  "serde_json",
- "tokio 1.54.2",
+ "tokio",
  "tokio-util",
 ]
 
@@ -5079,7 +5079,7 @@ version = "0.0.0"
 dependencies = [
  "arc-swap",
  "libc",
- "tokio 1.54.2",
+ "tokio",
  "tokio-util",
  "windows-sys 0.61.2",
 ]
@@ -5123,7 +5123,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
- "tokio 1.54.2",
+ "tokio",
  "windows-sys 0.61.2",
  "zstd",
 ]
@@ -5263,7 +5263,7 @@ dependencies = [
  "time-core",
  "time-macros",
  "tinystr",
- "tokio 1.54.1",
+ "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
  "tokio-util",
@@ -6571,7 +6571,7 @@ dependencies = [
  "rustls",
  "socket2",
  "thiserror 2.0.21",
- "tokio 1.54.2",
+ "tokio",
  "tracing",
  "web-time",
 ]
@@ -6995,7 +6995,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "sync_wrapper",
- "tokio 1.54.2",
+ "tokio",
  "tokio-rustls",
  "tokio-util",
  "tower",
@@ -8510,22 +8510,6 @@ dependencies = [
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "tokio"
-version = "1.54.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
-dependencies = [
- "bytes",
- "libc",
- "mio",
- "pin-project-lite",
- "signal-hook-registry",
- "socket2",
- "tokio-macros",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -8548,7 +8532,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
- "tokio 1.54.2",
+ "tokio",
 ]
 
 [[package]]
@@ -8562,7 +8546,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
- "tokio 1.54.2",
+ "tokio",
  "tokio-rustls",
  "tungstenite",
 ]
@@ -8578,7 +8562,7 @@ dependencies = [
  "futures-sink",
  "libc",
  "pin-project-lite",
- "tokio 1.54.2",
+ "tokio",
 ]
 
 [[package]]
@@ -8707,7 +8691,7 @@ dependencies = [
  "futures-util",
  "pin-project-lite",
  "sync_wrapper",
- "tokio 1.54.2",
+ "tokio",
  "tower-layer",
  "tower-service",
 ]
@@ -8727,7 +8711,7 @@ dependencies = [
  "http-body",
  "http-body-util",
  "pin-project-lite",
- "tokio 1.54.2",
+ "tokio",
  "tokio-util",
  "tower",
  "tower-layer",
@@ -9424,7 +9408,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e14e0327cb5368ad60ccb22d04a9827a693c95a926d8d125e9fa39e0baec501"
 dependencies = [
  "js-sys",
- "tokio 1.54.2",
+ "tokio",
  "wasm-bindgen",
 ]
 
@@ -10690,7 +10674,7 @@ dependencies = [
  "ordered-stream",
  "serde",
  "serde_repr",
- "tokio 1.54.2",
+ "tokio",
  "tracing",
  "uds_windows",
  "uuid",

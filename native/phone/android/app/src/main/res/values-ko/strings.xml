@@ -225,13 +225,13 @@
     <string name="core_code_structure">코드 구조 확인</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">프록시 없이 연결할 주소입니다(쉼표로 구분).</string>
     <string name="core_command">커맨드</string>
-    <string name="core_compact_automatically_as_the_active_context_reaches_its_limit">활성 컨텍스트가 한도에 도달하면 자동으로 압축합니다.</string>
+    <string name="core_compact_automatically_as_the_active_context_reaches_its_limit">대화가 컨텍스트 한도에 가까워지면 자동으로 압축합니다.</string>
     <string name="core_compact_session">세션 압축</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>
     <string name="core_compaction">압축</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">이 턴이 끝나면 실행되도록 압축이 이미 예약되어 있습니다.</string>
     <string name="core_compaction_scheduled_it_will_run_when_the_current_turn">압축이 예약되었습니다. 현재 턴이 끝나면 실행됩니다.</string>
-    <string name="core_compacts_before_switching_models_if_usage_remains">모델 전환 전 사용량이 남아 있으면 대화를 압축합니다.</string>
+    <string name="core_compacts_before_switching_models_if_usage_remains">사용량이 남아 있으면 모델을 바꾸기 전에 대화를 압축합니다.</string>
     <string name="core_completed">완료</string>
     <string name="core_computer_action">컴퓨터 조작</string>
     <string name="core_computer_count_actions">컴퓨터 조작 %1$d회</string>
@@ -391,7 +391,7 @@
     <string name="core_expert">전문가</string>
     <string name="core_explains_the_terms_and_basics_that_an_answer_needs">답변에 필요한 용어와 기초 지식을 설명합니다.</string>
     <string name="core_explore_code">항목 탐색</string>
-    <string name="core_explore_count_questions">%1$d개 항목 탐색</string>
+    <string name="core_explore_count_questions">%1$d개 항목 살펴보기</string>
     <string name="core_explore_is_called_alone_with_all_questions_at_once">Explore는 다른 도구와 함께 호출하지 않고, 질문은 한 번에 모아 보냅니다.</string>
     <string name="core_extreme_minimal">초간결</string>
     <string name="core_facts_about_your_machines_repositories_and_services">사용 중인 컴퓨터, 저장소, 서비스에 관한 정보입니다.</string>
@@ -459,7 +459,7 @@
     <string name="core_how_many_a_run_may_start_in_all_up">스크립트를 한 번 실행하는 동안 시작할 수 있는 에이전트의 총수입니다. 최대 %1$s개까지 정할 수 있습니다.</string>
     <string name="core_how_many_work_at_the_same_time_up_to">동시에 작업하는 에이전트 수입니다. 최대 %1$s개까지 정할 수 있으며, 나머지 에이전트는 차례를 기다립니다.</string>
     <string name="core_how_much_an_answer_says_and_how_it_is">답변을 얼마나 자세히, 어떤 구성으로 할지 정합니다.</string>
-    <string name="core_how_much_development_experience_do_you_have_this_only">개발 경험은 어느 정도인가요? 답변 분량이 아니라 용어와 전제 수준만 조절합니다.</string>
+    <string name="core_how_much_development_experience_do_you_have_this_only">개발 경험 수준을 선택하세요. 답변에 쓰는 용어와 설명 수준이 달라지며, 답변 길이는 그대로입니다.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">파일 내용을 바꾸는 방법과 주석을 남기는 기준을 정합니다.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">파일에서 필요한 부분을 찾는 방법과 어디까지 읽을지 정합니다.</string>
     <string name="core_how_the_model_is_introduced">모델 소개 문구</string>
@@ -523,7 +523,7 @@
     <string name="core_model_not_available">모델 사용 불가</string>
     <string name="core_models">모델</string>
     <string name="core_modified">수정됨</string>
-    <string name="core_moves_idle_sessions_to_the_archive_restore_anytime">활동 없는 세션을 보관하며 언제든 복원할 수 있습니다.</string>
+    <string name="core_moves_idle_sessions_to_the_archive_restore_anytime">활동 없는 세션을 보관합니다. 보관한 세션은 복원할 수 있습니다.</string>
     <string name="core_my_skills">내 스킬</string>
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 지침이 기본 제공 내용으로 돌아갑니다. 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” 지침이 Coy의 기본 내용으로 돌아갑니다. 직접 수정한 내용은 삭제됩니다.</string>
@@ -555,7 +555,7 @@
     <string name="core_one_judge_reads_every_call_and_decides">판정관 1명이 모든 호출을 읽고 판정합니다.</string>
     <string name="core_one_rule_a_line_in_your_own_words_a">규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.</string>
     <string name="core_only_when_i_ask">사용자 호출 전용</string>
-    <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다리기 위해 멈췄을 때만 받습니다.</string>
+    <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다릴 때만 받습니다.</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">마우스와 키보드로 데스크톱 앱을 조작합니다.</string>
     <string name="core_out_of_credits">크레딧 부족</string>
     <string name="core_output_style">출력 스타일</string>
@@ -696,7 +696,7 @@
     <string name="core_text">텍스트</string>
     <string name="core_that_name_is_already_in_use_choose_another_name">이미 사용 중인 이름입니다. 다른 이름을 선택하세요.</string>
     <string name="core_the_agent_session_closed_unexpectedly">%1$s 세션이 예기치 않게 닫혔습니다.</string>
-    <string name="core_the_agent_stopped_to_wait_for_your_answer">에이전트가 답변을 기다리기 위해 멈췄습니다.</string>
+    <string name="core_the_agent_stopped_to_wait_for_your_answer">에이전트가 답변을 기다리고 있습니다.</string>
     <string name="core_the_answer_ends_and_the_conversation_says_why">답변이 그대로 끝나고 중단된 이유가 대화에 표시됩니다.</string>
     <string name="core_the_continuation_prompt_could_not_be_saved">이어가기 프롬프트를 저장하지 못했습니다.</string>
     <string name="core_the_continuation_prompt_could_not_be_saved_because_the">세션이 닫혀 이어가기 프롬프트를 저장하지 못했습니다.</string>
@@ -1051,7 +1051,7 @@
     </plurals>
     <string name="minutes_short">%1$s분</string>
     <string name="models_failed">모델을 불러올 수 없습니다</string>
-    <string name="models_none">사용할 수 있는 모델이 없습니다.</string>
+    <string name="models_none">사용 가능한 모델 없음</string>
     <string name="must_connect_anew">다시 연결해야 합니다</string>
     <string name="name">이름</string>
     <string name="network_request">네트워크 요청</string>
@@ -1269,7 +1269,7 @@
     <string name="work_sign_in">프로바이더 로그인 거부됨…</string>
     <string name="work_stalled">프로바이더 응답 끊김…</string>
     <string name="work_still_thinking">계속 생각 중</string>
-    <string name="work_thinking">생각 가다듬는 중…</string>
+    <string name="work_thinking">생각 중…</string>
     <string name="working">작업 중</string>
     <string name="working_as_of">%1$s까지 작업 중</string>
     <string name="yesterday">어제</string>

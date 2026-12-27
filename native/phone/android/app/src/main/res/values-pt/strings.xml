@@ -459,7 +459,7 @@
     <string name="core_find_count_paths">Localizar %1$d caminhos</string>
     <string name="core_find_count_symbols">Localizar %1$d símbolos</string>
     <string name="core_find_files">Localizar arquivos</string>
-    <string name="core_find_files_for_count_patterns">Buscar arquivos para %1$d padrões</string>
+    <string name="core_find_files_for_count_patterns">Localizar arquivos para %1$d padrões</string>
     <string name="core_find_information_from_previous_conversations">Encontre informações em conversas anteriores.</string>
     <string name="core_find_path">Localizar caminho</string>
     <string name="core_find_symbol">Localizar símbolo</string>

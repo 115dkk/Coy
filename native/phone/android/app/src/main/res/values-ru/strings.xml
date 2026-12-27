@@ -486,7 +486,7 @@
     <string name="core_find_count_paths">Поиск путей: %1$d</string>
     <string name="core_find_count_symbols">Поиск символов: %1$d</string>
     <string name="core_find_files">Поиск файлов</string>
-    <string name="core_find_files_for_count_patterns">Найти файлы по шаблонам: %1$d</string>
+    <string name="core_find_files_for_count_patterns">Поиск файлов по шаблонам: %1$d</string>
     <string name="core_find_information_from_previous_conversations">Поиск информации в предыдущих беседах.</string>
     <string name="core_find_path">Поиск пути</string>
     <string name="core_find_symbol">Поиск символа</string>
@@ -669,7 +669,7 @@
     <string name="core_quiet_hours_start">Начало тихих часов</string>
     <string name="core_rate_limited">превышен лимит запросов</string>
     <string name="core_reaction">Реакция</string>
-    <string name="core_read_count_files">Прочитано файлов: %1$d</string>
+    <string name="core_read_count_files">Чтение файлов: %1$d</string>
     <string name="core_read_create_and_edit_pdf_documents">Читайте, создавайте и редактируйте PDF-документы.</string>
     <string name="core_read_file">Чтение файла</string>
     <string name="core_reading_the_project">Изучение проекта</string>
@@ -698,7 +698,7 @@
         <item quantity="many">Выполнить %1$d команд</item>
         <item quantity="other">Выполнить %1$d команды</item>
     </plurals>
-    <string name="core_run_count_git_commands">Выполнено команд Git: %1$d</string>
+    <string name="core_run_count_git_commands">Выполнение команд Git: %1$d</string>
     <string name="core_run_git_command">Выполнение команды Git</string>
     <string name="core_running">Выполняется</string>
     <string name="core_running_commands">Выполнение команд</string>
@@ -724,7 +724,7 @@
     <string name="core_search_code">Поиск в коде</string>
     <string name="core_search_count_patterns">Поиск по %1$d шаблонам</string>
     <string name="core_search_web">Поиск в интернете</string>
-    <string name="core_search_web_count_times">Поисков в интернете: %1$d</string>
+    <string name="core_search_web_count_times">Поиск в интернете: %1$d</string>
     <string name="core_searches_the_project_and_says_where_things_are">Ищет по проекту и подсказывает, где что находится.</string>
     <string name="core_second_judge">Второй судья</string>
     <string name="core_select_the_specific_account_to_sign_in">Выберите конкретный аккаунт для входа.</string>
@@ -758,7 +758,7 @@
     <string name="core_skills">Навыки</string>
     <string name="core_something_went_wrong">Что-то пошло не так.</string>
     <string name="core_stage_changes">Индексация изменений</string>
-    <string name="core_stage_count_changes">Добавить в индекс изменений: %1$d</string>
+    <string name="core_stage_count_changes">Индексация изменений: %1$d</string>
     <string name="core_stale">Зависло</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Время начала и окончания совпадает, поэтому тихие часы действуют весь день.</string>
     <string name="core_status">Статус</string>

@@ -23,13 +23,15 @@ fn placeholders(text: &str) -> BTreeSet<&str> {
 
 #[test]
 fn every_language_has_the_strings_only_coy_has() {
-    let korean: BTreeSet<_> = read("coy/ko.json").into_keys().collect();
+    let upstreams: BTreeSet<_> = read("locales/ko.json").into_keys().collect();
+    let only_coys = |own: &HashMap<String, String>| own.keys().filter(|key| !upstreams.contains(*key)).cloned().collect::<BTreeSet<_>>();
+    let korean = only_coys(&read("coy/ko.json"));
     for locale in translated() {
         let (own, upstream) = (read(&format!("coy/{}.json", locale.tag())), read(&format!("locales/{}.json", locale.tag())));
-        assert_eq!(own.keys().cloned().collect::<BTreeSet<_>>(), korean, "{locale:?}");
+        assert_eq!(only_coys(&own), korean, "{locale:?}");
         let strings = Strings::new(locale);
         for (key, text) in &own {
-            assert!(!upstream.contains_key(key), "{locale:?}: Mixdog's catalog has {key:?} now, and Coy's entry goes");
+            assert_ne!(upstream.get(key), Some(text), "{locale:?}: Mixdog's catalog says {key:?} in the same words now, and Coy's entry goes");
             assert_eq!(placeholders(key), placeholders(text), "{locale:?}: {key}");
             assert_eq!(strings.t(key), text.as_str());
         }

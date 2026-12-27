@@ -145,7 +145,10 @@ test('registry crates and vendored copies ship; workspace and other path crates 
   );
   assert.throws(() => shippedPackages(metadata, new Set(['gone 1.0.0'])), /lacks gone 1\.0\.0/);
   const desktop = { ...metadata, workspace_root: join(tmpdir(), 'desktop') };
-  assert.deepEqual(shippedPackages(desktop, names).map((p) => p.name), ['rtc', 'serde']);
+  assert.deepEqual(
+    shippedPackages(desktop, names).map((p) => p.name),
+    ['rtc', 'serde']
+  );
 });
 
 test('a choice takes MIT, else Apache-2.0, and keeps every AND term', () => {

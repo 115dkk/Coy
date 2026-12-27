@@ -82,3 +82,5 @@ gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 # Match the core's collation and regular expression behaviour in the path dependencies.
 regress = { path = "../core/vendor/regress" }
 icu_collator = { path = "../core/vendor/icu_collator" }
+# The core's crates name this copy by its path; without the patch the desktop links a second one from the registry.
+tokio = { path = "../core/vendor/tokio" }

@@ -250,7 +250,10 @@ export function compareCrates(a, b) {
 /** The third-party packages of `metadata` the trees name: registry crates and the workspace's vendored copies. */
 export function shippedPackages(metadata, names) {
   // Standalone workspaces also link patched crates from native/core, including through the workspace hack.
-  const vendors = [join(metadata.workspace_root, 'vendor') + sep, resolve(metadata.workspace_root, '../core/vendor') + sep];
+  const vendors = [
+    join(metadata.workspace_root, 'vendor') + sep,
+    resolve(metadata.workspace_root, '../core/vendor') + sep,
+  ];
   const byKey = new Map();
   for (const pkg of metadata.packages) {
     const key = `${pkg.name} ${pkg.version}`;

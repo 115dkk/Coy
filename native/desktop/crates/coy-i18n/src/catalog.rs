@@ -16,8 +16,8 @@ fn renamed(text: String) -> String {
 }
 
 pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
-    // `locales/` holds Mixdog's catalogs and follows upstream; `coy/` holds the strings of the screens only Coy has, which name
-    // Mixdog where they mean it.
+    // `locales/` holds Mixdog's catalogs and follows upstream; `coy/` holds the strings that only Coy's screens have, or that they
+    // say in words of their own. Those name Mixdog where they mean it.
     macro_rules! catalog_file {
         ($folder:literal, $tag:literal) => {
             serde_json::from_str::<Catalog>(include_str!(concat!("../../../assets/i18n/", $folder, "/", $tag, ".json"))).expect(concat!(
@@ -32,9 +32,9 @@ pub(crate) fn catalog(locale: Locale) -> &'static Catalog {
     macro_rules! translated {
         ($tag:literal) => {{
             static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-                let mut catalog = catalog_file!("coy", $tag);
-                // A string both have is Mixdog's: its translation is the one the other screens show.
-                catalog.extend(catalog_file!("locales", $tag).into_iter().map(|(key, text)| (renamed(key), renamed(text))));
+                let mut catalog: Catalog = catalog_file!("locales", $tag).into_iter().map(|(key, text)| (renamed(key), renamed(text))).collect();
+                // Upstream words its strings for screens that Coy does not have, so what both have is said in Coy's words.
+                catalog.extend(catalog_file!("coy", $tag));
                 catalog
             });
             &CATALOG

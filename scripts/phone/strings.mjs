@@ -66,7 +66,7 @@ function catalog(language) {
   const rename = (entries) => Object.entries(entries).map(([key, text]) => [renamed(key), renamed(text)]);
   if (language !== 'en') {
     const own = json(join(CATALOGS, 'coy', `${language}.json`));
-    return new Map([...Object.entries(own), ...rename(json(join(CATALOGS, 'locales', `${language}.json`)))]);
+    return new Map([...rename(json(join(CATALOGS, 'locales', `${language}.json`))), ...Object.entries(own)]);
   }
   const source = readFileSync(join(DESKTOP, 'crates', 'coy-i18n', 'src', 'catalog.rs'), 'utf8');
   const labels = literals(between(source, 'const CONTEXT_KEYS: &[&str] = &[', '];')).map((key) => [
