@@ -29,6 +29,7 @@ import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.homeOf
@@ -99,7 +100,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
     val open = remember(computers) { computers.filter { it.link !is Link.Ended } }
     val focus = LocalFocusManager.current
     val task =
-        rememberTask(app, open, next, passing.net == Net.Metered) {
+        rememberTask(app, open, next, passing.net == Net.Metered, page = { computer, page -> places.go(Place.Config(computer, page)) }) {
             next.keys.leave(focus)
             places.goFromHome(Place.Starting(it))
         }
@@ -136,7 +137,14 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
 
 /** The field for a new task; null while none of the computers is [open] to one. */
 @Composable
-private fun rememberTask(app: CoyApp, open: List<Computer>, next: NextTask, metered: Boolean, onStarted: (String) -> Unit): TaskField? {
+private fun rememberTask(
+    app: CoyApp,
+    open: List<Computer>,
+    next: NextTask,
+    metered: Boolean,
+    page: (String, String) -> Unit,
+    onStarted: (String) -> Unit,
+): TaskField? {
     val computer = open.find { it.id == next.computer } ?: open.find { it.there } ?: open.firstOrNull() ?: return null
     var folders by remember(computer.id) { mutableStateOf<Folders>(Folders.Reading) }
     val scope = rememberCoroutineScope()
@@ -165,6 +173,7 @@ private fun rememberTask(app: CoyApp, open: List<Computer>, next: NextTask, mete
                 next.starts()
                 onStarted(id)
             },
+            page = { page(computer.id, it) },
         )
     val files =
         FieldFiles(
@@ -176,7 +185,31 @@ private fun rememberTask(app: CoyApp, open: List<Computer>, next: NextTask, mete
             show = null,
             rememberAdding(app, Slot.Task, metered),
         )
-    return TaskField(words, computer, next.folder, open, folders, files, actions, next.keys)
+    return TaskField(words, computer, next.folder, open, folders, files, actions, next.keys, rememberStart(app, computer, next.folder))
+}
+
+/** So long servers of the computer are given to connect, before it is asked once more what a task would begin with, and so many times. */
+private const val CONNECTING_MS = 3_000L
+private const val CONNECTING_TIMES = 10
+
+/** What a task in [folder] would begin with. It is asked for anew whenever the first page comes up: the settings may have changed it. */
+@Composable
+private fun rememberStart(app: CoyApp, computer: Computer, folder: String?): StartContext? {
+    var start by remember(computer.id, folder) { mutableStateOf<StartContext?>(null) }
+    LaunchedEffect(app, computer.id, computer.there, folder) {
+        if (!computer.there) return@LaunchedEffect
+        repeat(CONNECTING_TIMES) {
+            start =
+                try {
+                    app.cores.startingContext(computer.id, folder)
+                } catch (_: RefusedException) {
+                    null
+                }
+            if (start?.waiting.isNullOrEmpty()) return@LaunchedEffect
+            delay(CONNECTING_MS)
+        }
+    }
+    return start
 }
 
 /** The files that a conversation speaks of: its messages, and the cards of those that an agent has sent. */

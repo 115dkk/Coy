@@ -207,6 +207,7 @@ async fn manual_compaction_on_outside_route_consumes_intent_and_later_settings_e
                 response_language: Value::Null,
                 profile_revision: String::new(),
                 has_project_instructions: false,
+                origins: Default::default(),
             })
         }
     }

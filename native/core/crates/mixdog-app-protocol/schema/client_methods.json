@@ -9215,6 +9215,16 @@
             "null"
           ]
         },
+        "plugins": {
+          "description": "Absent keeps the file's plugins, null removes the key.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "previousId": {
           "type": [
             "string",
@@ -9227,6 +9237,13 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "skill": {
+          "description": "Absent keeps the file's skill, null removes it.",
+          "type": [
+            "string",
             "null"
           ]
         }
@@ -26261,6 +26278,37 @@
       ],
       "type": "object"
     },
+    "ThreadStartingContextParams": {
+      "additionalProperties": false,
+      "description": "What a new conversation in this folder on this route would start with.",
+      "properties": {
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ultracode": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ThreadState": {
       "description": "The runtime projection of one thread (today's `DesktopSessionState` fields, grouped as the thread-feed notifications of P §5.1 carry them).",
       "properties": {
@@ -35184,6 +35232,12 @@
       "result": {
         "$ref": "#/definitions/ThreadStartResponse"
       }
+    },
+    "thread/startingContext": {
+      "params": {
+        "$ref": "#/definitions/ThreadStartingContextParams"
+      },
+      "result": true
     },
     "thread/switchContext": {
       "params": {

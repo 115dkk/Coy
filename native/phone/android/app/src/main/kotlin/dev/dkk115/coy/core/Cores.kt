@@ -19,6 +19,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SettingsAnswer
+import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -680,6 +681,9 @@ class Cores(
     suspend fun stopWaiting(ref: SessionRef) = asking { connection(ref.computer).stopWaiting(ref.session) }
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
+
+    /** What a task in [folder] would begin with; null where the computer does not reckon it. */
+    suspend fun startingContext(computer: String, folder: String?): StartContext? = asking { connection(computer).startingContext(folder)?.toModel() }
 
     /** Starts a task with its first message, whose [name] says the same as in [send]. */
     suspend fun startTask(computer: String, folder: String?, name: String, text: String, files: List<PromptFile> = emptyList()): SessionRef = asking {

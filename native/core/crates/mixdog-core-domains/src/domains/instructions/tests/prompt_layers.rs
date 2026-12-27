@@ -235,3 +235,45 @@ async fn a_file_named_by_hand_and_a_linked_folder_are_served() {
     assert_eq!(mixdog_testkit::entry_names(&elsewhere), ["a b.md"]);
     assert!(dir.is_symlink());
 }
+
+#[tokio::test]
+async fn an_older_editor_keeps_a_layers_skill_and_plugins_and_null_removes_them() {
+    let mut rig = rig().await;
+    let args = json!({"input":{"id":"one","enabled":true,"body":"", "skill":"plugin:p:style", "plugins":["p"]}});
+    let saved = rig.call(SAVE, args).await.unwrap();
+    assert!(saved.get("problem").is_none());
+    let mut old = input("one");
+    old["input"]["expectedRevision"] = saved["revision"].clone();
+    let saved = rig.call(SAVE, old).await.unwrap();
+    assert_eq!(saved["body"], "layer");
+    assert_eq!(saved["skill"], "plugin:p:style");
+    assert_eq!(saved["plugins"], json!(["p"]));
+    assert_eq!(rig.call(LIST, json!({})).await.unwrap()["layers"][0], saved);
+    let mut args = json!({"input":{"id":"one","enabled":true,"body":"", "skill":null, "expectedRevision":saved["revision"]}});
+    let plugin_only = rig.call(SAVE, args.clone()).await.unwrap();
+    assert_eq!(plugin_only.get("skill"), Some(&Value::Null));
+    assert!(plugin_only.get("problem").is_none());
+    args["input"]["expectedRevision"] = plugin_only["revision"].clone();
+    args["input"]["plugins"] = Value::Null;
+    assert!(rig.call(SAVE, args.clone()).await.is_err());
+    args["input"]["skill"] = json!("other");
+    let skill_only = rig.call(SAVE, args).await.unwrap();
+    assert_eq!(skill_only.get("plugins"), Some(&Value::Null));
+    assert_eq!(skill_only["skill"], "other");
+    assert!(skill_only.get("problem").is_none());
+}
+
+#[tokio::test]
+async fn layer_skill_and_plugins_must_fit_their_lines() {
+    let mut rig = rig().await;
+    for skill in ["bad\nkey", "bad\tkey", "two\u{2028}lines", &"한".repeat(201)] {
+        let mut args = input("test");
+        args["input"]["skill"] = json!(skill);
+        assert!(rig.call(SAVE, args).await.is_err());
+    }
+    for plugins in [json!(["bad,id"]), json!(vec!["x"; 51]), json!([""])] {
+        let mut args = input("test");
+        args["input"]["plugins"] = plugins;
+        assert!(rig.call(SAVE, args).await.is_err());
+    }
+}

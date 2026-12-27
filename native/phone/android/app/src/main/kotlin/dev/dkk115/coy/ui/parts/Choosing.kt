@@ -60,7 +60,12 @@ internal fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> 
 
 /** The same within the frame of a field, where the words of the person come first. The finger has as much room. */
 @Composable
-internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    SmallChip(name, says, modifier, { Glyph(icon, size = 16.dp, tint = Coy.colors.muted) }, onClick)
+
+/** [mark]: what stands before the name. [choice]: one of several is chosen there, and not only something looked at. */
+@Composable
+internal fun SmallChip(name: String, says: String, modifier: Modifier, mark: @Composable () -> Unit, onClick: () -> Unit, choice: Boolean = true) {
     val colors = Coy.colors
     val source = remember { MutableInteractionSource() }
     Box(
@@ -76,13 +81,13 @@ internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: 
                 .background(colors.plate)
                 .indication(source, ripple(color = colors.text))
                 .heightIn(min = 34.dp)
-                .padding(start = 11.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 11.dp, end = if (choice) 9.dp else 12.dp, top = 6.dp, bottom = 6.dp),
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
-            Glyph(icon, size = 16.dp, tint = colors.muted)
+            mark()
             Text(name, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Glyph(Icons.Unfold, size = 14.dp, tint = colors.muted)
+            if (choice) Glyph(Icons.Unfold, size = 14.dp, tint = colors.muted)
         }
     }
 }

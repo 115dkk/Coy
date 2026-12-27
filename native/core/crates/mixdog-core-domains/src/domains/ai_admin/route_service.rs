@@ -5,7 +5,7 @@ use mixdog_ai::effort::normalize_effort_input;
 use mixdog_ai::providers::antigravity_cli;
 use mixdog_ai::service::admin_route::{
     Obj, clean, find_preset, jnum, model_meta_looks_resolved, normalize_workflow_route, persist_adopted_model_settings, persist_lead_route, resolve_route,
-    resolve_route_context_state, save_model_settings, selection_fast_capable, truthy, validate_requested_model_selector, workflow_preset_id,
+    resolve_route_context_state, route_fast_key, save_model_settings, selection_fast_capable, truthy, validate_requested_model_selector, workflow_preset_id,
 };
 use mixdog_ai::service::routes::{route_chain, validate_route_chain_providers};
 use mixdog_core_api::ids::ThreadId;
@@ -85,6 +85,8 @@ pub struct SetRouteOptions {
     pub session_only: bool,
     /// Rejects an unacceptable selection without applying it.
     pub validate_only: bool,
+    /// Coy: a person's choice for their conversation. Another effort for the main model is the main model's from then on.
+    pub by_person: bool,
     /// What the session does with the adopted route.
     pub follow: FollowOptions,
 }
@@ -426,11 +428,45 @@ impl RouteService {
         Ok((after, lead.filter(|_| writes_lead)))
     }
 
+    /// Coy: the next task on a model begins with the effort a person chose for it last, on the main model too. Which model
+    /// that is, its fast mode and its chain stay as they are configured. `config` as this runtime adopts the write.
+    pub async fn remember_effort(&self, mut config: Obj, chosen: &Obj) -> Result<Obj, String> {
+        let chosen = chosen.clone();
+        let write = move |agent: &mut Obj| {
+            let Some(effort) = chosen.get("effort").filter(|effort| truthy(Some(effort))) else { return false };
+            let key = route_fast_key(chosen.get("provider"), chosen.get("model"));
+            if key.is_empty() {
+                return false;
+            }
+            // What a model's own settings leave out, a route on the preset takes from that.
+            let all = agent.entry("modelSettings").or_insert_with(|| json!({}));
+            let Some(saved) = all.as_object_mut().and_then(|all| all.entry(key).or_insert_with(|| json!({})).as_object_mut()) else { return false };
+            let mut changed = saved.insert("effort".into(), effort.clone()).as_ref() != Some(effort);
+            let main = lead_route(agent).and_then(|lead| lead.as_object().cloned()).filter(|main| same_model(main, &chosen));
+            let presets = agent.get_mut("presets").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut);
+            for preset in presets.filter(|preset| main.as_ref() == Some(&**preset)) {
+                changed |= preset.insert("effort".into(), effort.clone()).as_ref() != Some(effort);
+            }
+            changed
+        };
+        if write(&mut config) {
+            self.config
+                .update_agent(move |agent| {
+                    write(agent);
+                    Ok(())
+                })
+                .await
+                .map_err(text)?;
+        }
+        Ok(config)
+    }
+
     /// `adoptRoute`: validate, persist and adopt the requested route as the live route. `false`
     /// when the selection no longer owns the route (its lease moved, or a conditional fill found
     /// a model already there).
     async fn adopt_route(&self, thread: &ThreadId, next: &Obj, options: &SetRouteOptions, lead_write: LeadWrite, lease: Option<u64>) -> Result<bool, String> {
         let (selected, fast_capable, meta) = self.resolve_selected_route(thread, next).await?;
+        let was = self.writer.route(thread);
         // An explicit composer pick is a write, not a suggested default to silently clamp.
         if options.follow.apply_to_current_session && next.get("fast") == Some(&Value::Bool(true)) {
             let (provider, model) = (clean(selected.get("provider")), clean(selected.get("model")));
@@ -474,7 +510,11 @@ impl RouteService {
             self.resolve(&self.config.agent(), &selected)?
         } else {
             let saved = settings_route(&selected, names_context(next));
-            let (after, lead) = self.save_route_choice(&saved, &persisted, fast_capable, lead_write, options.only_if_empty).await?;
+            let (mut after, lead) = self.save_route_choice(&saved, &persisted, fast_capable, lead_write, options.only_if_empty).await?;
+            // What a client sends along with another choice, as for the context, is no choice of an effort.
+            if options.by_person && !(same_model(&was, &selected) && facade_effort(&was) == facade_effort(&selected)) {
+                after = self.remember_effort(after, &selected).await?;
+            }
             // A seed is never traded for a Lead stored after it: the task runs its own pick.
             filled = lead.as_ref().and_then(Value::as_object).filter(|_| lead_write != LeadWrite::SeedIfNone).cloned();
             // Resolved against the config as adopted: a fill the file skipped is confirmed below.

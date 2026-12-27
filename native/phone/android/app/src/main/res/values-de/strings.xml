@@ -548,7 +548,6 @@
     <string name="core_media_cancellation">Medien abbrechen</string>
     <string name="core_media_catalog">Medienkatalog</string>
     <string name="core_media_status">Medienstatus</string>
-    <string name="core_memory">Erinnerungen</string>
     <string name="core_memory_deletion">Erinnerungen löschen</string>
     <string name="core_memory_listing">Erinnerungen auflisten</string>
     <string name="core_memory_lookup">Erinnerungen durchsuchen</string>
@@ -557,7 +556,6 @@
     <string name="core_message_for_the_agent">Nachricht an den Agenten</string>
     <string name="core_minimal">Minimalistisch</string>
     <string name="core_model">Modell</string>
-    <string name="core_model_instructions">Modellanweisungen</string>
     <string name="core_model_not_available">Modell nicht verfügbar</string>
     <string name="core_models">Modelle</string>
     <string name="core_modified">Geändert</string>
@@ -598,6 +596,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Desktop-Apps mit Maus und Tastatur bedienen.</string>
     <string name="core_out_of_credits">Guthaben erschöpft</string>
     <string name="core_output_style">Ausgabestil</string>
+    <string name="core_own_text">Eigener Text</string>
     <string name="core_page">Seite %1$s</string>
     <string name="core_patch_check">Patch-Prüfung</string>
     <string name="core_path_of_the_program">Programmpfad</string>
@@ -711,7 +710,8 @@
     <string name="core_sign_out">Abmelden</string>
     <string name="core_signed_out_of_mcp_server_name">Vom MCP-Server %1$s abgemeldet.</string>
     <string name="core_simple">Einfach</string>
-    <string name="core_skills">Skills</string>
+    <string name="core_skill">Skill</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Skills, MCP-Server und Hooks der ausgewählten Plugins funktionieren nur mit diesen Modellen.</string>
     <string name="core_something_went_wrong">Etwas ist schiefgelaufen.</string>
     <string name="core_stage_changes">Änderungen vormerken</string>
     <string name="core_stage_count_changes">%1$d Änderungen vormerken</string>
@@ -823,6 +823,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">Dieser Server wird von einem Plugin verwaltet und kann hier nicht bearbeitet werden.</string>
     <string name="core_this_server_is_not_signed_in">Dieser Server ist nicht angemeldet.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">Diese Anmeldeanfrage wurde nicht gefunden. Starten Sie erneut.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">Dieser Skill ist nicht verfügbar. Wählen Sie einen anderen Skill aus oder schreiben Sie Ihren eigenen Text.</string>
     <string name="core_tidy_check">Tidy-Prüfung</string>
     <string name="core_tidy_code">Code aufräumen</string>
     <string name="core_tidy_code_count_times">Code %1$d-mal aufräumen</string>
@@ -1264,10 +1265,22 @@
     <string name="show_more">Mehr anzeigen</string>
     <string name="show_password">Passwort anzeigen</string>
     <string name="start">Starten</string>
+    <string name="start_about">Diese Inhalte werden bei jeder Anfrage zusammen mit dem Chatverlauf gesendet.</string>
     <string name="start_again">Erneut starten</string>
+    <string name="start_base">Grundanweisungen</string>
+    <string name="start_context">Voraussichtlicher Startkontext</string>
+    <string name="start_files">Anweisungsdateien</string>
+    <string name="start_mcp">MCP-Server</string>
+    <string name="start_memory">Erinnerungen</string>
+    <string name="start_model">Modellanweisungen</string>
+    <string name="start_more">%1$d weitere</string>
+    <string name="start_project">Projektanweisungen</string>
     <string name="start_refused">Aufgabe nicht gestartet</string>
     <string name="start_refused_file">Aufgabe wegen „%1$s“ nicht gestartet</string>
+    <string name="start_skills">Skills</string>
+    <string name="start_tools">Integrierte Tools</string>
     <string name="start_unsure">Es ist unklar, ob die Aufgabe gestartet wurde</string>
+    <string name="start_waiting">Verbindung wird noch hergestellt, noch nicht mitgezählt: %1$s</string>
     <string name="starting">Wird gestartet</string>
     <string name="starts_later">Startet, sobald die Verbindung steht</string>
     <string name="staying_connected">Mit %1$s verbunden</string>

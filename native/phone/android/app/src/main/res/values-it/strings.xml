@@ -576,7 +576,6 @@
     <string name="core_media_cancellation">Annullamento media</string>
     <string name="core_media_catalog">Catalogo media</string>
     <string name="core_media_status">Stato del media</string>
-    <string name="core_memory">Memoria</string>
     <string name="core_memory_deletion">Eliminazione memoria</string>
     <string name="core_memory_listing">Elenco memorie</string>
     <string name="core_memory_lookup">Ricerca in memoria</string>
@@ -585,7 +584,6 @@
     <string name="core_message_for_the_agent">Messaggio per l’agente</string>
     <string name="core_minimal">Minimo</string>
     <string name="core_model">Modello</string>
-    <string name="core_model_instructions">Istruzioni del modello</string>
     <string name="core_model_not_available">modello non disponibile</string>
     <string name="core_models">Modelli</string>
     <string name="core_modified">Modificato</string>
@@ -626,6 +624,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Controlla le app desktop con mouse e tastiera.</string>
     <string name="core_out_of_credits">crediti esauriti</string>
     <string name="core_output_style">Stile di output</string>
+    <string name="core_own_text">Testo libero</string>
     <string name="core_page">Pagina %1$s</string>
     <string name="core_patch_check">Verifica patch</string>
     <string name="core_path_of_the_program">Percorso del programma</string>
@@ -740,7 +739,8 @@
     <string name="core_sign_out">Esci</string>
     <string name="core_signed_out_of_mcp_server_name">Disconnesso dal server MCP %1$s.</string>
     <string name="core_simple">Semplice</string>
-    <string name="core_skills">Skill</string>
+    <string name="core_skill">Skill</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Le skill, i server MCP e gli hook dei plugin selezionati funzionano solo con questi modelli.</string>
     <string name="core_something_went_wrong">Si è verificato un errore.</string>
     <string name="core_stage_changes">Aggiungi modifiche allo stage</string>
     <string name="core_stage_count_changes">Aggiungi %1$d modifiche allo stage</string>
@@ -852,6 +852,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">Questo server è gestito da un plugin e non può essere modificato qui.</string>
     <string name="core_this_server_is_not_signed_in">L\'accesso a questo server non è stato effettuato.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">Richiesta di accesso non trovata. Ricomincia.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">Questa skill non è disponibile. Scegline un’altra o scrivi il tuo testo.</string>
     <string name="core_tidy_check">Verifica Tidy</string>
     <string name="core_tidy_code">Riordina codice</string>
     <string name="core_tidy_code_count_times">Riordina codice %1$d volte</string>
@@ -1301,10 +1302,22 @@
     <string name="show_more">Mostra di più</string>
     <string name="show_password">Mostra password</string>
     <string name="start">Avvia</string>
+    <string name="start_about">Questo contenuto viene inviato insieme alla conversazione a ogni richiesta.</string>
     <string name="start_again">Avvia di nuovo</string>
+    <string name="start_base">Istruzioni di base</string>
+    <string name="start_context">Contesto iniziale stimato</string>
+    <string name="start_files">File di istruzioni</string>
+    <string name="start_mcp">Server MCP</string>
+    <string name="start_memory">Memoria</string>
+    <string name="start_model">Istruzioni del modello</string>
+    <string name="start_more">%1$d in più</string>
+    <string name="start_project">Istruzioni del progetto</string>
     <string name="start_refused">L’attività non è partita</string>
     <string name="start_refused_file">L’attività non è partita a causa di “%1$s”</string>
+    <string name="start_skills">Skill</string>
+    <string name="start_tools">Strumenti integrati</string>
     <string name="start_unsure">Non è chiaro se l’attività sia partita</string>
+    <string name="start_waiting">Connessione in corso, non ancora conteggiati: %1$s</string>
     <string name="starting">Avvio in corso</string>
     <string name="starts_later">Avvio alla riconnessione</string>
     <string name="staying_connected">Connessione a %1$s</string>

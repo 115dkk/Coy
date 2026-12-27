@@ -3,6 +3,7 @@
 //! BP1 `baseRules`, BP2 `stableSystemContext`, BP3 `sessionMarkerCore`, and the volatile
 //! `sessionEnvironment`. An absent slice is the empty string.
 
+use mixdog_agent::compact::pressure::PromptOrigins;
 use mixdog_js::js_trim;
 
 use super::sources::PromptSources;
@@ -57,6 +58,8 @@ pub struct Composed {
     pub stable_system_context: String,
     pub session_marker_core: String,
     pub session_environment: String,
+    pub stable_origins: PromptOrigins,
+    pub core_origins: PromptOrigins,
 }
 
 /// `trimmedPromptSlice`.
@@ -67,6 +70,23 @@ fn trimmed(value: &str) -> &str {
 /// `joinPromptSlices`: `filter(Boolean)` drops only the empty strings.
 fn join(parts: &[&str]) -> String {
     parts.iter().copied().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(PART_SEPARATOR)
+}
+
+/// Only the composer knows which headings it put there. Keep the boundaries beside the text.
+fn joined(parts: &[(&'static str, &str)]) -> (String, PromptOrigins) {
+    let mut text = String::new();
+    let mut origins = PromptOrigins::default();
+    for &(key, part) in parts.iter().filter(|(_, part)| !part.is_empty()) {
+        if !text.is_empty() {
+            text.push_str(PART_SEPARATOR);
+        }
+        let start = text.len();
+        text.push_str(part);
+        if key != "base" {
+            origins.0.push((key, start..text.len()));
+        }
+    }
+    (text, origins)
 }
 
 /// The role text `composeSystemPrompt` asks the sources for.
@@ -92,8 +112,11 @@ pub fn persona_agent(skip_persona: bool, agent: Option<&str>) -> Option<&str> {
 }
 
 pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Composed {
-    let stable =
-        join(&[trimmed(slices.meta_context), if slices.skip.skills { "" } else { trimmed(slices.skill_manifest) }, trimmed(slices.deferred_tool_manifest)]);
+    let (stable, stable_origins) = joined(&[
+        ("base", trimmed(slices.meta_context)),
+        ("skills", if slices.skip.skills { "" } else { trimmed(slices.skill_manifest) }),
+        ("base", trimmed(slices.deferred_tool_manifest)),
+    ]);
 
     let role_instructions = match role_source(slices.skip_role_catalog, slices.agent, slices.provider) {
         RoleSource::None => String::new(),
@@ -111,24 +134,31 @@ pub fn compose_system_prompt(slices: &Slices, sources: &dyn PromptSources) -> Co
         format!("{PROJECT_INSTRUCTIONS_HEADING}\n\n{project_instructions}")
     };
     let memory_block = if memory.is_empty() { String::new() } else { format!("# Core Memory\n{memory}") };
-    let core = join(&[
-        trimmed(slices.workflow_context),
-        slices.role_rules,
-        trimmed(slices.orchestration_context),
-        trimmed(slices.ultracode_context),
-        trimmed(slices.agent_catalog_context),
-        slices.mixy_rules,
-        trimmed(slices.contact_catalog_context),
-        slices.identity_context,
-        slices.user_prompt,
-        &role_instructions,
-        &persona,
-        instruction_files,
-        &project_block,
-        &memory_block,
+    let (core, core_origins) = joined(&[
+        ("base", trimmed(slices.workflow_context)),
+        ("base", slices.role_rules),
+        ("base", trimmed(slices.orchestration_context)),
+        ("base", trimmed(slices.ultracode_context)),
+        ("agents", trimmed(slices.agent_catalog_context)),
+        ("base", slices.mixy_rules),
+        ("base", trimmed(slices.contact_catalog_context)),
+        ("base", slices.identity_context),
+        ("base", slices.user_prompt),
+        ("base", &role_instructions),
+        ("base", &persona),
+        ("files", instruction_files),
+        ("project", &project_block),
+        ("memory", &memory_block),
     ]);
     let environment = join(&[trimmed(slices.session_start_context), trimmed(slices.environment_context), trimmed(slices.language_context)]);
-    Composed { base_rules: slices.agent_rules.to_owned(), stable_system_context: stable, session_marker_core: core, session_environment: environment }
+    Composed {
+        base_rules: slices.agent_rules.to_owned(),
+        stable_system_context: stable,
+        session_marker_core: core,
+        session_environment: environment,
+        stable_origins,
+        core_origins,
+    }
 }
 
 #[cfg(test)]

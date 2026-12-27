@@ -98,7 +98,9 @@ async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &H
         if event == "SubagentStop" {
             payload["agent_transcript_path"] = payload["transcript_path"].clone();
         }
-        if let Some(path) = payload["transcript_path"].as_str().map(PathBuf::from)
+        // The transcript gets the answer only after the hooks: what it ends with is the answer of a turn that has none now.
+        if payload.get("last_assistant_message").is_none()
+            && let Some(path) = payload["transcript_path"].as_str().map(PathBuf::from)
             && let Ok(Some(answer)) = hooks_io::run(move || last_answer(&path)).await
         {
             payload["last_assistant_message"] = json!(answer);
@@ -199,7 +201,7 @@ impl HookBus {
                     continue;
                 }
                 let mut adapted = None;
-                for handler in &group.handlers {
+                for handler in group.handlers.iter().filter(|handler| common.allows(handler)) {
                     let input = if let Some(call) = call
                         && handler.raw.get("if").is_some()
                     {
@@ -294,7 +296,7 @@ impl HookBus {
     pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
         let mut agg = Aggregate::default();
         let config = &loaded.config;
-        if config.disabled || !config.standard {
+        if config.disabled_for(common) || !config.standard {
             return agg;
         }
         let Some(groups) = config.events.get(event) else { return agg };
@@ -391,7 +393,7 @@ impl HookBus {
     }
 
     pub(super) async fn check_pre(&self, input: &ToolCall<'_>, loaded: &SharedLoaded, question: bool) -> Option<Outcome> {
-        if !has_matching_handlers(&loaded.config, "PreToolUse", Some(input.name)) {
+        if !has_matching_handlers(&loaded.config, input.common, "PreToolUse", Some(input.name)) {
             return if question { None } else { self.legacy_decision(&loaded.config, input) };
         }
         let payload = build_payload_owned("PreToolUse", input, None);
@@ -449,5 +451,9 @@ mod tests {
         assert_eq!(payload["model"], "model");
         assert_eq!(payload["permission_mode"], "default");
         assert_eq!(payload["stop_hook_active"], true);
+        // The answer that the turn ends with is not in the transcript yet.
+        payload["last_assistant_message"] = json!("the last one");
+        common_fields(dir.path(), "Stop", &mut payload, &common).await;
+        assert_eq!(payload["last_assistant_message"], "the last one");
     }
 }

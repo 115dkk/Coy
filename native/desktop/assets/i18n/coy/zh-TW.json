@@ -1687,5 +1687,21 @@
   "Send a test notification with current settings.": "使用目前設定向此裝置發送測試通知。",
   "The agent stopped to wait for your answer.": "代理已暫停以等待你的回答。",
   "Thinking": "思考中",
-  "When to delegate to this agent.": "何時委派給此代理。"
+  "When to delegate to this agent.": "何時委派給此代理。",
+  "Own text": "自行撰寫",
+  "Choose a skill": "選擇技能",
+  "Filter skills": "篩選技能",
+  "Skill not found": "找不到技能",
+  "This skill is not there. Choose another one or write your own text.": "找不到此技能。請選擇其他技能或自行撰寫文字。",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "所選外掛的技能、MCP 伺服器和掛鉤僅適用於這些模型。",
+  "Models: {{names}}": "模型：{{names}}",
+  "No model": "無模型",
+  "Instruction files": "指示檔",
+  "Project instructions": "專案指示",
+  "Built-in tools": "內建工具",
+  "Expected starting context": "預估初始上下文",
+  "Still connecting, not counted yet: {{names}}": "仍在連線，尚未計入：{{names}}",
+  "This goes with every request, together with the conversation.": "每次請求都會將這些內容與對話紀錄一併傳送。",
+  "Starts with about {{tokens}} tokens": "開始時約有 {{tokens}} 個 token",
+  "Open {{name}}": "開啟 {{name}}"
 }

@@ -97,6 +97,13 @@ impl AgentRoutes {
         route_of(&agent, candidate)
     }
 
+    /// Coy: the effort that was last chosen for the model of `route`.
+    pub fn kept_effort(&self, route: &Value) -> Option<Value> {
+        let named = |key: &str| route.get(key)?.as_str().map(mixdog_js::js_trim).filter(|name| !name.is_empty());
+        let key = format!("{}/{}", named("provider")?, named("model")?);
+        self.config.agent().get("modelSettings")?.get(&key)?.get("effort").filter(|effort| crate::workflow::ids::truthy(Some(*effort))).cloned()
+    }
+
     /// Whether the agent is switched off (`isAgentDisabled`).
     pub fn is_disabled(&self, id: &str) -> bool {
         agent_disabled(&self.config.agent(), id)

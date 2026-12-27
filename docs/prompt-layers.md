@@ -23,8 +23,8 @@ compaction, for example) or its model changes.
 
 ## Choosing the models
 
-A layer can start with frontmatter that names the models it is for. There are
-three keys:
+A layer can start with frontmatter that names the models it is for, with three
+keys:
 
 - `families:` model families: `claude`, `gpt` (also the o-series and Codex),
   `gemini`, `gemma`, `grok`, `deepseek`, `qwen`, `glm`, `kimi`, `mistral`,
@@ -54,6 +54,47 @@ and a layer whose frontmatter has no closing `---` is skipped.
 
 `enabled: false` switches a layer off and keeps its text; the switch on the
 settings page writes it. Any other value than `true` counts as off.
+
+## A skill in place of the text
+
+`skill:` names a skill whose text the model gets in place of the layer's own:
+
+```markdown
+---
+families: [claude]
+skill: plugin:good-korean-claude:korean-style
+---
+```
+
+The value is the key that the settings page writes (`plugin:<plugin id>:<name>`
+for a skill of a plugin), or the bare name of a skill. The text is read when the
+prompt is composed, so an update of the plugin reaches the next conversation.
+The layer's own text stays in the file and is not sent. If the skill is not
+there, the layer sends nothing, and the page says so.
+
+## Plugins for some models only
+
+`plugins:` holds plugins to the models of the layer:
+
+```markdown
+---
+families: [claude]
+plugins: [good-korean-claude]
+---
+```
+
+A plugin that a layer names works with the models of that layer and with no
+other: its skills, its MCP servers and its hooks. When several layers name it,
+one that matches is enough. A plugin that no layer names works with every model.
+While a layer is switched off, its plugins work with no model; delete the layer,
+or take the plugin out of it, to have it with every model again.
+
+The switch of the plugin, its project scope and the agents it is allotted to
+hold as well. An agent goes by its own model. When the model of a conversation
+changes, the plugins change with the next request; a changed layer counts from
+the next conversation, or from the next change of the model. `/name` in the
+message field loads a skill whatever the model is.
+See [ADR 0046](adr/0046-instructions-of-a-model-can-be-a-skill-and-bring-plugins.md).
 
 ## Order
 
@@ -90,8 +131,8 @@ Before a large change, list the files you will touch.
 
 ## What layers do not do
 
-Layers only add text to the prompt. They never change approvals, sandboxing
-or budgets: a layer that asks for a tool the conversation may not use does not
+Layers add text to the prompt and hold plugins to models. They never change
+approvals, sandboxing or budgets, and switch no plugin on: a layer that asks for a tool the conversation may not use does not
 give it that tool. Text inside a `<!-- tools: name -->` block is kept only
 when the conversation may call that tool, as in the bundled rules.
 

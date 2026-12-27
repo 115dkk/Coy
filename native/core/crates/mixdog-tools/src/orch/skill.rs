@@ -91,6 +91,12 @@ fn escape_xml(value: &str) -> String {
 
 /// The injected message: `<skill>` with name, base dir and the body, variables substituted.
 pub fn result_envelope(name: &str, content: &str, dir: Option<&str>) -> String {
+    let (dir_line, body) = result_body(content, dir);
+    format!("<skill>\n<name>{}</name>\n{dir_line}{body}\n</skill>", escape_xml(name))
+}
+
+/// The directory line and expanded body, shared by a tool result and a standing instruction.
+pub fn result_body(content: &str, dir: Option<&str>) -> (String, String) {
     let mut body = content.replace("${COY_SKILL_NODE}", SKILL_LAUNCHER_COMMAND);
     let mut dir_line = String::new();
     if let Some(dir) = dir.filter(|d| !d.is_empty()) {
@@ -98,7 +104,7 @@ pub fn result_envelope(name: &str, content: &str, dir: Option<&str>) -> String {
         body = body.replace("${COY_SKILL_DIR}", &norm);
         dir_line = format!("<base-dir>{}</base-dir>\n", escape_xml(&norm));
     }
-    format!("<skill>\n<name>{}</name>\n{dir_line}{body}\n</skill>", escape_xml(name))
+    (dir_line, body)
 }
 
 pub fn stub(name: &str, source: &str) -> String {

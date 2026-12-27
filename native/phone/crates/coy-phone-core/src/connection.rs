@@ -9,6 +9,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::asking::{self, ShellPromptOutcome};
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
+use coy_presentation::start_context::StartContext;
 use coy_presentation::{HandedBack, NullReducer, Plan, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::engine::{Client, ladder_delay};
@@ -118,6 +119,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "skills/skillsStatus",
     "thread/backgroundTerminals/output",
     "thread/setOutputStyle",
+    "thread/startingContext",
+    "thread/startingContext",
     "reach/ways",
     "agent/getLeadHomeRoute",
     "files/list",
@@ -680,6 +683,21 @@ impl Connection {
     /// The model for new tasks, if this host opens that read to a phone.
     pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneError> {
         Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
+    }
+
+    /// What a task in `folder` would begin with on the model for new tasks, before anything is said. None from a host that does not
+    /// reckon it.
+    pub async fn starting_context(&self, folder: Option<&str>) -> Result<Option<StartContext>, PhoneError> {
+        let client = self.inner.client().await?;
+        let params = folder.map_or_else(|| json!({}), |folder| json!({ "cwd": folder }));
+        loop {
+            match client.call_raw("thread/startingContext", params.clone(), CallOptions::default()).await {
+                Ok(answer) => return Ok(StartContext::read(&answer)),
+                Err(ClientError::Rpc(_)) => return Ok(None),
+                Err(ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     // Keep all the host's settings when starting a task, even those the picker does not show.

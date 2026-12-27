@@ -56,9 +56,21 @@ pub struct SkillResource {
 }
 
 impl SkillResource {
+    fn rendered(&self, session: &str) -> std::borrow::Cow<'_, str> {
+        match &self.skill.claude {
+            Some(claude) => claude.template.render(&self.body, "", &self.dir, session).into(),
+            None => self.body.as_str().into(),
+        }
+    }
+
     pub fn envelope(&self, name: &str, session: &str) -> String {
-        let rendered = self.skill.claude.as_ref().map(|c| c.template.render(&self.body, "", &self.dir, session));
-        mixdog_tools::orch::skill::result_envelope(name, rendered.as_deref().unwrap_or(&self.body), Some(&self.dir))
+        mixdog_tools::orch::skill::result_envelope(name, &self.rendered(session), Some(&self.dir))
+    }
+
+    /// A skill named by a prompt layer is already loaded, not the result of a call.
+    pub fn instruction(&self, session: &str) -> String {
+        let (dir, body) = mixdog_tools::orch::skill::result_body(&self.rendered(session), Some(&self.dir));
+        format!("The skill \"{}\" is loaded. It holds for the whole conversation.\n{dir}\n{body}", self.skill.name)
     }
 }
 

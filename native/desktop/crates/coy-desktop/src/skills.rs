@@ -35,7 +35,7 @@ const NAME_LIMIT: usize = 64;
 const TEXT_LIMIT: usize = 1024;
 
 pub use coy_presentation::settings::skills::*;
-trait SourceTitle {
+pub trait SourceTitle {
     fn title(&self, plugins: &[Plugin], cx: &App) -> SharedString;
 }
 impl SourceTitle for Source {

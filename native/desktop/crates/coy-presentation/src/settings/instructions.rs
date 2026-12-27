@@ -2,6 +2,8 @@ use super::*;
 use SettingChange::{On, Pressed};
 use files::{Held, Text};
 use layers::Layer;
+use plugins::Plugin;
+use skills::{Skill, Source};
 
 async fn list(c: Client<'_>, group: &str) -> Result<Value> {
     call(c, "instructions/listInstructionFiles", json!({"group":group})).await
@@ -42,6 +44,28 @@ fn delete(name: &str) -> Setting {
 }
 fn on_off(on: bool) -> Option<Say> {
     Some(say(if on { words::ON } else { words::OFF }))
+}
+/// Whether the model gets the person's own text or that of a skill. The empty id stands for the former.
+fn content(l: &Layer, skills: &[Skill], plugins: &[Plugin]) -> Setting {
+    let from = |source: &Source| match source {
+        Source::Own => say(words::MY_SKILLS),
+        Source::Coy => say(words::BUILT_IN),
+        Source::Plugin(id) => own(plugins.iter().find(|p| p.id == *id).map_or(id, |p| &p.title)),
+    };
+    let offered = skills.iter().filter(|s| !s.is_command()).map(|s| SettingOption { under: Some(from(&s.source)), ..option(&s.key, own(&s.name)) });
+    // A hand may have written the name alone.
+    let held = l.skill.as_ref().map(|held| skills.iter().find(|s| s.key == *held || s.name == *held).map_or(held, |s| &s.key));
+    let chosen = held.map_or("", String::as_str);
+    let is_there = chosen.is_empty() || skills.iter().any(|s| s.key == chosen);
+    let setting = one("skill", words::INSTRUCTION_CONTENT, chosen, [option("", words::OWN_TEXT)].into_iter().chain(offered));
+    if is_there { setting } else { setting.help(words::THIS_SKILL_IS_NOT_THERE_CHOOSE_ANOTHER) }
+}
+const PLUGIN: &str = "plugin/";
+fn plugin_switches(l: &Layer, plugins: &[Plugin], ok: bool) -> Vec<Setting> {
+    let known = plugins.iter().map(|p| (&p.id, &p.title));
+    // One that is not installed any more stays until the person takes it out.
+    let gone = l.plugins.iter().filter(|id| !plugins.iter().any(|p| p.id == **id)).map(|id| (id, id));
+    known.chain(gone).map(|(id, title)| switch(&format!("{PLUGIN}{id}"), own(title), l.plugins.contains(id)).enabled(ok)).collect()
 }
 pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<SettingsPage> {
     match part(subject) {
@@ -113,15 +137,19 @@ pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<Setti
         ("layer", key) => {
             let l = layer(c, key).await?;
             let ok = l.problem.is_none();
-            Ok(single(
-                id,
-                own(&l.id),
-                vec![
-                    switch("enabled", words::ENABLED, l.enabled).enabled(ok),
-                    written("body", words::INSTRUCTION_CONTENT, l.body, true).hint(words::ENTER_INSTRUCTIONS_TO_APPLY_TO_THIS_MODEL).enabled(ok),
-                    delete(&l.id),
-                ],
-            ))
+            let mut items = vec![switch("enabled", words::ENABLED, l.enabled).enabled(ok)];
+            let mut brought = None;
+            if l.can_bring {
+                let (skills, plugins) = (subjects::skills(c).await?, subjects::plugins(c).await?);
+                items.push(content(&l, &skills, &plugins).enabled(ok));
+                brought = Some(group(words::PLUGINS, plugin_switches(&l, &plugins, ok)).help(words::SKILLS_MCP_SERVERS_AND_HOOKS_OF_THE));
+            }
+            if l.skill.is_none() {
+                let title = if l.can_bring { words::OWN_TEXT } else { words::INSTRUCTION_CONTENT };
+                items.push(written("body", title, &l.body, true).hint(words::ENTER_INSTRUCTIONS_TO_APPLY_TO_THIS_MODEL).enabled(ok));
+            }
+            let end = group("", vec![delete(&l.id)]);
+            Ok(sheet(id, own(&l.id), [group("", items)].into_iter().chain(brought).chain([end]).collect()))
         }
         _ => Err(Refused::Gone),
     }
@@ -167,7 +195,16 @@ pub(super) async fn write(c: Client<'_>, subject: &str, setting: &str, change: S
                         l.body = s.trim().into();
                     }
                     ("enabled", On(on)) => l.enabled = on,
+                    ("skill", SettingChange::Chosen(key)) if l.can_bring => l.skill = Some(key).filter(|key| !key.is_empty()),
+                    (id, On(on)) if l.can_bring && id.starts_with(PLUGIN) => {
+                        let id = &id[PLUGIN.len()..];
+                        l.plugins.retain(|held| held != id);
+                        l.plugins.extend(on.then(|| id.to_owned()));
+                    }
                     _ => return Err(invalid()),
+                }
+                if !l.has_content() {
+                    return Err(invalid());
                 }
                 ("instructions/savePromptLayer", json!({"input":l.input(Some(&l))}))
             }

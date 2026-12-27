@@ -640,6 +640,8 @@ impl PluginsPanel {
         if plugin.hooks {
             brings.push(t(cx, "Hooks"));
         }
+        let models = self.lists.read(cx).models_of(&plugin.id, cx);
+        brings.extend(models.map(|models| t_with(cx, "Models: {{names}}", &[("names", Arg::Str(&models))])));
         brings
     }
 

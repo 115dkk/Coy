@@ -145,12 +145,13 @@ pub struct HookConfigEntry {
     /// From a plugin made for Claude Code or Codex, where a hook that fails lets the call go on.
     pub(crate) from_other_program: bool,
     pub untrusted: bool,
+    pub plugin_id: Option<String>,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
 }
 
 fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
-    HookConfigEntry { path, source_type, claude: false, from_other_program: false, untrusted: false, plugin_root: None, plugin_data: None }
+    HookConfigEntry { path, source_type, claude: false, from_other_program: false, untrusted: false, plugin_id: None, plugin_root: None, plugin_data: None }
 }
 
 /// Comparison key for a path: Windows paths are case-insensitive.
@@ -290,6 +291,7 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
                 let mut e = entry(path, SourceType::Plugin);
                 e.claude = claude;
                 e.from_other_program = matches!(format, PluginFormat::Claude | PluginFormat::Codex);
+                e.plugin_id = Some(plugin.id.clone());
                 e.plugin_root = Some(plugin.root.clone());
                 e.plugin_data = Some(data.clone());
                 all.push(e);
@@ -380,6 +382,7 @@ pub struct HookHandler {
     /// The handler object as written (`type`, `command`, `timeout`, …).
     pub raw: Value,
     pub source: PathBuf,
+    pub plugin_id: Option<String>,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
     /// From an untrusted project: executable types must not run.
@@ -423,6 +426,7 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                 .map(|raw| HookHandler {
                     raw,
                     source: source.to_path_buf(),
+                    plugin_id: origin.plugin_id.clone(),
                     plugin_root: origin.plugin_root.clone(),
                     plugin_data: origin.plugin_data.clone(),
                     untrusted: origin.untrusted,

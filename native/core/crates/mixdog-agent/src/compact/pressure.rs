@@ -39,6 +39,7 @@ mod composition;
 mod inspection;
 mod reasoning;
 mod rows;
+mod starting;
 mod status;
 mod usage_metrics;
 
@@ -67,6 +68,7 @@ pub use rows::restore_turn_checkpoint_context_state_rows;
 pub use rows::rows_exact_signature;
 pub use rows::rows_shape_signature;
 pub use rows::{clean_image_mime, image_descriptor, image_identity};
+pub use starting::{PromptOrigins, starting_items, starting_shares};
 pub use status::After;
 pub use status::Archived;
 pub use status::COMPACT_NO_WINDOW;

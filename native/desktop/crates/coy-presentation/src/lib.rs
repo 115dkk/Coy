@@ -20,6 +20,7 @@ pub mod search;
 mod sent_files;
 mod sessions;
 pub mod settings;
+pub mod start_context;
 mod step_list;
 pub mod steps;
 mod ultracode;

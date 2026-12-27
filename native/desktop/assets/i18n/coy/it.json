@@ -1685,5 +1685,21 @@
   "Send a test notification with current settings.": "Invia una notifica di prova con le impostazioni attuali.",
   "The agent stopped to wait for your answer.": "L'agente si è fermato in attesa della tua risposta.",
   "Thinking": "Sta pensando",
-  "When to delegate to this agent.": "Quando delegare a questo agente."
+  "When to delegate to this agent.": "Quando delegare a questo agente.",
+  "Own text": "Testo libero",
+  "Choose a skill": "Scegli una skill",
+  "Filter skills": "Filtra le skill",
+  "Skill not found": "Skill non trovata",
+  "This skill is not there. Choose another one or write your own text.": "Questa skill non è disponibile. Scegline un’altra o scrivi il tuo testo.",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Le skill, i server MCP e gli hook dei plugin selezionati funzionano solo con questi modelli.",
+  "Models: {{names}}": "Modelli: {{names}}",
+  "No model": "Nessun modello",
+  "Instruction files": "File di istruzioni",
+  "Project instructions": "Istruzioni del progetto",
+  "Built-in tools": "Strumenti integrati",
+  "Expected starting context": "Contesto iniziale stimato",
+  "Still connecting, not counted yet: {{names}}": "Connessione in corso, non ancora conteggiati: {{names}}",
+  "This goes with every request, together with the conversation.": "Questo contenuto viene inviato insieme alla conversazione a ogni richiesta.",
+  "Starts with about {{tokens}} tokens": "Inizia con circa {{tokens}} token",
+  "Open {{name}}": "Apri {{name}}"
 }

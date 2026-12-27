@@ -1687,5 +1687,21 @@
   "Send a test notification with current settings.": "現在の設定でこのデバイスにテスト通知を送信します。",
   "The agent stopped to wait for your answer.": "回答を待つため、エージェントが停止しました。",
   "Thinking": "思考中",
-  "When to delegate to this agent.": "このエージェントに委任する条件です。"
+  "When to delegate to this agent.": "このエージェントに委任する条件です。",
+  "Own text": "自分で入力",
+  "Choose a skill": "スキルを選択",
+  "Filter skills": "スキルを絞り込む",
+  "Skill not found": "スキルが見つかりません",
+  "This skill is not there. Choose another one or write your own text.": "このスキルが見つかりません。別のスキルを選択するか、自分でテキストを入力してください。",
+  "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "選択したプラグインのスキル、MCP サーバー、フックは、これらのモデルでのみ動作します。",
+  "Models: {{names}}": "モデル：{{names}}",
+  "No model": "モデルなし",
+  "Instruction files": "指示ファイル",
+  "Project instructions": "プロジェクトの指示",
+  "Built-in tools": "組み込みツール",
+  "Expected starting context": "開始時のコンテキスト（推定）",
+  "Still connecting, not counted yet: {{names}}": "接続中のため未集計：{{names}}",
+  "This goes with every request, together with the conversation.": "リクエストごとに会話履歴と一緒に送信されます。",
+  "Starts with about {{tokens}} tokens": "開始時は約 {{tokens}} トークン",
+  "Open {{name}}": "{{name}} を開く"
 }

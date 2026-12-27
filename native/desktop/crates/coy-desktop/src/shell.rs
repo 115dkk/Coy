@@ -367,7 +367,14 @@ impl Shell {
                 };
                 let sizes =
                     matches!(&change, Some(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(context_settings::SECTION));
-                if !accounts && !onboarding && !config {
+                // The model of new tasks is stored with the main models, or as the lead's own.
+                let models = match &change {
+                    Some(StoreChange::Section { section: SectionName::Config, key }) => key.as_deref() == Some("agent"),
+                    Some(StoreChange::Section { section, .. }) => *section == SectionName::Agents,
+                    Some(_) => false,
+                    None => true,
+                };
+                if !accounts && !onboarding && !config && !models {
                     continue;
                 }
                 let updated = this.update_in(cx, |shell, window, cx| {
@@ -377,6 +384,10 @@ impl Shell {
                     if sizes {
                         // Every model may have another default size now.
                         shell.read_models(cx);
+                    }
+                    if models {
+                        // The model of new tasks or its effort may be another one now, chosen here or on a phone.
+                        shell.read_default_route(cx);
                     }
                     if onboarding {
                         shell.check_onboarding(window, cx);
@@ -464,6 +475,9 @@ impl Shell {
         }
         if page != Page::Automations {
             self.automations.update(cx, |view, _| view.left());
+        }
+        if let Some(tab) = self.tabs.get(self.active).filter(|_| page == Page::Sessions && self.page != page) {
+            tab.composer.update(cx, |composer, cx| composer.look_at_start(cx));
         }
         self.page = page;
         cx.notify();
@@ -920,6 +934,12 @@ impl Shell {
             ComposerEvent::Automations => this.show_automations(None, window, cx),
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
+            ComposerEvent::Instructions { per_model } => {
+                this.show_page(Page::Settings, cx);
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |settings, cx| settings.show_instructions(*per_model, window, cx));
+                }
+            }
             ComposerEvent::Size(tokens) => {
                 let picker = composer.read(cx).picker().clone();
                 let thread = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone());

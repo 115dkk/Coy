@@ -1,9 +1,9 @@
-//! Which plugins a session goes without because others have them (docs/adr/0035).
+//! Which plugins a session goes without because other agents or models have them (ADRs 0035 and 0046).
 //!
 //! What the settings say is stamped on the header when the conversation begins ([`WITHHELD`]) and read from there for as long
 //! as it lasts: its list of skills and its tools stay what they were, and with them the cached start of its requests
 //! (docs/adr/0026). A plugin that the user brings in by typing `/name` is [`OPENED`]: its skills and tools can be used from then
-//! on, and the list stays as it is. A conductor that can hand nothing on goes without nothing.
+//! on. Model restrictions follow the answering model, even in Solo. Opening a plugin never opens its hooks.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use mixdog_core_agents::agents::is_contact;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_base::support::on_lane_wait;
 use mixdog_core_config::config::Config;
+use mixdog_core_config::config::prompt_layers::ModelPlugins;
 use mixdog_core_ports::ports::threads::HeaderUpdates;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_core_run::run_host::route_chain::resolve_session_mode;
@@ -41,6 +42,8 @@ use super::turn_settings::TurnSettings;
 
 /// The header key of the plugins that the settings gave to others when the conversation began; none is no key.
 pub const WITHHELD: &str = "withheldPlugins";
+/// The model's own exclusions. Hooks use these even for an opened plugin.
+pub const OTHER_MODELS: &str = "otherModelsPlugins";
 /// The header key of those of them that the user brought into the conversation.
 pub const OPENED: &str = "openedPlugins";
 
@@ -71,10 +74,37 @@ fn alone(header: &Header) -> bool {
         || header_profile_allowlist(header).is_some_and(|allowed| !allowed.contains(&"agent"))
 }
 
-/// The plugins whose skills the prompt of the session does not list, and that its list of agents names with those who have them.
-pub fn unlisted(header: &Header) -> Vec<String> {
+/// The route is known before a new thread has its provider and model on the header.
+pub(super) fn stamp_model(header: &mut Header, plugins: &ModelPlugins, provider: &str, model: &str) {
+    let held = plugins.withheld(provider, model);
+    if held.is_empty() {
+        header.shift_remove(OTHER_MODELS);
+    } else {
+        header.insert(OTHER_MODELS.to_owned(), json!(held));
+    }
+}
+
+pub(super) fn other_models(header: &Header) -> Vec<String> {
+    ids(header, OTHER_MODELS)
+}
+
+fn other_agents(header: &Header) -> Vec<String> {
     let held = ids(header, WITHHELD);
     if held.is_empty() || alone(header) { Vec::new() } else { held }
+}
+
+/// Opening a plugin for this model does not change the list allotted to the agent (ADR 0035).
+pub fn unlisted(header: &Header) -> Vec<String> {
+    let mut held = other_agents(header);
+    let opened = ids(header, OPENED);
+    for id in other_models(header) {
+        if opened.contains(&id) {
+            held.retain(|plugin| plugin != &id);
+        } else if !held.contains(&id) {
+            held.push(id);
+        }
+    }
+    held
 }
 
 /// The plugins whose skills and servers the session cannot use: [`unlisted`] without what its user brought in.
@@ -186,7 +216,7 @@ impl AllottedPlugins {
     /// What the list of agents of the conductor `header` says about the plugins it goes without, as far as they are meant for the
     /// folder `cwd`.
     pub async fn elsewhere_of(&self, header: &Header, scopes: &ExtensionScopes, cwd: &Path) -> Result<Elsewhere, String> {
-        let held = unlisted(header);
+        let held = other_agents(header);
         if held.is_empty() || is_agent_owner(header) {
             return Ok(Elsewhere::default());
         }
@@ -199,6 +229,9 @@ impl AllottedPlugins {
     async fn answer(&self, header: &Header, skill: &str, plugin: &str) -> Result<String, String> {
         let allotted = ExtensionAgents::of(&self.config.agent());
         let title = self.titles().await?.into_iter().find(|(id, _)| id == plugin).map_or_else(|| plugin.to_owned(), |(_, title)| title);
+        if other_models(header).iter().any(|id| id == plugin) {
+            return Ok(format!("The skill \"{skill}\" belongs to the plugin {title}, which the person keeps for other models."));
+        }
         let holders: Vec<String> = self
             .delegates()
             .await?
@@ -256,8 +289,12 @@ impl SessionPlugins for ThreadPlugins {
         if held.is_empty() {
             return Ok(held);
         }
+        let models = other_models(&header);
+        if held.iter().all(|id| models.contains(id)) {
+            return Ok(held);
+        }
         let now = self.allotted.withheld_now(&header).await.map_err(unavailable)?;
-        Ok(held.into_iter().filter(|plugin| now.contains(plugin)).collect())
+        Ok(held.into_iter().filter(|plugin| models.contains(plugin) || now.contains(plugin)).collect())
     }
 
     async fn open(&self, thread: &ThreadId, plugin: &str) -> Result<(), PortError> {

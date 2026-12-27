@@ -81,6 +81,18 @@ pub struct HookCommon {
     /// The session's provider and model now, which `PreToolUse` names: a session changes them between turns.
     pub provider: Option<String>,
     pub model: Option<String>,
+    /// Plugin hooks follow the model, not the agent's allotment or a user's slash command.
+    pub other_models_plugins: Vec<String>,
+}
+
+impl HookCommon {
+    fn has_plugin(&self, plugin: Option<&String>) -> bool {
+        plugin.is_none_or(|id| !self.other_models_plugins.contains(id))
+    }
+
+    fn allows(&self, handler: &HookHandler) -> bool {
+        self.has_plugin(handler.plugin_id.as_ref())
+    }
 }
 
 /// The session transcript a hook is told about (`hookTranscriptPath`): derived on demand, so
@@ -311,14 +323,14 @@ fn build_payload(event: &str, input: &ToolCall<'_>, response: Option<&Value>) ->
     build_payload_owned(event, input, response.filter(|r| !r.is_null()).cloned())
 }
 
-fn has_matching_handlers(config: &HookConfig, event: &str, field: Option<&str>) -> bool {
-    if config.disabled || !config.standard {
+fn has_matching_handlers(config: &HookConfig, common: &HookCommon, event: &str, field: Option<&str>) -> bool {
+    if config.disabled_for(common) || !config.standard {
         return false;
     }
     let Some(groups) = config.events.get(event) else { return false };
     let no_matcher = NO_MATCHER_EVENTS.contains(&event);
     let value = field.unwrap_or_default();
-    groups.iter().any(|group| !group.handlers.is_empty() && (no_matcher || group.claude || group.matcher.fires(value)))
+    groups.iter().any(|group| (no_matcher || group.claude || group.matcher.fires(value)) && group.handlers.iter().any(|handler| common.allows(handler)))
 }
 
 impl HookBus {
@@ -530,7 +542,7 @@ impl HookBus {
     /// decides nothing.
     async fn dispatch_lazy(&self, event: &str, cwd: &Path, match_value: Option<&str>, common: &HookCommon, build: impl FnOnce() -> Value) -> Dispatched {
         let loaded = self.load_raw(cwd).await;
-        let has_handlers = loaded.as_ref().is_ok_and(|loaded| has_matching_handlers(&loaded.config, event, match_value));
+        let has_handlers = loaded.as_ref().is_ok_and(|loaded| has_matching_handlers(&loaded.config, common, event, match_value));
         if self.observer.is_none() && !has_handlers {
             return Dispatched::default();
         }
@@ -649,13 +661,24 @@ impl HookBus {
 
     /// `SubagentStop` fired by the worker's loop when its model ends the turn: the verdict, for the
     /// loop to continue on a block like `Stop`. `stop_hook_active` is `true` on every continuation a
-    /// block already made in the turn.
-    pub async fn subagent_stop(&self, session_id: &str, agent_type: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
+    /// block already made in the turn, `answer` the text the turn ends with, where it is known.
+    pub async fn subagent_stop(
+        &self,
+        session_id: &str,
+        agent_type: &str,
+        cwd: &Path,
+        common: &HookCommon,
+        stop_hook_active: bool,
+        answer: Option<&str>,
+    ) -> Dispatched {
         let field = (!agent_type.is_empty()).then_some(agent_type);
         self.dispatch_lazy("SubagentStop", cwd, field, common, || {
             let mut payload = base_payload("SubagentStop", session_id, cwd, common);
             payload.insert("agent_type".into(), field.map_or(Value::Null, |a| json!(a)));
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
+            if let Some(answer) = answer {
+                payload.insert("last_assistant_message".into(), json!(answer));
+            }
             Value::Object(payload)
         })
         .await
@@ -718,12 +741,15 @@ impl HookBus {
     /// `Stop`, fired by the agent loop when the model ends its turn (Node fires it at settle, after
     /// the final answer is written, and reads nothing; owner-approved difference, B-5). No matcher
     /// field. `stop_hook_active` is `true` on every continuation a Stop block already made in this
-    /// turn. The caller reads `blocked` / `reason`: a block with a reason continues the turn, unless a
+    /// turn, `answer` the text it ends with, where that is known. The caller reads `blocked` / `reason`: a block with a reason continues the turn, unless a
     /// handler answered `continue: false` (`prevent_continuation`), which ends it.
-    pub async fn stop(&self, session_id: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool) -> Dispatched {
+    pub async fn stop(&self, session_id: &str, cwd: &Path, common: &HookCommon, stop_hook_active: bool, answer: Option<&str>) -> Dispatched {
         self.dispatch_lazy("Stop", cwd, None, common, || {
             let mut payload = base_payload("Stop", session_id, cwd, common);
             payload.insert("stop_hook_active".into(), json!(stop_hook_active));
+            if let Some(answer) = answer {
+                payload.insert("last_assistant_message".into(), json!(answer));
+            }
             Value::Object(payload)
         })
         .await
@@ -782,10 +808,14 @@ impl HookBus {
     }
 
     fn legacy_decision(&self, config: &HookConfig, input: &ToolCall<'_>) -> Option<Outcome> {
-        let rules = if config.legacy_rules.is_empty() { &config.fallback_rules } else { &config.legacy_rules };
+        let mut rules = config.legacy_rules.iter().filter(|(id, _)| input.common.has_plugin(id.as_ref())).map(|(_, rule)| rule).peekable();
         let cwd = input.cwd.to_string_lossy();
         let subject = Subject { name: input.name, args: input.args, cwd: &cwd };
-        let rule = rules.iter().find(|rule| rules::rule_matches(rule, &subject))?;
+        let rule = if rules.peek().is_none() {
+            config.fallback_rules.iter().find(|rule| rules::rule_matches(rule, &subject))?
+        } else {
+            rules.find(|rule| rules::rule_matches(rule, &subject))?
+        };
         let decision = rules::decision_from_rule(rule, &subject);
         if matches!(decision.action, "deny" | "modify" | "ask") {
             self.emit_tool(input, &format!("tool:{}", decision.action), decision.reason.as_deref());
@@ -811,7 +841,7 @@ impl HookBus {
             self.emit_tool(input, "tool:deny", Some(reason));
             return Some(Outcome { prevent_continuation: false, action: "deny", name: None, args: None, reason: Some(reason.clone()) });
         }
-        if loaded.config.disabled {
+        if loaded.config.disabled_for(input.common) {
             return None;
         }
         self.check_pre(input, &loaded, false).await

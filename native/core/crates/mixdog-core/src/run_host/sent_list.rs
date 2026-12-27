@@ -15,6 +15,7 @@ use mixdog_ai::warmer::Warmer;
 use mixdog_ai::warmer::gate::AccountGate;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_core_ports::ports::memory_source::ThreadMessages;
+use mixdog_core_session::session::reminders::TOLD_REMOVED;
 use mixdog_core_session::session::thread_switches::{PREFIX_SENT_AT, TOOL_LIST_OWED, merge_deferred_delta, note_changed_tools, retain_changed_tools};
 use mixdog_store::schema::record::Header;
 use serde_json::{Map, Value, json};
@@ -533,9 +534,10 @@ pub(super) fn drop_told_by_list(header: &mut Header) {
     let listed = names("tools");
     let held: HashSet<String> = [names("deferredToolCatalog"), names("deferredLateToolCatalog"), listed.clone()].into_iter().flatten().collect();
     retain_changed_tools(header, &|_| false);
+    let told_removed: HashSet<String> = entries(header, TOLD_REMOVED).iter().filter_map(Value::as_str).map(str::to_owned).collect();
     let Some(Value::Object(delta)) = header.get_mut("pendingDeferredToolDelta") else { return };
     if let Some(Value::Array(added)) = delta.get_mut("added") {
-        added.retain(|entry| !listed.contains(&tool_name(entry)));
+        added.retain(|entry| !listed.contains(&tool_name(entry)) || told_removed.contains(&tool_name(entry)));
     }
     if let Some(Value::Array(removed)) = delta.get_mut("removed") {
         removed.retain(|name| name.as_str().is_none_or(|name| name.starts_with("mcp__") || held.contains(name)));

@@ -1756,6 +1756,26 @@
     },
     {
       "class": "C1",
+      "method": "thread/startingContext",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ThreadStartingContextParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
       "method": "statusline/read",
       "mutation": {
         "kind": "none"

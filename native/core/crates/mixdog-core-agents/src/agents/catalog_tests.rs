@@ -204,6 +204,20 @@ async fn mixys_home_route_is_her_own_complete_route_else_mains() {
     assert_eq!(catalog.mixy_route().await, own);
 }
 
+/// Coy: it is what a new task begins on. Which effort was chosen last is known for the model, whichever route names that.
+#[tokio::test]
+async fn the_home_route_has_the_effort_last_chosen_for_its_model() {
+    let settings =
+        json!({ (format!("openai/{GPT_MAIN}")): { "effort": "low" }, "anthropic/claude-x": { "effort": "xhigh" }, "anthropic/claude-y": { "fast": true } });
+    let (dir, agents) = world(json!({ "modelSettings": settings }), Facts::default()).await;
+    assert_eq!(agents.mixy_home_route().await.unwrap()["effort"], "low");
+    for (model, effort) in [("claude-x", "xhigh"), ("claude-y", "high")] {
+        let own = json!({ "provider": "anthropic", "model": model, "effort": "high" });
+        put(&dir.path().join("data"), "bots/mixy/agent.json", &json!({ "route": own }).to_string());
+        assert_eq!(agents.mixy_home_route().await.unwrap(), json!({ "provider": "anthropic", "model": model, "effort": effort }));
+    }
+}
+
 #[tokio::test]
 async fn mixys_status_reads_her_identity_folder_and_the_old_created_flag_after_the_split() {
     let (dir, agents) = world(json!({}), Facts { chatted: Ok(true), ..Facts::default() }).await;

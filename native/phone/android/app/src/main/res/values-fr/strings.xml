@@ -576,7 +576,6 @@
     <string name="core_media_cancellation">Annulation du média</string>
     <string name="core_media_catalog">Catalogue des médias</string>
     <string name="core_media_status">État du média</string>
-    <string name="core_memory">Mémoire</string>
     <string name="core_memory_deletion">Suppression de mémoire</string>
     <string name="core_memory_listing">Liste de la mémoire</string>
     <string name="core_memory_lookup">Recherche en mémoire</string>
@@ -585,7 +584,6 @@
     <string name="core_message_for_the_agent">Message pour l’agent</string>
     <string name="core_minimal">Minimaliste</string>
     <string name="core_model">Modèle</string>
-    <string name="core_model_instructions">Instructions du modèle</string>
     <string name="core_model_not_available">modèle indisponible</string>
     <string name="core_models">Modèles</string>
     <string name="core_modified">Modifié</string>
@@ -626,6 +624,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Contrôlez les applications de bureau avec la souris et le clavier.</string>
     <string name="core_out_of_credits">crédits épuisés</string>
     <string name="core_output_style">Style de sortie</string>
+    <string name="core_own_text">Texte libre</string>
     <string name="core_page">Page %1$s</string>
     <string name="core_patch_check">Vérification de correctif</string>
     <string name="core_path_of_the_program">Chemin du programme</string>
@@ -740,7 +739,8 @@
     <string name="core_sign_out">Se déconnecter</string>
     <string name="core_signed_out_of_mcp_server_name">Déconnecté du serveur MCP %1$s.</string>
     <string name="core_simple">Simple</string>
-    <string name="core_skills">Compétences</string>
+    <string name="core_skill">Compétence</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Les compétences, les serveurs MCP et les hooks des plugins sélectionnés fonctionnent uniquement avec ces modèles.</string>
     <string name="core_something_went_wrong">Une erreur est survenue.</string>
     <string name="core_stage_changes">Indexer les modifications</string>
     <string name="core_stage_count_changes">Indexer %1$d modifications</string>
@@ -852,6 +852,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">Ce serveur est géré par une extension et ne peut pas être modifié ici.</string>
     <string name="core_this_server_is_not_signed_in">Ce serveur n\'est pas connecté.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">Cette demande de connexion est introuvable. Recommencez.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">Cette compétence est introuvable. Choisissez-en une autre ou rédigez votre propre texte.</string>
     <string name="core_tidy_check">Vérification de Tidy</string>
     <string name="core_tidy_code">Nettoyer le code</string>
     <string name="core_tidy_code_count_times">Nettoyer le code %1$d fois</string>
@@ -1301,10 +1302,22 @@
     <string name="show_more">Afficher plus</string>
     <string name="show_password">Afficher le mot de passe</string>
     <string name="start">Démarrer</string>
+    <string name="start_about">Ce contenu est envoyé avec la conversation à chaque requête.</string>
     <string name="start_again">Relancer</string>
+    <string name="start_base">Instructions de base</string>
+    <string name="start_context">Contexte initial estimé</string>
+    <string name="start_files">Fichiers d’instructions</string>
+    <string name="start_mcp">Serveurs MCP</string>
+    <string name="start_memory">Mémoire</string>
+    <string name="start_model">Instructions du modèle</string>
+    <string name="start_more">%1$d de plus</string>
+    <string name="start_project">Instructions du projet</string>
     <string name="start_refused">La tâche n’a pas démarré</string>
     <string name="start_refused_file">La tâche n’a pas démarré à cause de « %1$s »</string>
+    <string name="start_skills">Compétences</string>
+    <string name="start_tools">Outils intégrés</string>
     <string name="start_unsure">Impossible de savoir si la tâche a démarré</string>
+    <string name="start_waiting">Connexion en cours, pas encore pris en compte : %1$s</string>
     <string name="starting">Démarrage</string>
     <string name="starts_later">Démarrage dès la reconnexion</string>
     <string name="staying_connected">Connexion à %1$s</string>

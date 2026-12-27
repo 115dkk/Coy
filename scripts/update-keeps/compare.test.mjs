@@ -47,6 +47,13 @@ test('whether there is a newer version is no part of a home, and whether Coy tak
   assert.equal(lost(was, { ...is, autoUpdate: true }).length, 1);
 });
 
+test('the room on the disk is measured anew, and what is kept there is compared where it is told', () => {
+  const was = { 'storage/getStorageSummary': { measuredAt: 1, logs: 20 }, 'storage/getSettings': { days: 30 } };
+  const is = { ...was, 'storage/getStorageSummary': { measuredAt: 2, logs: 10 } };
+  assert.deepEqual(lost(was, is), []);
+  assert.equal(lost(was, { ...is, 'storage/getSettings': { days: 7 } }).length, 1);
+});
+
 test('a shipped file is the same one in the folder of the next version', () => {
   const at = (digit, file) => ({ path: `/home/.coy/data/shipped/${digit.repeat(64)}/src/defaults/skills/${file}` });
   assert.deepEqual(lost(at('a', 'pdf/SKILL.md'), at('b', 'pdf/SKILL.md')), []);

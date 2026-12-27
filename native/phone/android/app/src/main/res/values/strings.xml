@@ -548,7 +548,6 @@
     <string name="core_media_cancellation">Media cancellation</string>
     <string name="core_media_catalog">Media catalog</string>
     <string name="core_media_status">Media status</string>
-    <string name="core_memory">Memory</string>
     <string name="core_memory_deletion">Memory deletion</string>
     <string name="core_memory_listing">Memory listing</string>
     <string name="core_memory_lookup">Memory lookup</string>
@@ -557,7 +556,6 @@
     <string name="core_message_for_the_agent">Message for the agent</string>
     <string name="core_minimal">Minimal</string>
     <string name="core_model">Model</string>
-    <string name="core_model_instructions">Model instructions</string>
     <string name="core_model_not_available">model not available</string>
     <string name="core_models">Models</string>
     <string name="core_modified">Modified</string>
@@ -598,6 +596,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Operate desktop apps with the mouse and keyboard.</string>
     <string name="core_out_of_credits">out of credits</string>
     <string name="core_output_style">Output style</string>
+    <string name="core_own_text">Own text</string>
     <string name="core_page">Page %1$s</string>
     <string name="core_patch_check">Patch check</string>
     <string name="core_path_of_the_program">Path of the program</string>
@@ -711,7 +710,8 @@
     <string name="core_sign_out">Sign out</string>
     <string name="core_signed_out_of_mcp_server_name">Signed out of MCP server %1$s.</string>
     <string name="core_simple">Simple</string>
-    <string name="core_skills">Skills</string>
+    <string name="core_skill">Skill</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Skills, MCP servers and hooks of the chosen plugins work with these models only.</string>
     <string name="core_something_went_wrong">Something went wrong.</string>
     <string name="core_stage_changes">Stage changes</string>
     <string name="core_stage_count_changes">Stage %1$d changes</string>
@@ -823,6 +823,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">This server is managed by a plugin and cannot be edited here.</string>
     <string name="core_this_server_is_not_signed_in">This server is not signed in.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">This sign-in request was not found. Start again.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">This skill is not there. Choose another one or write your own text.</string>
     <string name="core_tidy_check">Tidy check</string>
     <string name="core_tidy_code">Tidy code</string>
     <string name="core_tidy_code_count_times">Tidy code %1$d times</string>
@@ -1264,10 +1265,22 @@
     <string name="show_more">Show more</string>
     <string name="show_password">Show password</string>
     <string name="start">Start</string>
+    <string name="start_about">This goes with every request, together with the conversation.</string>
     <string name="start_again">Start again</string>
+    <string name="start_base">Base instructions</string>
+    <string name="start_context">Expected starting context</string>
+    <string name="start_files">Instruction files</string>
+    <string name="start_mcp">MCP servers</string>
+    <string name="start_memory">Memory</string>
+    <string name="start_model">Model instructions</string>
+    <string name="start_more">%1$d more</string>
+    <string name="start_project">Project instructions</string>
     <string name="start_refused">The task did not start</string>
     <string name="start_refused_file">The task did not start because of “%1$s”</string>
+    <string name="start_skills">Skills</string>
+    <string name="start_tools">Built-in tools</string>
     <string name="start_unsure">It’s unclear whether the task started</string>
+    <string name="start_waiting">Still connecting, not counted yet: %1$s</string>
     <string name="starting">Starting</string>
     <string name="starts_later">Will start when connected</string>
     <string name="staying_connected">Connected to %1$s</string>

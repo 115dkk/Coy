@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.ui.conversation.Composer
 import dev.dkk115.coy.ui.conversation.FieldFiles
@@ -91,6 +92,8 @@ data class TaskField(
     val files: FieldFiles,
     val actions: TaskActions = TaskActions(),
     val keys: Keys = Keys(),
+    /** What it would begin with, once the computer has said so. */
+    val start: StartContext? = null,
 )
 
 @Immutable
@@ -100,9 +103,11 @@ data class TaskActions(
     /** Somebody wants to choose a folder: the computer is asked for them. */
     val folders: () -> Unit = {},
     val start: () -> Unit = {},
+    /** To a page of the computer's settings. */
+    val page: (String) -> Unit = {},
 )
 
-internal enum class Choosable { Folder, Computer }
+internal enum class Choosable { Folder, Computer, Start }
 
 /** Text first: the folder and the computer are right for most tasks as they stand, and come with the keyboard. */
 @Composable
@@ -145,6 +150,17 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
             }
         }
 
+        Choosable.Start -> {
+            task.start?.let { start ->
+                Sheet(close) {
+                    StartDetail(start, {
+                        close()
+                        actions.page(it)
+                    })
+                }
+            }
+        }
+
         null -> {}
     }
 }
@@ -160,23 +176,27 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
     val computer = @Composable { place: Modifier ->
         if (task.computers.size > 1) SmallChip(Icons.Computer, task.computer.name, text(R.string.computer_choice), place) { onChoose(Choosable.Computer) }
     }
+    val start = @Composable { if (task.start != null) StartChip(task.start) { onChoose(Choosable.Start) } }
     val around = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 4.dp)
     if (oneLine) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             folder(Modifier.widthIn(max = 280.dp))
             computer(Modifier.widthIn(max = 280.dp))
+            start()
         }
     } else if (largeText) {
         // As high as a finger wants them, they need the room between them that smaller ones bring along.
         FlowRow(around.padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             folder(Modifier)
             computer(Modifier)
+            start()
         }
     } else {
         // The folder has what the computer leaves of the line, and neither takes a second one.
         Row(around, Arrangement.spacedBy(8.dp)) {
             folder(Modifier.weight(1f, fill = false))
-            computer(Modifier.widthIn(max = 150.dp))
+            computer(Modifier.widthIn(max = if (task.start == null) 150.dp else 120.dp))
+            start()
         }
     }
 }

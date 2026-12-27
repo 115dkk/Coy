@@ -42,6 +42,8 @@ pub struct SurfaceLookup {
     pub skills: Option<(std::path::PathBuf, Result<bool, String>)>,
     /// The rule files and prompt layers BP1 is composed from (ADR 0011), read on the io-interactive lane.
     pub rule_files: Option<FileSnapshot>,
+    pub plugins: mixdog_core_config::config::prompt_layers::ModelPlugins,
+    pub layers: Option<Vec<super::rules::AppliedLayer>>,
 }
 
 /// `providerCacheKey(provider)`.
@@ -388,7 +390,18 @@ impl RouteChange for RunHostRouteChange {
                 previous.insert(key.to_owned(), value.clone());
             }
         }
-        let lookup = if route_changed(route, &previous) { self.facts.surface_lookup(header, &previous).await } else { SurfaceLookup::default() };
+        let lookup = if route_changed(route, &previous) {
+            // As in route_fields, a partial route leaves the other field where it was.
+            let mut next = header.clone();
+            for key in ["provider", "model"] {
+                if truthy(route.get(key)) {
+                    next.insert(key.to_owned(), route[key].clone());
+                }
+            }
+            self.facts.surface_lookup(&next, &previous).await
+        } else {
+            SurfaceLookup::default()
+        };
         Box::new(lookup)
     }
 

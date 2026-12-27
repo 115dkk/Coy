@@ -50,7 +50,7 @@ pub fn name(folder: &str) -> String {
 }
 
 /// The folder that `folder` lies in, `~` for the person's own.
-fn parent(folder: &str, home: Option<&Path>) -> Option<String> {
+pub(crate) fn parent(folder: &str, home: Option<&Path>) -> Option<String> {
     let parent = Path::new(folder).parent()?;
     match home.and_then(|home| parent.strip_prefix(home).ok()) {
         Some(below) if below.as_os_str().is_empty() => Some("~".to_owned()),

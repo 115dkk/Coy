@@ -92,14 +92,14 @@ impl PostToolDispatch for BusPostToolDispatch {
         Some(BatchDecision { prevent_continuation: outcome.prevent_continuation, blocked: outcome.blocked, reason: outcome.reason })
     }
 
-    async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool) -> StopDecision {
-        let decided = self.inner.stop(session_id, cwd, stop_hook_active).await;
+    async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool, answer: Option<&str>) -> StopDecision {
+        let decided = self.inner.stop(session_id, cwd, stop_hook_active, answer).await;
         // `continue: false` ends the turn even when a handler also blocked the stop (Claude Code's `preventContinuation`).
         StopDecision { blocked: decided.blocked && !decided.prevent_continuation, reason: decided.reason }
     }
 
-    async fn subagent_stop(&self, session_id: &str, cwd: &str, agent_type: &str, stop_hook_active: bool) -> StopDecision {
-        let decided = self.inner.subagent_stop(session_id, agent_type, cwd, stop_hook_active).await;
+    async fn subagent_stop(&self, session_id: &str, cwd: &str, agent_type: &str, stop_hook_active: bool, answer: Option<&str>) -> StopDecision {
+        let decided = self.inner.subagent_stop(session_id, agent_type, cwd, stop_hook_active, answer).await;
         StopDecision { blocked: decided.blocked && !decided.prevent_continuation, reason: decided.reason }
     }
 }

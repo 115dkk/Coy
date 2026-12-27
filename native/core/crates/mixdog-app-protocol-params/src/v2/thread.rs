@@ -1611,7 +1611,7 @@ pub struct ItemNotificationParams {
 }
 
 /// A field that is present, `null` included, reads as `Some(..)`: with `default`, only an absent one reads `None`.
-fn present_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
+pub(super) fn present_or_null<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
     T::deserialize(deserializer).map(Some)
 }
 

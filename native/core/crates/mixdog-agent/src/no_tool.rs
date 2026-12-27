@@ -371,7 +371,10 @@ impl Run {
     pub(crate) async fn hold_stop(&mut self, ended: Option<(&ModelResponse, bool)>) -> Result<bool, AgentError> {
         let Some(hooks) = self.env.hooks.clone() else { return Ok(false) };
         let active = self.no_tool.stop_continuations > 0;
-        let verdict = or_cancelled(&self.cancel, hooks.on_stop(active)).await.ok_or(AgentError::Aborted)?;
+        // Coy: an output cut splits an answer, whose segments are those since the previous ended one.
+        let answer =
+            ended.filter(|(_, has_content)| *has_content).map(|(response, _)| self.no_tool.parts[self.no_tool.ended_parts_end..].concat() + &response.content);
+        let verdict = or_cancelled(&self.cancel, hooks.on_stop(active, answer.as_deref())).await.ok_or(AgentError::Aborted)?;
         // The hooks learn what became of their verdict before anything else can end the turn.
         let continued = matches!(verdict, StopVerdict::Continue(_)) && ended.is_some() && self.no_tool.stop_continuations < STOP_CONTINUATION_LIMIT;
         hooks.stop_settled(continued);

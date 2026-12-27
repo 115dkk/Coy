@@ -418,6 +418,82 @@ pub struct ContextSize {
     pub tight: bool,
 }
 
+/// What a task would begin with. Numbers of tokens come as they are written, `11.2k`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StartContext {
+    pub tokens: String,
+    /// So many can be used, and how much of a hundred it is; None where that is not known.
+    pub window: Option<String>,
+    pub percent: Option<u32>,
+    pub is_a_lot: bool,
+    /// In the order in which they are shown.
+    pub parts: Vec<StartPart>,
+    /// MCP servers that are still connecting, and so not counted.
+    pub waiting: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StartPart {
+    pub kind: StartKind,
+    pub tokens: String,
+    /// The files and the servers, the largest first.
+    pub items: Vec<StartItem>,
+    /// The page of the computer's settings where it can be made smaller.
+    pub page: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StartItem {
+    /// A server's name, or the path of a file.
+    pub name: String,
+    pub tokens: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StartKind {
+    /// Coy's own instructions.
+    Base,
+    /// Those of the model.
+    Model,
+    /// Instruction files, of the folder and of the person.
+    Files,
+    Project,
+    Agents,
+    Skills,
+    Memory,
+    Tools,
+    Mcp,
+}
+
+impl From<presentation::start_context::StartContext> for StartContext {
+    fn from(start: presentation::start_context::StartContext) -> Self {
+        use presentation::start_context::Kind;
+        let part = |part: presentation::start_context::Part| {
+            let (kind, page) = match part.kind {
+                Kind::Base => (StartKind::Base, Some("instructions")),
+                Kind::Model => (StartKind::Model, Some("instructions")),
+                Kind::Files => (StartKind::Files, None),
+                Kind::Project => (StartKind::Project, None),
+                Kind::Agents => (StartKind::Agents, Some("agents")),
+                Kind::Skills => (StartKind::Skills, Some("skills")),
+                Kind::Memory => (StartKind::Memory, None),
+                Kind::Tools => (StartKind::Tools, None),
+                Kind::Mcp => (StartKind::Mcp, Some("mcp")),
+            };
+            let items = part.items.into_iter().map(|item| StartItem { name: item.name, tokens: short_tokens(item.tokens) });
+            StartPart { kind, tokens: short_tokens(part.tokens), items: items.collect(), page: page.map(str::to_owned) }
+        };
+        Self {
+            tokens: short_tokens(start.tokens),
+            window: start.window.map(short_tokens),
+            percent: start.percent().and_then(|percent| u32::try_from(percent).ok()),
+            is_a_lot: start.is_a_lot(),
+            parts: start.parts.into_iter().map(part).collect(),
+            waiting: start.waiting,
+        }
+    }
+}
+
 /// What is left at the provider for whoever goes on with this conversation.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Plan {

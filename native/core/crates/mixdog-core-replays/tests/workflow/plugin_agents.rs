@@ -240,3 +240,25 @@ async fn a_skill_of_another_agents_plugin_is_answered_with_who_has_it() {
     assert_eq!(port.withheld(&conductor).await.unwrap(), ["chat"]);
     directory.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_answer_for_a_models_plugin_names_no_agent_and_the_user_can_open_it() {
+    use mixdog_core::run_host::session_plugins::OTHER_MODELS;
+    let (_world, allotted) = installed(json!({})).await;
+    let directory = Arc::new(SessionDirectory::new(Rig::new().deps()));
+    let begun = header(json!({"owner":"user", "orchestrationMode":"none", "provider":"local", "model":"m", OTHER_MODELS:["pdf"]}));
+    let thread = directory.create_agent_session(begun, json!({})).await.unwrap();
+    let threads = Arc::new(SessionThreads::new(directory.clone()));
+    let refreshed = Arc::new(Refreshed::default());
+    let port = ThreadPlugins { threads: threads.clone(), updates: threads.clone(), settings: refreshed.clone(), allotted };
+    assert_eq!(port.withheld(&thread).await.unwrap(), ["pdf"]);
+    assert_eq!(
+        port.elsewhere(&thread, "forms", "pdf").await.unwrap(),
+        "The skill \"forms\" belongs to the plugin PDF Tools, which the person keeps for other models."
+    );
+    port.open(&thread, "pdf").await.unwrap();
+    assert!(port.withheld(&thread).await.unwrap().is_empty());
+    assert_eq!(threads.header(&thread).await.unwrap()[OTHER_MODELS], json!(["pdf"]));
+    assert_eq!(refreshed.0.lock().unwrap().len(), 1);
+    directory.shutdown().await;
+}

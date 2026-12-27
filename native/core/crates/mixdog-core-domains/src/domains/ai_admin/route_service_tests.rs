@@ -370,6 +370,51 @@ async fn a_pick_of_the_leads_model_leaves_the_leads_effort_and_fast() {
     assert_eq!(config["modelSettings"]["anthropic/claude-x"]["effort"], json!("medium"), "another model's pick is remembered");
 }
 
+/// Coy: what a person chooses in a conversation, or for a new task, is what the next one begins with. The model, its fast mode
+/// and its chain stay the Lead's.
+#[tokio::test]
+async fn the_next_task_begins_with_the_effort_a_person_chose_last() {
+    let thread = ThreadId::from("t");
+    let lead = json!({
+        "id": "workflow-lead", "name": "WORKFLOW LEAD", "type": "agent", "tools": "full", "provider": "openai", "model": "gpt-5", "effort": "high",
+        "fast": false, "fallbacks": [{ "provider": "anthropic", "model": "claude-sonnet" }]
+    });
+    let saved = json!({ "openai/gpt-5": { "effort": "high", "fast": false, "contextPercent": 50 } });
+    for settings in [json!({}), saved] {
+        let case = json!({
+            "config": { "presets": [lead.clone()], "default": "workflow-lead", "modelSettings": settings },
+            "live": { "provider": "openai", "model": "gpt-5", "effort": "high" }
+        });
+        let (service, writer, _log, _dir) = rig(&case).await;
+        let next = || {
+            let route = mixdog_ai::service::admin_route::resolve_route(&service.config.agent(), &Obj::new(), &|_, _| true).unwrap();
+            (route["model"].clone(), route["effort"].clone(), route["fast"].clone())
+        };
+        let by_person = super::route_service::SetRouteOptions { by_person: true, ..Default::default() };
+        let pick = |effort: &str| obj(&json!({ "provider": "openai", "model": "gpt-5", "effort": effort, "fast": true }));
+        service.set_route(&thread, &pick("low"), &by_person).await.expect("a conversation goes on with another effort");
+        assert_eq!(next(), (json!("gpt-5"), json!("low"), json!(false)));
+        let stored = lead_preset(&service.config.agent());
+        assert_eq!((&stored["effort"], &stored["fallbacks"]), (&json!("low"), &lead["fallbacks"]), "the settings show it too");
+        let other = obj(&json!({ "provider": "anthropic", "model": "claude-x", "effort": "medium" }));
+        service.set_route(&thread, &other, &by_person).await.expect("another model is picked");
+        assert_eq!(next(), (json!("gpt-5"), json!("low"), json!(false)), "the effort of another model is that model's");
+
+        service.adopt_draft(&thread, &pick("medium")).await.expect("a task begins on it");
+        assert_eq!(next().1, json!("low"), "nobody has chosen it");
+        service.remember_effort(service.config.agent(), &writer.route(&thread)).await.unwrap();
+        assert_eq!(next(), (json!("gpt-5"), json!("medium"), json!(false)));
+        // What goes along with another choice, as the size of the context, is the effort that is in use anyway.
+        service.remember_effort(service.config.agent(), &pick("high")).await.unwrap();
+        service.set_route(&thread, &pick("medium"), &by_person).await.expect("the same effort");
+        assert_eq!(next().1, json!("high"));
+        assert_eq!(
+            service.config.agent()["modelSettings"].get("openai/gpt-5").and_then(|saved| saved.get("contextPercent")),
+            settings["openai/gpt-5"].get("contextPercent")
+        );
+    }
+}
+
 /// The first-run seed is decided where it is saved: a Lead another writer stored after this runtime read its config stays,
 /// and the task still runs on its pick.
 #[tokio::test]

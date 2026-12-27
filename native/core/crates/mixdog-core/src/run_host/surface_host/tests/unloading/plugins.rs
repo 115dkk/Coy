@@ -5,6 +5,7 @@ use super::*;
 use crate::run_host::session_plugins::OPENED;
 use crate::run_host::session_plugins::PluginHolders;
 use crate::run_host::session_plugins::WITHHELD;
+use mixdog_core_session::session::reminders::TOLD_REMOVED;
 
 /// The settings: the plugins that the conductor (`.0`) and an agent (`.1`) go without now.
 #[derive(Default)]
@@ -198,4 +199,50 @@ async fn an_agent_goes_by_its_own_and_a_conductor_without_agents_has_all() {
     let seeded = alone.host.seed_imported(&ThreadId::from("sess_a"), &lead()).await.expect("a seed");
     assert_eq!((World::servers(&seeded), seeded.get(WITHHELD)), (ALL.map(str::to_owned).to_vec(), None));
     assert!(alone.composed().0.is_empty());
+}
+
+#[tokio::test]
+#[allow(clippy::disallowed_methods, reason = "the test writes layers on the test thread")]
+async fn a_models_plugins_follow_its_own_route_even_in_solo_and_on_a_full_fold() {
+    use crate::run_host::compose_parts::common_of_header;
+    use crate::run_host::prompt_rebuild::tests::{composer_with, style_plugin};
+    let data = tempfile::tempdir().unwrap();
+    let folder = data.path().join("prompt-layers");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("models.md");
+    std::fs::write(&file, "---\nfamilies: gpt\nplugins: pdf\n---").unwrap();
+    let mut world = world(false);
+    let host = Arc::get_mut(&mut world.host).unwrap();
+    let mut composer = composer_with(data.path(), json!({}));
+    composer.skills = Arc::new(style_plugin(data.path()).0);
+    host.sources.prompt = Arc::new(composer);
+    host.sources.routes = Arc::new(OpusRoutes);
+    let host = &world.host;
+    let thread = ThreadId::from("sess_a");
+    let mut lead = lead();
+    lead.insert("provider".into(), json!("anthropic"));
+    lead.insert("model".into(), json!("claude-opus-5-5"));
+    lead.insert("cwd".into(), json!(data.path()));
+    let seeded = host.seed_imported(&thread, &lead).await.unwrap();
+    assert_eq!(World::servers(&seeded), [ALL[0], ALL[1]]);
+    assert_eq!(common_of_header(&seeded).other_models_plugins, ["pdf"]);
+    assert!(!seeded["promptStable"].as_str().unwrap().contains("Fill forms."));
+    let worker =
+        json!({ "id": "worker", "owner": "agent", "agent": "worker", "model": "gpt-5", "provider": "openai", "preset": "full" }).as_object().unwrap().clone();
+    let agent = host.seed_agent(&ThreadId::from("worker"), &worker).await.unwrap();
+    assert_eq!(World::servers(&agent), ALL);
+    assert!(common_of_header(&agent).other_models_plugins.is_empty());
+    // As after a switch away from the models of the plugin: the conversation says that its server's tools are gone.
+    let mut seeded = seeded;
+    seeded.insert(TOLD_REMOVED.into(), json!([ALL[2]]));
+    *world.store.0.lock().unwrap() = seeded;
+    std::fs::remove_file(&file).unwrap();
+    host.refresh_mcp(&thread).await.unwrap();
+    assert_eq!(World::servers(&world.stored()), [ALL[0], ALL[1]]);
+    let folded = host.fold_compacted(&thread).await.unwrap().unwrap();
+    assert!(!folded.contains_key(OTHER_MODELS));
+    assert_eq!(World::servers(&folded), ALL);
+    assert!(folded["promptStable"].as_str().unwrap().contains("Fill forms."));
+    let told: Vec<&str> = folded["pendingDeferredToolDelta"]["added"].as_array().unwrap().iter().filter_map(|tool| tool["name"].as_str()).collect();
+    assert_eq!(told, [ALL[2]], "the prompt lists it, and the last word on it says that it was removed");
 }

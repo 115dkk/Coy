@@ -103,6 +103,12 @@ impl NewThreadRoute for RouteService {
     async fn prepare(&self, thread: &ThreadId) {
         self.prepare_route(thread).await;
     }
+
+    async fn chosen_by_person(&self, thread: &ThreadId) {
+        if let Err(error) = self.remember_effort(self.config.agent(), &self.writer.route(thread)).await {
+            tracing::warn!(%error, "the effort of a new task is not kept for the next one");
+        }
+    }
 }
 
 #[cfg(test)]

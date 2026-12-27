@@ -28,7 +28,7 @@ fn valid_id(raw: &str) -> Result<String, CoreError> {
 
 fn selectors(name: &str, values: Option<Vec<String>>) -> Result<Option<Vec<String>>, CoreError> {
     let Some(values) = values else { return Ok(None) };
-    if values.is_empty() || values.len() > 50 {
+    if (values.is_empty() && name != "plugins") || values.len() > 50 {
         return Err(bad_argument(format!("{name} must contain 1 to 50 items")));
     }
     let mut items = Vec::new();
@@ -118,7 +118,7 @@ impl Layer {
             raw.clone().unwrap_or_default()
         } else {
             let body = strip_frontmatter(markdown);
-            if problem.is_none() && body.is_empty() {
+            if problem.is_none() && body.is_empty() && keys.skill.is_none() && keys.plugins.as_ref().is_none_or(Vec::is_empty) {
                 problem = Some("empty");
             }
             body
@@ -127,6 +127,7 @@ impl Layer {
         let mut state = json!({
             "id": id, "path": path.to_string_lossy(), "revision": revision, "enabled": keys.enabled,
             "families": keys.families, "models": keys.models, "providers": keys.providers, "body": body,
+            "skill": keys.skill, "plugins": keys.plugins,
         });
         if let Some(problem) = problem {
             state["problem"] = json!(problem);
@@ -195,6 +196,8 @@ struct Save {
     previous: Option<String>,
     expected: Option<Value>,
     spec: PromptLayerSpec,
+    keep_skill: bool,
+    keep_plugins: bool,
 }
 
 impl Save {
@@ -221,7 +224,24 @@ impl Save {
         if (!editing || renaming) && entries.iter().any(|entry| (!editing || entry != &old_name) && entry.to_lowercase() == folded) {
             return Err(exists(id));
         }
-        let rendered = serialize(&self.spec, before.as_ref().and_then(|layer| layer.raw.as_deref()));
+        let raw = before.as_ref().and_then(|layer| layer.raw.as_deref());
+        let mut spec = self.spec;
+        // Older editors omit both keys. Inherit from the revision checked under the folder lock.
+        if let Some(raw) = raw
+            && (self.keep_skill || self.keep_plugins)
+        {
+            let keys = LayerKeys::read(js_trim(raw));
+            if self.keep_skill {
+                spec.skill = keys.skill;
+            }
+            if self.keep_plugins {
+                spec.plugins = keys.plugins;
+            }
+        }
+        if spec.body.is_empty() && spec.skill.is_none() && spec.plugins.as_ref().is_none_or(Vec::is_empty) {
+            return Err(bad_argument("prompt layer needs text, a skill or a plugin".into()));
+        }
+        let rendered = serialize(&spec, raw);
         if rendered.len() > FILE_MAX_BYTES {
             return Err(bad_argument("prompt layer file is larger than 256 KB".into()));
         }
@@ -257,7 +277,7 @@ impl InstructionsService {
         if params.candidates.len() > 5000 {
             return Err(bad_argument("at most 5000 prompt layer candidates".into()));
         }
-        let keys = LayerKeys { enabled: true, families: params.families, models: params.models, providers: params.providers };
+        let keys = LayerKeys { families: params.families, models: params.models, providers: params.providers, ..LayerKeys::default() };
         let matches: Vec<bool> = params.candidates.iter().map(|c| keys.apply(&c.provider, &c.model)).collect();
         Ok(json!({ "matches": matches }))
     }
@@ -270,18 +290,26 @@ impl InstructionsService {
         // the folder's own entries, never joined to a path before that.
         let previous = input.previous_id;
         let body = js_trim(&input.body.replace("\r\n", "\n")).to_owned();
-        if body.is_empty() || body.contains('\0') {
-            return Err(bad_argument("prompt layer body must be non-empty plain text".into()));
+        if body.contains('\0') {
+            return Err(bad_argument("prompt layer body must be plain text".into()));
+        }
+        let keep_skill = input.skill.is_none();
+        let keep_plugins = input.plugins.is_none();
+        let skill = input.skill.flatten();
+        if skill.as_ref().is_some_and(|s| s.chars().count() > 200 || s.contains(char::is_control) || s.contains(['\u{2028}', '\u{2029}'])) {
+            return Err(bad_argument("prompt layer skill must be one line of at most 200 characters".into()));
         }
         let spec = PromptLayerSpec {
             enabled: input.enabled,
             families: selectors("families", input.families)?,
             models: selectors("models", input.models)?,
             providers: selectors("providers", input.providers)?,
+            skill: skill.map(|s| js_trim(&s).trim_matches(['\'', '"']).trim().to_owned()).filter(|s| !s.is_empty()),
+            plugins: selectors("plugins", input.plugins.flatten())?,
             body,
         };
         let expected = raw_expected_revision(req.params.get("input")).filter(|v| !v.is_null());
-        let save = Save { id: id.clone(), previous, expected, spec };
+        let save = Save { id: id.clone(), previous, expected, spec, keep_skill, keep_plugins };
         let folder = prompt_layer_dir(&self.paths.data_dir);
         let replay = folder.clone();
         self.ops_run(

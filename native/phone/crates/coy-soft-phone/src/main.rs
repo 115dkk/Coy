@@ -33,6 +33,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   setting <page>          the computer's settings; an empty page name opens the list
   set <page> <setting> <json>   one change, for example {\"On\":true}
   models                  the picker and the model for new tasks
+  starting <folder>       the tokens that a task there would begin with (\"-\" for no folder)
   set-model <session> --model <provider>/<id> [--effort <effort>]
   list                    the sessions, the most recent first
   show <session>          a conversation
@@ -69,6 +70,8 @@ enum Command {
     New(NewTask),
     Settings(String, Option<(String, coy_phone_core::SettingChange)>),
     Models,
+    /// What a task in this folder would begin with.
+    Starting(Option<String>),
     SetModel(String, coy_phone_core::ModelChoice),
     Switch(String, bool),
     Runs(String),
@@ -161,6 +164,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["setting", page] => Command::Settings(page.into(), None),
             ["set", page, setting, change] => Command::Settings(page.into(), Some((setting.into(), serde_json::from_str(change).ok()?))),
             ["models"] => Command::Models,
+            ["starting", folder] => Command::Starting((folder != "-").then(|| folder.into())),
             ["set-model", session] => Command::SetModel(session.into(), model?),
             ["list"] => Command::List,
             ["show", session] => Command::Show(session.into()),
@@ -296,6 +300,10 @@ impl Screen {
                     println!("{provider:?}");
                 }
                 println!("new: {:?}", self.phone.new_task_model().await?);
+                Ok(())
+            }
+            Command::Starting(folder) => {
+                println!("{:?}", self.phone.starting_context(folder.as_deref()).await?);
                 Ok(())
             }
             Command::SetModel(session, choice) => self.phone.set_model(&session, choice).await,

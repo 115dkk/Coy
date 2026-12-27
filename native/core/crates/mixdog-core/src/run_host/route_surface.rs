@@ -465,6 +465,7 @@ pub struct AiRouteFacts {
     /// The install tree and data directory the prompt is composed from: a route change composes BP1 again from their
     /// rules and prompt layers ([`route_rules_change`]).
     pub prompt_facts: Arc<PromptFacts>,
+    pub layer_skills: Arc<dyn super::prompt_rebuild::PromptSkills>,
     /// The same lane that reads a new thread's prompt sources.
     pub interactive_io: InteractiveIo,
     /// What the header does not tell of the cache a resumed thread's last request left.
@@ -579,17 +580,15 @@ impl RouteFacts for AiRouteFacts {
         let cwd = super::resume_tools::header_cwd(header);
         let listed = self.prepare_tools.skills_listed(&cwd).await;
         let rule_files = read_route_rules(self.interactive_io, self.prompt_facts.clone()).await;
-        SurfaceLookup { skills: Some((cwd, listed)), rule_files }
+        let mut lookup = SurfaceLookup { skills: Some((cwd, listed)), rule_files, ..Default::default() };
+        lookup.resolve_layers(header, &self.prompt_facts, self.layer_skills.as_ref()).await;
+        lookup
     }
 
     fn surface_change(&self, header: &Header, previous: &Route, lookup: &SurfaceLookup) -> HeaderChange {
-        let prepared = match &lookup.skills {
-            Some((_, Ok(listed))) if !is_first_route(previous) => self.prepare_tools.prepare_with(header, *listed),
-            _ => None,
-        };
         let surface = ToolSurface { host: self.surface_host.as_ref(), clock: self.clock.as_ref() };
         let agent = header.get("agent").and_then(Value::as_str);
-        let mut change = route_surface_change(&surface, self.clock.as_ref(), header, previous, prepared, (self.hidden_agent)(agent));
+        let mut change = lookup.tools_change(&surface, self.prepare_tools.as_ref(), header, previous, (self.hidden_agent)(agent));
         super::route_change::merge(&mut change, lookup.rules_change(header, previous, &self.prompt_facts));
         change
     }
@@ -612,9 +611,60 @@ async fn read_route_rules(io: InteractiveIo, facts: Arc<PromptFacts>) -> Option<
 }
 
 impl SurfaceLookup {
+    async fn resolve_layers(&mut self, header: &Header, facts: &PromptFacts, skills: &dyn super::prompt_rebuild::PromptSkills) {
+        let Some(files) = &self.rule_files else { return };
+        let layers = super::rules::PromptLayers::read(files, &facts.data_dir);
+        let text = |key| clean(header.get(key));
+        self.layers = Some(layers.resolve(skills, &text("provider"), &text("model"), &text("id")).await);
+        self.plugins = layers.plugins;
+    }
+
+    fn tools_change(&self, surface: &ToolSurface, tools: &dyn PrepareTools, header: &Header, previous: &Route, hidden: bool) -> HeaderChange {
+        if is_first_route(previous) {
+            return HeaderChange::default();
+        }
+        let mut next = header.clone();
+        if self.rule_files.is_some() {
+            super::session_plugins::stamp_model(&mut next, &self.plugins, &clean(header.get("provider")), &clean(header.get("model")));
+        }
+        let changed = super::session_plugins::withheld(&next) != super::session_plugins::withheld(header);
+        let prepared = match &self.skills {
+            Some((_, Ok(listed))) => tools.prepare_with(&next, *listed),
+            // A failed skill listing must not leave the old model's servers available.
+            Some((_, Err(_))) if changed => tools.prepare_with(
+                &next,
+                ["tools", "deferredToolCatalog"]
+                    .iter()
+                    .filter_map(|key| header.get(*key)?.as_array())
+                    .flatten()
+                    .any(|doc| super::tool_surface::tool_name(doc) == "Skill"),
+            ),
+            _ => None,
+        };
+        if changed && let Some(prepared) = &prepared {
+            // Tell the model what moved before rebuilding from the union with the old catalogs.
+            let live: Vec<_> =
+                prepared.tools.as_array().into_iter().flatten().filter(|doc| super::tool_surface::tool_name(doc).starts_with("mcp__")).cloned().collect();
+            let mut session = Value::Object(next);
+            surface.reconcile_mcp_catalog(&mut session, &live, false);
+            next = session.as_object_mut().map(std::mem::take).expect("session object");
+            for key in ["deferredToolCatalog", "deferredLateToolCatalog"] {
+                if let Some(Value::Array(docs)) = next.get_mut(key) {
+                    docs.retain(|doc| {
+                        let name = super::tool_surface::tool_name(doc);
+                        !name.starts_with("mcp__") || live.iter().any(|tool| super::tool_surface::tool_name(tool) == name)
+                    });
+                }
+            }
+        }
+        let mut change = header_diff(header, &next);
+        super::route_change::merge(&mut change, route_surface_change(surface, surface.clock, &next, previous, prepared, hidden));
+        change
+    }
+
     fn rules_change(&self, header: &Header, previous: &Route, facts: &PromptFacts) -> HeaderChange {
         let Some(snapshot) = &self.rule_files else { return HeaderChange::default() };
-        let change = route_rules_change(header, previous, snapshot, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        let change = route_rules_change(header, previous, snapshot, self.layers.as_deref(), &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
         if let Some(question) = snapshot.gap() {
             tracing::warn!(%question, "[session] route change keeps BP1 because the rule snapshot is incomplete");
             return HeaderChange::default();
@@ -631,6 +681,7 @@ pub(crate) fn route_rules_change(
     header: &Header,
     previous: &Route,
     files: &dyn PromptFiles,
+    layers: Option<&[super::rules::AppliedLayer]>,
     plugin_root: &Path,
     data_dir: Option<&Path>,
     policy: &dyn RulesPolicy,
@@ -643,7 +694,7 @@ pub(crate) fn route_rules_change(
     session["messages"] = Value::Array(blocks.node_messages());
     let (model, provider) = (clean(previous.get("model")), clean(previous.get("provider")));
     let provider = Some(provider.as_str()).filter(|provider| !provider.is_empty());
-    if !refresh_rule_variants(&mut session, files, plugin_root, data_dir, &model, provider, policy) {
+    if !refresh_rule_variants(&mut session, layers, files, plugin_root, data_dir, &model, provider, policy) {
         return HeaderChange::default();
     }
     let Some(Value::Array(messages)) = session.get("messages") else { return HeaderChange::default() };
@@ -711,7 +762,7 @@ mod tests {
         let previous = json!({"provider": "openai", "model": "gpt-5"}).as_object().unwrap().clone();
         let header = json!({"provider": "anthropic", "model": "claude-opus-5-5", "promptBase": "Shared rules."}).as_object().unwrap().clone();
         let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
-        (facts, SurfaceLookup { skills: None, rule_files }, header, previous)
+        (facts, SurfaceLookup { rule_files, ..Default::default() }, header, previous)
     }
 
     #[tokio::test]
@@ -719,7 +770,7 @@ mod tests {
         use mixdog_core_prompt::prompt::source_files::LiveFiles;
         let root = tempfile::tempdir().unwrap();
         let (facts, lookup, header, previous) = rule_switch(root.path()).await;
-        let live = route_rules_change(&header, &previous, &LiveFiles, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        let live = route_rules_change(&header, &previous, &LiveFiles, None, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
         let base = live.set["promptBase"].as_str().unwrap();
         assert!(base.contains("Next route.") && base.contains("Next layer."), "{base}");
         root.close().unwrap(); // Only the snapshot is left when the synchronous change runs.
@@ -736,7 +787,7 @@ mod tests {
         assert_eq!(snapshot.gap(), None);
         assert_eq!(lookup.rules_change(&header, &previous, &facts), HeaderChange::default());
         assert!(snapshot.gap().unwrap().contains("unread"));
-        let partial = route_rules_change(&header, &previous, snapshot, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
+        let partial = route_rules_change(&header, &previous, snapshot, None, &facts.plugin_root, Some(&facts.data_dir), &ConfigRulesPolicy);
         assert!(partial.set.contains_key("promptBase"));
     }
 
@@ -757,6 +808,62 @@ mod tests {
         }
         fn mcp_server_instructions(&self, _: Option<&str>) -> Value {
             json!({})
+        }
+    }
+
+    #[tokio::test]
+    async fn a_model_switch_takes_the_plugins_skills_tools_and_hooks_there_and_back() {
+        use crate::run_host::compose_parts::common_of_header;
+        use crate::run_host::prompt_rebuild::{PromptSkills, tests::style_plugin};
+        use crate::run_host::session_plugins::{OPENED, unlisted, withheld};
+        struct Tools;
+        #[async_trait::async_trait]
+        impl PrepareTools for Tools {
+            async fn prepare(&self, _: &Header) -> Option<PreparedTools> {
+                unreachable!()
+            }
+            async fn skills_listed(&self, _: &Path) -> Result<bool, String> {
+                Ok(true)
+            }
+            fn prepare_with(&self, header: &Header, _: bool) -> Option<PreparedTools> {
+                let mut tools = vec![json!({"name":"read"}), json!({"name":"load_tool"})];
+                if !withheld(header).contains(&"pdf".to_owned()) {
+                    tools.push(json!({"name":"mcp__pdf__run"}));
+                }
+                Some(PreparedTools { tools: json!(tools), tool_spec: json!("full") })
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let (facts, _, mut header, mut previous) = rule_switch(root.path()).await;
+        let (skills, _) = style_plugin(&facts.data_dir);
+        let layer = facts.data_dir.join("prompt-layers/next.md");
+        std::fs::write(layer, "---\nfamilies: claude\nplugins: pdf\nskill: forms\n---\nOld text.").unwrap();
+        let host = Host(Vec::new());
+        let surface = ToolSurface { host: &host, clock: &Fixed };
+        header.insert("promptIdentity".to_owned(), json!({}));
+        for (provider, model, opened) in
+            [("anthropic", "claude-4", false), ("openai", "gpt-5", false), ("anthropic", "claude-4", false), ("openai", "gpt-5", true)]
+        {
+            header.insert("provider".into(), json!(provider));
+            header.insert("model".into(), json!(model));
+            if opened {
+                header.insert(OPENED.into(), json!(["pdf"]));
+            }
+            let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
+            let mut lookup = SurfaceLookup { skills: Some((root.path().to_owned(), Ok(true))), rule_files, ..Default::default() };
+            lookup.resolve_layers(&header, &facts, &skills).await;
+            let mut change = lookup.tools_change(&surface, &Tools, &header, &previous, false);
+            super::super::route_change::merge(&mut change, lookup.rules_change(&header, &previous, &facts));
+            header = with_change(header, change);
+            let claude = provider == "anthropic";
+            let base = header["promptBase"].as_str().unwrap();
+            assert_eq!(base.contains("The skill \"forms\" is loaded."), claude, "{base}");
+            assert!(!base.contains("Old text."));
+            assert_eq!(common_of_header(&header).other_models_plugins.is_empty(), claude);
+            assert_eq!(skills.manifest("", &unlisted(&header)).await.unwrap().contains("Fill forms."), claude || opened);
+            let docs = ["tools", "deferredToolCatalog", "deferredLateToolCatalog"].iter().filter_map(|key| header.get(*key)?.as_array()).flatten();
+            assert_eq!(docs.into_iter().any(|tool| tool["name"] == "mcp__pdf__run"), claude || opened, "{model}");
+            previous = Route::from_iter([("provider".into(), json!(provider)), ("model".into(), json!(model))]);
         }
     }
 

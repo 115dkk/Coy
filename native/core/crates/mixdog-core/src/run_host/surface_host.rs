@@ -83,9 +83,11 @@ use super::rules::rule_omissions;
 use super::sent_list;
 use super::sent_list::SentPrefix;
 use super::session_plugins::OPENED;
+use super::session_plugins::OTHER_MODELS;
 use super::session_plugins::PluginHolders;
 use super::session_plugins::WITHHELD;
 use super::session_plugins::stamp;
+use super::session_plugins::stamp_model;
 use super::session_plugins::unlisted;
 use super::session_plugins::withheld;
 use super::session_tools::BRIDGE;
@@ -139,6 +141,8 @@ use super::workflow_surface::session_class;
 use mixdog_core_prompt::prompt::notice::OwnedSections;
 use mixdog_core_prompt::prompt::notice::note_presented;
 use mixdog_core_prompt::prompt::notice::stage_prompt_settings_notice;
+
+pub mod starting_context;
 
 type HiddenAgentLookup = dyn Fn(Option<&str>) -> bool + Send + Sync;
 /// A tool as the session layer holds it (Node's tool object): its definition, with `name`, `title`,
@@ -739,12 +743,7 @@ impl LeadSurfaceHost {
             apply_change(&mut seeded, change);
             seeded
         } else {
-            let SeededSurface { mut session, composed, .. } =
-                self.seeded_surface(&thread, &header, Some(runtime_scope.as_str()), (provider, model.clone()), preview).await?;
-            land_prompt(&mut session, composed, &model)?;
-            let mut seeded = session.as_object().cloned().ok_or_else(|| "the previewed session is not an object".to_owned())?;
-            seeded.shift_remove("messages");
-            seeded
+            self.preview_lead(&thread, &header, &runtime_scope, (provider, model), project).await?.0
         };
         let tools = self.request_tools(&session).await?;
         Ok(HarnessPreviewSession { header: Some(session), tools })
@@ -779,7 +778,11 @@ impl LeadSurfaceHost {
         // The serving runtime's own scope (`getMcpScopeId()`, `tool-surface.mjs:100,109,142`): started
         // without waiting for its first connect so slow servers never stall pre-session preview.
         let runtime_scope = s.scopes.start_runtime(&s.cwd).map_err(|error| format!("mcp scope of the runtime: {error}"))?;
-        let held = s.plugins.withheld_now(&Header::from_iter([("orchestrationMode".to_owned(), json!((s.orchestration_mode)()))])).await?;
+        let mut preview = Header::from_iter([("orchestrationMode".to_owned(), json!((s.orchestration_mode)()))]);
+        let held = s.plugins.withheld_now(&preview).await?;
+        stamp(&mut preview, &held);
+        stamp_model(&mut preview, &s.prompt.layers().await?.plugins, &provider, &model);
+        let held = withheld(&preview);
         // `previewSessionTools(toolSpecForMode(mode), [], ..)`: no skills, not an agent's session.
         let resolved = resolve(
             &s.pool,
@@ -866,15 +869,18 @@ impl LeadSurfaceHost {
         let allowed = self.honored_allowlist(header);
         // Nothing was sent yet: the conversation begins with the plugins that the settings give it now.
         let (held, target) = self.allotted(header, target, &denied).await?;
+        let layers = s.prompt.layers().await?;
         let map = session.as_object_mut().expect("session object");
         stamp(map, &held);
-        let restamped = [WITHHELD, OPENED].iter().any(|key| map.get(*key) != header.get(*key));
+        stamp_model(map, &layers.plugins, &provider, &model);
+        let restamped = [WITHHELD, OPENED, OTHER_MODELS].iter().any(|key| map.get(*key) != header.get(*key));
         for key in POLICY_OVERLAY_KEYS {
             map.shift_remove(key);
         }
         map.insert("workflow".to_owned(), workflow_meta(&target.summary));
         map.insert("orchestrationMode".to_owned(), json!(target.orchestration_mode));
         map.insert("sessionMode".to_owned(), json!(session_mode_of(header)));
+        let held = withheld(map);
         deny_tools(&mut session, &denied);
         let mut standalone = finalize_docs(
             s.workflow.internal_tools(header).await.map_err(String::from)?,
@@ -905,6 +911,7 @@ impl LeadSurfaceHost {
                 project: preview.and_then(|preview| preview.project).map(str::to_owned),
                 preview: preview.is_some(),
                 unlisted: held.clone(),
+                layers: Some(layers),
             };
             if let Some(sections) = s.prompt.sections(&request).await? {
                 pending_request = Some(request);
@@ -1000,6 +1007,9 @@ impl LeadSurfaceHost {
     fn follow_plugins(&self, header: &Header, session: &mut Value, standalone: &mut Vec<Value>, held: &[String]) {
         let (scope, cwd) = (header_scope(header), self.cwd_of(header));
         let given: Vec<Value> = self.sources.mcp.tools(scope, &cwd, held).iter().map(tool_doc).collect();
+        if session.get("deferredMcpToolNames").is_some() {
+            self.surface().reconcile_mcp_catalog(session, &given, false);
+        }
         let kept: HashSet<String> = given.iter().map(tool_name).collect();
         let gone: HashSet<String> =
             self.sources.mcp.tools(scope, &cwd, &[]).iter().map(|tool| tool.spec().name.clone()).filter(|name| !kept.contains(name)).collect();
@@ -1108,14 +1118,19 @@ impl LeadSurfaceHost {
             project: None,
             preview: false,
             unlisted: unlisted(header),
+            layers: None,
         };
         Ok((request, denied))
     }
 
     /// The prompt composition over the workflow and orchestration mode the thread's header pins, and the tools that
     /// workflow and the live gates deny (`liveDeniedTools`), which the prompt was composed without.
-    async fn composed(&self, thread: &ThreadId, header: &Header) -> Result<(SessionPrompt, Vec<String>), String> {
-        let (request, denied) = self.rebuild_request(thread, header).await?;
+    async fn composed(&self, thread: &ThreadId, header: &mut Header) -> Result<(SessionPrompt, Vec<String>), String> {
+        let layers = self.sources.prompt.layers().await?;
+        let (provider, model) = self.seated_route(thread, header);
+        stamp_model(header, &layers.plugins, &provider, &model);
+        let (mut request, denied) = self.rebuild_request(thread, header).await?;
+        request.layers = Some(layers);
         let prompt = self.sources.prompt.rebuild(request).await?;
         Ok((prompt, denied))
     }
@@ -1144,14 +1159,16 @@ impl LeadSurfaceHost {
                 },
                 FoldPoint::Compacted => "compaction",
             };
+            let mut refreshed = header.clone();
             let (composed, denied) = match precomposed.take() {
                 Some((for_header, composed, denied)) if for_header == header => (composed, denied),
-                _ => self.composed(thread, &header).await.map_err(|message| failed("tools", message))?,
+                _ => self.composed(thread, &mut refreshed).await.map_err(|message| failed("tools", message))?,
             };
-            let owed = matches!(point, FoldPoint::TurnStart { owed: true }) || sent_list::owed(&header);
-            let current = if owed { Some(self.served_definitions(thread, &header).await.map_err(|message| failed("tools", message))?) } else { None };
+            let changed = refreshed.get(OTHER_MODELS) != header.get(OTHER_MODELS);
+            let owed = changed || matches!(point, FoldPoint::TurnStart { owed: true }) || sent_list::owed(&header);
+            let current = if owed { Some(self.served_definitions(thread, &refreshed).await.map_err(|message| failed("tools", message))?) } else { None };
             let (next, moved) =
-                self.folded_prompt(thread, &header, &composed, &denied, current.as_deref(), point).map_err(|message| failed("tools", message))?;
+                self.folded_prompt(thread, &refreshed, &composed, &denied, current, point, changed).map_err(|message| failed("tools", message))?;
             let change = header_diff(&header, &next);
             // The stored header may already be the folded one (another writer's fold, or this one's after a lost race): the
             // caller holds its own copy of the prompt and compares with that.
@@ -1203,22 +1220,27 @@ impl LeadSurfaceHost {
 
     /// The header with the prompt folded in, and whether the request's prefix (system text or tools) moved. `current`: the
     /// definitions served now, where the sent list is replaced too.
+    #[allow(clippy::too_many_arguments, reason = "the inputs of a prompt fold and which lists follow it")]
     fn folded_prompt(
         &self,
         thread: &ThreadId,
         header: &Header,
         composed: &SessionPrompt,
         denied: &[String],
-        current: Option<&[Value]>,
+        current: Option<Vec<Value>>,
         point: FoldPoint,
+        plugins_changed: bool,
     ) -> Result<(Header, bool), String> {
         let s = &self.sources;
         let (provider, model) = self.seated_route(thread, header);
         let surface = self.surface();
         let mut session = Value::Object(header.clone());
         deny_tools(&mut session, denied);
-        if let Some(current) = current {
-            self.apply_list(&mut session, header, current, denied, (provider, model.clone()));
+        if let Some(mut current) = current {
+            if plugins_changed {
+                self.follow_plugins(header, &mut session, &mut current, &withheld(header));
+            }
+            self.apply_list(&mut session, header, &current, denied, (provider, model.clone()));
         } else {
             surface.repair(&mut session);
         }
@@ -1781,6 +1803,9 @@ impl LeadSurfaceHost {
         let selection = |key: &str| json!(parse_tool_selection(session.get(key)));
         json!({
             "live": live,
+            "otherModels": session.get(OTHER_MODELS),
+            "opened": session.get(OPENED),
+            "withheld": session.get(WITHHELD),
             "tools": session.get("tools").cloned().unwrap_or(Value::Null),
             "lateCatalog": session.get("deferredLateToolCatalog").cloned().unwrap_or(Value::Null),
             "scope": text("mcpScopeId"),
@@ -2013,15 +2038,17 @@ impl NewThreadTools for LeadSurfaceHost {
         push_unique(&mut independent, SessionClass::Agent.policy().denied_tools.iter().map(|name| (*name).to_owned()));
         let harness_disabled = owned_harness_tools(&snap.harness, &independent);
         let held = s.plugins.withheld_now(header).await?;
+        let mut seeded = header.clone();
+        stamp(&mut seeded, &held);
+        stamp_model(&mut seeded, &s.prompt.layers().await?.plugins, &clean(header.get("provider")), &model);
+        let held = withheld(&seeded);
         let resolved = resolve(
             &s.pool,
             s.mcp.tools(header_scope(header), &cwd, &held),
             &Resolve { tool_spec: Some(&spec), model: &model, skills_listed, agent_owned: true, schema_allowed: allowed.as_deref(), disallowed: &denied },
         );
         let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect();
-        let mut seeded = header.clone();
         let role = seeded.shift_remove("pluginRole").unwrap_or_else(|| json!(""));
-        stamp(&mut seeded, &held);
         seeded.insert("toolSpec".to_owned(), spec);
         seeded.insert("tools".to_owned(), Value::Array(finalize_docs(docs, allowed.as_deref(), &denied, Some(&self.agent_defs))));
         seeded.insert("disallowedTools".to_owned(), json!(denied));
@@ -2131,6 +2158,9 @@ impl LeadSurfaceHost {
         let harness_disabled = owned_harness_tools(&snap.harness, &independent);
         let (held, target) = self.allotted(&identified, target, &denied).await?;
         stamp(&mut identified, &held);
+        let layers = s.prompt.layers().await?;
+        stamp_model(&mut identified, &layers.plugins, &provider, &model);
+        let held = withheld(&identified);
         let live = s.mcp.tools(scope, &cwd, &held);
         let routing = resolve(
             &s.pool,
@@ -2193,6 +2223,7 @@ impl LeadSurfaceHost {
             project: preview.and_then(|preview| preview.project).map(str::to_owned),
             preview: preview.is_some(),
             unlisted: held,
+            layers: Some(layers),
         };
         let composed = s.prompt.rebuild(request).await?;
         session["messages"] = Value::Array(composed.blocks.node_messages());
@@ -2248,7 +2279,12 @@ fn header_matches_mcp_state(header: &Header, state: &Value) -> bool {
         Some(value) => state.get(state_key) == Some(value),
         None => state.get(state_key) == Some(&Value::Null),
     };
-    if !field_eq("tools", "tools") || !field_eq("deferredLateToolCatalog", "lateCatalog") {
+    if !field_eq("tools", "tools")
+        || !field_eq("deferredLateToolCatalog", "lateCatalog")
+        || !field_eq(OTHER_MODELS, "otherModels")
+        || !field_eq(OPENED, "opened")
+        || !field_eq(WITHHELD, "withheld")
+    {
         return false;
     }
     let disallowed_eq = match header.get("disallowedTools") {

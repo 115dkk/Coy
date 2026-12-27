@@ -604,7 +604,6 @@
     <string name="core_media_cancellation">Отмена медиа</string>
     <string name="core_media_catalog">Каталог медиа</string>
     <string name="core_media_status">Состояние медиа</string>
-    <string name="core_memory">Память</string>
     <string name="core_memory_deletion">Удаление памяти</string>
     <string name="core_memory_listing">Список памяти</string>
     <string name="core_memory_lookup">Поиск в памяти</string>
@@ -613,7 +612,6 @@
     <string name="core_message_for_the_agent">Сообщение для агента</string>
     <string name="core_minimal">Минимальный</string>
     <string name="core_model">Модель</string>
-    <string name="core_model_instructions">Инструкции модели</string>
     <string name="core_model_not_available">модель недоступна</string>
     <string name="core_models">Модели</string>
     <string name="core_modified">Изменено</string>
@@ -654,6 +652,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Управляйте настольными приложениями с помощью мыши и клавиатуры.</string>
     <string name="core_out_of_credits">недостаточно средств</string>
     <string name="core_output_style">Стиль вывода</string>
+    <string name="core_own_text">Свой текст</string>
     <string name="core_page">Страница %1$s</string>
     <string name="core_patch_check">Проверка патча</string>
     <string name="core_path_of_the_program">Путь к программе</string>
@@ -769,7 +768,8 @@
     <string name="core_sign_out">Выйти</string>
     <string name="core_signed_out_of_mcp_server_name">Выполнен выход из MCP-сервера %1$s.</string>
     <string name="core_simple">Простой</string>
-    <string name="core_skills">Навыки</string>
+    <string name="core_skill">Навык</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Навыки, MCP-серверы и хуки выбранных плагинов работают только с этими моделями.</string>
     <string name="core_something_went_wrong">Что-то пошло не так.</string>
     <string name="core_stage_changes">Индексация изменений</string>
     <string name="core_stage_count_changes">Индексация изменений: %1$d</string>
@@ -881,6 +881,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">Этот сервер управляется плагином и не может быть изменён здесь.</string>
     <string name="core_this_server_is_not_signed_in">Вход на этот сервер не выполнен.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">Запрос на вход не найден. Начните заново.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">Этот навык не найден. Выберите другой или напишите свой текст.</string>
     <string name="core_tidy_check">Проверка Tidy</string>
     <string name="core_tidy_code">Очистка кода</string>
     <string name="core_tidy_code_count_times">Очисток кода: %1$d</string>
@@ -1338,10 +1339,22 @@
     <string name="show_more">Показать больше</string>
     <string name="show_password">Показать пароль</string>
     <string name="start">Начать</string>
+    <string name="start_about">Эти данные отправляются с каждым запросом вместе с историей диалога.</string>
     <string name="start_again">Начать заново</string>
+    <string name="start_base">Базовые инструкции</string>
+    <string name="start_context">Ожидаемый начальный контекст</string>
+    <string name="start_files">Файлы инструкций</string>
+    <string name="start_mcp">Серверы MCP</string>
+    <string name="start_memory">Память</string>
+    <string name="start_model">Инструкции модели</string>
+    <string name="start_more">Ещё %1$d</string>
+    <string name="start_project">Инструкции проекта</string>
     <string name="start_refused">Задача не запущена</string>
     <string name="start_refused_file">Задача не запущена из-за файла «%1$s»</string>
+    <string name="start_skills">Навыки</string>
+    <string name="start_tools">Встроенные инструменты</string>
     <string name="start_unsure">Неизвестно, запущена ли задача</string>
+    <string name="start_waiting">Ещё подключаются, пока не учтены: %1$s</string>
     <string name="starting">Запуск</string>
     <string name="starts_later">Запустится при подключении</string>
     <string name="staying_connected">Есть связь с «%1$s»</string>

@@ -1172,6 +1172,9 @@ pub trait NewThreadRoute: Send + Sync + 'static {
     /// A thread opened for use takes the effort fields its booted route lacks (`resume`'s `routePreparation`, which Node's
     /// desktop runs after the resume answers): not awaited by the open.
     async fn prepare(&self, _thread: &ThreadId) {}
+
+    /// Coy: a person has begun the task `thread` on a route of their choice, whose effort the next one begins with.
+    async fn chosen_by_person(&self, _thread: &ThreadId) {}
 }
 
 /// The new task's draft workflow and orchestration mode (`configureDraft`, session-host-lifecycle.ts:765-778): the host calls

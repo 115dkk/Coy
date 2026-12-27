@@ -174,20 +174,26 @@ fn text_parts(input: &StatusInput<'_>, counter: Option<&TextCounter<'_>>) -> Vec
     parts
 }
 
-fn tool_parts(tools: &RequestTools<'_>, annotations_of: &dyn Fn(&str) -> ToolAnnotations) -> Vec<FixedPart> {
+type ToolShare<'a> = (&'static str, &'a str, Option<&'a ToolDefinition>, f64);
+
+pub(super) fn tool_shares<'a>(tools: &RequestTools<'a>, annotations_of: &dyn Fn(&str) -> ToolAnnotations) -> Vec<ToolShare<'a>> {
     let native = tools.native.iter().filter(|tool| !native_deferred(tool)).map(|tool| {
         let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
         let alone = RequestTools { native: std::slice::from_ref(tool), defined: &[] };
-        (tool_category(name, &ToolAnnotations::of_native(tool)), None, estimate_request_reserve_tokens(&alone) as f64)
+        (tool_category(name, &ToolAnnotations::of_native(tool)), name, None, estimate_request_reserve_tokens(&alone) as f64)
     });
     let defined = tools.defined.iter().filter(|tool| !tool.defer_loading).map(|tool| {
         let alone = RequestTools { native: &[], defined: std::slice::from_ref(tool) };
-        (tool_category(&tool.name, &annotations_of(&tool.name)), Some(tool), estimate_request_reserve_tokens(&alone) as f64)
+        (tool_category(&tool.name, &annotations_of(&tool.name)), tool.name.as_str(), Some(tool), estimate_request_reserve_tokens(&alone) as f64)
     });
-    let listed: Vec<(&'static str, Option<&ToolDefinition>, f64)> = native.chain(defined).collect();
-    let shares = context_shares(&listed.iter().map(|(_, _, weight)| *weight).collect::<Vec<_>>(), estimate_request_reserve_tokens(tools) as f64);
+    let listed: Vec<ToolShare<'_>> = native.chain(defined).collect();
+    let shares = context_shares(&listed.iter().map(|(_, _, _, weight)| *weight).collect::<Vec<_>>(), estimate_request_reserve_tokens(tools) as f64);
+    listed.into_iter().zip(shares).map(|((category, name, tool, _), share)| (category, name, tool, share)).collect()
+}
+
+fn tool_parts(tools: &RequestTools<'_>, annotations_of: &dyn Fn(&str) -> ToolAnnotations) -> Vec<FixedPart> {
     let mut parts: Vec<FixedPart> = Vec::new();
-    for ((category, tool, _), share) in listed.into_iter().zip(shares) {
+    for (category, _, tool, share) in tool_shares(tools, annotations_of) {
         let held = parts.iter_mut().find(|part| part.category == category && matches!(part.content, FixedContent::Tools(_)) == tool.is_some());
         match (held, tool) {
             (Some(part), tool) => {

@@ -520,7 +520,6 @@
     <string name="core_media_cancellation">Hủy phương tiện</string>
     <string name="core_media_catalog">Danh mục phương tiện</string>
     <string name="core_media_status">Trạng thái phương tiện</string>
-    <string name="core_memory">Bộ nhớ</string>
     <string name="core_memory_deletion">Xóa bộ nhớ</string>
     <string name="core_memory_listing">Liệt kê bộ nhớ</string>
     <string name="core_memory_lookup">Tìm trong bộ nhớ</string>
@@ -529,7 +528,6 @@
     <string name="core_message_for_the_agent">Tin nhắn cho agent</string>
     <string name="core_minimal">Tối giản</string>
     <string name="core_model">Mô hình</string>
-    <string name="core_model_instructions">Hướng dẫn theo mô hình</string>
     <string name="core_model_not_available">mô hình không khả dụng</string>
     <string name="core_models">Mô hình</string>
     <string name="core_modified">Đã sửa đổi</string>
@@ -570,6 +568,7 @@
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Điều khiển ứng dụng máy tính bằng chuột và bàn phím.</string>
     <string name="core_out_of_credits">hết hạn mức tín dụng</string>
     <string name="core_output_style">Kiểu đầu ra</string>
+    <string name="core_own_text">Tự viết</string>
     <string name="core_page">Trang %1$s</string>
     <string name="core_patch_check">Kiểm tra bản vá</string>
     <string name="core_path_of_the_program">Đường dẫn đến chương trình</string>
@@ -682,7 +681,8 @@
     <string name="core_sign_out">Đăng xuất</string>
     <string name="core_signed_out_of_mcp_server_name">Đã đăng xuất khỏi máy chủ MCP %1$s.</string>
     <string name="core_simple">Đơn giản</string>
-    <string name="core_skills">Kỹ năng</string>
+    <string name="core_skill">Kỹ năng</string>
+    <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Các kỹ năng, máy chủ MCP và hook của các plugin đã chọn chỉ hoạt động với những mô hình này.</string>
     <string name="core_something_went_wrong">Đã xảy ra lỗi.</string>
     <string name="core_stage_changes">Đưa thay đổi vào vùng chờ</string>
     <string name="core_stage_count_changes">Đưa %1$d thay đổi vào vùng chờ</string>
@@ -794,6 +794,7 @@
     <string name="core_this_server_is_managed_by_a_plugin_and_cannot">Máy chủ này do plugin quản lý và không thể chỉnh sửa tại đây.</string>
     <string name="core_this_server_is_not_signed_in">Máy chủ này chưa đăng nhập.</string>
     <string name="core_this_sign_in_request_was_not_found_start_again">Không tìm thấy yêu cầu đăng nhập này. Hãy bắt đầu lại.</string>
+    <string name="core_this_skill_is_not_there_choose_another_one_or">Không tìm thấy kỹ năng này. Hãy chọn kỹ năng khác hoặc tự viết nội dung.</string>
     <string name="core_tidy_check">Kiểm tra dọn dẹp</string>
     <string name="core_tidy_code">Dọn dẹp mã</string>
     <string name="core_tidy_code_count_times">Dọn dẹp mã %1$d lần</string>
@@ -1227,10 +1228,22 @@
     <string name="show_more">Xem thêm</string>
     <string name="show_password">Hiện mật khẩu</string>
     <string name="start">Bắt đầu</string>
+    <string name="start_about">Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.</string>
     <string name="start_again">Bắt đầu lại</string>
+    <string name="start_base">Chỉ dẫn cơ bản</string>
+    <string name="start_context">Ngữ cảnh ban đầu dự kiến</string>
+    <string name="start_files">Tệp chỉ dẫn</string>
+    <string name="start_mcp">Máy chủ MCP</string>
+    <string name="start_memory">Bộ nhớ</string>
+    <string name="start_model">Hướng dẫn theo mô hình</string>
+    <string name="start_more">Thêm %1$d lần gọi</string>
+    <string name="start_project">Chỉ dẫn của dự án</string>
     <string name="start_refused">Không thể bắt đầu tác vụ</string>
     <string name="start_refused_file">Không thể bắt đầu tác vụ vì tệp “%1$s”</string>
+    <string name="start_skills">Kỹ năng</string>
+    <string name="start_tools">Công cụ tích hợp sẵn</string>
     <string name="start_unsure">Không thể xác nhận tác vụ đã bắt đầu hay chưa</string>
+    <string name="start_waiting">Đang kết nối, chưa tính: %1$s</string>
     <string name="starting">Đang bắt đầu</string>
     <string name="starts_later">Sẽ bắt đầu khi kết nối lại</string>
     <string name="staying_connected">Đã kết nối với %1$s</string>
