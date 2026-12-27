@@ -107,6 +107,8 @@ mod office_startup;
 mod op_retention;
 pub mod os_probe;
 pub mod pair_code;
+#[cfg(all(test, windows))]
+mod plain_token;
 pub mod prewarm_world;
 pub mod project_workspaces;
 mod reach;

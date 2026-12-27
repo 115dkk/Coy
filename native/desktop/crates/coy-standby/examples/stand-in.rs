@@ -14,8 +14,8 @@
 //!   mute.
 //! - `asks`: where one does not answer, it asks for a while and then lets it be. Otherwise it ends that one and starts Coy again.
 //!
-//! A word with a version after it, as `hangs-0.2.0`, is for that version alone. It is up until there is a file `end`. Called `Coy` it is the
-//! starter, and does what `coy-start` does.
+//! A word with a version after it, as `hangs-0.2.0`, is for that version alone. It is up until there is a file `end`, or one with its number after
+//! that word. Called `Coy` it is the starter, and does what `coy-start` does.
 #![allow(clippy::zombie_processes, reason = "what it starts outlives it")]
 
 use std::ffi::OsString;
@@ -32,7 +32,10 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 fn main() {
     let me = std::env::current_exe().expect("the program knows where it lies");
+    let runtime = || std::env::var_os("COY_STAND_IN").map(PathBuf::from).expect("a test says where");
     if me.file_name().is_some_and(|name| name == STARTER) {
+        // On Windows it is there for a moment beside what it has started, and writes that down only then.
+        StandsIn { runtime: runtime(), name: String::new() }.note("the starter");
         return starter(&me);
     }
     if std::env::args().nth(1).as_deref() == Some("--stays") {
@@ -40,7 +43,7 @@ fn main() {
     }
     let around = Home::around(&me);
     let name = around.as_ref().map_or("unpacked".into(), |(_, version)| version.to_string());
-    StandsIn { runtime: std::env::var_os("COY_STAND_IN").map(PathBuf::from).expect("a test says where"), name }.run(around);
+    StandsIn { runtime: runtime(), name }.run(around);
 }
 
 /// `coy-start` belongs to another workspace, so this is how it starts a version, without what it does for a program that cannot be started.
@@ -163,7 +166,8 @@ impl StandsIn {
             home.arrived(version).expect("the state can be written");
         }
         let until = Instant::now() + Duration::from_secs(120);
-        while !self.beside("end").exists() && Instant::now() < until {
+        let ends = [self.beside("end"), self.beside(&format!("end {}", std::process::id()))];
+        while !ends.iter().any(|end| end.exists()) && Instant::now() < until {
             if self.does("restarts") && self.beside("restart").exists() {
                 let _ = std::fs::remove_file(self.beside("restart"));
                 if self.does("gives-way") {

@@ -354,6 +354,7 @@ struct Denied(PathBuf);
 #[cfg(windows)]
 impl Denied {
     fn new(path: &Path, rights: &str) -> Self {
+        crate::plain_token::without_backup_privileges();
         let done = std::process::Command::new("icacls").arg(path).args(["/deny", &format!("*S-1-1-0:({rights})")]).output().unwrap();
         assert!(done.status.success(), "{done:?}");
         Self(path.to_path_buf())

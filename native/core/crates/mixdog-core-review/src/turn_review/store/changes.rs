@@ -2274,7 +2274,8 @@ impl Store {
     /// is not read.
     pub async fn load_turn_change_records_since(&self, session_id: &str, from: f64) -> Vec<Record> {
         let written = self.disk.stat(&self.changes_path(session_id)).await;
-        if !written.is_ok_and(|stamp| stamp.is_some_and(|stamp| stamp.mtime_ms >= from)) {
+        // Coy: a file is stamped by a clock that stands for up to 16 ms on NTFS and 2 s on FAT, so it can be older than what is in it.
+        if !written.is_ok_and(|stamp| stamp.is_some_and(|stamp| stamp.mtime_ms >= from - 2_000.0)) {
             return Vec::new();
         }
         let since = move |meta: &RecordIndexMeta| meta.created_at >= from && meta.has_files && meta.kind == super::RecordKind::Git;
