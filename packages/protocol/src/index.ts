@@ -11796,7 +11796,8 @@ export const methodTable = {
       },
       "origins": [
         "local",
-        "ssh"
+        "ssh",
+        "relay"
       ],
       "params": "v2::shell_prompt::ShellPromptProvideSecretParams",
       "result": "v2::shell_prompt::ShellPromptReplyResponse",

@@ -16,7 +16,6 @@ use mixdog_core_api::service::Admit;
 use mixdog_core_base::support::decode;
 use mixdog_core_base::support::failed;
 use mixdog_core_base::support::wrong_method;
-use mixdog_protocol::Origin;
 use mixdog_tools::exec::EndedPrompt;
 use mixdog_tools::exec::PromptEnd;
 use mixdog_tools::exec::PromptKind;
@@ -118,7 +117,7 @@ impl ShellPromptService {
             failed(
                 "shellPrompt",
                 match refusal {
-                    PromptRefusal::SecretOnly => "This question asks for a secret: enter it on your PC.",
+                    PromptRefusal::SecretOnly => "This question takes only a private answer.",
                     PromptRefusal::NotOffered => "This command does not take that reply.",
                     PromptRefusal::BadAnswer => "The answer must be one line of at most 4096 characters.",
                 },
@@ -146,9 +145,6 @@ impl DomainService for ShellPromptService {
                 self.reply(&req, &params.prompt_id, PromptReply::Text(TypedSecret(params.text))).await
             }
             PROVIDE_SECRET => {
-                if req.ctx.origin == Origin::Relay {
-                    return Err(CoreError::PermissionDenied { method: PROVIDE_SECRET.into(), origin: req.ctx.origin });
-                }
                 let params: wire::ShellPromptProvideSecretParams = decode(&req)?;
                 self.reply(&req, &params.prompt_id, PromptReply::Secret(TypedSecret(params.secret))).await
             }

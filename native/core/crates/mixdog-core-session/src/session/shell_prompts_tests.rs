@@ -14,6 +14,7 @@ use mixdog_core_api::domain::tool::ToolContext;
 use mixdog_core_api::domain::tool::ToolIo;
 use mixdog_core_api::domain::tool::ToolOutcome;
 use mixdog_core_api::domain::tool::ToolPart;
+use mixdog_protocol::Origin;
 use mixdog_protocol::ToolCallId;
 use mixdog_protocol::TurnId;
 use mixdog_tools::exec::ExecConfig;
@@ -155,33 +156,35 @@ async fn a_phone_answers_an_ordinary_question_and_the_pc_is_told_so() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_secret_is_taken_from_the_pc_alone_and_never_from_the_core_itself() {
+async fn a_secret_is_taken_from_the_phone_but_never_from_the_core_itself() {
     let on = asking(("$s = Read-Host 'Password' -AsSecureString; \"length $($s.Length)\"", "read -r -s -p 'Password: ' s; echo; echo \"length ${#s}\""));
     let prompt = on.prompt().await;
     let secret = json!({ "promptId": prompt.id, "secret": "hunter2" });
-    assert!(matches!(on.send(PROVIDE_SECRET, Origin::Relay, secret.clone()).await, Err(CoreError::PermissionDenied { .. })));
     let CoreError::DomainError { message: Some(message), .. } =
         on.send(ANSWER, Origin::Relay, json!({ "promptId": prompt.id, "text": "hunter2" })).await.unwrap_err()
     else {
         panic!("refused in words")
     };
-    assert_eq!(message.to_string(), "This question asks for a secret: enter it on your PC.");
+    assert_eq!(message.to_string(), "This question takes only a private answer.");
     let inside = CoreRequest { method: Method(PROVIDE_SECRET), params: secret.clone(), op: None, ctx: CallContext::internal("tool") };
     assert!(!format!("{inside:?}").contains("hunter2"));
     assert!(on.service.call(inside).await.is_err(), "no part of the core answers for the user");
-    assert_eq!(on.send(PROVIDE_SECRET, Origin::Ssh, secret.clone()).await.unwrap(), json!({ "outcome": "accepted" }));
+    assert_eq!(on.send(PROVIDE_SECRET, Origin::Relay, secret.clone()).await.unwrap(), json!({ "outcome": "accepted" }));
+    assert_eq!(
+        on.send(PROVIDE_SECRET, Origin::Ssh, secret).await.unwrap(),
+        json!({ "outcome": "ended", "ended": { "promptId": prompt.id, "reason": "answered", "device": "Phone" } })
+    );
     let result = on.result().await;
     assert!(result.contains("length 7") && !result.contains("hunter2"), "{result}");
 }
 
-/// The person knows better than the wording: the lock on the card sends an ordinary question's answer privately, from the PC alone.
+/// The person knows better than the wording: even an ordinary answer can be sent privately (ADR 0045).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_ordinary_question_is_answered_privately_from_the_pc_alone() {
+async fn an_ordinary_question_is_answered_privately_from_the_pc() {
     let on = asking(("$a = Read-Host 'Enter code'; \"length $($a.Length) $a\"", "read -r -p 'Enter code: ' a; echo \"length ${#a} $a\""));
     let prompt = on.prompt().await;
     assert_eq!(prompt.kind, PromptKind::Text);
     let secret = json!({ "promptId": prompt.id, "secret": "hunter2" });
-    assert!(matches!(on.send(PROVIDE_SECRET, Origin::Relay, secret.clone()).await, Err(CoreError::PermissionDenied { .. })));
     assert_eq!(on.send(PROVIDE_SECRET, Origin::Local, secret).await.unwrap(), json!({ "outcome": "accepted" }));
     let result = on.result().await;
     assert!(result.contains("length 7 [hidden]") && !result.contains("hunter2"), "{result}");

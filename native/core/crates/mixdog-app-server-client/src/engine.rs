@@ -910,9 +910,17 @@ impl Inner {
             }
             match serde_json::from_value::<AppSnapshotParams>(params) {
                 Ok(p) => {
-                    st.sections.clear();
+                    let previous = std::mem::take(&mut st.sections);
                     for u in p.sections {
                         self.apply_section(st, u);
+                    }
+                    // A snapshot also takes away what it omits, even when it has no sections at all.
+                    for (section, entries) in previous {
+                        for (name, entry) in entries {
+                            if !st.sections.get(&section).is_some_and(|current| current.contains_key(&name)) {
+                                let _ = self.store_changes.send(StoreChange::Section { section, key: entry.key });
+                            }
+                        }
                     }
                 }
                 Err(e) => self.emit(ClientEvent::ProtocolViolation(format!("bad app/snapshot: {e}"))),

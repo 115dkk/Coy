@@ -291,15 +291,14 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
-    /// The password or code a command asks for, from a local or SSH desktop, never a paired relay. Not an op, whose record would
-    /// hold it.
+    /// A private answer to a command, from a desktop or a paired phone (ADR 0045). Not an op: its record would hold the answer.
     ShellPromptProvideSecret => "shell/prompt/provideSecret" {
         params: v2::shell_prompt::ShellPromptProvideSecretParams,
         result: v2::shell_prompt::ShellPromptReplyResponse,
         scope: none,
         class: C2,
         mutation: none,
-        origins: [Local, Ssh],
+        origins: [Local, Ssh, Relay],
     },
     /// Closes a command's prompt, stops the command, or runs an ordinary one again where it can ask.
     ShellPromptAct => "shell/prompt/act" {
