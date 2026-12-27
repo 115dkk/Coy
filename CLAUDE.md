@@ -50,8 +50,8 @@ A finding is a loss for somebody who updates: repair it, also when it came with 
 
 The checks that pull-request CI runs on a core change and that a narrower local run tends to miss:
 
-- `npm test` at the repository root. Among other things it checks that only coyd's and coy's crates inherit the
-  workspace version (`scripts/set-core-version.test.mjs`); every other crate pins `0.0.0`.
+- `npm test` at the repository root. Only coyd's and coy's crates inherit the workspace version, so that a new version
+  leaves the others compiled; every other crate pins one of its own, `0.0.0` as a rule. No test checks that.
 - `python3 scripts/rust-core/unify-test-features.py native/core` reports no manifest to change (core-lint). A new crate
   gets its block with `--write`.
 - `native/desktop` and `native/mixdog-spawn` build core crates by path, `mixdog-workspace-hack` among them. After a change
