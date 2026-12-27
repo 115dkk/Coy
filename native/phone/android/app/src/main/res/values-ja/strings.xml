@@ -411,6 +411,7 @@
     <string name="core_fetch_count_pages">%1$d 件のページを取得</string>
     <string name="core_fetch_message">メッセージ取得</string>
     <string name="core_fetch_page">ページ取得</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">エージェント用のルールを記載したファイルです。リクエストごとに内容がモデルに送信されます。</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">結論や答えだけを1〜2文で書きます</string>
     <string name="core_find_count_paths">%1$d 件のパスを検索</string>
     <string name="core_find_count_symbols">%1$d 件のシンボルを検索</string>
@@ -601,6 +602,8 @@
     <string name="core_read_count_files">%1$d 件のファイルを読み込み</string>
     <string name="core_read_create_and_edit_pdf_documents">PDF文書を閲覧・作成・編集します。</string>
     <string name="core_read_file">ファイル読み込み</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">プロジェクト内のフォルダーとホームフォルダー内の .claude から読み込む。</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">プロジェクト内のフォルダーとホームフォルダー内の .codex から読み込む。</string>
     <string name="core_reading_the_project">プロジェクトの調査</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">コードと変更内容を確認し、問題点を報告します。ファイルは編集しません。</string>
     <string name="core_reconnect">再接続</string>

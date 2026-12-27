@@ -60,6 +60,8 @@ fn content(l: &Layer, skills: &[Skill], plugins: &[Plugin]) -> Setting {
     let setting = one("skill", words::INSTRUCTION_CONTENT, chosen, [option("", words::OWN_TEXT)].into_iter().chain(offered));
     if is_there { setting } else { setting.help(words::THIS_SKILL_IS_NOT_THERE_CHOOSE_ANOTHER) }
 }
+/// Before the kind of the files that are read.
+const READS: &str = "reads/";
 const PLUGIN: &str = "plugin/";
 fn plugin_switches(l: &Layer, plugins: &[Plugin], ok: bool) -> Vec<Setting> {
     let known = plugins.iter().map(|p| (&p.id, &p.title));
@@ -87,6 +89,11 @@ pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<Setti
                     );
                 }
                 groups.push(group(words::YOUR_OWN, held.texts.iter().filter(|t| t.own).map(link).collect()).help(words::THEY_COME_AFTER_THOSE_OF_COY_FOR));
+                if let Some(settings) = optional(get(c, "config/getToolModuleSettings").await)? {
+                    let kinds = files::FILE_KINDS.iter().zip(files::files_read(&settings));
+                    let items = kinds.map(|((kind, name, about), on)| switch(&format!("{READS}{kind}"), own(*name), on).help(*about)).collect();
+                    groups.push(group(words::INSTRUCTION_FILES, items).help(words::FILES_WITH_RULES_FOR_AGENTS_WHAT_THEY));
+                }
                 groups.push(group(words::WAY_OF_WORKING, held.texts.iter().filter(|t| !t.own && !t.tools).map(link).collect()));
                 groups.push(
                     group(words::FOR_SINGLE_TOOLS, held.texts.iter().filter(|t| !t.own && t.tools).map(link).collect())
@@ -156,6 +163,13 @@ pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<Setti
 }
 pub(super) async fn write(c: Client<'_>, subject: &str, setting: &str, change: SettingChange, seen: Option<&SettingsPage>) -> Result<bool> {
     let (method, params) = match part(subject) {
+        ("", _) => {
+            let kind = setting.strip_prefix(READS).ok_or_else(invalid)?;
+            let (at, On(on)) = (files::FILE_KINDS.iter().position(|(held, ..)| *held == kind).ok_or_else(invalid)?, change) else { return Err(invalid()) };
+            let mut read = files::files_read(&get(c, "config/getToolModuleSettings").await?);
+            read[at] = on;
+            files::reading(read)
+        }
         ("file", key) => {
             let t = file(c, key).await?;
             match (setting, change) {

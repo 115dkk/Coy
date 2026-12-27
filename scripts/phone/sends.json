@@ -24,6 +24,7 @@
     "config/getProfile": [],
     "config/getPromptCacheSettings": [],
     "config/getSystemShell": [],
+    "config/getToolModuleSettings": [],
     "config/getWhenStopped": [],
     "config/read": ["keys"],
     "config/setCacheWarmingEnabled": ["enabled", "opId"],
@@ -98,6 +99,7 @@
       "opId"
     ],
     "instructions/saveSystemRule": ["input", "input.body", "input.expectedRevision", "input.id", "input.label", "opId"],
+    "instructions/setInstructionFiles": ["mode", "opId"],
     "mcp/addMcpServer": ["input", "input.args", "input.command", "input.name", "input.url", "opId"],
     "mcp/mcpStatus": [],
     "mcp/reconnectMcp": ["name", "opId"],

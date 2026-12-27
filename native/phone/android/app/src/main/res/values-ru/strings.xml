@@ -495,6 +495,7 @@
     <string name="core_fetch_count_pages">Получить страницы (%1$d)</string>
     <string name="core_fetch_message">Получить сообщение</string>
     <string name="core_fetch_page">Получить страницу</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">Файлы с правилами для агентов. Их содержимое отправляется модели с каждым запросом.</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">Итоговое решение или прямой ответ в одном-двух предложениях</string>
     <string name="core_find_count_paths">Поиск путей: %1$d</string>
     <string name="core_find_count_symbols">Поиск символов: %1$d</string>
@@ -685,6 +686,8 @@
     <string name="core_read_count_files">Чтение файлов: %1$d</string>
     <string name="core_read_create_and_edit_pdf_documents">Читайте, создавайте и редактируйте PDF-документы.</string>
     <string name="core_read_file">Чтение файла</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">Читать файлы из папок проекта и из .claude в домашней папке.</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">Читать файлы из папок проекта и из .codex в домашней папке.</string>
     <string name="core_reading_the_project">Изучение проекта</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Изучает код и внесённые изменения, сообщает о проблемах. Не изменяет файлы.</string>
     <string name="core_reconnect">Переподключить</string>

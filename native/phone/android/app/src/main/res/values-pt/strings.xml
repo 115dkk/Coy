@@ -467,6 +467,7 @@
     <string name="core_fetch_count_pages">Buscar %1$d páginas</string>
     <string name="core_fetch_message">Buscar mensagem</string>
     <string name="core_fetch_page">Buscar página</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">Arquivos com regras para os agentes. O conteúdo é enviado ao modelo a cada solicitação.</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">Decisão final ou resposta direta em uma ou duas frases</string>
     <string name="core_find_count_paths">Localizar %1$d caminhos</string>
     <string name="core_find_count_symbols">Localizar %1$d símbolos</string>
@@ -657,6 +658,8 @@
     <string name="core_read_count_files">Ler %1$d arquivos</string>
     <string name="core_read_create_and_edit_pdf_documents">Leia, crie e edite documentos PDF.</string>
     <string name="core_read_file">Ler arquivo</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">Ler arquivos das pastas do projeto e de .claude na sua pasta pessoal.</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">Ler arquivos das pastas do projeto e de .codex na sua pasta pessoal.</string>
     <string name="core_reading_the_project">Exploração do projeto</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Analisa o código e as alterações e aponta problemas. Não altera arquivos.</string>
     <string name="core_reconnect">Reconectar</string>

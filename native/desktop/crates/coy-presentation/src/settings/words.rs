@@ -151,6 +151,7 @@ keys! {
     FOR_EXAMPLE_HAVE_A_SECOND_AGENT_CHECK => "For example: have a second agent check every finding.",
     FOR_EXAMPLE_NPM_TEST_IT_ALSO_ALLOWS => "For example: npm test. It also allows npm test -- --watch.",
     FOR_SINGLE_TOOLS => "For single tools",
+    FILES_WITH_RULES_FOR_AGENTS_WHAT_THEY => "Files with rules for agents. What they say goes with every request.",
     FORBIDDEN_COMMANDS => "Forbidden commands",
     FORMAT_LINT_AND_TIDY_CODE_ACROSS_LANGUAGES => "Format, lint, and tidy code across languages.",
     GENERAL => "General",
@@ -181,9 +182,12 @@ keys! {
     IF_THE_PROXY_ASKS_FOR_A_USER => "If the proxy asks for a user name and password, put its whole address into the \
         environment variable HTTPS_PROXY, start Coy again and choose “{{choice}}”.",
     IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION => "In these hours Coy shows no notification and does not flash the taskbar.",
+    IN_THE_PROJECT_S_FOLDERS_AND_IN_CLAUDE => "Read from the project's folders and from .claude in your home folder.",
+    IN_THE_PROJECT_S_FOLDERS_AND_IN_CODEX => "Read from the project's folders and from .codex in your home folder.",
     IN_USE_PATH => "In use: {{path}}",
     INSTRUCTION_CONTENT => "Instruction content",
     INSTRUCTIONS => "Instructions",
+    INSTRUCTION_FILES => "Instruction files",
     INSTRUCTIONS_THAT_DEFINE_HOW_THIS_AGENT_WORKS => "Instructions that define how this agent works.",
     INSTRUCTIONS_THAT_DEFINE_HOW_THIS_SKILL_WORKS => "Instructions that define how this skill works.",
     IT_ANSWERS_ONE_QUESTION_AND_ITS_PROVIDER => "It answers one question, and its provider receives the call's arguments. When it cannot \

@@ -439,6 +439,7 @@
     <string name="core_fetch_count_pages">%1$d Seiten abrufen</string>
     <string name="core_fetch_message">Nachricht abrufen</string>
     <string name="core_fetch_page">Seite abrufen</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">Dateien mit Regeln für Agenten. Ihr Inhalt wird bei jeder Anfrage an das Modell gesendet.</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">Endgültige Entscheidung oder direkte Antwort in ein bis zwei Sätzen</string>
     <string name="core_find_count_paths">%1$d Pfade suchen</string>
     <string name="core_find_count_symbols">%1$d Symbole suchen</string>
@@ -629,6 +630,8 @@
     <string name="core_read_count_files">%1$d Dateien lesen</string>
     <string name="core_read_create_and_edit_pdf_documents">PDF-Dokumente lesen, erstellen und bearbeiten.</string>
     <string name="core_read_file">Datei lesen</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">Aus den Projektordnern und aus .claude im persönlichen Ordner lesen.</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">Aus den Projektordnern und aus .codex im persönlichen Ordner lesen.</string>
     <string name="core_reading_the_project">Projekt erkunden</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Prüft den Code und die Änderungen und meldet Probleme. Ändert keine Dateien.</string>
     <string name="core_reconnect">Neu verbinden</string>

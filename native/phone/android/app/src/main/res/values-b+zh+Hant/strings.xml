@@ -411,6 +411,7 @@
     <string name="core_fetch_count_pages">擷取 %1$d 個頁面</string>
     <string name="core_fetch_message">擷取訊息</string>
     <string name="core_fetch_page">擷取頁面</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">這些檔案包含代理程式應遵守的規則。每次請求都會將檔案內容一併傳送給模型。</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">用一兩句話只給出結論或答案</string>
     <string name="core_find_count_paths">尋找 %1$d 個路徑</string>
     <string name="core_find_count_symbols">尋找 %1$d 個符號</string>
@@ -601,6 +602,8 @@
     <string name="core_read_count_files">讀取 %1$d 個檔案</string>
     <string name="core_read_create_and_edit_pdf_documents">閱讀、建立和編輯 PDF 文件。</string>
     <string name="core_read_file">讀取檔案</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">從專案的各個資料夾和家目錄下的 .claude 讀取檔案。</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">從專案的各個資料夾和家目錄下的 .codex 讀取檔案。</string>
     <string name="core_reading_the_project">了解專案</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">檢查程式碼和變更內容，指出問題所在。不會修改檔案。</string>
     <string name="core_reconnect">重新連線</string>

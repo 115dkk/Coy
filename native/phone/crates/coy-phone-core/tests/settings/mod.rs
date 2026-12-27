@@ -17,6 +17,7 @@ fn recorded(method: &str, params: &Value) -> Value {
         "config/getOutputStyle" => json!({"styles":[{"id":"extreme-minimal","label":"Extreme Minimal"}]}),
         "config/getNetworkProxy" => json!({"mode":"off"}),
         "config/getSystemShell" => json!({"command":"pwsh"}),
+        "config/getToolModuleSettings" => json!({"instructionFiles":"claude"}),
         "config/getPromptCacheSettings" => {
             json!({"rule":"off","share":5,"keep":false,"before":"refresh","whenGone":"leave","beforeApplies":true,"whenGoneApplies":true})
         }
@@ -203,6 +204,17 @@ async fn an_instruction_that_says_what_coy_ships_is_reset() {
     exchange(&mut core, phone.settings_page(page), None).await;
     let reset = json!({"group":"shared","id":"25-editing","expectedRevision":"rev"});
     exchange(&mut core, phone.change_setting(page, "body", Text("original\n".into())), Some(("instructions/resetInstructionFile", reset))).await;
+}
+/// Another kind of files is read, and the one that is read already goes on.
+#[tokio::test]
+async fn which_instruction_files_are_read_is_switched_one_by_one() {
+    let (_net, phone, _app, mut core) = online().await;
+    let page = exchange(&mut core, phone.settings_page("instructions"), None).await;
+    let on = |key: &str| page.groups.iter().flat_map(|group| &group.items).any(|item| item.id == key && matches!(item.kind, SettingKind::Switch { on: true }));
+    assert!(on("reads/claude") && !on("reads/agents"));
+    let set = |mode: &str| Some(("instructions/setInstructionFiles", json!({ "mode": mode })));
+    exchange(&mut core, phone.change_setting("instructions", "reads/agents", On(true)), set("all")).await;
+    exchange(&mut core, phone.change_setting("instructions", "reads/claude", On(false)), set("off")).await;
 }
 /// What was written at the computer after the page came is not written over, until the person has seen it.
 #[tokio::test]

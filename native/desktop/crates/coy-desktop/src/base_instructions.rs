@@ -74,8 +74,21 @@ impl Core {
         let list = |group: &'static str| call(client.clone(), "instructions/listInstructionFiles", json!({ "group": group }));
         let (shared, roles) = (list("shared").await?, list("role").await?);
         let introduction = call(client.clone(), "instructions/getInstructionFile", json!({ "group": "role", "id": "lead-identity" })).await?;
-        let switches = call(client, "instructions/getHarnessMeta", json!({})).await?;
-        Ok(Held::read(&shared, &roles, &introduction, &switches))
+        let switches = call(client.clone(), "instructions/getHarnessMeta", json!({})).await?;
+        let files = files_read(&Self::tool_settings(client).await?);
+        Ok(Held { files, ..Held::read(&shared, &roles, &introduction, &switches) })
+    }
+
+    async fn tool_settings(client: Arc<Client>) -> Result<Value, ClientError> {
+        call(client, "config/getToolModuleSettings", json!({})).await
+    }
+
+    /// Reads one kind of the files that people write for agents, or leaves it out: the other stays as it is now.
+    async fn switch_instruction_file(client: Arc<Client>, at: usize, on: bool) -> Result<Value, ClientError> {
+        let mut files = files_read(&Self::tool_settings(client.clone()).await?);
+        files[at] = on;
+        let (method, params) = reading(files);
+        call(client, method, params).await
     }
 
     /// Switches one text, in the list as it is now.
@@ -352,16 +365,26 @@ impl BasePanel {
 
     fn switch(&mut self, key: &str, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone().filter(|_| self.switching.is_none()) else { return };
-        let writing = core.spawn(Core::switch_base_instruction(core.client.clone(), key.to_owned(), on));
+        let (client, switched) = (core.client.clone(), key.to_owned());
+        let file = FILE_KINDS.iter().position(|(kind, ..)| *kind == key);
+        let writing = core.spawn(async move {
+            match file {
+                Some(at) => Core::switch_instruction_file(client, at, on).await,
+                None => Core::switch_base_instruction(client, switched, on).await,
+            }
+        });
         (self.switching, self.error) = (Some((key.to_owned(), on)), None);
         cx.spawn_in(window, async move |this, cx| {
             let answer = writing.await;
             let _ = this.update_in(cx, |panel, window, cx| {
                 panel.switching = None;
                 match answer {
-                    Some(Ok(switches)) => {
+                    Some(Ok(answer)) => {
                         if let Some(held) = &mut panel.held {
-                            held.off = off(&switches);
+                            match file {
+                                Some(_) => held.files = files_read(&answer),
+                                None => held.off = off(&answer),
+                            }
                         }
                     }
                     Some(Err(error)) => panel.failed(&error, cx),
@@ -539,7 +562,45 @@ impl BasePanel {
             }
             groups.push(group(name, help, action, rows));
         }
+        let files = FILE_KINDS.iter().zip(held.files).enumerate().map(|(at, (kind, on))| self.file(kind, on, at + 1 == FILE_KINDS.len(), app, cx)).collect();
+        let about = t(cx, settings_words::FILES_WITH_RULES_FOR_AGENTS_WHAT_THEY);
+        // Behind the person's own: these are written by people as well.
+        let place = groups.len() - 2;
+        groups.insert(place, group(t(cx, settings_words::INSTRUCTION_FILES), Some(about), None, files));
         groups
+    }
+
+    /// A kind of the files that people write for agents.
+    fn file(
+        &self,
+        (kind, name, about): &(&'static str, &'static str, &'static str),
+        on: bool,
+        last: bool,
+        app: &AppTheme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let on = self.stands(kind, on);
+        let name = title(SharedString::from(*name), app).when(!on, |name| name.text_color(app.text_muted));
+        let copy = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).child(widgets::muted(t(cx, about), app));
+        Self::line(last, app).child(copy).child(h_flex().flex_none().min_h(px(28.)).child(self.switch_of(kind, (*kind).into(), on, cx))).into_any_element()
+    }
+
+    /// How a switch stands: as it will once the core has answered.
+    fn stands(&self, key: &str, held: bool) -> bool {
+        self.switching.as_ref().filter(|(switching, _)| switching == key).map_or(held, |(_, on)| *on)
+    }
+
+    fn switch_of(&self, key: &str, name: SharedString, on: bool, cx: &mut Context<Self>) -> Switch {
+        let switched = key.to_owned();
+        Switch::new(SharedString::from(format!("on-{key}")))
+            .checked(on)
+            .accessibility_label(name)
+            .disabled(self.core.is_none() || self.switching.is_some())
+            .on_click(cx.listener(move |this, on: &bool, window, cx| this.switch(&switched, *on, window, cx)))
+    }
+
+    fn line(last: bool, app: &AppTheme) -> Div {
+        h_flex().w_full().items_start().py(px(12.)).gap(px(16.)).when(!last, |row| row.border_b_1().border_color(app.border_muted))
     }
 
     /// The way back to the list. The arrow, not the button around it, stands on the page's edge.
@@ -556,7 +617,7 @@ impl BasePanel {
     fn row(&self, text: &Text, held: &Held, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let (name, about) = (SharedString::from(text.name(&strings)), text.about(&strings));
-        let on = self.switching.as_ref().filter(|(key, _)| *key == text.key).map_or_else(|| held.is_on(&text.key), |(_, on)| *on);
+        let on = self.stands(&text.key, held.is_on(&text.key));
         let copy = v_flex()
             .flex_1()
             .min_w_0()
@@ -575,21 +636,8 @@ impl BasePanel {
         let edit = text.clone();
         let edit = widgets::button(SharedString::from(format!("edit-{}", text.key)), t(cx, "Edit"), Look::Plain, true, app)
             .on_click(cx.listener(move |this, _, window, cx| this.open(Some(edit.clone()), window, cx)));
-        let key = text.key.clone();
-        let switch = Switch::new(SharedString::from(format!("on-{key}")))
-            .checked(on)
-            .accessibility_label(name)
-            .disabled(self.core.is_none() || self.switching.is_some())
-            .on_click(cx.listener(move |this, on: &bool, window, cx| this.switch(&key, *on, window, cx)));
-        h_flex()
-            .w_full()
-            .items_start()
-            .py(px(12.))
-            .gap(px(16.))
-            .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(copy)
-            .child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).child(edit).child(switch))
-            .into_any_element()
+        let switch = self.switch_of(&text.key, name, on, cx);
+        Self::line(last, app).child(copy).child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).child(edit).child(switch)).into_any_element()
     }
 
     fn editor(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -705,7 +753,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{AGENT, DEMANDED, Held, KNOWN, LEAD, TAKEN_BACK, Text, TextWords, as_sent, off, switched};
+    use super::{AGENT, DEMANDED, FILE_KINDS, Held, KNOWN, LEAD, TAKEN_BACK, Text, TextWords, as_sent, files_read, off, reading, switched};
     use crate::strings::tests::untranslated;
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../..");
@@ -750,6 +798,15 @@ mod tests {
         assert_eq!(switched(held.clone(), "shared/25-editing", true), ["model/x"]);
         assert_eq!(switched(held.clone(), "shared/25-editing", false), ["model/x", "shared/25-editing"], "once");
         assert!(off(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn each_kind_of_instruction_file_is_read_or_not() {
+        for (mode, files) in [("off", [false; 2]), ("agents", [true, false]), ("claude", [false, true]), ("all", [true; 2])] {
+            assert_eq!(files_read(&json!({ "instructionFiles": mode })), files);
+            assert_eq!(reading(files), ("instructions/setInstructionFiles", json!({ "mode": mode })));
+        }
+        assert_eq!(files_read(&json!({})), [false; 2], "a core that does not say it reads none");
     }
 
     #[test]
@@ -800,5 +857,6 @@ mod tests {
         let own_words = ["Skills", "Worktrees", "Memory"];
         let missing = untranslated(KNOWN.iter().flat_map(|(_, title, about)| [*title, *about]).filter(|text| !own_words.contains(text)));
         assert!(missing.is_empty(), "{missing:?}");
+        assert!(untranslated(FILE_KINDS.map(|(.., about)| about)).is_empty());
     }
 }

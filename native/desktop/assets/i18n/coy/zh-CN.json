@@ -1703,5 +1703,8 @@
   "Still connecting, not counted yet: {{names}}": "仍在连接，尚未计入：{{names}}",
   "This goes with every request, together with the conversation.": "每次请求都会将这些内容与对话记录一并发送。",
   "Starts with about {{tokens}} tokens": "开始时约有 {{tokens}} 个 token",
-  "Open {{name}}": "打开 {{name}}"
+  "Open {{name}}": "打开 {{name}}",
+  "Files with rules for agents. What they say goes with every request.": "这些文件包含智能体应遵守的规则。每次请求都会将文件内容一并发送给模型。",
+  "Read from the project's folders and from .codex in your home folder.": "从项目的各个文件夹和主文件夹下的 .codex 中读取文件。",
+  "Read from the project's folders and from .claude in your home folder.": "从项目的各个文件夹和主文件夹下的 .claude 中读取文件。"
 }

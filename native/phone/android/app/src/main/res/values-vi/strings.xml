@@ -411,6 +411,7 @@
     <string name="core_fetch_count_pages">Lấy %1$d trang</string>
     <string name="core_fetch_message">Lấy tin nhắn</string>
     <string name="core_fetch_page">Lấy trang</string>
+    <string name="core_files_with_rules_for_agents_what_they_say_goes">Tệp chứa các quy tắc cho tác nhân. Nội dung tệp được gửi đến mô hình trong mỗi yêu cầu.</string>
     <string name="core_final_decision_or_direct_answer_in_one_or_two">Quyết định cuối cùng hoặc câu trả lời trực tiếp trong một hai câu</string>
     <string name="core_find_count_paths">Tìm %1$d đường dẫn</string>
     <string name="core_find_count_symbols">Tìm %1$d ký hiệu</string>
@@ -601,6 +602,8 @@
     <string name="core_read_count_files">Đọc %1$d tệp</string>
     <string name="core_read_create_and_edit_pdf_documents">Đọc, tạo và chỉnh sửa tài liệu PDF.</string>
     <string name="core_read_file">Đọc tệp</string>
+    <string name="core_read_from_the_project_s_folders_and_from_claude">Đọc tệp từ các thư mục của dự án và từ .claude trong thư mục cá nhân của bạn.</string>
+    <string name="core_read_from_the_project_s_folders_and_from_codex">Đọc tệp từ các thư mục của dự án và từ .codex trong thư mục cá nhân của bạn.</string>
     <string name="core_reading_the_project">Tìm hiểu dự án</string>
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Xem xét mã nguồn và các thay đổi rồi chỉ ra vấn đề. Không chỉnh sửa tệp.</string>
     <string name="core_reconnect">Kết nối lại</string>
