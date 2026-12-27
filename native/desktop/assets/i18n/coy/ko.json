@@ -1702,5 +1702,8 @@
   "Shows where your messages are as dots beside the chat.": "대화 왼쪽에 보낸 메시지의 위치를 점으로 표시합니다.",
   "Talks with you directly, plans the work, and hands parts of it to the agents below.": "사용자와 직접 대화하며 작업을 계획하고, 필요한 부분은 아래 에이전트에게 맡깁니다.",
   "To add a model, ask in chat. The local-provider skill checks your PC and guides installation.": "모델을 추가하려면 대화에서 요청하세요. local-provider 스킬이 PC를 확인하고 설치를 안내합니다.",
-  "Visualize": "시각화"
+  "Visualize": "시각화",
+  "Enter the password": "비밀번호 입력",
+  "Enter the verification code": "인증 코드 입력",
+  "Answer yes or no": "커맨드의 질문"
 }

@@ -16,6 +16,7 @@ pub struct ChangeSet {
     pub removed: Vec<String>,
     pub reset: bool,
     pub lanes_changed: bool,
+    /// What waits for the person has: a request of an agent, or a command that asks.
     pub approvals_changed: bool,
     /// How a run of ultracode stands has changed.
     pub runs_changed: bool,

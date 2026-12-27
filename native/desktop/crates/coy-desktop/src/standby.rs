@@ -244,10 +244,14 @@ fn ask(window: &mut Window, cx: &mut App) {
 pub fn at_work(cx: &App) -> (usize, Vec<String>) {
     let Some(program) = Program::now(cx).filter(|program| program.state().status == LinkStatus::Ready) else { return (0, Vec::new()) };
     let Some(core) = program.core() else { return (0, Vec::new()) };
-    let approvals = core.model.approvals();
+    let (approvals, asking) = (core.model.approvals(), core.model.asking());
     let sessions = program.sessions();
     // Those of the automations are listed as well.
-    let marks = sessions.listed().into_iter().chain(sessions.archived()).map(|session| (session, listing::marks(session, None, &approvals)));
+    let marks = sessions
+        .listed()
+        .into_iter()
+        .chain(sessions.archived())
+        .map(|session| (session, listing::marks(session, None, &approvals).and_commands(session.id.as_str(), &asking)));
     let (mut working, mut waiting) = (0, Vec::new());
     for (session, marks) in marks {
         if marks.waiting() {
@@ -259,6 +263,7 @@ pub fn at_work(cx: &App) -> (usize, Vec<String>) {
     // What nobody lists waits too, as a question of a sub-agent.
     if waiting.is_empty() {
         waiting.extend(approvals.first().map(|approval| approval.thread_id().to_owned()));
+        waiting.extend(asking.first().map(|prompt| prompt.thread_id.0.clone()));
     }
     (working, waiting)
 }

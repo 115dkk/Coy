@@ -539,7 +539,7 @@ fn done(strings: &Strings, tool: &str, text: &str) -> Option<String> {
 }
 
 /// How a call stands, in the words the model begins an outcome with, and the catalog's.
-const STATES: [(&str, &str); 13] = [
+const STATES: [(&str, &str); 14] = [
     ("Finished", "Finished"),
     ("Completed", "Completed"),
     ("Pending", "Pending"),
@@ -553,6 +553,7 @@ const STATES: [(&str, &str); 13] = [
     ("Timeout", "Timed out"),
     ("Timed out", "Timed out"),
     ("Stale", "Stale"),
+    ("No answer", "No answer"),
 ];
 
 /// Why `send_to_phone` had no phone to send to: how the core begins to tell the agent, and what that means for the person.

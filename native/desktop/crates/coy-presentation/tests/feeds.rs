@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use coy_presentation::asking::{self, CommandReply, ShellPromptOutcome};
 use coy_presentation::{
     Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, Pace, PresentationModel, Queued,
     Remedy, Route, Row, RunPart, RunState, SentCard, StepCount, Tone, ToolCard,
@@ -1223,4 +1224,52 @@ async fn a_call_that_sent_nothing_names_its_files_and_says_why() {
     assert_eq!(card.summary_text, "app.apk, b.txt");
     assert!(card.detail_line.contains("No phone is paired"), "{card:?}");
     assert_eq!(peer.stands("k"), "NotSent(\"declined\") 0");
+}
+
+#[tokio::test]
+async fn a_command_that_asks_marks_its_conversation_until_it_has_its_answer() {
+    let mut peer = Peer::open().await;
+    let prompt = json!({ "promptId": "p1", "threadId": "t", "originThreadId": "a", "taskId": "b1", "command": "sudo make install", "cwd": "/w",
+        "question": "[sudo] password for me:", "kind": "password", "interactive": true, "canRunInteractively": false, "askedAt": 5 });
+    let section = |revision: u64, prompts: Json| json!({ "section": "shellPrompts", "revision": revision, "value": { "prompts": prompts } });
+    peer.send("app", 1, "app/snapshot", json!({ "sections": [section(1, json!([]))] }));
+    peer.send("app", 2, "shell/prompts/updated", section(2, json!([prompt])));
+    // The agent's own session is told as well, in either order.
+    let mut told = [timeout(WAIT, peer.changes.recv()).await.unwrap().unwrap(), timeout(WAIT, peer.changes.recv()).await.unwrap().unwrap()];
+    told.sort_by_key(|change| change.thread_id.clone());
+    assert_eq!(
+        told.each_ref().map(|change| (change.thread_id.as_deref(), change.approvals_changed, change.lanes_changed)),
+        [(Some("a"), true, false), (Some("t"), true, true)]
+    );
+    assert!(peer.model.lanes()[0].awaiting_question);
+    let asking = peer.model.asking();
+    assert_eq!((asking.len(), asking[0].question.as_str()), (1, "[sudo] password for me:"));
+
+    let before = async { asking::lines_before(&*peer.client, &asking[0]).await };
+    let (lines, _) = tokio::join!(before, async {
+        let ends = |next: u64, text: &str| json!({ "found": true, "running": true, "status": "running", "text": text, "offset": 0, "nextOffset": next, "truncated": true });
+        // It is asked again while there is nothing yet.
+        reply(&peer.conn, "thread/backgroundTerminals/output", ends(0, "")).await;
+        let end = reply(&peer.conn, "thread/backgroundTerminals/output", ends(5_000, "")).await;
+        assert_eq!((end["threadId"].as_str(), end["taskId"].as_str()), (Some("a"), Some("b1")));
+        let tail = reply(&peer.conn, "thread/backgroundTerminals/output", ends(5_000, "install -m 755 coy /usr/bin\n[sudo] password for me: ")).await;
+        assert_eq!(tail["offset"], 904);
+    });
+    assert_eq!(lines, ["install -m 755 coy /usr/bin"]);
+
+    let secret = CommandReply::Secret("hunter2".into());
+    let (taken, sent) = tokio::join!(
+        peer.model.reply_to_command("p1", &secret),
+        reply(&peer.conn, "shell/prompt/provideSecret", json!({ "outcome": "accepted", "ended": { "promptId": "p1", "reason": "answered" } }))
+    );
+    assert_eq!((taken.unwrap().outcome, sent), (ShellPromptOutcome::Accepted, json!({ "promptId": "p1", "secret": "hunter2" })));
+    peer.send("app", 3, "shell/prompts/updated", section(3, json!([])));
+    timeout(WAIT, async {
+        while !peer.model.asking().is_empty() {
+            peer.changes.recv().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!peer.model.lanes()[0].awaiting_question);
 }

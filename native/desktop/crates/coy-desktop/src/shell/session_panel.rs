@@ -135,6 +135,7 @@ impl Shell {
         let model = self.core.as_ref().map(|core| core.model.clone());
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         let approvals = model.as_ref().map(|model| model.approvals()).unwrap_or_default();
+        let asking = model.as_ref().map(|model| model.asking()).unwrap_or_default();
         let search = SessionSearch::of(cx);
         let (needles, marked) = (search.read(cx).needles().to_vec(), search.read(cx).marked);
         let listed: Vec<_> = listed.iter().filter_map(|id| self.sessions.get(id)).collect();
@@ -147,7 +148,15 @@ impl Shell {
             .map(|(summary, at)| {
                 let lane = lanes.iter().find(|lane| lane.thread_id == summary.id.as_str());
                 let project = self.place_of(summary, cx).folder().filter(|_| named).map(project::name);
-                let line = self.session_line(summary, project, lane, listing::marks(summary, lane, &approvals), &needles, app, cx);
+                let line = self.session_line(
+                    summary,
+                    project,
+                    lane,
+                    listing::marks(summary, lane, &approvals).and_commands(summary.id.as_str(), &asking),
+                    &needles,
+                    app,
+                    cx,
+                );
                 // The open session has the wash of a chosen line, so the mark of the arrows is a ring.
                 let ring = || div().absolute().top_0().left_0().right_0().bottom(px(1.)).rounded(app.radius_lg).border_1().border_color(app.border_strong);
                 div().relative().w_full().child(line).children((marked == Some(at)).then(ring)).into_any_element()
