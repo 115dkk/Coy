@@ -26,4 +26,6 @@ The owner keeps instructions for how Claude writes Korean as a plugin: a skill w
 
 - An older Coy keeps both keys and passes over them: it sends the layer's own text, and every model has the plugin.
 - A core that knows the keys keeps them when a program that does not know them saves the layer, since a key that is not sent is left as it is.
+- A tool that the conversation has called removed is told as added when its model comes back, also where the new prompt lists it. Without that the last word on it would be the wrong one.
+- A hook on `Stop` speaks to the conversation of a person alone, as in Claude Code. The report of an agent is a matter for `SubagentStop`.
 - A skill can be long. It stands in the cached part of the prompt, and is paid for once in a conversation and again when the model changes.
