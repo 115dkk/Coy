@@ -868,12 +868,7 @@ impl Composer {
             Some(route) => plan.set(route.provider.as_deref(), &route.model, cx),
             None => plan.set(None, "", cx),
         });
-        // A task that is being started has a folder and a model already, and its own figure soon.
-        let begins = self.place.as_ref().filter(|_| self.draft && !self.in_form && !self.starting).map(|place| Begins {
-            folder: place.folder().map(str::to_owned),
-            model: route.as_ref().and_then(|route| Some((route.provider.clone()?, route.model.clone()))),
-        });
-        self.start.update(cx, |line, cx| line.set(begins, cx));
+        self.follow_start(cx);
         let was_known = self.cache.read(cx).is_known();
         let known = cache.is_some();
         self.cache.update(cx, |line, cx| line.set(cache, context.map_or(0, |context| context.used), cx));
@@ -881,6 +876,15 @@ impl Composer {
             self.context = context;
             cx.notify();
         }
+    }
+
+    /// What the task would begin with here. One that is being started has its own figure soon.
+    fn follow_start(&mut self, cx: &mut Context<Self>) {
+        let route = self.picker.read(cx).route();
+        let model = route.and_then(|route| Some((route.provider.clone()?, route.model.clone())));
+        let place = self.place.as_ref().filter(|_| self.draft && !self.in_form && !self.starting);
+        let begins = place.map(|place| Begins { folder: place.folder().map(str::to_owned), model, ultracode: self.ultracode });
+        self.start.update(cx, |line, cx| line.set(begins, cx));
     }
 
     /// The person comes back to the conversation, perhaps from what makes it smaller.
@@ -902,6 +906,7 @@ impl Composer {
     pub fn set_ultracode(&mut self, ultracode: Option<bool>, cx: &mut Context<Self>) {
         if self.ultracode != ultracode {
             self.ultracode = ultracode;
+            self.follow_start(cx);
             cx.notify();
         }
     }

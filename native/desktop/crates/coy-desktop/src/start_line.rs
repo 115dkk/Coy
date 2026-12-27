@@ -71,6 +71,8 @@ pub struct Begins {
     pub folder: Option<String>,
     /// `None` leaves the model to the core.
     pub model: Option<(String, String)>,
+    /// With what ultracode brings along; `None` leaves that to the core, too.
+    pub ultracode: Option<bool>,
 }
 
 impl Begins {
@@ -81,6 +83,9 @@ impl Begins {
         }
         if let Some((provider, model)) = &self.model {
             (params["provider"], params["model"]) = (json!(provider), json!(model));
+        }
+        if let Some(on) = self.ultracode {
+            params["ultracode"] = json!(on);
         }
         params
     }
@@ -265,15 +270,15 @@ mod tests {
 
     #[test]
     fn the_core_is_asked_for_the_chosen_folder_and_model() {
-        let begins = Begins { folder: Some("/w/app".into()), model: Some(("p".into(), "m".into())) };
-        assert_eq!(begins.params(), json!({ "cwd": "/w/app", "provider": "p", "model": "m" }));
-        assert_eq!(Begins { folder: None, model: None }.params(), json!({}));
+        let begins = Begins { folder: Some("/w/app".into()), model: Some(("p".into(), "m".into())), ultracode: Some(true) };
+        assert_eq!(begins.params(), json!({ "cwd": "/w/app", "provider": "p", "model": "m", "ultracode": true }));
+        assert_eq!(Begins { folder: None, model: None, ultracode: None }.params(), json!({}));
     }
 
     #[tokio::test]
     async fn it_is_asked_by_its_own_method() {
         let (client, conn, _) = connected().await;
-        let asked = tokio::spawn(Core::starting_context(client, Begins { folder: Some("/w/app".into()), model: None }));
+        let asked = tokio::spawn(Core::starting_context(client, Begins { folder: Some("/w/app".into()), model: None, ultracode: None }));
         let (method, params) = answered(&conn, json!({ "tokens": 9, "parts": [] })).await;
         assert_eq!((method.as_str(), params), ("thread/startingContext", json!({ "cwd": "/w/app" })));
         assert_eq!(asked.await.unwrap().unwrap()["tokens"], 9);
