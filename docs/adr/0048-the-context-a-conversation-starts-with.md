@@ -17,4 +17,6 @@ Every request carries the instructions, the lists of skills and agents, the memo
 ## Consequences
 
 - The figure follows a change of the folder or the model, and it is asked for again when its popover opens and when the person comes back from the settings.
+- A tool that is loaded when it is needed costs a line of the prompt, and a server one line for all of its tools. The line is counted for the tool or the server, so that a server that costs little is still seen.
+- The gauge of a running conversation divides the prompt by its headings, as Mixdog's does. It counts those lines as instructions, and the guidance for providers without deferred tools as skills. Both have the same sum, and a part can differ by these.
 - The first real figure is larger by the message, by what hooks add, and by the difference between the estimate and the provider's own count.

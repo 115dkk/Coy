@@ -89,11 +89,19 @@ impl Part {
     }
 }
 
+/// The list of the tools that are loaded when they are needed, in the text from `from` on. It is written last, behind the skills:
+/// what a skill says of itself is not taken for it.
+fn roster(text: &str, from: usize) -> Option<std::ops::Range<usize>> {
+    let close = "</available-deferred-tools>";
+    let start = from + text.get(from..)?.rfind("<available-deferred-tools>")?;
+    Some(start..start + text[start..].find(close)? + close.len())
+}
+
 impl StartingContext {
     /// Runs on the bulk CPU lane. Count with the local vocabulary directly, not the live gauge's
     /// asynchronous cache: there is no session to notify when a count finishes.
     pub fn measure(self, window: Option<u64>) -> Value {
-        let Self { header, origins, servers } = self;
+        let Self { header, mut origins, servers } = self;
         let provider = clean(header.get("provider"));
         let model = clean(header.get("model"));
         let vocabulary = mixdog_ai::tokenizer::vocabulary(&provider, &model);
@@ -108,6 +116,11 @@ impl StartingContext {
         }
         if before_layers < base.len() {
             rules.0.push(("model", before_layers..base.len()));
+        }
+        let stable = blocks.stable.as_deref().unwrap_or_default();
+        let listed = roster(stable, origins.stable.0.last().map_or(0, |(_, range)| range.end));
+        if let Some(range) = &listed {
+            origins.stable.0.push(("listed", range.clone()));
         }
         let env = PromptOrigins::default();
         let sources: Vec<_> = [(&blocks.base, &rules), (&blocks.stable, &origins.stable), (&blocks.core, &origins.core), (&blocks.env, &env)]
@@ -140,6 +153,18 @@ impl StartingContext {
                 _ => "",
             };
             parts.entry(key).or_default().add(item, tokens);
+        }
+        // One line for each built-in tool, and one for each server, whatever it holds.
+        if let (Some(range), Some(part)) = (listed, parts.remove("listed")) {
+            let lines: Vec<_> = stable[range].lines().filter_map(|line| line.strip_prefix("- ")).collect();
+            let weights: Vec<_> = lines.iter().map(|line| price(line).max(1.0)).collect();
+            for (line, tokens) in lines.iter().zip(starting_items(&weights, part.tokens)) {
+                let name = line.split_once(": ").map_or(*line, |(name, _)| name);
+                match name.strip_prefix("mcp__") {
+                    Some(server) => parts.entry("mcp").or_default().add(server, tokens),
+                    None => parts.entry("tools").or_default().add(name, tokens),
+                }
+            }
         }
         let rules = parts.remove("rules").unwrap_or_default().tokens + parts.remove("model").unwrap_or_default().tokens;
         let weights: Vec<_> = std::iter::once(price(base.get(..before_layers).unwrap_or_default()))

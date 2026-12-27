@@ -163,6 +163,25 @@ impl WorkflowSurface for Catalog {
     }
 }
 
+/// As servers are by default: the prompt has a line for each, and their tools are loaded when they are needed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn starting_context_counts_the_line_of_a_server_for_that_server() {
+    let (url, _, server) = spawn_mcp_http_server(vec![("list", "One."), ("read", "Two.")], None).await;
+    let mut plugin = http_server_config("github", &url);
+    plugin.plugin_id = Some("acme".into());
+    let h = harness(vec![plugin]);
+    let cwd = h._artifacts.path();
+    let scope = h.runtime.start_runtime(&cwd.to_string_lossy()).unwrap();
+    wait_server_ready(&h.hub, &scope, "github").await;
+    let answer = h.host.starting_context(cwd, "anthropic-oauth", "claude-opus-4-6", false).await.unwrap().measure(None);
+    check_totals(&answer);
+    let servers = part(&answer, "mcp")["items"].as_array().unwrap();
+    assert_eq!((servers.len(), &servers[0]["name"], &servers[0]["plugin"]), (1, &json!("github"), &json!("acme")), "{answer}");
+    assert!(servers[0]["tokens"].as_u64().unwrap() < 60, "a line, and not the tools: {answer}");
+    h.hub.close_all().await;
+    server.abort();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::disallowed_methods, reason = "test files on the test thread")]
 async fn starting_context_matches_the_composition_of_thread_start() {
@@ -187,17 +206,16 @@ async fn starting_context_matches_the_composition_of_thread_start() {
     let header = h.directory.stored_header(&id).await.unwrap();
     assert!(!header.contains_key("promptOrigins"));
     let status = crate::run_host::context_world::tests::new_thread_status(id, header).await;
-    for row in status["composition"].as_array().unwrap().iter().take(6) {
-        let sum: u64 = preview["parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|part| {
-                if row["key"] == "system" { matches!(part["key"].as_str(), Some("base" | "model" | "files" | "project")) } else { part["key"] == row["key"] }
-            })
-            .map(|p| p["tokens"].as_u64().unwrap())
-            .sum();
-        assert_eq!(row["tokens"].as_f64(), Some(sum as f64), "{row}: {preview} vs {}", status["composition"]);
+    // The gauge counts the lines of the tools that are loaded later as a part of the prompt.
+    for keys in [&["agents"][..], &["memory"], &["skills"], &["system", "tools", "mcp"]] {
+        let of = |rows: &Value| -> f64 {
+            let named = |row: &&Value| {
+                let key = row["key"].as_str().unwrap();
+                keys.contains(&key) || (keys.contains(&"system") && matches!(key, "base" | "model" | "files" | "project"))
+            };
+            rows.as_array().unwrap().iter().filter(named).map(|row| row["tokens"].as_f64().unwrap()).sum()
+        };
+        assert_eq!(of(&status["composition"]), of(&preview["parts"]), "{keys:?}: {preview} vs {}", status["composition"]);
     }
     h.hub.close_all().await;
 }
