@@ -58,7 +58,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `forget_provider_auth` — Remove stored provider authentication (one OAuth account at a time, or an API-key provider's key)
 - `set_provider_account` — Select, rename or reorder OAuth accounts; set auto-switching, policy, paid credits or `usageCap: {id, percent}` (both required; 10–90 by tens, `100` or `null` clears)
 - `set_developer_option` — Developer options (approvals, risk-gated providers); `allowAllActions` can only be turned off
-- `connect_connector` — Connect a catalog service (Notion, Linear, Gmail, …; not GitHub, which is the GitHub CLI) for the user: shows a connect card (sign-in, key sheet, or app-password dialog)
+- `connect_connector` — How to connect a catalog service (Notion, Linear, Stripe, …; not GitHub, which is the GitHub CLI)
 - `add_mcp_server` — Add an MCP server
 - `save_mcp_server` — Edit or rename an MCP server
 - `remove_mcp_server` — Remove an MCP server
@@ -415,15 +415,13 @@ markers are read with `status desktop`.
   `add_mcp_server`, `save_mcp_server`, and `remove_mcp_server` refuse plugin
   servers. Declaration problems and naming conflicts are reported as
   `declarationErrors` and `warnings`.
-- `connect_connector` is how to connect a catalog service the user asks for
-  ("Slack 연결해 줘"): it leaves a connect card in the conversation whose
-  press runs the service's sign-in, key sheet or (Gmail: app password only)
-  dialog in Desktop; nothing connects until the user presses it, so tell them to press the card and read
-  `status mcp` afterwards. For each of Gmail, Calendar and Drive, multiple
-  accounts share that connector's server and its tools select an account, so
-  a second account is another card, not another server. A Google sign-in that leaves a requested access box
-  unchecked stores no token: connect again and tick every box. `add_mcp_server` with the service URL is not the
-  sign-in flow; never use it for a catalog service.
+- `connect_connector` tells how a catalog service that the user asks for
+  ("Notion 연결해 줘") is connected in Coy; it changes nothing itself. Follow
+  its `note`: a service with a sign-in is added with `add_mcp_server` at the
+  address in the note, and the user signs in on the page that `open mcp`
+  shows; a service with a key is added there by the user, since the key must
+  not come into the conversation. Gmail, Google Calendar and Google Drive
+  cannot be connected yet. Read `status mcp` afterwards.
 - Agent permissions and connector switches change only toward less: `block`
   or `ask`, a connector off, a tool to `disabled`. An action permission
   `allow` or a connector back on is refused ("make it on the desktop");

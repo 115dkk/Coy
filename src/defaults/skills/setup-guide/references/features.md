@@ -20,13 +20,11 @@ localProvider and tidy.
 Explain first, in a sentence or two: a connector links an outside service so
 that Coy and its agents can read and act in it. Then suggest by what the user does, only these:
 
-- Gmail: needs a Google app password, which needs 2-Step Verification on the
-  Google account; the connect window opens the app-password page in the
-  browser.
-- Google Calendar and Google Drive: both use the Google sign-in.
 - Notion, Linear or Jira.
 
 GitHub is not a connector; it is the signed-in GitHub CLI of Git & GitHub.
 
-Connect one with `connect_connector`. It only leaves a card: tell the user to
-press it, then confirm with `status mcp`.
+Gmail, Google Calendar and Google Drive cannot be connected yet.
+
+`connect_connector` tells how one is connected. Follow its note, then confirm
+with `status mcp`.
