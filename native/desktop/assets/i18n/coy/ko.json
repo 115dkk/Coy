@@ -1740,5 +1740,11 @@
   "No unstaged changes.": "스테이징하지 않은 변경 사항 없음",
   "No usage in this period.": "이 기간의 사용 기록 없음",
   "No usage recorded yet.": "사용량 기록 없음",
-  "This pull request has no reported checks yet.": "보고된 검사 없음"
+  "This pull request has no reported checks yet.": "보고된 검사 없음",
+  "No items to delete.": "삭제할 항목 없음",
+  "{{count}} removed": "{{count}}개 삭제됨",
+  "{{count}} removed_other": "{{count}}개 삭제됨",
+  "Items no longer needed": "필요 없는 항목",
+  "Delete {{items}} ({{size}})": "{{items}}({{size}}) 삭제",
+  "Worktrees with uncommitted files that stay: {{n}}": "커밋되지 않은 파일이 있어 삭제하지 않는 워크트리 {{n}}개"
 }

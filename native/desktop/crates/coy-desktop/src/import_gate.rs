@@ -227,6 +227,9 @@ pub struct DesktopPrefs {
     /// run. Written only when there are some.
     #[serde(deserialize_with = "awaited_leniently", skip_serializing_if = "BTreeMap::is_empty")]
     pub automations: BTreeMap<String, Awaited>,
+    /// The last deletion of stored data whose end was on the screen (`storage.rs`), by its id: the core tells of it until there is another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub storage_run_seen: Option<String>,
     /// Keys this version does not know, kept across saves.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -804,6 +807,16 @@ mod tests {
         assert!(!DesktopPrefs::load(&path).hide_message_rail);
         assert_eq!(saved(&DesktopPrefs { hide_message_rail: true, ..Default::default() })["hideMessageRail"], true);
         assert!(DesktopPrefs::load(&path).hide_message_rail);
+    }
+
+    #[test]
+    fn the_end_of_a_deletion_that_was_seen_is_remembered_across_runs() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("desktop.json");
+        DesktopPrefs::default().save(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("storageRunSeen"));
+        DesktopPrefs { storage_run_seen: Some("run-1".into()), ..Default::default() }.save(&path).unwrap();
+        assert_eq!(DesktopPrefs::load(&path).storage_run_seen.as_deref(), Some("run-1"));
     }
 
     #[test]

@@ -96,6 +96,9 @@ const CONTEXT_KEYS: &[&str] = &[
     "Model rule: Provider",
     "Model rule: Response language",
     "Model rule: Applies to",
+    "Settings: Storage",
+    "Storage: Total",
+    "Storage: and {{n}} more",
 ];
 
 pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
@@ -125,6 +128,7 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
         ("Searched {{count}} times", "Searched {{count}} time"),
         ("{{count}} calls", "{{count}} call"),
         ("{{count}} calls failed", "{{count}} call failed"),
+        ("{{count}} unmerged commits", "{{count}} unmerged commit"),
         ("Partly undone, and {{count}} files were left as they are", "Partly undone, and {{count}} file was left as it is"),
         ("Partly reapplied, and {{count}} files were left as they are", "Partly reapplied, and {{count}} file was left as it is"),
         ("Nothing was undone, and {{count}} files were left as they are", "Nothing was undone, and {{count}} file was left as it is"),

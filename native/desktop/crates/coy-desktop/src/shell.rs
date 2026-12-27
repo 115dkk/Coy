@@ -503,7 +503,7 @@ impl Shell {
             Told::Attached => self.has_core(window, cx),
             Told::Detached => self.lose_core(window, cx),
             Told::Imported => self.gate = None,
-            Told::App(notification) if notification.method.starts_with("reach/") => {
+            Told::App(notification) if ["reach/", "storage/"].iter().any(|page| notification.method.starts_with(page)) => {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.told(notification, window, cx));
                 }
