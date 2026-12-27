@@ -207,10 +207,10 @@ async fn stop_stop_failure_and_session_end_send_what_node_does() {
     // continued this turn (owner-approved difference from Node, B-5).
     let (bus, hub) = wired(dir.path(), "Stop", None, &[json!(json!({"decision": "block", "reason": "go on"}).to_string())]).await;
     assert!(bus.bind_transcripts(Arc::new(Exported)).is_ok());
-    let answer = bus.stop("s1", &cwd, &common(), false).await;
+    let answer = bus.stop("s1", &cwd, &common(), false, Some("All done.")).await;
     assert!(answer.blocked);
     assert_eq!(answer.reason.as_deref(), Some("go on"));
-    assert_eq!(received(&hub).await, json!([payload("Stop", &cwd, json!({"stop_hook_active": false}))]));
+    assert_eq!(received(&hub).await, json!([payload("Stop", &cwd, json!({"stop_hook_active": false, "last_assistant_message": "All done."}))]));
     hub.close_all().await;
 
     let dir = tempfile::tempdir().unwrap();

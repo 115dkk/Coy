@@ -1476,7 +1476,7 @@ impl PreparedOutside {
         if state.cancel.is_cancelled() {
             return state.stopped().await;
         }
-        let state = match state.stop_hooks().await {
+        let state = match state.stop_hooks(&result.content).await {
             Ok(state) => state,
             Err(step) => return step,
         };
@@ -1565,13 +1565,14 @@ impl PreparedOutside {
 
     /// Stop / SubagentStop hook enforcement: a blocking hook continues the turn within the turn's continuation budget.
     #[allow(clippy::result_large_err, reason = "the run's outcome, moved out once")]
-    async fn stop_hooks(mut self: Box<Self>) -> SettleStep {
+    async fn stop_hooks(mut self: Box<Self>, answer: &str) -> SettleStep {
         let Some(hooks) = &self.hooks else { return Ok(self) };
         let active = self.stop_continuations > 0;
+        let answer = Some(answer).filter(|answer| !answer.trim().is_empty());
         let verdict = tokio::select! {
             biased;
             () = self.cancel.cancelled() => None,
-            verdict = hooks.on_stop(active) => Some(verdict),
+            verdict = hooks.on_stop(active, answer) => Some(verdict),
         };
         let Some(verdict) = verdict else {
             return Err(self.stopped().await);
@@ -1629,7 +1630,7 @@ impl PreparedOutside {
             && !state.cancel.is_cancelled()
             && !state.signal.is_aborted()
         {
-            let verdict = hooks.on_stop(state.stop_continuations > 0).await;
+            let verdict = hooks.on_stop(state.stop_continuations > 0, None).await;
             hooks.stop_settled(false);
             match verdict {
                 StopVerdict::Proceed => {}

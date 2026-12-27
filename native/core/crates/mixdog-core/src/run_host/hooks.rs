@@ -59,9 +59,10 @@ pub trait PostToolDispatch: Send + Sync {
     async fn post_failure(&self, event: &PostToolEvent) -> Option<String>;
     async fn post_batch(&self, session_id: &str, cwd: &str, tool_count: usize) -> Option<BatchDecision>;
     /// `Stop`, with `stop_hook_active` set on every continuation a block already made in the turn.
-    async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool) -> StopDecision;
+    /// `answer` is the text the turn ends with, where it is known.
+    async fn stop(&self, session_id: &str, cwd: &str, stop_hook_active: bool, answer: Option<&str>) -> StopDecision;
     /// `SubagentStop` of a worker's turn the model ended, with the same `stop_hook_active` rule as `Stop`.
-    async fn subagent_stop(&self, session_id: &str, cwd: &str, agent_type: &str, stop_hook_active: bool) -> StopDecision;
+    async fn subagent_stop(&self, session_id: &str, cwd: &str, agent_type: &str, stop_hook_active: bool, answer: Option<&str>) -> StopDecision;
 }
 
 /// The worker sessions whose spawn turn is running (`SubagentStart` to the spawn's end), each with whether a
@@ -203,16 +204,16 @@ impl ToolHooks for SessionToolHooks {
 
     /// A block with a reason continues an attended turn; a block without one, or in an unattended
     /// session, is ignored with a warning.
-    async fn on_stop(&self, stop_hook_active: bool) -> StopVerdict {
+    async fn on_stop(&self, stop_hook_active: bool, answer: Option<&str>) -> StopVerdict {
         // Every turn the model ended fires `Stop`, a worker's included (Node's turn settlement).
-        let stopped = self.dispatch.stop(&self.session_id, &self.cwd, stop_hook_active).await;
+        let stopped = self.dispatch.stop(&self.session_id, &self.cwd, stop_hook_active, answer).await;
         let verdict = stop_verdict("Stop", stopped, self.unattended);
         // A worker's turn end is also its `SubagentStop`, asked here so that a block continues the worker under the same
         // cap as `Stop`; `HookSubagentEvents::stop` then leaves that event to the loop. It is asked whatever `Stop`
         // answered: a `Stop` block the loop cannot honour ends the turn, and nothing else fires it for a restored worker.
         let Some(agent) = &self.worker else { return verdict };
         self.asked.store(true, std::sync::atomic::Ordering::SeqCst);
-        let decided = self.dispatch.subagent_stop(&self.session_id, &self.cwd, agent, stop_hook_active).await;
+        let decided = self.dispatch.subagent_stop(&self.session_id, &self.cwd, agent, stop_hook_active, answer).await;
         if matches!(verdict, StopVerdict::Continue(_)) || !decided.blocked { verdict } else { stop_verdict("SubagentStop", decided, false) }
     }
 
@@ -340,12 +341,12 @@ mod tests {
             self.seen.lock().unwrap().push(event.clone());
             self.answer.lock().unwrap().clone()
         }
-        async fn stop(&self, _: &str, _: &str, stop_hook_active: bool) -> StopDecision {
+        async fn stop(&self, _: &str, _: &str, stop_hook_active: bool, _: Option<&str>) -> StopDecision {
             let mut stop = self.stop.lock().unwrap();
             stop.1.push(stop_hook_active);
             stop.0.clone()
         }
-        async fn subagent_stop(&self, _: &str, _: &str, agent_type: &str, stop_hook_active: bool) -> StopDecision {
+        async fn subagent_stop(&self, _: &str, _: &str, agent_type: &str, stop_hook_active: bool, _: Option<&str>) -> StopDecision {
             let mut stop = self.subagent_stop.lock().unwrap();
             stop.1.push((agent_type.to_owned(), stop_hook_active));
             stop.0.clone()
@@ -402,15 +403,15 @@ mod tests {
     async fn a_stop_block_continues_only_an_attended_turn_and_only_with_a_reason() {
         let fake = Arc::new(Fake::default());
         let h = hooks(&fake);
-        assert_eq!(h.on_stop(false).await, StopVerdict::Proceed);
+        assert_eq!(h.on_stop(false, None).await, StopVerdict::Proceed);
         fake.stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some(" keep going ".into()) };
-        assert_eq!(h.on_stop(true).await, StopVerdict::Continue("keep going".into()));
+        assert_eq!(h.on_stop(true, None).await, StopVerdict::Continue("keep going".into()));
         assert_eq!(fake.stop.lock().unwrap().1, [false, true]);
         fake.stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("  ".into()) };
-        assert!(matches!(h.on_stop(false).await, StopVerdict::Ignored { .. }));
+        assert!(matches!(h.on_stop(false, None).await, StopVerdict::Ignored { .. }));
         fake.stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("r".into()) };
         let unattended = SessionToolHooks::new("s1", Path::new("/work"), fake.clone(), true);
-        assert!(matches!(unattended.on_stop(false).await, StopVerdict::Ignored { .. }));
+        assert!(matches!(unattended.on_stop(false, None).await, StopVerdict::Ignored { .. }));
     }
 
     /// A worker's turn end fires `Stop` as any turn's does (its block ignored in the unattended worker) and `SubagentStop`
@@ -423,14 +424,14 @@ mod tests {
         events.start("reviewer", "worker-s1", "t");
         let worker = worker_hooks("worker-s1", &fake);
         fake.subagent_stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some(" run the tests ".into()) };
-        assert_eq!(worker.on_stop(false).await, StopVerdict::Continue("run the tests".into()));
+        assert_eq!(worker.on_stop(false, None).await, StopVerdict::Continue("run the tests".into()));
         worker.stop_settled(true);
         // A blocked stop the loop honoured is not one the hooks let happen: a worker that then fails still fires the
         // terminal event.
         assert!(!accepted("worker-s1"));
         fake.subagent_stop.lock().unwrap().0 = StopDecision::default();
         fake.stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("more".into()) };
-        assert!(matches!(worker.on_stop(true).await, StopVerdict::Ignored { .. }), "the unattended worker's Stop block is ignored");
+        assert!(matches!(worker.on_stop(true, None).await, StopVerdict::Ignored { .. }), "the unattended worker's Stop block is ignored");
         worker.stop_settled(false);
         assert_eq!(fake.stop.lock().unwrap().1, [false, true], "Stop is asked for every worker turn end");
         assert_eq!(fake.subagent_stop.lock().unwrap().1, [("reviewer".to_owned(), false), ("reviewer".to_owned(), true)]);
@@ -449,7 +450,7 @@ mod tests {
         events.start("reviewer", "worker-s3", "t");
         let worker = worker_hooks("worker-s3", &fake);
         fake.subagent_stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("again".into()) };
-        assert_eq!(worker.on_stop(true).await, StopVerdict::Continue("again".into()));
+        assert_eq!(worker.on_stop(true, None).await, StopVerdict::Continue("again".into()));
         worker.stop_settled(false);
         assert!(accepted("worker-s3"));
         SPAWN_RUNS.lock().unwrap().remove("worker-s3");
@@ -468,12 +469,12 @@ mod tests {
         assert_eq!(worker_agent(&header(json!({"owner": "user", "agent": "lead"}))), None);
         let restored = SessionToolHooks::new("restored-s5", Path::new("/work"), fake.clone(), true).worker(agent);
         fake.subagent_stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("finish the review".into()) };
-        assert_eq!(restored.on_stop(false).await, StopVerdict::Continue("finish the review".into()));
+        assert_eq!(restored.on_stop(false, None).await, StopVerdict::Continue("finish the review".into()));
         restored.stop_settled(true);
         assert_eq!(fake.subagent_stop.lock().unwrap().1, [("reviewer".to_owned(), false)]);
         assert!(!SPAWN_RUNS.lock().unwrap().contains_key("restored-s5"), "no spawn of it to deduplicate against");
         let lead = SessionToolHooks::new("lead-s5", Path::new("/work"), fake.clone(), false).worker(None);
-        assert_eq!(lead.on_stop(false).await, StopVerdict::Proceed);
+        assert_eq!(lead.on_stop(false, None).await, StopVerdict::Proceed);
         assert_eq!(fake.subagent_stop.lock().unwrap().1.len(), 1, "a session that is not a worker asks Stop only");
     }
 
@@ -484,7 +485,7 @@ mod tests {
         let fake = Arc::new(Fake::default());
         let worker = SessionToolHooks::new("restored-s6", Path::new("/work"), fake.clone(), false).worker(Some("reviewer".to_owned()));
         fake.stop.lock().unwrap().0 = StopDecision { blocked: true, reason: Some("keep going".into()) };
-        assert_eq!(worker.on_stop(true).await, StopVerdict::Continue("keep going".into()));
+        assert_eq!(worker.on_stop(true, None).await, StopVerdict::Continue("keep going".into()));
         assert_eq!(fake.subagent_stop.lock().unwrap().1, [("reviewer".to_owned(), true)]);
     }
 
@@ -517,7 +518,7 @@ mod tests {
         for run in [exit2, bare] {
             let parsed = parse_handler_output(&run, "SubagentStop");
             fake.subagent_stop.lock().unwrap().0 = StopDecision { blocked: parsed.block, reason: parsed.reason };
-            match worker.on_stop(false).await {
+            match worker.on_stop(false, None).await {
                 StopVerdict::Ignored { message: warning, notice } => {
                     assert!(warning.contains("without a reason"), "{warning}");
                     assert_eq!(notice.code, "stop-hook-no-reason");
@@ -560,9 +561,9 @@ mod tests {
         events.start("reviewer", "worker-bus", "t");
         let header = json!({"owner": "agent", "agent": "reviewer"}).as_object().unwrap().clone();
         let worker = SessionToolHooks::new("worker-bus", dir.path(), dispatch, true).worker(worker_agent(&header));
-        assert_eq!(worker.on_stop(false).await, StopVerdict::Continue("run the tests".into()));
+        assert_eq!(worker.on_stop(false, None).await, StopVerdict::Continue("run the tests".into()));
         worker.stop_settled(true);
-        match worker.on_stop(true).await {
+        match worker.on_stop(true, None).await {
             StopVerdict::Ignored { message: warning, notice } => {
                 assert!(warning.contains("from stop"), "{warning}");
                 assert_eq!(notice.code, "stop-hook-unattended");

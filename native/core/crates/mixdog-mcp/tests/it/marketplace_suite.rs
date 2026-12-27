@@ -289,7 +289,7 @@ async fn owner_marketplaces_run_real_command_hooks() {
     let transcript = cwd.join("test.jsonl");
     fs::write(&transcript, "{\"t\":\"session\"}\n{\"t\":\"compacted\",\"messages\":[{\"role\":\"assistant\",\"content\":\"한국어 — 답변\"}]}\n").unwrap();
     let common = HookCommon { transcript_path: Some(transcript.to_string_lossy().into_owned()), ..common };
-    let stop = bus.stop("s", cwd, &common, false).await;
+    let stop = bus.stop("s", cwd, &common, false, None).await;
     assert!(stop.blocked, "{stop:?}");
 }
 

@@ -90,6 +90,7 @@ async fn a_stop_block_continues_the_turn_with_its_reason() {
     assert_eq!(output.iterations, 2);
     assert_eq!(*hook.asked.lock().unwrap(), [false, true]);
     assert_eq!(*hook.settled.lock().unwrap(), [true, false]);
+    assert_eq!(*hook.answers.lock().unwrap(), [Some("first".to_owned()), Some("second".to_owned())], "each time the answer it was about");
     let second = wire_dump(&h.provider.requests()[1]);
     assert_eq!(second[..2], ["User:go", "Assistant:first"]);
     assert!(second[2].contains("Stop hook: run the tests"), "{second:?}");
@@ -128,6 +129,7 @@ async fn a_turn_ending_on_a_refusal_asks_the_stop_hooks_once_and_ignores_a_block
     assert_eq!(output.iterations, 2);
     assert_eq!(*hook.asked.lock().unwrap(), [false]);
     assert_eq!(*hook.settled.lock().unwrap(), [false], "a block of a turn that cannot go on ends it");
+    assert_eq!(*hook.answers.lock().unwrap(), [None]);
     let warned = h.observer.events().iter().any(|e| {
         matches!(
             e,
@@ -230,7 +232,9 @@ async fn terminal_steering_keeps_the_ended_answer_and_resumes() {
 #[tokio::test]
 async fn output_limit_ladder_escalates_once_then_resumes_then_ends() {
     let cut = |t: &str| turn(vec![text(t), done(StopReason::MaxTokens)]);
-    let h = Harness::new(vec![cut("aa"), cut("bb"), turn(vec![text("cc"), done(StopReason::EndTurn)])]);
+    let mut h = Harness::new(vec![cut("aa"), cut("bb"), turn(vec![text("cc"), done(StopReason::EndTurn)])]);
+    let hook = Arc::new(StopHook::new(0, ""));
+    h.hooks = Some(hook.clone());
     let mut cfg = config();
     cfg.escalated_max_output_tokens = Some(8_000);
     let output = finish(h.run(cfg, vec![], vec![AgentMessage::user("go")])).await;
@@ -252,6 +256,7 @@ async fn output_limit_ladder_escalates_once_then_resumes_then_ends() {
     );
     assert_eq!(output.response.content, "bbcc");
     assert_eq!(output.response.history_text(), "cc");
+    assert_eq!(*hook.answers.lock().unwrap(), [Some("bbcc".to_owned())], "a hook reads the whole of an answer that was cut");
 }
 
 #[tokio::test]
