@@ -413,6 +413,13 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+      # The Noto faces are pinned by size and digest in the provisioner, whose server answers 503 on some days.
+      - name: Restore the Noto fonts
+        id: noto-fonts
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/fonts
+          key: noto-fonts-${{ hashFiles('src/runtime/office/portable/font-provisioner.mjs') }}
       # Only the fonts: src/runtime/office/pptx-chart-styling.test.mjs measures text in
       # the deck's own faces through the system's fonts (Liberation for Arial, Carlito for
       # Calibri, NanumGothic for Hangul), and the Noto faces come from the runtime's own
@@ -440,6 +447,12 @@ jobs:
             sleep $((attempt * 10))
           done
           exit 1
+      - name: Save the Noto fonts
+        if: github.event_name != 'pull_request' && inputs.gate != 'release' && matrix.shard == 1 && steps.noto-fonts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/share/fonts
+          key: ${{ steps.noto-fonts.outputs.cache-primary-key }}
       - name: Run the default test lane (shard ${{ matrix.shard }}/${{ matrix.of }})
         shell: bash
         env:
