@@ -328,7 +328,7 @@ fn a_document_saved_as_a_named_output_leaves_no_working_copy_beside_it() {
     let operations = json!([{ "op": "replace_text", "find": "2025년", "replace": "2026년" }]);
     assert_eq!(office.call(json!({ "action": "batch", "session": session, "operations": operations }))["ok"], true);
     office.call(json!({ "action": "save", "session": session, "output": "filled.hwp" }));
-    assert_eq!(files(&office), ["filled.hwp", "form.hwpx", "form.coy-edit.hwpx"]);
+    assert_eq!(files(&office), ["filled.hwp", "form.coy-edit.hwpx", "form.hwpx"]);
     let finished = office.call(json!({ "action": "finalize", "session": session }));
     assert_eq!(finished["finalized"], true, "{finished}");
     assert_eq!(files(&office), ["filled.hwp", "form.hwpx"]);
