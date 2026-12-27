@@ -10,6 +10,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Given
 import dev.dkk115.coy.model.Handing
@@ -25,6 +26,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Step
 import dev.dkk115.coy.model.Tone
@@ -45,6 +47,7 @@ import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
 import dev.dkk115.coy.model.NoWay as ModelNoWay
+import dev.dkk115.coy.model.Passage as ModelPassage
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
@@ -266,6 +269,24 @@ internal fun ConversationState.toModel(): About = About(
     ultracode = ultracode,
     runs = runs.filter { it.state == RunState.RUNNING }.map { it.toModel() },
 )
+
+internal fun Found.toModel(computer: String) = Shelf(sessions.map { it.toModel(computer) }, next)
+
+internal fun FoundSession.toModel(computer: String): FoundTask {
+    val name = title.ifEmpty { begins }
+    return FoundTask(
+        SessionRef(computer, id),
+        name,
+        begins
+            .takeIf {
+                it != name
+            }.orEmpty(),
+        folder,
+        activeAt,
+        archived,
+        passage?.let { ModelPassage(it.text, it.byPerson) },
+    )
+}
 
 private fun Run.toModel() = ModelRun(id, name, done.place(), all.place(), failed.place(), since)
 

@@ -169,6 +169,29 @@ pub struct SessionItem {
     pub goes_on_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FoundSession {
+    pub id: String,
+    pub title: String,
+    pub begins: String,
+    pub folder: Option<String>,
+    pub active_at: i64,
+    pub archived: bool,
+    pub passage: Option<Passage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Passage {
+    pub text: String,
+    pub by_person: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Found {
+    pub sessions: Vec<FoundSession>,
+    pub next: Option<String>,
+}
+
 /// So many steps are done, of those that were not dropped.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HowFar {
@@ -1004,6 +1027,27 @@ impl From<core::CoreInfo> for CoreInfo {
         };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
         Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
+    }
+}
+
+impl From<core::FoundSession> for FoundSession {
+    fn from(session: core::FoundSession) -> Self {
+        let core::FoundSession { id, title, begins, folder, active_at, archived, passage } = session;
+        Self { id, title, begins, folder, active_at, archived, passage: passage.map(Into::into) }
+    }
+}
+
+impl From<core::Passage> for Passage {
+    fn from(passage: core::Passage) -> Self {
+        let core::Passage { text, by_person } = passage;
+        Self { text, by_person }
+    }
+}
+
+impl From<core::Found> for Found {
+    fn from(found: core::Found) -> Self {
+        let core::Found { sessions, next } = found;
+        Self { sessions: sessions.into_iter().map(Into::into).collect(), next }
     }
 }
 

@@ -43,6 +43,9 @@ class FakeCore {
     var onStopRun: suspend (String) -> Unit = {}
     var onArchive: suspend () -> Unit = {}
     var onUnarchive: suspend () -> Unit = {}
+    var onArchived: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
+    var onCompact: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
 
     /** The computer's settings: a page as it is asked for, and what becomes of a change. */
@@ -148,6 +151,25 @@ class FakeCore {
         override suspend fun unarchive(session: String) {
             asked += "unarchive $session"
             onUnarchive()
+        }
+
+        override suspend fun archivedSessions(after: String?): Found {
+            asked += "archived $after"
+            return onArchived(after)
+        }
+
+        override suspend fun search(words: String): List<FoundSession> {
+            asked += "search $words"
+            return onSearch(words)
+        }
+
+        override suspend fun compact(session: String) {
+            asked += "compact $session"
+            onCompact()
+        }
+
+        override suspend fun renameConversation(session: String, title: String) {
+            asked += "rename $session $title"
         }
 
         override suspend fun models(): List<Provider> = onModels()

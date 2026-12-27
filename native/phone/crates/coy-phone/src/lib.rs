@@ -29,9 +29,9 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
-    FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate,
-    Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit,
-    SessionItem, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
+    FileRefusal, Found, FoundSession, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork,
+    Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
+    Run, RunState, SessionEdit, SessionItem, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -249,6 +249,31 @@ impl CoreConnection {
     pub async fn more_sessions(&self) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.more_sessions().await }).await
+    }
+
+    /// Archived sessions, the newest first.
+    pub async fn archived_sessions(&self, after: Option<String>) -> Result<Found, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.archived_sessions(after.as_deref()).await }).await?.into())
+    }
+
+    /// Sessions in which this was said, archived ones among them, in the order of the core.
+    pub async fn search(&self, words: String) -> Result<Vec<FoundSession>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let sessions = run(async move { connection.search(&words).await }).await?;
+        Ok(sessions.into_iter().map(Into::into).collect())
+    }
+
+    /// Puts a summary in place of what was said so far, at the end of the turn if one runs.
+    pub async fn compact(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.compact(&session).await }).await
+    }
+
+    /// Names a conversation. A blank name changes nothing.
+    pub async fn rename_conversation(&self, session: String, title: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.rename(&session, &title).await }).await
     }
 
     /// Hides this session at once and restores it if the core refuses.

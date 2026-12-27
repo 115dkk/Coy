@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -89,7 +87,9 @@ import dev.dkk115.coy.ui.parts.LinkAdvice
 import dev.dkk115.coy.ui.parts.LinkLine
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Notice
+import dev.dkk115.coy.ui.parts.Offers
 import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.Renaming
 import dev.dkk115.coy.ui.parts.StepRing
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TroubleCard
@@ -130,6 +130,8 @@ data class HomeActions(
     val older: () -> Unit = {},
     val connectAgain: (String) -> Unit = {},
     val settings: () -> Unit = {},
+    /** The page on which tasks are looked for. */
+    val find: () -> Unit = {},
     /** Connects the phone with a computer, a new one or one that does not know it any more. */
     val connect: () -> Unit = {},
     /** Has the phone ask whether the app may use the local network, or opens its settings. */
@@ -139,6 +141,7 @@ data class HomeActions(
     /** The files that pass between the phone and a computer. */
     val files: (String) -> Unit = {},
     val archive: (Session) -> Unit = {},
+    val rename: (SessionRef, String) -> Unit = { _, _ -> },
     /** Brings the conversation back that was archived last. */
     val takeBack: () -> Unit = {},
     val archivedSeen: () -> Unit = {},
@@ -256,6 +259,7 @@ private fun Head(home: Home, actions: HomeActions) {
             // One that is over has a card of its own, with what to do.
             home.computers.filter { !it.there && !it.isOver() }.forEach { LinkLine(it) }
         }
+        if (home.computers.any { it.there }) IconAct(Icons.Search, text(R.string.find_tasks), actions.find, tint = Coy.colors.muted)
         IconAct(Icons.Sliders, text(R.string.settings), actions.settings, tint = Coy.colors.muted)
     }
 }
@@ -273,6 +277,8 @@ private fun Entries(
 ) {
     val resources = LocalResources.current
     val core = remember(resources) { CoreText(resources) }
+    var renames by remember { mutableStateOf<Session?>(null) }
+    renames?.let { one -> Renaming(one.title, { actions.rename(one.ref, it) }, { renames = null }) }
     LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val noted = Modifier.widthIn(max = LIST).padding(horizontal = 12.dp).padding(top = 8.dp)
         if (trouble != null) item("trouble") { TroubleCard(trouble, actions.troubleRead, moving().then(noted)) }
@@ -340,19 +346,22 @@ private fun Entries(
             item("working") { GroupName(text(R.string.working), moving().widthIn(max = LIST), home.working.size + home.starting.size) }
             items(home.starting, key = { "starting/${it.id}" }) { Starting(it, home.computer(it.computer), { actions.openStarting(it.id) }, moving()) }
             items(home.working, key = { it.ref.key() }) { session ->
-                WorkingEntry(session, home, core, session.ref == chosen, { actions.open(session.ref) }, moving())
+                val there = home.computer(session.ref.computer)?.there == true
+                val rename = Further(text(R.string.rename_task), Icons.Pen) { renames = session }
+                WorkingEntry(session, home, core, session.ref == chosen, { actions.open(session.ref) }, listOf(rename).takeIf { there }.orEmpty(), moving())
             }
         }
         if (home.recent.isNotEmpty()) {
             item("recent") { GroupName(text(R.string.recent), moving().widthIn(max = LIST)) }
             items(home.recent, key = { it.ref.key() }) { session ->
-                // One that is about to go on by itself is not done with.
-                val archive =
-                    Further(text(R.string.archive)) { actions.archive(session) }.takeIf {
-                        session.goesOnAt == null &&
-                            home.computer(session.ref.computer)?.there == true
-                    }
-                RecentEntry(session, home, session.ref == chosen, { actions.open(session.ref) }, archive, moving())
+                val there = home.computer(session.ref.computer)?.there == true
+                val further =
+                    listOfNotNull(
+                        Further(text(R.string.rename_task), Icons.Pen) { renames = session },
+                        // One that is about to go on by itself is not done with.
+                        Further(text(R.string.archive), Icons.Archive) { actions.archive(session) }.takeIf { session.goesOnAt == null },
+                    ).takeIf { there }.orEmpty()
+                RecentEntry(session, home, session.ref == chosen, { actions.open(session.ref) }, further, moving())
             }
         }
         if (home.more) {
@@ -416,9 +425,9 @@ private fun AskCard(ask: Ask, home: Home, actions: HomeActions, modifier: Modifi
     }
 }
 
-/** [under]: what there is to say of it, and [said] behind that, which goes on in the next of the [lines]. */
+/** [under]: what there is to say of it, and [said] behind that, which goes on in the next of the [lines]. [further]: what a long press offers. */
 @Composable
-private fun Entry(
+internal fun Entry(
     title: String,
     under: List<Fact>,
     onClick: () -> Unit,
@@ -427,7 +436,7 @@ private fun Entry(
     time: String? = null,
     said: String = "",
     lines: Int = 1,
-    further: Further? = null,
+    further: List<Further> = emptyList(),
     mark: (@Composable () -> Unit)? = null,
 ) {
     // A long press opens the menu, so that nothing is archived by a finger that has rested too long.
@@ -438,20 +447,9 @@ private fun Entry(
         modifier.widthIn(max = LIST).fillMaxWidth().padding(horizontal = 8.dp),
         shape = RoundedCornerShape(12.dp),
         plate = if (chosen) colors.plate else androidx.compose.ui.graphics.Color.Transparent,
-        further = further?.copy(act = { offers = true }),
+        further = Further(text(R.string.show_more)) { offers = true }.takeIf { further.isNotEmpty() },
     ) {
-        if (further != null) {
-            DropdownMenu(offers, { offers = false }, containerColor = if (colors.dark) colors.band else colors.base) {
-                DropdownMenuItem(
-                    { Text(further.name, style = Type.entry) },
-                    {
-                        offers = false
-                        further.act()
-                    },
-                    leadingIcon = { Glyph(Icons.Archive, size = 20.dp, tint = colors.muted) },
-                )
-            }
-        }
+        Offers(further, offers) { offers = false }
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 9.dp)) {
             if (mark != null) BesideLine(Type.entry, Modifier.padding(end = 8.dp)) { mark() }
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
@@ -472,7 +470,7 @@ private fun Session.place(home: Home): List<Fact> =
     facts(home.computer(ref.computer)?.name?.takeIf { home.several }, folder?.let(::folderName)).map { it.copy(givesWay = true) }
 
 @Composable
-private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: Boolean, onClick: () -> Unit, further: List<Further>, modifier: Modifier) {
     val resources = LocalResources.current
     val computer = home.computer(session.ref.computer)
     val there = computer?.there == true
@@ -492,7 +490,7 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
     val begins = session.begins.takeIf { state.isEmpty() }.orEmpty()
     val far = session.far
     val facts = listOfNotNull(far?.figure(Coy.colors.text)) + state.map { Fact(it) } + session.place(home)
-    Entry(session.name(), facts, onClick, modifier, chosen, said = begins) {
+    Entry(session.name(), facts, onClick, modifier, chosen, said = begins, further = further) {
         when {
             !there -> Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted)
             far != null -> StepRing(far.part, size = 16.dp, moves = session.waitsFor == null)
@@ -502,7 +500,7 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
 }
 
 @Composable
-private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: () -> Unit, archive: Further?, modifier: Modifier) {
+private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: () -> Unit, further: List<Further>, modifier: Modifier) {
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val said = session.said?.let(::plainWords) ?: session.begins
@@ -523,7 +521,7 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
         said = said.replace('\n', ' '),
         lines = 2,
         mark = goesOnAt?.let { { Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted) } },
-        further = archive,
+        further = further,
     )
 }
 

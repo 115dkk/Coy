@@ -90,6 +90,10 @@ data class UsageAsked(
     val unread: Boolean = false,
     /** The size that was chosen was not taken. */
     val unset: Boolean = false,
+    /** What was said so far can be put together now. */
+    val compacts: Boolean = false,
+    /** It was not. */
+    val uncompacted: Boolean = false,
 )
 
 @Immutable
@@ -100,6 +104,8 @@ data class UsageActions(
     val ask: () -> Unit = {},
     /** The context is to have so many tokens. */
     val size: (Long) -> Unit = {},
+    /** Puts a summary in place of what was said so far. What comes after that is done once the computer has begun. */
+    val compact: (() -> Unit) -> Unit = { done -> done() },
 )
 
 /** The times that the sheet tells count in minutes. */
@@ -155,7 +161,7 @@ internal fun UsageSheet(use: ContextUse?, plan: Plan?, asked: UsageAsked, action
         containerColor = if (colors.dark) colors.band else colors.base,
         scrimColor = colors.scrim,
         dragHandle = null,
-    ) { UsageDetail(use, plan, asked, actions) }
+    ) { UsageDetail(use, plan, asked, actions, onClose = onClose) }
 }
 
 /** [sized]: with the sizes shown. [tight]: the size that the person is being warned of. */
@@ -168,10 +174,17 @@ internal fun UsageDetail(
     modifier: Modifier = Modifier,
     sized: Boolean = false,
     tight: Long? = null,
+    onClose: () -> Unit = {},
 ) {
     val waits = plan == null && asked.asking && use?.byPlan == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 18.dp), Arrangement.spacedBy(16.dp)) {
         if (use != null) Context(use, asked.unset, actions, sized, tight)
+        if (use != null && asked.compacts) {
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                if (asked.uncompacted) Text(text(R.string.compact_failed), color = Coy.colors.danger, style = Type.body)
+                Act(text(R.string.compact), { actions.compact(onClose) }, Modifier.fillMaxWidth())
+            }
+        }
         if (use != null && (plan != null || waits)) Hairline()
         if (plan != null) {
             Left(plan, asked, actions.ask)

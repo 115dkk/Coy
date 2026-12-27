@@ -354,7 +354,7 @@ internal val SETTINGS: Map<String, Int> =
         "This server is not signed in." to R.string.core_this_server_is_not_signed_in,
         "This sign-in request was not found. Start again." to R.string.core_this_sign_in_request_was_not_found_start_again,
         "This skill is not there. Choose another one or write your own text." to R.string.core_this_skill_is_not_there_choose_another_one_or,
-        "Title" to R.string.core_title,
+        "Title" to R.string.task_name,
         "Translates, edits and polishes text." to R.string.core_translates_edits_and_polishes_text,
         "Tries to connect to {{host}} with the current settings." to R.string.core_tries_to_connect_to_host_with_the_current_settings,
         "Turn on" to R.string.core_turn_on,

@@ -1,0 +1,214 @@
+package dev.dkk115.coy.ui
+
+import android.os.Looper
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.MainActivity
+import dev.dkk115.coy.core.ContextUse
+import dev.dkk115.coy.core.FakeCore
+import dev.dkk115.coy.core.FakeCore.Companion.add
+import dev.dkk115.coy.core.FakeCore.Companion.reply
+import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
+import dev.dkk115.coy.core.FakeCore.Companion.session
+import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.core.Found
+import dev.dkk115.coy.core.FoundSession
+import dev.dkk115.coy.core.Passage
+import dev.dkk115.coy.core.PhoneFailure
+import dev.dkk115.coy.store.turnByTurn
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** Finding a task again, giving it another name and putting its context together, over cores that a test plays. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37], qualifiers = "en-rUS-w360dp-h640dp-xhdpi")
+class FindTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private val core = FakeCore()
+    private val app get() = ApplicationProvider.getApplicationContext<CoyApp>()
+
+    private fun found(id: String, title: String, archived: Boolean = false, passage: Passage? = null, at: Long = 1_000) =
+        FoundSession(id, title, "", "/w/app", at, archived, passage)
+
+    @Before
+    fun connect() {
+        rule.runOnUiThread { app.cores.add("pc", "Office", way = core.way) }
+        rule.waitForIdle()
+        core.online()
+        core.sessions(add(0, session("a", "Release notes"), session("b", "Caf\u00e9 menu"), session("c", "Fonts")))
+        settle()
+    }
+
+    private fun settle() = repeat(3) {
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(300)
+    }
+
+    private fun until(what: String, there: () -> Boolean) = rule.waitUntil(what, 5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        there()
+    }
+
+    private fun shows(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun offers(says: String) = rule.onAllNodesWithContentDescription(says).fetchSemanticsNodes().isNotEmpty()
+
+    private fun press(text: String) {
+        until(text) { shows(text) }
+        rule.onAllNodesWithText(text, substring = true).onLast().performClick()
+        settle()
+    }
+
+    private fun find() {
+        rule.onNodeWithContentDescription("Search conversations").performClick()
+        settle()
+    }
+
+    private fun type(words: String) {
+        rule.onNode(hasSetTextAction()).performTextReplacement(words)
+        settle()
+    }
+
+    @Test
+    fun `a title is found with every letter, whatever its case and form`() {
+        find()
+        type("NOTES rel")
+        assertTrue(shows("Release notes") && !shows("Fonts"))
+        type("cafe\u0301")
+        assertTrue(shows("Caf\u00e9 menu"))
+        assertTrue("nobody was asked for that", core.asked.none { it.startsWith("search") })
+        press("Caf\u00e9 menu")
+        until("the conversation") { "open b" in core.asked }
+    }
+
+    @Test
+    fun `what was said is looked for when it is asked for, and other words make that void`() {
+        core.onSearch = { listOf(found("a", "Release notes", passage = Passage("the tag is made by hand", true)), found("z", "Old one", archived = true)) }
+        find()
+        type("tag")
+        rule.onNode(hasSetTextAction()).performImeAction()
+        until("the passage") { shows("the tag is made by hand") }
+        assertTrue("search tag" in core.asked)
+        assertTrue(shows("Old one") && shows("Archived"))
+        type("tags")
+        assertFalse(shows("the tag is made by hand"))
+        core.onSearch = { throw PhoneFailure.Refused("searchUnavailable", "no") }
+        press("Search in what was said")
+        until("why") { shows("The conversations cannot be searched at the moment.") }
+        assertFalse(shows("No matching conversations"))
+        core.onSearch = { emptyList() }
+        type("tagss")
+        press("Search in what was said")
+        until("nothing") { shows("No matching conversations") }
+    }
+
+    @Test
+    fun `archived ones stand there before anything is typed, in parts, and come back`() {
+        core.onArchived =
+            { after ->
+                if (after ==
+                    null
+                ) {
+                    Found(listOf(found("x", "Old one", archived = true, at = 2_000)), "p2")
+                } else {
+                    Found(listOf(found("y", "Older one", archived = true)), null)
+                }
+            }
+        find()
+        until("the first part") { shows("Old one") }
+        press("Show older tasks")
+        until("the second") { shows("Older one") }
+        assertFalse(shows("Show older tasks"))
+        rule.onNodeWithText("Older one").performTouchInput { longClick() }
+        settle()
+        press("Unarchive")
+        until("the call") { "unarchive y" in core.asked }
+        until("it has left") { !shows("Older one") }
+        core.onUnarchive = { throw PhoneFailure.Refused("busy", "no") }
+        press("Old one")
+        until("why") { shows("Couldn’t be brought back") }
+        assertTrue("it is not opened", core.asked.none { it == "open x" })
+        core.onUnarchive = {}
+        press("Old one")
+        until("the conversation") { "open x" in core.asked }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        assertEquals("whoever comes back finds the page as it was", 2, core.asked.count { it.startsWith("archived") })
+    }
+
+    @Test
+    fun `without archived ones and with a computer that does not say, both are told apart`() {
+        find()
+        until("nothing") { shows("No archived conversations") }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        core.onArchived = { throw PhoneFailure.Refused("busy", "no") }
+        find()
+        until("why") { shows("Couldn’t load the archived conversations") }
+        assertFalse(shows("No archived conversations"))
+    }
+
+    @Test
+    fun `a conversation gets another name from the list and from its head`() {
+        rule.onNodeWithText("Fonts").performTouchInput { longClick() }
+        settle()
+        press("Rename")
+        rule.onAllNodesWithContentDescription("Title").onLast().performTextReplacement("Letters")
+        press("Save")
+        until("the call") { "rename c Letters" in core.asked }
+        rule.onNodeWithText("Release notes").performClick()
+        settle()
+        core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state())
+        until("the answer") { shows("Hello there") }
+        rule.onNodeWithContentDescription("Show more").performClick()
+        settle()
+        press("Rename")
+        press("Save")
+        assertEquals("the same name is no change", 1, core.asked.count { it.startsWith("rename") })
+    }
+
+    @Test
+    fun `the context is put together by hand, and a computer that says no is told of`() {
+        val use = ContextUse("68k", "200k", 34u, false, emptyList(), null, byPlan = true, compacts = true)
+        core.onCompact = { throw PhoneFailure.Refused("busy", "no") }
+        rule.onNodeWithText("Release notes").performClick()
+        settle()
+        core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(use = use))
+        until("the ring") { offers("Context 34% used") || rule.onAllNodesWithContentDescription("34", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("34", substring = true).performClick()
+        settle()
+        press("Compact context")
+        until("why") { shows("Compact failed") }
+        core.onCompact = {}
+        press("Compact context")
+        until("the end of the sheet") { !shows("Compact context") }
+        assertEquals(2, core.asked.count { it == "compact a" })
+    }
+
+    @Test
+    fun `what several computers found is told by turns`() {
+        assertEquals(listOf("a1", "b1", "a2", "a3"), turnByTurn(listOf(listOf("a1", "a2", "a3"), listOf("b1"), emptyList())))
+    }
+}

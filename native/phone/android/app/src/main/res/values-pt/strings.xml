@@ -27,6 +27,9 @@
     <string name="archive_refused">Não foi possível arquivar</string>
     <string name="archive_returning">Desarquivando</string>
     <string name="archived">Arquivado</string>
+    <string name="archived_none">Nenhuma conversa arquivada</string>
+    <string name="archived_tasks">Conversas arquivadas</string>
+    <string name="archived_unread">Não foi possível carregar as conversas arquivadas</string>
     <string name="at_the_computer">Você só pode permitir esta solicitação em %1$s.</string>
     <string name="auto_mode">Modo automático</string>
     <string name="auto_mode_blocked">O modo automático não executou isto</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Se for executado novamente, ele perguntará aqui.</string>
     <string name="command_waits">Comando aguardando entrada</string>
     <string name="command_yes_no">Responda sim ou não</string>
+    <string name="compact">Compactar contexto</string>
+    <string name="compact_failed">Falha na compactação</string>
     <string name="compacted">Conversa compactada</string>
     <string name="compacting">Compactando a conversa</string>
     <string name="computer_choice">Computador para trabalhar</string>
@@ -902,7 +907,6 @@
     <string name="core_timed_out">Tempo esgotado</string>
     <string name="core_timed_out_2">tempo esgotado</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Título</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s responde no lugar de %2$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">As proteções interromperam a resposta de %2$s. Agora %1$s responde em seu lugar.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s está disponível novamente — voltando de %2$s.</string>
@@ -1106,6 +1110,10 @@
     <string name="files_preparing">Preparando arquivos</string>
     <string name="files_resume">Retomar</string>
     <string name="files_title">Arquivos</string>
+    <string name="find_nothing">Nenhuma conversa correspondente</string>
+    <string name="find_said">Pesquisar no conteúdo das conversas</string>
+    <string name="find_tasks">Pesquisar conversas</string>
+    <string name="find_unavailable">Não é possível pesquisar nas conversas no momento.</string>
     <string name="first_connected">Primeira conexão</string>
     <string name="folder">Pasta</string>
     <string name="folder_choice">Pasta de trabalho</string>
@@ -1309,6 +1317,7 @@
     <string name="remove_computer">Remover deste celular</string>
     <string name="remove_computer_ask">Remover este computador?</string>
     <string name="remove_computer_what">A conexão com %1$s, a lista de conversas desse computador e seus rascunhos não enviados serão excluídos deste celular. O computador não será avisado. Nele, abra Configurações › Celular no Coy e remova também este celular.</string>
+    <string name="rename_task">Renomear</string>
     <string name="request_answerable_until">Prazo para responder: %1$s</string>
     <string name="request_over">Esta solicitação já foi resolvida</string>
     <string name="request_over_why">A resposta veio de outro dispositivo ou o prazo acabou.</string>
@@ -1403,6 +1412,8 @@
     <string name="system">Sistema</string>
     <string name="take_out">Tirar da mensagem</string>
     <string name="takeover">Uma etapa que você precisa fazer</string>
+    <string name="task_name">Título</string>
+    <string name="tasks">Conversas</string>
     <string name="text_size">Tamanho do texto</string>
     <string name="text_size_sample">O texto das conversas aparece assim. Você pode ajustar o tamanho a partir do que já definiu no celular.</string>
     <string name="this_phone">Este celular</string>
@@ -1423,6 +1434,7 @@
     <string name="typed_answer">Resposta</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">O modelo pode dividir uma tarefa grande entre vários agentes que trabalham ao mesmo tempo. Isso consome muito mais tokens.</string>
+    <string name="unarchive">Desarquivar</string>
     <string name="undo">Desfazer</string>
     <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”. Depois, abra este app uma vez na mesma rede Wi-Fi do computador.</string>

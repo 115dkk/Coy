@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -37,6 +38,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Inside
@@ -145,8 +147,11 @@ class RealCoreTest {
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
         assertTrue("wherever the person is", shows("이 휴대폰을 제거했습니다"))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        settle()
+        // From the conversation by way of the search, which led there.
+        repeat(2) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
         picture("removed")
         assertTrue("and the list has the way back", shows("컴퓨터 연결"))
         rule.runOnUiThread { app.computers.remove(app.cores.computers.value.single().id) }
@@ -311,12 +316,38 @@ class RealCoreTest {
         assertEquals("the computer has it on the chosen model", "other", about()?.model?.model)
         assertEquals("with ultracode", true, about()?.ultracode)
         picture("task-begun")
-        until("the end of the turn") { offers("보관") }
-        rule.onNodeWithContentDescription("보관").performClick()
+        until("the end of the turn") { about()?.working == false && app.outbox.all.value.none { it.ref == ref } }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("이름 바꾸기").performClick()
+        settle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("계획 검토")
+        rule.onNodeWithText("저장").performClick()
+        until("its new name") { computer().sessions.single { it.ref == ref }.title == "계획 검토" }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        // The turn's end is known a moment before the screen is drawn with it.
+        until("the menu with all in it") { rule.onAllNodesWithText("보관").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("보관").performClick()
         until("the list without it") { shows("실행 취소") && computer().sessions.none { it.ref == ref } }
         picture("archived")
-        rule.onNodeWithText("실행 취소").performClick()
-        until("the list with it") { computer().sessions.any { it.ref == ref } && !shows("실행 취소") }
+        find(ref)
+    }
+
+    /** It stands among the archived ones, and what was said in it leads there too. Opened, it is in the list again. */
+    private fun find(ref: SessionRef) {
+        rule.onNodeWithContentDescription("대화 검색").performClick()
+        until("the archived one") { shows("보관한 대화") && shows("계획 검토") }
+        picture("archive")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("살펴봐")
+        settle()
+        rule.onNodeWithText("대화 내용에서 검색").performClick()
+        until("what was said") { app.finder.all.value.run { words != null && !asking } }
+        picture("said")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("")
+        until("the archived one again") { shows("계획 검토") }
+        rule.onNodeWithText("계획 검토").performClick()
+        until("the list with it") { app.cores.computers.value.single().sessions.any { it.ref == ref } }
     }
 
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()

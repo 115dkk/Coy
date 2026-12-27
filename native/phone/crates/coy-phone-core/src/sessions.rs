@@ -53,6 +53,39 @@ impl Session {
     }
 }
 
+/// A session that was looked for: what the list says of it, and where the words were said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundSession {
+    pub id: String,
+    pub title: String,
+    pub begins: String,
+    pub folder: Option<String>,
+    pub active_at: i64,
+    pub archived: bool,
+    pub passage: Option<Passage>,
+}
+
+impl FoundSession {
+    pub(crate) fn of(summary: &ThreadSummary) -> Self {
+        let Session { id, title, preview, folder, active_at, .. } = Session::of(summary, &[], &[], None, None);
+        Self { id, title, begins: preview, folder, active_at, archived: summary.archived == Some(true), passage: None }
+    }
+}
+
+/// The best passage of a session, in one line, and whether the person said it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage {
+    pub text: String,
+    pub by_person: bool,
+}
+
+/// A part of what was found. `next` leads to the part behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub sessions: Vec<FoundSession>,
+    pub next: Option<String>,
+}
+
 /// The sessions that are known, the most recent first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sessions {
@@ -92,6 +125,11 @@ impl SessionList {
         self.index.set_archived(session, archived);
     }
 
+    /// The list knows archived sessions too, even though it does not show them.
+    pub fn get(&self, id: &str) -> Option<&ThreadSummary> {
+        self.index.get(id)
+    }
+
     pub fn listed(&self) -> usize {
         self.index.listed().len()
     }
@@ -127,7 +165,7 @@ impl SessionList {
 
     /// Whether the session is the person's own, and not that of an agent that works for another.
     pub fn is_persons(&self, session: &str) -> bool {
-        self.index.get(session).is_some_and(|summary| summary.agent_session != Some(true) && summary.parent_thread_id.is_none())
+        self.get(session).is_some_and(is_persons)
     }
 
     /// `open`: how far the sessions are whose own lists are known here, which say more than their summaries. `plan`: when the core goes on with
@@ -144,6 +182,10 @@ impl SessionList {
             .collect();
         Sessions { items, more: self.cursor.is_some(), known: self.known }
     }
+}
+
+pub(crate) fn is_persons(summary: &ThreadSummary) -> bool {
+    summary.agent_session != Some(true) && summary.parent_thread_id.is_none()
 }
 
 /// How many of `threads` the list shows.

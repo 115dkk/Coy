@@ -64,6 +64,7 @@ import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.ModelGroup
@@ -71,12 +72,14 @@ import dev.dkk115.coy.model.ModelName
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcels
+import dev.dkk115.coy.model.Passage
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Word
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
+import dev.dkk115.coy.store.Findings
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
@@ -884,6 +887,27 @@ class Shown(internal val korean: Boolean) {
                 doing = Doing("tool-use", NOW - 125_000, null, false, null),
                 waiting = listOf(WaitingMessage("w1", say("날짜는 넣지 말아 주세요", "Bitte ohne Datum"))),
             ),
+        )
+    }
+
+    /** What was found at two computers, and what lies in their archives. */
+    fun findings(): Findings {
+        fun one(at: Int, computer: String, ko: String, de: String, folder: String, archived: Boolean, passage: Passage? = null) =
+            FoundTask(SessionRef(computer, "found$at"), say(ko, de), "", "/w/$folder", NOW - at * 26 * 60 * MINUTE, archived, passage)
+        val said = say("마지막 태그 이후 커밋을 모아 릴리스 노트 초안을 만들었습니다.", "Aus den Commits seit dem letzten Tag habe ich die Release Notes entworfen.")
+        val asked = say("릴리스 태그는 직접 만들게요. 노트만 써 주세요.", "Den Release-Tag setze ich selbst. Schreib nur die Notes.")
+        return Findings(
+            said =
+                listOf(
+                    one(1, "pc", "릴리스 노트 자동 생성", "Release Notes automatisch erzeugen", "coy", false, Passage(said, byPerson = false)),
+                    one(9, "laptop", "버전 번호 규칙 정하기", "Regeln für Versionsnummern", "coy", true, Passage(asked, byPerson = true)),
+                ),
+            archived =
+                listOf(
+                    one(3, "pc", "로그인 화면 다시 그리기", "Anmeldeseite neu zeichnen", "shop-api", true),
+                    one(9, "laptop", "버전 번호 규칙 정하기", "Regeln für Versionsnummern", "coy", true),
+                    one(40, "pc", "오래된 의존성 정리", "Alte Abhängigkeiten aufräumen", "web", true),
+                ),
         )
     }
 

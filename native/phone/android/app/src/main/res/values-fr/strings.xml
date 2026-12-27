@@ -27,6 +27,9 @@
     <string name="archive_refused">Impossible d’archiver</string>
     <string name="archive_returning">Désarchivage en cours</string>
     <string name="archived">Archivé</string>
+    <string name="archived_none">Aucune conversation archivée</string>
+    <string name="archived_tasks">Conversations archivées</string>
+    <string name="archived_unread">Impossible de charger les conversations archivées</string>
     <string name="at_the_computer">Vous ne pouvez autoriser cette demande que sur %1$s.</string>
     <string name="auto_mode">Mode automatique</string>
     <string name="auto_mode_blocked">Le mode automatique n\'a pas exécuté cet appel</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Relancée, elle posera la question ici.</string>
     <string name="command_waits">Commande en attente d’une saisie</string>
     <string name="command_yes_no">Répondez par oui ou non</string>
+    <string name="compact">Compacter le contexte</string>
+    <string name="compact_failed">Échec du compactage</string>
     <string name="compacted">Conversation compactée</string>
     <string name="compacting">Compactage de la conversation</string>
     <string name="computer_choice">Ordinateur à utiliser</string>
@@ -902,7 +907,6 @@
     <string name="core_timed_out">Délai dépassé</string>
     <string name="core_timed_out_2">délai expiré</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Titre</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s répond à la place de %2$s : %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">Les protections ont interrompu la réponse de %2$s. %1$s prend le relais.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s est de nouveau disponible — retour depuis %2$s.</string>
@@ -1106,6 +1110,10 @@
     <string name="files_preparing">Préparation des fichiers</string>
     <string name="files_resume">Reprendre</string>
     <string name="files_title">Fichiers</string>
+    <string name="find_nothing">Aucune conversation correspondante</string>
+    <string name="find_said">Rechercher dans le contenu des conversations</string>
+    <string name="find_tasks">Rechercher des conversations</string>
+    <string name="find_unavailable">Impossible de rechercher dans les conversations pour le moment.</string>
     <string name="first_connected">Première connexion</string>
     <string name="folder">Dossier</string>
     <string name="folder_choice">Dossier de travail</string>
@@ -1309,6 +1317,7 @@
     <string name="remove_computer">Retirer de ce téléphone</string>
     <string name="remove_computer_ask">Retirer cet ordinateur ?</string>
     <string name="remove_computer_what">La connexion à %1$s, la liste des conversations de cet ordinateur et vos brouillons non envoyés seront supprimés de ce téléphone. L’ordinateur n’en sera pas averti. Sur l’ordinateur, ouvrez Réglages › Téléphone dans Coy et retirez aussi ce téléphone.</string>
+    <string name="rename_task">Renommer</string>
     <string name="request_answerable_until">Réponse possible jusqu’à %1$s</string>
     <string name="request_over">Cette demande a déjà été traitée</string>
     <string name="request_over_why">Une réponse a été donnée sur un autre appareil ou le délai a expiré.</string>
@@ -1403,6 +1412,8 @@
     <string name="system">Système</string>
     <string name="take_out">Retirer du message</string>
     <string name="takeover">Une étape que vous devez effectuer vous-même</string>
+    <string name="task_name">Titre</string>
+    <string name="tasks">Conversations</string>
     <string name="text_size">Taille du texte</string>
     <string name="text_size_sample">Voici la taille du texte dans les conversations. Ce réglage s’ajoute à celui du téléphone.</string>
     <string name="this_phone">Ce téléphone</string>
@@ -1423,6 +1434,7 @@
     <string name="typed_answer">Réponse</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Le modèle peut répartir une tâche de grande ampleur entre de nombreux agents qui travaillent en parallèle. Cela consomme beaucoup plus de jetons.</string>
+    <string name="unarchive">Désarchiver</string>
     <string name="undo">Annuler</string>
     <string name="unlock">Déverrouiller</string>
     <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ». Ouvrez ensuite cette application une fois sur le même réseau Wi-Fi que l’ordinateur.</string>

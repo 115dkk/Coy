@@ -8,6 +8,7 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
@@ -20,6 +21,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SettingsAnswer
+import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
@@ -723,6 +725,17 @@ class Cores(
     suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }
 
     suspend fun unarchive(ref: SessionRef) = asking { connection(ref.computer).unarchive(ref.session) }
+
+    /** Archived tasks of a computer, the newest first; those after [after]. */
+    suspend fun archived(computer: String, after: String?): Shelf = asking { connection(computer).archivedSessions(after).toModel(computer) }
+
+    /** Tasks of a computer in which [words] were said, the best first. */
+    suspend fun search(computer: String, words: String): List<FoundTask> = asking { connection(computer).search(words).map { it.toModel(computer) } }
+
+    suspend fun rename(ref: SessionRef, title: String) = asking { connection(ref.computer).renameConversation(ref.session, title) }
+
+    /** Puts a summary in place of what was said so far, at the end of the turn if one runs. */
+    suspend fun compact(ref: SessionRef) = asking { connection(ref.computer).compact(ref.session) }
 
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 

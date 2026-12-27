@@ -27,6 +27,9 @@
     <string name="archive_refused">Không thể lưu trữ</string>
     <string name="archive_returning">Đang bỏ lưu trữ</string>
     <string name="archived">Đã lưu trữ</string>
+    <string name="archived_none">Không có cuộc trò chuyện nào được lưu trữ</string>
+    <string name="archived_tasks">Cuộc trò chuyện đã lưu trữ</string>
+    <string name="archived_unread">Không thể tải các cuộc trò chuyện đã lưu trữ</string>
     <string name="at_the_computer">Bạn chỉ có thể cho phép yêu cầu này trên %1$s.</string>
     <string name="auto_mode">Chế độ tự động</string>
     <string name="auto_mode_blocked">Chế độ tự động đã không chạy lệnh gọi này</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Khi chạy lại, lệnh sẽ hỏi tại đây.</string>
     <string name="command_waits">Lệnh đang chờ nhập</string>
     <string name="command_yes_no">Trả lời có hoặc không</string>
+    <string name="compact">Nén ngữ cảnh</string>
+    <string name="compact_failed">Nén cuộc trò chuyện thất bại</string>
     <string name="compacted">Đã nén cuộc trò chuyện</string>
     <string name="compacting">Đang nén cuộc trò chuyện</string>
     <string name="computer_choice">Máy tính để làm việc</string>
@@ -844,7 +849,6 @@
     <string name="core_timed_out">Hết thời gian</string>
     <string name="core_timed_out_2">hết thời gian chờ</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Tiêu đề</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s trả lời thay cho %2$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">Cơ chế bảo vệ đã dừng câu trả lời của %2$s nên %1$s trả lời thay.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s đã khả dụng trở lại — chuyển lại từ %2$s.</string>
@@ -1042,6 +1046,10 @@
     <string name="files_preparing">Đang chuẩn bị tệp</string>
     <string name="files_resume">Tiếp tục</string>
     <string name="files_title">Tệp</string>
+    <string name="find_nothing">Không có cuộc trò chuyện phù hợp</string>
+    <string name="find_said">Tìm trong nội dung các cuộc trò chuyện</string>
+    <string name="find_tasks">Tìm cuộc trò chuyện</string>
+    <string name="find_unavailable">Hiện không thể tìm kiếm trong các cuộc trò chuyện.</string>
     <string name="first_connected">Kết nối lần đầu</string>
     <string name="folder">Thư mục</string>
     <string name="folder_choice">Thư mục làm việc</string>
@@ -1237,6 +1245,7 @@
     <string name="remove_computer">Xóa khỏi điện thoại này</string>
     <string name="remove_computer_ask">Xóa máy tính này?</string>
     <string name="remove_computer_what">Thông tin kết nối với %1$s, danh sách cuộc trò chuyện trên máy tính đó và các bản nháp chưa gửi sẽ bị xóa khỏi điện thoại này. Máy tính sẽ không nhận được thông báo. Bạn cũng cần xóa điện thoại này trong mục Cài đặt › Điện thoại của Coy trên máy tính.</string>
+    <string name="rename_task">Đổi tên</string>
     <string name="request_answerable_until">Có thể trả lời đến %1$s</string>
     <string name="request_over">Yêu cầu này đã được xử lý</string>
     <string name="request_over_why">Đã có câu trả lời từ thiết bị khác hoặc đã hết thời gian trả lời.</string>
@@ -1321,6 +1330,8 @@
     <string name="system">Hệ thống</string>
     <string name="take_out">Bỏ khỏi tin nhắn</string>
     <string name="takeover">Bước bạn cần tự thực hiện</string>
+    <string name="task_name">Tiêu đề</string>
+    <string name="tasks">Cuộc trò chuyện</string>
     <string name="text_size">Cỡ chữ</string>
     <string name="text_size_sample">Đây là cỡ chữ trong các cuộc trò chuyện. Bạn có thể điều chỉnh thêm từ cỡ chữ đã đặt trên điện thoại.</string>
     <string name="this_phone">Điện thoại này</string>
@@ -1341,6 +1352,7 @@
     <string name="typed_answer">Câu trả lời</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Mô hình có thể chia một tác vụ lớn cho nhiều agent cùng xử lý. Cách này tốn nhiều token hơn hẳn.</string>
+    <string name="unarchive">Bỏ lưu trữ</string>
     <string name="undo">Hoàn tác</string>
     <string name="unlock">Mở khóa</string>
     <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”. Sau đó, mở ứng dụng này một lần khi điện thoại và máy tính dùng chung mạng Wi-Fi.</string>

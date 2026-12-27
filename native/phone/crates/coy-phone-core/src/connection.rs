@@ -32,6 +32,7 @@ use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
+mod find;
 mod ways;
 
 pub use ways::WaysOn;
@@ -125,6 +126,10 @@ const OPTIONAL_METHODS: &[&str] = &[
     "storage/listStorageItems",
     "storage/previewStorageClean",
     "thread/backgroundTerminals/output",
+    "thread/compact/start",
+    "thread/name/set",
+    "thread/read",
+    "thread/search",
     "thread/setOutputStyle",
     "thread/startingContext",
     "thread/startingContext",
@@ -201,6 +206,7 @@ const ERRORS: &[&str] = &[
     "domainError",
     "methodNotFound",
     "permissionDenied",
+    "threadNotFound",
 ];
 
 /// How many sessions one call reads. The core ends a page early that would grow too large.
@@ -449,6 +455,22 @@ impl Connection {
 
     pub fn sessions(&self) -> Sessions {
         self.inner.lists().0
+    }
+
+    /// Puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
+    pub async fn compact(&self, session: &str) -> Result<(), PhoneError> {
+        self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Names a conversation. A blank name changes nothing.
+    pub async fn rename(&self, session: &str, title: &str) -> Result<(), PhoneError> {
+        let title = title.trim();
+        if !title.is_empty() {
+            let params = json!({ "threadId": session, "title": title });
+            self.inner.client().await?.call_raw("thread/name/set", params, CallOptions::default()).await?;
+        }
+        Ok(())
     }
 
     /// Hides the session at once. A refusal puts it back in its current place.

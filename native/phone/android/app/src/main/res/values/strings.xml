@@ -27,6 +27,9 @@
     <string name="archive_refused">Couldn’t be archived</string>
     <string name="archive_returning">Bringing it back</string>
     <string name="archived">Archived</string>
+    <string name="archived_none">No archived conversations</string>
+    <string name="archived_tasks">Archived conversations</string>
+    <string name="archived_unread">Couldn’t load the archived conversations</string>
     <string name="at_the_computer">This can only be allowed on %1$s.</string>
     <string name="auto_mode">Auto mode</string>
     <string name="auto_mode_blocked">Auto mode did not run this</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Run again, and it asks here.</string>
     <string name="command_waits">Command waiting for input</string>
     <string name="command_yes_no">Answer yes or no</string>
+    <string name="compact">Compact context</string>
+    <string name="compact_failed">Compact failed</string>
     <string name="compacted">Conversation compacted</string>
     <string name="compacting">Compacting conversation</string>
     <string name="computer_choice">Computer to work on</string>
@@ -873,7 +878,6 @@
     <string name="core_timed_out">Timed out</string>
     <string name="core_timed_out_2">timed out</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Title</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s answers in place of %2$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">%1$s answers in place of %2$s, which its safeguards stopped.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s is available again — switched back from %2$s.</string>
@@ -1074,6 +1078,10 @@
     <string name="files_preparing">Preparing files</string>
     <string name="files_resume">Resume</string>
     <string name="files_title">Files</string>
+    <string name="find_nothing">No matching conversations</string>
+    <string name="find_said">Search in what was said</string>
+    <string name="find_tasks">Search conversations</string>
+    <string name="find_unavailable">The conversations cannot be searched at the moment.</string>
     <string name="first_connected">First connected</string>
     <string name="folder">Folder</string>
     <string name="folder_choice">Folder to work in</string>
@@ -1273,6 +1281,7 @@
     <string name="remove_computer">Remove from this phone</string>
     <string name="remove_computer_ask">Remove this computer?</string>
     <string name="remove_computer_what">This deletes the connection to %1$s, its list of conversations and your unsent drafts from this phone. The computer is not told: remove this phone there too, in Coy under Settings › Phone.</string>
+    <string name="rename_task">Rename</string>
     <string name="request_answerable_until">Can be answered until %1$s</string>
     <string name="request_over">This request is already settled</string>
     <string name="request_over_why">It was answered on another device, or its time ran out.</string>
@@ -1362,6 +1371,8 @@
     <string name="system">System</string>
     <string name="take_out">Take out of the message</string>
     <string name="takeover">A step that you have to do yourself</string>
+    <string name="task_name">Title</string>
+    <string name="tasks">Conversations</string>
     <string name="text_size">Text size</string>
     <string name="text_size_sample">Conversations are shown at this size, on top of the text size set for the phone.</string>
     <string name="this_phone">This phone</string>
@@ -1382,6 +1393,7 @@
     <string name="typed_answer">Answer</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">The model can hand a large task to many agents that work at the same time. This uses many more tokens.</string>
+    <string name="unarchive">Unarchive</string>
     <string name="undo">Undo</string>
     <string name="unlock">Unlock</string>
     <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>

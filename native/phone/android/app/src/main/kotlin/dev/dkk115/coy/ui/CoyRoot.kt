@@ -199,6 +199,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                         AskedRoute(app, places, place.ref)
                     }
 
+                    Place.Find -> {
+                        FindRoute(app, places)
+                    }
+
                     Place.Settings -> {
                         SettingsRoute(app, places)
                     }

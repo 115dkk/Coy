@@ -27,6 +27,9 @@
     <string name="archive_refused">Impossibile archiviare</string>
     <string name="archive_returning">Disarchiviazione in corso</string>
     <string name="archived">Archiviato</string>
+    <string name="archived_none">Nessuna conversazione archiviata</string>
+    <string name="archived_tasks">Conversazioni archiviate</string>
+    <string name="archived_unread">Impossibile caricare le conversazioni archiviate</string>
     <string name="at_the_computer">Puoi consentire questa richiesta solo su %1$s.</string>
     <string name="auto_mode">Modalità automatica</string>
     <string name="auto_mode_blocked">La modalità automatica non ha eseguito questa chiamata</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Se lo esegui di nuovo, chiederà qui.</string>
     <string name="command_waits">Comando in attesa di un input</string>
     <string name="command_yes_no">Rispondi sì o no</string>
+    <string name="compact">Compatta contesto</string>
+    <string name="compact_failed">Compattazione non riuscita</string>
     <string name="compacted">Conversazione compattata</string>
     <string name="compacting">Compattazione della conversazione</string>
     <string name="computer_choice">Computer su cui lavorare</string>
@@ -902,7 +907,6 @@
     <string name="core_timed_out">Tempo scaduto</string>
     <string name="core_timed_out_2">tempo scaduto</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Titolo</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s risponde al posto di %2$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">Le protezioni hanno interrotto la risposta di %2$s. Ora risponde %1$s.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s è di nuovo disponibile — ritorno da %2$s.</string>
@@ -1106,6 +1110,10 @@
     <string name="files_preparing">Preparazione dei file</string>
     <string name="files_resume">Riprendi</string>
     <string name="files_title">File</string>
+    <string name="find_nothing">Nessuna conversazione corrispondente</string>
+    <string name="find_said">Cerca nel testo delle conversazioni</string>
+    <string name="find_tasks">Cerca conversazioni</string>
+    <string name="find_unavailable">Al momento non è possibile cercare nelle conversazioni.</string>
     <string name="first_connected">Prima connessione</string>
     <string name="folder">Cartella</string>
     <string name="folder_choice">Cartella di lavoro</string>
@@ -1309,6 +1317,7 @@
     <string name="remove_computer">Rimuovi da questo telefono</string>
     <string name="remove_computer_ask">Vuoi rimuovere questo computer?</string>
     <string name="remove_computer_what">Da questo telefono verranno eliminati la connessione a %1$s, l’elenco delle conversazioni di quel computer e le bozze non inviate. Il computer non riceverà alcun avviso. Sul computer, apri Impostazioni › Telefono in Coy e rimuovi anche questo telefono.</string>
+    <string name="rename_task">Rinomina</string>
     <string name="request_answerable_until">Scadenza per la risposta: %1$s</string>
     <string name="request_over">Questa richiesta è già stata gestita</string>
     <string name="request_over_why">La risposta è arrivata da un altro dispositivo o il tempo è scaduto.</string>
@@ -1403,6 +1412,8 @@
     <string name="system">Sistema</string>
     <string name="take_out">Togli dal messaggio</string>
     <string name="takeover">Un passaggio che devi eseguire tu</string>
+    <string name="task_name">Titolo</string>
+    <string name="tasks">Conversazioni</string>
     <string name="text_size">Dimensione del testo</string>
     <string name="text_size_sample">Nelle conversazioni il testo appare così. Puoi regolarne la dimensione partendo da quella impostata sul telefono.</string>
     <string name="this_phone">Questo telefono</string>
@@ -1423,6 +1434,7 @@
     <string name="typed_answer">Risposta</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Il modello può suddividere un’attività impegnativa tra molti agenti che lavorano in parallelo. Questo richiede molti più token.</string>
+    <string name="unarchive">Disarchivia</string>
     <string name="undo">Annulla</string>
     <string name="unlock">Sblocca</string>
     <string name="unreachable_why">Verifica che il computer sia acceso. Per connetterti da un’altra rete, apri Impostazioni › Telefono in Coy sul computer e attiva «Connessione da altre reti». Poi apri questa app una volta sulla stessa rete Wi-Fi del computer.</string>

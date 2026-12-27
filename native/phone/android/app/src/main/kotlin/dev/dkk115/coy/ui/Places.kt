@@ -20,6 +20,9 @@ sealed interface Place {
 
     data class Asked(val ref: RequestRef) : Place
 
+    /** Where tasks are looked for, and what is archived. */
+    data object Find : Place
+
     data object Settings : Place
 
     /** One computer in the settings. */
@@ -101,6 +104,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
         fun wordsOf(place: Place): List<String> = when (place) {
             Place.Home -> listOf("home")
+            Place.Find -> listOf("find")
             Place.Settings -> listOf("settings")
             Place.Pairing -> listOf("pairing")
             is Place.AComputer -> listOf("computer", place.id)
@@ -116,6 +120,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
         fun place(words: List<String>): Place? = when (words.firstOrNull()) {
             "home" -> Place.Home
+            "find" -> Place.Find
             "settings" -> Place.Settings
             "pairing" -> Place.Pairing
             "computer" -> Place.AComputer(words[1])

@@ -27,6 +27,9 @@
     <string name="archive_refused">Konnte nicht archiviert werden</string>
     <string name="archive_returning">Wird dearchiviert</string>
     <string name="archived">Archiviert</string>
+    <string name="archived_none">Keine archivierten Unterhaltungen</string>
+    <string name="archived_tasks">Archivierte Unterhaltungen</string>
+    <string name="archived_unread">Die archivierten Unterhaltungen konnten nicht geladen werden</string>
     <string name="at_the_computer">Sie können diese Anfrage nur auf %1$s zulassen.</string>
     <string name="auto_mode">Automatischer Modus</string>
     <string name="auto_mode_blocked">Der Automatikmodus hat dies nicht ausgeführt</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">Erneut ausgeführt, fragt er hier.</string>
     <string name="command_waits">Befehl wartet auf Eingabe</string>
     <string name="command_yes_no">Mit Ja oder Nein antworten</string>
+    <string name="compact">Kontext komprimieren</string>
+    <string name="compact_failed">Komprimierung fehlgeschlagen</string>
     <string name="compacted">Unterhaltung komprimiert</string>
     <string name="compacting">Unterhaltung wird komprimiert</string>
     <string name="computer_choice">Computer für die Aufgabe</string>
@@ -873,7 +878,6 @@
     <string name="core_timed_out">Zeitüberschreitung</string>
     <string name="core_timed_out_2">Zeitüberschreitung</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Titel</string>
     <string name="core_to_answers_in_place_of_from_reason">%1$s antwortet anstelle von %2$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">Die Schutzmaßnahmen haben die Antwort von %2$s abgebrochen. %1$s übernimmt.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s ist wieder verfügbar — zurückgewechselt von %2$s.</string>
@@ -1074,6 +1078,10 @@
     <string name="files_preparing">Dateien werden vorbereitet</string>
     <string name="files_resume">Fortsetzen</string>
     <string name="files_title">Dateien</string>
+    <string name="find_nothing">Keine passenden Unterhaltungen</string>
+    <string name="find_said">Text aller Unterhaltungen durchsuchen</string>
+    <string name="find_tasks">Unterhaltungen suchen</string>
+    <string name="find_unavailable">Die Unterhaltungen können derzeit nicht durchsucht werden.</string>
     <string name="first_connected">Erstmals verbunden</string>
     <string name="folder">Ordner</string>
     <string name="folder_choice">Arbeitsordner</string>
@@ -1273,6 +1281,7 @@
     <string name="remove_computer">Vom Smartphone entfernen</string>
     <string name="remove_computer_ask">Diesen Computer entfernen?</string>
     <string name="remove_computer_what">Die Verbindung zu %1$s, die Liste der zugehörigen Unterhaltungen und Ihre nicht gesendeten Entwürfe werden von diesem Smartphone gelöscht. Der Computer wird nicht benachrichtigt. Entfernen Sie dieses Smartphone daher auch dort in Coy unter „Einstellungen“ › „Smartphone“.</string>
+    <string name="rename_task">Umbenennen</string>
     <string name="request_answerable_until">Antwort möglich bis %1$s Uhr</string>
     <string name="request_over">Diese Anfrage ist bereits erledigt</string>
     <string name="request_over_why">Sie wurde auf einem anderen Gerät beantwortet oder die Zeit ist abgelaufen.</string>
@@ -1362,6 +1371,8 @@
     <string name="system">System</string>
     <string name="take_out">Aus der Nachricht entfernen</string>
     <string name="takeover">Ein Schritt, den Sie selbst ausführen müssen</string>
+    <string name="task_name">Titel</string>
+    <string name="tasks">Unterhaltungen</string>
     <string name="text_size">Schriftgröße</string>
     <string name="text_size_sample">So groß ist die Schrift in Unterhaltungen. Die hier gewählte Größe gilt zusätzlich zur Schriftgröße des Smartphones.</string>
     <string name="this_phone">Dieses Gerät</string>
@@ -1382,6 +1393,7 @@
     <string name="typed_answer">Antwort</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Das Modell kann eine große Aufgabe auf viele Agenten verteilen, die gleichzeitig daran arbeiten. Das verbraucht deutlich mehr Token.</string>
+    <string name="unarchive">Dearchivieren</string>
     <string name="undo">Rückgängig</string>
     <string name="unlock">Entsperren</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.</string>

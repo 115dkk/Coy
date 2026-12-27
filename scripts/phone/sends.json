@@ -165,6 +165,7 @@
     "storage/previewStorageClean": ["input", "input.ids"],
     "thread/archive": ["opId", "threadId"],
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
+    "thread/compact/start": ["opId", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",
@@ -175,10 +176,13 @@
       "route.modelParameters",
       "route.modelParameters.*"
     ],
-    "thread/list": ["cursor", "limit"],
+    "thread/list": ["archived", "cursor", "limit"],
+    "thread/name/set": ["opId", "threadId", "title"],
     "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
     "thread/quotaResume/cancel": ["opId", "threadId"],
     "thread/quotaResume/schedule": ["opId", "threadId"],
+    "thread/read": ["threadId", "window", "window.lastItems"],
+    "thread/search": ["query"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",
@@ -291,6 +295,7 @@
     "usage/getUsageDashboard": ["options", "options.refresh", "options.refreshProviders", "options.refreshSetup"]
   },
   "optionalFields": {
+    "thread/list": ["archived"],
     "route/set": [
       "route.contextTokens",
       "route.modelParameters",

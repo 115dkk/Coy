@@ -445,6 +445,152 @@ async fn the_list_comes_page_by_page_and_stays_current() {
     app.until("the new list", |app| app.sessions == ["only"]).await;
 }
 
+#[tokio::test]
+async fn the_archive_reads_past_children_and_leaves_the_list_alone() {
+    let (_net, phone, _app, mut core) = online().await;
+    let before = phone.sessions();
+    let reading = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.archived_sessions(Some("older")).await }
+    });
+    let first = core.page().await;
+    assert_eq!(first["params"], json!({ "archived": true, "cursor": "older", "limit": 50 }));
+    let mut rows: Vec<_> = (1..30).map(|n| summary(&format!("s{n}"), n, json!({ "archived": true }))).collect();
+    rows.push(summary("child", 40, json!({ "archived": true, "parentThreadId": "s1" })));
+    rows.push(summary("agent", 50, json!({ "archived": true, "agentSession": true })));
+    core.answer(&first, json!({ "data": rows, "nextCursor": "next" }));
+    let second = core.page().await;
+    assert_eq!(second["params"], json!({ "archived": true, "cursor": "next", "limit": 50 }));
+    let last = summary("last", 0, json!({ "archived": true, "title": "Old task", "preview": "Do this", "projectPath": "/work" }));
+    core.answer(&second, json!({ "data": [last], "nextCursor": "more" }));
+    let found = soon("the archive", reading).await.unwrap().unwrap();
+    assert_eq!(found.next.as_deref(), Some("more"));
+    assert_eq!(found.sessions.len(), 30);
+    assert!(found.sessions.iter().all(|s| s.archived && s.passage.is_none()));
+    assert_eq!(found.sessions[0].id, "s29");
+    let last = &found.sessions[29];
+    assert_eq!((last.title.as_str(), last.begins.as_str(), last.folder.as_deref()), ("Old task", "Do this", Some("/work")));
+    assert_eq!(phone.sessions(), before);
+}
+
+#[tokio::test]
+async fn search_keeps_the_order_and_reads_only_the_missing_session() {
+    let (_net, phone, _app, mut core) = online().await;
+    let finding = tokio::spawn(async move { phone.search("  cafe\u{301}\n").await });
+    let call = core.asked("thread/search").await;
+    assert_eq!(call["params"], json!({ "query": "café" }));
+    core.answer(
+        &call,
+        json!([
+            { "sessionId": "old", "snippet": "  **café**\n  near `a**b`  ", "role": "assistant", "rank": 2 },
+            { "sessionId": "a", "snippet": "Which café?", "role": "user", "rank": 1 }
+        ]),
+    );
+    let read = core.asked("thread/read").await;
+    assert_eq!(read["params"], json!({ "threadId": "old", "window": { "lastItems": 1 } }));
+    let old = summary("old", 0, json!({ "archived": true, "title": "Lunch", "preview": "Nearby", "projectPath": "/c", "activityAt": 5 }));
+    core.answer(&read, json!({ "thread": old }));
+    let found = soon("the matches", finding).await.unwrap().unwrap();
+    assert_eq!(found.len(), 2);
+    let (old, known) = (&found[0], &found[1]);
+    assert_eq!((old.id.as_str(), old.title.as_str(), old.begins.as_str(), old.active_at), ("old", "Lunch", "Nearby", 5));
+    assert!(old.archived && old.folder.as_deref() == Some("/c"));
+    assert_eq!((known.id.as_str(), known.title.as_str(), known.active_at, known.archived), ("a", "a", 1, false));
+    let passage = old.passage.as_ref().unwrap();
+    assert_eq!((passage.text.as_str(), passage.by_person), ("café near a**b", false));
+    let passage = known.passage.as_ref().unwrap();
+    assert_eq!((passage.text.as_str(), passage.by_person), ("Which café?", true));
+}
+
+#[tokio::test]
+async fn search_distinguishes_no_question_no_answer_and_no_matches() {
+    let (_net, phone, _app, mut core) = online().await;
+    let finding = tokio::spawn(async move {
+        assert!(phone.search(" \t\n").await.unwrap().is_empty());
+        let refused = phone.search("first").await;
+        assert!(matches!(refused, Err(PhoneError::Refused { code: Some(code), .. }) if code == "searchUnavailable"));
+        phone.search("second").await
+    });
+    let first = core.asked("thread/search").await;
+    assert_eq!(first["params"], json!({ "query": "first" }));
+    core.answer(&first, Value::Null);
+    let second = core.asked("thread/search").await;
+    assert_eq!(second["params"], json!({ "query": "second" }));
+    core.answer(&second, json!([]));
+    assert_eq!(soon("no matches", finding).await.unwrap(), Ok(vec![]));
+}
+
+#[tokio::test]
+async fn search_uses_the_answer_then_the_list_and_finds_two_more_on_one_page() {
+    let (net, phone, mut app) = phone();
+    let mut core = Core::greet(&net).await;
+    let first = core.page().await;
+    let mut rows: Vec<_> = (0..30).map(|n| summary(&format!("s{n}"), n, json!({}))).collect();
+    rows.push(summary("kept", 40, json!({ "archived": true })));
+    core.answer(&first, json!({ "data": rows, "nextCursor": "older" }));
+    app.until("the list", |app| app.more).await;
+    let before = phone.sessions();
+    let (found, ()) = tokio::join!(soon("the matches", phone.search("where")), async {
+        let call = core.asked("thread/search").await;
+        core.answer(
+            &call,
+            json!([
+                { "sessionId": "x", "snippet": "where", "role": "assistant" },
+                { "sessionId": "s1", "thread": summary("s1", 45, json!({ "title": "New name" })) },
+                { "sessionId": "kept", "snippet": "where", "role": "user" },
+                { "sessionId": "y", "snippet": "where", "role": "user" }
+            ]),
+        );
+        let page = core.page().await;
+        assert_eq!(page["params"]["cursor"], "older");
+        assert!(page["params"].get("archived").is_none());
+        core.answer(&page, json!({ "data": [summary("y", 2, json!({})), summary("x", 1, json!({}))], "nextCursor": "unused" }));
+    });
+    let found = found.unwrap();
+    assert_eq!(found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["x", "New name", "kept", "y"]);
+    assert!(found[2].archived);
+    assert_eq!(phone.sessions(), before);
+}
+
+#[tokio::test]
+async fn search_leaves_out_children_and_a_session_that_has_gone_since() {
+    let (_net, phone, _app, mut core) = online().await;
+    let finding = tokio::spawn(async move { phone.search("where").await });
+    let call = core.asked("thread/search").await;
+    core.answer(
+        &call,
+        json!([
+            { "sessionId": "child", "thread": summary("child", 1, json!({ "agentSession": true })) },
+            { "sessionId": "gone", "snippet": "where", "role": "user" },
+            { "sessionId": "a", "snippet": "where", "role": "user" }
+        ]),
+    );
+    let read = core.asked("thread/read").await;
+    assert_eq!(read["params"]["threadId"], "gone");
+    core.refuse(&read, json!({ "reason": "threadNotFound", "threadId": "gone" }));
+    let found = soon("the matches", finding).await.unwrap().unwrap();
+    assert_eq!(found.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a"]);
+}
+
+#[tokio::test]
+async fn search_repeats_only_the_read_that_lost_its_answer() {
+    let (net, phone, _app, mut core) = online().await;
+    let finding = tokio::spawn(async move { phone.search("where").await });
+    let search = core.asked("thread/search").await;
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let again = core.asked("thread/search").await;
+    assert_eq!(again["params"], search["params"]);
+    core.answer(&again, json!([{ "sessionId": "old", "role": "user", "snippet": "where" }]));
+    let read = core.asked("thread/read").await;
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let again = core.asked("thread/read").await;
+    assert_eq!(again["params"], read["params"]);
+    core.answer(&again, json!({ "thread": summary("old", 1, json!({})) }));
+    assert_eq!(soon("the matches", finding).await.unwrap().unwrap()[0].id, "old");
+}
+
 fn todo(steps: &[(&str, &str)]) -> Value {
     let tasks: Vec<Value> = steps.iter().map(|(content, status)| json!({ "content": content, "status": status })).collect();
     json!({ "phases": [{ "name": "Tasks", "tasks": tasks }], "updatedAt": 1 })
@@ -963,6 +1109,59 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
         core.answer(&call, json!({"count":count,"text":text}));
         assert_eq!(taking.await.unwrap(), Ok((count == 1).then(|| "go on".into())));
     }
+}
+
+#[tokio::test]
+async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
+    let (_net, phone, _app, mut core) = online().await;
+    let writes = tokio::spawn(async move {
+        phone.rename("a", " \n ").await.unwrap();
+        for refused in [false, true] {
+            for result in [phone.compact("a").await, phone.rename("b", "  New name\t").await] {
+                if refused {
+                    assert_eq!(result, Err(PhoneError::Refused { code: Some("busy".into()), message: "Try later".into() }));
+                } else {
+                    result.unwrap();
+                }
+            }
+        }
+    });
+    let mut names = std::collections::HashSet::new();
+    for refused in [false, true] {
+        let compact = ("thread/compact/start", json!({ "threadId": "a" }));
+        let rename = ("thread/name/set", json!({ "threadId": "b", "title": "New name" }));
+        for (method, mut params) in [compact, rename] {
+            let call = core.asked(method).await;
+            let name = call["params"]["opId"].as_str().unwrap();
+            assert_eq!(uuid::Uuid::parse_str(name).unwrap().get_version_num(), 7);
+            assert!(names.insert(name.to_owned()));
+            params["opId"] = json!(name);
+            assert_eq!(call["params"], params);
+            if refused {
+                core.refuse(&call, json!({ "reason": "domainError", "domain": "session", "code": "busy", "message": "Try later" }));
+            } else {
+                core.answer(&call, Value::Null);
+            }
+        }
+    }
+    soon("both writes", writes).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_lost_rename_is_asked_about_and_not_sent_again() {
+    let (net, phone, _app, mut core) = online().await;
+    let writing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.rename("a", "New name").await }
+    });
+    let first = core.asked("thread/name/set").await;
+    let name = first["params"]["opId"].as_str().unwrap();
+    core.conn.server_close(1006, "gone");
+    let mut core = Core::greet(&net).await;
+    let status = core.asked("op/status").await;
+    assert_eq!(status["params"]["opIds"], json!([name]));
+    core.answer(&status, json!({ "ops": [{ "opId": name, "state": "expired" }] }));
+    assert_eq!(core.serve(writing).await.unwrap(), Err(PhoneError::Unknown { name: name.into() }));
 }
 
 #[tokio::test]

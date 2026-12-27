@@ -27,6 +27,9 @@
     <string name="archive_refused">Не удалось архивировать</string>
     <string name="archive_returning">Разархивация</string>
     <string name="archived">В архиве</string>
+    <string name="archived_none">Нет архивных бесед</string>
+    <string name="archived_tasks">Архивные беседы</string>
+    <string name="archived_unread">Не удалось загрузить архивные беседы</string>
     <string name="at_the_computer">Разрешить этот запрос можно только на компьютере «%1$s».</string>
     <string name="auto_mode">Автоматический режим</string>
     <string name="auto_mode_blocked">Автоматический режим не выполнил этот вызов</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">После повторного запуска вопрос появится здесь.</string>
     <string name="command_waits">Команда ожидает ввода</string>
     <string name="command_yes_no">Ответьте «да» или «нет»</string>
+    <string name="compact">Сжать контекст</string>
+    <string name="compact_failed">Сбой сжатия</string>
     <string name="compacted">Беседа сжата</string>
     <string name="compacting">Сжатие беседы</string>
     <string name="computer_choice">Компьютер для работы</string>
@@ -931,7 +936,6 @@
     <string name="core_timed_out">Тайм-аут</string>
     <string name="core_timed_out_2">время ожидания истекло</string>
     <string name="core_times">%1$s ×%2$d</string>
-    <string name="core_title">Заголовок</string>
     <string name="core_to_answers_in_place_of_from_reason">Вместо %2$s отвечает %1$s: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">Система защиты прервала ответ %2$s. Вместо этой модели отвечает %1$s.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s снова доступна — возврат с %2$s.</string>
@@ -1138,6 +1142,10 @@
     <string name="files_preparing">Подготовка файлов</string>
     <string name="files_resume">Продолжить</string>
     <string name="files_title">Файлы</string>
+    <string name="find_nothing">Нет подходящих бесед</string>
+    <string name="find_said">Искать в тексте всех бесед</string>
+    <string name="find_tasks">Поиск бесед</string>
+    <string name="find_unavailable">Сейчас поиск по беседам недоступен.</string>
     <string name="first_connected">Первое подключение</string>
     <string name="folder">Папка</string>
     <string name="folder_choice">Рабочая папка</string>
@@ -1345,6 +1353,7 @@
     <string name="remove_computer">Удалить с этого телефона</string>
     <string name="remove_computer_ask">Удалить этот компьютер?</string>
     <string name="remove_computer_what">С телефона будут удалены данные подключения к компьютеру «%1$s», список бесед с этого компьютера и неотправленные черновики. Компьютер не получит уведомления. На компьютере откройте в Coy раздел «Настройки» › «Телефон» и удалите этот телефон из списка.</string>
+    <string name="rename_task">Переименовать</string>
     <string name="request_answerable_until">Можно ответить до %1$s</string>
     <string name="request_over">Этот запрос уже закрыт</string>
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>
@@ -1444,6 +1453,8 @@
     <string name="system">Система</string>
     <string name="take_out">Убрать из сообщения</string>
     <string name="takeover">Шаг, который нужно выполнить вам</string>
+    <string name="task_name">Заголовок</string>
+    <string name="tasks">Беседы</string>
     <string name="text_size">Размер текста</string>
     <string name="text_size_sample">Так выглядит текст в беседах. Его размер можно менять с учётом настроек телефона.</string>
     <string name="this_phone">Этот телефон</string>
@@ -1464,6 +1475,7 @@
     <string name="typed_answer">Ответ</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Модель может распределить большую задачу между многими агентами, которые работают одновременно. На это уходит гораздо больше токенов.</string>
+    <string name="unarchive">Разархивировать</string>
     <string name="undo">Отменить</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>

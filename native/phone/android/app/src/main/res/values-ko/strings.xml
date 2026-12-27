@@ -27,6 +27,9 @@
     <string name="archive_refused">보관하지 못했습니다</string>
     <string name="archive_returning">보관 해제 중</string>
     <string name="archived">보관됨</string>
+    <string name="archived_none">보관한 대화 없음</string>
+    <string name="archived_tasks">보관한 대화</string>
+    <string name="archived_unread">보관한 대화를 불러오지 못했습니다</string>
     <string name="at_the_computer">이 요청은 %1$s에서만 허용할 수 있습니다.</string>
     <string name="auto_mode">자동 모드</string>
     <string name="auto_mode_blocked">자동 모드가 이 호출을 차단했습니다</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">다시 실행하면 여기서 입력할 수 있습니다.</string>
     <string name="command_waits">입력을 기다리는 명령어</string>
     <string name="command_yes_no">명령어의 질문</string>
+    <string name="compact">컨텍스트 압축</string>
+    <string name="compact_failed">대화 압축에 실패했습니다</string>
     <string name="compacted">대화 압축됨</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
@@ -844,7 +849,6 @@
     <string name="core_timed_out">시간 초과</string>
     <string name="core_timed_out_2">시간 초과</string>
     <string name="core_times">%1$s %2$d회</string>
-    <string name="core_title">제목</string>
     <string name="core_to_answers_in_place_of_from_reason">%2$s 대신 %1$s 모델이 답변합니다. 사유: %3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">안전장치가 %2$s 모델의 답변을 중단해 %1$s 모델이 대신 답변합니다.</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s을(를) 다시 사용할 수 있어 %2$s에서 되돌아왔습니다.</string>
@@ -1042,6 +1046,10 @@
     <string name="files_preparing">파일 준비 중</string>
     <string name="files_resume">재개</string>
     <string name="files_title">파일</string>
+    <string name="find_nothing">일치하는 대화 없음</string>
+    <string name="find_said">대화 내용에서 검색</string>
+    <string name="find_tasks">대화 검색</string>
+    <string name="find_unavailable">지금은 대화 내용을 검색할 수 없습니다.</string>
     <string name="first_connected">처음 연결한 날</string>
     <string name="folder">폴더</string>
     <string name="folder_choice">작업할 폴더</string>
@@ -1237,6 +1245,7 @@
     <string name="remove_computer">이 휴대폰에서 제거</string>
     <string name="remove_computer_ask">이 컴퓨터를 제거할까요?</string>
     <string name="remove_computer_what">이 휴대폰에서 %1$s 연결 정보와 대화 목록, 보내지 않은 글을 지웁니다. 컴퓨터에는 알리지 않으므로, 컴퓨터의 Coy에서도 설정 › 휴대폰에서 이 휴대폰을 제거하세요.</string>
+    <string name="rename_task">이름 바꾸기</string>
     <string name="request_answerable_until">%1$s까지 답할 수 있습니다</string>
     <string name="request_over">이미 처리된 요청입니다</string>
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>
@@ -1321,6 +1330,8 @@
     <string name="system">시스템</string>
     <string name="take_out">메시지에서 빼기</string>
     <string name="takeover">직접 조작해야 하는 단계</string>
+    <string name="task_name">제목</string>
+    <string name="tasks">대화</string>
     <string name="text_size">글자 크기</string>
     <string name="text_size_sample">대화는 이 크기로 보입니다. 휴대폰 설정에서 정한 글자 크기에 더해집니다.</string>
     <string name="this_phone">이 휴대폰</string>
@@ -1341,6 +1352,7 @@
     <string name="typed_answer">답변</string>
     <string name="ultracode">울트라코드</string>
     <string name="ultracode_does">모델이 큰 작업을 여러 에이전트에 나눠 맡겨 동시에 처리할 수 있습니다. 대신 토큰을 훨씬 많이 사용합니다.</string>
+    <string name="unarchive">보관 해제</string>
     <string name="undo">실행 취소</string>
     <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>

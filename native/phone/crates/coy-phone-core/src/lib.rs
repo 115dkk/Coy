@@ -33,6 +33,6 @@ pub use link::{Abilities, Closed, ConnectedFrom, CoreInfo, LinkProblem, LinkStat
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
 pub use requests::{Answer, CommandQuestion, CoreOnly, Request, RequestKind, ShellPromptKind};
-pub use sessions::{Session, Sessions};
+pub use sessions::{Found, FoundSession, Passage, Session, Sessions};
 pub use updates::{ConversationState, Edit, Run, StepsNow, Update, Updates};
 pub use usage::{AmountKind, Context, ContextSize, Plan, PlanAmount, PlanLimit};

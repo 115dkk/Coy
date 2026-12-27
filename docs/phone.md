@@ -60,9 +60,11 @@ The switch for ultracode is in the same place. For a new task it holds for that 
 
 A run of ultracode has a line over the field, with how many of its agents are done and a button that stops it.
 
-## Archive a conversation
+## Find, rename and archive a conversation
 
-Tap the box at the top of a conversation in which nothing goes on, or press long on it in the list. **Undo** brings it back while the line for it is there. After that you find it on the PC with `/archived`.
+The glass at the top of the list leads to the search. It finds titles with every letter you type, on all PCs that are connected. **Search in what was said** looks through the conversations themselves and shows the best passage of each. While nothing is typed, the page lists what is archived. Tap an archived conversation to bring it back and open it.
+
+Press long on a conversation in the list, or open the menu at its top, to give it another name or to archive it. You can archive one in which nothing goes on. **Undo** brings it back while the line for it is there.
 
 ## Files from an agent
 
@@ -84,7 +86,9 @@ These stay on the PC: which phones may connect, signing in to a provider, adding
 
 The ring at the top of a conversation shows how full the model's context is. Tap it to see the limits of the plan the conversation runs on, how much of each is left and when it resets, and your credits. With an API key it shows the balance, if the provider reports one. A dot on the ring means that a limit for this model has 10 % or less left. For a model that runs on the PC there is only the context.
 
-In the same place you can choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
+**Compact context** in the same place puts a summary in place of what was said so far. While the agent works, that happens at the end of its turn.
+
+You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
 ## If a phone is lost
 

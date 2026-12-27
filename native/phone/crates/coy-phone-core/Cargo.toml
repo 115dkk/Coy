@@ -13,6 +13,7 @@ workspace = true
 base64 = "0.22"
 async-trait.workspace = true
 uuid = "1"
+unicode-normalization = "0.1"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 coy-presentation.workspace = true
 mixdog-app-protocol.workspace = true

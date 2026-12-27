@@ -91,6 +91,7 @@ import dev.dkk115.coy.ui.parts.Deciding
 import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Fact
 import dev.dkk115.coy.ui.parts.Facts
+import dev.dkk115.coy.ui.parts.Further
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.IconAct
@@ -101,7 +102,9 @@ import dev.dkk115.coy.ui.parts.ModelActions
 import dev.dkk115.coy.ui.parts.ModelChip
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelSheet
+import dev.dkk115.coy.ui.parts.OffersAct
 import dev.dkk115.coy.ui.parts.Pressable
+import dev.dkk115.coy.ui.parts.Renaming
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TopBar
 import dev.dkk115.coy.ui.parts.TouchSize
@@ -194,6 +197,7 @@ data class TalkActions(
     val stopRun: (String) -> Unit = {},
     /** Puts the conversation away, under its title, and leaves it. */
     val archive: (String) -> Unit = {},
+    val rename: (String) -> Unit = {},
 )
 
 /**
@@ -238,6 +242,9 @@ fun ConversationScreen(
     var step by remember { mutableStateOf<Row?>(null) }
     var uses by remember { mutableStateOf(false) }
     var plans by remember { mutableStateOf(false) }
+    var renames by remember { mutableStateOf(false) }
+    if (renames) Renaming(talk.title, actions.rename, { renames = false })
+    val there = talk.computer?.there == true
     // The turn that is to go on in a model that the person is looking for.
     var goesOnIn by remember { mutableStateOf<String?>(null) }
     val about = talk.conversation?.about
@@ -270,8 +277,13 @@ fun ConversationScreen(
                         uses = true
                         actions.usage.look()
                     }
-                    if (talk.done) IconAct(Icons.Archive, text(R.string.archive), { actions.archive(talk.title) }, tint = colors.muted)
                     UsageRing(about?.use, about?.plan, look)
+                    val further =
+                        listOfNotNull(
+                            Further(text(R.string.rename_task), Icons.Pen) { renames = true }.takeIf { talk.listed && there },
+                            Further(text(R.string.archive), Icons.Archive) { actions.archive(talk.title) }.takeIf { talk.done },
+                        )
+                    OffersAct(further)
                 },
             )
             Hairline()

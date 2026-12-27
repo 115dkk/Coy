@@ -42,6 +42,7 @@ import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
 import dev.dkk115.coy.store.Archived
+import dev.dkk115.coy.store.Findings
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
@@ -54,12 +55,15 @@ import dev.dkk115.coy.ui.conversation.Keys
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.find.FindActions
+import dev.dkk115.coy.ui.find.FindScreen
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.parts.Confirming
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelPages
+import dev.dkk115.coy.ui.parts.Renaming
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.task.ComputerList
@@ -222,6 +226,23 @@ internal val COMPOSER: Map<String, Screen> =
         "talk-run-stop" to { shown, wide ->
             talk { talkRuns() }(shown, wide)
             Confirming(text(R.string.run_stop_ask), text(R.string.run_stop_what, shown.runName), text(R.string.stop), {}, {})
+        },
+        "find-archived" to { shown, _ ->
+            val home = remember { shown.several() }
+            FindScreen(remember { TextFieldState() }, home.computers, shown.findings().copy(next = mapOf("pc" to "2")), FindActions())
+        },
+        "find-said" to { shown, _ ->
+            val home = remember { shown.several() }
+            val typed = shown.say("릴리스", "Release")
+            FindScreen(remember { TextFieldState(typed) }, home.computers, shown.findings().copy(words = typed, silent = setOf("laptop")), FindActions())
+        },
+        "find-nothing" to { shown, _ ->
+            val home = remember { shown.calm() }
+            FindScreen(remember { TextFieldState("xyz") }, home.computers, Findings(words = "xyz"), FindActions())
+        },
+        "rename" to { shown, wide ->
+            talk { talkDone().copy(listed = true) }(shown, wide)
+            Renaming(shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"), {}, {})
         },
         "talk-done" to talk { talkDone().copy(listed = true) },
         "home-archived" to { shown, wide ->

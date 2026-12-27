@@ -36,6 +36,7 @@ import dev.dkk115.coy.store.Attachments
 import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Drafts
+import dev.dkk115.coy.store.Finder
 import dev.dkk115.coy.store.Gate
 import dev.dkk115.coy.store.LastTalks
 import dev.dkk115.coy.store.Lock
@@ -115,6 +116,7 @@ open class CoyApp : Application() {
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
     val putAway by lazy { PutAway(cores, scope) }
+    val finder by lazy { Finder(cores, scope) }
     val models by lazy { Models(getSharedPreferences("models", MODE_PRIVATE), cores, scope) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }

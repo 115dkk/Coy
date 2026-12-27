@@ -27,6 +27,9 @@
     <string name="archive_refused">无法归档</string>
     <string name="archive_returning">正在取消归档</string>
     <string name="archived">已归档</string>
+    <string name="archived_none">没有已归档的对话</string>
+    <string name="archived_tasks">已归档对话</string>
+    <string name="archived_unread">无法加载已归档的对话</string>
     <string name="at_the_computer">只能在 %1$s 上允许此请求。</string>
     <string name="auto_mode">自动模式</string>
     <string name="auto_mode_blocked">自动模式已阻止此调用</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">再次运行后，会在这里询问。</string>
     <string name="command_waits">命令正在等待输入</string>
     <string name="command_yes_no">回答是或否</string>
+    <string name="compact">压缩上下文</string>
+    <string name="compact_failed">对话压缩失败</string>
     <string name="compacted">对话已压缩</string>
     <string name="compacting">正在压缩对话</string>
     <string name="computer_choice">选择要使用的电脑</string>
@@ -844,7 +849,6 @@
     <string name="core_timed_out">已超时</string>
     <string name="core_timed_out_2">超时</string>
     <string name="core_times">%1$s %2$d 次</string>
-    <string name="core_title">标题</string>
     <string name="core_to_answers_in_place_of_from_reason">由 %1$s 代替 %2$s 回答：%3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">%2$s 的安全机制中断了回答，改由 %1$s 回答。</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s 已恢复可用 — 已从 %2$s 切回。</string>
@@ -1042,6 +1046,10 @@
     <string name="files_preparing">正在准备文件</string>
     <string name="files_resume">继续</string>
     <string name="files_title">文件</string>
+    <string name="find_nothing">没有匹配的对话</string>
+    <string name="find_said">搜索所有对话的内容</string>
+    <string name="find_tasks">搜索对话</string>
+    <string name="find_unavailable">暂时无法搜索对话内容。</string>
     <string name="first_connected">首次连接</string>
     <string name="folder">文件夹</string>
     <string name="folder_choice">工作文件夹</string>
@@ -1237,6 +1245,7 @@
     <string name="remove_computer">从此手机移除</string>
     <string name="remove_computer_ask">要移除这台电脑吗？</string>
     <string name="remove_computer_what">将从此手机删除 %1$s 的连接信息、对话列表和未发送的草稿。电脑不会收到通知。请在电脑上的 Coy 中打开“设置” › “手机”，从列表中移除此手机。</string>
+    <string name="rename_task">重命名</string>
     <string name="request_answerable_until">可在 %1$s 前回答</string>
     <string name="request_over">此请求已处理</string>
     <string name="request_over_why">已在其他设备上回答，或已超过回答时限。</string>
@@ -1321,6 +1330,8 @@
     <string name="system">系统</string>
     <string name="take_out">从消息中移除</string>
     <string name="takeover">需要你亲自操作的步骤</string>
+    <string name="task_name">标题</string>
+    <string name="tasks">对话</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">对话中的文字会以这个大小显示。你可以在手机设定的字号基础上进一步调整。</string>
     <string name="this_phone">此手机</string>
@@ -1341,6 +1352,7 @@
     <string name="typed_answer">回答</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
+    <string name="unarchive">取消归档</string>
     <string name="undo">撤销</string>
     <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>

@@ -27,6 +27,9 @@
     <string name="archive_refused">無法封存</string>
     <string name="archive_returning">正在取消封存</string>
     <string name="archived">已封存</string>
+    <string name="archived_none">沒有已封存的對話</string>
+    <string name="archived_tasks">已封存的對話</string>
+    <string name="archived_unread">無法載入已封存的對話</string>
     <string name="at_the_computer">這項請求只能在 %1$s 上允許。</string>
     <string name="auto_mode">自動模式</string>
     <string name="auto_mode_blocked">自動模式已封鎖此呼叫</string>
@@ -66,6 +69,8 @@
     <string name="command_run_again">再次執行後，會在這裡詢問。</string>
     <string name="command_waits">命令正在等待輸入</string>
     <string name="command_yes_no">回答是或否</string>
+    <string name="compact">壓縮上下文</string>
+    <string name="compact_failed">對話壓縮失敗</string>
     <string name="compacted">對話已壓縮</string>
     <string name="compacting">正在壓縮對話</string>
     <string name="computer_choice">選擇要使用的電腦</string>
@@ -844,7 +849,6 @@
     <string name="core_timed_out">已逾時</string>
     <string name="core_timed_out_2">逾時</string>
     <string name="core_times">%1$s %2$d 次</string>
-    <string name="core_title">標題</string>
     <string name="core_to_answers_in_place_of_from_reason">由 %1$s 代替 %2$s 回答：%3$s</string>
     <string name="core_to_answers_in_place_of_from_which_its_safeguards">%2$s 的安全機制中斷了回答，改由 %1$s 回答。</string>
     <string name="core_to_is_available_again_switched_back_from_from">%1$s 已恢復可用 — 已從 %2$s 切回。</string>
@@ -1042,6 +1046,10 @@
     <string name="files_preparing">正在準備檔案</string>
     <string name="files_resume">繼續</string>
     <string name="files_title">檔案</string>
+    <string name="find_nothing">沒有符合的對話</string>
+    <string name="find_said">搜尋所有對話的內容</string>
+    <string name="find_tasks">搜尋對話</string>
+    <string name="find_unavailable">目前無法搜尋對話內容。</string>
     <string name="first_connected">首次連線</string>
     <string name="folder">資料夾</string>
     <string name="folder_choice">工作資料夾</string>
@@ -1237,6 +1245,7 @@
     <string name="remove_computer">從這支手機移除</string>
     <string name="remove_computer_ask">要移除這台電腦嗎？</string>
     <string name="remove_computer_what">這會從這支手機刪除 %1$s 的連線資訊、對話清單和未送出的草稿。電腦不會收到通知。請在電腦上的 Coy 中開啟「設定」›「手機」，從清單中移除這支手機。</string>
+    <string name="rename_task">重新命名</string>
     <string name="request_answerable_until">可在 %1$s 前回答</string>
     <string name="request_over">這項請求已處理</string>
     <string name="request_over_why">已在其他裝置上回答，或已超過回答期限。</string>
@@ -1321,6 +1330,8 @@
     <string name="system">系統</string>
     <string name="take_out">從訊息中移除</string>
     <string name="takeover">需要你親自操作的步驟</string>
+    <string name="task_name">標題</string>
+    <string name="tasks">對話</string>
     <string name="text_size">文字大小</string>
     <string name="text_size_sample">對話中的文字會以這個大小顯示。你可以依照手機設定的文字大小再做調整。</string>
     <string name="this_phone">這支手機</string>
@@ -1341,6 +1352,7 @@
     <string name="typed_answer">回答</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把大型任務分給多個代理同時處理。這會大幅增加 Token 用量。</string>
+    <string name="unarchive">取消封存</string>
     <string name="undo">復原</string>
     <string name="unlock">解鎖</string>
     <string name="unreachable_why">請確認電腦已開機。若要從其他網路連線，請在電腦上的 Coy 中開啟「設定」›「手機」，然後啟用「允許從其他網路連線」。接著讓手機和電腦連上同一個 Wi-Fi 網路，再開啟一次這個應用程式。</string>
