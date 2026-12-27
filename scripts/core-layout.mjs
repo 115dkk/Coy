@@ -12,7 +12,7 @@ export const OFFICE_TEMPLATES_SOURCE = resolve(
 export const OFFICE_TEMPLATE_FILES = Object.freeze([
   'mixdog-executive.pptx',
   'mixdog-executive.pptx.mixdog.json',
-  'mixdog-executive.coy-edit.pptx',
+  'mixdog-executive.mixdog-edit.pptx',
 ]);
 
 /** The GNOME Shell extension that tells Computer Use which windows a Wayland session has. The core looks for it in
