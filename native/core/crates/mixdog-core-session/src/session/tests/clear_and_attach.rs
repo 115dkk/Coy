@@ -109,7 +109,7 @@ async fn a_completed_turn_goes_to_session_search_with_its_model_context() {
 /// model context still reads the row as it was committed, as Node's loaded session keeps it (`sensitive-values.mjs:7-9`).
 #[tokio::test(start_paused = true)]
 async fn a_sensitive_value_never_reaches_the_log_and_the_model_context_keeps_it() {
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let rig = Rig::new();
     let committed = json!({
         "role": "assistant",

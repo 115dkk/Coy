@@ -5425,7 +5425,7 @@ mod cold_window_tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     #[allow(clippy::disallowed_methods, reason = "test seeds overlapping duplicate pending files and inspects scrubbed logs")]
     async fn overlapping_duplicate_marks_interrupted_recovery_then_restart_scrubs_every_owed_session() {
-        const CODE: &str = "482913";
+        const CODE: &str = "q482913k";
         const LOG_ID: &str = "4f1c2a9e0b7d3c5a6e8f9012";
 
         let tokens = mixdog_rt::testing::tokens();
@@ -5581,7 +5581,7 @@ mod cold_window_tests {
     async fn covered_carry_from_distinct_origin_preserves_root_for_crash_before_later_fork_mark() {
         use mixdog_services::memory::sensitive::MarkJournal as _;
 
-        const CODE: &str = "482913";
+        const CODE: &str = "q482913k";
         const LOG_ID: &str = "4f1c2a9e0b7d3c5a6e8f9012";
 
         let tokens = mixdog_rt::testing::tokens();

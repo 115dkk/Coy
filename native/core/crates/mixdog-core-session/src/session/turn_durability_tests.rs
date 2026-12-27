@@ -148,7 +148,7 @@ fn internal_title(handle: &SessionHandle, title: &str) -> mixdog_core_api::call:
 /// them from, is taken out of that draft file too.
 #[tokio::test(start_paused = true)]
 async fn a_value_marked_while_a_failed_turn_is_held_is_redacted_from_its_draft() {
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let rig = Rig::new();
     let arm: Arc<Mutex<Option<Arc<str>>>> = Arc::default();
     let answer = failing_from_the_answer(rig.store.failing.clone(), arm.clone());
@@ -182,7 +182,7 @@ async fn a_value_marked_while_a_failed_turn_is_held_is_redacted_from_its_draft()
 #[tokio::test(start_paused = true)]
 async fn a_result_leaves_the_draft_when_its_row_is_on_disk_and_one_whose_write_failed_is_recovered_from_a_rewritten_draft() {
     use super::turn_draft::RunDraft;
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let result = |call: &str, content: &str| json!({ "role": "tool", "toolCallId": call, "content": content });
     let unsaved = format!("the code is {CODE}");
     let rig = Rig::new();

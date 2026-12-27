@@ -21,8 +21,9 @@ use super::store::SensitiveMarksOf;
 use super::store::StoreThreads;
 use super::store::rewrite_holds;
 
-const CODE: &str = "482913";
-const LATER: &str = "730215";
+/// With letters, as these are searched for in whole files: six digits alone stand in a random number of the index now and then.
+const CODE: &str = "q482913k";
+const LATER: &str = "q730215k";
 const LOG_ID: &str = "4f1c2a9e0b7d3c5a6e8f9012";
 
 type Log = Arc<Mutex<Box<dyn SessionLog>>>;
