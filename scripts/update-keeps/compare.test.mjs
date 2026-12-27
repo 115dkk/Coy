@@ -60,6 +60,25 @@ test('a shipped file is the same one in the folder of the next version', () => {
   assert.equal(lost(at('a', 'pdf/SKILL.md'), at('b', 'docx/SKILL.md')).length, 1);
 });
 
+test("Coy's own words may be others in the next version, and a person's may not", () => {
+  const text = (body, defaultBody = body) => ({ id: 'plan', body, defaultBody, revision: `r-${body}`, enabled: true });
+  const files = (...of) => ({ files: of });
+  assert.deepEqual(lost(files(text('old')), files(text('new'))), []);
+  assert.deepEqual(lost(files(text('mine', 'old')), files(text('mine', 'new'))), []);
+  const found = (was, is) => lost(was, is).map(({ path }) => path);
+  assert.deepEqual(found(files(text('mine', 'old')), files(text('new'))), ['/files/plan/body', '/files/plan/revision']);
+  assert.deepEqual(found(files(text('old')), files({ ...text('new'), enabled: false })), ['/files/plan/enabled']);
+  assert.deepEqual(found(files(text('old')), files()), ['/files'], 'a text that is gone');
+  const skill = (key, description, enabled = true) => ({
+    skills: [{ key, description, whenToUse: description, enabled }],
+  });
+  assert.deepEqual(lost(skill('builtin:pdf', 'old'), skill('builtin:pdf', 'new')), []);
+  assert.deepEqual(found(skill('builtin:pdf', 'old'), skill('builtin:pdf', 'new', false)), [
+    '/skills/builtin:pdf/enabled',
+  ]);
+  assert.equal(found(skill('global:notes', 'old'), skill('global:notes', 'new')).length, 2);
+});
+
 test('a change that is meant holds for homes from before it', () => {
   const changes = [{ after: '0.3.1', path: '/config/read/*/theme', why: 'The theme has moved.' }];
   const meant = (version, path) => changesFor(changes, version).some((change) => change.test(path));

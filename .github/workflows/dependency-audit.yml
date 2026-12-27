@@ -130,6 +130,14 @@ jobs:
             # - libsqlite3-sys: a database whose log somebody else wrote. The engine opens those of its own profile alone, which lies in
             #   the person's data folder: whoever can write there can do more than this. A page reaches them only through Servo.
             if [[ "$lock" == native/coy-engine/Cargo.lock ]]; then judged=(--ignore RUSTSEC-2026-0594 --ignore RUSTSEC-2026-0459); fi
+            # The programs that talk over D-Bus. A message with an unknown header field ends the connection of zbus before 6.9.0; nothing is
+            # read or changed by it. accesskit and atspi ask for zbus 5, which has no repaired release. Judged on 2026-12-27, and to be
+            # judged again once they take zbus 6.
+            # - The person's own session and accessibility bus, for the keychain, the tray and the reading of windows: only programs of the
+            #   same person can send there. The core connects to the keychain anew.
+            # - The system bus, where GPUI hears that the computer sleeps, wakes or saves power: another account of the same computer could
+            #   keep a running window from hearing it.
+            case "$lock" in native/core/Cargo.lock | native/desktop/Cargo.lock | native/mixdog-computer/Cargo.lock) judged=(--ignore RUSTSEC-2026-0724) ;; esac
             cargo audit --file "$lock" $fetch "${judged[@]}" || status=1
             echo "::endgroup::"
             # The advisory database is fetched once, by the first lockfile.

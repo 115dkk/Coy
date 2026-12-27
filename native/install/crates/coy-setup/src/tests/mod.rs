@@ -8,7 +8,7 @@ mod removing;
 mod stand_in;
 
 use crate::*;
-use coy_home::{Home, Version};
+use coy_home::{Home, SignIn, Version};
 use coy_release::{Error, Stop, Work};
 use stand_in::{Paper, Shelf, places, v};
 use std::path::{Path, PathBuf};
@@ -86,8 +86,15 @@ impl Trial {
 
 impl Drop for Trial {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        let _ = windows_registry::CURRENT_USER.remove_tree(registry(&self.root));
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// What starts at the sign-in is the one thing that Windows keeps outside of the folder: each test has a key of its own for it.
+fn registry(root: &Path) -> String {
+    format!(r"Software\Coy tests\{}", root.file_name().unwrap().display())
 }
 
 /// A setup of version `own`, on a computer whose GitHub has `newest`.
@@ -99,7 +106,7 @@ fn setup(root: &Path, paper: &Paper, own: &str, newest: &str) -> Setup {
         version: v(own),
         starter: format!("the starter of {own}").into_bytes().into(),
         program,
-        places: places(root, "trial"),
+        places: Places { sign_in: Some(SignIn::on_trial(root, &registry(root))), ..places(root, "trial") },
         for_all: None,
         source: Arc::new(Shelf::with(newest)),
         system: Arc::new(paper.clone()),

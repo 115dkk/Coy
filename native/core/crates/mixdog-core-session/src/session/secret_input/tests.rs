@@ -525,7 +525,7 @@ mod saved_login_backend {
         let registry = SavedLoginRegistry::new();
         registry.runtime_started(SESSION, 1);
         let backend = SavedLoginComputerBackend::new(
-            inner,
+            inner.clone(),
             ThreadId::from(SESSION),
             desktop.clone(),
             helper.clone(),

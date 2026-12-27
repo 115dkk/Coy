@@ -238,7 +238,8 @@ pull request may skip a job its change did not select and must pass every job it
   all of the above.
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
   read them. The development `coyd` is kept in a store keyed by its inputs and by what `cargo build` is given
-  (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`).
+  (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`). The Noto fonts of the job `runtime` are kept too (`noto-fonts-*`), so that a
+  day on which their server answers 503 does not stop a pull request.
   `cache-prune.yml` deletes superseded entries on main.
 
 ### Releases, `release.yml`
