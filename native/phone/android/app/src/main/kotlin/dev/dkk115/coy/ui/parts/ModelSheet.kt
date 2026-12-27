@@ -58,6 +58,8 @@ data class ModelField(
     val going: Boolean = false,
     /** It did not take it. */
     val refused: Boolean = false,
+    /** Whether ultracode is on; null where it cannot be had, or where nobody knows. */
+    val ultracode: Boolean? = null,
 ) {
     val holds: ModelChoice? get() = chosen ?: usual
 }
@@ -68,6 +70,7 @@ data class ModelActions(
     val look: () -> Unit = {},
     /** Null leaves it to the computer. The second is called once it holds. */
     val pick: (ModelChoice?, () -> Unit) -> Unit = { _, done -> done() },
+    val ultracode: (Boolean) -> Unit = {},
 )
 
 /** Which model it is and how much it is to think. Until the names are known it says only what is chosen here. */
@@ -77,6 +80,15 @@ internal fun ModelChip(field: ModelField, modifier: Modifier = Modifier, onClick
     val known = (field.models as? ModelsRead.Known)?.all
     val name = if (holds == null || known == null) text(R.string.model) else known.nameOf(holds)
     SmallChip(Icons.Model, name, text(R.string.model_choice), modifier, holds?.effort?.let(::effortName), onClick)
+}
+
+/** Says that ultracode is on, by its mark alone when [short]. While it is off nothing stands there: the switch is on the sheet, which both lead to. */
+@Composable
+internal fun UltracodeChip(field: ModelField, short: Boolean, onClick: () -> Unit) {
+    if (field.ultracode != true) return
+    val name = text(R.string.ultracode)
+    val mark = @Composable { Glyph(Icons.Agents, size = 16.dp, tint = Coy.colors.accent) }
+    SmallChip(name, text(R.string.model_choice), Modifier, mark, onClick, choice = false, short = short)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -90,7 +102,7 @@ internal fun ModelSheet(field: ModelField, actions: ModelActions, onClose: () ->
         containerColor = if (colors.dark) colors.band else colors.base,
         scrimColor = colors.scrim,
         dragHandle = null,
-    ) { ModelPages(field, { if (!field.going) actions.pick(it, onClose) }, actions.look) }
+    ) { ModelPages(field, { if (!field.going) actions.pick(it, onClose) }, actions.look, actions.ultracode) }
 }
 
 /** How far a line stands from the list's edge, so that its words begin where the title does. */
@@ -106,7 +118,7 @@ private const val FEW = 12
  * its models, or another effort, is what is wanted most.
  */
 @Composable
-internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAgain: () -> Unit) {
+internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAgain: () -> Unit, onUltracode: (Boolean) -> Unit = {}) {
     val all = (field.models as? ModelsRead.Known)?.all
     if (all.isNullOrEmpty()) {
         Choosing(text(R.string.model)) { item("none") { Instead(field.models, onAgain) } }
@@ -121,12 +133,12 @@ internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAga
     val one = group?.models?.find { it.id == model }
     when {
         group == null -> {
-            Providers(all, field, onPick) { provider = it }
+            Providers(all, field, onPick, onUltracode) { provider = it }
         }
 
         one == null -> {
             val back = { provider = "" }
-            ModelsOf(group, field, back.takeIf { all.size > 1 || field.usual != null }) {
+            ModelsOf(group, field, back.takeIf { all.size > 1 || field.usual != null }, onUltracode) {
                 if (it.efforts.isEmpty()) onPick(ModelChoice(group.provider, it.id)) else model = it.id
             }
         }
@@ -138,9 +150,10 @@ internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAga
 }
 
 @Composable
-private fun Providers(all: List<ModelGroup>, field: ModelField, onPick: (ModelChoice?) -> Unit, onProvider: (String) -> Unit) {
+private fun Providers(all: List<ModelGroup>, field: ModelField, onPick: (ModelChoice?) -> Unit, onUltracode: (Boolean) -> Unit, onProvider: (String) -> Unit) {
     Choosing(text(R.string.providers)) {
         told(field)
+        ultracode(field, onUltracode)
         field.usual?.let { usual ->
             item("usual") { Option(text(R.string.model_usual), all.nameOf(usual), field.chosen == null, Rounded, InList) { onPick(null) } }
         }
@@ -152,7 +165,7 @@ private fun Providers(all: List<ModelGroup>, field: ModelField, onPick: (ModelCh
 }
 
 @Composable
-private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?, onModel: (ModelName) -> Unit) {
+private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?, onUltracode: (Boolean) -> Unit, onModel: (ModelName) -> Unit) {
     val query = rememberTextFieldState()
     val many = group.models.size > FEW
     val asked = query.text.trim().toString()
@@ -178,6 +191,7 @@ private fun ModelsOf(group: ModelGroup, field: ModelField, onBack: (() -> Unit)?
         },
     ) {
         told(field)
+        if (asked.isEmpty()) ultracode(field, onUltracode)
         if (found.isEmpty()) item("nothing") { Note(text(R.string.nothing_to_show)) }
         items(found, key = { "model/${it.id}" }) { one ->
             val here = holds?.takeIf { it.model == one.id }
@@ -198,6 +212,16 @@ private fun Efforts(group: ModelGroup, model: ModelName, field: ModelField, onBa
         items(model.efforts, key = { "effort/$it" }) { effort ->
             Option(effortName(effort), null, holds?.effort == effort, Rounded, InList) { onPick(ModelChoice(group.provider, model.id, effort)) }
         }
+    }
+}
+
+/** It holds for whichever model is chosen, and so it stands before them. */
+private fun LazyListScope.ultracode(field: ModelField, onChange: (Boolean) -> Unit) {
+    val on = field.ultracode ?: return
+    item("ultracode") {
+        // Its words begin where those of the models do.
+        SwitchLine(text(R.string.ultracode), text(R.string.ultracode_does), on, onChange, Rounded)
+        Hairline(Modifier.padding(horizontal = InList, vertical = 4.dp))
     }
 }
 

@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -62,6 +64,7 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Traffic
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.folderName
+import dev.dkk115.coy.store.Archived
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Reply
 import dev.dkk115.coy.ui.conversation.figure
@@ -76,6 +79,7 @@ import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Fact
 import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.FactsAndText
+import dev.dkk115.coy.ui.parts.Further
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.GroupName
 import dev.dkk115.coy.ui.parts.Hairline
@@ -134,6 +138,10 @@ data class HomeActions(
     val answerFiles: (FileQuestion, Reply) -> Unit = { _, _ -> },
     /** The files that pass between the phone and a computer. */
     val files: (String) -> Unit = {},
+    val archive: (Session) -> Unit = {},
+    /** Brings the conversation back that was archived last. */
+    val takeBack: () -> Unit = {},
+    val archivedSeen: () -> Unit = {},
 )
 
 /**
@@ -142,6 +150,7 @@ data class HomeActions(
  * writes; null while there is no computer to work. [chosen]: the session that is open beside this list on a tablet.
  * [trouble]: what was wrong with the file of the computers. [networkRefused]: the phone does not ask for the local network any more.
  * [files]: what is on its way, one line for each computer, and [questions]: what the person is asked about files.
+ * [archived]: the conversation that has left the list just now.
  */
 @Composable
 fun HomeScreen(
@@ -154,6 +163,7 @@ fun HomeScreen(
     networkRefused: Boolean = false,
     questions: List<FileQuestion> = emptyList(),
     files: List<Traffic> = emptyList(),
+    archived: Archived? = null,
     list: LazyListState = rememberLazyListState(),
 ) {
     val colors = Coy.colors
@@ -183,6 +193,10 @@ fun HomeScreen(
                     Nothing(home)
                 }
             }
+        }
+        if (archived != null) {
+            Hairline()
+            ArchivedLine(archived, actions.takeBack, actions.archivedSeen, Modifier.widthIn(max = LIST))
         }
         if (task != null) {
             Hairline()
@@ -332,7 +346,13 @@ private fun Entries(
         if (home.recent.isNotEmpty()) {
             item("recent") { GroupName(text(R.string.recent), moving().widthIn(max = LIST)) }
             items(home.recent, key = { it.ref.key() }) { session ->
-                RecentEntry(session, home, session.ref == chosen, { actions.open(session.ref) }, moving())
+                // One that is about to go on by itself is not done with.
+                val archive =
+                    Further(text(R.string.archive)) { actions.archive(session) }.takeIf {
+                        session.goesOnAt == null &&
+                            home.computer(session.ref.computer)?.there == true
+                    }
+                RecentEntry(session, home, session.ref == chosen, { actions.open(session.ref) }, archive, moving())
             }
         }
         if (home.more) {
@@ -407,15 +427,31 @@ private fun Entry(
     time: String? = null,
     said: String = "",
     lines: Int = 1,
+    further: Further? = null,
     mark: (@Composable () -> Unit)? = null,
 ) {
+    // A long press opens the menu, so that nothing is archived by a finger that has rested too long.
+    var offers by remember { mutableStateOf(false) }
     val colors = Coy.colors
     Pressable(
         onClick,
         modifier.widthIn(max = LIST).fillMaxWidth().padding(horizontal = 8.dp),
         shape = RoundedCornerShape(12.dp),
         plate = if (chosen) colors.plate else androidx.compose.ui.graphics.Color.Transparent,
+        further = further?.copy(act = { offers = true }),
     ) {
+        if (further != null) {
+            DropdownMenu(offers, { offers = false }, containerColor = if (colors.dark) colors.band else colors.base) {
+                DropdownMenuItem(
+                    { Text(further.name, style = Type.entry) },
+                    {
+                        offers = false
+                        further.act()
+                    },
+                    leadingIcon = { Glyph(Icons.Archive, size = 20.dp, tint = colors.muted) },
+                )
+            }
+        }
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 9.dp)) {
             if (mark != null) BesideLine(Type.entry, Modifier.padding(end = 8.dp)) { mark() }
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
@@ -466,7 +502,7 @@ private fun WorkingEntry(session: Session, home: Home, core: CoreText, chosen: B
 }
 
 @Composable
-private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: () -> Unit, archive: Further?, modifier: Modifier) {
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val said = session.said?.let(::plainWords) ?: session.begins
@@ -487,6 +523,7 @@ private fun RecentEntry(session: Session, home: Home, chosen: Boolean, onClick: 
         said = said.replace('\n', ' '),
         lines = 2,
         mark = goesOnAt?.let { { Glyph(Icons.Clock, size = 17.dp, tint = Coy.colors.muted) } },
+        further = archive,
     )
 }
 

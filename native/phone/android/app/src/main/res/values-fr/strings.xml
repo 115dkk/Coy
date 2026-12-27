@@ -22,6 +22,11 @@
     <string name="appearance">Apparence</string>
     <string name="approval_for">Approbation : %1$s</string>
     <string name="approval_needed">Approbation requise</string>
+    <string name="archive">Archiver</string>
+    <string name="archive_kept">Impossible de désarchiver</string>
+    <string name="archive_refused">Impossible d’archiver</string>
+    <string name="archive_returning">Désarchivage en cours</string>
+    <string name="archived">Archivé</string>
     <string name="at_the_computer">Vous ne pouvez autoriser cette demande que sur %1$s.</string>
     <string name="auto_mode">Mode automatique</string>
     <string name="auto_mode_blocked">Le mode automatique n\'a pas exécuté cet appel</string>
@@ -914,7 +919,6 @@
     <string name="core_turn_on_name">Activer %1$s</string>
     <string name="core_turn_on_with_the_word">Activer par mot-clé</string>
     <string name="core_two_judges">Deux juges</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Désarchiver la session</string>
     <string name="core_unavailable">Indisponible</string>
     <string name="core_uncommitted">Non validées</string>
@@ -1311,7 +1315,14 @@
     <string name="request_whole">Voir toute la demande</string>
     <string name="reset_default">Rétablir les valeurs par défaut</string>
     <string name="run_again">Relancer</string>
+    <string name="run_agents">Agents ayant terminé : %1$s sur %2$s</string>
     <string name="run_command">Exécuter une commande</string>
+    <string name="run_failed">Échecs : %1$d</string>
+    <string name="run_not_stopped">Impossible d’arrêter</string>
+    <string name="run_stop">Arrêter « %1$s »</string>
+    <string name="run_stop_ask">Arrêter l’exécution ?</string>
+    <string name="run_stop_what">« %1$s » et tous ses agents s’arrêteront. Les réponses déjà reçues seront conservées.</string>
+    <string name="run_stopping">Arrêt…</string>
     <string name="save">Enregistrer</string>
     <string name="search_models">Rechercher des modèles</string>
     <string name="seconds_short">%1$s s</string>
@@ -1410,6 +1421,9 @@
     <string name="turn_complete">Terminer</string>
     <string name="turn_worked">A travaillé pendant %1$s</string>
     <string name="typed_answer">Réponse</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">Le modèle peut répartir une tâche de grande ampleur entre de nombreux agents qui travaillent en parallèle. Cela consomme beaucoup plus de jetons.</string>
+    <string name="undo">Annuler</string>
     <string name="unlock">Déverrouiller</string>
     <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ». Ouvrez ensuite cette application une fois sur le même réseau Wi-Fi que l’ordinateur.</string>
     <string name="use_of_computer">Utilisation de l’écran, de la souris et du clavier</string>

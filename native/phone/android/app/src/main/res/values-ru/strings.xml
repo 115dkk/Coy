@@ -22,6 +22,11 @@
     <string name="appearance">Внешний вид</string>
     <string name="approval_for">Одобрение: %1$s</string>
     <string name="approval_needed">Нужно одобрение</string>
+    <string name="archive">Архивировать</string>
+    <string name="archive_kept">Не удалось разархивировать</string>
+    <string name="archive_refused">Не удалось архивировать</string>
+    <string name="archive_returning">Разархивация</string>
+    <string name="archived">В архиве</string>
     <string name="at_the_computer">Разрешить этот запрос можно только на компьютере «%1$s».</string>
     <string name="auto_mode">Автоматический режим</string>
     <string name="auto_mode_blocked">Автоматический режим не выполнил этот вызов</string>
@@ -943,7 +948,6 @@
     <string name="core_turn_on_name">Включение: %1$s</string>
     <string name="core_turn_on_with_the_word">Включать по ключевому слову</string>
     <string name="core_two_judges">Двое судей</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Разархивировать сессию</string>
     <string name="core_unavailable">Недоступно</string>
     <string name="core_uncommitted">Незафиксированные</string>
@@ -1347,7 +1351,14 @@
     <string name="request_whole">Показать целиком</string>
     <string name="reset_default">Сбросить по умолчанию</string>
     <string name="run_again">Запустить снова</string>
+    <string name="run_agents">Агентов, завершивших работу: %1$s из %2$s</string>
     <string name="run_command">Выполнение команды</string>
+    <string name="run_failed">Сбоев: %1$d</string>
+    <string name="run_not_stopped">Не удалось остановить</string>
+    <string name="run_stop">Остановить «%1$s»</string>
+    <string name="run_stop_ask">Остановить запуск?</string>
+    <string name="run_stop_what">Запуск «%1$s» и все его агенты остановятся. Уже полученные ответы сохранятся.</string>
+    <string name="run_stopping">Остановка…</string>
     <string name="save">Сохранить</string>
     <string name="search_models">Искать модели</string>
     <string name="seconds_short">%1$s с</string>
@@ -1451,6 +1462,9 @@
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
     <string name="typed_answer">Ответ</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">Модель может распределить большую задачу между многими агентами, которые работают одновременно. На это уходит гораздо больше токенов.</string>
+    <string name="undo">Отменить</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>

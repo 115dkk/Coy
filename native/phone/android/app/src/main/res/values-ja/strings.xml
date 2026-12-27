@@ -22,6 +22,11 @@
     <string name="appearance">外観</string>
     <string name="approval_for">%1$sの承認</string>
     <string name="approval_needed">ツールの承認が必要</string>
+    <string name="archive">アーカイブ</string>
+    <string name="archive_kept">アーカイブを解除できませんでした</string>
+    <string name="archive_refused">アーカイブできませんでした</string>
+    <string name="archive_returning">アーカイブを解除中</string>
+    <string name="archived">アーカイブ済み</string>
     <string name="at_the_computer">このリクエストは %1$s でのみ許可できます。</string>
     <string name="auto_mode">自動モード</string>
     <string name="auto_mode_blocked">自動モードがこの呼び出しをブロックしました</string>
@@ -856,7 +861,6 @@
     <string name="core_turn_on_name">%1$s をオンにする</string>
     <string name="core_turn_on_with_the_word">キーワードでオンにする</string>
     <string name="core_two_judges">判定者 2</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">セッションのアーカイブを解除</string>
     <string name="core_unavailable">利用不可</string>
     <string name="core_uncommitted">未コミット</string>
@@ -1239,7 +1243,14 @@
     <string name="request_whole">全体を表示</string>
     <string name="reset_default">初期設定に戻す</string>
     <string name="run_again">もう一度実行</string>
+    <string name="run_agents">エージェント：%2$s件中%1$s件が完了</string>
     <string name="run_command">コマンドの実行</string>
+    <string name="run_failed">%1$d件失敗</string>
+    <string name="run_not_stopped">停止できませんでした</string>
+    <string name="run_stop">「%1$s」を停止</string>
+    <string name="run_stop_ask">実行を停止しますか？</string>
+    <string name="run_stop_what">「%1$s」の実行と、そのすべてのエージェントを停止します。受信済みの応答は残ります。</string>
+    <string name="run_stopping">停止中…</string>
     <string name="save">保存</string>
     <string name="search_models">モデルを検索</string>
     <string name="seconds_short">%1$s秒</string>
@@ -1328,6 +1339,9 @@
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
     <string name="typed_answer">回答</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">モデルが大きなタスクを多くのエージェントに振り分けて、同時に進められます。トークンの消費量が大幅に増えます。</string>
+    <string name="undo">元に戻す</string>
     <string name="unlock">ロックを解除</string>
     <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>

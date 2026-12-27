@@ -22,6 +22,11 @@
     <string name="appearance">Appearance</string>
     <string name="approval_for">Approval: %1$s</string>
     <string name="approval_needed">Tool approval required</string>
+    <string name="archive">Archive</string>
+    <string name="archive_kept">Couldn’t be brought back</string>
+    <string name="archive_refused">Couldn’t be archived</string>
+    <string name="archive_returning">Bringing it back</string>
+    <string name="archived">Archived</string>
     <string name="at_the_computer">This can only be allowed on %1$s.</string>
     <string name="auto_mode">Auto mode</string>
     <string name="auto_mode_blocked">Auto mode did not run this</string>
@@ -885,7 +890,6 @@
     <string name="core_turn_on_name">Turn on %1$s</string>
     <string name="core_turn_on_with_the_word">Turn on with the word</string>
     <string name="core_two_judges">Two judges</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Unarchive session</string>
     <string name="core_unavailable">Unavailable</string>
     <string name="core_uncommitted">Uncommitted</string>
@@ -1275,7 +1279,14 @@
     <string name="request_whole">View in full</string>
     <string name="reset_default">Reset to defaults</string>
     <string name="run_again">Run again</string>
+    <string name="run_agents">Agents done: %1$s of %2$s</string>
     <string name="run_command">Run a command</string>
+    <string name="run_failed">%1$d failed</string>
+    <string name="run_not_stopped">Couldn’t be stopped</string>
+    <string name="run_stop">Stop “%1$s”</string>
+    <string name="run_stop_ask">Stop the run?</string>
+    <string name="run_stop_what">“%1$s” and all of its agents stop. The answers that are already there are kept.</string>
+    <string name="run_stopping">Stopping…</string>
     <string name="save">Save</string>
     <string name="search_models">Search models</string>
     <string name="seconds_short">%1$ss</string>
@@ -1369,6 +1380,9 @@
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
     <string name="typed_answer">Answer</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">The model can hand a large task to many agents that work at the same time. This uses many more tokens.</string>
+    <string name="undo">Undo</string>
     <string name="unlock">Unlock</string>
     <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>

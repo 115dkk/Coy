@@ -1,7 +1,11 @@
 package dev.dkk115.coy.ui
 
 import android.os.Looper
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -51,7 +55,22 @@ class ChosenModelTest {
         core.onModels = { listOf(openai, anthropic) }
         core.onUsual = { ModelChoice("anthropic", "opus", "high") }
         core.onStart = { _, _ -> FakeCore.forever() }
-        core.onStarting = { _, model -> StartContext(if (model == null) "7k" else "5k", "200k", 4u, false, emptyList(), emptyList()) }
+        core.onStarting = { _, model, ultracode ->
+            StartContext(
+                if (ultracode == true) {
+                    "9k"
+                } else if (model == null) {
+                    "7k"
+                } else {
+                    "5k"
+                },
+                "200k",
+                4u,
+                false,
+                emptyList(),
+                emptyList(),
+            )
+        }
         rule.runOnUiThread { app.cores.add("pc", "Office", way = core.way) }
         rule.waitForIdle()
         core.online()
@@ -149,6 +168,37 @@ class ChosenModelTest {
     }
 
     @Test
+    fun `ultracode is offered where the computer has it, holds for one task, and counts for what that begins with`() {
+        core.onUsualUltracode = { false }
+        write("One")
+        until("the first size") { offers("Expected starting context, 7k") }
+        choose("Opus, High")
+        press("Ultracode")
+        until("the switch") { rule.onAllNodes(hasText("Ultracode") and isToggleable()).fetchSemanticsNodes().size == 1 }
+        rule.onNode(hasText("Ultracode") and isToggleable()).assertIsOn()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        until("the other size") { offers("Expected starting context, 9k") }
+        assertTrue("it is said beside the model", offers("Model to use, Ultracode"))
+        start()
+        assertEquals(listOf<Boolean?>(true), core.startedWith)
+        home()
+        core.startedWith.clear()
+        core.startedOn.clear()
+        write("Two")
+        until("the model") { offers("Model to use, Opus, High") }
+        assertTrue(!offers("Model to use, Ultracode"))
+        start()
+        assertEquals("the next one is left to the computer again", listOf<Boolean?>(null), core.startedWith)
+    }
+
+    @Test
+    fun `a computer that does not tell of ultracode has no switch for it`() {
+        write("One")
+        choose("Opus, High")
+        assertTrue(!shows("Ultracode"))
+    }
+
+    @Test
     fun `a chosen model that the computer has no more is not started on`() {
         rule.runOnUiThread { app.models.choose("pc", dev.dkk115.coy.model.ModelChoice("gone", "gone")) }
         write("One")
@@ -183,5 +233,32 @@ class ChosenModelTest {
         core.away()
         settle()
         assertTrue("a computer that is away takes no other one", !offers("Model to use, Opus, Low"))
+    }
+
+    @Test
+    fun `ultracode is switched in a conversation, and stands as the computer has it once that says no`() {
+        rule.onNodeWithText("Release").performClick()
+        settle()
+        val opus = ModelChoice("anthropic", "opus", "high")
+        core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(model = opus, ultracode = false))
+        until("the answer") { shows("Hello there") }
+        rule.onNodeWithContentDescription("Message").performClick()
+        rule.runOnUiThread { rule.activity.keyboard(520) }
+        settle()
+        choose("Opus, High")
+        val switch = rule.onNode(hasText("Ultracode") and isToggleable())
+        core.onUltracode = { throw PhoneFailure.Refused("unavailable", "no") }
+        switch.performClick()
+        settle()
+        assertEquals(1, core.asked.count { it == "ultracode a true" })
+        switch.assertIsOff()
+        core.onUltracode = {}
+        switch.performClick()
+        settle()
+        switch.assertIsOn()
+        core.rows("a", state = state(model = opus, ultracode = true))
+        settle()
+        switch.assertIsOn()
+        assertTrue(offers("Model to use, Ultracode"))
     }
 }

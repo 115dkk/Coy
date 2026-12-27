@@ -20,6 +20,8 @@ data class ModelsThere(
     val models: ModelsRead = ModelsRead.Reading,
     /** The one that it takes for a new task when nobody chooses. */
     val usual: ModelChoice? = null,
+    /** Whether a new task starts with ultracode there; null where that is not known. */
+    val ultracode: Boolean? = null,
 )
 
 /**
@@ -48,6 +50,7 @@ class Models(private val kept: SharedPreferences, private val cores: Cores, priv
                 if (before.models == ModelsRead.Failed) set(computer) { copy(models = ModelsRead.Reading) }
                 // Which one a task begins on is known much sooner than all that there are.
                 answer { cores.newTaskModel(computer) }?.let { set(computer) { copy(usual = it.value) } }
+                answer { cores.newTaskUltracode(computer) }?.let { set(computer) { copy(ultracode = it.value) } }
                 val models = answer { cores.models(computer) }
                 set(computer) { copy(models = models?.let { ModelsRead.Known(it.value) } ?: this.models as? ModelsRead.Known ?: ModelsRead.Failed) }
             } finally {

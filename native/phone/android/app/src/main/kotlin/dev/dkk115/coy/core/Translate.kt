@@ -50,6 +50,7 @@ import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.Run as ModelRun
 import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.StartContext as ModelStartContext
 import dev.dkk115.coy.model.StartItem as ModelStartItem
@@ -262,7 +263,11 @@ internal fun ConversationState.toModel(): About = About(
     progress = steps?.toModel(),
     ways = waysOn?.toModel(),
     goesOnAt = goesOnAt,
+    ultracode = ultracode,
+    runs = runs.filter { it.state == RunState.RUNNING }.map { it.toModel() },
 )
+
+private fun Run.toModel() = ModelRun(id, name, done.place(), all.place(), failed.place(), since)
 
 private fun WaysOn.toModel(): ModelWaysOn = ModelWaysOn(
     row = row,

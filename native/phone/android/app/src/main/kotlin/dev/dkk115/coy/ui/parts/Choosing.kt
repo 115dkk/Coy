@@ -65,7 +65,7 @@ internal fun SmallChip(icon: ImageVector, name: String, says: String, modifier: 
 
 /**
  * [mark]: what stands before the name. [choice]: one of several is chosen there, and not only something looked at. [after]: what belongs to the
- * name, and stays whole where that is cut.
+ * name, and stays whole where that is cut. [short]: the mark stands alone, where there is no room for the name.
  */
 @Composable
 internal fun SmallChip(
@@ -76,6 +76,7 @@ internal fun SmallChip(
     onClick: () -> Unit,
     choice: Boolean = true,
     after: String? = null,
+    short: Boolean = false,
 ) {
     val colors = Coy.colors
     val source = remember { MutableInteractionSource() }
@@ -92,12 +93,24 @@ internal fun SmallChip(
                 .background(colors.plate)
                 .indication(source, ripple(color = colors.text))
                 .heightIn(min = 34.dp)
-                .padding(start = 11.dp, end = if (choice) 9.dp else 12.dp, top = 6.dp, bottom = 6.dp),
+                .padding(
+                    start = 11.dp,
+                    end =
+                        if (choice) {
+                            9.dp
+                        } else if (short) {
+                            11.dp
+                        } else {
+                            12.dp
+                        },
+                    top = 6.dp,
+                    bottom = 6.dp,
+                ),
             Arrangement.spacedBy(6.dp),
             Alignment.CenterVertically,
         ) {
             mark()
-            Text(name, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!short) Text(name, Modifier.weight(1f, fill = false), style = Type.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (after != null) Text(after, color = colors.muted, style = Type.label, maxLines = 1)
             if (choice) Glyph(Icons.Unfold, size = 14.dp, tint = colors.muted)
         }

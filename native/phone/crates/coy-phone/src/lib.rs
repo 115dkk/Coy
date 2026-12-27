@@ -331,11 +331,22 @@ impl CoreConnection {
         Ok(run(async move { connection.new_task_model().await }).await?.map(Into::into))
     }
 
+    /// Whether a new task starts with ultracode when nobody says so. None from a computer that does not tell.
+    pub async fn new_task_ultracode(&self) -> Result<Option<bool>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.new_task_ultracode().await }).await
+    }
+
     /// What a task in `folder` would begin with on `model`, before anything is said. None from a computer that does not reckon it.
-    pub async fn starting_context(&self, folder: Option<String>, model: Option<ModelChoice>) -> Result<Option<StartContext>, PhoneFailure> {
+    pub async fn starting_context(
+        &self,
+        folder: Option<String>,
+        model: Option<ModelChoice>,
+        ultracode: Option<bool>,
+    ) -> Result<Option<StartContext>, PhoneFailure> {
         let connection = self.connection.clone();
         let model = model.map(Into::into);
-        Ok(run(async move { connection.starting_context(folder.as_deref(), model.as_ref()).await }).await?.map(Into::into))
+        Ok(run(async move { connection.starting_context(folder.as_deref(), model.as_ref(), ultracode).await }).await?.map(Into::into))
     }
 
     /// Changes this conversation alone, leaving the default alone.

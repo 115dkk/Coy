@@ -22,6 +22,11 @@
     <string name="appearance">Apariencia</string>
     <string name="approval_for">Aprobación: %1$s</string>
     <string name="approval_needed">Aprobación requerida</string>
+    <string name="archive">Archivar</string>
+    <string name="archive_kept">No se pudo desarchivar</string>
+    <string name="archive_refused">No se pudo archivar</string>
+    <string name="archive_returning">Desarchivando</string>
+    <string name="archived">Archivado</string>
     <string name="at_the_computer">Solo puedes permitir esta solicitud en %1$s.</string>
     <string name="auto_mode">Modo automático</string>
     <string name="auto_mode_blocked">El modo automático no ejecutó esto</string>
@@ -914,7 +919,6 @@
     <string name="core_turn_on_name">Activar %1$s</string>
     <string name="core_turn_on_with_the_word">Activar con una palabra clave</string>
     <string name="core_two_judges">Dos jueces</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Desarchivar sesión</string>
     <string name="core_unavailable">No disponible</string>
     <string name="core_uncommitted">Sin confirmar</string>
@@ -1311,7 +1315,14 @@
     <string name="request_whole">Ver solicitud completa</string>
     <string name="reset_default">Restablecer valores</string>
     <string name="run_again">Ejecutar de nuevo</string>
+    <string name="run_agents">Agentes que han terminado: %1$s de %2$s</string>
     <string name="run_command">Ejecutar un comando</string>
+    <string name="run_failed">Fallos: %1$d</string>
+    <string name="run_not_stopped">No se pudo detener</string>
+    <string name="run_stop">Detener «%1$s»</string>
+    <string name="run_stop_ask">¿Detener la ejecución?</string>
+    <string name="run_stop_what">Se detendrán «%1$s» y todos sus agentes. Se conservarán las respuestas ya recibidas.</string>
+    <string name="run_stopping">Deteniendo…</string>
     <string name="save">Guardar</string>
     <string name="search_models">Buscar modelos</string>
     <string name="seconds_short">%1$s s</string>
@@ -1410,6 +1421,9 @@
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
     <string name="typed_answer">Respuesta</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">El modelo puede repartir una tarea grande entre muchos agentes que trabajan a la vez. Esto consume muchos más tokens.</string>
+    <string name="undo">Deshacer</string>
     <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Coy en el equipo, ve a Configuración › Teléfono y activa «Conectar desde otras redes». Luego abre esta app una vez en la misma red wifi que el equipo.</string>
     <string name="use_of_computer">Uso de la pantalla, el ratón y el teclado</string>

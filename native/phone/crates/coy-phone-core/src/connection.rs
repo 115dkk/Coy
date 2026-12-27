@@ -330,7 +330,7 @@ pub struct Model {
 }
 
 pub use coy_presentation::settings::ModelChoice;
-use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage};
+use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage, ultra};
 
 /// A task whose first message must wait for files. Keep its operation name until the session is on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -692,13 +692,34 @@ impl Connection {
         Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
     }
 
-    /// What a task in `folder` would begin with on `model`, or else on the one for new tasks, before anything is said. None from a host that
-    /// does not reckon it.
-    pub async fn starting_context(&self, folder: Option<&str>, model: Option<&ModelChoice>) -> Result<Option<StartContext>, PhoneError> {
+    /// Whether a new task starts with ultracode when nobody says so. None from a host that does not tell.
+    pub async fn new_task_ultracode(&self) -> Result<Option<bool>, PhoneError> {
+        let client = self.inner.client().await?;
+        loop {
+            match client.call_raw("config/read", json!({ "keys": [ultra::SECTION] }), CallOptions::default()).await {
+                Ok(answer) => return Ok(Some(ultra::is_on(&answer["config"][ultra::SECTION], &ultra::SWITCHES[0]))),
+                Err(ClientError::Rpc(_)) => return Ok(None),
+                Err(ClientError::ConnectionLost) => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    /// What a task in `folder` would begin with before anything is said: on `model`, or else on the one for new tasks, and with ultracode when
+    /// that is `Some(true)`. None from a host that does not reckon it.
+    pub async fn starting_context(
+        &self,
+        folder: Option<&str>,
+        model: Option<&ModelChoice>,
+        ultracode: Option<bool>,
+    ) -> Result<Option<StartContext>, PhoneError> {
         let client = self.inner.client().await?;
         let mut params = folder.map_or_else(|| json!({}), |folder| json!({ "cwd": folder }));
         if let Some(choice) = model {
             (params["provider"], params["model"]) = (json!(choice.provider), json!(choice.model));
+        }
+        if let Some(on) = ultracode {
+            params["ultracode"] = json!(on);
         }
         loop {
             match client.call_raw("thread/startingContext", params.clone(), CallOptions::default()).await {

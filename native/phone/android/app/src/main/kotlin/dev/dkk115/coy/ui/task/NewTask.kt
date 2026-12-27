@@ -45,6 +45,7 @@ import dev.dkk115.coy.ui.parts.ModelChip
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelSheet
 import dev.dkk115.coy.ui.parts.SmallChip
+import dev.dkk115.coy.ui.parts.UltracodeChip
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.theme.Coy
@@ -62,12 +63,15 @@ sealed interface Folders {
 
 /** What the person has chosen for the next task. It stays while they look at something else, as their words do. */
 @Stable
-class NextTask(computer: String? = null, folder: String? = null) {
+class NextTask(computer: String? = null, folder: String? = null, ultracode: Boolean? = null) {
     /** Null: the one that is there. */
     var computer by mutableStateOf(computer)
         private set
     var folder by mutableStateOf(folder)
         private set
+
+    /** Null leaves it to the computer. It holds for one task, however often its folder is changed. */
+    var ultracode by mutableStateOf(ultracode)
 
     val keys = Keys()
 
@@ -76,8 +80,15 @@ class NextTask(computer: String? = null, folder: String? = null) {
         this.folder = folder
     }
 
+    /** The one before has gone: this one begins with nothing chosen. */
+    fun anew() {
+        starts()
+        ultracode = null
+    }
+
     companion object {
-        val Saver = listSaver<NextTask, String?>({ listOf(it.computer, it.folder) }) { NextTask(it[0], it[1]) }
+        val Saver =
+            listSaver<NextTask, Any?>({ listOf(it.computer, it.folder, it.ultracode) }) { NextTask(it[0] as String?, it[1] as String?, it[2] as Boolean?) }
     }
 }
 
@@ -188,11 +199,13 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
         if (task.computers.size > 1) SmallChip(Icons.Computer, task.computer.name, text(R.string.computer_choice), place) { onChoose(Choosable.Computer) }
     }
     val model = @Composable { place: Modifier -> ModelChip(task.model, place) { onChoose(Choosable.Model) } }
+    val ultracode = @Composable { short: Boolean -> UltracodeChip(task.model, short) { onChoose(Choosable.Model) } }
     val start = @Composable { if (task.start != null) StartChip(task.start) { onChoose(Choosable.Start) } }
     val around = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 4.dp)
     if (oneLine) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             model(Modifier.widthIn(max = 280.dp))
+            ultracode(false)
             folder(Modifier.widthIn(max = 280.dp))
             computer(Modifier.widthIn(max = 280.dp))
             start()
@@ -201,6 +214,7 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
         // As high as a finger wants them, they need the room between them that smaller ones bring along.
         FlowRow(around.padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
             model(Modifier)
+            ultracode(false)
             folder(Modifier)
             computer(Modifier)
             start()
@@ -210,6 +224,7 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
             // What it begins with goes by the model.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 model(Modifier.weight(1f, fill = false))
+                ultracode(true)
                 start()
             }
             // The folder has what the computer leaves of the line.

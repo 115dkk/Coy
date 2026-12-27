@@ -22,6 +22,11 @@
     <string name="appearance">外觀</string>
     <string name="approval_for">核准：%1$s</string>
     <string name="approval_needed">需要工具核准</string>
+    <string name="archive">封存</string>
+    <string name="archive_kept">無法取消封存</string>
+    <string name="archive_refused">無法封存</string>
+    <string name="archive_returning">正在取消封存</string>
+    <string name="archived">已封存</string>
     <string name="at_the_computer">這項請求只能在 %1$s 上允許。</string>
     <string name="auto_mode">自動模式</string>
     <string name="auto_mode_blocked">自動模式已封鎖此呼叫</string>
@@ -856,7 +861,6 @@
     <string name="core_turn_on_name">開啟 %1$s</string>
     <string name="core_turn_on_with_the_word">用關鍵字開啟</string>
     <string name="core_two_judges">兩位評判</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">取消封存工作階段</string>
     <string name="core_unavailable">無法使用</string>
     <string name="core_uncommitted">未提交</string>
@@ -1239,7 +1243,14 @@
     <string name="request_whole">查看完整請求</string>
     <string name="reset_default">還原預設值</string>
     <string name="run_again">再次執行</string>
+    <string name="run_agents">已完成任務的代理：%1$s/%2$s</string>
     <string name="run_command">執行指令</string>
+    <string name="run_failed">%1$d 個失敗</string>
+    <string name="run_not_stopped">無法停止</string>
+    <string name="run_stop">停止「%1$s」</string>
+    <string name="run_stop_ask">要停止這次執行嗎？</string>
+    <string name="run_stop_what">「%1$s」及其所有代理都會停止。已收到的回覆會保留。</string>
+    <string name="run_stopping">正在停止…</string>
     <string name="save">儲存</string>
     <string name="search_models">搜尋模型</string>
     <string name="seconds_short">%1$s 秒</string>
@@ -1328,6 +1339,9 @@
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="typed_answer">回答</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">模型可以把大型任務分給多個代理同時處理。這會大幅增加 Token 用量。</string>
+    <string name="undo">復原</string>
     <string name="unlock">解鎖</string>
     <string name="unreachable_why">請確認電腦已開機。若要從其他網路連線，請在電腦上的 Coy 中開啟「設定」›「手機」，然後啟用「允許從其他網路連線」。接著讓手機和電腦連上同一個 Wi-Fi 網路，再開啟一次這個應用程式。</string>
     <string name="use_of_computer">使用螢幕、滑鼠和鍵盤</string>

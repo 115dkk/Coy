@@ -18,7 +18,7 @@ class FakeCore {
     var onAnswer: suspend (String) -> Unit = {}
     var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
-    var onStarting: suspend (String?, ModelChoice?) -> StartContext? = { _, _ -> null }
+    var onStarting: suspend (String?, ModelChoice?, Boolean?) -> StartContext? = { _, _, _ -> null }
     var onOpen: suspend (String) -> Unit = {}
     var onNetwork: () -> Unit = {}
 
@@ -35,6 +35,14 @@ class FakeCore {
 
     /** The models that tasks were started on, the last one's at the end; null where it was left to the computer. */
     val startedOn = ArrayList<ModelChoice?>()
+
+    /** Whether they were started with ultracode; null where that was left to the computer. */
+    val startedWith = ArrayList<Boolean?>()
+    var onUsualUltracode: suspend () -> Boolean? = { null }
+    var onUltracode: suspend (Boolean) -> Unit = {}
+    var onStopRun: suspend (String) -> Unit = {}
+    var onArchive: suspend () -> Unit = {}
+    var onUnarchive: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
 
     /** The computer's settings: a page as it is asked for, and what becomes of a change. */
@@ -119,6 +127,7 @@ class FakeCore {
         override suspend fun startTask(task: NewTask): SessionItem {
             asked += "start ${task.folder} ${task.text}"
             startedOn += task.model
+            startedWith += task.ultracode
             prompts += task.files
             names += task.name
             return onStart(task.folder, task.text)
@@ -127,14 +136,19 @@ class FakeCore {
         override suspend fun openTask(task: OpenTask): SessionItem {
             openings += task
             startedOn += task.model
+            startedWith += task.ultracode
             return onStart(task.folder, "")
         }
 
         override suspend fun archive(session: String) {
             asked += "archive $session"
+            onArchive()
         }
 
-        override suspend fun unarchive(session: String) = Unit
+        override suspend fun unarchive(session: String) {
+            asked += "unarchive $session"
+            onUnarchive()
+        }
 
         override suspend fun models(): List<Provider> = onModels()
 
@@ -150,7 +164,9 @@ class FakeCore {
 
         override suspend fun newTaskModel(): ModelChoice? = onUsual()
 
-        override suspend fun startingContext(folder: String?, model: ModelChoice?): StartContext? = onStarting(folder, model)
+        override suspend fun newTaskUltracode(): Boolean? = onUsualUltracode()
+
+        override suspend fun startingContext(folder: String?, model: ModelChoice?, ultracode: Boolean?): StartContext? = onStarting(folder, model, ultracode)
 
         override suspend fun setModel(session: String, choice: ModelChoice) {
             asked += "model $session ${choice.provider} ${choice.model} ${choice.effort}"
@@ -200,9 +216,15 @@ class FakeCore {
             onStopWaiting()
         }
 
-        override suspend fun setUltracode(session: String, on: Boolean) = Unit
+        override suspend fun setUltracode(session: String, on: Boolean) {
+            asked += "ultracode $session $on"
+            onUltracode(on)
+        }
 
-        override suspend fun stopRun(session: String, runId: String) = Unit
+        override suspend fun stopRun(session: String, runId: String) {
+            asked += "stop run $session $runId"
+            onStopRun(runId)
+        }
 
         override suspend fun takeBack(session: String, name: String): String? = null
 
@@ -343,6 +365,8 @@ class FakeCore {
             ways: WaysOn? = null,
             goesOnAt: Long? = null,
             model: ModelChoice? = null,
+            ultracode: Boolean? = null,
+            runs: List<Run> = emptyList(),
         ) = ConversationState(
             "A title",
             working,
@@ -353,8 +377,8 @@ class FakeCore {
             model?.effort,
             use,
             plan,
-            null,
-            emptyList(),
+            ultracode,
+            runs,
             steps,
             ways,
             goesOnAt,

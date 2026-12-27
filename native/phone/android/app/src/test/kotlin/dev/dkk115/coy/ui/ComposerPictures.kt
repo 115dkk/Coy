@@ -37,9 +37,11 @@ import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
+import dev.dkk115.coy.store.Archived
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
@@ -54,6 +56,7 @@ import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
+import dev.dkk115.coy.ui.parts.Confirming
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelPages
@@ -120,7 +123,7 @@ internal fun taskOf(
 private val manyShown by lazy { ConfigShown(korean = false) }
 
 /** The model that the computer begins a task on, among those that it has. */
-internal val modelNow by lazy { ModelField(ModelsRead.Known(manyShown.models), usual = ModelChoice("anthropic-oauth", "c", "high")) }
+internal val modelNow by lazy { ModelField(ModelsRead.Known(manyShown.models), usual = ModelChoice("anthropic-oauth", "c", "high"), ultracode = false) }
 
 /** What a task would begin with where a person has written much, has a plugin with a server, and another server is slow. */
 internal val begins =
@@ -212,6 +215,21 @@ internal val COMPOSER: Map<String, Screen> =
         "task-start" to over({ busy() }) { task, _ -> StartDetail(task.start!!, {}) },
         "talk-keys" to talk(keys = true) { talkWorking() },
         "talk-model" to talk({ line }, keys = true) { talkWorking().copy(model = modelNow.copy(chosen = modelNow.usual, usual = null)) },
+        "task-ultracode" to task({ line }, folder = LONG, model = { copy(ultracode = true) }) { several() },
+        "talk-ultracode" to
+            talk({ line }, keys = true) { talkWorking().copy(model = modelNow.copy(chosen = modelNow.usual, usual = null, ultracode = true)) },
+        "talk-runs" to talk { talkRuns() },
+        "talk-run-stop" to { shown, wide ->
+            talk { talkRuns() }(shown, wide)
+            Confirming(text(R.string.run_stop_ask), text(R.string.run_stop_what, shown.runName), text(R.string.stop), {}, {})
+        },
+        "talk-done" to talk { talkDone().copy(listed = true) },
+        "home-archived" to { shown, wide ->
+            val home = remember { shown.calm() }
+            val archived = Archived(SessionRef("pc", "notes"), shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"))
+            val screen = @Composable { HomeScreen(home, taskOf(home), HomeActions(), archived = archived) }
+            if (wide) Panes(screen) { Beside() } else screen()
+        },
         "talk-photos" to talk({ line }, keys = true) { talkWorking().copy(pieces = photos(READY, READY, Inside.State.Preparing).there()) },
         "talk-photos-files" to talk { talkDone().copy(pieces = (photos(READY, Inside.State.TooLarge) + FILES).there()) },
         "talk-photos-sent" to
@@ -240,11 +258,12 @@ private fun task(
     folder: String? = null,
     pieces: () -> List<Piece> = { emptyList() },
     keys: Boolean = true,
+    model: ModelField.() -> ModelField = { this },
     state: Shown.() -> Home = { calm() },
 ): Screen = { shown, wide ->
     val home = remember { shown.state() }
     val all = remember { pieces().there() }
-    val screen = @Composable { HomeScreen(home, taskOf(home, shown.typed(), folder, all, keys), HomeActions()) }
+    val screen = @Composable { HomeScreen(home, taskOf(home, shown.typed(), folder, all, keys)?.let { it.copy(model = it.model.model()) }, HomeActions()) }
     val whole = @Composable { if (wide) Panes(screen) { Beside() } else screen() }
     if (keys) OverKeyboard(whole) else whole()
 }

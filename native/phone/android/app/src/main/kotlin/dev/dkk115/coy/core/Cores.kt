@@ -683,9 +683,18 @@ class Cores(
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
-    /** What a task in [folder] would begin with on [model]; null where the computer does not reckon it. */
-    suspend fun startingContext(computer: String, folder: String?, model: ModelChoice? = null): StartContext? =
-        asking { connection(computer).startingContext(folder, model?.toCore())?.toModel() }
+    /** What a task in [folder] would begin with on [model], and with [ultracode] or without; null where the computer does not reckon it. */
+    suspend fun startingContext(computer: String, folder: String?, model: ModelChoice? = null, ultracode: Boolean? = null): StartContext? =
+        asking { connection(computer).startingContext(folder, model?.toCore(), ultracode)?.toModel() }
+
+    /** Whether a new task starts with ultracode when nobody says so; null where the computer does not tell. */
+    suspend fun newTaskUltracode(computer: String): Boolean? = asking { connection(computer).newTaskUltracode() }
+
+    /** Switches ultracode for the next turn of a conversation. */
+    suspend fun setUltracode(ref: SessionRef, on: Boolean) = asking { connection(ref.computer).setUltracode(ref.session, on) }
+
+    /** Ends a run of ultracode with all of its agents. */
+    suspend fun stopRun(ref: SessionRef, run: String) = asking { connection(ref.computer).stopRun(ref.session, run) }
 
     /** The model that a new task begins on when nobody chooses one; null where the computer does not say. */
     suspend fun newTaskModel(computer: String): ModelChoice? = asking { connection(computer).newTaskModel()?.toModel() }
@@ -701,16 +710,19 @@ class Cores(
         text: String,
         files: List<PromptFile> = emptyList(),
         model: ModelChoice? = null,
+        ultracode: Boolean? = null,
     ): SessionRef = asking {
-        val task = NewTask(model = model?.toCore(), files = files, name = name, folder = folder, text = text, ultracode = null)
+        val task = NewTask(model = model?.toCore(), files = files, name = name, folder = folder, text = text, ultracode = ultracode)
         SessionRef(computer, connection(computer).startTask(task).id)
     }
 
-    suspend fun openTask(computer: String, folder: String?, name: String, model: ModelChoice? = null): SessionRef = asking {
-        SessionRef(computer, connection(computer).openTask(OpenTask(folder, model?.toCore(), null, name)).id)
+    suspend fun openTask(computer: String, folder: String?, name: String, model: ModelChoice? = null, ultracode: Boolean? = null): SessionRef = asking {
+        SessionRef(computer, connection(computer).openTask(OpenTask(folder, model?.toCore(), ultracode, name)).id)
     }
 
     suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }
+
+    suspend fun unarchive(ref: SessionRef) = asking { connection(ref.computer).unarchive(ref.session) }
 
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 

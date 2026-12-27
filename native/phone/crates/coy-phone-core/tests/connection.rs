@@ -1130,28 +1130,51 @@ async fn the_picker_keeps_order_and_a_gone_model_is_not_a_success() {
 #[tokio::test]
 async fn what_a_task_would_begin_with_is_asked_for_its_folder_and_its_model() {
     let (_net, phone, _app, mut core) = online().await;
-    let ask = |folder: Option<&'static str>, model: Option<coy_phone_core::ModelChoice>| {
+    let ask = |folder: Option<&'static str>, model: Option<coy_phone_core::ModelChoice>, ultracode: Option<bool>| {
         let phone = phone.clone();
-        tokio::spawn(async move { phone.starting_context(folder, model.as_ref()).await })
+        tokio::spawn(async move { phone.starting_context(folder, model.as_ref(), ultracode).await })
     };
-    let asked = ask(Some("/work/app"), None);
+    let asked = ask(Some("/work/app"), None, None);
     let call = core.asked("thread/startingContext").await;
     assert_eq!(call["params"], json!({ "cwd": "/work/app" }));
     core.answer(&call, json!({ "tokens": 900, "window": 200_000, "parts": [{ "key": "tools", "tokens": 900 }], "waiting": [] }));
     assert_eq!(asked.await.unwrap().unwrap().map(|start| (start.tokens, start.parts.len())), Some((900, 1)));
     // How much the model is to think changes nothing of it.
     let choice = coy_phone_core::ModelChoice { provider: "p".into(), model: "one".into(), effort: Some("high".into()) };
-    let asked = ask(Some("/work/app"), Some(choice));
+    let asked = ask(Some("/work/app"), Some(choice), Some(true));
     let call = core.asked("thread/startingContext").await;
-    assert_eq!(call["params"], json!({ "cwd": "/work/app", "provider": "p", "model": "one" }));
+    assert_eq!(call["params"], json!({ "cwd": "/work/app", "provider": "p", "model": "one", "ultracode": true }));
     core.answer(&call, json!({ "tokens": 700, "window": 100_000, "parts": [], "waiting": [] }));
     assert_eq!(asked.await.unwrap().unwrap().map(|start| start.tokens), Some(700));
     // One in no project, on a computer whose Coy does not know the question.
-    let asked = ask(None, None);
+    let asked = ask(None, None, None);
     let call = core.asked("thread/startingContext").await;
     assert_eq!(call["params"], json!({}));
     core.refuse(&call, json!({ "reason": "unknownMethod" }));
     assert_eq!(asked.await.unwrap(), Ok(None));
+}
+
+#[tokio::test]
+async fn whether_a_new_task_starts_with_ultracode_is_read_from_the_settings() {
+    let (_net, phone, _app, mut core) = online().await;
+    for (answer, says) in [
+        (Some(json!({ "config": { "ultracode": { "newTasks": true } } })), Some(true)),
+        (Some(json!({ "config": {} })), Some(false)),
+        // A computer that keeps its settings to itself.
+        (None, None),
+    ] {
+        let asked = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.new_task_ultracode().await }
+        });
+        let call = core.asked("config/read").await;
+        assert_eq!(call["params"], json!({ "keys": ["ultracode"] }));
+        match answer {
+            Some(answer) => core.answer(&call, answer),
+            None => core.refuse(&call, json!({ "reason": "permissionDenied" })),
+        }
+        assert_eq!(asked.await.unwrap(), Ok(says));
+    }
 }
 
 #[tokio::test]

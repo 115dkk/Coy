@@ -22,6 +22,11 @@
     <string name="appearance">Aussehen</string>
     <string name="approval_for">Genehmigung: %1$s</string>
     <string name="approval_needed">Tool-Genehmigung nötig</string>
+    <string name="archive">Archivieren</string>
+    <string name="archive_kept">Konnte nicht dearchiviert werden</string>
+    <string name="archive_refused">Konnte nicht archiviert werden</string>
+    <string name="archive_returning">Wird dearchiviert</string>
+    <string name="archived">Archiviert</string>
     <string name="at_the_computer">Sie können diese Anfrage nur auf %1$s zulassen.</string>
     <string name="auto_mode">Automatischer Modus</string>
     <string name="auto_mode_blocked">Der Automatikmodus hat dies nicht ausgeführt</string>
@@ -885,7 +890,6 @@
     <string name="core_turn_on_name">%1$s aktivieren</string>
     <string name="core_turn_on_with_the_word">Per Stichwort einschalten</string>
     <string name="core_two_judges">Zwei Instanzen</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Sitzung dearchivieren</string>
     <string name="core_unavailable">Nicht verfügbar</string>
     <string name="core_uncommitted">Nicht committet</string>
@@ -1275,7 +1279,14 @@
     <string name="request_whole">Vollständig anzeigen</string>
     <string name="reset_default">Auf Standard zurücksetzen</string>
     <string name="run_again">Erneut ausführen</string>
+    <string name="run_agents">Agenten fertig: %1$s von %2$s</string>
     <string name="run_command">Befehl ausführen</string>
+    <string name="run_failed">%1$d fehlgeschlagen</string>
+    <string name="run_not_stopped">Konnte nicht gestoppt werden</string>
+    <string name="run_stop">„%1$s“ stoppen</string>
+    <string name="run_stop_ask">Lauf stoppen?</string>
+    <string name="run_stop_what">„%1$s“ und alle zugehörigen Agenten werden gestoppt. Bereits vorliegende Antworten bleiben erhalten.</string>
+    <string name="run_stopping">Wird gestoppt…</string>
     <string name="save">Speichern</string>
     <string name="search_models">Modelle suchen</string>
     <string name="seconds_short">%1$s s</string>
@@ -1369,6 +1380,9 @@
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
     <string name="typed_answer">Antwort</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">Das Modell kann eine große Aufgabe auf viele Agenten verteilen, die gleichzeitig daran arbeiten. Das verbraucht deutlich mehr Token.</string>
+    <string name="undo">Rückgängig</string>
     <string name="unlock">Entsperren</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.</string>
     <string name="use_of_computer">Bildschirm, Maus und Tastatur verwenden</string>
