@@ -34,6 +34,10 @@ import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.PhoneFailure
+import dev.dkk115.coy.core.StartContext
+import dev.dkk115.coy.core.StartItem
+import dev.dkk115.coy.core.StartKind
+import dev.dkk115.coy.core.StartPart
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Slot
 import org.junit.Assert.assertEquals
@@ -172,6 +176,27 @@ class TaskFieldTest {
         assertEquals("Build it", app.drafts.task().text.toString())
         assertTrue(offers("Folder to work in, app"))
         assertTrue("nothing is left of it", app.outbox.all.value.isEmpty() && !shows("The task did not start"))
+    }
+
+    @Test
+    fun `what a task would begin with stands beside its folder, and leads to the settings`() {
+        val parts =
+            listOf(
+                StartPart(StartKind.BASE, "4.9k", emptyList(), "instructions"),
+                StartPart(StartKind.FILES, "2.1k", listOf(StartItem("/w/app/AGENTS.md", "2.1k")), null),
+            )
+        core.onStarting = { folder -> if (folder == null) null else StartContext("7k", "200k", 4u, false, parts, listOf("linear")) }
+        write("Build it")
+        assertTrue("a computer that does not say", !offers("Expected starting context"))
+        press("Folder to work in, No project")
+        until("the folders") { shows("/w/app") }
+        rule.onNodeWithText("/w/app").performClick()
+        until("its size") { offers("Expected starting context, 7k") }
+        press("Expected starting context, 7k")
+        until("the parts") { shows("7k / 200k") && shows("AGENTS.md") }
+        assertTrue(shows("Still connecting, not counted yet: linear"))
+        rule.onNodeWithText("Base instructions").performClick()
+        until("the page") { core.asked.contains("settings instructions") }
     }
 
     private fun picture(name: String): Uri = Uri.parse("content://keyboard/$name").also { at ->

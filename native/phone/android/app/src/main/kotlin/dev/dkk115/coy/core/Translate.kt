@@ -50,6 +50,9 @@ import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.SentFile as ModelSentFile
+import dev.dkk115.coy.model.StartContext as ModelStartContext
+import dev.dkk115.coy.model.StartItem as ModelStartItem
+import dev.dkk115.coy.model.StartPart as ModelStartPart
 import dev.dkk115.coy.model.StepGroup as ModelStepGroup
 import dev.dkk115.coy.model.ToolState as ModelToolState
 import dev.dkk115.coy.model.UsedUp as ModelUsedUp
@@ -283,6 +286,27 @@ private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
     byPlan = byPlan,
     compacts = compacts,
 )
+
+internal fun StartContext.toModel(): ModelStartContext = ModelStartContext(
+    tokens = tokens,
+    window = window,
+    percent = percent?.place(),
+    aLot = isALot,
+    parts = parts.map { part -> ModelStartPart(part.kind.toModel(), part.tokens, part.items.map { ModelStartItem(it.name, it.tokens) }, part.page) },
+    waiting = waiting,
+)
+
+private fun StartKind.toModel(): ModelStartPart.Kind = when (this) {
+    StartKind.BASE -> ModelStartPart.Kind.Base
+    StartKind.MODEL -> ModelStartPart.Kind.Model
+    StartKind.FILES -> ModelStartPart.Kind.Files
+    StartKind.PROJECT -> ModelStartPart.Kind.Project
+    StartKind.AGENTS -> ModelStartPart.Kind.Agents
+    StartKind.SKILLS -> ModelStartPart.Kind.Skills
+    StartKind.MEMORY -> ModelStartPart.Kind.Memory
+    StartKind.TOOLS -> ModelStartPart.Kind.Tools
+    StartKind.MCP -> ModelStartPart.Kind.Mcp
+}
 
 private fun Plan.toModel(): ModelPlan = ModelPlan(
     limits = limits.map { ModelPlanLimit(it.span, it.label, it.models, it.left.place(), it.nearlyUsedUp, it.resetsAt) },

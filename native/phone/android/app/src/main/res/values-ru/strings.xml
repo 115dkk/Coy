@@ -604,7 +604,6 @@
     <string name="core_media_cancellation">Отмена медиа</string>
     <string name="core_media_catalog">Каталог медиа</string>
     <string name="core_media_status">Состояние медиа</string>
-    <string name="core_memory">Память</string>
     <string name="core_memory_deletion">Удаление памяти</string>
     <string name="core_memory_listing">Список памяти</string>
     <string name="core_memory_lookup">Поиск в памяти</string>
@@ -613,7 +612,6 @@
     <string name="core_message_for_the_agent">Сообщение для агента</string>
     <string name="core_minimal">Минимальный</string>
     <string name="core_model">Модель</string>
-    <string name="core_model_instructions">Инструкции модели</string>
     <string name="core_model_not_available">модель недоступна</string>
     <string name="core_models">Модели</string>
     <string name="core_modified">Изменено</string>
@@ -771,7 +769,6 @@
     <string name="core_signed_out_of_mcp_server_name">Выполнен выход из MCP-сервера %1$s.</string>
     <string name="core_simple">Простой</string>
     <string name="core_skill">Навык</string>
-    <string name="core_skills">Навыки</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Навыки, MCP-серверы и хуки выбранных плагинов работают только с этими моделями.</string>
     <string name="core_something_went_wrong">Что-то пошло не так.</string>
     <string name="core_stage_changes">Индексация изменений</string>
@@ -1342,10 +1339,22 @@
     <string name="show_more">Показать больше</string>
     <string name="show_password">Показать пароль</string>
     <string name="start">Начать</string>
+    <string name="start_about">Эти данные отправляются с каждым запросом вместе с историей диалога.</string>
     <string name="start_again">Начать заново</string>
+    <string name="start_base">Базовые инструкции</string>
+    <string name="start_context">Ожидаемый начальный контекст</string>
+    <string name="start_files">Файлы инструкций</string>
+    <string name="start_mcp">Серверы MCP</string>
+    <string name="start_memory">Память</string>
+    <string name="start_model">Инструкции модели</string>
+    <string name="start_more">Ещё %1$d</string>
+    <string name="start_project">Инструкции проекта</string>
     <string name="start_refused">Задача не запущена</string>
     <string name="start_refused_file">Задача не запущена из-за файла «%1$s»</string>
+    <string name="start_skills">Навыки</string>
+    <string name="start_tools">Встроенные инструменты</string>
     <string name="start_unsure">Неизвестно, запущена ли задача</string>
+    <string name="start_waiting">Ещё подключаются, пока не учтены: %1$s</string>
     <string name="starting">Запуск</string>
     <string name="starts_later">Запустится при подключении</string>
     <string name="staying_connected">Есть связь с «%1$s»</string>

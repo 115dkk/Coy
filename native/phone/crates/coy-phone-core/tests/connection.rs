@@ -1128,6 +1128,26 @@ async fn the_picker_keeps_order_and_a_gone_model_is_not_a_success() {
 }
 
 #[tokio::test]
+async fn what_a_task_would_begin_with_is_asked_for_its_folder() {
+    let (_net, phone, _app, mut core) = online().await;
+    let ask = |folder: Option<&'static str>| {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.starting_context(folder).await })
+    };
+    let asked = ask(Some("/work/app"));
+    let call = core.asked("thread/startingContext").await;
+    assert_eq!(call["params"], json!({ "cwd": "/work/app" }));
+    core.answer(&call, json!({ "tokens": 900, "window": 200_000, "parts": [{ "key": "tools", "tokens": 900 }], "waiting": [] }));
+    assert_eq!(asked.await.unwrap().unwrap().map(|start| (start.tokens, start.parts.len())), Some((900, 1)));
+    // One in no project, on a computer whose Coy does not know the question.
+    let asked = ask(None);
+    let call = core.asked("thread/startingContext").await;
+    assert_eq!(call["params"], json!({}));
+    core.refuse(&call, json!({ "reason": "unknownMethod" }));
+    assert_eq!(asked.await.unwrap(), Ok(None));
+}
+
+#[tokio::test]
 async fn the_same_handoff_tool_can_ask_for_a_secret_or_a_takeover() {
     use coy_phone_core::CoreOnly;
     let (_net, phone, mut app, core) = online().await;

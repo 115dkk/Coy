@@ -576,7 +576,6 @@
     <string name="core_media_cancellation">Cancelamento de mídia</string>
     <string name="core_media_catalog">Catálogo de mídia</string>
     <string name="core_media_status">Status da mídia</string>
-    <string name="core_memory">Memória</string>
     <string name="core_memory_deletion">Exclusão de memória</string>
     <string name="core_memory_listing">Lista de memória</string>
     <string name="core_memory_lookup">Busca na memória</string>
@@ -585,7 +584,6 @@
     <string name="core_message_for_the_agent">Mensagem para o agente</string>
     <string name="core_minimal">Mínimo</string>
     <string name="core_model">Modelo</string>
-    <string name="core_model_instructions">Instruções do modelo</string>
     <string name="core_model_not_available">modelo indisponível</string>
     <string name="core_models">Modelos</string>
     <string name="core_modified">Modificado</string>
@@ -742,7 +740,6 @@
     <string name="core_signed_out_of_mcp_server_name">Sessão encerrada no servidor MCP %1$s.</string>
     <string name="core_simple">Simples</string>
     <string name="core_skill">Skill</string>
-    <string name="core_skills">Skills</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">As skills, os servidores MCP e os hooks dos plugins selecionados funcionam apenas com estes modelos.</string>
     <string name="core_something_went_wrong">Algo deu errado.</string>
     <string name="core_stage_changes">Preparar alterações</string>
@@ -1305,10 +1302,22 @@
     <string name="show_more">Ver mais</string>
     <string name="show_password">Mostrar senha</string>
     <string name="start">Iniciar</string>
+    <string name="start_about">Este conteúdo é enviado com o histórico da conversa a cada solicitação.</string>
     <string name="start_again">Iniciar de novo</string>
+    <string name="start_base">Instruções básicas</string>
+    <string name="start_context">Contexto inicial estimado</string>
+    <string name="start_files">Arquivos de instruções</string>
+    <string name="start_mcp">Servidores MCP</string>
+    <string name="start_memory">Memória</string>
+    <string name="start_model">Instruções do modelo</string>
+    <string name="start_more">mais %1$d</string>
+    <string name="start_project">Instruções do projeto</string>
     <string name="start_refused">A tarefa não foi iniciada</string>
     <string name="start_refused_file">A tarefa não foi iniciada por causa de “%1$s”</string>
+    <string name="start_skills">Skills</string>
+    <string name="start_tools">Ferramentas integradas</string>
     <string name="start_unsure">Não dá para saber se a tarefa começou</string>
+    <string name="start_waiting">Conexão em andamento, ainda não contabilizados: %1$s</string>
     <string name="starting">Iniciando</string>
     <string name="starts_later">Começa assim que a conexão voltar</string>
     <string name="staying_connected">Conexão com %1$s</string>

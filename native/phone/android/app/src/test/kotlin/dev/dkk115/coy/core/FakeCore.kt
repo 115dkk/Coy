@@ -18,6 +18,7 @@ class FakeCore {
     var onAnswer: suspend (String) -> Unit = {}
     var onSend: suspend (String, String) -> Unit = { _, _ -> }
     var onStart: suspend (String?, String) -> SessionItem = { folder, text -> session("new", title = text, folder = folder) }
+    var onStarting: suspend (String?) -> StartContext? = { null }
     var onOpen: suspend (String) -> Unit = {}
     var onNetwork: () -> Unit = {}
 
@@ -139,6 +140,8 @@ class FakeCore {
         }
 
         override suspend fun newTaskModel(): ModelChoice? = null
+
+        override suspend fun startingContext(folder: String?): StartContext? = onStarting(folder)
 
         override suspend fun setModel(session: String, choice: ModelChoice) = Unit
 

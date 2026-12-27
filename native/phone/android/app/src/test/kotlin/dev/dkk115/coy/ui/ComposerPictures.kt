@@ -35,6 +35,9 @@ import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.model.StartContext
+import dev.dkk115.coy.model.StartItem
+import dev.dkk115.coy.model.StartPart
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
@@ -55,6 +58,7 @@ import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.task.ComputerList
 import dev.dkk115.coy.ui.task.FolderList
 import dev.dkk115.coy.ui.task.Folders
+import dev.dkk115.coy.ui.task.StartDetail
 import dev.dkk115.coy.ui.task.TaskField
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.words.text
@@ -96,8 +100,28 @@ internal fun taskOf(
     val words = remember { TextFieldState(typed) }
     val held = remember { Keys().apply { if (keys) want() } }
     val files = FieldFiles(pieces, computer.there, text(R.string.file_into_task_folder), {}, null, adding)
-    return TaskField(words, computer, folder, open, Folders.Known(listOf(Folder(FOLDER, "coy"), Folder(LONG, "payments"))), files, keys = held)
+    return TaskField(words, computer, folder, open, Folders.Known(listOf(Folder(FOLDER, "coy"), Folder(LONG, "payments"))), files, keys = held, start = begins)
 }
+
+/** What a task would begin with where a person has written much, has a plugin with a server, and another server is slow. */
+internal val begins =
+    StartContext(
+        "38.4k",
+        "200k",
+        19,
+        parts =
+            listOf(
+                StartPart(StartPart.Kind.Base, "4.9k", page = "instructions"),
+                StartPart(StartPart.Kind.Model, "3.2k", page = "instructions"),
+                StartPart(StartPart.Kind.Files, "9.1k", listOf(StartItem("$FOLDER/AGENTS.md", "6.3k"), StartItem("/home/mina/.coy/AGENTS.md", "2.8k"))),
+                StartPart(StartPart.Kind.Agents, "640", page = "agents"),
+                StartPart(StartPart.Kind.Skills, "2.1k", page = "skills"),
+                StartPart(StartPart.Kind.Memory, "480"),
+                StartPart(StartPart.Kind.Tools, "5.9k"),
+                StartPart(StartPart.Kind.Mcp, "12.1k", listOf(StartItem("github", "8.6k"), StartItem("figma", "3.5k")), "mcp"),
+            ),
+        waiting = listOf("linear"),
+    )
 
 private const val FOLDER = "/home/mina/work/coy"
 private const val LONG = "/home/mina/work/customer-payments-reconciliation-service"
@@ -158,6 +182,7 @@ internal val COMPOSER: Map<String, Screen> =
         "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
         "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
         "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
+        "task-start" to over({ busy() }) { task, _ -> StartDetail(task.start!!, {}) },
         "talk-keys" to talk(keys = true) { talkWorking() },
         "talk-photos" to talk({ line }, keys = true) { talkWorking().copy(pieces = photos(READY, READY, Inside.State.Preparing).there()) },
         "talk-photos-files" to talk { talkDone().copy(pieces = (photos(READY, Inside.State.TooLarge) + FILES).there()) },

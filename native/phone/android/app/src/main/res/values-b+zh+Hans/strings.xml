@@ -520,7 +520,6 @@
     <string name="core_media_cancellation">取消媒体任务</string>
     <string name="core_media_catalog">媒体目录</string>
     <string name="core_media_status">媒体状态</string>
-    <string name="core_memory">记忆</string>
     <string name="core_memory_deletion">删除记忆</string>
     <string name="core_memory_listing">列出记忆</string>
     <string name="core_memory_lookup">查找记忆</string>
@@ -529,7 +528,6 @@
     <string name="core_message_for_the_agent">给代理的消息</string>
     <string name="core_minimal">精简</string>
     <string name="core_model">模型</string>
-    <string name="core_model_instructions">模型说明</string>
     <string name="core_model_not_available">模型不可用</string>
     <string name="core_models">模型</string>
     <string name="core_modified">已修改</string>
@@ -684,7 +682,6 @@
     <string name="core_signed_out_of_mcp_server_name">已退出 MCP 服务器 %1$s 的登录。</string>
     <string name="core_simple">简洁</string>
     <string name="core_skill">技能</string>
-    <string name="core_skills">技能</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">所选插件的技能、MCP 服务器和钩子仅适用于这些模型。</string>
     <string name="core_something_went_wrong">出错了。</string>
     <string name="core_stage_changes">暂存更改</string>
@@ -1231,10 +1228,22 @@
     <string name="show_more">显示更多</string>
     <string name="show_password">显示密码</string>
     <string name="start">开始</string>
+    <string name="start_about">每次请求都会将这些内容与对话记录一并发送。</string>
     <string name="start_again">重新开始</string>
+    <string name="start_base">基础指令</string>
+    <string name="start_context">预计初始上下文</string>
+    <string name="start_files">指令文件</string>
+    <string name="start_mcp">MCP 服务器</string>
+    <string name="start_memory">记忆</string>
+    <string name="start_model">模型说明</string>
+    <string name="start_more">另有 %1$d 项</string>
+    <string name="start_project">项目指令</string>
     <string name="start_refused">任务未能启动</string>
     <string name="start_refused_file">文件“%1$s”导致任务未能启动</string>
+    <string name="start_skills">技能</string>
+    <string name="start_tools">内置工具</string>
     <string name="start_unsure">无法确认任务是否已开始</string>
+    <string name="start_waiting">仍在连接，尚未计入：%1$s</string>
     <string name="starting">正在启动</string>
     <string name="starts_later">连接后开始</string>
     <string name="staying_connected">已连接到 %1$s</string>

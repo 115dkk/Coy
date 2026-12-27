@@ -31,7 +31,7 @@ pub use types::{
     AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
     FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate,
     Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit,
-    SessionItem, WaitingMessage, WayOn, WaysOn,
+    SessionItem, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -329,6 +329,12 @@ impl CoreConnection {
     pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneFailure> {
         let connection = self.connection.clone();
         Ok(run(async move { connection.new_task_model().await }).await?.map(Into::into))
+    }
+
+    /// What a task in `folder` would begin with, before anything is said. None from a computer that does not reckon it.
+    pub async fn starting_context(&self, folder: Option<String>) -> Result<Option<StartContext>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.starting_context(folder.as_deref()).await }).await?.map(Into::into))
     }
 
     /// Changes this conversation alone, leaving the default alone.
