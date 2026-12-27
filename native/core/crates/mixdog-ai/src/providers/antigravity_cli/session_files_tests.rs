@@ -137,7 +137,10 @@ async fn a_chosen_conversation_goes_only_as_it_was_listed_and_closed() {
     drop(process);
     assert_eq!((account.left(&id(1)), checkpoint.exists(), account.left(&id(3))), (8, true, 8));
 
-    std::fs::write(&account.paths(&id(2))[0], b"more").unwrap();
+    // Files made and written again at once can have the same time: the clock of Windows moves in steps.
+    let changed = &account.paths(&id(2))[0];
+    std::fs::write(changed, b"more").unwrap();
+    std::fs::File::options().write(true).open(changed).unwrap().set_modified(SystemTime::now() + Duration::from_secs(1)).unwrap();
     assert_eq!(files.remove_kept_at(later, orphan, sessions(), ours(), &live).await, KeptRemoval::Changed);
     assert_eq!(files.remove_kept_at(later, other.clone(), sessions(), ours(), &live).await, KeptRemoval::Gone);
     assert_eq!((account.left(&id(3)), account.left(&id(2))), (0, 8));
