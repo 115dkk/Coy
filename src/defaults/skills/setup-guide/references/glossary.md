@@ -1,38 +1,45 @@
 # Glossary
 
 Read this to answer a concept question. Answer in a sentence or two from the
-matching entry, then stop.
+matching entry, then stop. Use the user's words for things; the Korean ones that
+the app shows are in brackets.
 
-- Bot (봇): a contact you chat with in bot mode (봇 모드). Mixy is the representative
-  bot; the user can have it make others, such as a GitHub Watcher.
-- Agent (에이전트): a workflow sub-agent such as Worker or Reviewer that
-  does part of a task. Users add their own on the Workflows page with the
-  "에이전트 +" button. Bots are people-facing; agents work behind a task.
-- Default agents (기본 에이전트): built-in helpers listed on Workflows, such as
-  Web Search (runs the web search tool), the Maintainer (memory upkeep and
-  session titles) and Explore (code search for the Lead). They need a model
-  route to work.
-- Task (작업): a coding work session run by Lead and agents, started with "New task" ("새 작업").
-  A session a bot starts for a job is an agent task session (에이전트 작업
-  세션); others are just sessions (세션).
-- Sessions and projects: a task runs in a Project, a folder whose
-  instructions and memories it loads.
-- Workflows and work rules: a workflow sets how a request gets done; work
-  rules are the instructions it applies.
-- Connectors and extensions: connectors are MCP services such as Notion or
-  Linear (`connect_connector`, the user presses the card); extensions are
-  plugins that add tools and skills that teach how to work.
-- Group rooms (그룹 대화방): one chat with several bots. `@name` or "봇 부르기"
-  addresses one bot; otherwise the Maintainer decides who answers next.
-- Schedules and webhooks: a timed or incoming-event trigger (`save_automation`).
-  Each run is one turn in its bot's own chat, with that bot's persona, rules,
-  permissions, memory and model. Without a bot they cannot be used. A routine
-  can also name an executor sub-agent (`executorAgentId`, e.g. Worker): that
-  sub-agent does each run on its own model and the bot only relays its report.
-  In the Schedules/Webhooks editor this is the "Executor" field (Korean UI:
-  "실행 에이전트"); its default "The bot itself" ("직접 처리") means the bot
-  does the run itself.
-- Approval cards: when a tool needs permission it waits in the chat until the
-  user approves or declines.
-- Phone remote access: pair a phone under Settings → Connection to follow and
-  steer tasks away from the PC.
+- Task or conversation (작업, 대화): one piece of work with Coy, started with
+  "New task" (새 작업). It keeps its messages, its model and what it has
+  changed. An archived one is out of the list and can be brought back.
+- Lead: the model that the user talks to. It does the work itself or hands
+  parts of it to agents.
+- Agent (에이전트): a helper such as Worker or Reviewer that takes on part of a
+  task, works on it separately and reports back. Users add their own on the page
+  Agents. Built-in ones serve Coy itself: Web Search looks things up, Explore
+  searches code, the Maintainer names conversations and keeps memory tidy.
+- Project: the folder that a task works in. Its instructions and memories go
+  with the task.
+- Task folder (작업 폴더): a copy of the project (a Git worktree) for one task, so that
+  several can work at the same time without getting in each other's way.
+- Context (컨텍스트): what the model has before it when it answers. It fills up
+  as a conversation grows. Compacting (압축) replaces what is old by a summary.
+- Prompt cache (프롬프트 캐시): the provider keeps what it has read for a while, and reading it
+  again is cheaper. After a longer break it is gone, and the next message costs
+  more.
+- Effort (추론 강도): how long a model thinks before it answers. More takes longer and uses
+  more of the limit.
+- Auto mode (자동 모드): a model of the user's choice judges each tool call by
+  the user's rules, instead of a question before each one.
+- Command permissions (명령어 권한): commands that always run without a question, and commands
+  that never run.
+- Approval: when a tool needs permission it waits in the conversation until the
+  user allows or declines it.
+- Ultracode (울트라코드): Coy writes a script that has many agents work on one
+  task. It uses many tokens.
+- Goal (목표): Coy goes on with a task by itself until the goal is reached.
+- Skill (스킬): instructions for one kind of work, read when they are needed or
+  called with `/`.
+- Plugin (플러그인): a folder that brings skills, MCP servers and hooks
+  together, from a marketplace or an address.
+- MCP server: connects Coy to another service or program, such as Notion or a
+  database, and gives it tools for that.
+- Automation (자동화): something that Coy does at a time or when another program
+  calls (`save_automation`, `open automations`).
+- Phone (휴대폰): the Android app shows the conversations of this computer and goes on
+  with them. It is paired on the page Phone.

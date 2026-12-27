@@ -24,18 +24,18 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_route` — Main model route; `route.account` pins its model to one account (`null` = automatic; `status model` `saved.account`)
 - `set_agent_route` — Agent-specific route or inheritance; `route.account` as on `set_route`
 - `set_web_search_route` — Web Search model route (and its `route.fallbacks`)
-- `set_workflow` — Active workflow pack (Workflows or Harness configuration → Project workflow)
-- `set_output_style` — Active output style choice only (Harness configuration → Output style; style texts are saved with `save_harness_text`)
-- `set_profile` — Response `language` (Harness configuration → System prompt); title and experience (General → Profile)
+- `set_workflow` — Active workflow pack
+- `set_output_style` — Active output style choice only (General → About you; style texts are saved with `save_harness_text`)
+- `set_profile` — Response `language`, title and experience (General → About you)
 - `set_autoclear` — Idle session clearing, per provider, including `unlimited`
 - `set_compaction` — Automatic context compaction, compaction on model change, summary model
-- `set_ai_session_titles` — Context → Let AI rename sessions
-- `set_quota_auto_resume` — Providers → Usage limits → Resume automatically when the limit resets
-- `set_model_preferences` — Model management: "Show in /model" and favorites, per provider model
+- `set_ai_session_titles` — Let AI name sessions
+- `set_quota_auto_resume` — Usage → Continue when the limit resets
+- `set_model_preferences` — Favorite and hidden models of the model picker, per provider model
 - `set_memory_enabled` — Memory capability
 - `set_recap_enabled` — Background memory cycles
 - `set_web_search_enabled` — Web Search tool exposure
-- `set_instruction_files` — Load repo/home AGENTS.md or CLAUDE.md: `all`, `agents`, `claude`, `off` (Harness → Project workflow; independent of Common/Project instructions and Core Memory)
+- `set_instruction_files` — Load repo/home AGENTS.md or CLAUDE.md: `all`, `agents`, `claude`, `off` (Instructions → Base instructions; independent of Common/Project instructions and Core Memory)
 - `set_builtin_enabled` — Git, Office, Code Tidy, Local Provider, Browser, Computer, voice, Visualize, or Media generation enabled state
 - `install_builtin` — Git, Memory, Office, Code Tidy, Local Provider, Browser, Computer, or voice preparation
 - `install_local_model` — Managed local model installation
@@ -75,28 +75,24 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `list_models` — Hosted model catalog: provider index, one provider's paged model rows, or one model's full options
 - `set_orchestration_mode` — Delegation mode (`none`/Solo, `focused`, `balanced`, `swarm`), independent of workflow. Edit mode texts via `save_harness_text`
 - `get_mcp_server` — Safe MCP edit metadata, excluding raw connection/credential values
-- `read_definition` — Read a workflow, agent, or skill definition (workflows/agents also under Harness configuration → Project workflow / Agent roles); agent `lead` is Mixy's instructions and persona with their revisions
-- `list_harness_texts` / `read_harness_text` / `save_harness_text` — Harness configuration texts with their revision; a save needs `expectedRevision` and only a change the user explicitly asked for (see Harness configuration)
+- `read_definition` — Read a workflow, agent, or skill definition (agents also under Settings → Agents); agent `lead` is Mixy's instructions and persona with their revisions
+- `list_harness_texts` / `read_harness_text` / `save_harness_text` — The instruction texts Coy ships and the user's own (Settings → Instructions), with their revision; a save needs `expectedRevision` and only a change the user explicitly asked for (see Instruction texts)
 - `create_definition` — Create a workflow, agent, or machine-global user skill
 - `save_definition` — Partially edit a workflow, agent, or machine-global user skill; for Mixy (`lead`) save `body` or `persona` with `expectedRevision`, only when the user asked for it
-- `delete_definition` — Delete a user workflow/agent definition or override (resetting a shipped starter agent definition to default is UI-only)
+- `delete_definition` — Delete a user workflow/agent definition or override (resetting a built-in agent to its default is UI-only: Settings → Agents)
 - `save_automation` — Schedule/webhook; edit with explicit overwrite. Defaults to caller’s agent (Mixy = `lead`); `entry.owner` transfers it; `entry.executorAgentId` runs first (`null`/`""` clears)
 - `delete_automation` — Delete an existing schedule/webhook
 - `set_automation_enabled` — Enable/disable (pause/resume) a schedule/webhook
 - `run_automation` — Run a schedule once now, or re-run a webhook on its latest received payload; the result posts into the owning agent's thread
 - `set_webhook_config` — Webhook listener enabled state, port, or domain
-- `set_desktop_settings` — Keep awake, background after close, Windows notification volume, usage pin/short and long bars/`usageRailPercent`/expanded accounts/slots (three or all), Computer observe-only, Browser auto sign-in/chat login saving/HID, session archive/delete days, `autoCleanupFinished`, `desktop.botOverlay`
-- `set_appearance` — Theme or import, UI/code fonts and sizes, ligatures, chat size, outer/main transparency, language, time, side panels/position, Markdown view, link previews, `toolActivityExpansion` (Display), `replyStyle` (General), next suggestion, start screen, tabs, terminal scrollback
+- `set_desktop_settings` — Keep the computer awake while working, wait in the tray when the last window is closed, archive idle sessions and delete archived ones
+- `set_appearance` — Theme, interface and code font, their sizes, code ligatures
 - `set_dictation_vocabulary` — Dictation vocabulary (the whole list)
 - `set_notification_preferences` — A paired device's notification scope, events and quiet hours
 - `add_hook_rule` — Add a before-tool hook rule
 - `set_hook_rule_enabled` — Enable or disable a hook rule by its `status hooks` index
 - `delete_hook_rule` — Delete a hook rule by its `status hooks` index
-- `set_media_default` — Settings "Default generator" pin per kind (image/video/audio): lane, model, account; `lane: ""` clears it (Auto); connector-credit lanes (such as `dreamina`) cannot be pinned by an agent
-- `set_activity_rail_pins` — Which activity rail items are pinned, in order (current list in `status desktop`)
-- `save_project` — Register a Project and optionally set its display alias
-- `remove_project` — Unregister a Project without deleting its files
-- `revoke_linked_device` — Revoke one linked device by its client id from `status connection`; re-pairing restores access
+- `set_media_default` — The default generator per kind (image/video/audio): lane, model, account; `lane: ""` clears it (Auto); connector-credit lanes (such as `dreamina`) cannot be pinned by an agent
 - `set_local_context` — Managed local model context allocation; null restores automatic
 - `reset_route_fallback` — Return a session that fell back (this one by default, `sessionId`, or every chat of a bot with `agent`) to its primary route and chain
 - `continue_in_model` — Switch a session whose last turn stopped on a usage limit onto another model (`sessionId`, `route`)
@@ -112,8 +108,8 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_agent_permission` — An agent's action permission (block/ask per action kind)
 - `set_agent_connector`, `set_project_connector` — Switch a connector off for an agent / a Project (switching it back on is done in the desktop app)
 - `set_agent_connector_tool` — One connector tool of an agent to disabled, needs_approval or auto (a widening asks the user on an approval card)
-- `restore_definition` — Bring back an archived bot or agent (`definitionKind: "agent"`; does not reset a live shipped starter agent to default — UI-only in Harness configuration → Agent roles)
-- `set_bot_order` — Bot display order (Bots page, Sessions bot section; `status agents` `botOrder`)
+- `restore_definition` — Bring back an archived bot or agent (`definitionKind: "agent"`; does not reset a live built-in agent to its default: UI only, Settings → Agents)
+- `set_bot_order` — Bot display order (`status agents` `botOrder`)
 
 ## When a change applies
 
@@ -195,19 +191,6 @@ key's source.
 
 - API-key and OAuth providers: `open providers`, then the user completes
   authentication in the visible UI.
-- An SSH server's models run on this PC's logins by default. A server can use
-  its own instead (Settings → Connection → the server → Model login → Server
-  accounts); its logins are then managed in "Manage server logins" (a
-  subscription login opens in this PC's browser; an API key is stored on the
-  server, in an owner-only private file where it has no keychain, as on
-  Linux). No setup action exists for this. Changing the model login restarts
-  the server's Coy and stops its running sessions, so say so before the
-  user confirms. The login key file (Advanced options of the connect dialog,
-  or the server's settings) is also UI-only; it applies to every connection
-  to that server. The connect dialog refuses a different key or folder for a
-  server that is connected already (disconnect first); the server's own
-  settings accept and save a changed key file while connected, and it applies
-  from the next connection.
 - Custom providers are registered, edited (non-secret fields too), tested, and
   removed in the Providers UI; no setup action exists yet;
   `status providers` with `detail: true` lists them as API rows with `custom: true`.
@@ -234,12 +217,12 @@ key's source.
   enabled only after the user explicitly accepts that warning, passed as
   `riskAccepted:true`; never assume acceptance. `allowAllActions` ("Allow all
   actions") can be turned off here, but turning it on is refused even then:
-  only the person turns it on, so `open developer`.
+  only the person turns it on, and Coy has no page for it.
 - `set_quota_auto_resume` is read back as `quotaAutoResume` in `status
   providers`; turning it off cancels the resumes it queued itself. A resume the
   user reserved stays and still runs at the reset.
-- `set_model_preferences` (`hidden`, `favorite`; omitted = unchanged) matches
-  Model management. `list_models` rows show `hidden` / `favorite`; a hidden
+- `set_model_preferences` takes `hidden` and `favorite`; omitted = unchanged.
+  `list_models` rows show `hidden` / `favorite`; a hidden
   custom-provider model no longer appears in `list_models`.
 
 ## Profile, session, and Memory
@@ -290,11 +273,10 @@ key's source.
   `set_recap_enabled` changes only the background cycles. Core Memory entries
   are read and changed with the `memory` tool, not setup.
 
-## Harness configuration
+## Instruction texts
 
-No `harness` `status` domain or `open` target. Besides `set_profile`
-(`language`), `set_output_style`, `set_appearance` (`toolActivityExpansion`),
-`set_orchestration_mode`, `set_instruction_files`, `set_workflow` and the
+They have a page (`open instructions`) and no `status` domain. Besides `set_profile`
+(`language`), `set_output_style`, `set_orchestration_mode`, `set_instruction_files`, `set_workflow` and the
 definition actions, the texts themselves:
 
 - `list_harness_texts` (`harnessText.group` optional): `{group, id, label,
@@ -374,14 +356,13 @@ markers are read with `status desktop`.
 - Hook rule changes apply to open sessions and their sub-agents on the next
   tool call; no new session or restart is needed.
 - `status media` returns `pinned` and `remembered` ({image, video} each). The
-  pin is the Settings "Default generator"; the remembered entry is the last-used
+  pin is the default generator; the remembered entry is the last-used
   generator, and the pin wins over it. A generation naming no lane/model uses
   the pin, else the remembered one. `set_media_default` takes
   `{kind, lane, model?, accountId?}` and accepts only a signed-in lane that
   offers the kind (and the model, when given) in the live media catalog; the
   media tool's `list` reads that catalog. Connector-credit lanes (such as
-  `dreamina`) cannot be pinned by an agent — the user pins them in Extensions →
-  Media generation. `lane: ""` clears the pin (Auto).
+  `dreamina`) cannot be pinned by an agent. `lane: ""` clears the pin (Auto).
 
 ## Skills, MCP, and plugins
 
@@ -465,49 +446,19 @@ markers are read with `status desktop`.
 - `status capabilities` lists supported actions and deliberate handoffs.
 - Desktop-only operations require the owning conversation visible in the local
   Desktop app. Never claim a persisted change from merely delivering a request.
-- Desktop appearance changes affect the Desktop host, not a paired phone.
-  Fonts, imported color themes and skin transparency are saved per device.
-  Display language is independent of the profile response language.
-- A display-language change returns `requiresReload`; so does a changed
-  `timeFormat` (already-shown times update after the window reloads, which is
-  never automatic). A required reload is reported, never performed.
-- `set_appearance` also takes `uiFont` / `codeFont` (a family name, `""` =
-  built-in; text it lacks falls back to the built-in fonts), skin transparency
-  (0–100, defaults outer 20 / main 40; higher shows more of the skin picture):
-  `skinOuterTransparency` (window frame, titlebar, rail, sidebar, side dock),
-  `skinMainTransparency` (conversation area and its cards), or `skinTransparency`
-  to set both; and `colorTheme`
-  (an id from `status appearance` `colorThemes`: `"builtin"`, a read-only
-  preset (`preset: true`, each with a light and a dark variant):
-  `preset:tidewater`, `preset:almanac`, `preset:mossgrove`, `preset:lupine`,
-  `preset:basalt`, `preset:catppuccin`, `preset:dracula`,
-  `preset:everforest`, `preset:gruvbox`, `preset:kanagawa`, `preset:nord`,
-  `preset:one`, `preset:rose-pine`, `preset:solarized`,
-  `preset:tokyo-night`; or an imported theme's id).
-  Also `timeFormat` (system|12h|24h), `sidePanelPosition` (right|bottom|auto),
-  `uiSize` (px, 12–21, step 0.5, default 14), `codeSize` (10–20), `codeLigatures`
-  (bool) and `chatTextSize` (small|default|large|extra-large). Also
-  `composerStyle` (simple|basic|detail|two; the UI labels "Normal" and "Two rows"
-  are `basic` and `two`; it starts the composer's layout over, and a layout the
-  user arranged reads as `custom`) and `questionAnswerConfirm` (bool: a
-  single-choice pick waits for Send/Next).
-  The UI label "Light" is `theme: "white"`.
-  Importing, exporting or removing a theme file and choosing a skin picture
-  or its plate/accent/photo stay in the UI.
-- `set_appearance` General / Display fields (back in `status appearance`):
-  - `nextMessageSuggestion` bool: a suggested next message after each
-    finished reply (one more model call); off clears a shown one.
-  - `replyStyle` `concise` (default) | `full`: turn work shown, everywhere.
-  - `startScreen` `last` | `new-projectless`: from the next app launch.
-  - `sessionTabs` `multiple` | `single`: open panes switch, tabs kept.
-  - `terminalScrollback` lines 1000 | 5000 | 10000 (default) | 50000 |
-    100000: open terminals in every window at once.
-- `set_appearance` and `set_desktop_settings` receipts hold `previous` for
-  the named fields (`skinTransparency`: both sliders).
-- `set_desktop_settings` (back in `status desktop` `settings`):
-  - `autoCleanupFinished` (default on): clears finished commands and settled
-    agents from the composer status bar; off keeps them until dismissed.
-  - `usageRailPercent`: longest period's usage in % under each rail bar.
+- Desktop appearance changes affect this computer, not a paired phone. The
+  language of the app follows the system and cannot be set; the response
+  language is `set_profile`.
+- `set_appearance` takes `theme` (`system` | `dark` | `white`; the UI label
+  "Light" is `white`), `uiFont` / `codeFont` (a family that is installed, `""` =
+  built-in; text it lacks falls back to the built-in fonts), `uiSize`,
+  `codeSize` and `codeLigatures`. `status appearance` tells them.
+- `set_desktop_settings` takes `desktop` with any of `keepAwake`,
+  `runInBackground` (wait in the tray when the last window is closed),
+  `sessionAutoArchiveDays`, `sessionAutoDeleteDays` and
+  `sessionAutoDeleteCheckpoints`. `status desktop` tells them.
+- The receipts of both hold `previous` for the named fields. One value that
+  Coy does not take refuses the whole call, and nothing is changed.
 - `status notifications`: this PC (`pc`) and each paired device, with
   `canNotify` and effective `preferences` (unstored fields read as default);
   it writes nothing.
@@ -520,21 +471,7 @@ markers are read with `status desktop`.
     Receipt (`scope: "device"`): `previous`, saved `notifications`, `note` if
     the device cannot notify yet; its next notification follows it. Not paired
     or unpair queued: refused, nothing written. UI only: pairing (Settings →
-    Connection), the device's permission and push subscription, schedule and
-    webhook results, taskbar flash, skip-if-seen.
-- `set_desktop_settings` `desktop.botOverlay` takes `enabled`, `position`
-  (`pinned` above the message box, `pinnedHere`, `free` in the app window,
-  `onScreen` free on screen), `keepAbove`, `collapsed`, `autoAdvance`,
-  `autoClose` and `scale` (50–200, step 10). Enabling needs the
-  representative bot; `status desktop` returns `botOverlay`. Reset position
-  stays in the UI.
-- Saved logins: `browserAutoSignIn` (the agent may sign in with them),
-  `saveChatLogins` (keep logins the user types in chat) and `browserHidDevices`
-  (sites may offer a HID device the person picks) are only switches; turning
-  either of the first two on asks the user. The logins
-  themselves (passwords, authenticator keys, imports, sign-out, delete, clear
-  all) are managed by the user in Settings → Authentication; never ask for or
-  type them in chat.
+    Phone), the device's permission, taskbar flash.
 - `sessionAutoDeleteDays` permanently deletes archived sessions (never
   restorable): ask for explicit approval before setting or shortening it, and
   prefer `sessionAutoArchiveDays` (restorable) when the user only wants a
@@ -570,7 +507,6 @@ markers are read with `status desktop`.
 - `set_cache_warming_enabled` covers Anthropic models only (their cache
   expires): it warms a conversation's cache only once its own return times show
   it pays, and adds a small usage charge, so say that when offering it.
-- A Project removal unregisters it only.
 - Inspect schedules/webhooks before editing. `overwrite:true` updates an
   existing named entry and preserves omitted fields; a new schedule needs
   instructions and exactly one of cron `time`, one-shot `at` or `everyMinutes`.
@@ -582,8 +518,8 @@ markers are read with `status desktop`.
   with nothing to tell stays silent on its own.
 - Attachment contents and webhook signing secrets are not returned by setup.
   Omitted attachments and existing webhook secrets are preserved. A saved
-  secret is never shown again: tell the user to open the Webhooks panel, edit
-  the webhook, press Regenerate secret, copy the new value, and save.
+  secret is never shown again: tell the user to make a new one in Automations
+  (`open automations`).
 - A routine run (schedule or webhook) is a turn in the owning bot's chat with
   nobody to approve: it never prompts, refuses payment and permanent-delete
   connectors (trash moves are allowed), and still honors bot permission

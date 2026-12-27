@@ -1,6 +1,6 @@
-# Workflow step: models and delegation
+# Models and delegation
 
-Read this at the workflow step, before recommending any model or roster.
+Read this before recommending any model or roster.
 
 ## Model picks
 
@@ -12,7 +12,7 @@ lineup.
 - Use only providers the user is signed in to, and only models their lists
   offer. A subscription sign-in comes first; fall back to a provider billed by
   API key only when no subscription offers a fitting model.
-- Lead, Bot default, Heavy Worker and Front Worker: the provider's most capable
+- Lead, Heavy Worker and Front Worker: the provider's most capable
   coding model, at medium effort (Heavy Worker high). On a plan whose usage of
   that model is tight, its next tier down serves these roles.
 - Worker and Writer: the provider's middle tier at medium effort.
@@ -21,8 +21,7 @@ lineup.
   user has more than one: a different model family catches what the main one
   misses. Say so in one line.
 - Web Search: a fast model at low effort.
-- Maintainer: the cheapest fast model at the lowest effort; it also decides
-  turns in group rooms.
+- Maintainer: the cheapest fast model at the lowest effort.
 - Explore: a fast model at low effort that searches code for the Lead in
   separate parallel sessions. In Coy's measurements the smallest budget
   models missed about half the key locations, so leave Explore off when the
@@ -54,7 +53,7 @@ know, suggest Focused.
    not much lower; delegation trades more usage for speed and parallel work.
 2. Suggest the mode the plan points to (the default suggestion); the user's
    preference overrides it. Ask once, set it with `set_orchestration_mode`, and
-   say it can be changed later in settings.
+   say it can be changed later by asking for it.
 3. The roster follows the chosen mode: turn on only Maintainer, Web Search and
    that mode's agents, using `set_agent_route` with `route.disabled` false for
    what the user accepts and true for the rest; do not enable others.
@@ -62,5 +61,4 @@ know, suggest Focused.
    own work, Reviewer stays off, Advisor is on but used rarely (only when
    stuck). Advisor in Balanced or Swarm is a light, occasional second opinion
    from a different model family at key decision points, not on every task.
-5. Say in one line that more agents can be turned on later on the Workflows
-   page.
+5. Say in one line that more agents can be turned on later on the page Agents.
