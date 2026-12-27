@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mixdog_ai::service::admin_route::resolve_route;
 use mixdog_app_protocol::v2::params::ThreadStartingContextParams;
-use mixdog_core::run_host::agent_world::{RouteFactsWindows, RouteWindows, context_selection};
+use mixdog_core::run_host::agent_world::{RouteFactsWindows, context_selection};
 use mixdog_core::run_host::route_change::RouteFacts;
 use mixdog_core::run_host::surface_host::LeadSurfaceHost;
 use mixdog_core_agents::agents::AgentDefinitions;
@@ -50,7 +50,7 @@ fn folder(path: Option<String>, workspace: PathBuf) -> Result<PathBuf, CoreError
 
 impl StartingContextService {
     fn window(&self, provider: &str, model: &str, route: &Value) -> Option<u64> {
-        self.windows.window_meta(provider, model)?;
+        // A model whose window nobody states has the one that a conversation on it goes by, too.
         let mut seed = route.clone();
         let fields = context_selection(route, &self.windows);
         seed.as_object_mut()?.extend(fields);
