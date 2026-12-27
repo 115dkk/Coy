@@ -4,7 +4,7 @@ import { availableParallelism, constants, getPriority, setPriority, tmpdir } fro
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readRuns, recordRun, RUN_ENV, testSlowdownLines } from './duration-history.mjs';
-import { namedFiles, splitOptionArgs } from './explicit-test-files.mjs';
+import { namedFiles } from './explicit-test-files.mjs';
 import { pruneStaleTempDirs } from './stale-temp.mjs';
 import { FAILURE_RECORDS_ENV, spawnLedgerPath, TOTALS_ENV } from './test-failure-records.mjs';
 import { classifyRerunOutcomes, formatFailureSummary } from './test-failure-summary.mjs';

@@ -517,11 +517,11 @@ markers are read with `status desktop`.
   - `events` `finished`, `question`, `approval`, `error`: bool
   - `quietHours` `enabled`, `start` / `end` `"HH:MM"` 00:00–23:59, `days`
     every | weekdays | weekends, `allowWaiting`
-  Receipt (`scope: "device"`): `previous`, saved `notifications`, `note` if
-  the device cannot notify yet; its next notification follows it. Not paired
-  or unpair queued: refused, nothing written. UI only: pairing (Settings →
-  Connection), the device's permission and push subscription, schedule and
-  webhook results, taskbar flash, skip-if-seen.
+    Receipt (`scope: "device"`): `previous`, saved `notifications`, `note` if
+    the device cannot notify yet; its next notification follows it. Not paired
+    or unpair queued: refused, nothing written. UI only: pairing (Settings →
+    Connection), the device's permission and push subscription, schedule and
+    webhook results, taskbar flash, skip-if-seen.
 - `set_desktop_settings` `desktop.botOverlay` takes `enabled`, `position`
   (`pinned` above the message box, `pinnedHere`, `free` in the app window,
   `onScreen` free on screen), `keepAbove`, `collapsed`, `autoAdvance`,

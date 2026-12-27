@@ -70,13 +70,7 @@ export const LANES = {
     replaces:
       'scripts/compact-smoke.mjs (a fresh session compacts, the marker rows are written, pressure and images are handled)',
     pkg: 'mixdog-agent',
-    filters: [
-      'compact_fresh',
-      'compact_session',
-      'compact_marker',
-      'compact_pressure',
-      'compact_image',
-    ],
+    filters: ['compact_fresh', 'compact_session', 'compact_marker', 'compact_pressure', 'compact_image'],
     unproven:
       'the handoff and summary wording byte for byte: the tests that compared it with the Node recording are retired, and no selected test asserts the wording',
   },
