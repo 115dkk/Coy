@@ -79,6 +79,7 @@ use serde_json::Value;
 use mixdog_core_config::config::Config;
 use mixdog_core_config::config::ConfigError;
 use mixdog_core_config::config::OutputStyles;
+use mixdog_core_config::config::SESSION_AUTO_DELETE_DAY_CHOICES;
 use mixdog_core_config::config::Settings;
 use mixdog_core_config::config::own_rules;
 use mixdog_core_config::tool_modules::INSTRUCTION_FILES_MODES;
@@ -752,7 +753,9 @@ impl SetupService {
 
     /// Deleting sessions, or deleting them sooner, starts only with the user's own answer.
     async fn confirm_deletion(&self, args: &Value) -> Result<(), PortError> {
-        let stored = self.config.get(mixdog_protocol::config::keys::DESKTOP_SESSION_AUTO_DELETE_DAYS).and_then(|days| days.as_i64()).filter(|days| *days > 0);
+        // A stored value that is none of the choices deletes nothing.
+        let stored = self.config.get(mixdog_protocol::config::keys::DESKTOP_SESSION_AUTO_DELETE_DAYS).and_then(|days| days.as_i64());
+        let stored = stored.filter(|days| *days > 0 && SESSION_AUTO_DELETE_DAY_CHOICES.contains(days));
         let asked = args["desktop"]["sessionAutoDeleteDays"].as_i64().filter(|days| *days > 0);
         let Some(days) = asked.filter(|days| stored.is_none_or(|stored| *days < stored)) else { return Ok(()) };
         let why = match GateWidenCards::confirm(args, deletion_question(days)).await {

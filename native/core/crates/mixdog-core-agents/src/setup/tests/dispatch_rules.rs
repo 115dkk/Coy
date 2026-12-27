@@ -232,7 +232,14 @@ async fn set_desktop(
 
 #[tokio::test]
 async fn sessions_are_deleted_or_deleted_sooner_only_after_the_user_approves_once() {
-    for (stored, days) in [(json!({}), 90), (json!({ "sessionAutoDeleteDays": 0 }), 30), (json!({ "sessionAutoDeleteDays": 90 }), 7)] {
+    // 13 is none of the choices, so nothing is deleted while it stands there.
+    let cases = [
+        (json!({}), 90),
+        (json!({ "sessionAutoDeleteDays": 0 }), 30),
+        (json!({ "sessionAutoDeleteDays": 90 }), 7),
+        (json!({ "sessionAutoDeleteDays": 13 }), 30),
+    ];
+    for (stored, days) in cases {
         let patch = json!({ "keepAwake": true, "sessionAutoDeleteDays": days });
         let (result, asks) = set_desktop(stored, patch.clone(), answered(true)).await;
         assert_eq!(result.unwrap()["desktopHandled"], "set_desktop_settings", "{days}");

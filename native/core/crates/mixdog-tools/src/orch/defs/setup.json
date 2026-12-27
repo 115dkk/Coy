@@ -648,7 +648,7 @@
           "trello",
           "vercel"
         ],
-        "description": "Catalog service; shows connect card to user."
+        "description": "Catalog service; tells how it is connected."
       },
       "kind": {
         "type": "string",

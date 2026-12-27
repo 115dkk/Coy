@@ -373,6 +373,15 @@ fn how_to_connect(entry: &Connector, added: bool) -> String {
     }
 }
 
+/// Whether the server of `answer` (`mcp/getMcpServerConfig`) is the catalog's `entry`: it has its address, or runs its program.
+fn is_of(entry: &Connector, answer: &Value) -> bool {
+    let config = field(answer, "config");
+    match entry.backend {
+        Backend::OAuth { url } | Backend::ApiKey { url: Some(url), .. } => clean(field(config, "url")).trim_end_matches('/') == url,
+        Backend::ApiKey { args, .. } => field(config, "args").as_array().is_some_and(|given| args.iter().all(|arg| given.contains(&json!(arg)))),
+    }
+}
+
 async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<Value, String> {
     let wanted = require_text(field(args, "connector"), "connector")?;
     let Some(entry) = connector(&wanted) else {
@@ -380,7 +389,14 @@ async fn connect_connector_card(args: &Value, rt: &dyn SetupRuntime) -> Result<V
         return Err(format!("connector must be one of {}", ids.join(", ")));
     };
     let status = rt.mcp_status().await?;
-    let server = field(&status, "servers").as_array().and_then(|rows| rows.iter().find(|row| field(row, "connector") == &json!(entry.id)));
+    let servers = field(&status, "servers").as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut server = servers.iter().find(|row| field(row, "connector") == &json!(entry.id));
+    // One that was added by hand, or on the note's word, states no connector.
+    for row in servers.iter().filter(|row| !truthy(field(row, "connector"))) {
+        if server.is_none() && is_of(entry, &rt.mcp_server_config(field(row, "name")).await.unwrap_or_default()) {
+            server = Some(row);
+        }
+    }
     let connected = server.is_some_and(|s| field(s, "connected") == &json!(true));
     let mut out = Map::new();
     out.insert("connector".to_owned(), json!(entry.id));
