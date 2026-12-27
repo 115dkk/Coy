@@ -36,6 +36,7 @@ export const CACHE_FAMILIES = [
   /^(desktop-deps-(?:linux|windows)-(?:X64|ARM64)-)/i,
   /^(phone-deps-linux-(?:X64|ARM64)-)/i,
   /^(phone-gradle-)/i,
+  /^(noto-fonts-)/i,
   // dependency-audit.yml
   /^(cargo-audit-(?:Linux|Windows)-)/i,
 ];
