@@ -424,6 +424,12 @@ impl SettingsView {
     }
 
     /// Shows how much of the limits is left, for whoever comes because one is reached.
+    /// The instructions: the ones that every model gets, or those of one model.
+    pub fn show_instructions(&mut self, per_model: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.instructions(window, cx).update(cx, |page, cx| page.open_tab(per_model, cx));
+        self.show(Category::Instructions, cx);
+    }
+
     pub fn show_limits(&mut self, cx: &mut Context<Self>) {
         self.show(Category::Usage, cx);
         if let Some(page) = &self.usage {

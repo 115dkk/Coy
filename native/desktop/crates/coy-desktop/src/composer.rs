@@ -7,6 +7,7 @@
 use std::rc::Rc;
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::reading::short_tokens;
 use coy_presentation::{Activity, ContextUse, Lane, Queued};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Enter, IndentInline, InputEvent, MoveDown, MoveUp, Paste, Textarea, TextareaState};
@@ -31,6 +32,7 @@ use crate::plan_line::PlanLine;
 use crate::project::{self, Place};
 use crate::run_strip::RunStrip;
 use crate::settings::Category;
+use crate::start_line::{Begins, Leads, STARTS_WITH, StartLine, start_ink};
 use crate::steps_strip::StepsStrip;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
@@ -142,6 +144,10 @@ pub enum ComposerEvent {
     Automations,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
+    /// Show the instructions: those of one model, or the ones that every model gets.
+    Instructions {
+        per_model: bool,
+    },
 }
 
 pub struct Composer {
@@ -177,6 +183,8 @@ pub struct Composer {
     size: Entity<ContextSize>,
     cache: Entity<CacheLine>,
     plan: Entity<PlanLine>,
+    /// What stands there until the conversation has begun.
+    start: Entity<StartLine>,
     /// Whether ultracode is on; `None` in a session that cannot have it.
     ultracode: Option<bool>,
     /// How wide the row of buttons was when it was last drawn.
@@ -191,7 +199,7 @@ pub struct Composer {
     not_run: Option<SharedString>,
     /// Why the last thing that was to be attached is not.
     refusal: Option<SharedString>,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -252,6 +260,16 @@ impl Composer {
         let plan = cx.new(PlanLine::new);
         // The button has a mark for a limit that is nearly used up.
         let left = cx.observe(&plan, |_, _, cx| cx.notify());
+        let start = cx.new(|_| StartLine::default());
+        let expected = cx.observe(&start, |_, _, cx| cx.notify());
+        let leads = cx.subscribe(&start, |this, _, leads: &Leads, cx| {
+            this.show_context(false, cx);
+            cx.emit(match *leads {
+                Leads::To(Category::Instructions) => ComposerEvent::Instructions { per_model: false },
+                Leads::To(page) => ComposerEvent::Settings(Some(page)),
+                Leads::ToModelInstructions => ComposerEvent::Instructions { per_model: true },
+            });
+        });
         let composer = cx.weak_entity();
         Composer {
             input,
@@ -276,6 +294,7 @@ impl Composer {
             size,
             cache: cx.new(|_| CacheLine::default()),
             plan,
+            start,
             ultracode: None,
             row_width: Pixels::MAX,
             palette: Palette::default(),
@@ -284,7 +303,7 @@ impl Composer {
             coming_back: Vec::new(),
             not_run: None,
             refusal: None,
-            _subscriptions: [subscription, drawn, found, sized, left],
+            _subscriptions: [subscription, drawn, found, sized, left, expected, leads],
         }
     }
 
@@ -527,6 +546,7 @@ impl Composer {
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
         self.cache.update(cx, |line, _| line.set_core(core));
         self.size.update(cx, |size, _| size.set_core(core));
+        self.start.update(cx, |line, _| line.set_core(core));
         self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none() && !self.in_form), cx));
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
@@ -848,6 +868,12 @@ impl Composer {
             Some(route) => plan.set(route.provider.as_deref(), &route.model, cx),
             None => plan.set(None, "", cx),
         });
+        // A task that is being started has a folder and a model already, and its own figure soon.
+        let begins = self.place.as_ref().filter(|_| self.draft && !self.in_form && !self.starting).map(|place| Begins {
+            folder: place.folder().map(str::to_owned),
+            model: route.as_ref().and_then(|route| Some((route.provider.clone()?, route.model.clone()))),
+        });
+        self.start.update(cx, |line, cx| line.set(begins, cx));
         let was_known = self.cache.read(cx).is_known();
         let known = cache.is_some();
         self.cache.update(cx, |line, cx| line.set(cache, context.map_or(0, |context| context.used), cx));
@@ -857,8 +883,16 @@ impl Composer {
         }
     }
 
+    /// The person comes back to the conversation, perhaps from what makes it smaller.
+    pub fn look_at_start(&mut self, cx: &mut Context<Self>) {
+        self.start.update(cx, |line, cx| line.look(cx));
+    }
+
     fn show_context(&mut self, open: bool, cx: &mut Context<Self>) {
         self.context_open = open;
+        if open {
+            self.look_at_start(cx);
+        }
         self.size.update(cx, |size, cx| size.fold(cx));
         self.cache.update(cx, |line, cx| if open { line.open(cx) } else { line.close() });
         self.plan.update(cx, |plan, cx| if open { plan.open(cx) } else { plan.close() });
@@ -965,6 +999,31 @@ impl Composer {
         // In a low window it goes on out of sight, and is scrolled.
         let highest = (window.viewport_size().height - px(130.)).max(px(200.));
         Some(popover.child(div().id("context-parts").w(px(260.)).max_h(highest).overflow_y_scroll().p(px(4.)).child(parts)))
+    }
+
+    /// The same place before the conversation has begun: the tokens that it would begin with. It opens what they are made of.
+    fn start_button(&self, narrow: bool, app: &AppTheme, window: &Window, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let start = self.start.read(cx).known().filter(|_| self.context.is_none())?;
+        let (tokens, ink) = (short_tokens(start.tokens), start_ink(start, app));
+        let bar = start.percent().filter(|_| !narrow);
+        let bar = bar.map(|percent| div().w(px(24.)).flex_none().child(widgets::bar(percent as f64, px(4.), ink, app.border_muted)));
+        let label = strings::t_with(cx, STARTS_WITH, &[("tokens", Arg::Str(&tokens))]);
+        let trigger = Button::new("start").ghost().h(px(28.)).px(px(8.)).tooltip(label);
+        let trigger = trigger.child(h_flex().gap(px(6.)).text_size(app.font_meta).text_color(ink).children(bar).child(tokens));
+        let popover = Popover::new("start-popover")
+            .anchor(Anchor::BottomRight)
+            .open(self.context_open)
+            .trigger(trigger)
+            .on_open_change(cx.listener(|this, open: &bool, _, cx| this.show_context(*open, cx)));
+        if !self.context_open {
+            return Some(popover);
+        }
+        let plan = self.plan.read(cx).is_shown(cx);
+        let rule = div().w_full().h(px(1.)).bg(app.border_muted);
+        let parts = v_flex().w_full().gap(px(10.)).child(self.start.clone()).when(plan, |list| list.child(rule).child(self.plan.clone()));
+        // In a low window it goes on out of sight, and is scrolled.
+        let highest = (window.viewport_size().height - px(130.)).max(px(200.));
+        Some(popover.child(div().id("start-parts").w(px(300.)).max_h(highest).overflow_y_scroll().p(px(4.)).child(parts)))
     }
 
     /// Not while the task is being started: the core has been told already how it starts.
@@ -1193,6 +1252,7 @@ impl Render for Composer {
                     .child(attach)
                     .child(h_flex().min_w_0().flex_1().child(self.picker.clone()).children(self.ultracode_button(narrow, &app, cx)))
                     .children(self.context_button(narrow, &app, window, cx))
+                    .children(self.start_button(narrow, &app, window, cx))
                     .children((!self.in_form).then_some(send)),
             );
         let queue = self.queue(&app, cx);

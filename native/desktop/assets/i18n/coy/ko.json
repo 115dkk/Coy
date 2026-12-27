@@ -1713,5 +1713,13 @@
   "This skill is not there. Choose another one or write your own text.": "스킬을 찾을 수 없습니다. 다른 스킬을 선택하거나 지침을 직접 작성하세요.",
   "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "선택한 플러그인의 스킬, MCP 서버, 훅은 이 모델에서만 작동합니다.",
   "Models: {{names}}": "모델: {{names}}",
-  "No model": "적용 모델 없음"
+  "No model": "적용 모델 없음",
+  "Instruction files": "지침 파일",
+  "Project instructions": "프로젝트 지침",
+  "Built-in tools": "기본 도구",
+  "Expected starting context": "예상 시작 컨텍스트",
+  "Still connecting, not counted yet: {{names}}": "연결 중이라 아직 합산하지 않은 서버: {{names}}",
+  "This goes with every request, together with the conversation.": "요청할 때마다 대화 내용과 함께 보냅니다.",
+  "Starts with about {{tokens}} tokens": "예상 시작 컨텍스트: 약 {{tokens}} 토큰",
+  "Open {{name}}": "{{name}} 열기"
 }

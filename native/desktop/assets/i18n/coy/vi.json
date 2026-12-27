@@ -1696,5 +1696,13 @@
   "This skill is not there. Choose another one or write your own text.": "Không tìm thấy kỹ năng này. Hãy chọn kỹ năng khác hoặc tự viết nội dung.",
   "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Các kỹ năng, máy chủ MCP và hook của các plugin đã chọn chỉ hoạt động với những mô hình này.",
   "Models: {{names}}": "Mô hình: {{names}}",
-  "No model": "Không có mô hình nào"
+  "No model": "Không có mô hình nào",
+  "Instruction files": "Tệp chỉ dẫn",
+  "Project instructions": "Chỉ dẫn của dự án",
+  "Built-in tools": "Công cụ tích hợp sẵn",
+  "Expected starting context": "Ngữ cảnh ban đầu dự kiến",
+  "Still connecting, not counted yet: {{names}}": "Đang kết nối, chưa tính: {{names}}",
+  "This goes with every request, together with the conversation.": "Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.",
+  "Starts with about {{tokens}} tokens": "Bắt đầu với khoảng {{tokens}} token",
+  "Open {{name}}": "Mở {{name}}"
 }

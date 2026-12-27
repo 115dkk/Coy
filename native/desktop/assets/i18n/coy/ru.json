@@ -1693,5 +1693,13 @@
   "This skill is not there. Choose another one or write your own text.": "Этот навык не найден. Выберите другой или напишите свой текст.",
   "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Навыки, MCP-серверы и хуки выбранных плагинов работают только с этими моделями.",
   "Models: {{names}}": "Модели: {{names}}",
-  "No model": "Нет модели"
+  "No model": "Нет модели",
+  "Instruction files": "Файлы инструкций",
+  "Project instructions": "Инструкции проекта",
+  "Built-in tools": "Встроенные инструменты",
+  "Expected starting context": "Ожидаемый начальный контекст",
+  "Still connecting, not counted yet: {{names}}": "Ещё подключаются, пока не учтены: {{names}}",
+  "This goes with every request, together with the conversation.": "Эти данные отправляются с каждым запросом вместе с историей диалога.",
+  "Starts with about {{tokens}} tokens": "Начинается примерно с {{tokens}} токенов",
+  "Open {{name}}": "Открыть {{name}}"
 }

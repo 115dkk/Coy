@@ -1694,5 +1694,13 @@
   "This skill is not there. Choose another one or write your own text.": "Cette compétence est introuvable. Choisissez-en une autre ou rédigez votre propre texte.",
   "Skills, MCP servers and hooks of the chosen plugins work with these models only.": "Les compétences, les serveurs MCP et les hooks des plugins sélectionnés fonctionnent uniquement avec ces modèles.",
   "Models: {{names}}": "Modèles : {{names}}",
-  "No model": "Aucun modèle"
+  "No model": "Aucun modèle",
+  "Instruction files": "Fichiers d’instructions",
+  "Project instructions": "Instructions du projet",
+  "Built-in tools": "Outils intégrés",
+  "Expected starting context": "Contexte initial estimé",
+  "Still connecting, not counted yet: {{names}}": "Connexion en cours, pas encore pris en compte : {{names}}",
+  "This goes with every request, together with the conversation.": "Ce contenu est envoyé avec la conversation à chaque requête.",
+  "Starts with about {{tokens}} tokens": "Environ {{tokens}} tokens au départ",
+  "Open {{name}}": "Ouvrir {{name}}"
 }

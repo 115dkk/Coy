@@ -48,6 +48,12 @@ impl InstructionsPage {
         self.layers.update(cx, |panel, cx| panel.set_models(models, names, cx));
     }
 
+    /// The next time that the page comes on the screen, it is with this tab.
+    pub fn open_tab(&mut self, on_layers: bool, cx: &mut Context<Self>) {
+        self.on_layers = on_layers;
+        cx.notify();
+    }
+
     /// The page, or its other tab, comes on the screen. The texts are files, which another program may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         match self.on_layers {
