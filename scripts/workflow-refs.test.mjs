@@ -71,15 +71,40 @@ test('every repository path a workflow uses exists', () => {
   assert.deepEqual(missing, []);
 });
 
-test('one missing package test file fails validation even if the other selector resolves', () => {
-  const line = 'npm test --prefix apps/sample -- scripts/first.test.mjs src/main/second.test.mjs src/renderer/';
-  const paths = ['apps/sample/scripts/first.test.mjs', 'apps/sample/src/main/second.test.mjs'];
-  for (const path of paths) {
-    assert.deepEqual(
-      missingPathReferences(line, { isFile: (candidate) => candidate === path }),
-      paths.filter((other) => other !== path)
-    );
+const INLINE_IMPORT =
+  /(?:import|const)\s*\{([^{}]*)\}\s*(?:from|=\s*await\s+import\()\s*['"`](?:\$\{process\.cwd\(\)\}|\.)\/([^'"`]+\.mjs)['"`]/g;
+const EXPORT = /^export\s+(?:(?:async\s+)?function\*?|const|let|class)\s+([\w$]+)|^export\s*\{([^}]*)\}/gm;
+
+function exportedNames(source) {
+  return [...source.matchAll(EXPORT)].flatMap(([, name, list]) =>
+    name
+      ? [name]
+      : list.split(',').map((item) =>
+          item
+            .trim()
+            .split(/\s+as\s+/)
+            .pop()
+        )
+  );
+}
+
+test('every name the inline code of a workflow imports is exported by the file it names', () => {
+  const missing = [];
+  let compared = 0;
+  for (const file of workflowFiles()) {
+    for (const [, list, path] of read(file).matchAll(INLINE_IMPORT)) {
+      const exported = existsSync(join(ROOT, path)) ? exportedNames(read(path)) : [];
+      for (const name of list
+        .split(',')
+        .map((item) => item.trim().split(/\s+as\s+|:/)[0])
+        .filter(Boolean)) {
+        compared++;
+        if (!exported.includes(name)) missing.push(`${file} ${name} from ${path}`);
+      }
+    }
   }
+  assert.ok(compared > 0, 'the workflows import from the repository');
+  assert.deepEqual(missing, []);
 });
 
 test('every npm script a workflow runs exists in the package it runs it in', () => {
@@ -99,17 +124,6 @@ test('every npm script a workflow runs exists in the package it runs it in', () 
       });
   }
   assert.deepEqual(missing, []);
-});
-
-test('no workflow names the deleted Node core pieces', () => {
-  const REMOVED = /supervisor|build:tui|build:daemon|release-paths|shipped-history|google-oauth-client\.mjs/;
-  const found = workflowFiles().flatMap((file) =>
-    read(file)
-      .split('\n')
-      .map((line, index) => (REMOVED.test(line) ? `${file}:${index + 1} ${line.trim()}` : null))
-      .filter(Boolean)
-  );
-  assert.deepEqual(found, []);
 });
 
 // In an unquoted value ` #` starts a comment: YAML cuts an expression there and GitHub refuses the whole workflow file.

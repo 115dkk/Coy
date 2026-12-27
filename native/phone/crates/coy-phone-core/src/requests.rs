@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use coy_presentation::asking::ShellPromptKind;
-use coy_presentation::asking::{self, CommandReply, ShellPrompt, ShellPromptAction};
+use coy_presentation::asking::{self, CommandReply, ShellPrompt, ShellPromptAction, ShellPromptCertainty};
 use coy_presentation::{Approval, ApprovalKind, Question};
 use mixdog_app_protocol::v2::approval::ToolApprovalKind;
 use mixdog_app_server_client::{RequestId, ServerRequest};
@@ -63,6 +63,10 @@ pub enum RequestKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandQuestion {
     pub command: String,
+    /// What the agent says that it does.
+    pub said: Option<String>,
+    /// `false`: it may only work on in silence.
+    pub sure: bool,
     /// The program's own words.
     pub question: String,
     /// The last lines that it wrote before it asked. Empty until they are read.
@@ -135,6 +139,8 @@ impl Command {
             session: prompt.thread_id.to_string(),
             kind: RequestKind::Command(CommandQuestion {
                 command: prompt.command.clone(),
+                said: prompt.description.as_deref().map(str::trim).filter(|said| !said.is_empty()).map(Into::into),
+                sure: prompt.certainty == ShellPromptCertainty::Asked,
                 question: prompt.question.clone(),
                 before: self.before.clone(),
                 kind: prompt.kind,
@@ -145,7 +151,7 @@ impl Command {
             reason: None,
             folder: Some(prompt.cwd.clone()),
             asked_at: prompt.asked_at,
-            expires_at: prompt.expires_at,
+            expires_at: None,
         }
     }
 }

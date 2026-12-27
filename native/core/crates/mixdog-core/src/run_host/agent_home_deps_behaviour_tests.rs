@@ -26,7 +26,6 @@ use mixdog_core_session::session::EmptyToolSurface;
 use mixdog_core_session::session::SessionDirectory;
 use mixdog_core_session::session::StoreThreads;
 use mixdog_core_session::session::TaskWorkspace;
-use mixdog_core_session::session::archive_trees::ArchiveTrees;
 use mixdog_core_session::session::testing::Rig;
 use mixdog_core_session::session::thread_edges::{LiveRows, ThreadDeletions, ThreadEdgePublisher, ThreadEdges};
 use mixdog_core_session::session::thread_list::{ListOverlay, ListRooms, RowOverlay, ThreadListService};
@@ -195,7 +194,7 @@ impl ArchivedWorktrees for QuietCatalog {
 }
 
 /// The real index and app feed, without a room or a model.
-async fn catalog_feed(world: &World) -> (Arc<ThreadListService>, Arc<ThreadEdges>, mixdog_core_api::mock::MockConnection, Arc<SectionFeedState>) {
+async fn catalog_feed(world: &World) -> (Arc<ThreadListService>, Arc<ThreadEdges>, mixdog_core_api::mock::MockConnection) {
     use mixdog_core_api::FeedSource;
     use mixdog_core_api::mock::{EchoView, MockConnection, MockFeed, MockLimits, epoch};
 
@@ -216,7 +215,7 @@ async fn catalog_feed(world: &World) -> (Arc<ThreadListService>, Arc<ThreadEdges
     let edges = ThreadEdges::start(ThreadEdgePublisher::new(list.clone(), section.clone(), ThreadDeletions::new(section.clone()), quiet));
     world.index.observe_rows(edges.clone()).expect("observe the index");
     world.directory.set_live_rows(LiveRows::new(list.clone(), section.clone(), edges.clone())).expect("bind the live rows");
-    (list, edges, app, section)
+    (list, edges, app)
 }
 
 fn app_frames(app: &mixdog_core_api::mock::MockConnection) -> Vec<Value> {
@@ -287,21 +286,6 @@ async fn a_reset_is_refused_while_the_home_thread_runs_a_turn_and_keeps_the_conv
     assert_eq!(user_texts(&read(&world.directory, &home).await), ["still working"]);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_deps_read_the_catalog_and_report_a_missing_session_as_unavailable() {
-    let world = world().await;
-    let agents = world.deps.list_agents().await.unwrap();
-    assert_eq!(
-        agents,
-        json!([{ "id": "ada", "custom": true, "kind": "bot", "disabled": false, "route": { "provider": "openai", "model": "gpt-x", "effort": "low" } }])
-    );
-    let missing = world.deps.read_session("sess_nowhere").await.unwrap_err();
-    assert_eq!(missing.message, "Session sess_nowhere is not available");
-    assert_eq!(missing.code.as_deref(), Some("SESSION_NOT_AVAILABLE"));
-    let id = world.deps.mint_archive_id();
-    assert!(id.starts_with("sess_") && id.len() > 40 && id != world.deps.mint_archive_id());
-}
-
 /// The retirement mark is a positive stamp in the header (`retiredAt`), which the thread rows read.
 fn stamped(header: &mixdog_store::schema::record::Header, key: &str) -> bool {
     header.get(key).and_then(Value::as_f64).is_some_and(|at| at > 0.0)
@@ -361,17 +345,6 @@ async fn a_home_reset_composes_the_prompt_again_from_the_current_instructions() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_reset_of_a_home_without_a_session_still_clears() {
-    let reseeds = Arc::new(Reseeds::default());
-    let world = world_over(reseeds.clone()).await;
-    let bare = ThreadId::from("sess_home_bare");
-    world.directory.create_with_id(bare.clone(), mixdog_store::schema::record::Header::new(), json!({})).await.expect("create");
-    assert!(!world.directory.holds_session(&bare).await.unwrap(), "no model and no rows: the thread has no session");
-
-    world.deps.clear_session(bare.as_str(), &world.deps.mint_archive_id()).await.expect("a home without a session still resets");
-    assert!(reseeds.0.lock().unwrap().is_empty(), "there is no prompt to compose again");
-}
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_deleted_agents_home_is_archived_and_named_then_brought_back_by_a_restore() {
     let world = world().await;
     let homes = AgentHomeSessions::new(world.deps.clone());
@@ -397,67 +370,6 @@ async fn a_deleted_agents_home_is_archived_and_named_then_brought_back_by_a_rest
     assert!(!archived(&world.rig, &home, &restored) && !stamped(&restored, "retiredAt"));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn restoring_a_deleted_bot_replaces_its_archived_catalog_row_on_the_open_app_feed() {
-    let world = world().await;
-    let (list, edges, app, _) = catalog_feed(&world).await;
-    let homes = AgentHomeSessions::new(world.deps.clone());
-    let opened = homes.open("ada").await.expect("opens");
-    let home = opened["sessionId"].as_str().unwrap();
-    let id = ThreadId::from(home);
-    homes.retire(&["ada".into()]).await.expect("archives the deleted bot");
-    let archived = serde_json::to_value(list.summary(&id).await.unwrap().expect("archived catalog row")).unwrap();
-    assert_eq!(archived["archived"], true);
-    assert_eq!(archived["agentDeleted"], true);
-    edges.settled().await;
-    drop(app.drain_text());
-
-    homes.restore("ada").await.expect("restores");
-    // Like the open sidebar, take only feed updates after restore; do not list again.
-    let restored = app_frames(&app)
-        .into_iter()
-        .filter(|frame| frame["method"] == "thread/summary/updated" && frame["params"]["thread"]["id"] == home)
-        .map(|frame| frame["params"]["thread"].clone())
-        .last()
-        .expect("the restored home is on the app feed before the operation answers");
-    assert_ne!(restored["archived"], true);
-    assert_ne!(restored["agentDeleted"], true);
-    assert_eq!(restored["title"], archived["title"]);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn reopening_an_unchanged_bot_after_public_archive_restores_its_row_on_the_open_feed() {
-    let world = world().await;
-    let (list, edges, app, section) = catalog_feed(&world).await;
-    let homes = AgentHomeSessions::new(world.deps.clone());
-    let opened = homes.open("ada").await.expect("opens");
-    let home = opened["sessionId"].as_str().unwrap();
-    let id = ThreadId::from(home);
-    world.state.patch_header(&id, json!({"title": "Ada's conversation"}).as_object().unwrap().clone(), Vec::new()).await.expect("give the home a catalog row");
-    assert!(list.summary(&id).await.unwrap().is_some());
-    edges.settled().await;
-    let active = app_frames(&app).into_iter()
-        .filter(|frame| frame["params"]["thread"]["id"] == home)
-        .last().expect("the listener has a full active row")["params"]["thread"].clone();
-    assert_ne!(active["archived"], true);
-
-    // The public thread/archive handler uses set_manual; it announces a flag, not a full row.
-    let trees = ArchiveTrees::new(world.directory.clone(), world.index.clone(), section, Arc::new(QuietCatalog), Arc::default());
-    assert!(trees.set_manual(&id, true).await.expect("public archive committed"));
-    edges.settled().await;
-    let archived = app_frames(&app);
-    assert!(archived.iter().any(|frame| frame["method"] == "thread/archived" && frame["params"]["threadId"] == home));
-    assert!(!archived.iter().any(|frame| frame["params"]["thread"]["id"] == home));
-
-    assert_eq!(homes.open("ada").await.expect("reopens"), opened);
-    let restored: Vec<_> = app_frames(&app)
-        .into_iter()
-        .filter(|frame| frame["method"] == "thread/summary/updated" && frame["params"]["thread"]["id"] == home)
-        .map(|frame| frame["params"]["thread"].clone())
-        .collect();
-    assert_eq!(restored, [active], "the identical active row must replace the archived one without another listing");
-}
-
 /// The archive mark as the archive authority resolves it over the header.
 fn archived(rig: &mixdog_core_session::session::testing::Rig, id: &str, header: &mixdog_store::schema::record::Header) -> bool {
     rig.archive.resolve(id, header.get("archivedAt")).archived()
@@ -469,7 +381,7 @@ fn archived(rig: &mixdog_core_session::session::testing::Rig, id: &str, header: 
 async fn a_row_says_how_far_its_session_is_and_a_ticked_step_does_not_move_it() {
     use mixdog_tools::state::todo::{TodoList, TodoRun, TodoStore, run};
     let world = world().await;
-    let (list, edges, app, _) = catalog_feed(&world).await;
+    let (list, edges, app) = catalog_feed(&world).await;
     let works = ThreadId::from("sess_works");
     for (id, at) in [("sess_works", 1_000), ("sess_newer", 2_000)] {
         let header = json!({

@@ -84,16 +84,21 @@ private val PARTICLE = Regex("([^\\s\"'”’」』)\\]])([\"'”’」』)\\]]*
 internal fun fitParticles(text: String): String = PARTICLE.replace(text) { found ->
     val (last, closing, dual) = found.destructured
     val (closed, open) = DUAL.getValue(dual)
-    val ending = finalConsonant(last.single())
+    val ng = last == "g" && text.getOrNull(found.range.first - 1) == 'n'
+    val ending = if (ng) IEUNG else finalConsonant(last.single())
     // ㄹ is followed by 로 as a vowel is.
     last + closing + if (ending == 0 || (ending == RIEUL && dual == "(으)로")) open else closed
 }
 
 private const val RIEUL = 8
+private const val IEUNG = 21
 
-/** The place of the syllable's last consonant, or of that of a digit as it is read; 0 for none. */
+/** The place of the syllable's last consonant, or of that of a digit or a Latin letter as it is read at the end; 0 for none. */
 private fun finalConsonant(c: Char): Int = when (c) {
     in '가'..'힣' -> (c - '가') % 28
     in '0'..'9' -> intArrayOf(21, 8, 0, 16, 0, 0, 1, 8, 8, 0)[c - '0']
+    'l', 'L', 'R' -> RIEUL
+    'm', 'M' -> 16
+    'n', 'N' -> 4
     else -> 0
 }

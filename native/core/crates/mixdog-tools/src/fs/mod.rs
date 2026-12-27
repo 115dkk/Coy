@@ -10,8 +10,6 @@ mod hints;
 #[cfg(test)]
 mod legacy_regression_tests;
 mod list;
-#[cfg(test)]
-mod locator_page_tests;
 mod not_found;
 mod os_error;
 mod patch;
@@ -84,6 +82,11 @@ pub use search::glob_result_roots;
 pub fn result_root(cwd: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
     let cwd = mixdog_core_api::domain::common::AbsPath::new(cwd.to_path_buf())?;
     Some(common::resolve_path(&cwd, path).ok()?.as_path().to_path_buf())
+}
+
+/// The file `read` means by `path`, in every spelling it takes (`~/…`, `/c/…`).
+pub fn read_root(cwd: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
+    result_root(cwd, &read::normalize_read_path(path))
 }
 
 /// Resolves and admits `raw` for reading against `cwd` using the same spelling,

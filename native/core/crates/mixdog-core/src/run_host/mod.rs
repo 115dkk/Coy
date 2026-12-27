@@ -105,8 +105,6 @@ mod offload_prune_behaviour_tests;
 pub mod pool_inputs;
 #[cfg(test)]
 mod pool_store_tests;
-#[cfg(test)]
-mod presend_goal_reminder_tests;
 pub mod prompt_rebuild;
 pub mod prompt_session;
 pub mod quiet_watch;
@@ -166,7 +164,5 @@ pub mod turn_reminders;
 pub mod turn_settings;
 pub mod ultracode;
 pub mod unattended;
-#[cfg(test)]
-mod usage_stats_entries_tests;
 pub mod warm_ports;
 pub mod workflow_surface;

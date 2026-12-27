@@ -56,6 +56,7 @@
     <string name="close">Close</string>
     <string name="command_answer">Answer the command\'s question</string>
     <string name="command_deaf">It can\'t take an answer as it runs now.</string>
+    <string name="command_maybe">May be waiting for input</string>
     <string name="command_permissions">Command permissions</string>
     <string name="command_run_again">Run again, and it asks here.</string>
     <string name="command_waits">Command waiting for input</string>
@@ -269,6 +270,7 @@
     <string name="core_context_too_long">context too long</string>
     <string name="core_conversation">Conversation</string>
     <string name="core_conversation_history">Conversation history</string>
+    <string name="core_conversations_without_your_messages">Conversations without your messages</string>
     <string name="core_could_not_reach_host_through_proxy_code">Could not reach %1$s through %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Could not reach the provider</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Could not rebuild the session prompt after summarizing the conversation.</string>
@@ -473,7 +475,7 @@
     <string name="core_for_single_tools">For single tools</string>
     <string name="core_forbidden_commands">Forbidden commands</string>
     <string name="core_fork_session">Fork session</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">Format, lint, and tidy code across languages.</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">Format, lint, and tidy code, and clear out useless tests.</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s is no longer offered — continuing on %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s is now served by Google as %2$s (redirect effective %3$s; billed at %2$s rates).</string>
     <string name="core_from_reason_switched_to_to">%1$s %2$s — switched to %3$s.</string>
@@ -949,7 +951,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">Works in the background: it names sessions and keeps memory tidy.</string>
     <string name="core_worktree_management">Worktree management</string>
     <string name="core_worktrees">Worktrees</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">Write, run, and maintain tests without overloading your machine.</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">Write, run, and troubleshoot the tests a change needs.</string>
     <string name="core_writing_code">Writing code</string>
     <string name="core_writing_files_with_apply_patch">Writing files with apply_patch</string>
     <string name="core_writing_files_with_edit">Writing files with edit</string>

@@ -606,6 +606,9 @@ impl SessionActor {
             }
             StartHold::Held | StartHold::Open => {}
         }
+        if self.core_stops() {
+            return Err(CoreError::ThreadClosing { thread_id: self.id.clone() });
+        }
         self.clear_settled_pending_undo(&req.ctx.caller);
         // The device that sent a user prompt rides it (`transcriptMeta.device`, stamped by the host in Node).
         let submitter = match req.ctx.caller {
@@ -709,7 +712,7 @@ impl SessionActor {
         });
         let display = Display::Queued(self.deps.transcript.queued(&qid, &entry));
         let records = vec![(record, Class::Normal, display, Vec::new())];
-        // New input deliverable to the running turn ends its passive `task wait` / shell hold;
+        // New input deliverable to the running turn ends its passive shell hold;
         // `later` prompts wait for the turn to end.
         if within_priority(&entry, Priority::Next) && !self.waits_for_route(&entry, self.projected.queue.len()) {
             self.deps.wakes.user_input(&self.id);

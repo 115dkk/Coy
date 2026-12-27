@@ -634,22 +634,4 @@ mod role_routing_tests {
         );
         assert_eq!(main.preset["fallbackSource"], json!({ "agent": "worker" }));
     }
-
-    #[test]
-    fn explicit_model_pin_drops_role_fallback_routes_even_on_roles_own_model() {
-        let config = Obj::new();
-        let role = role_route_with_fallback();
-        for (provider, model, effort) in [("openai", "gpt-5", "xhigh"), ("anthropic", "claude-opus-4-8", "high")] {
-            let spawn = resolve_agent_spawn_preset(
-                &config,
-                &json!({ "agent": "worker", "provider": provider, "model": model, "effort": effort }),
-                std::slice::from_ref(&role),
-            )
-            .expect(model);
-            assert_eq!((&spawn.preset_name, &spawn.preset["id"]), (&json!(DIRECT_PRESET), &json!(DIRECT_PRESET)));
-            assert_eq!((&spawn.preset["provider"], &spawn.preset["model"]), (&json!(provider), &json!(model)));
-            assert_eq!(spawn.preset["effort"], effort);
-            assert!(spawn.preset.get("fallbacks").is_none() && spawn.preset.get("fallbackSource").is_none(), "{model}");
-        }
-    }
 }

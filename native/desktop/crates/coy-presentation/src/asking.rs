@@ -12,7 +12,7 @@ use mixdog_protocol::SectionName;
 use serde::Deserialize;
 use serde_json::json;
 
-pub use mixdog_app_protocol::v2::shell_prompt::{ShellPrompt, ShellPromptAction, ShellPromptKind, ShellPromptOutcome};
+pub use mixdog_app_protocol::v2::shell_prompt::{ShellPrompt, ShellPromptAction, ShellPromptCertainty, ShellPromptKind, ShellPromptOutcome};
 
 /// What the person says to a command that waits.
 #[derive(Clone, PartialEq, Eq)]

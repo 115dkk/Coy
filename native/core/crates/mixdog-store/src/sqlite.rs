@@ -39,8 +39,6 @@ mod purge_tests;
 #[cfg(test)]
 pub(crate) mod reconcile_seam;
 #[cfg(test)]
-mod refold_tests;
-#[cfg(test)]
 mod released_tests;
 #[cfg(test)]
 mod retire_tests;
@@ -93,7 +91,6 @@ use crate::schema::sql::INDEX_DDL;
 use crate::schema::sql::INDEX_USER_VERSION;
 use crate::schema::sql::session_id_key;
 use crate::summary::CatalogHead;
-use crate::title::PlaceholderLabels;
 use crate::title::TitleKind;
 use crate::title::session_display_title;
 use crate::worker::TagSession;
@@ -340,11 +337,11 @@ impl Drop for Shared {
 }
 
 /// Cloneable handle on `index/store.sqlite`. Dropping the last handle finishes the work already accepted by the writer
-/// (queued serving writes, pending fork views, purges, title refolds and already-queued repair pieces) and joins the
+/// (queued serving writes, pending fork views, purges and already-queued repair pieces) and joins the
 /// writer and repair threads before returning. Unstarted repairs and remaining chunks of an in-flight repair not yet
 /// queued ahead of the drop are cut off (their debts stay in the index for the next start); under a foreign SQLite write
-/// lock held past [`LOCK_WAIT`], blocked serving writes fail and a blocked title refold defers to the next start rather
-/// than retrying forever; during a panic unwind the drop signals stop without joining.
+/// lock held past [`LOCK_WAIT`], blocked serving writes fail rather than retrying forever; during a panic unwind the drop
+/// signals stop without joining.
 #[derive(Clone)]
 pub struct SqliteStore {
     shared: Arc<Shared>,
@@ -517,12 +514,6 @@ impl SqliteStore {
         while self.shared.gate.report().pending != 0 {
             changes.changed().await.expect("the gate lives");
         }
-    }
-
-    /// The sessions repaired so far, in the order their repairs ended.
-    #[cfg(test)]
-    pub(crate) fn repair_order(&self) -> Vec<String> {
-        self.shared.gate.order()
     }
 
     /// The sessions the repair threads took so far, in the order they were handed out: a rebuild repairs on several
@@ -739,11 +730,6 @@ impl SqliteStore {
     #[cfg(feature = "test-support")]
     pub fn refuse_next_reproject(&self) {
         self.shared.refuse_reproject.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// The UI language changed: placeholder titles refold in maintenance steps.
-    pub async fn set_placeholder_labels(&self, labels: PlaceholderLabels) -> Result<(), DbError> {
-        self.ask(|ack| Command::Labels { labels, ack }).await
     }
 
     /// The gated read of this store ([`gate::Gate::read_exact`]): each method names what its answer rests on, and no
@@ -999,6 +985,13 @@ impl SqliteStore {
     pub async fn record_offload_scan(&self, session: &str, ordinal: i64, sources: Vec<String>) -> Result<(), DbError> {
         let id = session.to_owned();
         self.ask_of(session, |ack| Command::OffloadScan { session: id, ordinal, sources, ack }).await
+    }
+
+    /// Writes the aliases of the bodies [`naming_frames_on_lane`](Self::naming_frames_on_lane) named, by the ordinal of the row each
+    /// names, and that the session's are whole below the ordinal `below`; resolves once committed.
+    pub async fn write_names(&self, session: &str, below: u64, names: Vec<(u64, Vec<String>)>) -> Result<(), DbError> {
+        let id = session.to_owned();
+        self.ask_of(session, |ack| Command::Names { session: id, below, names, ack }).await
     }
 
     /// The raw header `title` of a session (1.4.5 `readStoredSessionMetadata`'s
@@ -1349,6 +1342,13 @@ impl SqliteStore {
     pub async fn forget_thread_op(&self, session: &str, op_id: &str) -> Result<(), DbError> {
         let (id, op_id) = (session.to_owned(), op_id.to_owned());
         self.ask_of(session, |ack| Command::ForgetThreadOp { session: id, op_id, ack }).await
+    }
+
+    /// Test support: `session`'s aliases removed, as an earlier build that knew none of them leaves its rows.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn forget_names(&self, session: &str) -> Result<(), DbError> {
+        let id = session.to_owned();
+        self.ask_of(session, |ack| Command::ForgetNames { session: id, ack }).await
     }
 
     /// Test support: `session`'s `worker` map replaced (`None`: removed) by a connection of its own, committed as another

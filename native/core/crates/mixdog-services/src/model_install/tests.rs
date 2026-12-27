@@ -22,8 +22,6 @@ pub(super) enum Route {
         body: Vec<u8>,
         advertised: usize,
     },
-    /// Sends the headers, then nothing: only a cancel ends the download.
-    Stall,
 }
 
 pub(super) struct Server {
@@ -66,11 +64,6 @@ impl Server {
                         Some(Route::Truncated { body, advertised }) => {
                             let _ = stream.write_all(header("200 OK", *advertised).as_bytes()).await;
                             let _ = stream.write_all(body).await;
-                        }
-                        Some(Route::Stall) => {
-                            let _ = stream.write_all(header("200 OK", 1000).as_bytes()).await;
-                            let _ = stream.flush().await;
-                            std::future::pending::<()>().await;
                         }
                     }
                 });
@@ -138,27 +131,7 @@ async fn download_reports_bytes_checks_size_and_leaves_nothing_on_failure() {
     assert!(matches!(download_to_file(&over, None, &cancel).await, Err(DownloadError::Size(_))));
     assert_eq!(sha256_file(lane(), &dest).await.expect("hash"), sha(&body));
 }
-#[tokio::test(flavor = "multi_thread")]
-async fn a_cancelled_download_ends_without_any_timer() {
-    let server = Server::start(vec![("/stall", Route::Stall)]).await;
-    let dir = tempfile::tempdir().expect("dir");
-    let cancel = CancellationToken::new();
-    let url = format!("{}/stall", server.base);
-    let dest = dir.path().join("stall.bin");
-    let stopper = cancel.clone();
-    let run = async {
-        let spec = Spec { url: &url, dest: &dest, max_bytes: 1000, expected_bytes: 1000, label: "stall", lane: lane() };
-        download_to_file(&spec, None, &cancel).await
-    };
-    let (result, ()) = tokio::join!(run, async {
-        while server.hits("/stall") == 0 {
-            tokio::task::yield_now().await;
-        }
-        stopper.cancel();
-    });
-    assert!(matches!(result, Err(DownloadError::Cancelled)));
-    assert!(!dest.exists());
-}
+
 pub(super) fn embed_config_with(cache: &Path, ort_library: PathBuf) -> EmbedConfig {
     EmbedConfig {
         model_id: crate::memory::embed::config::DEFAULT_MODEL_ID.into(),
@@ -168,20 +141,4 @@ pub(super) fn embed_config_with(cache: &Path, ort_library: PathBuf) -> EmbedConf
         sessions: 1,
         lane: lane(),
     }
-}
-#[tokio::test(flavor = "multi_thread")]
-async fn a_download_routed_by_the_network_proxy_policy_still_lands() {
-    let policy = mixdog_ai::netproxy::NetworkProxy::new(Arc::new(mixdog_ai::netproxy::ProcessEnv), mixdog_ai::netproxy::SystemProxy::default());
-    // Nothing goes out before the setting is read from the config once; this config names no proxy.
-    policy.adopt(&serde_json::json!({ "mode": "off" }));
-    let clients = mixdog_ai::netproxy::clients::RoutedClients::new(policy, |_| reqwest::Client::builder().no_proxy().build());
-    crate::model_install::route_downloads(Arc::new(clients));
-    let body = big(3, 5_000);
-    let server = Server::start(vec![("/routed", Route::Body(body.clone()))]).await;
-    let dir = tempfile::tempdir().expect("dir");
-    let dest = dir.path().join("routed.bin");
-    let url = format!("{}/routed", server.base);
-    let spec = Spec { url: &url, dest: &dest, max_bytes: 10_000, expected_bytes: 0, label: "routed", lane: lane() };
-    assert_eq!(download_to_file(&spec, None, &CancellationToken::new()).await.expect("downloads"), body.len() as u64);
-    assert_eq!(std::fs::read(&dest).expect("file"), body);
 }

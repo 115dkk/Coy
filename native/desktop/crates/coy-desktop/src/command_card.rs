@@ -1,9 +1,9 @@
 //! The card of a running command that asks the person something (ADR 0045): the last lines it wrote and its question, as a terminal has them,
-//! and under them what can be answered.
+//! and under them what can be answered. One that only may be asking is a line until the person opens it.
 
 use std::sync::Arc;
 
-use coy_presentation::asking::{CommandReply, ShellPrompt, ShellPromptAction, ShellPromptKind, is_secret, yes_and_no};
+use coy_presentation::asking::{CommandReply, ShellPrompt, ShellPromptAction, ShellPromptCertainty, ShellPromptKind, is_secret, yes_and_no};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
@@ -20,6 +20,7 @@ type Way = (&'static str, Look, Option<CommandReply>);
 
 fn title(prompt: &ShellPrompt) -> &'static str {
     match prompt.kind {
+        _ if prompt.certainty == ShellPromptCertainty::Maybe => "May be waiting for input",
         _ if !prompt.interactive => "Command waiting for input",
         ShellPromptKind::Password => "Enter the password",
         ShellPromptKind::Code => "Enter the verification code",
@@ -55,8 +56,15 @@ fn ways(prompt: &ShellPrompt) -> Vec<Way> {
     ways
 }
 
+/// What the agent says that the command does.
+fn said(prompt: &ShellPrompt) -> Option<&str> {
+    prompt.description.as_deref().map(str::trim).filter(|said| !said.is_empty())
+}
+
 pub struct CommandCard {
     prompt: Arc<ShellPrompt>,
+    /// A line, not yet a card.
+    folded: bool,
     /// What the command wrote before it asked, once that is read.
     before: Vec<String>,
     /// How many commands wait in the conversation, with this one.
@@ -90,7 +98,13 @@ impl CommandCard {
                 }
             })
         });
-        CommandCard { prompt, before: Vec::new(), waiting: 1, field, hidden: false, open: true, failed: false, _subscription: subscription }
+        let folded = prompt.certainty == ShellPromptCertainty::Maybe;
+        CommandCard { prompt, folded, before: Vec::new(), waiting: 1, field, hidden: false, open: true, failed: false, _subscription: subscription }
+    }
+
+    /// Whether it is about `prompt` as that stands now: what only may have been a question can turn out to ask for a password.
+    pub fn is_of(&self, prompt: &ShellPrompt) -> bool {
+        *self.prompt == *prompt
     }
 
     pub fn set_before(&mut self, before: Vec<String>, cx: &mut Context<Self>) {
@@ -111,14 +125,20 @@ impl CommandCard {
     }
 
     pub fn takes_keys(&self) -> bool {
-        self.field.is_some()
+        !self.folded && self.field.is_some()
     }
 
     /// The keyboard goes to the field, when there is one.
     pub fn take_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(field) = &self.field {
+        if let Some(field) = self.field.as_ref().filter(|_| !self.folded) {
             field.update(cx, |field, cx| field.focus(window, cx));
         }
+    }
+
+    fn unfold(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.folded = false;
+        self.take_keys(window, cx);
+        cx.notify();
     }
 
     /// What the field holds goes to the command, and stays nowhere here.
@@ -182,6 +202,41 @@ impl CommandCard {
         )
     }
 
+    fn closing(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let close = t(cx, "Close");
+        let cross = div().id("close-command").size(px(24.)).flex_none().flex().items_center().justify_center().rounded(app.radius_md);
+        let hover = app.hover;
+        cross
+            .child(Icon::new(IconName::Close).size(px(14.)).text_color(app.icon_muted))
+            .when(self.open, |button| {
+                let put_away = cx.listener(|_, _, _, cx| cx.emit(CommandReply::Act(ShellPromptAction::Dismiss)));
+                button.cursor_pointer().hover(move |style| style.bg(hover)).on_click(put_away)
+            })
+            .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx))
+    }
+
+    /// What it says while nobody knows whether the command asks.
+    fn line(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let view = widgets::button("view-command", t(cx, "View"), Look::Plain, true, app).flex_none();
+        let words = said(&self.prompt).map_or_else(|| div().code_font(cx).child(self.prompt.command.clone()), |said| div().child(said.to_owned()));
+        h_flex()
+            .w_full()
+            .gap(px(10.))
+            .pl(px(14.))
+            .pr(px(8.))
+            .py(px(8.))
+            .rounded(app.radius_lg)
+            .bg(app.hover)
+            .text_size(app.font_ui)
+            .line_height(app.line_ui)
+            .text_color(app.text)
+            .child(Icon::new(IconName::SquareTerminal).size(px(16.)).text_color(app.icon_muted).flex_none())
+            .child(div().flex_none().font_weight(fonts::LABEL).child(t(cx, title(&self.prompt))))
+            .child(words.flex_1().min_w_0().truncate().text_color(app.text_muted))
+            .child(view.on_click(cx.listener(|this, _, window, cx| this.unfold(window, cx))))
+            .child(self.closing(app, cx))
+    }
+
     fn answer_line(&self, field: &Entity<InputState>, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let secret = is_secret(self.prompt.kind);
         let input = Input::new(field).disabled(!self.open);
@@ -210,7 +265,9 @@ impl Render for CommandCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
         let open = self.open;
-        let close = t(cx, "Close");
+        if self.folded {
+            return self.line(&app, cx);
+        }
         let note = (!self.prompt.interactive).then(|| {
             let mut words = t(cx, "It can't take an answer as it runs now.").to_string();
             if self.prompt.can_run_interactively {
@@ -254,25 +311,9 @@ impl Render for CommandCard {
                         (self.waiting > 1).then(|| div().flex_none().text_size(app.font_meta).text_color(app.text_muted).child(format!("1/{}", self.waiting))),
                     )
                     .child(div().flex_1())
-                    .child(
-                        div()
-                            .id("close-command")
-                            .size(px(24.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(app.radius_md)
-                            .child(Icon::new(IconName::Close).size(px(14.)).text_color(app.icon_muted))
-                            .when(open, |button| {
-                                button
-                                    .cursor_pointer()
-                                    .hover(|style| style.bg(app.hover))
-                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(CommandReply::Act(ShellPromptAction::Dismiss))))
-                            })
-                            .tooltip(move |window, cx| Tooltip::new(close.clone()).build(window, cx)),
-                    ),
+                    .child(self.closing(&app, cx)),
             )
+            .children(said(&self.prompt).map(|said| div().w_full().line_clamp(3).text_color(app.text_muted).child(said.to_owned())))
             .child(self.terminal(&app, cx))
             .children(note)
             .children(field)
@@ -286,11 +327,18 @@ mod tests {
     use serde_json::json;
 
     // `gpui_kit` has a `test` of its own.
-    use super::{CommandReply, ShellPrompt, has_field, title, ways};
+    use super::{CommandReply, ShellPrompt, has_field, said, title, ways};
+
+    /// A command that may be asking, or may only work on in silence.
+    fn may_ask(said: &str) -> ShellPrompt {
+        let prompt = json!({ "promptId": "p", "threadId": "t", "taskId": "b1", "command": "make", "description": said, "cwd": "/w", "question": "Name:",
+            "kind": "text", "certainty": "maybe", "interactive": true, "canRunInteractively": false, "askedAt": 1 });
+        serde_json::from_value(prompt).unwrap()
+    }
 
     fn asks(kind: &str, question: &str, interactive: bool, again: bool) -> ShellPrompt {
         serde_json::from_value(json!({ "promptId": "p", "threadId": "t", "taskId": "b1", "command": "apt install ripgrep", "cwd": "/w", "question": question,
-            "kind": kind, "interactive": interactive, "canRunInteractively": again, "askedAt": 1 }))
+            "kind": kind, "certainty": "asked", "interactive": interactive, "canRunInteractively": again, "askedAt": 1 }))
         .unwrap()
     }
 
@@ -319,10 +367,16 @@ mod tests {
     }
 
     #[test]
+    fn what_only_may_be_a_question_is_not_called_one() {
+        assert_eq!(title(&may_ask("")), "May be waiting for input");
+        assert_eq!((said(&may_ask(" \n")), said(&may_ask("Builds it"))), (None, Some("Builds it")));
+    }
+
+    #[test]
     fn every_word_of_the_card_is_in_the_catalogs() {
         let kinds = ["yesNo", "text", "password", "code", "key"];
-        let titles = kinds.map(|kind| title(&asks(kind, "?", true, false))).into_iter().chain([title(&asks("text", "?", false, false))]);
+        let titles = kinds.map(|kind| title(&asks(kind, "?", true, false))).into_iter().chain([title(&asks("text", "?", false, false)), title(&may_ask(""))]);
         // "No" is Spanish and Italian as well.
-        assert_eq!(crate::strings::tests::untranslated(titles.chain(["Stop command", "Enter", "Run again", "Yes", "Continue"])), [""; 0]);
+        assert_eq!(crate::strings::tests::untranslated(titles.chain(["Stop command", "Enter", "Run again", "Yes", "Continue", "View", "Close"])), [""; 0]);
     }
 }

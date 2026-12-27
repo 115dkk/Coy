@@ -558,7 +558,6 @@ impl DirInner {
             run: Default::default(),
             detached_tools: Default::default(),
             parent_tools: Default::default(),
-            wake: Default::default(),
             turn_chain: Default::default(),
             queued: Default::default(),
             queue: arc_swap::ArcSwap::from_pointee(state.queue.clone()),

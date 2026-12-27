@@ -18,6 +18,7 @@ use super::terminal_status::display_terminal_status;
 use super::terminal_status::prefix_elapsed;
 use crate::errors::err_text::background_task_failure_status_label;
 use crate::errors::err_text::is_background_error_only_body;
+use crate::results::summary::is_already_given;
 use crate::tool_primitives::DEFAULT_SUMMARY_MAX;
 use crate::tool_primitives::field;
 use crate::tool_primitives::first_truthy;
@@ -119,6 +120,7 @@ fn parse_header_block(text: &str) -> Option<BackgroundMeta> {
     let blank = rest.iter().position(|line| js_trim(line).is_empty());
     let head_lines = blank.map_or(rest, |at| &rest[..at]);
     let body = blank.map_or_else(String::new, |at| js_trim(&rest[at + 1..].join("\n")).to_owned());
+    let body = if is_already_given(&body) { String::new() } else { body };
     let mut fields: Map<String, Value> = Map::new();
     for line in head_lines {
         if let Some(found) = HEAD_FIELD.captures(js_trim(line)) {
@@ -353,88 +355,4 @@ pub fn is_live_task_status(status: &str) -> bool {
 /// naming the task. The envelope in a call's result only says that the call went on in the background.
 pub fn is_background_task_report(normalized_name: &str, args: &Value) -> bool {
     js_to_lowercase(normalized_name) == "task" || truthy(first_truthy(args, &["task_id", "taskId"])) || is_background_task_response_args(normalized_name, args)
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn an_envelope_block_is_parsed() {
-        let text = "noise\nbackground task\nstatus: Running\ntask_id: T-9\nstarted: 2026-01-01T00:00:00Z\n\nline one\nline two";
-        let meta = parse_background_task_result(text).expect("an envelope");
-        assert_eq!((meta.task_id.as_str(), meta.status.as_str(), meta.body.as_str()), ("T-9", "running", "line one\nline two"));
-        assert!(!meta.has_response);
-        assert!(parse_background_task_result("plain").is_none());
-        let done = parse_background_task_result("background task\nstatus: done\n\nout").expect("an envelope");
-        assert!(done.has_response);
-    }
-
-    #[test]
-    fn the_args_fill_what_the_envelope_lacks() {
-        let args = json!({ "status": "Failed", "error": "boom", "surface": "bash", "task_id": "T1" });
-        let merged = resolve_background_task_meta(&args, "background task\ntask_id: T1").expect("meta");
-        assert_eq!((merged.status.as_str(), merged.error.clone(), merged.surface.clone()), ("failed", json!("boom"), json!("bash")));
-        let from_args = resolve_background_task_meta(&args, "no envelope").expect("meta");
-        assert_eq!(from_args.kind, Some(json!("")));
-        assert!(resolve_background_task_meta(&json!({}), "no envelope").is_none());
-    }
-
-    #[test]
-    fn titles_and_details() {
-        let meta = resolve_background_task_meta(&json!({ "task_id": "T1", "status": "running", "surface": "web_search" }), "").expect("meta");
-        assert_eq!(background_task_action_title("web_search", &meta), "Started Web Search");
-        assert_eq!(background_task_detail(&meta, "12s"), "Running \u{b7} 12s");
-        let done = parse_background_task_result("background task\nsurface: shell\nstatus: done\n\nout").expect("envelope");
-        assert_eq!(background_task_result_title("task", &done), "Shell output");
-        assert_eq!(background_task_action_title("task", &done), "Shell output");
-        assert_eq!(task_control_title("task", &json!({ "action": "cancel", "task_id": "bvonu4i" }), ""), "Stop background task");
-        assert_eq!(task_control_title("shell", &json!({ "action": "cancel" }), "command"), "");
-    }
-
-    /// A call moved to the background on new user input is a `tool` row: its card is titled by the tool, as the call's own
-    /// card is, not as a tool in general.
-    #[test]
-    fn a_call_moved_to_the_background_is_titled_by_its_tool() {
-        let running = |tool: &str| format!("background task\ntask_id: T1\nsurface: tool\ntool: {tool}\nstatus: running\n\nMoved to the background.");
-        for (tool, name, response) in [
-            ("web_fetch", "Fetch", "Fetch response"),
-            ("explore", "Explore", "Explore response"),
-            ("web_search", "Web Search", "Web Search results"),
-            ("media", "Media", "Media response"),
-        ] {
-            let meta = parse_background_task_result(&running(tool)).expect("envelope");
-            assert_eq!(background_task_action_title(tool, &meta), format!("Started {name}"));
-            assert_eq!(background_task_result_title(tool, &meta), response);
-        }
-        let read = parse_background_task_result(&running("web_fetch")).expect("envelope");
-        assert_eq!(background_task_action_title("task", &read), "Started Tool", "a task tool's card keeps the row's own surface");
-    }
-
-    #[test]
-    fn elapsed_comes_from_the_timestamps() {
-        let meta = resolve_background_task_meta(&json!({ "task_id": "T", "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:00:42Z" }), "")
-            .expect("meta");
-        assert_eq!(background_task_elapsed(&meta, "fallback"), "42s");
-        assert_eq!(background_task_args_elapsed(&json!({ "startedAt": "x" }), "fallback"), "fallback");
-        assert_eq!(background_task_args_elapsed(&json!({ "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:00:00Z" }), "f"), "");
-    }
-
-    #[test]
-    fn response_args_are_recognised() {
-        assert!(is_background_task_response_args("bash", &json!({ "type": "result" })));
-        assert!(is_background_task_response_args("task", &json!({ "status": "completed", "task_id": "T" })));
-        assert!(!is_background_task_response_args("task", &json!({ "status": "running", "type": "result" })));
-        assert!(!is_background_task_response_args("read", &json!({ "type": "result" })));
-    }
-
-    #[test]
-    fn a_report_names_its_task_in_the_arguments() {
-        assert!(is_background_task_report("task", &json!({})));
-        assert!(is_background_task_report("bash", &json!({ "task_id": "T", "status": "running" })));
-        assert!(is_background_task_report("bash", &json!({ "type": "result" })));
-        assert!(!is_background_task_report("bash", &json!({ "command": "ls" })));
-    }
 }

@@ -62,6 +62,7 @@ use mixdog_protocol::SectionName;
 mod asking;
 mod automations;
 mod begun;
+mod core_news;
 mod early_stop;
 mod goals;
 mod going_back;
@@ -195,6 +196,8 @@ pub struct Shell {
     going_back: going_back::GoingBack,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
+    /// What the core has told and the person has closed, by its key.
+    closed_news: HashSet<String>,
     mode: coy_theme::Mode,
     /// The window is the one the person works in.
     in_front: bool,
@@ -293,6 +296,7 @@ impl Shell {
             outbox: Outbox::default(),
             going_back: Default::default(),
             notice: None,
+            closed_news: HashSet::new(),
             mode,
             in_front: window.is_window_active(),
             update,
@@ -532,6 +536,7 @@ impl Shell {
             }
             Told::Listed(listed) => self.listed(listed.clone(), window, cx),
             Told::Changed(batch) => self.apply_batch(batch, window, cx),
+            Told::News => self.follow_core_news(),
         }
         // What has changed in the model is looked at piece by piece.
         if !matches!(told, Told::Changed(_)) {
@@ -1774,7 +1779,7 @@ impl Shell {
         let (spinning, title, detail) = match &self.state.status {
             LinkStatus::Ready => {
                 let notice = self.notice.clone().map(|notice| banner_pill(app, false, notice, None, None));
-                return notice.or_else(|| self.fell_back_line(app, cx));
+                return notice.or_else(|| self.core_news_line(app, cx)).or_else(|| self.fell_back_line(app, cx));
             }
             LinkStatus::Connecting => (true, t(cx, "Connecting…"), None),
             LinkStatus::Reconnecting { attempt } => {

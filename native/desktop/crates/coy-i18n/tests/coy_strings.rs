@@ -21,10 +21,16 @@ fn placeholders(text: &str) -> BTreeSet<&str> {
     text.split("{{").skip(1).map(|rest| rest.split_once("}}").expect("unclosed placeholder").0.trim()).collect()
 }
 
+/// The string that a plural form is one of. A language has as many forms as its numbers have.
+fn counted(key: &str) -> &str {
+    ["_zero", "_one", "_two", "_few", "_many", "_other"].iter().find_map(|form| key.strip_suffix(form)).unwrap_or(key)
+}
+
 #[test]
 fn every_language_has_the_strings_only_coy_has() {
     let upstreams: BTreeSet<_> = read("locales/ko.json").into_keys().collect();
-    let only_coys = |own: &HashMap<String, String>| own.keys().filter(|key| !upstreams.contains(*key)).cloned().collect::<BTreeSet<_>>();
+    let only_coys =
+        |own: &HashMap<String, String>| own.keys().filter(|key| !upstreams.contains(*key)).map(|key| counted(key).to_owned()).collect::<BTreeSet<_>>();
     let korean = only_coys(&read("coy/ko.json"));
     for locale in translated() {
         let (own, upstream) = (read(&format!("coy/{}.json", locale.tag())), read(&format!("locales/{}.json", locale.tag())));

@@ -1,10 +1,15 @@
 //! The runtime's job registry (`ExecRuntime`): starting, collecting and finishing jobs, survivors, expiry, the kept
 //! records of jobs it does not hold, and the reconcile after a restart.
 
+use mixdog_rt::LaneToken;
+
 use super::*;
 
 /// How long a finished job stays readable.
 pub(super) const RETENTION_MS: u64 = mixdog_spawn::tasks::FINISHED_RETENTION_MS;
+
+/// How long an answer waits for the look at what ended commands left running; the look itself takes milliseconds.
+const LOOK_WAIT: Duration = Duration::from_secs(1);
 
 /// Node's `TERMINATION_RECHECK_MS` (`lib/shell-descendants.mjs`): the cadence of every termination re-check.
 const TERMINATION_RECHECK: Duration = Duration::from_millis(5_000);
@@ -29,6 +34,10 @@ impl KeptJob {
 
     pub(crate) fn command(&self) -> String {
         self.text("command")
+    }
+
+    pub(crate) fn description(&self) -> Option<String> {
+        Some(self.text("description")).filter(|description| !description.is_empty())
     }
 
     /// How the job ended; `None` while the record says it runs.
@@ -177,6 +186,10 @@ impl Drop for ReapGuard<'_> {
 /// A command with the remembered secrets of the thread that ran it hidden.
 pub type CommandMask = Box<dyn Fn(&ThreadId, &str) -> String + Send + Sync>;
 
+pub(super) fn masked(mask: &std::sync::OnceLock<CommandMask>, owner: &ThreadId, text: &str) -> String {
+    mask.get().map_or_else(|| text.to_owned(), |mask| mask(owner, text))
+}
+
 /// The jobs of one runtime.
 pub struct ExecRuntime {
     pub(crate) config: ExecConfig,
@@ -194,8 +207,6 @@ pub struct ExecRuntime {
     /// Whether the expired logs of the spill directory were swept.
     swept: std::sync::atomic::AtomicBool,
     kill_verify_ms: std::sync::atomic::AtomicU64,
-    /// [`ask::ANSWER_WAIT`], shorter in a test.
-    pub(super) answer_wait_ms: std::sync::atomic::AtomicU64,
     /// How [`Self::reconcile_lost_jobs`] ended, `None` until it has: `true` when it told every owner of a job an earlier
     /// runtime left running, and from then on a job whose completion can still be delivered is one this runtime holds.
     reconciled: tokio::sync::watch::Sender<Option<bool>>,
@@ -281,7 +292,10 @@ pub(super) async fn finish_job(job: &Arc<Job>, exit: Option<ProcessExit>, runtim
     let _closed = logs.close(spill::LOG_STALL).await;
     let end = exit.as_ref().map_or_else(|| ExitFacts::failed(None), |e| job.facts_of(&job.state(), e));
     let now = runtime.now_ms();
-    let has_live_survivors = runtime.config.survivors.as_ref().is_some_and(|w| w.survivors(&job.handle).is_some());
+    let look = CancellationToken::new();
+    job.state().look = Some(look.clone());
+    let left = runtime.left_behind(&[job], &look).await.pop().flatten();
+    let has_live_survivors = left.is_some();
     // Mark finished, advance cursors, and store `completion_output` under one lock so no concurrent `task read` can
     // observe `!Running` before `completion_output` is stored.
     let (outcome, completion) = {
@@ -293,6 +307,8 @@ pub(super) async fn finish_job(job: &Arc<Job>, exit: Option<ProcessExit>, runtim
         state.finished = true;
         state.finished_ms = Some(now);
         state.finished_at = Some(tokio::time::Instant::now());
+        state.look = None;
+        state.seen_survivors = left.as_ref().map(|left| left.survivors);
         // Read once the job is finished, so no detach comes after it: a promotion that landed while the record was written
         // still counts in a time-limit kill's text (`facts_of`), as the job's later reads show it.
         let facts = state.exit.as_ref().map(|e| job.facts_of(&state, e));
@@ -323,12 +339,14 @@ pub(super) async fn finish_job(job: &Arc<Job>, exit: Option<ProcessExit>, runtim
         record.insert("processTreeGone".into(), serde_json::Value::Bool(process_tree_gone));
         record
     };
-    let mut tracked_survivors = false;
-    let mut record_written = false;
     if let Some((status, output)) = completion {
         // A background task's end is a boundary for the review of its folder (`completeBackgroundTask`).
         super::super::settle::note_command_settled(job.review.as_ref(), &job.cwd);
         let prov = runtime.provenance();
+        // The cancel that ended a command reaches the processes it left, so they are not told of as living on.
+        if let Some(left) = left.as_ref().filter(|_| outcome.status != SpawnStatus::Cancelled) {
+            job.state().left_running = Some(process_words(&left.processes));
+        }
         let notice = job.notification(output.as_str());
         drop(output);
         job.report_finished(runtime.config.notifier.as_deref(), prov.as_deref(), status, notice).await;
@@ -336,46 +354,31 @@ pub(super) async fn finish_job(job: &Arc<Job>, exit: Option<ProcessExit>, runtim
             // Write the terminal record with `processTreeGone: false` BEFORE spawning the
             // survivor watcher so `finish_survivors` patching `processTreeGone: true` is strictly ordered after it.
             logs.mark_finished(spill::LOG_STALL, end_record(false)).await;
-            record_written = true;
-            if let Some((tracked, _survivors)) = runtime.track_survivors(job) {
-                tracked_survivors = true;
-                if outcome.status == SpawnStatus::Cancelled {
-                    // The cancel that ended the command reaches the processes it left: they stay tracked until confirmed gone.
-                    let _ = runtime.cancel_survivors_intent(&tracked);
-                }
-                let fenced = match prov {
-                    Some(prov) => {
-                        matches!(prov.mark_shell_survivors(&tracked.id).await, Err(mixdog_core_api::work_provenance::AdmitError::Fenced { .. }))
-                    }
-                    None => false,
-                };
-                runtime.watch_survivors(&tracked);
-                if fenced {
-                    runtime.cancel_fenced_survivors(&tracked).await;
-                }
+            let tracked = runtime.track_survivors(job);
+            if outcome.status == SpawnStatus::Cancelled {
+                // The cancel that ended the command reaches the processes it left: they stay tracked until confirmed gone.
+                let _ = runtime.cancel_survivors_intent(&tracked);
             }
-        }
-        if !tracked_survivors {
-            if survivors_follow {
-                runtime.finish_row(job, outcome);
+            let fenced = match prov {
+                Some(prov) => {
+                    matches!(prov.mark_shell_survivors(&tracked.id).await, Err(mixdog_core_api::work_provenance::AdmitError::Fenced { .. }))
+                }
+                None => false,
+            };
+            runtime.watch_survivors(&tracked);
+            if fenced {
+                runtime.cancel_fenced_survivors(&tracked).await;
             }
-            job.state().continuing_survivors = false;
+        } else {
             runtime.arm_expiry();
         }
     }
-    let survivors_still_live = !tracked_survivors && runtime.config.survivors.as_ref().is_some_and(|w| w.survivors(&job.handle).is_some());
     // Write the terminal ownership record only after the survivor check, marking `processTreeGone`
     // true strictly when a survivor observer confirmed no descendants remain.
-    if !tracked_survivors {
-        let process_tree_gone = runtime.config.survivors.is_some() && !survivors_still_live;
-        if !record_written || process_tree_gone {
-            logs.mark_finished(spill::LOG_STALL, end_record(process_tree_gone)).await;
-        }
+    if !survivors_follow {
+        logs.mark_finished(spill::LOG_STALL, end_record(runtime.config.survivors.is_some() && !has_live_survivors)).await;
     }
-    if !tracked_survivors
-        && !survivors_still_live
-        && let Some(prov) = runtime.provenance()
-    {
+    if !has_live_survivors && let Some(prov) = runtime.provenance() {
         prov.mark_settled(&job.id, work_state(outcome.status), now).await;
     }
     job.notify_output_changed();
@@ -400,7 +403,6 @@ impl ExecRuntime {
             reaped: Mutex::new(ReapedState::default()),
             swept: std::sync::atomic::AtomicBool::new(false),
             kill_verify_ms: std::sync::atomic::AtomicU64::new(super::super::KILL_VERIFY.as_millis() as u64),
-            answer_wait_ms: std::sync::atomic::AtomicU64::new(ask::ANSWER_WAIT.as_millis() as u64),
             reconciled: tokio::sync::watch::Sender::new(None),
             sweep: Mutex::new(None),
             artifacts: Mutex::new(Vec::new()),
@@ -431,6 +433,21 @@ impl ExecRuntime {
     /// Binds what hides an owner's remembered secrets in a command before any of it is cut.
     pub fn set_mask(&self, mask: CommandMask) {
         let _ = self.mask.set(mask);
+    }
+
+    fn masked(&self, owner: &ThreadId, text: &str) -> String {
+        masked(&self.mask, owner, text)
+    }
+
+    /// A call's description as every surface takes it: one line without the owner's remembered secrets; `None` when it says
+    /// nothing.
+    pub(in crate::exec) fn described(&self, owner: &ThreadId, description: Option<&str>) -> Option<String> {
+        Some(label_of(&self.masked(owner, description?))).filter(|text| !text.is_empty())
+    }
+
+    /// What a person is shown a command as: its description, else what `command`, as the agent wrote it, runs.
+    pub(in crate::exec) fn title(&self, owner: &ThreadId, description: Option<&str>, command: &str) -> String {
+        self.described(owner, description).unwrap_or_else(|| row_label(&self.masked(owner, command), self.config.powershell))
     }
 
     /// Configured launch provenance store, if any.
@@ -655,6 +672,97 @@ impl ExecRuntime {
         rows.into_iter().map(|(started, id, label)| (id, label, now.saturating_sub(started))).collect()
     }
 
+    /// What each of the finished `jobs` left running, from one look at all that may have left something: it may read the whole
+    /// process table, so it runs on a lane. What the look does not tell within [`LOOK_WAIT`] or before `cancel` is told of as
+    /// processes out of reach, never as none.
+    async fn left_behind(&self, jobs: &[&Arc<Job>], cancel: &CancellationToken) -> Vec<Option<LeftBehind>> {
+        let mut found = vec![None; jobs.len()];
+        let Some(watch) = self.config.survivors.clone() else { return found };
+        let asked: Vec<usize> = (0..jobs.len()).filter(|&at| watch.may_have_left(&jobs[at].handle)).collect();
+        if asked.is_empty() {
+            return found;
+        }
+        let handles: Vec<ProcessHandle> = asked.iter().map(|&at| jobs[at].handle.clone()).collect();
+        let wanted = cancel.child_token();
+        let _unwanted_once_left = wanted.clone().drop_guard();
+        let looked = match self.config.lanes.interactive.submit(&wanted, move |_| watch.left(&handles)) {
+            Ok(look) => tokio::select! {
+                biased;
+                looked = mixdog_rt::time::timeout(LOOK_WAIT, look) => looked.ok().and_then(Result::ok),
+                () = cancel.cancelled() => None,
+            },
+            Err(_) => None,
+        };
+        let unknown = || vec![Some(LeftBehind { survivors: Survivors { reachable: false }, processes: Vec::new() }); asked.len()];
+        for (at, left) in asked.iter().zip(looked.unwrap_or_else(unknown)) {
+            found[*at] = left;
+        }
+        found
+    }
+
+    /// The processes each of `jobs` left running when its command ended ([`process_words`]), from one look; `None` for a job
+    /// that left none.
+    pub(in crate::exec) async fn left_running(&self, jobs: &[Arc<Job>], cancel: &CancellationToken) -> Vec<Option<String>> {
+        let ended: Vec<(usize, &Arc<Job>)> = jobs.iter().enumerate().filter(|(_, job)| job.left_processes()).collect();
+        let found = self.left_behind(&ended.iter().map(|(_, job)| *job).collect::<Vec<_>>(), cancel).await;
+        let mut words = vec![None; jobs.len()];
+        for ((at, _), left) in ended.into_iter().zip(found) {
+            words[at] = left.map(|left| process_words(&left.processes));
+        }
+        words
+    }
+
+    /// The background commands of each of `owners` that still run, or whose processes do, as `<id> <words>` for another session,
+    /// in the order they started.
+    pub async fn background_lines(&self, owners: &[ThreadId]) -> Vec<Vec<String>> {
+        let jobs = self.background_jobs(|owner| owners.contains(owner));
+        let left = self.left_running(&jobs, &CancellationToken::new()).await;
+        let mut lines = vec![Vec::new(); owners.len()];
+        for (job, left) in jobs.iter().zip(left) {
+            if let Some(at) = owners.iter().position(|owner| *owner == job.owner) {
+                lines[at].push(format!("{} {}", job.id, self.background_words(job, left.as_deref())));
+            }
+        }
+        lines
+    }
+
+    /// What a background command does now: how long it has run and been silent, or how it ended and what it left running; then
+    /// the command.
+    fn background_words(&self, job: &Job, left: Option<&str>) -> String {
+        let label = job.label_suffix();
+        if job.command_ended() {
+            let left = left.map(|left| format!(" but left {left} running")).unwrap_or_default();
+            return format!("ended ({}){left}{label}", job.shown_status().as_str());
+        }
+        match self.run_words(job).as_deref() {
+            None => format!("queued{label}"),
+            Some("") => format!("running{label}"),
+            Some(words) => format!("running {words}{label}"),
+        }
+    }
+
+    /// How long a command has run and been silent, as `1h, no output for 58m`; `None` before its process starts.
+    pub(in crate::exec) fn run_words(&self, job: &Job) -> Option<String> {
+        let state = job.state();
+        let (spawned, now) = (state.spawned_ms?, self.now_ms());
+        let age = |lead: &str, ms: u64| Some(most_significant_duration(ms)).filter(|age| !age.is_empty()).map(|age| format!("{lead}{age}"));
+        let words = [age("", now.saturating_sub(spawned.max(job.started_ms))), age("no output for ", job.silent_ms(&state, now))];
+        Some(words.into_iter().flatten().collect::<Vec<_>>().join(", "))
+    }
+
+    /// The background commands of every owner but `owner` that still run, or whose processes do.
+    pub(crate) fn background_elsewhere(&self, owner: &ThreadId) -> Vec<Arc<Job>> {
+        self.background_jobs(|of| of != owner)
+    }
+
+    /// The background commands of the owners `of` takes that still run, or whose processes do, in the order they started.
+    fn background_jobs(&self, of: impl Fn(&ThreadId) -> bool) -> Vec<Arc<Job>> {
+        let mut jobs: Vec<Arc<Job>> = lock(&self.jobs).values().filter(|job| of(&job.owner)).cloned().collect();
+        jobs.retain(|job| job.counts_as_active(false));
+        jobs.sort_by(|a, b| (a.started_ms, &a.id).cmp(&(b.started_ms, &b.id)));
+        jobs
+    }
+
     /// The jobs of every owner but `owner` that `given` names.
     pub(crate) fn named_elsewhere(&self, owner: &ThreadId, given: &str) -> Vec<Arc<Job>> {
         lock(&self.jobs).values().filter(|job| &job.owner != owner && mixdog_protocol::short_note::names_task(&job.id, given)).cloned().collect()
@@ -728,15 +836,6 @@ impl ExecRuntime {
         self.kill_verify_ms.store(duration.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(super) fn answer_wait(&self) -> Duration {
-        Duration::from_millis(self.answer_wait_ms.load(std::sync::atomic::Ordering::Relaxed))
-    }
-
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn set_answer_wait(&self, duration: Duration) {
-        self.answer_wait_ms.store(duration.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
-    }
-
     /// Spawns the process, or claims the parked `standby` taken for it, registers the task and starts the collector on a
     /// lane. A standby that cannot be claimed is ended, unfed, and the process spawned.
     #[allow(clippy::too_many_arguments, reason = "Preserve the existing process ownership and result-rendering boundary and its explicit call arguments.")]
@@ -748,6 +847,7 @@ impl ExecRuntime {
         task_id: String,
         command: String,
         written: Option<String>,
+        description: Option<String>,
         owner: ThreadId,
         time_limit_ms: u64,
         review: Option<Arc<dyn TurnReviewApi>>,
@@ -756,6 +856,7 @@ impl ExecRuntime {
         spawn_limit: Option<(Duration, u64)>,
     ) -> Result<Arc<Job>, StartError> {
         let cwd = request.cwd.as_path().to_string_lossy().into_owned();
+        let label = self.title(&owner, description.as_deref(), written.as_ref().unwrap_or(&command));
         let [stdout_log, stderr_log] = spill::log_paths(&self.config.spill_dir, &task_id);
         let logs = spill::LogWriter::new(self.config.lanes.pty, &stdout_log, &stderr_log);
         self.ensure_log_sweep();
@@ -777,7 +878,7 @@ impl ExecRuntime {
                 command: command.clone(),
                 cwd: cwd.clone(),
                 owner: Some(owner.as_str().to_owned()),
-                powershell: self.config.powershell,
+                label,
                 foreground: true,
                 process: Some(handle.clone()),
                 started_at_ms: started_ms,
@@ -787,6 +888,8 @@ impl ExecRuntime {
             id: task_id.clone(),
             command,
             written,
+            description,
+            powershell: self.config.powershell,
             cwd,
             owner,
             handle,
@@ -824,6 +927,7 @@ impl ExecRuntime {
         task_id: String,
         command: String,
         written: Option<String>,
+        description: Option<String>,
         cwd: String,
         owner: ThreadId,
         time_limit_ms: u64,
@@ -831,6 +935,7 @@ impl ExecRuntime {
         notify: Option<ToolNotify>,
     ) -> (Arc<Job>, CancellationToken, spill::LogWriter) {
         let [stdout_log, stderr_log] = spill::log_paths(&self.config.spill_dir, &task_id);
+        let label = self.title(&owner, description.as_deref(), written.as_ref().unwrap_or(&command));
         let logs = spill::LogWriter::new(self.config.lanes.pty, &stdout_log, &stderr_log);
         self.ensure_log_sweep();
         let (settled, _) = watch::channel(false);
@@ -854,7 +959,7 @@ impl ExecRuntime {
                 command: command.clone(),
                 cwd: cwd.clone(),
                 owner: Some(owner.as_str().to_owned()),
-                powershell: self.config.powershell,
+                label,
                 foreground: false,
                 process: None,
                 started_at_ms: started_ms,
@@ -864,6 +969,8 @@ impl ExecRuntime {
             id: task_id.clone(),
             command,
             written,
+            description,
+            powershell: self.config.powershell,
             cwd,
             owner,
             handle: ProcessHandle(task_id.clone()),
@@ -1170,18 +1277,16 @@ impl ExecRuntime {
         rows
     }
 
-    /// A finished command left processes running: they become a tracked task under the same id,
-    /// finishing when the last of them exits. `None` without an observer or survivors.
+    /// A finished command left processes running ([`Job::seen_survivors`]): they become a tracked task under the same id,
+    /// finishing when the last of them exits.
     ///
     /// Nothing watches them yet: the caller records the task's provenance as running, then calls
     /// [`Self::watch_survivors`], so the end the watch writes is never overwritten by that record.
-    pub fn track_survivors(self: &Arc<Self>, job: &Job) -> Option<(Arc<Job>, Survivors)> {
+    pub fn track_survivors(self: &Arc<Self>, job: &Job) -> Arc<Job> {
         self.track_survivors_after_install(job, || {})
     }
 
-    pub(super) fn track_survivors_after_install(self: &Arc<Self>, job: &Job, after_install: impl FnOnce()) -> Option<(Arc<Job>, Survivors)> {
-        let watch = self.config.survivors.clone()?;
-        let survivors = watch.survivors(&job.handle)?;
+    pub(super) fn track_survivors_after_install(self: &Arc<Self>, job: &Job, after_install: impl FnOnce()) -> Arc<Job> {
         let incarnation = self.config.tasks.reserve_incarnation();
         let tracked = self.install_survivors_successor(job, Some(incarnation));
         // The successor is findable before its running row is published: a stop that follows the row reaches it.
@@ -1195,7 +1300,7 @@ impl ExecRuntime {
                 command: job.command.clone(),
                 cwd: job.cwd.clone(),
                 owner: Some(job.owner.as_str().to_owned()),
-                powershell: self.config.powershell,
+                label: job.label(),
                 foreground: false,
                 process: Some(job.handle.clone()),
                 started_at_ms: job.started_ms,
@@ -1204,7 +1309,7 @@ impl ExecRuntime {
         );
         self.settle_row(&tracked);
         lock(&self.recovered_viewers).remove(&job.id);
-        Some((tracked, survivors))
+        tracked
     }
 
     /// Finishes `tracked` ([`Self::track_survivors`]) when the last of its processes is gone.
@@ -1230,6 +1335,8 @@ impl ExecRuntime {
             id: job.id.clone(),
             command: job.command.clone(),
             written: job.written.clone(),
+            description: job.description.clone(),
+            powershell: self.config.powershell,
             cwd: job.cwd.clone(),
             owner: job.owner.clone(),
             handle: job.handle.clone(),
@@ -1258,11 +1365,17 @@ impl ExecRuntime {
         let viewer = orig.viewer.take_finished(self.config.oem);
         let provenance = orig.provenance.clone();
         let lease = orig.lease.take();
+        let command_end = job.end_of(&orig).map(|end| (end, orig.finished_ms));
+        let output = orig.finished_tail.as_ref().map(FinishedTail::replay);
+        let last_exit_code = orig.last_exit_code;
         {
             let mut state = tracked.state();
             state.detached = true;
             state.viewer = viewer;
             state.lease = lease;
+            state.command_end = command_end;
+            state.finished_tail = output;
+            state.last_exit_code = last_exit_code;
             if let Some(mut prov) = provenance {
                 prov.has_survivors = true;
                 prov.state = mixdog_core_api::work_provenance::WorkState::Running;
@@ -1504,6 +1617,8 @@ impl ExecRuntime {
             id: kept.id.clone(),
             command: kept.command(),
             written: None,
+            description: kept.description(),
+            powershell: self.config.powershell,
             cwd: kept.text("cwd"),
             owner: kept.owner(),
             handle: ProcessHandle(kept.id.clone()),
@@ -1737,17 +1852,21 @@ impl ExecRuntime {
         }
     }
 
-    /// The task ids of `owner`'s jobs whose completion this runtime can still deliver: the jobs it holds and those it adopted.
+    /// The task ids of `owner`'s jobs whose completion this runtime can still deliver or show: the jobs it holds, those it adopted,
+    /// and the finished ones of an earlier runtime whose record still answers a read ([`Self::kept`]).
     /// Answered once the start's [`Self::reconcile_lost_jobs`] has ended (until then a record an earlier runtime left running
     /// is owed too); `None` when that pass did not read and settle every such record: this runtime then never lists what it
     /// holds, for a record it missed is owed by the next start.
     pub async fn held_by(&self, owner: &ThreadId) -> Option<Vec<String>> {
         let mut ended = self.reconciled.subscribe();
         let whole = ended.wait_for(Option::is_some).await.ok().and_then(|whole| *whole)?;
-        whole.then(|| {
-            let mut held: Vec<String> = self.list(owner).iter().map(|job| job.id.clone()).collect();
-            held.extend(lock(&self.adopted).iter().filter(|(_, of)| *of == owner).map(|(id, _)| id.clone()));
-            held
-        })
+        if !whole {
+            return None;
+        }
+        let kept = self.kept_jobs(owner, &CancellationToken::new()).await;
+        let mut held: Vec<String> = kept.into_iter().filter(|kept| kept.end().is_some()).map(|kept| kept.id).collect();
+        held.extend(self.list(owner).iter().map(|job| job.id.clone()));
+        held.extend(lock(&self.adopted).iter().filter(|(_, of)| *of == owner).map(|(id, _)| id.clone()));
+        Some(held)
     }
 }

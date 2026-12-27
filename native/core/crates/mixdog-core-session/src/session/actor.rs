@@ -465,7 +465,6 @@ impl Drop for UndoFlightGuard {
 pub(crate) struct RewindPreview {
     pub revision: HistoryRevision,
     pub item: mixdog_core_api::ids::ItemId,
-    pub text: String,
 }
 
 /// The refusal of what a pending undo blocks.
@@ -882,6 +881,11 @@ fn prompt_text(input: &TurnInput) -> String {
     }
 }
 
+/// [`prompt_text`] of a queue entry's `message`.
+fn message_text(message: Value) -> String {
+    serde_json::from_value::<PromptContent>(message).map(|prompt| prompt_text(&TurnInput { prompt, options: None })).unwrap_or_default()
+}
+
 /// One queue entry taken back to the composer: what `restoreQueued` reads of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Taken {
@@ -901,14 +905,13 @@ impl Taken {
     pub(super) fn of(queued: &Queued) -> Self {
         // `entry.text` is `promptDisplayText(content, options)` (`entry-shape.mjs:17`): the display text when it is not blank, so
         // a composer's chip tokens come back though the intake turned the pasted texts they name into stored parts
-        // (`materializePromptSubmission`); else the prompt's text.
+        // (`materializePromptSubmission`); else the prompt's text, less the captions its images come back with.
         let shown = queued.entry.pointer("/options/displayText").and_then(Value::as_str).filter(|text| !mixdog_js::js_trim(text).is_empty());
-        let text = match shown {
-            Some(shown) => shown.to_owned(),
-            None => serde_json::from_value::<PromptContent>(queued.entry["message"].clone())
-                .map(|prompt| prompt_text(&TurnInput { prompt, options: None }))
-                .unwrap_or_default(),
+        let written = || match &queued.entry["message"] {
+            Value::Array(parts) => Value::Array(super::restore_hydrate::without_captions(parts, None).into_iter().cloned().collect()),
+            message => message.clone(),
         };
+        let text = shown.map_or_else(|| message_text(written()), str::to_owned);
         let files = queued.entry["message"].as_array().map(|parts| parts.iter().filter(|part| part["type"] == "file").cloned().collect()).unwrap_or_default();
         let pasted_images = queued.entry.pointer("/options/pastedImages").cloned();
         let image_positions = super::prompt_submission::sent_image_positions(&queued.entry["message"], pasted_images.as_ref().unwrap_or(&Value::Null));
@@ -1177,6 +1180,8 @@ pub(crate) enum Inbox {
     SetupUiSettled {
         id: String,
     },
+    /// What the installs of the session's new worktree say as they run (`SetupEvent::to_value`).
+    WorktreeSetup(Value),
     /// `TaskNotifier`: a detached job of this thread finished.
     TaskNotification {
         surface: String,
@@ -1634,6 +1639,8 @@ pub(in crate::session) enum JobDone {
     },
     /// The Goal the runtime shows, read for the pending reminder the starting turn carries.
     ReminderGoal(Box<InputStart>, Option<Goal>),
+    /// The rows a starting turn waits for were posted, or the wait ended ([`SessionActor::end_owed_post`]).
+    OwedPosted(Box<InputStart>),
     /// The quota-failed turn has nothing a resume could replay.
     QuotaUnresumable(TurnId),
     /// `agentStatusState()` read on load or after a job of this thread changed; `listener`: the
@@ -2135,6 +2142,8 @@ pub(crate) struct SessionActor {
     /// `turn/start` ([`Self::turn_start`]) and a queue drain ([`Self::drain_gated`]). An in-core start waited it out before it
     /// was admitted (`SessionHandle::turn_start`).
     start_hold: watch::Receiver<StartHold>,
+    /// Moves once the core stops: what the session only waits for no longer keeps the core.
+    core_stop: watch::Receiver<bool>,
     /// The session's hold on the core while it is busy ([`Self::core_busy`], [`SessionDeps::core_work`]).
     core_busy_hold: Option<Box<dyn super::BusyHold>>,
     /// The outbox entry of the last closed turn's `turnCoverage` record: the turn is settled once it is gone.
@@ -2266,6 +2275,8 @@ pub(crate) struct SessionActor {
     completed_reasons: Option<(String, Option<String>, Option<String>)>,
     /// A turn's input row facts are being read: it starts next, no other turn does.
     starting: bool,
+    /// Ends the wait of the starting turn for the rows owed before it ([`Self::post_owed`]).
+    owed_post: Option<CancellationToken>,
     /// The starting turn is a completion wake (see [`Self::ask_lock_held`]).
     starting_wake: bool,
     /// How many wakes this worker handed to the agent tool ([`super::WorkerWakes`]): each hand-off's number
@@ -2479,6 +2490,8 @@ pub(crate) struct SessionActor {
     /// This runtime's identity among every runtime of the process ([`RUNTIMES`]), minted at boot: its start and stop name it,
     /// since a reopened thread's runtime can start before the earlier one's stop lands.
     runtime: u64,
+    /// Told when the questions of other sessions this runtime shows moved ([`Self::show_handed_questions`]).
+    handed_moved: Arc<tokio::sync::Notify>,
     /// Last field: decrements the directory's live-actor count only after all actor-owned state drops.
     _lifetime: super::residency::ActorLifetimeGuard,
 }
@@ -2589,6 +2602,7 @@ impl SessionActor {
             seed: None,
             uncreated: false,
             id,
+            core_stop: cell.stop_latches.core_stop(),
             cell,
             feed,
             deferred_frames: 0,
@@ -2720,6 +2734,7 @@ impl SessionActor {
             agent_done: Vec::new(),
             completed_reasons: None,
             starting: false,
+            owed_post: None,
             starting_wake: false,
             wake_handoffs: 0,
             submitter: None,
@@ -2814,6 +2829,7 @@ impl SessionActor {
             runs_begun: 0,
             usage_incremental: false,
             runtime: 0,
+            handed_moved: Arc::default(),
             deps,
             _lifetime: lifetime,
         }
@@ -2847,6 +2863,8 @@ impl SessionActor {
                 // The core's hold moved while a queue drain waits on it: the pump below drains once it is open (a release, a
                 // cancelled drain).
                 Ok(()) = self.start_hold.changed(), if self.drain_held => self.stepping(),
+                Ok(()) = self.core_stop.changed() => self.stepping(),
+                () = self.handed_moved.notified() => { self.stepping(); self.show_handed_questions() }
                 () = resumed_tools_settled(self.resumed_tools.as_deref()), if self.resumed_tools.is_some() => {
                     self.stepping();
                     let cancelled = self.resumed_tools.take().is_some_and(|gate| gate.is_cancelled());
@@ -2921,6 +2939,9 @@ impl SessionActor {
             if let Some(follow) = &settings {
                 follow.shown();
             }
+            if self.owed_post.is_some() && self.start_ended() {
+                self.end_owed_post();
+            }
             self.hold_core_while_busy();
             self.publish_flags();
             self.stepped();
@@ -2970,7 +2991,8 @@ impl SessionActor {
         self.seed_route_config();
         self.seed_todo();
         self.runtime = RUNTIMES.fetch_add(1, SeqCst) + 1;
-        self.deps.runtime_hooks.started(&self.id, self.runtime);
+        self.deps.runtime_hooks.started(&self.id, self.runtime, self.handed_moved.clone());
+        self.show_handed_questions();
         self.load_persisted_prompts();
         self.publish_undo_scope();
         // An open loop the header kept is let go of now when nothing holds it any more (what died with an earlier process).
@@ -3742,15 +3764,8 @@ impl SessionActor {
                 let _ = ack.send(Err(RunError::NotApplied));
             }
             JobDone::InputUnread { reply, error } => self.input_unread(reply, error),
-            JobDone::InputFacts(start) => {
-                // `snapshotPendingGoalReminder` reads the Goal at request preparation, after the
-                // earlier Goal calls of this thread.
-                let (goals, thread) = (self.deps.goals.clone(), self.id.clone());
-                self.goal_call(Box::pin(async move {
-                    let goal = goals.stored_goal(&thread).await.ok().flatten();
-                    JobDone::ReminderGoal(start, goal)
-                }));
-            }
+            JobDone::InputFacts(start) => self.post_owed(start),
+            JobDone::OwedPosted(start) => self.owed_posted(start),
             JobDone::ReminderGoal(start, goal) => {
                 // The read is over: the start's work rides it from here.
                 self.pending_work = None;
@@ -3974,6 +3989,9 @@ impl SessionActor {
         }
         let skip_drain = std::mem::take(&mut self.skip_drain_after_settle);
         if !self.pending_undo_blocking()
+            && !self.tombstoned
+            && self.acked.header.get("closed") != Some(&Value::Bool(true))
+            && !self.compaction_refused()
             && (std::mem::take(&mut self.compact_scheduled) | self.cell.pending_compact.swap(false, SeqCst))
             && self.summarises_alone()
         {
@@ -4255,13 +4273,13 @@ impl SessionActor {
                 self.cell.close();
                 self.resumed_tools = None;
                 self.drain_held = false;
-                self.cell.abort_compaction(&mixdog_agent::cancel::Abort::runtime_close(self.id.as_str(), "cli-exit"));
+                let abort = mixdog_agent::cancel::Abort::core_stop(self.id.as_str());
+                self.cell.abort_compaction(&abort);
                 // Node's exit drain: what a failed write left is written once more, in accept order.
                 self.shutting_down = true;
                 self.retry_due |= self.outbox.awaits_retry();
                 if let Some(run) = &self.run {
-                    // Teardown's `quiesce('cli-exit')`.
-                    run.cancel.abort_with(&mixdog_agent::cancel::Abort::runtime_close(self.id.as_str(), "cli-exit"));
+                    run.cancel.abort_with(&abort);
                 }
                 self.signal_all_attempts_stop_or_end();
                 let _ = done.send(self.close_work("exit"));
@@ -4544,7 +4562,13 @@ impl SessionActor {
     fn drain_gated(&self) -> bool {
         // A manual compaction holds the queue too (`commandBusy`, `drain.mjs` `mayStartDrain`); a turn already admitted goes on.
         // So does a Project move, recorded or under way: what queued behind it runs where the session is wanted.
-        self.starts_gated() || self.move_held() || self.compacting() || self.core_hold() != StartHold::Open
+        self.starts_gated() || self.move_held() || self.compacting() || self.core_stops() || self.core_hold() != StartHold::Open
+    }
+
+    /// The core stops: nothing of the session starts in this process any more. Its hold on starts ([`Self::core_hold`]) says so
+    /// only a moment later, and a fence sets none.
+    fn core_stops(&self) -> bool {
+        self.cell.stop_latches.core_stops()
     }
 
     /// The core's hold on new turn starts as it reads now.
@@ -5104,6 +5128,7 @@ impl SessionActor {
             Inbox::OwnerOpen { key, row, stored } => self.owner_open(key, row, stored),
             Inbox::SetupUiRequest { id, window } => self.setup_ui_request(id, window),
             Inbox::SetupUiSettled { id } => self.setup_ui_settled(&id),
+            Inbox::WorktreeSetup(event) => self.worktree_setup(&event),
             Inbox::TaskNotification { surface, task_id, status, text, card, origin, hop, live, durable, hold } => {
                 self.task_notification(&surface, task_id, status, text, card, origin, hop, live, durable, hold)
             }
@@ -5323,9 +5348,14 @@ impl SessionActor {
         let listened = self.listened.remove(mixdog_js::js_trim(&task_id));
         // A closing or closed owner never queues a completion (`notification-bus.mjs` `notifySessionCompletion`: `if
         // (!open) return handled`): the close cancels the session's shells, and their completions must not enqueue
-        // model work for it.
+        // model work for it. Nor does the owner in a core that stops, which ends its agents and shells: its queue is the next
+        // start's.
         if origin.is_none()
-            && (self.deleting || self.tombstoned || self.cell.closed.load(SeqCst) || self.acked.header.get("closed") == Some(&Value::Bool(true)))
+            && (self.deleting
+                || self.tombstoned
+                || self.core_stops()
+                || self.cell.closed.load(SeqCst)
+                || self.acked.header.get("closed") == Some(&Value::Bool(true)))
         {
             if let Some(durable) = durable {
                 let _ = durable.send(Err(RunError::NotApplied));
@@ -5400,17 +5430,9 @@ impl SessionActor {
             }
             return;
         }
-        let mut effects = Vec::new();
-        if live && origin.is_none() && self.run.is_some() {
-            let wake_task_id = mixdog_js::js_trim(&task_id);
-            let wake_task_id = (!wake_task_id.is_empty()).then(|| wake_task_id.to_owned());
-            effects.push(Effect::WakeNotification { qid: qid.clone(), task_id: wake_task_id });
-        }
-        effects.extend(acks(durable));
         let record = Record::Queue(QueueRecord { qid: id(&qid), action: QueueAction::Enqueue, reason: None, op: None, entry: Some(Slot::Inline(entry)) });
-        self.accept_record(record, Class::Normal, Display::None, Vec::new(), effects);
-        // A running turn takes the completion where it next takes its queue; once durable, a deliverable completion
-        // ends its passive waits so it reaches the turn now.
+        self.accept_record(record, Class::Normal, Display::None, Vec::new(), acks(durable));
+        // A running turn takes the completion where it next takes its queue.
         if live && self.run.is_none() {
             self.start_next_queued();
         }

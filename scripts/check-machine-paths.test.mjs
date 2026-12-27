@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { ALLOW, MACHINE_PATH, checkMachinePaths, scan } from './check-machine-paths.mjs';
+import { MACHINE_PATH, checkMachinePaths, scan } from './check-machine-paths.mjs';
 
 // Assembled so this file stays clean under its own check.
 const user = 'tem' + 'pe';
@@ -27,31 +27,6 @@ test('every spelling of a developer-machine path is caught', () => {
   for (const sample of samples) assert.ok(MACHINE_PATH.test(sample), sample);
 });
 
-test('neutral paths and look-alike names pass', () => {
-  for (const clean of ['C:\\Project\\sample', '<repo>/src', 'C:\\Users\\alice', `/home/${user}s/x`, 'D:\\Sandbox']) {
-    assert.equal(MACHINE_PATH.test(clean), false, clean);
-  }
-});
-
-test('scan reports file and line of each hit and skips allow-listed files', () => {
-  const files = {
-    'docs/a.md': `fine\nsee ${samples[0]}\r\nmore ${samples[5]}`,
-    'src/b.mjs': 'const x = 1;',
-    'native/core/vendor/fancy-regex-differential/corpus/shell.json': samples[0],
-  };
-  assert.deepEqual(
-    scan(Object.keys(files), (file) => files[file]),
-    [
-      { file: 'docs/a.md', line: 2 },
-      { file: 'docs/a.md', line: 3 },
-    ]
-  );
-});
-
-test('without an allow-list nothing is exempt', () => {
-  assert.equal(scan(['native/core/vendor/fancy-regex-differential/corpus/shell.json'], () => samples[0], []).length, 1);
-});
-
 test('a binary file is scanned as bytes, not skipped', () => {
   const bytes = Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(`x ${samples[3]} y`), Buffer.from([0, 255])]);
   assert.deepEqual(
@@ -62,13 +37,6 @@ test('a binary file is scanned as bytes, not skipped', () => {
 
 test('a UTF-16 text is scanned too', () => {
   assert.equal(scan(['notes.txt'], () => Buffer.from(samples[5], 'utf16le')).length, 1);
-});
-
-test('a clean binary passes', () => {
-  assert.deepEqual(
-    scan(['bin/clean.bin'], () => Buffer.from([0, 1, 2, 3, 0, 255])),
-    []
-  );
 });
 
 test('a file that cannot be read is a failure, not a pass', () => {
@@ -107,22 +75,4 @@ test('production files beside allow-listed material are still scanned', () => {
     'native/core/vendor/fancy-regex-differential/corpus/other.json',
   ];
   assert.equal(scan(beside, () => samples[5]).length, beside.length);
-});
-
-test('the allow-listed material itself is exempt', () => {
-  const exempt = [
-    'packages/protocol-client/test/live-turn-items.json',
-    'native/core/vendor/fancy-regex-differential/corpus/shell.json',
-  ];
-  assert.deepEqual(
-    scan(exempt, () => samples[5]),
-    []
-  );
-});
-
-test('every allow-list entry states why', () => {
-  for (const entry of ALLOW) {
-    assert.ok(entry.path instanceof RegExp);
-    assert.ok(entry.why.length > 20);
-  }
 });

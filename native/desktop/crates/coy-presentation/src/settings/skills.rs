@@ -18,8 +18,8 @@ pub const DESCRIPTIONS: [(&str, &str); 17] = [
     ("setup", words::CONFIGURE_MODELS_TOOLS_AND_APPLICATION_SETTINGS),
     ("setup-guide", words::GUIDE_FIRST_SETUP_AND_EXPLAIN_COY_CONCEPTS),
     ("skill-creator", words::CREATE_REVIEW_AND_IMPROVE_REUSABLE_SKILLS),
-    ("code-tidy", words::FORMAT_LINT_AND_TIDY_CODE_ACROSS_LANGUAGES),
-    ("test-suite", words::WRITE_RUN_AND_MAINTAIN_TESTS_WITHOUT_OVERLOADING),
+    ("code-tidy", words::FORMAT_LINT_AND_TIDY_CODE_AND_CLEAR_OUT),
+    ("test-suite", words::WRITE_RUN_AND_TROUBLESHOOT_THE_TESTS_A),
     ("visualize", words::SHOW_MOCKUPS_DOCUMENTS_AND_OTHER_RESULTS_BESIDE),
 ];
 

@@ -268,6 +268,7 @@ impl DecisionClient {
             cache_write_1h_tokens: 0.0,
             cost_usd: spent.cost_usd,
             raw_service_tier: None,
+            reported: mixdog_ai::catalog::Reported::NONE,
         });
         let args = RecordArgs {
             ts: (self.parts.now_ms)(),

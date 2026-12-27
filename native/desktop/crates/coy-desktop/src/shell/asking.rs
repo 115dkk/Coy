@@ -18,7 +18,7 @@ impl Shell {
         self.commands.retain(|id, _| waits(id));
         self.replying.retain(|id| waits(id));
         for prompt in asking {
-            if !self.commands.contains_key(&prompt.prompt_id) {
+            if !self.commands.get(&prompt.prompt_id).is_some_and(|card| card.read(cx).is_of(&prompt)) {
                 self.show_command(core, prompt, window, cx);
             }
         }

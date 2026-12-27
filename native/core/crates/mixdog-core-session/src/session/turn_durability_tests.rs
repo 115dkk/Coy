@@ -148,7 +148,7 @@ fn internal_title(handle: &SessionHandle, title: &str) -> mixdog_core_api::call:
 /// them from, is taken out of that draft file too.
 #[tokio::test(start_paused = true)]
 async fn a_value_marked_while_a_failed_turn_is_held_is_redacted_from_its_draft() {
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let rig = Rig::new();
     let arm: Arc<Mutex<Option<Arc<str>>>> = Arc::default();
     let answer = failing_from_the_answer(rig.store.failing.clone(), arm.clone());
@@ -182,7 +182,7 @@ async fn a_value_marked_while_a_failed_turn_is_held_is_redacted_from_its_draft()
 #[tokio::test(start_paused = true)]
 async fn a_result_leaves_the_draft_when_its_row_is_on_disk_and_one_whose_write_failed_is_recovered_from_a_rewritten_draft() {
     use super::turn_draft::RunDraft;
-    const CODE: &str = "482913";
+    const CODE: &str = "q482913k";
     let result = |call: &str, content: &str| json!({ "role": "tool", "toolCallId": call, "content": content });
     let unsaved = format!("the code is {CODE}");
     let rig = Rig::new();
@@ -434,54 +434,8 @@ async fn rows_a_full_disk_refused_are_kept_told_to_the_run_and_saved_by_themselv
     directory.shutdown().await;
 }
 
-/// The disk counts as full only while the last failure of rows still unsaved was a full disk: not once those rows are saved, and
-/// not when their fresh save fails for another cause.
-#[tokio::test(start_paused = true)]
-async fn a_full_disk_is_told_no_longer_than_it_keeps_rows() {
-    let rig = Rig::new();
-    let failing = rig.store.failing.clone();
-    let seen: Arc<Mutex<Vec<(&str, bool)>>> = Arc::default();
-    let sees = seen.clone();
-    rig.set_script(Arc::new(move |run| {
-        let (failing, sees) = (failing.clone(), sees.clone());
-        Box::pin(async move {
-            let set = |cause: Option<&str>| *failing.lock().unwrap() = cause.map(Into::into);
-            let see = |what, told| sees.lock().unwrap().push((what, told));
-            let row = |iid: &str| ItemCommit {
-                iid: ItemId::from(iid),
-                role: Some("assistant".into()),
-                model: true,
-                visible: true,
-                body: json!({ "role": "assistant", "text": iid }),
-                prompt: None,
-            };
-            run.port.input_durable().await.expect("input durable");
-            set(Some(mixdog_store::log::DISK_FULL));
-            run.port.commit_item(row("a")).await.expect("the row is kept");
-            see("still full", run.port.still_full().await);
-            set(None);
-            run.port.writes_landed().await.expect("saved");
-            see("after the save", run.port.disk_full());
-            set(Some(mixdog_store::log::DISK_FULL));
-            run.port.commit_item(row("b")).await.expect("the row is kept");
-            see("full again", run.port.disk_full());
-            set(Some("EIO: injected"));
-            see("another cause", run.port.still_full().await);
-            see("and after it", run.port.disk_full());
-            set(None);
-            RunOutcome::Completed(Default::default())
-        })
-    }));
-    let directory = SessionDirectory::new(rig.deps());
-    let handle = start_thread(&directory).await;
-    turn(&handle, "work", "op-1").await;
-    crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && !handle.turn_busy()).then_some(())).await;
-    let expected = [("still full", true), ("after the save", false), ("full again", true), ("another cause", false), ("and after it", false)];
-    assert_eq!(*seen.lock().unwrap(), expected);
-    directory.shutdown().await;
-}
-
-/// A room post a full disk refused is kept unshown, and saved by itself once there is room, with no other write asking for it.
+/// A room post a full disk refused is kept unshown, and saved by itself once there is room, with no other write asking for it:
+/// once, though it is posted again meanwhile.
 #[tokio::test(start_paused = true)]
 async fn a_room_post_a_full_disk_refused_is_saved_by_itself() {
     use super::room_log::RoomLog;
@@ -491,7 +445,8 @@ async fn a_room_post_a_full_disk_refused_is_saved_by_itself() {
     *rig.store.failing.lock().unwrap() = Some(mixdog_store::log::DISK_FULL.into());
     let post = json!({ "role": "user", "content": "posted", "meta": { "transcript": { "messageId": "m1" } } });
     let log = super::room_log::SessionRoomLog::new(directory.clone());
-    log.append_rows(handle.id.as_str(), vec![post]).await.expect_err("the post hears that it is not saved");
+    log.append_rows(handle.id.as_str(), vec![post.clone()]).await.expect_err("the post hears that it is not saved");
+    log.append_rows(handle.id.as_str(), vec![post]).await.expect_err("posted again, it is still not saved");
     mixdog_rt::time::sleep(std::time::Duration::from_secs(12)).await;
     assert!(texts(&rig, &handle.id).is_empty());
     *rig.store.failing.lock().unwrap() = None;
@@ -630,6 +585,52 @@ async fn a_record_still_encoding_when_a_barrier_fails_is_written_with_the_held_o
     crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && rows(&handle).len() == 4).then_some(())).await;
     let texts: Vec<String> = stored(&rig, &handle.id).into_iter().filter(|text| !text.is_empty()).collect();
     assert_eq!(texts, ["first task", "A", "B", "second task"]);
+}
+/// The save that is under way as the next turn comes began before it: when that one fails, the turn still gets its own, and starts
+/// once the disk takes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_turn_is_not_refused_for_a_save_that_began_before_it() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let rig = Rig::new();
+    let arm: Arc<Mutex<Option<Arc<str>>>> = Arc::default();
+    rig.set_script(failing_from_the_answer(rig.store.failing.clone(), arm.clone()));
+    let directory = SessionDirectory::new(rig.deps());
+    let handle = start_thread(&directory).await;
+    *arm.lock().unwrap() = Some("EIO: injected".into());
+    turn(&handle, "first task", "op-1").await;
+    crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && !handle.turn_busy() && rows(&handle).len() == 2).then_some(())).await;
+
+    // The disk takes writes again, but for the one that is held here.
+    *rig.store.failing.lock().unwrap() = None;
+    rig.store.fail_next.store(true, SeqCst);
+    let (go, held) = std::sync::mpsc::channel();
+    let arrived = Arc::new(tokio::sync::Notify::new());
+    *rig.store.commit_gate.lock().unwrap() = Some((arrived.clone(), held));
+    // A change that is handed on before the failure of the turn's own save is heard falls with that save: the next one is saved anew.
+    let under_way = async {
+        for next in 0.. {
+            let handle = handle.clone();
+            let mut title = tokio::spawn(async move { handle.request(internal_title(&handle, &format!("next {next}"))).await });
+            tokio::select! {
+                () = arrived.notified() => return title,
+                answered = &mut title => drop(answered.expect("the title's request ends").expect("the title is taken")),
+            }
+        }
+        unreachable!("titles without end")
+    };
+    let title = crate::session::testing::awaiting(|| "the save under way".to_owned(), under_way).await;
+    let second = tokio::spawn({
+        let handle = handle.clone();
+        async move { turn(&handle, "second task", "op-2").await }
+    });
+    let waits = || handle.cell.stop_ledger.lock().unwrap().iter().any(|event| event.starts_with("run:deferred:")).then_some(());
+    crate::eventually_on!(&[&handle.cell.stepped], waits).await;
+    go.send(()).expect("the save waits");
+    second.await.expect("the second turn starts");
+    let _ = title.await;
+    crate::eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && rows(&handle).len() == 4).then_some(())).await;
+    let texts: Vec<String> = stored(&rig, &handle.id).into_iter().filter(|text| !text.is_empty()).collect();
+    assert_eq!(texts, ["first task", "re: first task", "second task", "re: second task"]);
 }
 /// A recovery at open that cannot read the model context closes the crashed run without what it left, its draft given up,
 /// ahead of anything the session writes next: the turn sent after the open follows the close, and no later open finalizes

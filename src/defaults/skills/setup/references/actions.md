@@ -285,8 +285,8 @@ key's source.
   `summaryMode`: `smart`, `maintainer`, or `self` (Conversation model).
   `status compaction` returns them plus `aiSessionTitles`
   (`set_ai_session_titles`).
-- Memory master state (`set_memory_enabled`) controls the memory tools and
-  background cycles; Core Memory injection stays on regardless.
+- Memory master state (`set_memory_enabled`) controls the memory tools,
+  background cycles and Core Memory injection.
   `set_recap_enabled` changes only the background cycles. Core Memory entries
   are read and changed with the `memory` tool, not setup.
 
@@ -497,7 +497,7 @@ markers are read with `status desktop`.
 - `set_appearance` General / Display fields (back in `status appearance`):
   - `nextMessageSuggestion` bool: a suggested next message after each
     finished reply (one more model call); off clears a shown one.
-  - `replyStyle` `concise` (default) | `full` | `answer`: turn work shown, everywhere.
+  - `replyStyle` `concise` (default) | `full`: turn work shown, everywhere.
   - `startScreen` `last` | `new-projectless`: from the next app launch.
   - `sessionTabs` `multiple` | `single`: open panes switch, tabs kept.
   - `terminalScrollback` lines 1000 | 5000 | 10000 (default) | 50000 |
@@ -517,11 +517,11 @@ markers are read with `status desktop`.
   - `events` `finished`, `question`, `approval`, `error`: bool
   - `quietHours` `enabled`, `start` / `end` `"HH:MM"` 00:00–23:59, `days`
     every | weekdays | weekends, `allowWaiting`
-  Receipt (`scope: "device"`): `previous`, saved `notifications`, `note` if
-  the device cannot notify yet; its next notification follows it. Not paired
-  or unpair queued: refused, nothing written. UI only: pairing (Settings →
-  Connection), the device's permission and push subscription, schedule and
-  webhook results, taskbar flash, skip-if-seen.
+    Receipt (`scope: "device"`): `previous`, saved `notifications`, `note` if
+    the device cannot notify yet; its next notification follows it. Not paired
+    or unpair queued: refused, nothing written. UI only: pairing (Settings →
+    Connection), the device's permission and push subscription, schedule and
+    webhook results, taskbar flash, skip-if-seen.
 - `set_desktop_settings` `desktop.botOverlay` takes `enabled`, `position`
   (`pinned` above the message box, `pinnedHere`, `free` in the app window,
   `onScreen` free on screen), `keepAbove`, `collapsed`, `autoAdvance`,

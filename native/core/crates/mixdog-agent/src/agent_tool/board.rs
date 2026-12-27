@@ -391,6 +391,11 @@ fn is_record_delivered(task: &Record) -> bool {
     task.notice_delivered
 }
 
+/// A cancelled job whose report waits for what the run still leaves: a read now shows less than it.
+fn report_pending(task: &Record) -> bool {
+    matches!(task.cancel_state, Some(CancelState::Pending | CancelState::PendingPartialOnly))
+}
+
 fn is_record_undeliverable(task: &Record) -> bool {
     if !is_terminal(&task.status) || is_record_delivered(task) {
         return false;
@@ -1084,11 +1089,6 @@ impl JobBoard {
             .filter(|t| matches!(t.status.as_str(), "starting" | "spawning" | "queued" | "pending" | "running"))
             .count() as u64
     }
-    /// [`JobBoard::busy_count`] for the session's own scope (its session id, no process, so no
-    /// worker is asked).
-    pub fn running_count(&self, session_id: &str) -> u64 {
-        self.busy_count(&Scope { caller_session_id: Some(session_id.to_owned()), host_pid: None }, &|_| None)
-    }
     /// `activeBackgroundTaskSessionIds({ surface: 'agent' })`: the owner (caller, else routing)
     /// of every running job, from one pass; a job with no session adds nothing.
     pub fn running_owners(&self) -> std::collections::HashSet<String> {
@@ -1223,6 +1223,16 @@ impl JobBoard {
         if let Some(task) = self.lock().tasks.iter_mut().find(|t| t.task_id == task_id) {
             task.appendix = Some(appendix);
         }
+    }
+
+    /// What the report of `task_id` tells beside its result.
+    fn appendix_of(&self, task_id: &str) -> Option<String> {
+        let (appendix, session) = {
+            let state = self.lock();
+            let task = state.tasks.iter().find(|t| t.task_id == task_id)?;
+            (task.appendix.clone()?, task.meta.session_id.clone())
+        };
+        Some(appendix(session.as_deref()))
     }
 
     /// `mergeJobMeta`: a later update to a job's identity fields.
@@ -1651,11 +1661,18 @@ impl Tasks for JobBoard {
     fn forget_lost(&self, session_id: &str, tag: &str, owner: &str) {
         JobBoard::forget_lost(self, session_id, tag, owner);
     }
+    fn report_read(&self, task_id: &str, reader: &str) -> Option<String> {
+        let state = self.lock();
+        let task = state.tasks.iter().find(|t| t.task_id == task_id)?;
+        let stands = is_terminal(&task.status) && !report_pending(task) && task.notify_session.as_deref() == Some(reader);
+        drop(state);
+        stands.then(|| self.appendix_of(task_id).unwrap_or_default())
+    }
 }
 
-/// `renderBackgroundTask(task, { includeResult: true })` of a row of a `kind` board: the header (a tool call's names its
-/// tool), the identity meta the row carries (`publicTaskMeta`: unset values are left out) and the run's report.
-fn render_task(kind: JobKind, task: &JobSnapshot, activity: Option<&ResponseActivityView>) -> String {
+/// `renderBackgroundTask(task, { includeResult })` of a row of a `kind` board: the header (a tool call's names its
+/// tool), the identity meta the row carries (`publicTaskMeta`: unset values are left out) and, `with_result`, the run's report.
+fn render_task(kind: JobKind, task: &JobSnapshot, activity: Option<&ResponseActivityView>, with_result: bool) -> String {
     use super::stamp::iso_from_ms;
     let mut lines = vec!["background task".to_owned(), format!("task_id: {}", task.task_id), format!("surface: {}", kind.surface())];
     match kind {
@@ -1698,6 +1715,9 @@ fn render_task(kind: JobKind, task: &JobSnapshot, activity: Option<&ResponseActi
         if on {
             lines.push(format!("{key}: true"));
         }
+    }
+    if !with_result {
+        return lines.join("\n");
     }
     let body = task.result.as_ref().and_then(TaskResult::content).filter(|c| !c.is_empty());
     match body {
@@ -1748,8 +1768,15 @@ impl mixdog_tools::exec::AgentTasks for JobBoard {
         let (task, allow_live) = self.get_scoped(task_id, &scope)?;
         let activity = allow_live.then(|| self.live_response_activity(&task)).flatten();
         let images = images_of(&task);
+        let mut text = render_task(self.inner.kind, &task, activity.as_ref(), true);
+        if task.is_terminal()
+            && let Some(rest) = self.appendix_of(task_id).filter(|rest| !rest.is_empty())
+        {
+            text = format!("{text}\n\n{rest}");
+        }
         Some(mixdog_tools::exec::AgentTaskView {
-            text: render_task(self.inner.kind, &task, activity.as_ref()),
+            text,
+            head: render_task(self.inner.kind, &task, activity.as_ref(), false),
             operation: task.operation,
             status: task.status,
             images,
@@ -1764,6 +1791,10 @@ impl mixdog_tools::exec::AgentTasks for JobBoard {
     fn cancel(&self, owner: &ThreadId, task_id: &str, reason: &str) -> Option<mixdog_tools::exec::AgentTaskCancellation> {
         let scope = Scope { caller_session_id: Some(owner.as_str().to_owned()), host_pid: None };
         self.cancel_with(task_id, reason, CancelNotice::Default, None, Some(&scope), true)
+    }
+
+    fn reports_later(&self, task_id: &str) -> bool {
+        self.lock().tasks.iter().any(|t| t.task_id == task_id && report_pending(t))
     }
 
     fn acknowledge(&self, task_id: &str) {

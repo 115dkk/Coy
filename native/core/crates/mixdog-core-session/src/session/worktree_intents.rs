@@ -42,7 +42,7 @@ impl Inner {
         intent.tx_id = Some(tx_id.clone());
         self.set_intent(session, Some(intent.clone()));
         options.tx_id = tx_id;
-        options.name_hint = Some(prompt.to_owned()).filter(|p| !p.is_empty());
+        options.name_hint = Some(names::slug_from_prompt(prompt));
         let result = self.run_worktree(session, intent.name.clone(), options, cancel).await?;
         self.set_intent(session, None);
         Ok(result)
@@ -56,11 +56,19 @@ impl Inner {
     }
 
     /// The turn runs in the folder it had: one the idle cleanup took is made again there, and one that cannot be refuses
-    /// the turn as a session in recovery does.
+    /// the turn as a session in recovery does. A sub-agent's is never made again for it.
     async fn ensure_checkout(&self, session: &str, view: &SessionView, cancel: &CancellationToken) -> Result<(), ScmFailure> {
         let Some(cwd) = [Some(view.runtime_cwd.as_str()), view.cwd.as_deref()].into_iter().flatten().find(|cwd| !cwd.is_empty()) else {
             return Ok(());
         };
+        if let Some(since) = view.agent_since {
+            return self.ops.wt.checkout_for_agent(std::path::Path::new(cwd), since, cancel).await.map_err(|failure| match failure.detail().cloned() {
+                Some(detail) if failure.code() == Some(errors::WORKTREE_MISSING) => {
+                    ScmFailure::coded_with_message(errors::WORKTREE_MISSING, detail, agent_folder_refusal(cwd))
+                }
+                _ => failure,
+            });
+        }
         match self.ops.wt.checkout_for_turn(std::path::Path::new(cwd), &self.ops.owner(session), cancel).await {
             Ok(restore::Checkout::Restored(record)) => {
                 self.ops.make_dir(cwd, cancel).await?;
@@ -139,6 +147,8 @@ impl Inner {
                 name_hint: name_hint.clone(),
                 tx_id: input.tx_id.clone(),
                 own_turn,
+                base: input.base.clone(),
+                ..Options::default()
             };
             let entered = self.run_worktree(session, None, options, cancel).await?;
             return Ok(with_fields(entered, vec![("pending", json!(false))]));
@@ -158,6 +168,7 @@ impl Inner {
                 changes: Some(input.carry_changes.clone().unwrap_or_else(|| "ask".into())),
                 own_turn,
                 confirm_large: intent.confirm_large,
+                base: input.base.clone(),
                 ..Options::default()
             };
             return match self.provision_intent(session, intent, &input.tx_id, &input.prompt, options, cancel).await {
@@ -181,6 +192,7 @@ impl Inner {
         session: &str,
         input: SelectBranch,
         own_turn: bool,
+        in_place: Option<FirstTurn>,
         cancel: &CancellationToken,
     ) -> Result<JsonValue, ScmFailure> {
         self.host.ensure_session(session).await?;
@@ -195,6 +207,7 @@ impl Inner {
             confirm_large: input.confirm_large,
             own_turn,
             tx_id: mixdog_js::js_trim(&input.tx_id).to_owned(),
+            in_place,
             ..Options::default()
         };
         let result = self.run_branch(session, &input.branch, input.create, options, cancel).await?;

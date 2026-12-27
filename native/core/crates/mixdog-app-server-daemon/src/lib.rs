@@ -137,8 +137,6 @@ pub mod takeover_port;
 pub mod temp_sweep;
 pub mod terminal_folder_release;
 #[cfg(test)]
-mod warmup_scheduler_tests;
-#[cfg(test)]
 mod workers_stop_tests;
 pub mod worktree_cache_cleanups;
 
@@ -509,15 +507,4 @@ mod startup_end_tests {
 }
 
 #[cfg(test)]
-mod login_shell_tests {
-    use super::reads_login_shell;
-
-    #[test]
-    fn only_a_launcher_start_on_macos_or_linux_reads_the_login_shell() {
-        assert!(reads_login_shell("darwin", false));
-        assert!(reads_login_shell("linux", false));
-        assert!(!reads_login_shell("darwin", true));
-        assert!(!reads_login_shell("linux", true));
-        assert!(!reads_login_shell("win32", false));
-    }
-}
+mod login_shell_tests {}

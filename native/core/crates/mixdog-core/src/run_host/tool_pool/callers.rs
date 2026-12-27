@@ -157,6 +157,11 @@ impl AgentLeads for ThreadCallers {
         }
         false
     }
+
+    async fn name(&self, agent: &ThreadId) -> String {
+        let header = self.header(agent).await.ok().flatten().unwrap_or_default();
+        Some(text(&header, "agentTag")).filter(|tag| !tag.is_empty()).unwrap_or(agent.as_str()).to_owned()
+    }
 }
 
 #[async_trait]
@@ -173,5 +178,9 @@ impl CallerFacts for ThreadCallers {
     /// (`approvalMode: "implicit"`: Node's headless runtime has no `toolApprovalHook`).
     async fn user_available(&self, thread: &ThreadId) -> bool {
         matches!(self.header(thread).await, Ok(Some(header)) if !approval_implicit(&header))
+    }
+
+    async fn result_delivered(&self, thread: &ThreadId, execution: &str) -> bool {
+        matches!(self.header(thread).await, Ok(Some(header)) if mixdog_store::completion_receipts::delivered(&header, execution))
     }
 }

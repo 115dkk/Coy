@@ -78,7 +78,9 @@ function catalog(language) {
     ...source.matchAll(/english\.insert\(\s*("(?:[^"\\]|\\.)*")\.into\(\),\s*("(?:[^"\\]|\\.)*")\.into\(\)/g),
   ];
   const english = new Map([...labels, ...said.map(([, key, text]) => [literals(key)[0], literals(text)[0]])]);
-  for (const [key, singular] of rename(json(join(CATALOGS, 'ui-plurals.json')))) {
+  const counted = literals(between(source, 'for (key, singular) in [', '] {'));
+  const own = counted.flatMap((key, at) => (at % 2 ? [] : [[key, counted[at + 1]]]));
+  for (const [key, singular] of [...rename(json(join(CATALOGS, 'ui-plurals.json'))), ...own]) {
     english.set(`${key}_one`, singular);
     english.set(`${key}_other`, english.get(key) ?? key);
   }

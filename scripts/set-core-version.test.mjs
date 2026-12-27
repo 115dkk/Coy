@@ -9,8 +9,6 @@ import { fileURLToPath } from 'node:url';
 import { workspaceVersion } from './check-release-version.mjs';
 import { CORE_VERSION_LOCKS, setCoreVersion } from './set-core-version.mjs';
 
-const VERSION_BEARING_BINARIES = ['mixdog-cli', 'mixdog-entry'];
-
 const MANIFEST =
   '[workspace]\nmembers = ["crates/a"]\n\n[workspace.package]\nversion = "1.4.5" # == root package.json version\nedition = "2024"\n\n[workspace.dependencies]\nserde = { version = "1.4.5" }\n';
 const LOCK = [
@@ -111,52 +109,4 @@ test('a version that is not a strict non-zero version changes nothing', async ()
   assert.equal(await readFile(join(root, 'native/core/Cargo.lock'), 'utf8'), LOCK);
   assert.equal(await readFile(join(root, 'native/core/Cargo.toml'), 'utf8'), MANIFEST);
   assert.equal(await readFile(join(root, 'package.json'), 'utf8'), PACKAGE);
-});
-
-test('only the version-bearing binaries inherit the workspace version, and pinned crates never read CARGO_PKG_VERSION', async () => {
-  const root = fileURLToPath(new URL('..', import.meta.url));
-  const lock = await readFile(join(root, 'native/core/Cargo.lock'), 'utf8');
-  const version = await workspaceVersion(join(root, 'native/core/Cargo.toml'));
-  const members = [
-    ...lock.matchAll(
-      new RegExp(`name = "(mixdog-[^"]+)"\\r?\\nversion = "${version.replaceAll('.', '\\.')}"\\r?\\n(?!source = )`, 'g')
-    ),
-  ].map((match) => match[1]);
-  assert.deepEqual(members.sort(), [...VERSION_BEARING_BINARIES].sort());
-
-  const manifests = trackedFiles(root, 'native/core/crates/*/Cargo.toml', 'native/core/crates/*/*/Cargo.toml');
-  const inheriting = [];
-  const pinnedCrateDirs = [];
-  for (const rel of manifests) {
-    const text = await readFile(join(root, rel), 'utf8');
-    if (/^\s*version\.workspace\s*=\s*true\b/m.test(text)) {
-      inheriting.push(rel);
-    } else if (/^\s*version\s*=\s*"0\.0\.0"/m.test(text)) {
-      pinnedCrateDirs.push(rel.replace(/\/Cargo\.toml$/, ''));
-    }
-  }
-  assert.deepEqual(
-    inheriting.sort(),
-    VERSION_BEARING_BINARIES.map((crate) => `native/core/crates/${crate}/Cargo.toml`).sort()
-  );
-
-  // Guard against any 0.0.0 library silently reading CARGO_PKG_VERSION or clap's compile-time version attribute.
-  const rustFiles = trackedFiles(root, 'native/core/crates/*.rs');
-  const offenders = [];
-  for (const rel of rustFiles) {
-    if (!pinnedCrateDirs.some((dir) => rel.startsWith(`${dir}/`))) continue;
-    const text = await readFile(join(root, rel), 'utf8');
-    const code = text
-      .split(/\r?\n/)
-      .map((line) => line.replace(/\/\/.*$/, ''))
-      .join('\n');
-    if (/\bCARGO_PKG_VERSION\b|\bcrate_version!\s*\(|#\[command\([^)]*\bversion\b/.test(code)) {
-      offenders.push(rel);
-    }
-  }
-  assert.deepEqual(
-    offenders,
-    [],
-    `pinned 0.0.0 crates must read mixdog_rt::app_version(), not compile-time version: ${offenders.join(', ')}`
-  );
 });

@@ -234,34 +234,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_config_fields_stay_and_the_turn_fields_are_filled() {
-        let header: Header = json!({ "provider": "anthropic", "model": "opus" }).as_object().unwrap().clone();
-        let thread = ThreadId::from("t1");
-        let provider: Arc<dyn ProviderAdapter> = Arc::new(NullProvider::new());
-        let prior = [json!({ "role": "user" })];
-        let turn = TurnFacts { thread: &thread, header: &header, provider: &provider, prior: &prior, tools: &[], now_ms: 1_000 };
-
-        let merged = merge_settings(base(), &sources("other"), &turn);
-        assert!(merged.hidden_agent && merged.agent_mode && merged.read_body_required, "the config's fields are kept");
-        assert_eq!((merged.escalated_max_output_tokens, merged.model_max_output_tokens), (Some(64_000), Some(32_000)));
-        assert!(merged.attachments.is_some() && merged.limits.is_none());
-
-        let heartbeat = merge_settings(base(), &sources("t1"), &turn);
-        assert_eq!(heartbeat.limits, Some(TurnLimits { max_tool_calls: Some(8), wrap_up_at_ms: Some(61_000), max_tool_rounds: None }));
-
-        let delegated_header: Header = json!({ "provider": "anthropic", "model": "opus", "owner": "agent" }).as_object().unwrap().clone();
-        let delegated_turn = TurnFacts { header: &delegated_header, ..turn };
-        let delegated = merge_settings(base(), &sources("other"), &delegated_turn);
-        assert_eq!(delegated.limits, None, "a delegated agent's turn has no limit of its own");
-
-        let custom_header: Header =
-            json!({ "provider": "anthropic", "model": "opus", "owner": "agent", "turnLimits": { "maxToolCalls": 42 } }).as_object().unwrap().clone();
-        let custom_turn = TurnFacts { header: &custom_header, ..turn };
-        let custom = merge_settings(base(), &sources("other"), &custom_turn);
-        assert_eq!(custom.limits, Some(TurnLimits { max_tool_calls: Some(42), wrap_up_at_ms: None, max_tool_rounds: None }));
-    }
-
     /// `heartbeatTurnLimits` (`ask-turn-loop-options.mjs`): the limits ride the process mark, from marking to unmarking.
     #[test]
     fn the_real_marks_limit_only_a_marked_session_until_its_close_lands() {

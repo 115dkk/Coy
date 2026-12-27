@@ -135,11 +135,12 @@ impl AgentStatusline for Quiet {
 impl OwnedShells for Quiet {
     fn cancel_owned(&self, _: &ThreadId) {}
 }
+#[async_trait]
 impl SpawnAdmission for Quiet {
     fn workspace_cwd_lock(&self, _: &[String]) -> Option<String> {
         None
     }
-    fn enter_worker_spawn(&self, _: &[String]) -> Result<Box<dyn Send>, String> {
+    async fn enter_worker_spawn(&self, _: &[String], _: &str) -> Result<Box<dyn Send>, String> {
         Ok(Box::new(()))
     }
 }
@@ -307,6 +308,7 @@ impl IsolationPort for Copies {
             build_dir: String::new(),
             worker_session_id: None,
             cleanup_on_failure: true,
+            setup_failures: Vec::new(),
             worker_id,
         })
     }

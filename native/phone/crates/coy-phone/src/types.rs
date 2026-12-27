@@ -800,6 +800,10 @@ pub enum RequestKind {
     },
     Command {
         command: String,
+        /// What the agent says that it does.
+        said: Option<String>,
+        /// `false`: it may only work on in silence.
+        sure: bool,
         question: String,
         before: Vec<String>,
         kind: Asks,
@@ -1055,7 +1059,7 @@ impl From<core::Request> for Request {
             }
             core::RequestKind::Questions(questions) => RequestKind::Questions { questions: questions.into_iter().map(question).collect() },
             core::RequestKind::Command(command) => {
-                let core::CommandQuestion { command, question, before, kind, yes_no, takes_answer, can_run_again } = command;
+                let core::CommandQuestion { command, said, sure, question, before, kind, yes_no, takes_answer, can_run_again } = command;
                 let kind = match kind {
                     core::ShellPromptKind::YesNo => Asks::YesNo,
                     core::ShellPromptKind::Text => Asks::Text,
@@ -1064,7 +1068,7 @@ impl From<core::Request> for Request {
                     core::ShellPromptKind::Key => Asks::Key,
                 };
                 let (yes, no) = yes_no.unzip();
-                RequestKind::Command { command, question, before, kind, yes, no, takes_answer, can_run_again }
+                RequestKind::Command { command, said, sure, question, before, kind, yes, no, takes_answer, can_run_again }
             }
             core::RequestKind::AtTheCore { what } => RequestKind::AtTheCore {
                 what: match what {

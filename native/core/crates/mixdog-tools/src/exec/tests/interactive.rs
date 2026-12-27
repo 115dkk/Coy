@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::exec::EndedPrompt;
+use crate::exec::PromptCertainty;
 use crate::exec::PromptEnd;
 use crate::exec::PromptKind;
 use crate::exec::PromptOutcome;
@@ -67,7 +68,7 @@ impl Asking {
     }
 
     /// What `find` picks of the open prompts and the one that ended last, once it is there.
-    async fn seen<T>(&self, missing: &str, find: impl Fn(Vec<ShellPrompt>, Option<EndedPrompt>) -> Option<T>) -> T {
+    pub(super) async fn seen<T>(&self, missing: &str, find: impl Fn(Vec<ShellPrompt>, Option<EndedPrompt>) -> Option<T>) -> T {
         let mut updates = self.runtime.prompt_updates();
         let found = async {
             loop {
@@ -95,15 +96,30 @@ impl Asking {
     }
 
     async fn completion(&self, task: &str) -> String {
+        self.told_of(&format!("{task} ")).await
+    }
+
+    /// The first the owner was told whose execution id starts so.
+    async fn told_of(&self, id: &str) -> String {
         let found = async {
             loop {
-                if let Some(told) = self.told.0.lock().unwrap().iter().find(|told| told.starts_with(&format!("{task} "))).cloned() {
+                if let Some(told) = self.told.0.lock().unwrap().iter().find(|told| told.starts_with(id)).cloned() {
                     return told;
                 }
                 self.told.1.notified().await;
             }
         };
-        tokio::time::timeout(LIMIT, found).await.expect("no completion came")
+        tokio::time::timeout(LIMIT, found).await.expect("the owner was not told")
+    }
+
+    /// `task` handed `text` on: what it wrote before that stands on its screen.
+    pub(super) async fn wrote(&self, task: &str, text: &str) {
+        let found = async {
+            while !self.runtime.get_by_id(task).is_some_and(|job| job.viewer_tail_lines(5, 1000).contains(text)) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(LIMIT, found).await.expect("the command did not write");
     }
 
     fn script(&self, name: &str, text: &str) -> String {
@@ -130,13 +146,44 @@ pub(super) async fn result(call: tokio::task::JoinHandle<ToolOutcome>) -> String
     body(tokio::time::timeout(LIMIT, call).await.expect("the command did not end").unwrap())
 }
 
+/// Lets `by` pass at once: whoever sleeps through it without standing still is done. What the last event woke runs first, so it
+/// has seen the event when its time goes on.
+pub(super) async fn pass(by: Duration) {
+    tokio::task::yield_now().await;
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
+/// Holds a command where it says [`Self::wait`] until the test lets it go on.
+#[cfg(windows)]
+struct Gate(std::net::TcpListener);
+
+#[cfg(windows)]
+impl Gate {
+    fn new() -> Self {
+        Self(std::net::TcpListener::bind("127.0.0.1:0").unwrap())
+    }
+
+    fn wait(&self) -> String {
+        format!("[void][Net.Sockets.TcpClient]::new('127.0.0.1', {}).GetStream().ReadByte()", self.0.local_addr().unwrap().port())
+    }
+
+    async fn open(self) {
+        let open = move || std::io::Write::write_all(&mut self.0.accept().unwrap().0, b"x").unwrap();
+        tokio::time::timeout(LIMIT, tokio::task::spawn_blocking(open)).await.expect("the command came to no gate").unwrap();
+    }
+}
+
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_yes_no_question_is_answered_and_the_exit_code_is_the_programs() {
     let on = asking();
-    let call = on.ask("y1", "$a = Read-Host '보관함으로 옮길까요? [y/n]'; \"답: $a\"; exit 3");
+    let command = "$a = Read-Host '보관함으로 옮길까요? [y/n]'; \"답: $a\"; exit 3";
+    let call = on.run("y1", serde_json::json!({ "command": command, "description": "파일 보관", "interactive": true }));
     let prompt = on.prompt("").await;
     assert_eq!((prompt.kind, prompt.question.as_str(), prompt.interactive), (PromptKind::YesNo, "보관함으로 옮길까요? [y/n]:", true));
+    assert_eq!((prompt.certainty, prompt.description.as_deref()), (PromptCertainty::Asked, Some("파일 보관")));
     assert_eq!((prompt.task_id.as_str(), prompt.owner.as_str(), prompt.can_rerun), ("task-y1", "t", false));
     let waiting = on.runtime.get_by_id("task-y1").unwrap().render(false, None);
     assert!(waiting.contains("input: waiting for the user"), "{waiting}");
@@ -160,18 +207,6 @@ async fn an_answer_is_typed_as_it_was_given() {
     assert!(shown.contains("got <y>"), "{shown}");
 }
 
-/// The person judges by the command whether to answer: an inline script is shown as the agent wrote it, not as the file it runs from.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_prompt_names_the_command_as_it_was_written() {
-    let on = asking();
-    let written = format!("{} -c \"print('got ' + input('Password: '))\"", if cfg!(windows) { "python" } else { "python3" });
-    let call = on.ask("i1", &written);
-    let prompt = on.prompt("").await;
-    assert_eq!(prompt.command, written);
-    on.reply(&prompt.id, secret("hunter2")).await.unwrap();
-    assert!(result(call).await.contains("got [hidden]"));
-}
-
 /// Whatever a question says, a person may answer it privately: the answer is then kept as a password is.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -187,34 +222,6 @@ async fn a_private_answer_to_an_ordinary_question_reaches_no_store() {
     assert!(shown.contains("length 7") && shown.contains(&format!("{}[hidden]", "x".repeat(196))), "{shown}");
     let kept = format!("{shown}{next:?}{}", on.on_disk());
     assert!(!kept.contains("hunt") && !kept.contains("er2"), "{kept}");
-}
-
-/// The code a native program left behind is told once, in the header, and its line is no output.
-#[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_last_native_exit_code_is_no_line_of_the_output() {
-    let on = asking();
-    for (n, tail) in ["'after'", "[Console]::Write('after')"].into_iter().enumerate() {
-        let shown = result(on.ask(&format!("l{n}"), &format!("cmd /c 'exit 5'; {tail}"))).await;
-        assert_eq!(shown.trim(), "[exit code: 0]\n[note: final $LASTEXITCODE=5]\n\nafter", "{shown:?}");
-    }
-    let shown = result(on.run("l9", serde_json::json!({ "command": "cmd /c 'exit 5'; 'after'", "interactive": true, "background": true }))).await;
-    assert!(shown.contains("task-l9"), "{shown}");
-    let told = on.completion("task-l9").await;
-    assert!(told.contains("after") && told.matches("$LASTEXITCODE=5").count() == 1, "{told}");
-}
-
-/// The answer that came in the last moment took the prompt: the time that ran out meanwhile ends nothing.
-#[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_answer_in_the_last_moment_is_not_ended_as_expired() {
-    let on = asking();
-    let call = on.ask("m1", "$a = Read-Host 'Name?'; sleep 2; \"got $a\"");
-    let prompt = on.prompt("").await;
-    assert_eq!(on.reply(&prompt.id, text("Ada")).await, Ok(PromptOutcome::Accepted));
-    on.runtime.expire_prompt(&on.runtime.get_by_id("task-m1").unwrap(), &on.rig.manager);
-    let shown = result(call).await;
-    assert!(shown.contains("got Ada") && shown.contains("[input: answered by the user]"), "{shown}");
 }
 
 /// What a program shows of a typed password, and what it prints of it later, reaches nothing that is kept or passed on.
@@ -257,11 +264,11 @@ async fn a_node_and_a_python_program_ask_one_question_after_another() {
     let on = asking();
     let node = on.script(
         "ask.mjs",
-        "import readline from 'node:readline/promises';\nconst rl = readline.createInterface({ input: process.stdin, output: process.stdout });\nconst name = await rl.question('행사 이름: ');\nconsole.log('이름 ' + name);\nconst ok = await rl.question('Go on? (y/n) ');\nconsole.log(process.stdout.isTTY + ' ' + ok);\nrl.close();\nprocess.exitCode = 4;\n",
+        "import readline from 'node:readline/promises';\nconst rl = readline.createInterface({ input: process.stdin, output: process.stdout });\nconst name = await rl.question('행사 이름을 입력하세요: ');\nconsole.log('이름 ' + name);\nconst ok = await rl.question('Go on? (y/n) ');\nconsole.log(process.stdout.isTTY + ' ' + ok);\nrl.close();\nprocess.exitCode = 4;\n",
     );
     let call = on.ask("n1", &format!("node '{node}'"));
     let first = on.prompt("").await;
-    assert_eq!((first.kind, first.question.as_str()), (PromptKind::Text, "행사 이름:"));
+    assert_eq!((first.kind, first.question.as_str()), (PromptKind::Text, "행사 이름을 입력하세요:"));
     on.reply(&first.id, text("신년 할인")).await.unwrap();
     let second = on.prompt(&first.id).await;
     assert_eq!((second.kind, second.reply.as_deref()), (PromptKind::YesNo, Some("이름 신년 할인")));
@@ -282,19 +289,6 @@ async fn a_node_and_a_python_program_ask_one_question_after_another() {
     on.reply(&second.id, secret("482190")).await.unwrap();
     let shown = result(call).await;
     assert!(shown.contains("ok\nCode (6 digits):\n[hidden]") && !shown.contains("s3cret!") && !shown.contains("482190"), "{shown}");
-}
-
-#[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn colours_and_progress_leave_the_lines_a_person_would_read() {
-    let on = asking();
-    let script = on.script(
-        "progress.mjs",
-        "const wait = (ms) => new Promise((done) => setTimeout(done, ms));\nconsole.log('\\x1b[1;32mstart\\x1b[0m');\nfor (let n = 0; n <= 100; n += 10) { process.stdout.write(`\\r\\x1b[36mdownload ${n}%\\x1b[0m`); await wait(20); }\nprocess.stdout.write('\\n');\nconsole.log('a 0\\nb 0');\nfor (let n = 1; n < 6; n++) { process.stdout.write(`\\x1b[2A\\x1b[2Ka ${n}\\n\\x1b[2Kb ${n}\\n`); await wait(20); }\nconsole.log('done');\n",
-    );
-    let shown = result(on.ask("c1", &format!("node '{script}'"))).await;
-    assert_eq!(shown.trim(), "[exit code: 0]\n\nstart\ndownload 100%\na 5\nb 5\ndone", "{shown:?}");
-    assert!(on.runtime.prompts().1.is_none(), "nothing was asked");
 }
 
 #[cfg(windows)]
@@ -325,9 +319,10 @@ async fn the_first_answer_wins_and_the_later_one_is_told_whose_it_was() {
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_prompt_is_withdrawn_when_the_command_goes_on_by_itself() {
-    let on = asking();
-    let call = on.ask("w1", "[Console]::Write('Overwrite? [y/n] '); Start-Sleep -Seconds 4; 'skipped'");
+    let (on, gate) = (asking(), Gate::new());
+    let call = on.ask("w1", &format!("[Console]::Write('Overwrite? [y/n] '); {}; 'skipped'", gate.wait()));
     let prompt = on.prompt("").await;
+    gate.open().await;
     assert_eq!(on.ended(&prompt.id).await.end, PromptEnd::Withdrawn);
     assert_eq!(
         on.reply(&prompt.id, text("y")).await,
@@ -337,13 +332,24 @@ async fn a_prompt_is_withdrawn_when_the_command_goes_on_by_itself() {
     assert!(shown.contains("skipped") && !shown.contains("[input:"), "{shown}");
 }
 
+/// The process manager counts a limit on whatever the command waits for, so an interactive command is started without one: its job keeps it.
+#[tokio::test]
+async fn an_interactive_command_is_started_without_its_run_limit() {
+    let rig = super::rig();
+    for (call, interactive) in [("i1", true), ("i2", false)] {
+        rig.shell.call(&ctx(&rig, call), serde_json::json!({ "command": "echo hi", "interactive": interactive, "timeout_ms": 60_000 })).await.unwrap();
+    }
+    assert_eq!(*rig.processes.spawn_limits.lock().unwrap(), [None, Some(Duration::from_secs(60))]);
+}
+
 #[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[tokio::test]
 async fn a_run_limit_and_the_hold_stand_still_while_the_user_is_asked() {
     let on = asking();
-    let call = on.run("d1", serde_json::json!({ "command": "$a = Read-Host 'Name?'; \"got $a\"", "interactive": true, "timeout_ms": 6000, "wait_ms": 5000 }));
+    let call =
+        on.run("d1", serde_json::json!({ "command": "$a = Read-Host 'Name?'; \"got $a\"", "interactive": true, "timeout_ms": 60_000, "wait_ms": 50_000 }));
     let prompt = on.prompt("").await;
-    tokio::time::sleep(Duration::from_secs(7)).await;
+    pass(Duration::from_secs(70)).await;
     on.reply(&prompt.id, text("Ada")).await.unwrap();
     let shown = result(call).await;
     assert!(shown.contains("got Ada"), "{shown}");
@@ -352,30 +358,88 @@ async fn a_run_limit_and_the_hold_stand_still_while_the_user_is_asked() {
     assert!(shown.contains("[timeout: 1500ms"), "{shown}");
 }
 
+/// An installer may stand silent behind its progress for as long as it takes: only what it asks after it is asked. A line that
+/// may ask is shown after the long silence, and the command's limit goes on.
 #[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_question_nobody_answers_ends_the_command_with_a_plain_result() {
-    let on = asking();
-    on.runtime.set_answer_wait(Duration::from_millis(500));
-    let call = on.ask("e1", "'before'; Read-Host 'Name?'");
+#[tokio::test]
+async fn silence_behind_progress_asks_nobody_and_a_line_that_may_ask_holds_no_limit() {
+    let (on, installed, never) = (asking(), Gate::new(), Gate::new());
+    let install =
+        format!("'ready'; [Console]::Write('Preparing: 100.0%'); {}; ''; $s = Read-Host 'Password' -AsSecureString; \"length $($s.Length)\"", installed.wait());
+    let install = on.run("s1", serde_json::json!({ "command": install, "interactive": true, "wait_ms": 600_000 }));
+    let may = format!("'ready'; [Console]::Write('Name: '); {}", never.wait());
+    let may = on.run("s2", serde_json::json!({ "command": may, "interactive": true, "timeout_ms": 50_000 }));
+    on.wrote("task-s1", "ready").await;
+    on.wrote("task-s2", "ready").await;
+    pass(Duration::from_secs(30)).await;
     let prompt = on.prompt("").await;
-    assert_eq!(on.ended(&prompt.id).await.end, PromptEnd::Expired);
-    let shown = result(call).await;
-    assert!(shown.starts_with("Error: [shell-run-failed] [input: expired: the user did not answer within 15 minutes, so the command was ended]"), "{shown}");
-    assert!(shown.contains("before"), "{shown}");
+    assert_eq!((prompt.task_id.as_str(), prompt.question.as_str(), prompt.certainty), ("task-s2", "Name:", PromptCertainty::Maybe));
+    let waiting = on.runtime.get_by_id("task-s2").unwrap().render(false, None);
+    assert!(waiting.contains("input: may be waiting for the user"), "{waiting}");
+    pass(Duration::from_secs(20)).await;
+    let shown = result(may).await;
+    assert!(shown.contains("[timeout: 50000ms"), "{shown}");
+    installed.open().await;
+    let password = on.prompt(&prompt.id).await;
+    assert_eq!(
+        (password.id.as_str(), password.kind, password.certainty),
+        ("task-s1:2", PromptKind::Password, PromptCertainty::Asked),
+        "the progress was asked"
+    );
+    on.reply(&password.id, secret("hunter2")).await.unwrap();
+    let shown = result(install).await;
+    assert!(shown.contains("length 7"), "{shown}");
 }
 
+/// The deadlines stand still for a quarter of an hour; the question stays open after it, until the command's own limit.
 #[cfg(windows)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_closed_prompt_does_not_come_back_and_the_command_goes_to_the_background() {
+#[tokio::test]
+async fn a_question_nobody_answers_ends_nothing_and_the_owner_is_told_once() {
+    const QUARTER: Duration = Duration::from_secs(15 * 60);
     let on = asking();
-    let call = on.run("x1", serde_json::json!({ "command": "Read-Host 'Name?'", "interactive": true, "wait_ms": 4000 }));
+    let run = |call: &str, limit: u64| {
+        let command = "$a = Read-Host 'Name?'; \"got $a\"";
+        on.run(call, serde_json::json!({ "command": command, "interactive": true, "background": true, "timeout_ms": limit }))
+    };
+    result(run("e1", 0)).await;
+    let prompt = on.prompt("").await;
+    pass(QUARTER).await;
+    let told = on.told_of("task-e1:check-in:").await;
+    assert!(told.contains("has not answered yet") && !told.contains("run limit"), "{told}");
+    let waiting = on.runtime.get_by_id("task-e1").unwrap().render(false, None);
+    assert!(waiting.contains("input: the user has not answered yet; the command still waits"), "{waiting}");
+    pass(QUARTER).await;
+    assert_eq!(on.reply(&prompt.id, text("Ada")).await, Ok(PromptOutcome::Accepted));
+    let done = on.completion("task-e1").await;
+    assert!(done.contains("got Ada") && done.contains("<input>answered by the user</input>"), "{done}");
+    assert_eq!(on.told.0.lock().unwrap().len(), 2, "one check-in and the completion");
+
+    result(run("e2", 60_000)).await;
+    let prompt = on.prompt(&prompt.id).await;
+    pass(QUARTER).await;
+    on.told_of("task-e2:check-in:").await;
+    assert_eq!(on.runtime.prompts().0, [prompt], "its time is over and it stands");
+    pass(Duration::from_secs(60)).await;
+    let done = on.completion("task-e2").await;
+    assert!(done.contains("timed out") && done.contains("<input>the user had not answered when its run limit was reached</input>"), "{done}");
+}
+
+/// Closing a question ends that one: the command no longer holds its call for it, and its next question is asked.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_closed_question_does_not_come_back_and_the_next_one_is_asked() {
+    let (on, goes_on) = (asking(), Gate::new());
+    let command = format!("[Console]::Write('Name? '); {}; [Console]::Write('Sure? [y/n] '); Read-Host", goes_on.wait());
+    let call = on.run("x1", serde_json::json!({ "command": command, "interactive": true, "wait_ms": 60_000 }));
     let prompt = on.prompt("").await;
     assert_eq!(on.reply(&prompt.id, PromptReply::Dismiss).await, Ok(PromptOutcome::Accepted));
+    pass(Duration::from_secs(60)).await;
     let shown = result(call).await;
     assert!(shown.contains("moved to background") && !shown.contains("input:"), "{shown}");
-    assert!(on.runtime.prompts().0.is_empty());
-    on.rig.manager.kill(&ProcessHandle::from("task-x1")).unwrap();
+    goes_on.open().await;
+    let next = on.prompt(&prompt.id).await;
+    assert_eq!((next.id.as_str(), next.kind), ("task-x1:2", PromptKind::YesNo), "the closed one was asked again");
+    on.reply(&next.id, PromptReply::Stop).await.unwrap();
     on.completion("task-x1").await;
 }
 
@@ -387,14 +451,7 @@ async fn an_ordinary_command_found_waiting_is_run_again_interactively_by_a_perso
     on.runtime.check_in_watchers.store(false, std::sync::atomic::Ordering::SeqCst);
     let command = "choice /m Proceed; \"code $LASTEXITCODE\"";
     result(on.run("o1", serde_json::json!({ "command": command, "background": true }))).await;
-    let job = on.runtime.get_by_id("task-o1").unwrap();
-    tokio::time::timeout(LIMIT, async {
-        while !job.viewer_tail_lines(5, 1000).contains("Proceed") {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    on.wrote("task-o1", "Proceed").await;
     for _ in 0..4 {
         on.clock.fetch_add(20_000, std::sync::atomic::Ordering::SeqCst);
         on.runtime.look_for_prompt(&ThreadId::from("t")).await;

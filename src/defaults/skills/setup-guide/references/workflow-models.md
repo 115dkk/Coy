@@ -5,9 +5,9 @@ Read this at the workflow step, before recommending any model or roster.
 ## Model picks
 
 Model lineups change too fast to name models here. Pick from what the user's
-providers offer now: the models and effort levels each signed-in provider
-lists (`status providers`), judged by where a model stands in that provider's
-own lineup.
+providers offer now: the models and effort levels `list_models` gives for each
+signed-in provider, judged by where a model stands in that provider's own
+lineup.
 
 - Use only providers the user is signed in to, and only models their lists
   offer. A subscription sign-in comes first; fall back to a provider billed by

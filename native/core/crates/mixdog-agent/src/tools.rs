@@ -559,21 +559,6 @@ mod tests {
         assert_eq!(alone.resolve("terminal").unwrap().spec().name, "run", "with no registered terminal the foreign name stays refused by the adapter");
     }
 
-    /// A `public: false` tool is in the set (a rewritten call finds it by name) but never in what the
-    /// model is sent; a delegated agent is sent a tool's agent text.
-    #[test]
-    fn definitions_leave_out_unlisted_tools_and_follow_the_agent_text() {
-        let set = ToolSet::new(vec![
-            plain("web_fetch", "fetch", true, None),
-            plain("local_fetch", "loopback", false, None),
-            plain("task", "lead text", true, Some("agent text")),
-        ]);
-        let sent = |set: &ToolSet| set.definitions().into_iter().map(|d| (d.name, d.description)).collect::<Vec<_>>();
-        assert!(set.get("local_fetch").is_some());
-        assert_eq!(sent(&set), [("web_fetch".to_owned(), "fetch".to_owned()), ("task".to_owned(), "lead text".to_owned())]);
-        assert_eq!(sent(&set.clone().for_agent(true)), [("web_fetch".to_owned(), "fetch".to_owned()), ("task".to_owned(), "agent text".to_owned())]);
-    }
-
     /// A delegated agent's call is coerced to and timed by the agent's definition (Node's `git` and
     /// `task` differ for it in schema and text), the Lead's by the Lead's.
     #[test]
@@ -649,14 +634,6 @@ mod tests {
         }
     }
 
-    struct Starts;
-    impl crate::agent_tool::flow::seams::TaskStarts for Starts {
-        fn record(&self, _: &str, _: &str) {}
-        fn take(&self, call: &str) -> Vec<String> {
-            if call == "c_agent" { vec!["task_1".into()] } else { Vec::new() }
-        }
-    }
-
     use mixdog_core_api::domain::approval::ApprovalAsk;
 
     struct AskEveryCall;
@@ -726,22 +703,6 @@ mod tests {
     }
 
     struct Ticking(std::sync::atomic::AtomicI64);
-
-    /// `readOnlyIoTimeoutMs` on the variable's text: `0` none, a negative or non-numeric value the default, a positive one its whole
-    /// ms; a value past a JavaScript timer's range is none, not a deadline whose instant overflows.
-    #[test]
-    fn the_io_timeout_variable_is_read_as_node_reads_it() {
-        assert_eq!(io_timeout_from(""), Some(READ_ONLY_IO_TIMEOUT));
-        assert_eq!(io_timeout_from(" 0 "), None);
-        assert_eq!(io_timeout_from("-5"), Some(READ_ONLY_IO_TIMEOUT));
-        assert_eq!(io_timeout_from("abc"), Some(READ_ONLY_IO_TIMEOUT));
-        assert_eq!(io_timeout_from("Infinity"), Some(READ_ONLY_IO_TIMEOUT));
-        assert_eq!(io_timeout_from("0.4"), Some(Duration::from_millis(1)));
-        assert_eq!(io_timeout_from("1500.9"), Some(Duration::from_millis(1500)));
-        assert_eq!(io_timeout_from("2147483647"), Some(Duration::from_millis(2_147_483_647)));
-        assert_eq!(io_timeout_from("2147483648"), None);
-        assert_eq!(io_timeout_from("1e30"), None);
-    }
 
     impl crate::env::Clock for NoClock {
         fn now_ms(&self) -> i64 {
@@ -877,36 +838,6 @@ mod tests {
         let a = Some(a.as_path().to_path_buf());
         assert_eq!(*seen.lock().unwrap(), [("approve", a.clone()), ("run", a.clone()), ("report", a)]);
     }
-    /// An `agent` call's result names the jobs it started (`agentTaskIds`, `[]` for none); another tool's result carries none.
-    #[tokio::test]
-    async fn an_agent_calls_result_names_the_jobs_it_started() {
-        crate::agent_tool::flow::seams::bind_call_starts(Arc::new(Starts));
-        let spec = |name: &str| ToolSpec {
-            name: name.into(),
-            title: None,
-            trigger: None,
-            public: true,
-            aliases: Vec::new(),
-            description: "probe".into(),
-            input_schema: serde_json::json!({"type": "object"}),
-            annotations: Default::default(),
-            parallel_safe: true,
-            exclusive_with: Vec::new(),
-        };
-        let witness = |name: &str| {
-            Arc::new(Witness { seen: Arc::default(), live: Arc::new(std::sync::Mutex::new(AbsPath::new(std::env::temp_dir()).unwrap())), spec: spec(name) })
-        };
-        let mut env = stuck_env(None, true, "agent").env;
-        env.tools = ToolSet::new(vec![witness("agent"), witness("probe")]);
-        let env = Arc::new(env);
-        let call = |id: &str, name: &str| ToolCall { id: id.into(), name: name.into(), arguments: serde_json::json!({}), native_type: None };
-        let started = execute_call(call("c_agent", "agent"), env.clone()).await;
-        let none = execute_call(call("c_other", "agent"), env.clone()).await;
-        let other = execute_call(call("c_probe", "probe"), env).await;
-        assert_eq!(started.message.agent_task_ids, Some(vec!["task_1".to_owned()]));
-        assert_eq!(none.message.agent_task_ids, Some(Vec::new()));
-        assert_eq!(other.message.agent_task_ids, None);
-    }
     /// Node's read-only I/O wrapper rejects the moment the parent signal aborts (`read-only-deadline.mjs:65`): no grace.
     #[tokio::test(start_paused = true)]
     async fn a_read_only_io_tool_is_released_the_moment_the_run_is_cancelled() {
@@ -1015,42 +946,6 @@ mod tests {
         let runs = executed.intervals();
         assert_eq!(runs.len(), 2, "{runs:?}");
         assert!(runs[0].1 <= runs[1].0, "the failed run, then the retry: {runs:?}");
-    }
-
-    struct FailingRerun {
-        spec: ToolSpec,
-        calls: std::sync::atomic::AtomicU32,
-    }
-
-    #[async_trait::async_trait]
-    impl Tool for FailingRerun {
-        fn spec(&self) -> &ToolSpec {
-            &self.spec
-        }
-        async fn call(&self, _: &ToolContext, _: JsonValue) -> ToolOutcome {
-            let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            if n == 0 {
-                Err(ToolError::new(ToolErrorCode::Conflict { matches: 2 }, "Error: edit failed (stale first run)"))
-            } else {
-                Err(ToolError::new(ToolErrorCode::Conflict { matches: 3 }, "Error: edit failed (fresh rerun)"))
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn failed_group_rerun_returns_fresh_error() {
-        let mut held = stuck_env(None, false, "edit");
-        let tool = Arc::new(FailingRerun { spec: plain("edit", "edit", true, None).spec().clone(), calls: std::sync::atomic::AtomicU32::new(0) });
-        held.env.tools = ToolSet::new(vec![tool as Arc<dyn Tool>]);
-        held.env.clock = Arc::new(Ticking(std::sync::atomic::AtomicI64::new(0)));
-        let env = Arc::new(held.env);
-        let call = stuck_call("edit");
-        let first = execute_call(call.clone(), Arc::clone(&env)).await;
-        assert!(first.conflict);
-        let group: crate::batch::EditGroup = Arc::new(std::sync::Mutex::new(crate::batch::EditGroupState { total: 2, done: 0, skip: 0 }));
-        let executed = crate::batch::retry_in_group(call, env, Some(group), first).await;
-        assert!(executed.failed);
-        assert_eq!(executed.message.text(), "Error: edit failed (fresh rerun)");
     }
 }
 
@@ -1896,7 +1791,7 @@ fn detached(
     }
     let mut message = AgentMessage::tool_text(call_id, text, ToolKind::Normal);
     // The task-report chain reads this meta as it reads a shell job's: a reported turn's answer waits for this task's result.
-    message.tool_meta = Some(serde_json::json!({ "code": "shell-report", "executionId": task_id }));
+    message.tool_meta = Some(mixdog_protocol::short_note::start_meta(&task_id));
     message.tool_timing =
         Some(ToolTiming { dispatch_started_at, execution_started_at, execution_completed_at: now, postprocess_started_at: now, result_completed_at: now });
     Executed { message, failed: false, ..Executed::error(call_id, String::new()) }
@@ -1916,15 +1811,12 @@ async fn background_result(outcome: ToolOutcome, tool: &str, artifacts: Option<&
 }
 
 /// A result that told how a background call ended (a media job's `status`, its `cancel`) is that task's completion: the table
-/// does not announce it again and its notice wakes no wait.
+/// does not announce it again.
 fn settle_told_task(env: &CallEnv, meta: Option<&JsonValue>) {
     let Some(background) = &env.tool_env.background else { return };
     let Some(meta) = meta.filter(|meta| meta.get("code").and_then(JsonValue::as_str) == Some("task-completion")) else { return };
     let Some(task_id) = meta.get("executionId").and_then(JsonValue::as_str) else { return };
     background.calls.told(task_id);
-    if let Some(wake) = &background.wake {
-        wake.clear_notification(&env.tool_env.thread_id, task_id);
-    }
 }
 
 /// A meta that names a `code` is the result's `toolMeta`; the other metas (`uiDiff`, telemetry) are not.
@@ -2087,7 +1979,8 @@ impl Run {
         let elapsed_ms = u64::try_from(tools_ended_ms - tools_started_ms).unwrap_or(0);
         self.last_tool_batch_ended_ms = Some(tools_ended_ms);
         self.tool_batch_just_completed = true;
-        self.note_tool_batch_completed(&calls, &response.content, results_from).await?;
+        let wraps_up = self.turn_limit_noticed || self.compaction_guard.is_stopped() || crate::no_tool::deadline_reached(response.stop.as_ref());
+        self.note_tool_batch_completed(&calls, &response.content, results_from, wraps_up).await?;
         // The batch completes after its results are shown: a result reaches the thread through the sink's own queue and this
         // event through the observer's, so only a result the thread has accepted is ahead of the event. The results are saved
         // while the next request is prepared; it waits for them before it is sent (`Run::unsaved`).

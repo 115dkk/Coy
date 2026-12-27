@@ -3,6 +3,7 @@
 //! (`SessionFork`) and the route resolver (`SummaryRoutes`) from the run's own rows, archive and
 //! blobs plus what the session side supplies ([`CompactionWorld`]).
 
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,12 +11,14 @@ use mixdog_agent::boundary::CompactSettings;
 use mixdog_agent::compact::compactor::{FreshCompactor, FreshParts, HandoffSource, PlannedHandoff, SessionCompactor, TriggerSeams};
 use mixdog_agent::compact::dropped::Redactor;
 use mixdog_agent::compact::estimate::MediaMeter;
+use mixdog_agent::compact::file_restore::{DiskFileRestorer, FileRestorer, IndexOnlyFileRestorer, SessionReads};
 use mixdog_agent::compact::fresh::AttachmentSeam;
 use mixdog_agent::compact::summary_run::SummaryMode;
 use mixdog_agent::compact::triggers::ToolMediaMeter;
 use mixdog_agent::env::{Clock, Compactor};
 use mixdog_core_api::ids::ThreadId;
 use mixdog_protocol::ProviderId;
+use mixdog_rt::{InLane, InteractiveIo};
 use mixdog_store::schema::record::Header;
 use serde_json::Value;
 
@@ -23,6 +26,7 @@ use mixdog_agent::compact::execution_tail::MessageRows;
 use mixdog_agent::message::AgentMessage;
 
 use super::assemble::CompactorInput;
+use super::attachment_placement::ReadAccess;
 use super::attachment_reference::ReferencedMedia;
 use super::host_seams::CompactorSource;
 use super::message_row::{message_of, row_of};
@@ -69,16 +73,44 @@ pub trait CompactionWorld: Send + Sync + 'static {
     fn retire_fork(&self, thread: &ThreadId);
 }
 
+/// What bringing files back from disk after a compaction needs of the process.
+pub struct FileRestore {
+    pub io: mixdog_rt::InteractiveIo,
+    /// How the session's own `read` answers a path.
+    pub access: Arc<dyn ReadAccess>,
+    /// `sensitive_scopes(&[home, mixdog home, data dir])`: files under them are never restored.
+    pub secrets: Arc<Vec<Vec<String>>>,
+}
+
+/// The files a compaction of `thread` may bring back: those its `read` opens unasked, credentials never.
+struct ThreadReads {
+    thread: ThreadId,
+    access: Arc<dyn ReadAccess>,
+    secrets: Arc<Vec<Vec<String>>>,
+}
+
+#[async_trait]
+impl SessionReads for ThreadReads {
+    /// What cannot be told, as of a session that is not loaded, is not read.
+    async fn may_read(&self, path: &Path) -> bool {
+        self.access.may_read(&self.thread, &path.to_string_lossy()).await == Some(true)
+    }
+
+    fn holds_secrets(&self, _lane: &InLane<InteractiveIo>, path: &Path) -> bool {
+        mixdog_workspace::sensitive::is_sensitive(path, &self.secrets)
+    }
+}
+
 pub struct SessionCompactors {
     world: Arc<dyn CompactionWorld>,
     clock: Arc<dyn Clock>,
     skills: Option<(Arc<mixdog_mcp::skill_catalog::SkillCatalog>, Arc<super::skill_session::HeaderSkillArm>)>,
-    file_restore_io: Option<mixdog_rt::InteractiveIo>,
+    file_restore: Option<FileRestore>,
 }
 
 impl SessionCompactors {
     pub fn new(world: Arc<dyn CompactionWorld>, clock: Arc<dyn Clock>) -> Self {
-        Self { world, clock, skills: None, file_restore_io: None }
+        Self { world, clock, skills: None, file_restore: None }
     }
 
     pub fn with_skills(mut self, catalog: Arc<mixdog_mcp::skill_catalog::SkillCatalog>, arm: Arc<super::skill_session::HeaderSkillArm>) -> Self {
@@ -86,8 +118,8 @@ impl SessionCompactors {
         self
     }
 
-    pub fn with_file_restore_io(mut self, io: mixdog_rt::InteractiveIo) -> Self {
-        self.file_restore_io = Some(io);
+    pub fn with_file_restore(mut self, restore: FileRestore) -> Self {
+        self.file_restore = Some(restore);
         self
     }
 }
@@ -151,13 +183,12 @@ impl SessionCompactors {
             file_restore: {
                 let cwd = super::resume_tools::header_cwd(header);
                 let cwd = (!cwd.as_os_str().is_empty()).then_some(cwd);
-                match self.file_restore_io {
-                    Some(io) => Some(Arc::new(mixdog_agent::compact::file_restore::DiskFileRestorer::new(cwd, io))
-                        as Arc<dyn mixdog_agent::compact::file_restore::FileRestorer>),
-                    None => cwd.map(|cwd| {
-                        Arc::new(mixdog_agent::compact::file_restore::IndexOnlyFileRestorer::new(cwd))
-                            as Arc<dyn mixdog_agent::compact::file_restore::FileRestorer>
-                    }),
+                match &self.file_restore {
+                    Some(restore) => {
+                        let reads = Arc::new(ThreadReads { thread: thread.clone(), access: restore.access.clone(), secrets: restore.secrets.clone() });
+                        Some(Arc::new(DiskFileRestorer::new(cwd, restore.io, reads)) as Arc<dyn FileRestorer>)
+                    }
+                    None => cwd.map(|cwd| Arc::new(IndexOnlyFileRestorer::new(cwd)) as Arc<dyn FileRestorer>),
                 }
             },
         });
@@ -192,270 +223,49 @@ impl MessageRows for CompactionRows {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
-    use async_trait::async_trait;
-    use mixdog_agent::compact::estimate::PartMeter;
-    use mixdog_agent::compact::summary_run::{SummaryCall, SummaryFailure, SummaryResponse, SummaryRoute, SummarySender};
-    use mixdog_agent::message::AgentMessage;
-    use mixdog_agent::offload::{Artifact, ArtifactStore};
-    use mixdog_core_api::domain::provider::{Content, ContentPart};
-    use mixdog_protocol::message_class::user_text::{Blobs, ReadError};
-    use serde_json::json;
+    use mixdog_agent::compact::file_restore::DiskReadOutcome;
+    use mixdog_rt::{CancellationToken, LaneToken};
 
     use super::*;
-    use crate::run_host::summary_routes::{MaintainerRoute, SessionRoute};
-    use mixdog_core_session::session::StoredRows;
 
-    struct TextOnly;
-    impl MediaMeter for TextOnly {
-        fn part(&self, part: &ContentPart) -> PartMeter {
-            panic!("media part in a text-only session: {part:?}")
-        }
+    /// How a session's `read` answers: refuses `denied.rs`, and is not known at all where the session is not loaded.
+    struct Answers {
+        loaded: bool,
     }
-    struct NoMedia;
-    impl ToolMediaMeter for NoMedia {
-        fn bytes(&self, _: &Content, _: bool) -> u64 {
-            0
-        }
-        fn count(&self, _: &Content, _: bool) -> u64 {
-            0
-        }
-    }
-    struct NoAttachments;
+
     #[async_trait]
-    impl AttachmentSeam for NoAttachments {
-        async fn reference_media(&self, message: &AgentMessage) -> AgentMessage {
-            message.clone()
-        }
-        fn has_referencable_media(&self, _: &AgentMessage) -> bool {
-            false
-        }
-        fn attachment_tokens(&self, _: &AgentMessage) -> u64 {
-            0
-        }
-    }
-    struct NoRedaction;
-    impl Redactor for NoRedaction {
-        fn redact(&self, rows: Vec<Value>) -> Vec<Value> {
-            rows
-        }
-    }
-    struct Quiet;
-    #[async_trait]
-    impl SummarySender for Quiet {
-        async fn send(&self, _: &str, _: &str, _: &SummaryCall) -> Result<SummaryResponse, SummaryFailure> {
-            unreachable!()
-        }
-    }
-    struct Host;
-    #[async_trait]
-    impl SummaryHost for Host {
-        fn session(&self) -> SessionRoute {
-            SessionRoute { provider: "openai".into(), model: "gpt-5".into(), context_window: Some(200_000), summary_model: None, account: None }
-        }
-        fn maintainer_routes(&self) -> Vec<MaintainerRoute> {
-            Vec::new()
-        }
-        async fn provider_ready(&self, _: &str, _: bool) -> Result<bool, SummaryFailure> {
-            Ok(true)
-        }
-        fn whole_window(&self, _: &str, _: &str) -> u64 {
-            200_000
-        }
-        fn calibration(&self, _: &str, _: &str) -> f64 {
-            1.0
-        }
-        fn sender(&self, _: &str, _: Option<&str>, _: Option<Value>) -> Arc<dyn SummarySender> {
-            Arc::new(Quiet)
-        }
-        async fn saved_catalog(&self, _: &str) -> Option<Vec<Value>> {
-            None
-        }
-    }
-    struct NoSend;
-    #[async_trait]
-    impl ForkSender for NoSend {
-        async fn send(&self, _: &SummaryRoute, _: bool) -> Result<SummaryResponse, SummaryFailure> {
-            unreachable!()
-        }
-    }
-    struct Archive;
-    #[async_trait]
-    impl ArtifactStore for Archive {
-        async fn persist(&self, _: &str) -> Option<Artifact> {
-            None
-        }
-        async fn preview(&self, _: &str) -> Option<Artifact> {
-            None
-        }
-    }
-    struct NoBlobs;
-    impl Blobs for NoBlobs {
-        fn text_within(&self, _: &str, _: u64) -> Result<Option<String>, ReadError> {
-            Ok(None)
-        }
-    }
-    #[async_trait]
-    impl mixdog_agent::compact::blob_reads::BlobReads for NoBlobs {
-        async fn read_with(&self, work: mixdog_agent::compact::blob_reads::StoreWork) -> Result<(), mixdog_agent::compact::blob_reads::StoreUnavailable> {
-            work(self);
-            Ok(())
-        }
-    }
-    struct Fixed;
-    impl Clock for Fixed {
-        fn now_ms(&self) -> i64 {
-            0
+    impl ReadAccess for Answers {
+        async fn may_read(&self, _: &ThreadId, path: &str) -> Option<bool> {
+            self.loaded.then(|| !path.ends_with("denied.rs"))
         }
     }
 
-    struct World {
-        compaction: Option<Value>,
-        asked: Mutex<Vec<String>>,
-        retired: Mutex<Vec<String>>,
-    }
-    #[async_trait]
-    impl CompactionWorld for World {
-        async fn facts(&self, thread: &ThreadId, _: &Header, _: &[Value], _: &CompactSettings) -> CompactionFacts {
-            self.asked.lock().unwrap().push(thread.as_str().to_owned());
-            CompactionFacts {
-                media: Arc::new(TextOnly),
-                tool_media: Arc::new(NoMedia),
-                native_pdf: false,
-                attachments: Arc::new(NoAttachments),
-                sent_media: None,
-                redactor: Arc::new(NoRedaction),
-                summary: Arc::new(Host),
-                saved_request: None,
-                fork_sender: Arc::new(NoSend),
+    /// What a compaction puts into a conversation without being asked: only a file the session's own `read` opens unasked, and
+    /// never one that holds credentials, whatever `read` says.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_file_comes_back_only_where_read_opens_it_unasked_and_never_a_secret() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = mixdog_workspace::pathguard::canonical(dir.path()).unwrap();
+        let (base, tokens) = (root.clone(), mixdog_rt::testing::tokens());
+        let written = tokens.durability_io.submit(&CancellationToken::new(), move |lane| {
+            for name in ["open.rs", "denied.rs", ".env", "server.pem", "id_ed25519", ".npmrc"] {
+                mixdog_statefile::append_file(lane, &base.join(name), b"content\n").unwrap();
             }
-        }
-        fn compaction_config(&self) -> Option<Value> {
-            self.compaction.clone()
-        }
-        fn retire_fork(&self, thread: &ThreadId) {
-            self.retired.lock().unwrap().push(thread.as_str().to_owned());
-        }
-    }
-
-    fn source(compaction: Option<Value>) -> (SessionCompactors, Arc<World>) {
-        let world = Arc::new(World { compaction, asked: Mutex::new(Vec::new()), retired: Mutex::new(Vec::new()) });
-        (SessionCompactors::new(world.clone(), Arc::new(Fixed)), world)
-    }
-
-    fn header(provider: &str, compaction: Value) -> Header {
-        let Value::Object(header) = json!({ "provider": provider, "compaction": compaction }) else { unreachable!() };
-        header
-    }
-
-    fn input(window: Option<u64>, rows: &Arc<StoredRows>) -> CompactorInput {
-        CompactorInput {
-            settings: CompactSettings {
-                context_window: window,
-                request_reserve_tokens: 1_200,
-                configured_reserve_tokens: 800,
-                token_calibration: 1.25,
-                ..CompactSettings::default()
-            },
-            rows: rows.clone(),
-            archive: Arc::new(Archive),
-            blobs: Arc::new(NoBlobs),
-        }
-    }
-
-    fn thread() -> ThreadId {
-        ThreadId::from("sess_a".to_owned())
-    }
-
-    /// A one-line conversation: only a session whose summary threshold is the floor summarizes it.
-    fn short() -> Vec<AgentMessage> {
-        vec![AgentMessage::user("hello"), AgentMessage::assistant("hi", Vec::new())]
-    }
-
-    #[tokio::test]
-    async fn a_session_with_a_boundary_gets_a_compactor_sized_by_its_settings_and_without_one_none() {
-        let rows = Arc::new(StoredRows::new());
-        let (compactors, world) = source(None);
-        let header = header("openai", json!({}));
-        let compactor = compactors.compactor(&thread(), &header, &[], input(Some(200_000), &rows)).await.expect("a compactor");
-        assert!(compactor.estimate_tokens(&short()) > 0);
-        assert!(compactors.compactor(&thread(), &header, &[], input(None, &rows)).await.is_none(), "no window, no policy");
-        assert_eq!(*world.asked.lock().unwrap(), ["sess_a", "sess_a"]);
-    }
-
-    /// The summary threshold is the session's `positiveInt(conversationThresholdTokens)`: 1
-    /// summarizes a short chat, a non-positive or absent one is the window's default.
-    #[tokio::test]
-    async fn the_summary_threshold_is_the_sessions_conversation_threshold() {
-        let rows = Arc::new(StoredRows::new());
-        let (compactors, _) = source(None);
-        let triggered = |compaction: Value| {
-            let (compactors, rows) = (&compactors, &rows);
-            async move {
-                let compactor = compactors.fresh(&thread(), &header("openai", compaction), &[], input(Some(200_000), rows)).await.unwrap().0;
-                compactor.summary.as_ref().unwrap().triggered(compactor.estimate_tokens(&short()))
-            }
+            mixdog_statefile::append_file(lane, &base.join("data.bin2"), b"\x00\x01\x02").unwrap();
+        });
+        written.unwrap().await.unwrap();
+        let restorer = |loaded| {
+            let reads = ThreadReads { thread: ThreadId::from("sess_a"), access: Arc::new(Answers { loaded }), secrets: Arc::default() };
+            DiskFileRestorer::new(Some(root.clone()), tokens.interactive_io, Arc::new(reads))
         };
-        assert!(triggered(json!({ "conversationThresholdTokens": 1 })).await);
-        assert!(triggered(json!({ "conversationThresholdTokens": "1.9" })).await, "floor of the number, as positiveInt");
-        for default in [
-            json!({}),
-            json!({ "conversationThresholdTokens": 0 }),
-            json!({ "conversationThresholdTokens": "x" }),
-            json!({ "conversationThresholdTokens": null }),
-        ] {
-            assert!(!triggered(default.clone()).await, "{default}");
+        let open = restorer(true);
+        assert!(matches!(open.read_slice("open.rs", None, None, 1_000).await, DiskReadOutcome::Content(slice) if slice.body == "content"));
+        assert_eq!(open.read_slice("gone.rs", None, None, 1_000).await, DiskReadOutcome::Deleted);
+        // Only Windows takes two leading slashes for another machine's share; elsewhere they name a local file.
+        let share = cfg!(windows).then_some("//host/share/open.rs");
+        for refused in ["denied.rs", ".env", "server.pem", "id_ed25519", ".npmrc", "data.bin2"].into_iter().chain(share) {
+            assert_eq!(open.read_slice(refused, None, None, 1_000).await, DiskReadOutcome::Unavailable, "{refused}");
         }
-    }
-
-    #[tokio::test]
-    async fn the_replay_owner_is_the_sessions_provider_and_the_rows_are_the_runs_own() {
-        let rows = Arc::new(StoredRows::new());
-        let (compactors, _) = source(None);
-        let compactor = compactors.fresh(&thread(), &header(" anthropic ", json!({})), &[], input(Some(200_000), &rows)).await.unwrap().0;
-        assert_eq!(compactor.parts.replay_owner, ProviderId::from("anthropic"));
-        // A message the run holds reads as its stored row; one the compaction rewrote reads as itself.
-        let body = json!({ "role": "tool", "toolCallId": "c1", "content": "full body", "meta": { "transcript": { "messageId": "m1" } } });
-        let held = super::message_of(&body).unwrap();
-        rows.record(&held, body.clone());
-        assert_eq!(compactor.parts.rows.row(&held), body);
-        let mut shed = held.clone();
-        shed.message.content = mixdog_core_api::domain::provider::Content::Text("[archived]".into());
-        assert_eq!(compactor.parts.rows.row(&shed)["content"], json!("[archived]"));
-    }
-
-    #[test]
-    fn the_summary_mode_reads_the_saved_config_as_nodes_normalizer_does() {
-        let cases = [
-            (None, SummaryMode::Smart),
-            (Some(json!({})), SummaryMode::Smart),
-            (Some(json!({ "summaryMode": "maintainer" })), SummaryMode::Maintainer),
-            (Some(json!({ "summaryMode": "self" })), SummaryMode::Session),
-            (Some(json!({ "summaryMode": "bogus", "useMaintainer": false })), SummaryMode::Session),
-            (Some(json!({ "useMaintainer": false })), SummaryMode::Session),
-            (Some(json!({ "useMaintainer": true })), SummaryMode::Smart),
-            (Some(json!({ "useMaintainer": "false" })), SummaryMode::Smart),
-            (Some(json!({ "summaryMode": "smart", "useMaintainer": false })), SummaryMode::Smart),
-        ];
-        for (config, want) in cases {
-            assert_eq!(summary_mode(config.as_ref()), want, "{config:?}");
-        }
-    }
-
-    #[tokio::test]
-    async fn the_index_gets_the_header_cwd_without_disk_access_when_no_io_lane_is_wired() {
-        let rows = Arc::new(StoredRows::new());
-        let (compactors, _) = source(None);
-        let mut with_cwd = header("openai", json!({}));
-        with_cwd.insert("cwd".into(), json!("/workspace/project"));
-        let compactor = compactors.fresh(&thread(), &with_cwd, &[], input(Some(200_000), &rows)).await.unwrap().0;
-        let restorer = compactor.parts.file_restore.as_ref().expect("index-only restorer carries header cwd");
-        assert_eq!(restorer.cwd(), Some(std::path::Path::new("/workspace/project")));
-        assert!(!restorer.reads_disk());
-
-        let without_cwd = header("openai", json!({}));
-        let compactor = compactors.fresh(&thread(), &without_cwd, &[], input(Some(200_000), &rows)).await.unwrap().0;
-        assert!(compactor.parts.file_restore.is_none());
+        assert_eq!(restorer(false).read_slice("open.rs", None, None, 1_000).await, DiskReadOutcome::Unavailable, "a session not loaded");
     }
 }

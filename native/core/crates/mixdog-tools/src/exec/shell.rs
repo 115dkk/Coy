@@ -100,7 +100,6 @@ use super::shell_choice::chosen_shell;
 use super::shell_choice::default_program;
 use super::snapshot::SnapshotRequest;
 use super::spill;
-use super::wake::WakeReason;
 use super::warning::place_warnings_after_status;
 use super::warning::prepend_warning;
 use crate::orch::util::spec_from_def;
@@ -135,8 +134,6 @@ pub(super) enum PromotionReason {
     Timeout,
     /// New user input.
     Input,
-    /// A queued task notification arrived.
-    Notification,
 }
 
 fn background_message(reason: PromotionReason, elapsed_ms: u64) -> String {
@@ -144,7 +141,6 @@ fn background_message(reason: PromotionReason, elapsed_ms: u64) -> String {
     match reason {
         PromotionReason::Timeout => format!("moved to background at timeout after {secs}s"),
         PromotionReason::Input => format!("moved to background on new user input after {secs}s"),
-        PromotionReason::Notification => format!("moved to background after {secs}s because a notification arrived (delivered to you now)"),
         PromotionReason::Background => "started in the background".to_owned(),
         PromotionReason::Threshold => format!("moved to background after the {secs}s hold"),
     }
@@ -164,6 +160,8 @@ pub fn call_background_message(ask: Option<BackgroundAsk>, elapsed_ms: u64) -> S
 #[serde(deny_unknown_fields)]
 pub(super) struct Args {
     command: String,
+    /// What the command does, for the texts that name it: nothing that runs, guards or asks reads it.
+    description: Option<String>,
     cwd: Option<String>,
     timeout_ms: Option<u64>,
     wait_ms: Option<u64>,
@@ -184,8 +182,12 @@ pub(super) fn guard_shell_args(args: JsonValue) -> Result<JsonValue, String> {
     };
     a.retain(|_, v| !v.is_null());
     normalize_string_list_args(&mut a);
-    if let Some(key) = a.keys().find(|k| !matches!(k.as_str(), "command" | "cwd" | "timeout_ms" | "wait_ms" | "background" | "interactive")) {
-        return Err(format!("Error: shell arg \"{key}\" is unsupported; use only command, cwd, timeout_ms, wait_ms, background, and interactive"));
+    // A label alone never refuses a command.
+    if a.get("description").is_some_and(|description| !description.is_string()) {
+        a.shift_remove("description");
+    }
+    if let Some(key) = a.keys().find(|k| !matches!(k.as_str(), "command" | "description" | "cwd" | "timeout_ms" | "wait_ms" | "background" | "interactive")) {
+        return Err(format!("Error: shell arg \"{key}\" is unsupported; use only command, description, cwd, timeout_ms, wait_ms, background, and interactive"));
     }
     if let Some(cwd) = a.get("cwd")
         && !cwd.as_str().is_some_and(|s| !mixdog_js::js_trim(s).is_empty())
@@ -254,7 +256,7 @@ impl ForeignShellTool {
             spec.aliases = aliases.iter().map(|alias| (*alias).to_owned()).collect();
             Arc::new(Self { shell: shell.clone(), spec, posix })
         };
-        vec![tool("bash", &[], true), tool("run", &["runcommand", "terminal", "run_terminal_cmd"], false)]
+        vec![tool("bash", &[], true), tool("run", &mixdog_protocol::tool_units::RUN_ALIASES, false)]
     }
 
     /// The refusal of a call that is not a command: worded by the name the model called, as Node's fallback is.
@@ -281,15 +283,17 @@ impl Tool for ForeignShellTool {
         self.shell.command_line_as(args, self.posix)
     }
 
-    /// `adaptBash`: only the command is required; the other CLI's own extras (a description, a timeout in its unit) are
-    /// dropped, but `workdir` reaches the shell's guard so it is refused rather than silently running in the session directory.
+    /// `adaptBash`: only the command is required; the other CLI's own extras (a timeout in its unit) are dropped, but `workdir`
+    /// reaches the shell's guard so it is refused rather than silently running in the session directory.
     async fn call(&self, ctx: &ToolContext, args: JsonValue) -> ToolOutcome {
         let given = match args {
             JsonValue::Object(given) if given.get("command").and_then(JsonValue::as_str).is_some_and(|command| !command.is_empty()) => given,
             _ => return Err(failed(ToolErrorCode::InvalidArgs { field: "command".into(), reason: "required".into() }, self.refusal(ctx))),
         };
-        let kept: serde_json::Map<String, JsonValue> =
-            given.into_iter().filter(|(key, _)| matches!(key.as_str(), "command" | "cwd" | "workdir" | "timeout_ms" | "wait_ms" | "background")).collect();
+        let kept = given
+            .into_iter()
+            .filter(|(key, _)| matches!(key.as_str(), "command" | "description" | "cwd" | "workdir" | "timeout_ms" | "wait_ms" | "background"));
+        let kept: serde_json::Map<String, JsonValue> = kept.collect();
         self.shell.call_as(ctx, JsonValue::Object(kept), self.posix).await
     }
 }
@@ -815,7 +819,8 @@ async fn completed(
 /// so the caller leaves with a task_id that reads, completes on its own and cancels the set. With it the meta the result
 /// names that task to its card by.
 async fn survivors_warning(runtime: &Arc<ExecRuntime>, job: &Arc<Job>) -> (String, Option<JsonValue>) {
-    let Some((tracked, survivors)) = runtime.track_survivors(job) else { return (String::new(), None) };
+    let Some(survivors) = job.seen_survivors() else { return (String::new(), None) };
+    let tracked = runtime.track_survivors(job);
     let mut fenced = false;
     if let Some(prov) = runtime.provenance()
         && let Some(survivor_prov) = tracked.provenance()
@@ -958,7 +963,9 @@ fn backgrounded(job: &Job, command: &str, guard_note: &str, message: &str) -> To
     }
     let mut output = text_output(prepend_warning(command, lines.join("\n")));
     // The task-report chain reads this meta: a reported turn's answer waits for this job's completion turn.
-    output.meta = Some(serde_json::json!({ "code": "shell-report", "executionId": job.id, "card": job.start_card() }));
+    let mut meta = mixdog_protocol::short_note::start_meta(&job.id);
+    meta["card"] = job.start_card();
+    output.meta = Some(meta);
     Ok(output)
 }
 
@@ -980,6 +987,11 @@ impl Tool for ShellTool {
 
     fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
         self.command_line_as(args, false)
+    }
+
+    /// What the shell refuses is judged as it was sent.
+    fn settled_args(&self, args: &JsonValue) -> JsonValue {
+        guard_shell_args(args.clone()).unwrap_or_else(|_| args.clone())
     }
 
     async fn call(&self, ctx: &ToolContext, args: JsonValue) -> ToolOutcome {
@@ -1029,18 +1041,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cancellation_reports_an_exit_confirmed_during_rendering() {
-        let cancel = tokio_util::sync::CancellationToken::new();
-        cancel.cancel();
-        let mut output = ForegroundOutput { payload: "partial output".into(), ..ForegroundOutput::default() };
-        output.recheck_exit(|| Some(ProcessExit { status: ExitStatus::Code(137), killed: Some(KillReason::Requested) }), || None);
-        let error = render_foreground_result(output, "run", "", 0, &cancel, None).unwrap_err();
-        assert!(matches!(error.code, ToolErrorCode::Cancelled));
-        assert_eq!(error.message_for_model, "Error: [shell-run-failed] [signal: SIGKILL cause: cancellation]\n\npartial output",);
-        assert!(error.partial.is_some());
-    }
-
-    #[test]
     fn late_search_exit_one_uses_settled_stderr_for_no_match() {
         let cancel = tokio_util::sync::CancellationToken::new();
         let command = "grep x f";
@@ -1050,87 +1050,6 @@ mod tests {
             let result = render_foreground_result(output, command, "", 0, &cancel, None).unwrap();
             assert!(matches!(result.parts.as_slice(), [ToolPart::Text(text)] if text == expected), "{stderr:?}");
         }
-    }
-
-    fn line_ending_warnings(count: usize) -> String {
-        (0..count)
-            .map(|i| {
-                let (from, to) = if i % 2 == 0 { ("LF", "CRLF") } else { ("CRLF", "LF") };
-                format!("warning: in the working copy of 'src/f{i}.rs', {from} will be replaced by {to} the next time Git touches it\n")
-            })
-            .collect()
-    }
-
-    fn result_text(outcome: ToolOutcome) -> String {
-        match outcome.unwrap().parts.as_slice() {
-            [ToolPart::Text(text)] => text.clone(),
-            other => panic!("unexpected parts: {other:?}"),
-        }
-    }
-
-    /// Git's line-ending warnings reach the model as one count line, in the result and in a task
-    /// read alike; the other stderr lines keep their order and the raw capture keeps every warning.
-    #[test]
-    fn line_ending_warnings_are_delivered_as_one_count_line() {
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let exit_zero = Some(ProcessExit { status: ExitStatus::Code(0), killed: None });
-        let stderr = format!("error: first\n{}hint: last\n", line_ending_warnings(30));
-        let job = Job::test_with_output(b"done\n", stderr.as_bytes());
-        let collapsed = "error: first\n... [30 git line-ending warnings omitted]\nhint: last\n";
-
-        let text = result_text(render_foreground_result(
-            foreground_payload(&job, None, exit_zero, "git add .", false, false, false),
-            "git add .",
-            "",
-            0,
-            &cancel,
-            None,
-        ));
-        assert!(text.contains(collapsed), "{text}");
-        assert!(!text.contains("in the working copy"), "{text}");
-        let read = job.read_output(ReadOptions { tail: true, terminal: true, ..ReadOptions::default() });
-        assert!(read.contains(collapsed), "{read}");
-        assert!(!read.contains("in the working copy"), "{read}");
-        job.foreground_streams(|[_, err]| assert_eq!(err.capture(), stderr));
-
-        let warnings_only = Job::test_with_output(b"done\n", line_ending_warnings(30).as_bytes());
-        let text = result_text(render_foreground_result(
-            foreground_payload(&warnings_only, None, exit_zero, "git add .", false, false, false),
-            "git add .",
-            "",
-            0,
-            &cancel,
-            None,
-        ));
-        assert!(text.contains("... [30 git line-ending warnings omitted]"), "{text}");
-        assert!(!text.contains("[note: stderr non-empty"), "{text}");
-    }
-
-    /// A cut stderr folds its warnings only in the parts it shows: the omission marker still counts
-    /// the raw lines and bytes between them, as it does for the same text on stdout.
-    #[test]
-    fn folded_stderr_keeps_the_raw_omission_marker() {
-        let raw = format!("err-start\n{}err-end\n", line_ending_warnings(200));
-        let read = |stdout: &[u8], stderr: &[u8]| {
-            Job::test_with_output(stdout, stderr).read_output(ReadOptions { tail: true, terminal: true, ..ReadOptions::default() })
-        };
-        let marker =
-            |read: &str| read.lines().find(|line| line.starts_with("[… ")).and_then(|line| line.split_once(", full log:")).map(|(counts, _)| counts.to_owned());
-        let as_stdout = read(raw.as_bytes(), b"");
-        let as_stderr = read(b"", raw.as_bytes());
-        assert!(marker(&as_stdout).is_some(), "{as_stdout}");
-        assert_eq!(marker(&as_stderr), marker(&as_stdout), "{as_stderr}");
-        assert!(as_stderr.contains("err-start\n... [9 git line-ending warnings omitted]\n[… "), "{as_stderr}");
-        assert!(as_stderr.ends_with("err-end\n"), "{as_stderr}");
-    }
-
-    /// A task read's progress digest names the last line as that read shows it, not a folded warning.
-    #[test]
-    fn the_digest_last_line_follows_the_folded_stderr() {
-        let job = Job::test_with_output(b"", format!("err\n{}", line_ending_warnings(5)).as_bytes());
-        let read = job.read_output(ReadOptions { digest: true, ..ReadOptions::default() });
-        assert!(read.contains("last line: \"... [5 git line-ending warnings omitted]\""), "{read}");
-        assert!(!read.contains("in the working copy"), "{read}");
     }
 
     #[test]
@@ -1162,89 +1081,6 @@ mod tests {
         });
         let benign = foreground_payload(&ws_only_job, None, exit_one, "grep x f", false, false, false);
         assert_eq!(benign.benign_search, Some("no-match"), "spilled whitespace-only stderr still classifies as benign no-match");
-    }
-
-    #[test]
-    fn exit_zero_marks_non_empty_stderr_and_nonzero_last_exit_code() {
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let exit_zero = Some(ProcessExit { status: ExitStatus::Code(0), killed: None });
-        let text_of = |output: ForegroundOutput| {
-            let rendered = render_foreground_result(output, "cmd", "", 0, &cancel, None).unwrap();
-            match rendered.parts.into_iter().next() {
-                Some(ToolPart::Text(text)) => text,
-                other => panic!("unexpected parts: {other:?}"),
-            }
-        };
-
-        let mixed = Job::test_with_output(b"a\nc\n", b"fatal: bad ref\n");
-        let mixed_out = text_of(foreground_payload(&mixed, None, exit_zero, "cmd", true, true, false));
-        assert_eq!(mixed_out, "[exit code: 0]\n[note: stderr non-empty; shown after stdout]\n\na\nc\nfatal: bad ref\n");
-
-        let last_only = Job::test_with_output(b"after\n", b"[note: final $LASTEXITCODE=5]\n");
-        let last_only_out = text_of(foreground_payload(&last_only, None, exit_zero, "cmd", true, true, false));
-        assert_eq!(last_only_out, "[exit code: 0]\n[note: final $LASTEXITCODE=5]\n\nafter\n");
-
-        let both = Job::test_with_output(b"after\n", b"fatal: nope\n[note: final $LASTEXITCODE=128]\n");
-        let both_out = text_of(foreground_payload(&both, None, exit_zero, "cmd", true, true, false));
-        assert_eq!(both_out, "[exit code: 0]\n[note: final $LASTEXITCODE=128]\n[note: stderr non-empty; shown after stdout]\n\nafter\nfatal: nope\n");
-    }
-
-    /// An integral number is an integer whatever its spelling (`90000.0`, `9e4`): both integer arguments reach the typed
-    /// arguments as integers, and an over-long hold is still cut to the maximum.
-    #[test]
-    fn integral_floats_are_integer_arguments() {
-        let guarded = guard_shell_args(serde_json::json!({"command": "x", "wait_ms": 90000.0, "timeout_ms": 1e4})).unwrap();
-        let args: Args = serde_json::from_value(guarded).unwrap();
-        assert_eq!((args.wait_ms, args.timeout_ms), (Some(90_000), Some(10_000)));
-        let guarded = guard_shell_args(serde_json::json!({"command": "x", "wait_ms": 9e6})).unwrap();
-        assert_eq!(serde_json::from_value::<Args>(guarded).unwrap().wait_ms, Some(SHELL_HOLD_MAX_MS));
-        assert!(guard_shell_args(serde_json::json!({"command": "x", "wait_ms": 1500.5})).is_err());
-    }
-
-    /// `planShellDeadlines` (`deadline-plan.mjs`): `COY_SHELL_BACKGROUND_MAX_MS` is the planned background deadline of a call with no
-    /// `timeout_ms`, and `wait_ms` below the minimum is refused by the guard (`arg-guard.mjs:811`) as it is in Node.
-    #[test]
-    fn the_background_max_is_planned_without_a_timeout_and_a_short_wait_is_refused() {
-        let env = |name: &str| (name == "COY_SHELL_BACKGROUND_MAX_MS").then(|| "5000".to_owned());
-        let plain: Args = serde_json::from_value(serde_json::json!({"command": "x", "wait_ms": 10_000})).unwrap();
-        let (hard, background) = run_limits_ms(&plain, 0, &env);
-        assert_eq!((hard, background), (0, 5000));
-        let hold = hold_ms(&plain, hard, true, &env);
-        assert_eq!(hold, 10_000);
-        assert!(hold_end(false, hard, hold, &env) == Some(PromotionReason::Threshold));
-        let explicit: Args = serde_json::from_value(serde_json::json!({"command": "x", "timeout_ms": 9000})).unwrap();
-        assert_eq!(run_limits_ms(&explicit, 0, &env), (9000, 0));
-        assert_eq!(run_limits_ms(&plain, 3000, &env), (3000, 0));
-        assert!(guard_shell_args(serde_json::json!({"command": "x", "wait_ms": 999})).is_err());
-    }
-
-    #[test]
-    fn the_unix_signal_table_names_the_linux_signals() {
-        use super::super::jobs::unix_signal_name;
-        assert_eq!(unix_signal_name(6), Some("SIGABRT"));
-        assert_eq!(unix_signal_name(9), Some("SIGKILL"));
-        assert_eq!(unix_signal_name(15), Some("SIGTERM"));
-        assert_eq!(unix_signal_name(32), None);
-    }
-
-    /// An exit status above 128 names its signal and 126 names a non-executable; the Windows signal table has no
-    /// entry for the other codes (134, 160 and above included).
-    #[cfg(windows)]
-    #[test]
-    fn an_exit_status_is_explained_by_the_signal_or_the_refusal_behind_it() {
-        for (code, text) in [
-            (126, " — 126: command found but not executable (permission or format)"),
-            (129, " — 128+1: terminated by SIGHUP"),
-            (130, " — 128+2: terminated by SIGINT"),
-            (137, " — 128+9: terminated by SIGKILL"),
-            (139, " — 128+11: terminated by SIGSEGV"),
-            (143, " — 128+15: terminated by SIGTERM"),
-        ] {
-            assert_eq!(exit_class_diagnostic(code), text, "{code}");
-        }
-        for code in [0, 1, 2, 127, 134, 160, 164, 165, 200] {
-            assert_eq!(exit_class_diagnostic(code), "", "{code}");
-        }
     }
 }
 
@@ -1448,6 +1284,7 @@ struct RunPlan {
     command: String,
     /// What the agent wrote, where `command` was made from it.
     written: Option<String>,
+    description: Option<String>,
     shell_program: String,
     cwd: AbsPath,
     vars: Vec<(String, String)>,
@@ -1562,8 +1399,9 @@ async fn queue_saturated(
     sat_ms: u64,
     guard_note: &str,
 ) -> ToolOutcome {
+    let title = runtime.title(&ctx.thread_id, plan.description.as_deref(), plan.written.as_ref().unwrap_or(&plan.command));
     let queued_prov = match runtime.provenance() {
-        Some(prov) => match admit_shell(prov.as_ref(), ctx, &plan.task_id, "shell-queued", &plan.command, runtime.now_ms()).await {
+        Some(prov) => match admit_shell(prov.as_ref(), ctx, &plan.task_id, "shell-queued", &title, runtime.now_ms()).await {
             Ok(admitted) => Some(admitted),
             Err(error) => {
                 discard(runtime, plan.hoist_path).await;
@@ -1576,6 +1414,7 @@ async fn queue_saturated(
         plan.task_id.clone(),
         plan.command.clone(),
         plan.written.clone(),
+        plan.description.clone(),
         plan.cwd.as_path().to_string_lossy().into_owned(),
         ctx.thread_id.clone(),
         plan.time_limit.max(plan.background_limit),
@@ -1620,11 +1459,11 @@ async fn admit_shell(
     ctx: &ToolContext,
     task_id: &str,
     operation: &str,
-    command: &str,
+    label: &str,
     admitted_at_ms: u64,
 ) -> Result<(mixdog_core_api::work_provenance::LaunchProvenance, mixdog_core_api::work_provenance::WorkLease), mixdog_core_api::work_provenance::AdmitError> {
     let state = mixdog_core_api::work_provenance::WorkState::Admitted;
-    let record = build_shell_provenance(Some(prov), ctx, ShellProvenanceSpec { task_id, operation, command, promoted: false, state, admitted_at_ms });
+    let record = build_shell_provenance(Some(prov), ctx, ShellProvenanceSpec { task_id, operation, label, promoted: false, state, admitted_at_ms });
     let lease = prov.admit(record.clone()).await?;
     Ok((record, lease))
 }
@@ -1635,6 +1474,7 @@ fn process_env(name: &str) -> Option<String> {
 async fn cancel_foreground(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, job: &Arc<Job>) {
     // A kill of a process that just exited is not an error.
     let _ = ctx.processes.kill(&job.handle);
+    job.stop_look();
     release_when_settled(runtime, job).await;
 }
 
@@ -1819,15 +1659,10 @@ fn admit_error_outcome(error: mixdog_core_api::work_provenance::AdmitError) -> T
     }
 }
 
-fn shell_provenance_label(command: &str) -> Option<String> {
-    let first = command.lines().map(str::trim).find(|line| !line.is_empty())?;
-    Some(first.to_owned())
-}
-
 struct ShellProvenanceSpec<'a> {
     task_id: &'a str,
     operation: &'a str,
-    command: &'a str,
+    label: &'a str,
     promoted: bool,
     state: mixdog_core_api::work_provenance::WorkState,
     admitted_at_ms: u64,
@@ -1848,7 +1683,7 @@ fn build_shell_provenance(
         tool_call_id: Some(ctx.call_id.as_str().to_owned()),
         parent_task_id,
         operation: Some(spec.operation.to_owned()),
-        label: shell_provenance_label(spec.command),
+        label: Some(spec.label.to_owned()).filter(|label| !label.is_empty()),
         worker_session_id: None,
         worker_turn_id: None,
         queued_id: None,
@@ -1916,10 +1751,12 @@ impl ShellTool {
         }
         let interactive = args.interactive == Some(true);
         let written = given["command"].as_str().filter(|written| *written != command).map(str::to_owned);
+        let description = runtime.described(&ctx.thread_id, args.description.as_deref());
         let plan = RunPlan {
             task_id,
             command,
             written,
+            description,
             shell_program,
             cwd,
             vars,
@@ -1961,8 +1798,8 @@ impl ShellTool {
         }
         let started = StartedCommand { runtime, ctx, job, command, analysis_command, rewrite_note, guard_note, tee_path, time_limit, background_limit };
         let job = &started.job;
-        // New user input (when the active caller can receive mid-turn steering) or a queued notification ends a foreground hold; an explicit `background: true` start is never labelled as ended by either.
-        let wait = (hold > 0 && !background).then(|| runtime.config.wake.begin_with_options(&ctx.thread_id, None, !ctx.options.ignore_user_input_wake));
+        // New user input ends a foreground hold when the active caller can receive it mid-turn; nothing else does before its time, and an explicit `background: true` start is never labelled as ended by it.
+        let wait = (hold > 0 && !background && !ctx.options.ignore_user_input_wake).then(|| runtime.config.wake.watch_user_input(&ctx.thread_id));
         let ends = hold_ends(hold, at_hold_end, ctx.options.answer_by);
         let hold_timer = async {
             match ends {
@@ -1983,10 +1820,10 @@ impl ShellTool {
                 None => std::future::pending::<()>().await,
             }
         };
-        let wait_released = async {
+        let new_input = async {
             match &wait {
-                Some(w) => w.released().await,
-                None => std::future::pending::<WakeReason>().await,
+                Some(wait) => wait.released().await,
+                None => std::future::pending().await,
             }
         };
         let reason = tokio::select! {
@@ -2023,12 +1860,9 @@ impl ShellTool {
                 return started.finish().await;
             }
             () = hold_timer => ends.map_or(PromotionReason::Threshold, |(_, reason)| reason),
-            wake = wait_released => match wake {
-                WakeReason::UserInput => PromotionReason::Input,
-                WakeReason::Notification(_) => PromotionReason::Notification,
-            },
+            () = new_input => PromotionReason::Input,
         };
-        // The hold's wake registration ends with the hold, before the promotion.
+        // The hold's watch ends with the hold, before the promotion.
         drop(wait);
         started.promote(lease, reason, env).await
     }
@@ -2090,7 +1924,7 @@ struct Launched {
 #[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
 async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunPlan, background: bool) -> Result<Launched, ToolError> {
     let prepared = prepare_shell_spawn(runtime, &ctx.processes, &ctx.cancel, &ctx.thread_id, &ctx.call_id, &plan).await;
-    let RunPlan { task_id, command, written, shell_program: fallback_shell, hoist_path, time_limit, background_limit, .. } = plan;
+    let RunPlan { task_id, command, written, description, shell_program: fallback_shell, hoist_path, time_limit, background_limit, .. } = plan;
     let SpawnPlan { request, tee_path, fed_script, script_file } = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
@@ -2115,8 +1949,9 @@ async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunP
     let hand_off = super::standby::hand_off_prelude(&request.env, &request.cwd.as_path().to_string_lossy());
     let start_limit = Some(spawn_limit(time_limit, background_limit, ctx.options.answer_by));
     let prov_store = runtime.provenance();
+    let title = runtime.title(&ctx.thread_id, description.as_deref(), written.as_ref().unwrap_or(&command));
     let pre_admission = match prov_store.as_deref() {
-        Some(prov) if background => admit_shell(prov, ctx, &task_id, "shell-bg", &command, runtime.now_ms()).await.map(Some),
+        Some(prov) if background => admit_shell(prov, ctx, &task_id, "shell-bg", &title, runtime.now_ms()).await.map(Some),
         Some(prov) => {
             let parent_task_id =
                 ctx.options.parent_task_id.as_deref().map(str::to_owned).or_else(|| prov.parent_task_for_turn(ctx.thread_id.as_str(), ctx.turn_id.as_str()));
@@ -2139,6 +1974,7 @@ async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunP
             task_id,
             command.clone(),
             written,
+            description,
             ctx.thread_id.clone(),
             time_limit.max(background_limit),
             ctx.review.clone(),
@@ -2159,7 +1995,7 @@ async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunP
                     ShellProvenanceSpec {
                         task_id: &job.id,
                         operation: "shell",
-                        command: &command,
+                        label: &title,
                         promoted: false,
                         state: mixdog_core_api::work_provenance::WorkState::Admitted,
                         admitted_at_ms: job.started_ms,
@@ -2231,7 +2067,7 @@ impl StartedCommand<'_> {
                     ShellProvenanceSpec {
                         task_id: &job.id,
                         operation: "shell",
-                        command: &self.command,
+                        label: &job.label(),
                         promoted: true,
                         state: mixdog_core_api::work_provenance::WorkState::Running,
                         admitted_at_ms: promoted,

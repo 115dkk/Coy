@@ -33,6 +33,16 @@ const byId = (value) => {
 };
 
 /**
+ * What of a thing is Coy's own wording. It is another one in a new version, and that takes nothing from anybody: the text of an instruction
+ * as it is shipped, and how a skill that comes with Coy is described. A text that the person has changed is theirs, and is compared.
+ */
+function wording(was, is) {
+  if (typeof was.defaultBody !== 'string') return /^builtin:/.test(was.key) ? ['description', 'whenToUse'] : [];
+  const untouched = was.body === was.defaultBody && is.body === is.defaultBody;
+  return untouched ? ['body', 'defaultBody', 'revision'] : ['defaultBody'];
+}
+
+/**
  * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, also where it is
  * counted, and a `null` that is not told any more is none either.
  */
@@ -43,7 +53,10 @@ export function lost(was, is, path = '') {
   if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];
   if (Array.isArray(was) && was.length > is.length) return [{ path, was, is }];
   const [a, b] = [byId(was), byId(is)];
-  return Object.keys(a).flatMap((key) => lost(a[key], b[key], `${path}/${key}`));
+  const own = wording(was, is);
+  return Object.keys(a)
+    .filter((key) => !own.includes(key))
+    .flatMap((key) => lost(a[key], b[key], `${path}/${key}`));
 }
 
 /**

@@ -19,6 +19,7 @@
   "command_answer": "Answer the command's question",
   "command_deaf": "It can't take an answer as it runs now.",
   "command_permissions": "Command permissions",
+  "command_maybe": "May be waiting for input",
   "command_run_again": "Run again, and it asks here.",
   "command_waits": "Command waiting for input",
   "command_yes_no": "Answer yes or no",

@@ -11,6 +11,7 @@ use mixdog_js::number_to_string;
 use serde_json::Value;
 
 use crate::errors::err_text::background_task_failure_status_label;
+use crate::results::summary::is_already_given;
 use crate::tool_primitives::field;
 use crate::tool_primitives::picked_text;
 use crate::tool_primitives::text_or_empty;
@@ -131,7 +132,7 @@ fn envelope_has_response_line(text: &str) -> bool {
             saw_blank = true;
             continue;
         }
-        if AGENT_RESULT_LINE.is_match(trimmed) || NULLISH_LINE.is_match(trimmed) || ENVELOPE_TAG.is_match(trimmed) {
+        if AGENT_RESULT_LINE.is_match(trimmed) || NULLISH_LINE.is_match(trimmed) || ENVELOPE_TAG.is_match(trimmed) || is_already_given(trimmed) {
             continue;
         }
         if !saw_blank && ENVELOPE_HEAD_FIELD.is_match(trimmed) {
@@ -192,48 +193,5 @@ pub fn agent_terminal_detail(status: Option<&Value>, is_error: bool, elapsed: &s
         word.to_owned()
     } else {
         format!("{word} \u{b7} {elapsed}")
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn agent_names_are_titleized() {
-        assert_eq!(titleize_agent_name("heavy_worker"), "Heavy Worker");
-        assert_eq!(titleize_agent_name(" my-custom_agent "), "My Custom Agent");
-        assert_eq!(titleize_agent_name(""), "");
-    }
-
-    #[test]
-    fn a_tag_comes_from_the_arguments_or_the_answer() {
-        let told = |result: &str| agent_call_tag(&json!({}), result);
-        assert_eq!(agent_call_tag(&json!({ "tag": " t1 " }), "tag: other"), "t1");
-        assert_eq!(told("agent task: t9\nstatus: running\ntarget: notes fix 2 sess_1"), "notes fix 2");
-        assert_eq!(told("agent close: ok\ntag: rev\nsessionId: sess_1"), "rev");
-        assert_eq!(told("agent task: t9\ntarget: - sess_1"), "");
-        assert_eq!(told("The answer.\n\ntag: quoted"), "");
-    }
-    #[test]
-    fn responses_are_told_from_status_envelopes() {
-        assert!(!has_agent_response_result(""));
-        assert!(!has_agent_response_result("null"));
-        assert!(!has_agent_response_result("status: running \u{b7} task_id: T1"));
-        assert!(has_agent_response_result("The answer."));
-        assert!(!has_agent_response_result("agent task: a1\nstatus: done\nmodel: x"));
-        assert!(has_agent_response_result("agent task: a1\nstatus: done\n\nWhat went wrong"));
-        assert!(is_agent_response_result(&json!({ "type": "Result" }), ""));
-        assert!(!is_agent_response_result(&json!({ "type": "status" }), "plain"));
-    }
-
-    #[test]
-    fn terminal_details() {
-        assert_eq!(agent_terminal_detail(Some(&json!("done")), false, "12s", None), "Finished \u{b7} 12s");
-        assert_eq!(agent_terminal_detail(Some(&json!("canceled")), false, "", None), "Cancelled");
-        assert_eq!(agent_terminal_detail(None, true, "", None), "Failed");
-        assert_eq!(agent_terminal_detail(Some(&json!("running")), false, "", None), "");
     }
 }

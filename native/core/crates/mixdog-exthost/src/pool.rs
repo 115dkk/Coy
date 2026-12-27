@@ -109,9 +109,6 @@ pub struct ExtHostPool {
     has_render_engine: bool,
     browser_launches: Arc<AtomicU64>,
     browser: BrowserHandle,
-    /// Every accepted call's window counter, to observe the core reader's side of the windows.
-    #[cfg(feature = "test-support")]
-    windows: std::sync::Mutex<Vec<std::sync::Weak<AtomicU64>>>,
 }
 
 impl ExtHostPool {
@@ -154,18 +151,7 @@ impl ExtHostPool {
             has_render_engine,
             browser_launches,
             browser,
-            #[cfg(feature = "test-support")]
-            windows: std::sync::Mutex::default(),
         })
-    }
-
-    /// Chunk bytes the core's reader has delivered and the consumer has not yet taken, for each
-    /// call still alive. A call whose window is full shows `CALL_WINDOW_BYTES`.
-    #[cfg(feature = "test-support")]
-    pub fn outstanding_window_bytes(&self) -> Vec<u64> {
-        let mut windows = self.windows.lock().unwrap_or_else(|e| e.into_inner());
-        windows.retain(|w| w.strong_count() > 0);
-        windows.iter().filter_map(std::sync::Weak::upgrade).map(|w| w.load(Ordering::Acquire)).collect()
     }
 
     /// Whether an engine command is configured, independent of whether a browser is running.
@@ -216,8 +202,6 @@ impl ExtPool for ExtHostPool {
         let id = self.next_call.fetch_add(1, Ordering::Relaxed).max(1);
         let (frames_tx, frames) = mpsc::unbounded_channel();
         let outstanding = Arc::new(AtomicU64::new(0));
-        #[cfg(feature = "test-support")]
-        self.windows.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&outstanding));
         let route = Arc::new(OnceLock::new());
         let queued = Queued { call, out: Arc::new(CallOut { frames: frames_tx, outstanding: outstanding.clone() }), route: route.clone() };
         let stream = CallStream { id, frames, outstanding, route, events: self.events.clone(), pending: self.pending.clone(), finished: false };

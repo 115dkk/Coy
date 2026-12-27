@@ -560,6 +560,8 @@ mod tests {
             expires_at: None,
             kind: RequestKind::Command(coy_phone_core::CommandQuestion {
                 command: "install".into(),
+                said: None,
+                sure: true,
                 question: "Password:".into(),
                 before: vec!["Ready".into()],
                 kind: coy_phone_core::ShellPromptKind::Password,

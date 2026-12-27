@@ -1,7 +1,8 @@
 # Testing
 
 Repository mechanics for contributors and CI. Judgement on what and how to
-test lives in the built-in `test-suite` skill, not here.
+test lives in the built-in `test-suite` skill, and on clearing out tests in
+`code-tidy`, not here.
 
 ## Discovery and lanes
 
@@ -46,6 +47,9 @@ Each rule below was a slow or intermittent test in this repository. The general 
 
 ## Runner flags
 
+- One case instead of a whole file, while editing: name the file and part of the case's title (a regular expression):
+  `npm run test:slow --silent -- scripts/test-runner.slow.test.mjs --test-name-pattern="CLI executes a failing test"`.
+  A pattern that matches no case fails the run. Run the file once at the end.
 - `npm test -- src/runtime/office` narrows to a path substring; `--test-*`
   flags forward to `node --test`. Every run ends with the slowest files.
 - `npm test -- --changed [filter...]` runs only discovered files whose relative
@@ -149,14 +153,14 @@ node scripts/rust-core/soft-phone.mjs --coyd <coyd> --phone native/phone/target/
 
 The list at the top of `native/core/.config/nextest.toml` is the one place that says where every test runs. In short:
 
-| Profile                                                                   | Tests                                                                                | Where                    |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------ |
-| `default`                                                                 | every test that is not `#[ignore]`d                                                  | locally; the merge check |
-| `ci`                                                                      | `default` with no retries and a log that names slow and failing tests                | CI `core-tests-*`        |
-| `agent`                                                                   | the build gate's profile; runs what `default` runs                                   | locally                  |
-| `pg`                                                                      | `#[ignore]`d composed-core tests of `mixdog-app-server-daemon` (needs Postgres)      | CI `core-pg*`, locally   |
-| `services-pg`                                                             | `#[ignore]`d memory tests of `mixdog-services` (needs Postgres)                      | CI `core-pg*`, locally   |
-| `services-models`, `migration-corpus`, `office-throughput`, `pwsh-50-mib` | `#[ignore]`d tests that need models, a user's data, LibreOffice or a 414 MiB command | by hand only             |
+| Profile                                              | Tests                                                                           | Where                    |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------ |
+| `default`                                            | every test that is not `#[ignore]`d                                             | locally; the merge check |
+| `ci`                                                 | `default` with no retries and a log that names slow and failing tests           | CI `core-tests-*`        |
+| `agent`                                              | the build gate's profile; runs what `default` runs                              | locally                  |
+| `pg`                                                 | `#[ignore]`d composed-core tests of `mixdog-app-server-daemon` (needs Postgres) | CI `core-pg*`, locally   |
+| `services-pg`                                        | `#[ignore]`d memory tests of `mixdog-services` (needs Postgres)                 | CI `core-pg*`, locally   |
+| `services-models`, `migration-corpus`, `pwsh-50-mib` | `#[ignore]`d tests that need models, a user's data or a 414 MiB command         | by hand only             |
 
 ### The Postgres profiles
 
@@ -234,7 +238,8 @@ pull request may skip a job its change did not select and must pass every job it
   all of the above.
 - **Caches.** Only a full build on main writes the compiled-dependency caches (`core-deps-*`, `mixdogd-deps-*`); pull requests
   read them. The development `coyd` is kept in a store keyed by its inputs and by what `cargo build` is given
-  (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`).
+  (`core-select.mjs` `store_key_mixdogd_dev`, `DEV_BUILD`). The Noto fonts of the job `runtime` are kept too (`noto-fonts-*`), so that a
+  day on which their server answers 503 does not stop a pull request.
   `cache-prune.yml` deletes superseded entries on main.
 
 ### Releases, `release.yml`

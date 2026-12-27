@@ -1230,7 +1230,7 @@ async fn a_call_that_sent_nothing_names_its_files_and_says_why() {
 async fn a_command_that_asks_marks_its_conversation_until_it_has_its_answer() {
     let mut peer = Peer::open().await;
     let prompt = json!({ "promptId": "p1", "threadId": "t", "originThreadId": "a", "taskId": "b1", "command": "sudo make install", "cwd": "/w",
-        "question": "[sudo] password for me:", "kind": "password", "interactive": true, "canRunInteractively": false, "askedAt": 5 });
+        "question": "[sudo] password for me:", "kind": "password", "certainty": "asked", "interactive": true, "canRunInteractively": false, "askedAt": 5 });
     let section = |revision: u64, prompts: Json| json!({ "section": "shellPrompts", "revision": revision, "value": { "prompts": prompts } });
     peer.send("app", 1, "app/snapshot", json!({ "sections": [section(1, json!([]))] }));
     peer.send("app", 2, "shell/prompts/updated", section(2, json!([prompt])));

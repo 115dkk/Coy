@@ -151,6 +151,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
                 }
 
                 is Asks.Command -> {
+                    asks.said?.let { said -> item { Text(said, column.padding(bottom = 14.dp), color = Coy.colors.muted, style = Type.body) } }
                     item { Box(column.padding(bottom = 20.dp)) { Terminal(asks, list) } }
                 }
 

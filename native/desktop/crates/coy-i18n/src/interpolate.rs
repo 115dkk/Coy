@@ -27,11 +27,17 @@ pub(crate) fn interpolate(mut text: &str, locale: Locale, count: Option<i64>, ar
 }
 
 // reference/ko-particle.ts: the final consonant index of a Hangul syllable,
-// or of a digit's Korean reading (영 일 이 삼 사 오 육 칠 팔 구).
+// of a digit's Korean reading (영 일 이 삼 사 오 육 칠 팔 구), or of a Latin
+// end as it is read (솔, 스트림, 브라운). A capital is read by its own name.
 fn final_consonant(value: &str) -> u32 {
-    match value.trim_end().chars().next_back() {
+    let value = value.trim_end();
+    match value.chars().next_back() {
         Some(c @ '가'..='힣') => (c as u32 - '가' as u32) % 28,
         Some(c @ '0'..='9') => [21, 8, 0, 16, 0, 0, 1, 8, 8, 0][c as usize - '0' as usize],
+        Some('g') if value.ends_with("ng") => 21,
+        Some('l' | 'L' | 'R') => 8,
+        Some('m' | 'M') => 16,
+        Some('n' | 'N') => 4,
         _ => 0,
     }
 }

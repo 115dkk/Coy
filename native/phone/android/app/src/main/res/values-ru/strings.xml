@@ -56,6 +56,7 @@
     <string name="close">Закрыть</string>
     <string name="command_answer">Ответьте на вопрос команды</string>
     <string name="command_deaf">В текущем запуске команда не может принять ответ.</string>
+    <string name="command_maybe">Возможно, ожидает ввода</string>
     <string name="command_permissions">Разрешения для команд</string>
     <string name="command_run_again">После повторного запуска вопрос появится здесь.</string>
     <string name="command_waits">Команда ожидает ввода</string>
@@ -275,6 +276,7 @@
     <string name="core_context_too_long">контекст слишком длинный</string>
     <string name="core_conversation">Беседа</string>
     <string name="core_conversation_history">История бесед</string>
+    <string name="core_conversations_without_your_messages">Беседы без ваших сообщений</string>
     <string name="core_could_not_reach_host_through_proxy_code">Не удалось подключиться к %1$s через %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Не удалось связаться с провайдером</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Не удалось пересобрать промпт сессии после сжатия разговора.</string>
@@ -529,7 +531,7 @@
     <string name="core_for_single_tools">Для отдельных инструментов</string>
     <string name="core_forbidden_commands">Запрещённые команды</string>
     <string name="core_fork_session">Ответвить сессию</string>
-    <string name="core_format_lint_and_tidy_code_across_languages">Форматируйте, проверяйте и очищайте код на разных языках.</string>
+    <string name="core_format_lint_and_tidy_code_and_clear_out_useless">Форматируйте, проверяйте и очищайте код, удаляйте бесполезные тесты.</string>
     <string name="core_from_is_no_longer_offered_continuing_on_to">%1$s больше не предлагается — продолжение на %2$s.</string>
     <string name="core_from_is_now_served_by_google_as_to_redirect">%1$s теперь обслуживается Google как %2$s (перенаправление действует с %3$s; оплата по тарифам %2$s).</string>
     <string name="core_from_reason_switched_to_to">%1$s: %2$s — переключено на %3$s.</string>
@@ -1007,7 +1009,7 @@
     <string name="core_works_in_the_background_it_names_sessions_and_keeps">Работает в фоновом режиме: даёт названия сессиям и упорядочивает записи в памяти.</string>
     <string name="core_worktree_management">Управление worktree</string>
     <string name="core_worktrees">Worktree</string>
-    <string name="core_write_run_and_maintain_tests_without_overloading_your_machine">Пишите, запускайте и поддерживайте тесты, не перегружая компьютер.</string>
+    <string name="core_write_run_and_troubleshoot_the_tests_a_change_needs">Пишите и запускайте тесты, нужные для изменения, и выясняйте, почему они падают.</string>
     <string name="core_writing_code">Написание кода</string>
     <string name="core_writing_files_with_apply_patch">Запись файлов через apply_patch</string>
     <string name="core_writing_files_with_edit">Запись файлов через edit</string>

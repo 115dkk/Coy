@@ -1,10 +1,10 @@
 {
-  "css/01-tokens.css": "2433d52d8e41e885",
-  "css/ui-tokens.css": "54b6ab15084333e4",
-  "reference/reading-surfaces.ts": "e4e14c67f6e16e42",
-  "reference/skin-color.ts": "c7629f62eb5fd7f9",
+  "css/01-tokens.css": "9107ff222ecf75ae",
+  "css/ui-tokens.css": "ea0c9ad66dad9d5a",
+  "reference/reading-surfaces.ts": "a2e0cc00d9644052",
+  "reference/skin-color.ts": "9404b1ffdca1f02b",
   "reference/theme-file.ts": "3ea7154f72a0bfe0",
   "reference/theme-presets.ts": "d13c5590503cbee9",
-  "reference/theme-tokens.ts": "d060ce3325010328",
+  "reference/theme-tokens.ts": "15bb4a8f78d51cbc",
   "schema/mixdog-theme/v1.json": "44bdd8433aad36b9"
 }

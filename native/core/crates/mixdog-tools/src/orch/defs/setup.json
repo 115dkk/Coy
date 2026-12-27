@@ -1534,8 +1534,7 @@
             "type": "string",
             "enum": [
               "concise",
-              "full",
-              "answer"
+              "full"
             ]
           },
           "composerStyle": {

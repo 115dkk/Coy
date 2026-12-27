@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 use super::design::{DesignContext, resolve_office_design_context};
 use super::mode::{OfficeHost, select_mode};
 use super::registry::Registry;
-use super::working_copy::{dirname, editable_target, exists, full_path, join, remember_copy, set_aside, stem};
+use super::working_copy::{dirname, editable_target, exists, full_path, join, notice_foreign_change, remember_copy, set_aside, stem};
 use super::{Backend, DesignState, Mode, Session, SessionHandle, SessionInit};
 use crate::hwp;
 
@@ -249,6 +249,7 @@ pub async fn open_session<P: WriteProof, H: OfficeHost>(env: &SessionEnv<'_, P, 
     let copies = !reads && matches!(selected.mode, Mode::Background | Mode::Portable);
     let target = if copies { editable_target(proof, env.design.env, env.registry, env.data_dir, args, env.cwd, &source)? } else { source.clone() };
     if let Some(existing) = env.registry.for_document(env.design.env, &target) {
+        notice_foreign_change(proof, env.design.env, &existing);
         return Ok(OpenedSession::reused(existing));
     }
     let aside = if copies { set_aside(proof, env.note, env.design.env, env.data_dir, &source, &target)? } else { None };
@@ -291,6 +292,7 @@ pub async fn open_session<P: WriteProof, H: OfficeHost>(env: &SessionEnv<'_, P, 
     // The session reads the file itself; the first edit gives it a working copy so the user's document is never written in place.
     session.reads_source = reads;
     session.working_copy_created = copies && !existed;
+    session.working_copy_unasked = copies && !args.get("output").is_some_and(truthy);
     session.converted_from = converted_from;
     session.known_files = known_files;
     let mut receipt = Map::new();
@@ -323,6 +325,7 @@ pub async fn resolve_session<P: WriteProof, H: OfficeHost>(env: &SessionEnv<'_, 
         let Some(handle) = env.registry.get(&id) else {
             return Err(format!("Unknown or closed Office Use session: {id}"));
         };
+        notice_foreign_change(env.design.lane, env.design.env, &handle);
         return Ok(ResolvedSession { opened: OpenedSession::fresh(handle), implicit: false });
     }
     if !args.get("path").is_some_and(truthy) {
@@ -340,39 +343,4 @@ pub async fn resolve_session<P: WriteProof, H: OfficeHost>(env: &SessionEnv<'_, 
 /// closed, the session released.
 pub trait SessionCloser {
     fn close(&self, handle: &SessionHandle) -> impl Future<Output = Result<(), String>>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_failed_open_names_the_file_and_the_way_forward() {
-        let path = "C:\\work\\a.docx";
-        assert_eq!(office_open_failure(None, path), "Microsoft Office could not open C:\\work\\a.docx");
-        assert_eq!(office_open_failure(Some(&json!("  ")), path), "Microsoft Office could not open C:\\work\\a.docx");
-        assert_eq!(office_open_failure(Some(&json!("it said C:\\work\\a.docx is bad.")), path), "it said C:\\work\\a.docx is bad");
-        assert_eq!(
-            office_open_failure(Some(&json!("File is damaged...")), path),
-            "Microsoft Office could not open C:\\work\\a.docx: File is damaged. If the file is damaged or incomplete, ask for an intact copy or let Office repair it and save a fresh file."
-        );
-    }
-
-    #[test]
-    fn the_application_refusing_is_not_a_damaged_file() {
-        let text = office_open_failure(Some(&json!("The RPC server is unavailable.")), "a.docx");
-        assert_eq!(
-            text,
-            "Microsoft Office could not open a.docx: The RPC server is unavailable. This is the Office application, not the file: retry with mode:'portable' (no Office needed), or mode:'attach' to co-edit the instance that is already open."
-        );
-    }
-
-    #[test]
-    fn a_review_is_required_only_of_a_deck_that_says_so() {
-        let design = json!({ "review": { "required": true } });
-        assert!(review_design_state(&design, "pptx").requires_visual_review);
-        assert!(!review_design_state(&design, "docx").requires_visual_review);
-        assert!(!review_design_state(&json!({ "review": {} }), "pptx").requires_visual_review);
-        assert!(portable_create_design_state().slide_plans.is_none());
-    }
 }

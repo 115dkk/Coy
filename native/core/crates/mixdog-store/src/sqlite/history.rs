@@ -62,6 +62,15 @@ pub struct UserCandidateRow {
     pub amends: Vec<(FramePos, u64)>,
 }
 
+/// A stored body that can name rows by ids of its own: a reply's, or an amend's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamingFrame {
+    /// The row its ids name: its own, or the one it amends.
+    pub row: u64,
+    pub pos: FramePos,
+    pub frame_len: u64,
+}
+
 /// A `thread_ops` row: the op and the frame that carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadOp {
@@ -321,8 +330,8 @@ impl SqliteStore {
     }
 
     /// The stored result of each tool call of `calls` (`(ordinal of the record that shows the call, call id)`), oldest
-    /// first: the first visible `tool` message after that record, in its turn, that answers the call, in the call's
-    /// own log or a later level's. A call's result is a message of the call's turn, so the lookup walks that turn's
+    /// first: the last visible `tool` message after that record, in its turn, that answers the call before its id is used
+    /// for another, in the call's own log or a later level's. A call's result is a message of the call's turn, so the lookup walks that turn's
     /// model rows after the call by `history_turn`, however many records of other turns lie between; a call with no
     /// stored result has no row. A call of no turn is answered within its run of turn-less rows, which the first row
     /// of a turn after it ends.
@@ -334,6 +343,25 @@ impl SqliteStore {
         calls: &[(u64, String)],
     ) -> Result<Vec<HistoryRow>, DbError> {
         self.with_of(&levels(lineage), |c| counted(c, lineage, |c| call_results_on(c, lineage, cut, calls)))
+    }
+
+    /// For each of `names`, the visible rows that can show it as `(level, ordinal)`, oldest first. No index names a call: one walk of
+    /// the index rows of the thread's model messages finds those of every name, and reads no log.
+    pub fn row_places_on_lane(
+        &self,
+        _lane: &InLane<InteractiveIo>,
+        lineage: &[LineageLevel],
+        cut: Option<u64>,
+        names: &[RowNames],
+    ) -> Result<Vec<Vec<(usize, u64)>>, DbError> {
+        self.with_of(&levels(lineage), |c| counted(c, lineage, |c| row_places_on(c, lineage, cut, names)))
+    }
+
+    /// The bodies of `session` whose aliases its index may lack, oldest first, at most [`PAGE_MAX_BYTES`] of frames (at least one):
+    /// a build that knows fewer names of a row wrote fewer. None: its aliases are whole. Each is read and its names given to
+    /// [`write_names`](Self::write_names), from where the next are named.
+    pub fn naming_frames_on_lane(&self, _lane: &InLane<InteractiveIo>, session: &str) -> Result<Vec<NamingFrame>, DbError> {
+        self.with_of(&[session], |c| naming_frames_on(c, session))
     }
 
     /// `turn_messages_on` inside a job already on the read lane.
@@ -394,7 +422,155 @@ impl SqliteStore {
     ) -> Result<Option<CompactionEntry>, DbError> {
         self.with_of(&levels(lineage), |c| compaction_entry_on(c, lineage, cut, iid))
     }
+
+    /// The message that began the turn of `session` a change record names by `checkpoint` (its `iid` or an alias), as it was
+    /// sent, for one who looks back at a quiet moment; none where the index or the log cannot tell.
+    pub fn turn_input_on_lane(&self, lane: &InLane<MaintenanceIo>, session: &str, checkpoint: &str) -> Result<Option<TurnInput>, DbError> {
+        let found = self.with_of(&[session], |c| {
+            Ok(c.prepare_cached(TURN_INPUT_SQL)?
+                .query_row(params![session, checkpoint], |r| {
+                    let texts = ["agent", "owner", "sourceType", "sourceName"].into_iter().enumerate();
+                    let header = texts.map(|(at, key)| Ok((key, r.get::<_, Option<String>>(at)?))).collect::<rusqlite::Result<Vec<_>>>()?;
+                    let pos = FramePos { ordinal: r.get::<_, i64>(4)? as u64, file_no: r.get(5)?, offset: r.get::<_, i64>(6)? as u64 };
+                    Ok((header, pos, r.get::<_, i64>(7)? as u64))
+                })
+                .optional()?)
+        })?;
+        let Some((header, pos, len)) = found else { return Ok(None) };
+        let body = match crate::log::read_frame(lane, &self.shared.data.join("sessions").join(session), pos, len) {
+            Ok(crate::schema::record::Record::Item(item)) => item.body,
+            Ok(crate::schema::record::Record::Amend(amend)) => amend.body,
+            _ => return Ok(None),
+        };
+        let crate::schema::blob::Slot::Inline(body) = body else { return Ok(None) };
+        let mut told: serde_json::Map<_, _> = header.into_iter().filter_map(|(key, value)| Some((key.to_owned(), value?.into()))).collect();
+        told.insert("id".to_owned(), session.into());
+        Ok(Some(TurnInput { header: told, body }))
+    }
 }
+
+impl SqliteStore {
+    /// The header members a listing reads of `session`, and its turns after the one named `after`: at most `most`, so that a long
+    /// session is read in portions. None where the index has no such session. A message the log cannot tell is `Null`.
+    pub fn turns_on_lane(&self, lane: &InLane<MaintenanceIo>, session: &str, after: &str, most: usize) -> Result<Option<SessionTurns>, DbError> {
+        let found = self.with_of(&[session], |c| {
+            let header = c
+                .prepare_cached("SELECT source_fold,listed FROM sessions WHERE id=?1 AND deleted=0")?
+                .query_row([session], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)))
+                .optional()?;
+            let Some(header) = header else { return Ok(None) };
+            let mut turns = c.prepare_cached(TURNS_SQL)?;
+            let turns = turns.query_map(params![session, after, most as i64], |r| {
+                Ok((r.get::<_, String>(0)?, frame_at(r, 1)?, r.get::<_, i64>(5)? as usize, r.get::<_, bool>(6)?))
+            })?;
+            Ok(Some((header, turns.collect::<rusqlite::Result<Vec<_>>>()?)))
+        })?;
+        let Some(((source_name, listed), turns)) = found else { return Ok(None) };
+        let mut header: serde_json::Map<_, _> = listed.and_then(|listed| serde_json::from_str(&listed).ok()).unwrap_or_default();
+        header.insert("id".to_owned(), session.into());
+        header.insert("sourceName".to_owned(), source_name.into());
+        let folder = self.shared.data.join("sessions").join(session);
+        let mut reader = crate::log::FrameReader::default();
+        let turns =
+            turns.into_iter().map(|(turn, input, answers, completed)| TurnKept { turn, input: body_at(&mut reader, lane, &folder, input), answers, completed });
+        Ok(Some(SessionTurns { header, turns: turns.collect() }))
+    }
+
+    /// The messages the model wrote in `turn` of `session`, to be read one by one.
+    pub fn answers_on_lane(&self, _lane: &InLane<MaintenanceIo>, session: &str, turn: &str) -> Result<TurnAnswers, DbError> {
+        let frames = self.with_of(&[session], |c| {
+            let mut rows = c.prepare_cached(
+                "SELECT ordinal, file_no, frame_offset, frame_len FROM history
+                 WHERE session = ?1 AND turn = ?2 AND model = 1 AND json_extract(facets, '$.role') = 'assistant' ORDER BY ordinal",
+            )?;
+            Ok(rows.query_map([session, turn], |r| frame_at(r, 0))?.collect::<rusqlite::Result<Vec<_>>>()?)
+        })?;
+        Ok(TurnAnswers { folder: self.shared.data.join("sessions").join(session), frames, reader: crate::log::FrameReader::default() })
+    }
+}
+
+/// Where a frame is, in four columns from `first` on, and its length.
+fn frame_at(r: &rusqlite::Row, first: usize) -> rusqlite::Result<(FramePos, u64)> {
+    let pos = FramePos { ordinal: r.get::<_, i64>(first)? as u64, file_no: r.get(first + 1)?, offset: r.get::<_, i64>(first + 2)? as u64 };
+    Ok((pos, r.get::<_, i64>(first + 3)? as u64))
+}
+
+/// `Null` for a message the log cannot tell, or keeps apart for its size.
+fn body_at(reader: &mut crate::log::FrameReader, lane: &InLane<MaintenanceIo>, folder: &std::path::Path, (pos, len): (FramePos, u64)) -> serde_json::Value {
+    let body = match reader.read(lane, folder, pos, len) {
+        Ok(crate::schema::record::Record::Item(item)) => item.body,
+        Ok(crate::schema::record::Record::Amend(amend)) => amend.body,
+        _ => return serde_json::Value::Null,
+    };
+    if let crate::schema::blob::Slot::Inline(body) = body { body } else { serde_json::Value::Null }
+}
+
+/// The names of turns sort by the time they began.
+const TURNS_SQL: &str = "SELECT t.turn,
+        COALESCE(a.ordinal, h.ordinal), COALESCE(a.file_no, h.file_no), COALESCE(a.frame_offset, h.frame_offset), COALESCE(a.frame_len, h.frame_len),
+        t.answers, EXISTS (SELECT 1 FROM turns r WHERE r.session = ?1 AND r.rid = t.turn AND r.phase = 'completed')
+     FROM (SELECT turn, min(ordinal) AS ordinal, count(*) FILTER (WHERE json_extract(facets, '$.role') = 'assistant') AS answers
+        FROM history WHERE session = ?1 AND model = 1 AND turn > ?2 GROUP BY turn ORDER BY turn LIMIT ?3) t
+     CROSS JOIN history h ON h.session = ?1 AND h.ordinal = t.ordinal
+     LEFT JOIN amends a ON a.session = ?1 AND a.ordinal =
+        (SELECT max(ordinal) FROM amends WHERE session = ?1 AND target_ordinal = h.ordinal)
+     ORDER BY t.turn";
+
+/// What [`SqliteStore::turns_on_lane`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionTurns {
+    pub header: serde_json::Map<String, serde_json::Value>,
+    pub turns: Vec<TurnKept>,
+}
+
+/// A turn of a session.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnKept {
+    pub turn: String,
+    /// The message that began it, as it was sent.
+    pub input: serde_json::Value,
+    /// How many messages the model wrote in it.
+    pub answers: usize,
+    /// It came to its end by itself, so none of them is a part of one that broke off.
+    pub completed: bool,
+}
+
+/// What [`SqliteStore::answers_on_lane`] found.
+pub struct TurnAnswers {
+    folder: std::path::PathBuf,
+    frames: Vec<(FramePos, u64)>,
+    reader: crate::log::FrameReader,
+}
+
+impl TurnAnswers {
+    pub fn count(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// The one at `at`, the oldest first; `Null` for one the log cannot tell.
+    pub fn read(&mut self, lane: &InLane<MaintenanceIo>, at: usize) -> serde_json::Value {
+        self.frames.get(at).map_or(serde_json::Value::Null, |frame| body_at(&mut self.reader, lane, &self.folder, *frame))
+    }
+}
+
+/// What [`SqliteStore::turn_input_on_lane`] found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnInput {
+    /// Whose the session is: `id`, `agent`, `owner`, `sourceType` and the folded `sourceName`.
+    pub header: serde_json::Map<String, serde_json::Value>,
+    pub body: serde_json::Value,
+}
+
+/// The oldest model message named `?2`, read from its newest amend where it has one.
+const TURN_INPUT_SQL: &str = "SELECT s.agent, json_extract(s.listed, '$.owner'), s.source_type, s.source_fold,
+        COALESCE(a.ordinal, h.ordinal), COALESCE(a.file_no, h.file_no), COALESCE(a.frame_offset, h.frame_offset), COALESCE(a.frame_len, h.frame_len)
+     FROM (SELECT ordinal FROM history WHERE session = ?1 AND iid = ?2
+           UNION SELECT ordinal FROM history_alias WHERE session = ?1 AND alias = ?2) named
+     CROSS JOIN history h ON h.session = ?1 AND h.ordinal = named.ordinal
+     CROSS JOIN sessions s ON s.id = h.session
+     LEFT JOIN amends a ON a.session = h.session AND a.ordinal =
+        (SELECT max(ordinal) FROM amends WHERE session = h.session AND target_ordinal = h.ordinal)
+     WHERE h.model = 1 AND s.deleted = 0 ORDER BY h.ordinal LIMIT 1";
 
 /// The `compacted` frame holding a replacement entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -608,26 +784,44 @@ pub(super) fn row_home(c: &Connection, lineage: &[LineageLevel], cut: Option<u64
     Ok(None)
 }
 
+/// A call whose stored result is looked for: a message in the background answers it at once and again when it ends, and the last counts.
+struct AskedCall<'a> {
+    id: &'a str,
+    /// The id as a row's stored facets write it: a long turn's other rows are passed over by it, none of them decoded.
+    written: String,
+    shown_at: u64,
+    answer: Option<(usize, HistoryRow)>,
+    /// A later message makes a call of the same id.
+    reused: bool,
+    closed: bool,
+}
+
+impl<'a> AskedCall<'a> {
+    fn new(id: &'a str, shown_at: u64) -> Self {
+        AskedCall { id, written: serde_json::to_string(id).expect("a string encodes"), shown_at, answer: None, reused: false, closed: false }
+    }
+}
+
 pub(super) fn call_results_on(c: &Connection, lineage: &[LineageLevel], cut: Option<u64>, calls: &[(u64, String)]) -> Result<Vec<HistoryRow>, DbError> {
     // One walk per turn that holds asked calls, from the oldest record that shows one.
-    let mut walks: Vec<(usize, Option<String>, u64, Vec<&str>)> = Vec::new();
+    let mut walks: Vec<(usize, Option<String>, u64, Vec<AskedCall>)> = Vec::new();
     for (ordinal, call) in calls {
         let Some((level, turn)) = row_home(c, lineage, cut, *ordinal)? else { continue };
         match walks.iter_mut().find(|walk| walk.0 == level && walk.1 == turn) {
             Some(walk) => {
                 walk.2 = walk.2.min(*ordinal);
-                walk.3.push(call.as_str());
+                walk.3.push(AskedCall::new(call, *ordinal));
             }
-            None => walks.push((level, turn, *ordinal, vec![call.as_str()])),
+            None => walks.push((level, turn, *ordinal, vec![AskedCall::new(call, *ordinal)])),
         }
     }
     let mut compactions = crate::archive_index::Compactions::new(c, lineage, cut);
     let mut found: Vec<(usize, HistoryRow)> = Vec::new();
-    for (home, turn, after, mut left) in walks {
+    for (home, turn, after, mut asked) in walks {
         // The call's own log first, then each later level's, which continues it.
         let mut home_done = false;
         for level in (0..=home).rev() {
-            if left.is_empty() || home_done {
+            if home_done || asked.iter().all(|call| call.closed) {
                 break;
             }
             let (before, floor) = level_bounds(lineage, cut, level, u64::MAX);
@@ -648,27 +842,125 @@ pub(super) fn call_results_on(c: &Connection, lineage: &[LineageLevel], cut: Opt
             let mut stmt = c.prepare_cached(CALL_RESULTS_SQL)?;
             let mut rows = stmt.query(params![lineage[level].session, clamp_i64(before), floor, turn, clamp_i64(from), amend_bound(lineage, cut, level)])?;
             while let Some(r) = rows.next()? {
-                let Some(facets) = r.get::<_, Option<String>>(12)?.and_then(|f| serde_json::from_str::<crate::message_facets::Facets>(&f).ok()) else {
-                    continue;
-                };
-                if facets.role != "tool" {
+                let written = r.get_ref(12)?.as_str_or_null().map_err(rusqlite::Error::from)?.unwrap_or_default();
+                if !asked.iter().any(|call| written.contains(&call.written)) {
                     continue;
                 }
-                let Some(at) = left.iter().position(|call| facets.calls.iter().any(|answered| answered.as_str() == *call)) else { continue };
-                left.swap_remove(at);
-                let (frame, _) = row_frame(r)?;
-                found.push((level, history_row(c, lineage, level, floor, amend_bound(lineage, cut, level), &mut compactions, r, frame)?));
-                if left.is_empty() {
-                    break;
+                let Ok(facets) = serde_json::from_str::<crate::message_facets::Facets>(written) else { continue };
+                let ordinal = r.get::<_, i64>(0)? as u64;
+                let named = |call: &&mut AskedCall| !call.closed && (level < home || call.shown_at < ordinal) && facets.calls.iter().any(|id| id == call.id);
+                for call in asked.iter_mut().filter(named) {
+                    if facets.role != "tool" {
+                        // The id is another call's from here on, once this one is answered.
+                        call.reused = true;
+                        call.closed = call.answer.is_some();
+                        continue;
+                    }
+                    let (frame, _) = row_frame(r)?;
+                    call.answer = Some((level, history_row(c, lineage, level, floor, amend_bound(lineage, cut, level), &mut compactions, r, frame)?));
+                    call.closed = call.reused;
                 }
             }
         }
+        found.extend(asked.into_iter().filter_map(|call| call.answer));
     }
     // Oldest first: the deepest level, then each level's rows in their order.
     found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.ordinal.cmp(&b.1.ordinal)));
     found.dedup_by(|a, b| a.0 == b.0 && a.1.ordinal == b.1.ordinal);
     Ok(found.into_iter().map(|(_, row)| row).collect())
 }
+
+pub(super) fn naming_frames_on(c: &Connection, session: &str) -> Result<Vec<NamingFrame>, DbError> {
+    let from: Option<i64> = c
+        .prepare_cached("SELECT max(ordinal) FROM history_alias WHERE session = ?1 AND alias = ?2")?
+        .query_row(params![session, NAMES_WHOLE_BELOW], |r| r.get(0))?;
+    let mut stmt = c.prepare_cached(NAMING_FRAMES_SQL)?;
+    let mut rows = stmt.query(params![session, from.unwrap_or(0), APPEND_ROWS as i64])?;
+    let (mut found, mut bytes) = (Vec::new(), 0u64);
+    while let Some(r) = rows.next()? {
+        let frame_len = r.get::<_, i64>(4)? as u64;
+        bytes += frame_len;
+        if bytes > PAGE_MAX_BYTES && !found.is_empty() {
+            break;
+        }
+        let pos = FramePos { ordinal: r.get::<_, i64>(0)? as u64, file_no: r.get(2)?, offset: r.get::<_, i64>(3)? as u64 };
+        found.push(NamingFrame { row: r.get::<_, i64>(1)? as u64, pos, frame_len });
+    }
+    Ok(found)
+}
+
+/// The visible replies and the amends of session `?1` from `?2` on, in the log's order: two walks of a key each, merged.
+pub(crate) const NAMING_FRAMES_SQL: &str = "SELECT ordinal, ordinal, file_no, frame_offset, frame_len FROM history
+     WHERE session = ?1 AND ordinal >= ?2 AND model = 1 AND visible = 1 AND (facets IS NULL OR json_extract(facets, '$.role') = 'assistant')
+     UNION ALL
+     SELECT ordinal, target_ordinal, file_no, frame_offset, frame_len FROM amends WHERE session = ?1 AND ordinal >= ?2
+     ORDER BY 1 LIMIT ?3";
+
+/// What can name a row: the ids of the records that can show it, an alias, and the calls it can be.
+#[derive(Debug, Clone, Default)]
+pub struct RowNames {
+    pub ids: Vec<String>,
+    pub alias: String,
+    pub calls: Vec<String>,
+}
+
+pub(super) fn row_places_on(c: &Connection, lineage: &[LineageLevel], cut: Option<u64>, names: &[RowNames]) -> Result<Vec<Vec<(usize, u64)>>, DbError> {
+    let mut calls: std::collections::HashMap<&str, Vec<usize>> = std::collections::HashMap::new();
+    for (at, name) in names.iter().enumerate() {
+        for call in &name.calls {
+            calls.entry(call.as_str()).or_default().push(at);
+        }
+    }
+    let mut found: Vec<Vec<(usize, u64)>> = vec![Vec::new(); names.len()];
+    for level in (0..lineage.len()).rev() {
+        let (before, floor) = level_bounds(lineage, cut, level, u64::MAX);
+        let before = clamp_i64(before);
+        let session = &lineage[level].session;
+        let from: Vec<usize> = found.iter().map(Vec::len).collect();
+        for (name, places) in names.iter().zip(&mut found) {
+            let marks = (0..name.ids.len()).map(|i| format!("?{}", i + 4)).collect::<Vec<_>>().join(",");
+            let mut args: Vec<&dyn rusqlite::ToSql> = vec![session, &before, &floor];
+            args.extend(name.ids.iter().map(|id| id as &dyn rusqlite::ToSql));
+            let ordinal = |r: &rusqlite::Row<'_>| Ok((level, r.get::<_, i64>(0)? as u64));
+            let mut by_id = c.prepare_cached(&format!("SELECT h.ordinal {NAMED_BY_IID}({marks}) {NAMED_VISIBLE}"))?;
+            for place in by_id.query_map(args.as_slice(), ordinal)? {
+                places.push(place?);
+            }
+            if !name.alias.is_empty() {
+                let mut by_alias = c.prepare_cached(&format!("SELECT h.ordinal {NAMED_BY_ALIAS} {NAMED_VISIBLE}"))?;
+                for place in by_alias.query_map(params![session, before, floor, name.alias], ordinal)? {
+                    places.push(place?);
+                }
+            }
+        }
+        if !calls.is_empty() {
+            let mut stmt = c.prepare_cached(CALL_MESSAGES_SQL)?;
+            let mut rows = stmt.query(params![session, before, floor])?;
+            while let Some(r) = rows.next()? {
+                let facets = r.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+                let Ok(facets) = serde_json::from_str::<crate::message_facets::Facets>(facets) else { continue };
+                if facets.role == "tool" {
+                    continue;
+                }
+                let ordinal = r.get::<_, i64>(0)? as u64;
+                for at in facets.calls.iter().filter_map(|call| calls.get(call.as_str())).flatten() {
+                    found[*at].push((level, ordinal));
+                }
+            }
+        }
+        for (places, from) in found.iter_mut().zip(from) {
+            places[from..].sort_unstable();
+            places.dedup();
+        }
+    }
+    Ok(found)
+}
+
+/// The messages that can make a call, oldest first.
+pub(crate) const CALL_MESSAGES_SQL: &str = "SELECT ordinal, facets FROM history
+     WHERE session = ?1 AND ordinal < ?2 AND model = 1 AND visible = 1 AND facets IS NOT NULL
+       AND (superseded_rev IS NULL OR superseded_rev >= ?3)
+     ORDER BY ordinal ASC";
 
 /// [`PAGE_AFTER_SQL`] over the model rows of turn `?4` (`NULL`: the rows of no turn) from `?5` on. The index is named:
 /// the walk costs the turn's own rows.
@@ -755,6 +1047,13 @@ pub struct HistoryAnchor {
     pub named: u64,
 }
 
+// Rows by an id, of a client's or of a record: the index of `iid` is named and the alias table leads its join. Left to itself the
+// planner walks the level's primary key below `?2`, every row of the level, for each of the two.
+const NAMED_BY_IID: &str = "FROM history h INDEXED BY history_iid WHERE h.session = ?1 AND h.iid IN ";
+const NAMED_BY_ALIAS: &str = "FROM history_alias a CROSS JOIN history h ON h.session = a.session AND h.ordinal = a.ordinal
+         WHERE a.session = ?1 AND a.alias = ?4";
+const NAMED_VISIBLE: &str = "AND h.ordinal < ?2 AND h.visible = 1 AND (h.superseded_rev IS NULL OR h.superseded_rev >= ?3)";
+
 /// The oldest visible row of the lineage whose `iid` is one of `ids` or that `alias` names, found by the indexes of `iid` and
 /// of aliases, not by a walk of the history; `None` when no row is.
 pub(super) fn anchor_on(c: &Connection, lineage: &[LineageLevel], cut: Option<u64>, ids: &[String], alias: &str) -> Result<Option<HistoryAnchor>, DbError> {
@@ -763,16 +1062,8 @@ pub(super) fn anchor_on(c: &Connection, lineage: &[LineageLevel], cut: Option<u6
     }
     let rev = history_rev_on(c, lineage)?;
     let marks = (0..ids.len()).map(|i| format!("?{}", i + 4)).collect::<Vec<_>>().join(",");
-    // Both by the id: the index of `iid` is named and the alias table leads its join. Left to itself the planner walks
-    // the level's primary key below `?2`, every row of the level, for each of the two.
-    let by_iid = format!(
-        "SELECT min(h.ordinal), count(*) FROM history h INDEXED BY history_iid
-         WHERE h.session = ?1 AND h.iid IN ({marks}) AND h.ordinal < ?2 AND h.visible = 1
-         AND (h.superseded_rev IS NULL OR h.superseded_rev >= ?3)"
-    );
-    let by_alias = "SELECT min(h.ordinal), count(*) FROM history_alias a CROSS JOIN history h ON h.session = a.session AND h.ordinal = a.ordinal
-         WHERE a.session = ?1 AND a.alias = ?4 AND h.ordinal < ?2 AND h.visible = 1
-         AND (h.superseded_rev IS NULL OR h.superseded_rev >= ?3)";
+    let by_iid = format!("SELECT min(h.ordinal), count(*) {NAMED_BY_IID}({marks}) {NAMED_VISIBLE}");
+    let by_alias = format!("SELECT min(h.ordinal), count(*) {NAMED_BY_ALIAS} {NAMED_VISIBLE}");
     let (mut found, mut named) = (None, 0u64);
     // The deepest level is the oldest: its first hit is the oldest row of all.
     for level in (0..lineage.len()).rev() {
@@ -780,7 +1071,7 @@ pub(super) fn anchor_on(c: &Connection, lineage: &[LineageLevel], cut: Option<u6
         let before = clamp_i64(before);
         let session = &lineage[level].session;
         let by_name =
-            c.prepare_cached(by_alias)?.query_row(params![session, before, floor, alias], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?)))?;
+            c.prepare_cached(&by_alias)?.query_row(params![session, before, floor, alias], |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?)))?;
         let mut args: Vec<&dyn rusqlite::ToSql> = vec![session, &before, &floor];
         args.extend(ids.iter().map(|id| id as &dyn rusqlite::ToSql));
         let by_id = c.prepare(&by_iid)?.query_row(args.as_slice(), |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?)))?;

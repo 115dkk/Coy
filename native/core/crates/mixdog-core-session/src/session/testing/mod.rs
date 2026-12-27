@@ -1588,12 +1588,26 @@ impl ThreadStore for CallCounted {
         Ok((0, Vec::new()))
     }
 
+    fn item_places(&self, lane: &InLane<InteractiveIo>, id: &ThreadId, asked: &[(String, Vec<String>)]) -> Result<Option<super::seams::ItemPlaces>, CoreError> {
+        if self.pages { self.inner.item_places(lane, id, asked) } else { Ok(None) }
+    }
+
+    fn missing_names(&self, lane: &InLane<InteractiveIo>, id: &ThreadId) -> Result<Option<super::seams::RowsNamed>, CoreError> {
+        lock(&self.calls).push("missing_names");
+        self.inner.missing_names(lane, id)
+    }
+
+    fn put_names(&self, names: super::seams::RowsNamed) -> futures::future::BoxFuture<'static, Result<(), CoreError>> {
+        self.inner.put_names(names)
+    }
+
     fn history_tail_decor(
         &self,
         lane: &InLane<InteractiveIo>,
         id: &ThreadId,
         rows: usize,
     ) -> Result<(u64, Vec<ItemRecord>, Vec<super::seams::RowDecor>, bool), CoreError> {
+        lock(&self.calls).push("history_tail_decor");
         if self.pages {
             return self.inner.history_tail_decor(lane, id, rows);
         }
@@ -2408,6 +2422,8 @@ pub struct RecordingPlace {
     /// The Projects marked used after an accepted new task, in order; `touch_error` makes that write fail.
     pub touched: std::sync::Mutex<Vec<String>>,
     pub touch_error: Option<String>,
+    /// What the next entered worktree answers: the folder held for the first turn.
+    pub held: std::sync::Mutex<Option<Box<dyn Send>>>,
 }
 
 #[async_trait::async_trait]
@@ -2427,9 +2443,9 @@ impl super::NewThreadPlace for RecordingPlace {
         worktree: &Value,
         input: Option<&Value>,
         _: &mixdog_rt::CancellationToken,
-    ) -> Result<(), mixdog_core_api::CoreError> {
+    ) -> Result<Option<Box<dyn Send>>, mixdog_core_api::CoreError> {
         self.entered.lock().expect("entered").push((thread.as_str().to_owned(), worktree.clone(), input.cloned()));
-        Ok(())
+        Ok(self.held.lock().expect("held").take())
     }
 }
 

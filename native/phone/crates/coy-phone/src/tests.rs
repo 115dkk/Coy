@@ -377,6 +377,8 @@ fn the_binding_keeps_a_commands_choices_but_does_not_print_the_answer() {
         expires_at: None,
         kind: core::RequestKind::Command(core::CommandQuestion {
             command: "install".into(),
+            said: None,
+            sure: true,
             question: "Continue? [Y/n]".into(),
             before: vec!["ready".into()],
             kind: core::ShellPromptKind::YesNo,

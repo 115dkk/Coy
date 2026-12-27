@@ -24,6 +24,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 use crate::error::ScmFailure;
+use crate::worktree::paths::learn;
 
 pub const STORE_DIR: &str = "worktrees-v1";
 const VERSION: u64 = 1;
@@ -106,6 +107,25 @@ pub struct Registry {
     path: PathBuf,
     #[cfg(test)]
     full: std::sync::Mutex<Option<Box<dyn Fn() -> bool + Send>>>,
+}
+
+/// A ready record at `path` for tests of the modules that read records.
+#[cfg(test)]
+pub(crate) fn test_record(path: &std::path::Path) -> WorktreeRecord {
+    WorktreeRecord {
+        id: "w".into(),
+        repo_common_dir: "/r/.git".into(),
+        project_path: "/r".into(),
+        path: path.to_string_lossy().into_owned(),
+        branch: Some("w".into()),
+        base_commit: None,
+        created_at: 0,
+        owner_session_id: None,
+        state: "ready".into(),
+        merge_target: None,
+        shared_session_ids: Vec::new(),
+        extra: Default::default(),
+    }
 }
 
 #[cfg(test)]
@@ -268,6 +288,10 @@ impl Registry {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(IndexMap::new()),
             Err(error) => return Err(error.into()),
         };
+        // The records name their checkouts in this store, whichever way the data directory is spelled.
+        if let Some(store) = self.path.parent() {
+            learn(store);
+        }
         if let Some(doc) = Self::parse(&bytes) {
             return Ok(doc.entries);
         }

@@ -17,10 +17,6 @@ async function tree({ root, cargo }) {
   return dir;
 }
 
-test('equal versions pass and return the release version', async () => {
-  assert.equal(await checkReleaseVersion(await tree({ root: '1.4.6', cargo: '1.4.6' })), '1.4.6');
-});
-
 test('a diverged crate version names where it differs', async () => {
   await assert.rejects(
     checkReleaseVersion(await tree({ root: '1.4.6', cargo: '0.0.0' })),

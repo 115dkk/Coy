@@ -173,7 +173,9 @@ mod sys {
         let (ppid, pgid) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
         // Fields 4..19 (session ... itrealvalue) follow the group; the 20th is the start time.
         let token = fields.nth(16)?.to_owned();
-        Some(Some(Proc { pid, ppid, pgid, token }))
+        let name = stat.iter().position(|&byte| byte == b'(').and_then(|open| stat.get(open + 1..close)).unwrap_or_default();
+        let name = String::from_utf8_lossy(name).into_owned();
+        Some(Some(Proc { pid, ppid, pgid, token, name }))
     }
 
     pub(super) fn table() -> io::Result<Table> {
@@ -323,7 +325,7 @@ mod sys {
         fn a_process_on_its_way_out_is_none_and_no_error() {
             assert!(matches!(row_in(42, b"42 (true) X 0 -1 -1 0 -1 4227084 0 0 0 0 0 0 0 0 20 0 0 0 8317 0 0\n"), Some(None)));
             assert!(
-                matches!(row_in(42, b"42 (a) b) S 7 40 40 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 8317 0 0\n"), Some(Some(Proc { pid: 42, ppid: 7, pgid: 40, token })) if token == "8317")
+                matches!(row_in(42, b"42 (a) b) S 7 40 40 0 -1 4 0 0 0 0 0 0 0 0 20 0 1 0 8317 0 0\n"), Some(Some(Proc { pid: 42, ppid: 7, pgid: 40, token, name })) if token == "8317" && name == "a) b")
             );
             assert!(row_in(42, b"").is_none() && row_in(42, b"42 (true) S 0 -1").is_none());
         }
@@ -409,7 +411,9 @@ mod sys {
                 return Ok(None);
             };
             if after.unique_id == before.unique_id {
-                return Ok(Some(Proc { pid, ppid: info.pbsi_ppid, pgid: info.pbsi_pgid, token: before.unique_id.to_string() }));
+                let name: Vec<u8> = info.pbsi_comm.iter().map(|&byte| byte as u8).take_while(|&byte| byte != 0).collect();
+                let name = String::from_utf8_lossy(&name).into_owned();
+                return Ok(Some(Proc { pid, ppid: info.pbsi_ppid, pgid: info.pbsi_pgid, token: before.unique_id.to_string(), name }));
             }
         }
     }

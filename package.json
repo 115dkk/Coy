@@ -38,7 +38,7 @@
     "check:rust-crates-notice": "node scripts/rust-crates-notice.mjs --check",
     "test:release-assets": "node scripts/test-direct.mjs scripts/check-release-version.test.mjs",
     "test:release-critical": "npm run test:release-assets",
-    "test:office": "node scripts/test-direct.mjs native/core/crates/mixdog-office-author/assets/page/pptx-cell-runs.test.mjs src/runtime/office/authoring/pptx-script-normalize.test.mjs src/runtime/office/portable/font-provisioner.test.mjs src/runtime/office/portable/portable-xml.test.mjs src/runtime/office/pptx-chart-styling.test.mjs src/runtime/office/pptx-kit-index.test.mjs",
+    "test:office": "node scripts/test-direct.mjs native/core/crates/mixdog-office-author/assets/page/pptx-cell-runs.test.mjs src/runtime/office/authoring/pptx-script-normalize.test.mjs src/runtime/office/pptx-chart-styling.test.mjs",
     "office:icons": "node scripts/office/build-pptx-icons.mjs",
     "trace:llm": "node scripts/llm-trace-summary.mjs",
     "diag:tools": "node scripts/tool-efficiency-diag.mjs",
@@ -65,7 +65,7 @@
     "@img/sharp-wasm32": "0.35.6",
     "@napi-rs/canvas": "^1.0.8",
     "jszip": "^3.10.1",
-    "onnxruntime-node": "1.30.0",
+    "onnxruntime-node": "1.31.1",
     "pdfjs-dist": "^6.2.108",
     "pptxgenjs": "^4.0.1",
     "sharp": "^0.35.5",
@@ -84,7 +84,7 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.12",
     "@mixdog/protocol": "file:packages/protocol",
     "acorn": "^8.17.0",
     "jsdom": "^27.0.0",

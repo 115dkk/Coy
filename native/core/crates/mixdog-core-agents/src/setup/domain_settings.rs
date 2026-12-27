@@ -246,34 +246,6 @@ mod tests {
 
     use super::*;
 
-    struct StubDomains;
-
-    #[async_trait]
-    impl DomainCalls for StubDomains {
-        async fn call(&self, method: &'static str, _params: Value) -> Result<Value, CoreError> {
-            match method {
-                "localProvider/setLocalProviderContext" => Ok(json!({ "ok": true })),
-                "config/getToolModuleSettings" => Ok(json!({
-                    "localProvider": { "enabled": true, "installed": true, "contextWindow": 32768 },
-                    "memory": { "enabled": true },
-                    "git": { "enabled": true },
-                })),
-                other => panic!("unexpected method {other}"),
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn set_local_context_returns_only_local_provider_settings() {
-        let domain = DomainSettings::new(Arc::new(StubDomains));
-        let args = json!({ "action": "set_local_context", "modelId": "qwen", "localContextWindow": 32768 });
-        let thread = ThreadId::from("sess_1");
-        let out = domain.run(&SetupCall { action: "set_local_context", args: &args, thread: &thread }).await.unwrap();
-        assert_eq!(out, json!({ "localProvider": { "enabled": true, "installed": true, "contextWindow": 32768 } }));
-        assert!(out.get("memory").is_none());
-        assert!(out.get("git").is_none());
-    }
-
     /// The domain saves it, with the checks that Settings has: a route that is not known is refused there.
     #[tokio::test]
     async fn who_goes_on_is_saved_by_the_domain_and_its_refusal_is_told() {

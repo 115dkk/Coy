@@ -230,7 +230,10 @@ export function summarizeToolArgs(name, args, { max = DEFAULT_SUMMARY_MAX } = {}
     case 'bash_session':
     case 'shell_command':
     case 'job_wait':
-      return truncateCommand(a.description || a.command || a.cmd || '', max);
+      return truncateCommand(
+        (typeof a.description === 'string' && a.description.trim()) || a.command || a.cmd || '',
+        max
+      );
     case 'task':
       // An id or a tag, which the arguments do not tell apart.
       return '';
@@ -633,10 +636,6 @@ export function aggregateToolCategoryEntries(name, args = {}, category = '') {
   return units.map((unit) => categoryEntryFromUnit(cat, unit));
 }
 
-export function aggregateDoneCategories(calls = []) {
-  return runSync(aggregateDoneCategoriesSteps(calls));
-}
-
 /** The members every aggregate pass handles between two yields (the stepped variants below; see ../rows.ts). */
 export const STEP = 16;
 
@@ -648,7 +647,7 @@ export function runSync(steps) {
   }
 }
 
-/** `aggregateDoneCategories`, yielding every `STEP` calls. */
+/** Yields every `STEP` calls. */
 export function* aggregateDoneCategoriesSteps(calls = []) {
   const map = new Map();
   let seen = 0;
@@ -756,10 +755,6 @@ function accumulateUpdateMetric(metric, update) {
   metric.seen = metric.seen || update.seen;
 }
 
-export function formatAggregateDetail(summaries) {
-  return runSync(formatAggregateDetailSteps(summaries));
-}
-
 function createAggregateDetailFold() {
   const metrics = new Map();
   const order = [];
@@ -863,7 +858,7 @@ function createAggregateDetailFold() {
   return { fold, order, render };
 }
 
-/** `formatAggregateDetail`, yielding every `STEP` summaries and every `STEP` rendered parts. */
+/** Yields every `STEP` summaries and every `STEP` rendered parts. */
 export function* formatAggregateDetailSteps(summaries) {
   if (!summaries || summaries.length === 0) return '';
   const { fold, order, render } = createAggregateDetailFold();

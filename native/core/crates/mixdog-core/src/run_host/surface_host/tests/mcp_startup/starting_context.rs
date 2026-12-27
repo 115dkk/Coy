@@ -103,7 +103,7 @@ async fn starting_context_prices_only_the_folders_and_models_own_files_and_serve
     }
     let answer = h.host.starting_context(cwd, "anthropic-oauth", "claude-opus-4-6", false).await.unwrap().measure(Some(200_000));
     assert!(observed.take_requests().is_empty());
-    assert_eq!(h.directory.loaded_count(), 0);
+    assert_eq!(h.directory.residency_snapshot().loaded_sessions, 0);
     assert!(h.directory.stored_header(&ThreadId::from(PREVIEW_THREAD)).await.is_none());
     assert_eq!(answer["window"], 200_000);
     assert_eq!(answer["waiting"], json!([]));

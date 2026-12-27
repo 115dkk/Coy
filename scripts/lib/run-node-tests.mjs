@@ -4,7 +4,7 @@ import { availableParallelism, constants, getPriority, setPriority, tmpdir } fro
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readRuns, recordRun, RUN_ENV, testSlowdownLines } from './duration-history.mjs';
-import { namedFiles, splitOptionArgs } from './explicit-test-files.mjs';
+import { namedFiles } from './explicit-test-files.mjs';
 import { pruneStaleTempDirs } from './stale-temp.mjs';
 import { FAILURE_RECORDS_ENV, spawnLedgerPath, TOTALS_ENV } from './test-failure-records.mjs';
 import { classifyRerunOutcomes, formatFailureSummary } from './test-failure-summary.mjs';
@@ -135,6 +135,7 @@ async function storeDurations(measured) {
 
 // A run of part of a file's tests, or one that collects coverage, says nothing about the file's normal time.
 const PARTIAL_FILE_FLAG = /^--test-(?:name-pattern|skip-pattern|only)\b/;
+const NAME_PATTERN_FLAG = /^--test-name-pattern\b/;
 
 // Adds the run to the package's history and says what has become slower. A failed file's time is not its normal one.
 async function reportSlowdown(measured, { failureDir, failures, suite }) {
@@ -895,7 +896,13 @@ async function executeRun(
   const outcomes = phases.flatMap((phase) => phase.outcomes);
   const failures = phases.flatMap((phase) => phase.failures);
   const hung = phases.flatMap((phase) => phase.hung);
-  const status = phases.find((phase) => phase.status !== 0)?.status ?? 0;
+  let status = phases.find((phase) => phase.status !== 0)?.status ?? 0;
+  // Node passes a file whose every test the pattern leaves out.
+  const byName = [...nodeArgs, ...fileArgs].some((arg) => NAME_PATTERN_FLAG.test(arg));
+  if (byName && status === 0 && !isInterrupted() && Object.keys(await measuredDurations(failureDir)).length === 0) {
+    console.error('--test-name-pattern matches no test of the selected files');
+    status = 1;
+  }
 
   const { attempts } = isInterrupted()
     ? { attempts: [] }
@@ -918,10 +925,9 @@ async function executeRun(
   if (!isInterrupted()) {
     try {
       const measured = await measuredDurations(failureDir);
-      if (orderByDuration) await storeDurations(measured);
-      if (!coverage && ![...nodeArgs, ...fileArgs].some((arg) => PARTIAL_FILE_FLAG.test(arg))) {
-        await reportSlowdown(measured, { failureDir, failures, suite });
-      }
+      const partial = [...nodeArgs, ...fileArgs].some((arg) => PARTIAL_FILE_FLAG.test(arg));
+      if (orderByDuration && !partial) await storeDurations(measured);
+      if (!coverage && !partial) await reportSlowdown(measured, { failureDir, failures, suite });
     } catch (error) {
       console.error(`Test durations not recorded: ${error.message}`);
     }

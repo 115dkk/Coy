@@ -34,6 +34,8 @@ to use tools, never redefines their arguments or permissions.
   ```
 
 - `metadata.requires`: a Coy built-in feature the skill cannot work without.
+- `disable-model-invocation: true`: hides the skill from the model; only the
+  user invokes it.
 
 Other fields have no effect in Coy.
 
