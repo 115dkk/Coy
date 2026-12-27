@@ -169,6 +169,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">%1$s %2$s é muito antigo; é necessário %3$s ou posterior. Atualize-o em Configurações.</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">%1$s não recebeu permissão para executar \"%2$s\" porque ninguém nesta sessão pode aprovar isso.</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">%1$s não recebeu permissão para executar \"%2$s\" nesta sessão.</string>
+    <string name="core_agent_work">Trabalho dos agentes</string>
     <string name="core_agents_at_once">Agentes simultâneos</string>
     <string name="core_agents_per_run">Agentes por execução</string>
     <string name="core_all_conversations">Todas as conversas</string>
@@ -178,11 +179,13 @@
     <string name="core_always_block">Sempre bloquear</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Uma imagem anexada excede o limite do provedor.</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">Um servidor MCP executado neste computador.</string>
+    <string name="core_another_cleanup_is_running">Outra limpeza está em andamento.</string>
     <string name="core_another_program">Outro programa</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">Outro programa está usando o arquivo de configurações. Feche-o e tente novamente.</string>
     <string name="core_archive_session">Arquivar sessão</string>
     <string name="core_as_large_as_the_model_has">O máximo do modelo</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">Em 100%, todas as chamadas passam e nenhuma regra é aplicada.</string>
+    <string name="core_attachments">Anexos</string>
     <string name="core_auto_archive_inactive_sessions">Arquivar automaticamente sessões inativas</string>
     <string name="core_auto_compact">Compactação automática</string>
     <string name="core_auto_compact_is_off_so_everything_stays">A compactação automática está desativada, então tudo permanece.</string>
@@ -208,12 +211,14 @@
     <string name="core_call_tool">Chamar ferramenta</string>
     <string name="core_calling_explore">Chamada do Explore</string>
     <string name="core_calling_several_tools">Chamadas a várias ferramentas</string>
+    <string name="core_can_t_be_checked_now">Não verificável agora</string>
     <string name="core_cancelled">cancelado</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Alterar %1$d arquivo</item>
         <item quantity="many">Alterar %1$d arquivos</item>
         <item quantity="other">Alterar %1$d arquivos</item>
     </plurals>
+    <string name="core_changed_since">Alterado desde então</string>
     <string name="core_check_agent_result">Verificar o resultado do agente</string>
     <string name="core_check_agent_status">Verificar o status do agente</string>
     <string name="core_check_connection">Verificar conexão</string>
@@ -237,7 +242,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">As proteções do Claude interpretaram a mensagem como um trabalho de cibersegurança e interromperam a resposta. Reformule a mensagem ou continue com outro modelo. Contas no Cyber Verification Program da Anthropic são bloqueadas com menos frequência.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">As proteções do Claude interpretaram a mensagem como uma pesquisa para quebrar criptografia de uso comum e interromperam a resposta. Reformule a mensagem ou continue com outro modelo.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">As proteções do Claude interpretaram a mensagem como um trabalho que acelera o desenvolvimento da IA de ponta e interromperam a resposta. Reformule a mensagem ou continue com outro modelo.</string>
+    <string name="core_clean_up">Limpar</string>
     <string name="core_clean_up_agents">Limpar agentes</string>
+    <string name="core_clean_up_name">Limpar %1$s</string>
+    <string name="core_cleaning_up">Limpando…</string>
     <string name="core_code_structure">Estrutura do código</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Endereços separados por vírgula que ignoram o proxy.</string>
     <string name="core_command">Comando</string>
@@ -263,6 +271,7 @@
     <string name="core_content_search">Busca de conteúdo</string>
     <string name="core_context_too_long">contexto longo demais</string>
     <string name="core_conversation">Conversa</string>
+    <string name="core_conversation_history">Histórico de conversas</string>
     <string name="core_could_not_reach_host_through_proxy_code">Não foi possível acessar %1$s por meio de %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Não foi possível acessar o provedor</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Não foi possível reconstruir o prompt da sessão após resumir a conversa.</string>
@@ -421,6 +430,7 @@
     <string name="core_delete_directive">Excluir diretriz?</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">Excluir %1$s permanentemente? Isso não pode ser desfeito.</string>
     <string name="core_delete_their_copies_of_changed_files_too">Excluir também as cópias dos arquivos alterados nessas sessões</string>
+    <string name="core_deleted_conversation">Conversa excluída</string>
     <string name="core_denied">Negado</string>
     <string name="core_detailed">Detalhado</string>
     <string name="core_development_experience">Experiência em desenvolvimento</string>
@@ -534,8 +544,10 @@
     <string name="core_how_you_are_addressed">Como você será chamado.</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">Se o proxy pedir nome de usuário e senha, insira o endereço completo do proxy com esses dados na variável de ambiente HTTPS_PROXY. Reinicie o Coy e escolha “%1$s”.</string>
     <string name="core_image_viewing">Visualização de imagens</string>
+    <string name="core_images_and_video">Imagens e vídeo</string>
     <string name="core_in_files">%1$s em %2$s</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">Durante o horário de silêncio, o Coy não exibe notificações nem faz a barra de tarefas piscar.</string>
+    <string name="core_in_use">Em uso</string>
     <string name="core_in_use_path">Em uso: %1$s</string>
     <string name="core_instruction_content">Conteúdo da instrução</string>
     <string name="core_instructions">Instruções</string>
@@ -549,10 +561,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">O modelo pode permitir essas chamadas e responder em seu lugar às perguntas que normalmente seriam feitas a você.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Ele relê toda a conversa, o que consome mais. Não assume solicitações nocivas nem as que pedem o raciocínio do modelo.</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">Ele retira do contexto o que não precisa mais. Você pode colocar tudo de volta.</string>
+    <string name="core_items_no_longer_needed">Itens que não são mais necessários</string>
+    <string name="core_items_no_longer_needed_size">Itens que não são mais necessários: %1$s</string>
+    <string name="core_items_that_can_t_be_restored">Itens que não podem ser recuperados</string>
     <string name="core_judge">Juiz</string>
     <string name="core_judges_and_rules">Juízes e regras</string>
     <string name="core_junior">Júnior</string>
+    <string name="core_just_used">Usado agora há pouco</string>
     <string name="core_keep_the_cache_during_breaks">Manter o cache durante as pausas</string>
+    <string name="core_kept_by_the_app">Mantido pelo app</string>
     <string name="core_leave_everything">Deixar tudo</string>
     <string name="core_let_through_up_to">Deixar passar até</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Use apenas letras de a a z, dígitos, pontos, hífens e sublinhados. Depois de salvar, não será possível alterar o nome.</string>
@@ -598,6 +615,7 @@
     <string name="core_new_tasks_start_with_ultracode">Iniciar novas tarefas com o Ultracode</string>
     <string name="core_no_answer">Sem resposta</string>
     <string name="core_no_configured_model_matches">Nenhum modelo configurado corresponde</string>
+    <string name="core_no_items_to_delete">Nenhum item para excluir.</string>
     <string name="core_no_list_of_decision_models_from_providers">Sem lista de modelos de decisão de: %1$s</string>
     <string name="core_no_output">Sem saída</string>
     <string name="core_no_proxy">Sem proxy</string>
@@ -606,6 +624,7 @@
     <string name="core_none_of_your_business">Não é da sua conta</string>
     <string name="core_not_connected">Não conectado</string>
     <string name="core_not_included_in_the_plan">não incluído no plano</string>
+    <string name="core_not_merged">Não mesclado</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">Horário não salvo. Digite a hora como nos exemplos: 23:00 ou 08:30.</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">Não entra no prompt.</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">Nada desta mensagem pôde ser enviado para %1$s.</string>
@@ -622,7 +641,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">Escreva as regras com suas próprias palavras, uma por linha. Se nenhuma regra se aplicar a uma chamada, ela será executada normalmente.</string>
     <string name="core_only_when_i_ask">Só quando eu pedir</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Apenas quando o agente tiver parado para aguardar sua resposta.</string>
+    <string name="core_open_in_another_program">Aberto em outro programa</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Controle apps de desktop com o mouse e o teclado.</string>
+    <string name="core_other">Outro</string>
     <string name="core_out_of_credits">sem créditos</string>
     <string name="core_output_style">Estilo de saída</string>
     <string name="core_own_text">Texto próprio</string>
@@ -637,6 +658,7 @@
     <string name="core_prepare_a_summary">Preparar um resumo</string>
     <string name="core_probability">Probabilidade</string>
     <string name="core_profile_title">Forma de tratamento</string>
+    <string name="core_project">Projeto</string>
     <string name="core_project_check">Verificação de projeto</string>
     <string name="core_project_listing">Lista de projetos</string>
     <string name="core_project_selection">Seleção de projeto</string>
@@ -664,6 +686,7 @@
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Analisa o código e as alterações e aponta problemas. Não altera arquivos.</string>
     <string name="core_reconnect">Reconectar</string>
     <string name="core_refresh_it">Renovar o cache</string>
+    <string name="core_refused">Recusado</string>
     <string name="core_reload">Recarregar</string>
     <string name="core_remove_from_favorites">Remover dos favoritos</string>
     <string name="core_remove_mcp_server">Remover servidor MCP?</string>
@@ -726,6 +749,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">Sessões abertas ou ainda em execução não são afetadas.</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">Defina um período de exclusão para sessões arquivadas para ativar a limpeza.</string>
     <string name="core_set_no_model">Não definir modelo</string>
+    <string name="core_settings_storage">Armazenamento</string>
     <string name="core_setup">Configuração</string>
     <string name="core_shell_program">Shell</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">Mostra mockups, documentos e outros resultados ao lado do chat.</string>
@@ -742,6 +766,8 @@
     <string name="core_sign_out">Sair</string>
     <string name="core_signed_out_of_mcp_server_name">Sessão encerrada no servidor MCP %1$s.</string>
     <string name="core_simple">Simples</string>
+    <string name="core_size">Tamanho</string>
+    <string name="core_size_freed">%1$s liberados</string>
     <string name="core_skill">Skill</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">As skills, os servidores MCP e os hooks dos plugins selecionados funcionam apenas com estes modelos.</string>
     <string name="core_something_went_wrong">Algo deu errado.</string>
@@ -755,6 +781,8 @@
     <string name="core_stop_agent">Parar agente</string>
     <string name="core_stop_background_task">Parar tarefa em segundo plano</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Limite de continuações do hook de parada (%1$s) atingido; encerrando o turno.</string>
+    <string name="core_storage_and_n_more">e mais %1$s</string>
+    <string name="core_storage_total">Total</string>
     <string name="core_sub_agents">Subagentes</string>
     <string name="core_summarize">Resumir</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Mude para o nível padrão ou tente novamente mais tarde.</string>
@@ -764,6 +792,7 @@
     <string name="core_talking_with_you">Conversa com você</string>
     <string name="core_taskbar_flash">Piscar na barra de tarefas</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">Explica ao modelo como escrever esses scripts. Os modelos Claude já sabem fazer isso e não recebem este texto.</string>
+    <string name="core_temporary_files">Arquivos temporários</string>
     <string name="core_terminal_commands">Comandos do terminal</string>
     <string name="core_terminal_output">Saída do terminal</string>
     <string name="core_terminal_tabs">Abas do terminal</string>
@@ -887,6 +916,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Desarquivar sessão</string>
     <string name="core_unavailable">Indisponível</string>
+    <string name="core_uncommitted">Sem commit</string>
+    <string name="core_uncommitted_files">Arquivos sem commit</string>
+    <string name="core_unread_report">Relatório não lido</string>
+    <string name="core_untitled_session">Sessão sem título</string>
     <string name="core_up_to_size">Até %1$s</string>
     <string name="core_up_to_size_default">Até %1$s (padrão)</string>
     <string name="core_update">Atualizar</string>
@@ -896,6 +929,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">Use imagens menores ou menos imagens e tente novamente.</string>
     <string name="core_use_the_second_judge_s">Usar o do segundo juiz</string>
     <string name="core_use_the_system_setting">Usar a configuração do sistema</string>
+    <string name="core_used_by_a_conversation">Em uso por uma conversa</string>
     <string name="core_used_in_place_of_the_model_when_that_one">Usado no lugar do modelo quando ele não está disponível.</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Usa termos técnicos e não explica o básico.</string>
     <string name="core_vibe_coder">Vibe coder</string>

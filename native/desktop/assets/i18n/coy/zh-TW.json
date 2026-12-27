@@ -1709,5 +1709,6 @@
   "Read from the project's folders and from .claude in your home folder.": "從專案的各個資料夾和家目錄下的 .claude 讀取檔案。",
   "Items no longer needed": "不再需要的項目",
   "Delete {{items}} ({{size}})": "刪除 {{items}}（{{size}}）",
-  "Worktrees with uncommitted files that stay: {{n}}": "因有未提交的檔案而保留的工作樹：{{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "因有未提交的檔案而保留的工作樹：{{n}}",
+  "Items no longer needed: {{size}}": "不再需要的項目：{{size}}"
 }

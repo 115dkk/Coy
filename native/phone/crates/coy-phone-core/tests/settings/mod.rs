@@ -42,6 +42,14 @@ fn recorded(method: &str, params: &Value) -> Value {
         "skills/skillsStatus" => json!({"skills":[{"key":"global:notes","name":"notes","sourceKey":"global","editable":true,"switchable":true}]}),
         "skills/skillContent" => json!({"content":"A note."}),
         "plugins/pluginsStatus" => json!({"plugins":[{"id":"mine","version":"1.0"}]}),
+        "storage/getStorageSummary" => json!({"totalBytes":1200000,"safeBytes":34000,"safeCount":2,"measuring":false,"kinds":[
+            {"kind":"worktrees","bytes":1100000,"measuring":false,"cleanable":true},
+            {"kind":"other","bytes":100000,"measuring":false,"cleanable":false}
+        ]}),
+        "storage/listStorageItems" => {
+            assert_eq!(params, &json!({"query":{"kind":"worktrees","limit":100}}));
+            json!({"total":0,"totalBytes":0,"measuring":false,"items":[]})
+        }
         _ => panic!("unexpected call {method}"),
     }
 }
@@ -78,7 +86,8 @@ async fn every_page_is_read_from_the_paired_computer() {
     let (_net, phone, _app, mut core) = online().await;
     core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
     let root = phone.settings_page("").await.unwrap();
-    assert_eq!(root.groups[0].items.len(), 10);
+    assert_eq!(root.groups[0].items.len(), 11);
+    assert_eq!(root.groups[0].items[10].id, "storage");
     let mut pages = vec![];
     for category in &root.groups[0].items {
         let page = exchange(&mut core, phone.settings_page(&category.id), None).await;
@@ -113,6 +122,19 @@ async fn every_page_is_read_from_the_paired_computer() {
     assert!(find(page("plugins/mine"), "remove").asks.is_some());
     assert!(matches!(&find(page("skills/global:notes"),"body").kind,SettingKind::Written{text,..} if text=="A note."));
     assert!(!find(page("notifications"), "finished").enabled);
+    let storage = page("storage");
+    assert_eq!(storage.title.text, "Settings: Storage");
+    assert!(matches!(&find(storage,"total").kind, SettingKind::Shown { says } if says.own && says.text=="1.2 MB"));
+    let clean = find(storage, "clean");
+    assert_eq!(clean.kind, SettingKind::Press { danger: false });
+    assert_eq!(clean.title.given, [("name".into(), "34 KB".into())]);
+    assert_eq!(clean.under.as_ref().unwrap().text, "Items no longer needed");
+    let ask = clean.asks.as_ref().unwrap();
+    assert_eq!(ask.what.text, "Items no longer needed: {{size}}");
+    assert_eq!(ask.what.given, [("size".into(), "34 KB".into())]);
+    assert_eq!(storage.groups[1].items[0].title.text, "Worktrees");
+    assert!(matches!(&storage.groups[1].items[1].kind,SettingKind::Shown { says } if says.text=="100 KB"));
+    assert_eq!(page("storage/worktrees").groups[0].under.as_ref().unwrap().text, "No items to delete.");
     fn marked(value: &Value) {
         match value {
             Value::Object(obj) => {
@@ -301,4 +323,270 @@ async fn old_computers_and_coded_refusals_never_repeat_the_computers_message() {
             assert!(matches!(answer, Err(Refused::OldComputer)));
         }
     }
+}
+
+const LIST: &str = "storage/listStorageItems";
+const TREE: &str = "storage/item/worktrees/tree/a";
+
+fn tree() -> Value {
+    json!({"id":"tree/a","subject":"a","kind":"worktrees","name":"fix","bytes":1100000,"measuring":false,"safe":false,
+           "detail":{"ownerTitle":"Fix the login","projectPath":"/projects/app"}})
+}
+fn listed(items: &[Value]) -> Value {
+    json!({"items":items,"total":items.len(),"totalBytes":1100000,"measuring":false})
+}
+async fn storage(
+    core: &mut Core,
+    request: impl Future<Output = Result<SettingsPage, Refused>>,
+    calls: impl IntoIterator<Item = (&'static str, Value, Value)>,
+) -> Result<SettingsPage, Refused> {
+    let mut calls = calls.into_iter().peekable();
+    let serve = async {
+        while let Some((method, _, _)) = calls.peek() {
+            let mut frame = core.asked(method).await;
+            let (method, expected, result) = calls.next().unwrap();
+            let params = &mut frame["params"];
+            if matches!(method, "storage/cleanStorage" | "storage/cancelStorageClean") {
+                assert!(params.as_object_mut().unwrap().remove("opId").unwrap().is_string());
+            }
+            assert_eq!(params, &expected, "{method}");
+            core.answer(&frame, result);
+        }
+        let unexpected = core.next().await;
+        panic!("unexpected call {unexpected}");
+    };
+    let page = tokio::select! {result=soon("storage",request)=>result,()=serve=>unreachable!()};
+    assert_eq!(calls.next(), None);
+    page
+}
+#[tokio::test]
+async fn storage_lists_the_largest_first_and_explains_what_cannot_go() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut busy = tree();
+    busy["id"] = json!("b");
+    busy["name"] = json!("");
+    busy["detail"] = json!({"owner":"orphan"});
+    busy["inUse"] = json!("running");
+    busy["bytes"] = json!(44);
+    let mut items = listed(&[tree(), busy]);
+    items["total"] = json!(12);
+    let calls = [(LIST, json!({"query":{"kind":"worktrees","limit":100}}), items)];
+    let page = storage(&mut core, phone.settings_page("storage/worktrees"), calls).await.unwrap();
+    let group = &page.groups[0];
+    assert_eq!(group.items.len(), 2);
+    assert!(group.items[0].title.own);
+    assert!(matches!(&group.items[0].kind,SettingKind::Further { page, says:Some(s) } if page==TREE && s.text=="1.1 MB"));
+    assert_eq!(group.items[1].title.text, "Deleted conversation");
+    assert!(!group.items[1].title.own);
+    assert!(matches!(&group.items[1].kind,SettingKind::Shown { says } if says.text=="44 B"));
+    assert_eq!(group.items[1].under.as_ref().unwrap().text, "In use");
+    let hint = group.under.as_ref().unwrap();
+    assert_eq!(hint.text, "Storage: and {{n}} more");
+    assert_eq!(hint.given, [("n".into(), "10".into())]);
+}
+
+const PREVIEW: &str = "storage/previewStorageClean";
+fn loss(stamp: &str) -> Value {
+    json!({"id":"tree/a","uncommitted":2,"copies":[".env"],"files":["src/a"],"unmerged":3,"stamp":stamp})
+}
+fn lookup() -> (&'static str, Value, Value) {
+    (LIST, json!({"query":{"kind":"worktrees","limit":500}}), listed(&[tree()]))
+}
+fn preview(losses: Value) -> (&'static str, Value, Value) {
+    (PREVIEW, json!({"input":{"ids":["tree/a"]}}), json!({"count":1,"bytes":1100000,"losses":losses}))
+}
+#[tokio::test]
+async fn storage_finds_the_exact_item_and_names_the_work_at_stake() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut other = tree();
+    other["id"] = json!("tree");
+    let mut first = listed(&[other]);
+    first["total"] = json!(2);
+    first["nextCursor"] = json!("next");
+    let mut second = lookup();
+    second.1["query"]["cursor"] = json!("next");
+    let calls = [(LIST, lookup().1, first), second, preview(json!([loss("a/b")]))];
+    let page = storage(&mut core, phone.settings_page(TREE), calls).await.unwrap();
+    assert_eq!(page.title.text, "fix");
+    assert!(page.title.own);
+    for (key, text) in [("size", "1.1 MB"), ("conversation", "Fix the login"), ("project", "/projects/app"), ("uncommitted", "2"), ("unmerged", "3")] {
+        assert!(matches!(&find(&page,key).kind,SettingKind::Shown { says } if says.own && says.text==text));
+    }
+    let lost = &page.groups[1];
+    assert_eq!(lost.title.as_ref().unwrap().text, "Items that can't be restored");
+    assert_eq!((&*lost.items[1].title.text, &*lost.items[2].title.text), (".env", "src/a"));
+    assert!(lost.items[1].title.own && lost.items[2].title.own);
+    let delete = find(&page, "delete/a/b");
+    assert_eq!(delete.kind, SettingKind::Press { danger: true });
+    let ask = delete.asks.as_ref().unwrap();
+    assert_eq!(ask.what.text, words::DELETE_NAME_PERMANENTLY_THIS_CANNOT_BE_UNDONE);
+    assert_eq!(ask.what.given, [("name".into(), "fix".into())]);
+    let gone = storage(&mut core, phone.settings_page(TREE), [(LIST, lookup().1, listed(&[]))]).await;
+    assert!(matches!(gone, Err(Refused::Gone)));
+}
+
+#[tokio::test]
+async fn storage_never_confirms_work_that_was_not_in_the_question() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut page = storage(&mut core, phone.settings_page(TREE), [lookup(), preview(json!([loss("first")]))]).await.unwrap();
+    for (now, expected) in [(json!([loss("second")]), "delete/second"), (json!([]), "delete/"), (json!([loss("third")]), "delete/third")] {
+        let press = phone.change_setting(TREE, &find(&page, "delete").id, Pressed);
+        page = storage(&mut core, press, [lookup(), preview(now)]).await.unwrap();
+        assert_eq!(page.id, TREE);
+        assert_eq!(find(&page, "delete").id, expected);
+    }
+    let mut refused = preview(json!([]));
+    refused.2["count"] = json!(0);
+    let page = storage(&mut core, phone.change_setting(TREE, "delete/third", Pressed), [lookup(), refused]).await.unwrap();
+    assert!(matches!(&find(&page,"refusal").kind,SettingKind::Shown { says } if says.text=="Changed since"));
+    assert!(page.groups.iter().flat_map(|g| &g.items).all(|s| !matches!(s.kind, SettingKind::Press { .. })));
+}
+
+const CLEAN: &str = "storage/cleanStorage";
+const SUMMARY: &str = "storage/getStorageSummary";
+fn run(state: &str) -> Value {
+    json!({"runId":"ours","seq":2,"total":2,"done":1,"state":state,"freedBytes":1100000,"failed":0,"failures":[],"startedAt":10})
+}
+fn report(run: Value) -> (&'static str, Value, Value) {
+    let mut data = recorded(SUMMARY, &json!({}));
+    data["clean"] = run;
+    (SUMMARY, json!({}), data)
+}
+fn start(input: Value, started: bool) -> (&'static str, Value, Value) {
+    (CLEAN, json!({"input":input}), json!({"started":started,"run":run("running"),"left":0}))
+}
+#[tokio::test]
+async fn storage_confirms_exactly_the_preview_and_goes_back_to_the_kind() {
+    let (_net, phone, _app, mut core) = online().await;
+    for losses in [json!([loss("work/1")]), json!([])] {
+        let page = storage(&mut core, phone.settings_page(TREE), [lookup(), preview(losses.clone())]).await.unwrap();
+        let mut input = json!({"ids":["tree/a"],"kind":"worktrees"});
+        if losses != json!([]) {
+            input["confirmed"] = losses.clone();
+        }
+        let calls = [
+            lookup(),
+            preview(losses),
+            start(input, true),
+            report(run("running")),
+            report(run("completed")),
+            (LIST, json!({"query":{"kind":"worktrees","limit":100}}), listed(&[])),
+        ];
+        let press = phone.change_setting(TREE, &find(&page, "delete").id, Pressed);
+        let after = storage(&mut core, press, calls).await.unwrap();
+        assert_eq!(after.id, "storage/worktrees");
+        let freed = &after.groups[0].items[0];
+        assert_eq!(freed.title.text, "{{size}} freed");
+        assert_eq!(freed.title.given, [("size".into(), "1.1 MB".into())]);
+        assert_eq!(after.groups[1].under.as_ref().unwrap().text, "No items to delete.");
+    }
+}
+
+fn disposable(id: &str) -> Value {
+    json!({"id":id,"subject":id,"kind":"temporary","name":"","detail":{},"bytes":20,"measuring":false,"safe":true})
+}
+#[tokio::test]
+async fn storage_cleans_safe_items_across_pages_and_names_the_first_five_failures() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut busy = disposable("busy");
+    busy["inUse"] = json!("recent");
+    let mut first = listed(&[busy, disposable("a")]);
+    first["nextCursor"] = json!("page2");
+    let second = listed(&[disposable("b"), disposable("c"), disposable("d"), disposable("e"), disposable("f")]);
+    let mut done = run("completed");
+    done["freedBytes"] = json!(0);
+    done["total"] = json!(6);
+    done["done"] = json!(6);
+    done["failed"] = json!(6);
+    done["failures"] = json!(["a", "b", "c", "d", "e", "f"].map(|id| json!({"id":id,"reason":"locked","name":id})));
+    let calls = [
+        (LIST, json!({"query":{"safe":true,"limit":500}}), first),
+        (LIST, json!({"query":{"safe":true,"limit":500,"cursor":"page2"}}), second),
+        start(json!({"ids":["a","b","c","d","e","f"]}), true),
+        report(done),
+    ];
+    let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
+    assert_eq!(page.id, "storage");
+    let failures = &page.groups[0].items;
+    assert_eq!(failures.len(), 5);
+    assert_eq!(failures[4].title.text, "e");
+    assert!(matches!(&failures[4].kind,SettingKind::Shown { says } if says.text=="Open in another program"));
+}
+#[tokio::test]
+async fn storage_reports_when_another_cleanup_got_there_first() {
+    let (_net, phone, _app, mut core) = online().await;
+    let calls = [(LIST, json!({"query":{"safe":true,"limit":500}}), listed(&[disposable("a")])), start(json!({"ids":["a"]}), false)];
+    let answer = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await;
+    assert!(matches!(answer,Err(Refused::Said(s)) if s.text=="Another cleanup is running."));
+}
+
+#[tokio::test]
+async fn storage_cancels_the_running_cleanup_and_waits_for_its_result() {
+    let (_net, phone, _app, mut core) = online().await;
+    for state in ["running", "stopping"] {
+        let page = storage(&mut core, phone.settings_page("storage"), [report(run(state))]).await.unwrap();
+        assert!(matches!(&find(&page,"progress").kind,SettingKind::Shown { says } if says.own && says.text=="1/2"));
+        assert_eq!(find(&page, "cancel").enabled, state == "running");
+        assert!(!page.groups[0].items.iter().any(|item| item.id == "clean"));
+    }
+    let calls = [
+        report(run("running")),
+        ("storage/cancelStorageClean", json!({"runId":"ours"}), json!({"cancelled":true})),
+        report(run("stopping")),
+        report(run("cancelled")),
+    ];
+    let after = storage(&mut core, phone.change_setting("storage", "cancel", Pressed), calls).await.unwrap();
+    assert_eq!(after.id, "storage");
+    assert_eq!(after.groups[0].items[0].title.text, "{{size}} freed");
+    assert_eq!(after.groups[1].items[1].id, "clean");
+}
+#[tokio::test]
+async fn storage_does_not_report_somebody_elses_cleanup_as_ours() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut other = run("completed");
+    other["runId"] = json!("other");
+    let calls = [(LIST, json!({"query":{"safe":true,"limit":500}}), listed(&[disposable("a")])), start(json!({"ids":["a"]}), true), report(other)];
+    let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
+    assert_eq!(page.groups[0].items[0].title.text, "Storage: Total");
+}
+#[tokio::test]
+async fn storage_on_an_older_computer_needs_an_update() {
+    let (_net, phone, _app, mut core) = online().await;
+    let (answer, ()) = tokio::join!(phone.settings_page("storage"), async {
+        let call = core.asked(SUMMARY).await;
+        core.refuse(&call, json!({"reason":"methodNotFound"}));
+    });
+    assert!(matches!(answer, Err(Refused::OldComputer)));
+}
+
+#[tokio::test]
+async fn storage_does_not_delete_an_item_that_is_now_in_use() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut busy = lookup();
+    busy.2["items"][0]["inUse"] = json!("running");
+    let calls = [busy, preview(json!([]))];
+    let page = storage(&mut core, phone.change_setting(TREE, "delete/", Pressed), calls).await.unwrap();
+    assert!(matches!(&find(&page,"refusal").kind,SettingKind::Shown { says } if says.text=="In use"));
+}
+
+#[tokio::test]
+async fn storage_stops_at_the_cores_limit_for_one_cleanup() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut calls = Vec::new();
+    for page in 0..10 {
+        let mut query = json!({"safe":true,"limit":500});
+        if page > 0 {
+            query["cursor"] = json!(page.to_string());
+        }
+        let items = (page * 500..page * 500 + 500).map(|i| disposable(&i.to_string())).collect::<Vec<_>>();
+        let mut part = listed(&items);
+        part["total"] = json!(5100);
+        part["nextCursor"] = json!((page + 1).to_string());
+        calls.push((LIST, json!({"query":query}), part));
+    }
+    let ids = (0..5000).map(|i| i.to_string()).collect::<Vec<_>>();
+    calls.push(start(json!({"ids":ids}), true));
+    calls.push(report(run("completed")));
+    let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
+    assert_eq!(page.groups[0].items[0].title.text, "{{size}} freed");
 }

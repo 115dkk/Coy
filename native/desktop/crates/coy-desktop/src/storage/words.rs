@@ -13,37 +13,10 @@ use crate::strings::{listed, size};
 /// What the app itself considers disposable.
 const SAFE: &str = "Items no longer needed";
 
-pub fn kind_label(kind: StorageKind) -> &'static str {
-    match kind {
-        StorageKind::Worktrees => "Worktrees",
-        StorageKind::Temporary => "Temporary files",
-        StorageKind::Conversations => "Conversation history",
-        StorageKind::AgentWork => "Agent work",
-        StorageKind::Media => "Images and video",
-        StorageKind::Attachments => "Attachments",
-        StorageKind::Other => "Other",
-    }
-}
+pub use coy_presentation::settings::storage::{kind_label, refusal_label};
 
 pub fn list_label(of: Of) -> &'static str {
     of.kind().map_or(SAFE, kind_label)
-}
-
-/// Why something stays.
-pub fn refusal_label(reason: StorageRefusal) -> &'static str {
-    match reason {
-        StorageRefusal::Running => "In use",
-        StorageRefusal::Recent => "Just used",
-        StorageRefusal::Needed => "Used by a conversation",
-        StorageRefusal::Unread => "Unread report",
-        StorageRefusal::Uncommitted => "Uncommitted",
-        StorageRefusal::Unmerged => "Not merged",
-        StorageRefusal::Changed => "Changed since",
-        StorageRefusal::Locked => "Open in another program",
-        StorageRefusal::Unknown => "Can't be checked now",
-        StorageRefusal::Refused => "Refused",
-        StorageRefusal::Kept => "Kept by the app",
-    }
 }
 
 /// Whether another try can help: what is another thing now waits to be chosen anew, and what the app keeps stays.
@@ -69,11 +42,7 @@ fn named(name: &str, kind: Option<StorageKind>, owner: Option<StorageOwner>, str
     if !name.is_empty() {
         return name;
     }
-    let label = match (owner, kind) {
-        (Some(StorageOwner::Orphan), _) => "Deleted conversation",
-        (_, Some(StorageKind::Conversations)) | (Some(_), _) => "Untitled session",
-        (None, kind) => kind_label(kind.unwrap_or(StorageKind::Other)),
-    };
+    let label = coy_presentation::settings::storage::unnamed(kind, owner);
     strings.t(label).into_owned()
 }
 

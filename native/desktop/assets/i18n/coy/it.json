@@ -1707,5 +1707,6 @@
   "Read from the project's folders and from .claude in your home folder.": "Leggi i file dalle cartelle del progetto e da .claude nella tua cartella personale.",
   "Items no longer needed": "Elementi che non servono più",
   "Delete {{items}} ({{size}})": "Elimina {{items}} ({{size}})",
-  "Worktrees with uncommitted files that stay: {{n}}": "Worktree conservati perché contengono file senza commit: {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "Worktree conservati perché contengono file senza commit: {{n}}",
+  "Items no longer needed: {{size}}": "Elementi che non servono più: {{size}}"
 }

@@ -1707,5 +1707,6 @@
   "Read from the project's folders and from .claude in your home folder.": "Читать файлы из папок проекта и из .claude в домашней папке.",
   "Items no longer needed": "Элементы, которые больше не нужны",
   "Delete {{items}} ({{size}})": "Удалить {{items}} ({{size}})",
-  "Worktrees with uncommitted files that stay: {{n}}": "Останется worktree с незафиксированными файлами: {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "Останется worktree с незафиксированными файлами: {{n}}",
+  "Items no longer needed: {{size}}": "Элементы, которые больше не нужны: {{size}}"
 }

@@ -1708,5 +1708,6 @@
   "Read from the project's folders and from .claude in your home folder.": "Lire les fichiers dans les dossiers du projet et dans le sous-dossier .claude de votre dossier personnel.",
   "Items no longer needed": "Éléments devenus inutiles",
   "Delete {{items}} ({{size}})": "Supprimer {{items}} ({{size}})",
-  "Worktrees with uncommitted files that stay: {{n}}": "Worktrees conservés car ils contiennent des fichiers non validés : {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "Worktrees conservés car ils contiennent des fichiers non validés : {{n}}",
+  "Items no longer needed: {{size}}": "Éléments devenus inutiles : {{size}}"
 }

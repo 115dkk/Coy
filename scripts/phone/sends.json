@@ -146,6 +146,23 @@
     "skills/setSkillEnabled": ["enabled", "key", "opId"],
     "skills/skillContent": ["name"],
     "skills/skillsStatus": [],
+    "storage/cancelStorageClean": ["opId", "runId"],
+    "storage/cleanStorage": [
+      "input",
+      "input.confirmed",
+      "input.confirmed.copies",
+      "input.confirmed.files",
+      "input.confirmed.id",
+      "input.confirmed.stamp",
+      "input.confirmed.uncommitted",
+      "input.confirmed.unmerged",
+      "input.ids",
+      "input.kind",
+      "opId"
+    ],
+    "storage/getStorageSummary": [],
+    "storage/listStorageItems": ["query", "query.cursor", "query.kind", "query.limit", "query.safe"],
+    "storage/previewStorageClean": ["input", "input.ids"],
     "thread/archive": ["opId", "threadId"],
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
     "thread/continueInModel": [

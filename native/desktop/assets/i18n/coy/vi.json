@@ -1710,5 +1710,6 @@
   "Read from the project's folders and from .claude in your home folder.": "Đọc tệp từ các thư mục của dự án và từ .claude trong thư mục cá nhân của bạn.",
   "Items no longer needed": "Mục không còn cần thiết",
   "Delete {{items}} ({{size}})": "Xóa {{items}} ({{size}})",
-  "Worktrees with uncommitted files that stay: {{n}}": "Worktree được giữ lại vì có tệp chưa commit: {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "Worktree được giữ lại vì có tệp chưa commit: {{n}}",
+  "Items no longer needed: {{size}}": "Mục không còn cần thiết: {{size}}"
 }

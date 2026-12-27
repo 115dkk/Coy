@@ -165,6 +165,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">%1$s %2$s quá cũ; cần phiên bản %3$s trở lên. Hãy cập nhật trong Cài đặt.</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">%1$s không được phép chạy \"%2$s\" vì không có ai trong phiên này có thể phê duyệt.</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">%1$s không được phép chạy \"%2$s\" trong phiên này.</string>
+    <string name="core_agent_work">Công việc của agent</string>
     <string name="core_agents_at_once">Số agent chạy cùng lúc</string>
     <string name="core_agents_per_run">Số agent mỗi lần chạy</string>
     <string name="core_all_conversations">Tất cả cuộc trò chuyện</string>
@@ -174,11 +175,13 @@
     <string name="core_always_block">Luôn chặn</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Hình ảnh đính kèm vượt quá giới hạn của nhà cung cấp.</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">Máy chủ MCP chạy trên máy này.</string>
+    <string name="core_another_cleanup_is_running">Một lượt dọn dẹp khác đang chạy.</string>
     <string name="core_another_program">Chương trình khác</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">Một chương trình khác đang dùng tệp cài đặt. Hãy đóng chương trình đó rồi thử lại.</string>
     <string name="core_archive_session">Lưu trữ phiên</string>
     <string name="core_as_large_as_the_model_has">Mức tối đa của mô hình</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">Ở mức 100%, mọi lệnh gọi đều được cho qua và không quy tắc nào được áp dụng.</string>
+    <string name="core_attachments">Tệp đính kèm</string>
     <string name="core_auto_archive_inactive_sessions">Tự động lưu trữ phiên không dùng</string>
     <string name="core_auto_compact">Tự động nén</string>
     <string name="core_auto_compact_is_off_so_everything_stays">Tự động nén đang tắt nên mọi thứ được giữ nguyên.</string>
@@ -204,10 +207,12 @@
     <string name="core_call_tool">Gọi công cụ</string>
     <string name="core_calling_explore">Gọi Explore</string>
     <string name="core_calling_several_tools">Gọi nhiều công cụ</string>
+    <string name="core_can_t_be_checked_now">Hiện không kiểm tra được</string>
     <string name="core_cancelled">đã hủy</string>
     <plurals name="core_change_count_files">
         <item quantity="other">Thay đổi %1$d tệp</item>
     </plurals>
+    <string name="core_changed_since">Đã thay đổi từ đó</string>
     <string name="core_check_agent_result">Kiểm tra kết quả của agent</string>
     <string name="core_check_agent_status">Kiểm tra trạng thái agent</string>
     <string name="core_check_connection">Kiểm tra kết nối</string>
@@ -231,7 +236,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Cơ chế bảo vệ của Claude cho rằng yêu cầu này liên quan đến an ninh mạng nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác. Các tài khoản tham gia Cyber Verification Program của Anthropic ít bị chặn hơn.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Cơ chế bảo vệ của Claude cho rằng yêu cầu này liên quan đến nghiên cứu cách phá các hệ mã phổ biến nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Cơ chế bảo vệ của Claude cho rằng yêu cầu này giúp đẩy nhanh quá trình phát triển AI tiên tiến nhất nên đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn hoặc tiếp tục bằng mô hình khác.</string>
+    <string name="core_clean_up">Dọn dẹp</string>
     <string name="core_clean_up_agents">Dọn dẹp agent</string>
+    <string name="core_clean_up_name">Dọn dẹp %1$s</string>
+    <string name="core_cleaning_up">Đang dọn dẹp…</string>
     <string name="core_code_structure">Cấu trúc mã</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Các địa chỉ bỏ qua proxy, ngăn cách bằng dấu phẩy.</string>
     <string name="core_command">Lệnh</string>
@@ -257,6 +265,7 @@
     <string name="core_content_search">Tìm nội dung</string>
     <string name="core_context_too_long">ngữ cảnh quá dài</string>
     <string name="core_conversation">Cuộc trò chuyện</string>
+    <string name="core_conversation_history">Lịch sử trò chuyện</string>
     <string name="core_could_not_reach_host_through_proxy_code">Không thể kết nối tới %1$s qua %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Không thể kết nối tới nhà cung cấp</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Không thể tạo lại lời nhắc phiên sau khi tóm tắt cuộc trò chuyện.</string>
@@ -367,6 +376,7 @@
     <string name="core_delete_directive">Xóa chỉ dẫn riêng?</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">Xóa vĩnh viễn %1$s? Không thể hoàn tác.</string>
     <string name="core_delete_their_copies_of_changed_files_too">Xóa cả bản sao của các tệp đã thay đổi trong những phiên này</string>
+    <string name="core_deleted_conversation">Cuộc trò chuyện đã xóa</string>
     <string name="core_denied">Đã từ chối</string>
     <string name="core_detailed">Chi tiết</string>
     <string name="core_development_experience">Kinh nghiệm lập trình</string>
@@ -478,8 +488,10 @@
     <string name="core_how_you_are_addressed">Cách xưng hô với bạn.</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">Nếu proxy yêu cầu tên người dùng và mật khẩu, hãy nhập địa chỉ đầy đủ của proxy (gồm cả hai) vào biến môi trường HTTPS_PROXY. Khởi động lại Coy rồi chọn “%1$s”.</string>
     <string name="core_image_viewing">Xem hình ảnh</string>
+    <string name="core_images_and_video">Hình ảnh và video</string>
     <string name="core_in_files">%1$s trong %2$s</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">Trong giờ yên tĩnh, Coy không hiển thị thông báo và không làm nhấp nháy thanh tác vụ.</string>
+    <string name="core_in_use">Đang sử dụng</string>
     <string name="core_in_use_path">Đang dùng: %1$s</string>
     <string name="core_instruction_content">Nội dung chỉ dẫn</string>
     <string name="core_instructions">Hướng dẫn</string>
@@ -493,10 +505,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">Mô hình có thể cho phép các lần gọi này và trả lời thay bạn khi có câu hỏi dành cho bạn.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Mô hình đọc lại toàn bộ cuộc trò chuyện nên mức dùng tăng lên. Mô hình không trả lời tiếp các yêu cầu gây hại hoặc yêu cầu tiết lộ quá trình suy luận.</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">Agent đưa ra khỏi ngữ cảnh những gì không còn cần. Bạn có thể đưa tất cả trở lại.</string>
+    <string name="core_items_no_longer_needed">Mục không còn cần thiết</string>
+    <string name="core_items_no_longer_needed_size">Mục không còn cần thiết: %1$s</string>
+    <string name="core_items_that_can_t_be_restored">Mục không thể khôi phục</string>
     <string name="core_judge">Bộ phán xét</string>
     <string name="core_judges_and_rules">Bộ phán xét và quy tắc</string>
     <string name="core_junior">Sơ cấp</string>
+    <string name="core_just_used">Vừa được dùng</string>
     <string name="core_keep_the_cache_during_breaks">Giữ bộ nhớ đệm khi tạm nghỉ</string>
+    <string name="core_kept_by_the_app">Ứng dụng giữ lại</string>
     <string name="core_leave_everything">Giữ nguyên tất cả</string>
     <string name="core_let_through_up_to">Cho qua tối đa</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Chỉ dùng chữ cái từ a đến z, chữ số, dấu chấm, dấu gạch nối và dấu gạch dưới. Sau khi lưu, bạn không thể đổi tên.</string>
@@ -542,6 +559,7 @@
     <string name="core_new_tasks_start_with_ultracode">Bật Ultracode khi bắt đầu tác vụ mới</string>
     <string name="core_no_answer">Không có câu trả lời</string>
     <string name="core_no_configured_model_matches">Không có mô hình đã thiết lập nào khớp</string>
+    <string name="core_no_items_to_delete">Không có mục nào để xóa.</string>
     <string name="core_no_list_of_decision_models_from_providers">Không có danh sách mô hình quyết định từ: %1$s</string>
     <string name="core_no_output">Không có đầu ra</string>
     <string name="core_no_proxy">Không dùng proxy</string>
@@ -550,6 +568,7 @@
     <string name="core_none_of_your_business">Không phải việc của bạn</string>
     <string name="core_not_connected">Chưa kết nối</string>
     <string name="core_not_included_in_the_plan">không nằm trong gói</string>
+    <string name="core_not_merged">Chưa hợp nhất</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">Chưa lưu. Hãy nhập giờ theo mẫu 23:00 hoặc 08:30.</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">Không đưa kinh nghiệm lập trình vào prompt.</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">Không có nội dung nào trong tin nhắn này có thể gửi tới %1$s.</string>
@@ -566,7 +585,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">Viết các quy tắc theo cách của bạn, mỗi dòng một quy tắc. Nếu không có quy tắc nào áp dụng cho một lần gọi, lần gọi đó vẫn được thực hiện như bình thường.</string>
     <string name="core_only_when_i_ask">Chỉ khi tôi gọi</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Chỉ khi agent dừng để chờ bạn trả lời.</string>
+    <string name="core_open_in_another_program">Đang mở trong chương trình khác</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Điều khiển ứng dụng máy tính bằng chuột và bàn phím.</string>
+    <string name="core_other">Khác</string>
     <string name="core_out_of_credits">hết hạn mức tín dụng</string>
     <string name="core_output_style">Kiểu đầu ra</string>
     <string name="core_own_text">Tự viết</string>
@@ -581,6 +602,7 @@
     <string name="core_prepare_a_summary">Chuẩn bị bản tóm tắt</string>
     <string name="core_probability">Xác suất</string>
     <string name="core_profile_title">Xưng hô</string>
+    <string name="core_project">Dự án</string>
     <string name="core_project_check">Kiểm tra dự án</string>
     <string name="core_project_listing">Liệt kê dự án</string>
     <string name="core_project_selection">Chọn dự án</string>
@@ -608,6 +630,7 @@
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Xem xét mã nguồn và các thay đổi rồi chỉ ra vấn đề. Không chỉnh sửa tệp.</string>
     <string name="core_reconnect">Kết nối lại</string>
     <string name="core_refresh_it">Gia hạn bộ nhớ đệm</string>
+    <string name="core_refused">Bị từ chối</string>
     <string name="core_reload">Tải lại</string>
     <string name="core_remove_from_favorites">Xóa khỏi yêu thích</string>
     <string name="core_remove_mcp_server">Xóa máy chủ MCP?</string>
@@ -668,6 +691,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">Các phiên đang mở hoặc đang làm việc không bị ảnh hưởng.</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">Đặt thời hạn xóa cho phiên đã lưu trữ để bật tính năng dọn dẹp.</string>
     <string name="core_set_no_model">Không chọn mô hình</string>
+    <string name="core_settings_storage">Bộ nhớ</string>
     <string name="core_setup">Thiết lập</string>
     <string name="core_shell_program">Shell</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">Hiển thị bản mô phỏng, tài liệu và các kết quả khác bên cạnh cuộc trò chuyện.</string>
@@ -684,6 +708,8 @@
     <string name="core_sign_out">Đăng xuất</string>
     <string name="core_signed_out_of_mcp_server_name">Đã đăng xuất khỏi máy chủ MCP %1$s.</string>
     <string name="core_simple">Đơn giản</string>
+    <string name="core_size">Kích thước</string>
+    <string name="core_size_freed">Đã giải phóng %1$s</string>
     <string name="core_skill">Kỹ năng</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Các kỹ năng, máy chủ MCP và hook của các plugin đã chọn chỉ hoạt động với những mô hình này.</string>
     <string name="core_something_went_wrong">Đã xảy ra lỗi.</string>
@@ -697,6 +723,8 @@
     <string name="core_stop_agent">Dừng agent</string>
     <string name="core_stop_background_task">Dừng tác vụ nền</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Đã đạt giới hạn tiếp tục của hook dừng (%1$s); đang kết thúc lượt.</string>
+    <string name="core_storage_and_n_more">và %1$s mục khác</string>
+    <string name="core_storage_total">Tổng</string>
     <string name="core_sub_agents">Agent phụ</string>
     <string name="core_summarize">Tóm tắt</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Chuyển sang gói tiêu chuẩn hoặc thử lại sau.</string>
@@ -706,6 +734,7 @@
     <string name="core_talking_with_you">Trò chuyện với bạn</string>
     <string name="core_taskbar_flash">Nhấp nháy thanh tác vụ</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">Hướng dẫn mô hình cách viết các tập lệnh này. Các mô hình Claude đã biết cách viết nên không nhận văn bản này.</string>
+    <string name="core_temporary_files">Tệp tạm</string>
     <string name="core_terminal_commands">Lệnh terminal</string>
     <string name="core_terminal_output">Đầu ra terminal</string>
     <string name="core_terminal_tabs">Tab terminal</string>
@@ -829,6 +858,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Bỏ lưu trữ phiên</string>
     <string name="core_unavailable">Không khả dụng</string>
+    <string name="core_uncommitted">Chưa commit</string>
+    <string name="core_uncommitted_files">Tệp chưa commit</string>
+    <string name="core_unread_report">Báo cáo chưa đọc</string>
+    <string name="core_untitled_session">Phiên không có tiêu đề</string>
     <string name="core_up_to_size">Tối đa %1$s</string>
     <string name="core_up_to_size_default">Tối đa %1$s (mặc định)</string>
     <string name="core_update">Cập nhật</string>
@@ -838,6 +871,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">Hãy dùng hình ảnh nhỏ hơn hoặc ít ảnh hơn, rồi thử lại.</string>
     <string name="core_use_the_second_judge_s">Dùng mô hình của bộ phán xét thứ hai</string>
     <string name="core_use_the_system_setting">Theo hệ thống</string>
+    <string name="core_used_by_a_conversation">Đang dùng trong cuộc trò chuyện</string>
     <string name="core_used_in_place_of_the_model_when_that_one">Dùng thay khi mô hình chính không khả dụng.</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Dùng thuật ngữ kỹ thuật và không giải thích kiến thức cơ bản.</string>
     <string name="core_vibe_coder">Vibe coder</string>

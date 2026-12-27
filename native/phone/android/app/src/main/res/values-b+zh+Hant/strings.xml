@@ -165,6 +165,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">%1$s %2$s 版本過舊；需要 %3$s 或更新版本。請在設定中更新。</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">此工作階段無人可核准，因此不允許 %1$s 執行「%2$s」。</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">此工作階段不允許 %1$s 執行「%2$s」。</string>
+    <string name="core_agent_work">代理工作</string>
     <string name="core_agents_at_once">同時工作的代理數</string>
     <string name="core_agents_per_run">每次執行的代理數</string>
     <string name="core_all_conversations">所有對話</string>
@@ -174,11 +175,13 @@
     <string name="core_always_block">一律封鎖</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">附加圖片超過提供者的限制。</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">在這台電腦上執行的 MCP 伺服器。</string>
+    <string name="core_another_cleanup_is_running">另一項清理正在進行。</string>
     <string name="core_another_program">其他程式</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">另一個程式正在使用設定檔。請關閉該程式後再試一次。</string>
     <string name="core_archive_session">封存工作階段</string>
     <string name="core_as_large_as_the_model_has">模型支援的最大值</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">設為 100% 時，所有呼叫都會通過，不會套用任何規則。</string>
+    <string name="core_attachments">附件</string>
     <string name="core_auto_archive_inactive_sessions">自動封存未使用的工作階段</string>
     <string name="core_auto_compact">自動壓縮</string>
     <string name="core_auto_compact_is_off_so_everything_stays">自動壓縮已關閉，因此全部保留。</string>
@@ -204,10 +207,12 @@
     <string name="core_call_tool">呼叫工具</string>
     <string name="core_calling_explore">呼叫 Explore</string>
     <string name="core_calling_several_tools">呼叫多個工具</string>
+    <string name="core_can_t_be_checked_now">目前無法檢查</string>
     <string name="core_cancelled">已取消</string>
     <plurals name="core_change_count_files">
         <item quantity="other">變更 %1$d 個檔案</item>
     </plurals>
+    <string name="core_changed_since">之後已變更</string>
     <string name="core_check_agent_result">查看代理結果</string>
     <string name="core_check_agent_status">查看代理狀態</string>
     <string name="core_check_connection">檢查連線</string>
@@ -231,7 +236,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude 的安全機制判定此請求涉及網路安全工作，並中斷了回答。請改寫訊息，或改用其他模型繼續。加入 Anthropic 的 Cyber Verification Program 的帳戶較少被攔截。</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude 的安全機制判定此請求涉及破解常用加密技術的研究，並中斷了回答。請改寫訊息，或改用其他模型繼續。</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude 的安全機制判定此請求涉及加速前沿 AI 開發的工作，並中斷了回答。請改寫訊息，或改用其他模型繼續。</string>
+    <string name="core_clean_up">清理</string>
     <string name="core_clean_up_agents">清理代理</string>
+    <string name="core_clean_up_name">清理 %1$s</string>
+    <string name="core_cleaning_up">正在清理…</string>
     <string name="core_code_structure">程式碼結構</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">不使用代理的位址，以逗號分隔。</string>
     <string name="core_command">命令</string>
@@ -257,6 +265,7 @@
     <string name="core_content_search">內容搜尋</string>
     <string name="core_context_too_long">內容過長</string>
     <string name="core_conversation">對話</string>
+    <string name="core_conversation_history">對話紀錄</string>
     <string name="core_could_not_reach_host_through_proxy_code">無法透過 %2$s 連線至 %1$s（%3$s）。</string>
     <string name="core_could_not_reach_the_provider">無法連線至提供者</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">摘要對話後無法重建工作階段提示詞。</string>
@@ -367,6 +376,7 @@
     <string name="core_delete_directive">刪除額外指令？</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">永久刪除 %1$s？此操作無法復原。</string>
     <string name="core_delete_their_copies_of_changed_files_too">一併刪除這些工作階段在修改檔案前儲存的副本</string>
+    <string name="core_deleted_conversation">已刪除的對話</string>
     <string name="core_denied">已拒絕</string>
     <string name="core_detailed">詳細</string>
     <string name="core_development_experience">開發經驗</string>
@@ -478,8 +488,10 @@
     <string name="core_how_you_are_addressed">稱呼方式。</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">如果 Proxy 需要使用者名稱和密碼，請將環境變數 HTTPS_PROXY 設為包含兩者的完整位址。然後重新啟動 Coy，選擇「%1$s」。</string>
     <string name="core_image_viewing">檢視圖片</string>
+    <string name="core_images_and_video">圖片與影片</string>
     <string name="core_in_files">在 %2$s 中找到 %1$s</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">在請勿打擾時間內，Coy 不會顯示通知，也不會讓工作列閃爍。</string>
+    <string name="core_in_use">使用中</string>
     <string name="core_in_use_path">使用中：%1$s</string>
     <string name="core_instruction_content">指令內容</string>
     <string name="core_instructions">指示</string>
@@ -493,10 +505,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">模型可以允許執行這些呼叫，也可以代你回答原本要問你的問題。</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">這個模型會重讀整段對話，因此用量會增加。它不會接手有害請求或要求顯示模型推理過程的請求。</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">主代理會把不再需要的內容移出上下文。對話中仍會保留，也可以全部放回。</string>
+    <string name="core_items_no_longer_needed">不再需要的項目</string>
+    <string name="core_items_no_longer_needed_size">不再需要的項目：%1$s</string>
+    <string name="core_items_that_can_t_be_restored">無法復原的項目</string>
     <string name="core_judge">評判</string>
     <string name="core_judges_and_rules">評判與規則</string>
     <string name="core_junior">初階</string>
+    <string name="core_just_used">剛剛使用過</string>
     <string name="core_keep_the_cache_during_breaks">休息期間保持快取</string>
+    <string name="core_kept_by_the_app">應用程式保留</string>
     <string name="core_leave_everything">全部保留</string>
     <string name="core_let_through_up_to">允許通過的最高機率</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">只能使用小寫英文字母（a 到 z）、數字、半形句點、連字號和底線。儲存後就無法變更名稱。</string>
@@ -542,6 +559,7 @@
     <string name="core_new_tasks_start_with_ultracode">開始新任務時開啟 Ultracode</string>
     <string name="core_no_answer">無回答</string>
     <string name="core_no_configured_model_matches">目前設定的模型中沒有符合項目</string>
+    <string name="core_no_items_to_delete">沒有可刪除的項目。</string>
     <string name="core_no_list_of_decision_models_from_providers">無法取得判定專用模型清單的供應商：%1$s</string>
     <string name="core_no_output">無輸出</string>
     <string name="core_no_proxy">不使用 Proxy</string>
@@ -550,6 +568,7 @@
     <string name="core_none_of_your_business">要你管</string>
     <string name="core_not_connected">未連線</string>
     <string name="core_not_included_in_the_plan">未包含於目前方案</string>
+    <string name="core_not_merged">未合併</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">尚未儲存。請依照 23:00 或 08:30 的格式輸入時間。</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">提示詞中不會包含開發經驗。</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">此訊息中沒有可傳送給 %1$s 的內容。</string>
@@ -566,7 +585,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">用自己的話寫下規則，每行一條。如果沒有適用的規則，呼叫就會照常執行。</string>
     <string name="core_only_when_i_ask">僅限使用者呼叫</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">僅在代理暫停以等待你的回答時。</string>
+    <string name="core_open_in_another_program">正由其他程式使用</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">使用滑鼠和鍵盤操作桌面應用程式。</string>
+    <string name="core_other">其他</string>
     <string name="core_out_of_credits">額度不足</string>
     <string name="core_output_style">輸出樣式</string>
     <string name="core_own_text">自行撰寫</string>
@@ -581,6 +602,7 @@
     <string name="core_prepare_a_summary">準備摘要</string>
     <string name="core_probability">機率</string>
     <string name="core_profile_title">稱呼</string>
+    <string name="core_project">專案</string>
     <string name="core_project_check">檢視工作專案</string>
     <string name="core_project_listing">列出專案</string>
     <string name="core_project_selection">指定工作專案</string>
@@ -608,6 +630,7 @@
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">檢查程式碼和變更內容，指出問題所在。不會修改檔案。</string>
     <string name="core_reconnect">重新連線</string>
     <string name="core_refresh_it">更新快取</string>
+    <string name="core_refused">已拒絕</string>
     <string name="core_reload">重新整理</string>
     <string name="core_remove_from_favorites">從我的最愛移除</string>
     <string name="core_remove_mcp_server">移除 MCP 伺服器？</string>
@@ -668,6 +691,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">已開啟或仍在執行的工作階段不受影響。</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">為已封存的工作階段設定刪除期限後即可啟用清理。</string>
     <string name="core_set_no_model">不設定模型</string>
+    <string name="core_settings_storage">儲存空間</string>
     <string name="core_setup">設定</string>
     <string name="core_shell_program">Shell</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">在對話旁顯示原型、文件等成果。</string>
@@ -684,6 +708,8 @@
     <string name="core_sign_out">登出</string>
     <string name="core_signed_out_of_mcp_server_name">已登出 MCP 伺服器 %1$s。</string>
     <string name="core_simple">簡潔</string>
+    <string name="core_size">大小</string>
+    <string name="core_size_freed">已釋放 %1$s</string>
     <string name="core_skill">技能</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">所選外掛的技能、MCP 伺服器和掛鉤僅適用於這些模型。</string>
     <string name="core_something_went_wrong">發生錯誤。</string>
@@ -697,6 +723,8 @@
     <string name="core_stop_agent">停止代理</string>
     <string name="core_stop_background_task">停止背景工作</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">已達停止掛鉤續行上限（%1$s 次），正在結束本回合。</string>
+    <string name="core_storage_and_n_more">另有 %1$s 個</string>
+    <string name="core_storage_total">總計</string>
     <string name="core_sub_agents">子代理</string>
     <string name="core_summarize">總結</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">請切換到標準層級，或稍後再試。</string>
@@ -706,6 +734,7 @@
     <string name="core_talking_with_you">對話方式</string>
     <string name="core_taskbar_flash">工作列閃爍</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">向模型說明如何撰寫這類指令碼。Claude 模型已經知道怎麼寫，因此不會收到這段文字。</string>
+    <string name="core_temporary_files">暫存檔案</string>
     <string name="core_terminal_commands">終端機命令</string>
     <string name="core_terminal_output">終端機輸出</string>
     <string name="core_terminal_tabs">終端機分頁</string>
@@ -829,6 +858,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">取消封存工作階段</string>
     <string name="core_unavailable">無法使用</string>
+    <string name="core_uncommitted">未提交</string>
+    <string name="core_uncommitted_files">未提交的檔案</string>
+    <string name="core_unread_report">未讀報告</string>
+    <string name="core_untitled_session">未命名工作階段</string>
     <string name="core_up_to_size">最多 %1$s</string>
     <string name="core_up_to_size_default">最多 %1$s（預設）</string>
     <string name="core_update">更新</string>
@@ -838,6 +871,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">請使用較小或較少的圖片，然後再試一次。</string>
     <string name="core_use_the_second_judge_s">使用第二評判的模型</string>
     <string name="core_use_the_system_setting">使用系統設定</string>
+    <string name="core_used_by_a_conversation">對話正在使用</string>
     <string name="core_used_in_place_of_the_model_when_that_one">原本的模型無法使用時，會改用此模型。</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">直接使用專業術語，不解釋基礎知識。</string>
     <string name="core_vibe_coder">氛圍編碼者</string>

@@ -1709,5 +1709,6 @@
   "Read from the project's folders and from .claude in your home folder.": "プロジェクト内のフォルダーとホームフォルダー内の .claude から読み込む。",
   "Items no longer needed": "不要になった項目",
   "Delete {{items}} ({{size}})": "{{items}}を削除（{{size}}）",
-  "Worktrees with uncommitted files that stay: {{n}}": "未コミットのファイルがあるため削除されないワークツリー: {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "未コミットのファイルがあるため削除されないワークツリー: {{n}}",
+  "Items no longer needed: {{size}}": "不要になった項目: {{size}}"
 }

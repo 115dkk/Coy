@@ -1746,5 +1746,6 @@
   "{{count}} removed_other": "{{count}}개 삭제됨",
   "Items no longer needed": "필요 없는 항목",
   "Delete {{items}} ({{size}})": "{{items}}({{size}}) 삭제",
-  "Worktrees with uncommitted files that stay: {{n}}": "커밋되지 않은 파일이 있어 삭제하지 않는 워크트리 {{n}}개"
+  "Worktrees with uncommitted files that stay: {{n}}": "커밋되지 않은 파일이 있어 삭제하지 않는 워크트리 {{n}}개",
+  "Items no longer needed: {{size}}": "필요 없는 항목: {{size}}"
 }

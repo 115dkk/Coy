@@ -171,6 +171,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">Версия %1$s %2$s устарела; требуется %3$s или новее. Обновите его в Настройках.</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">%1$s не разрешено выполнять «%2$s», так как в этой сессии некому одобрить запрос.</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">В этой сессии %1$s не разрешено выполнять «%2$s».</string>
+    <string name="core_agent_work">Работа агентов</string>
     <string name="core_agents_at_once">Агентов одновременно</string>
     <string name="core_agents_per_run">Агентов за запуск</string>
     <string name="core_all_conversations">Все беседы</string>
@@ -180,11 +181,13 @@
     <string name="core_always_block">Всегда блокировать</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Прикреплённое изображение превышает лимит провайдера.</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">MCP-сервер, работающий на этом компьютере.</string>
+    <string name="core_another_cleanup_is_running">Уже выполняется другая очистка.</string>
     <string name="core_another_program">Другая программа</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">Файл настроек занят другой программой. Закройте её и повторите попытку.</string>
     <string name="core_archive_session">Архивировать сессию</string>
     <string name="core_as_large_as_the_model_has">Максимум модели</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">При 100 % пропускаются все вызовы и ни одно правило не применяется.</string>
+    <string name="core_attachments">Вложения</string>
     <string name="core_auto_archive_inactive_sessions">Автоматически архивировать неактивные сессии</string>
     <string name="core_auto_compact">Автосжатие</string>
     <string name="core_auto_compact_is_off_so_everything_stays">Автосжатие выключено, поэтому всё остаётся как есть.</string>
@@ -210,6 +213,7 @@
     <string name="core_call_tool">Вызов инструмента</string>
     <string name="core_calling_explore">Вызов Explore</string>
     <string name="core_calling_several_tools">Вызов нескольких инструментов</string>
+    <string name="core_can_t_be_checked_now">Сейчас не проверить</string>
     <string name="core_cancelled">отменено</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Изменить %1$d файл</item>
@@ -217,6 +221,7 @@
         <item quantity="many">Изменить %1$d файлов</item>
         <item quantity="other">Изменить %1$d файлов</item>
     </plurals>
+    <string name="core_changed_since">Изменено с тех пор</string>
     <string name="core_check_agent_result">Проверка результата агента</string>
     <string name="core_check_agent_status">Проверка состояния агента</string>
     <string name="core_check_connection">Проверка подключения</string>
@@ -240,7 +245,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Система защиты Claude сочла запрос связанным с кибербезопасностью и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью. Аккаунты участников Cyber Verification Program от Anthropic блокируются реже.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Система защиты Claude сочла запрос связанным с исследованиями по взлому распространённых шифров и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Система защиты Claude сочла, что запрос ускоряет разработку передовых систем ИИ, и прервала ответ. Переформулируйте сообщение или продолжите с другой моделью.</string>
+    <string name="core_clean_up">Очистка</string>
     <string name="core_clean_up_agents">Очистка агентов</string>
+    <string name="core_clean_up_name">Очистить %1$s</string>
+    <string name="core_cleaning_up">Очистка…</string>
     <string name="core_code_structure">Структура кода</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Адреса без прокси, через запятую.</string>
     <string name="core_command">Команда</string>
@@ -266,6 +274,7 @@
     <string name="core_content_search">Поиск по содержимому</string>
     <string name="core_context_too_long">контекст слишком длинный</string>
     <string name="core_conversation">Беседа</string>
+    <string name="core_conversation_history">История бесед</string>
     <string name="core_could_not_reach_host_through_proxy_code">Не удалось подключиться к %1$s через %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Не удалось связаться с провайдером</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Не удалось пересобрать промпт сессии после сжатия разговора.</string>
@@ -448,6 +457,7 @@
     <string name="core_delete_directive">Удалить указание?</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">Удалить %1$s навсегда? Это нельзя отменить.</string>
     <string name="core_delete_their_copies_of_changed_files_too">Удалять также копии файлов, изменённых в этих сессиях</string>
+    <string name="core_deleted_conversation">Удалённая беседа</string>
     <string name="core_denied">Отклонено</string>
     <string name="core_detailed">Подробный</string>
     <string name="core_development_experience">Опыт разработки</string>
@@ -562,8 +572,10 @@
     <string name="core_how_you_are_addressed">Как к вам обращаться.</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">Если прокси требует имя пользователя и пароль, укажите в переменной среды HTTPS_PROXY полный адрес прокси с этими данными. Перезапустите Coy и выберите «%1$s».</string>
     <string name="core_image_viewing">Просмотр изображений</string>
+    <string name="core_images_and_video">Изображения и видео</string>
     <string name="core_in_files">%1$s (%2$s)</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">В тихие часы Coy не показывает уведомления, а значок на панели задач не мигает.</string>
+    <string name="core_in_use">Используется</string>
     <string name="core_in_use_path">Используется: %1$s</string>
     <string name="core_instruction_content">Текст инструкции</string>
     <string name="core_instructions">Инструкции</string>
@@ -577,10 +589,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">Модель может разрешить эти вызовы и ответить за вас на вопросы, которые обычно задают вам.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Модель заново читает всю беседу, поэтому расход увеличивается. Она не продолжает ответ на вредоносный запрос или просьбу показать ход рассуждений.</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">Он выносит из контекста то, что больше не нужно. Всё можно вернуть.</string>
+    <string name="core_items_no_longer_needed">Элементы, которые больше не нужны</string>
+    <string name="core_items_no_longer_needed_size">Элементы, которые больше не нужны: %1$s</string>
+    <string name="core_items_that_can_t_be_restored">Невосстановимые элементы</string>
     <string name="core_judge">Судья</string>
     <string name="core_judges_and_rules">Судьи и правила</string>
     <string name="core_junior">Младший специалист</string>
+    <string name="core_just_used">Только что использовано</string>
     <string name="core_keep_the_cache_during_breaks">Сохранять кэш во время перерывов</string>
+    <string name="core_kept_by_the_app">Хранится приложением</string>
     <string name="core_leave_everything">Оставить всё</string>
     <string name="core_let_through_up_to">Пропускать до</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Допустимы латинские буквы от a до z, цифры, точки, дефисы и знаки подчёркивания. После сохранения имя изменить нельзя.</string>
@@ -626,6 +643,7 @@
     <string name="core_new_tasks_start_with_ultracode">Начинать новые задачи с включённым Ultracode</string>
     <string name="core_no_answer">Нет ответа</string>
     <string name="core_no_configured_model_matches">Ни одна настроенная модель не подходит</string>
+    <string name="core_no_items_to_delete">Нет элементов для удаления.</string>
     <string name="core_no_list_of_decision_models_from_providers">Нет списка моделей решений от: %1$s</string>
     <string name="core_no_output">Нет вывода</string>
     <string name="core_no_proxy">Без прокси</string>
@@ -634,6 +652,7 @@
     <string name="core_none_of_your_business">Не ваше дело</string>
     <string name="core_not_connected">Не подключено</string>
     <string name="core_not_included_in_the_plan">не входит в тариф</string>
+    <string name="core_not_merged">Не объединён</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">Время не сохранено. Укажите время в формате 23:00 или 08:30.</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">Ваш опыт разработки не попадёт в промпт.</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">Ничего из этого сообщения не удалось отправить в %1$s.</string>
@@ -650,7 +669,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">Опишите правила своими словами, по одному в каждой строке. Если к вызову не подходит ни одно правило, он выполняется как обычно.</string>
     <string name="core_only_when_i_ask">Только по моему вызову</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Только когда агент остановился в ожидании вашего ответа.</string>
+    <string name="core_open_in_another_program">Открыто в другой программе</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Управляйте настольными приложениями с помощью мыши и клавиатуры.</string>
+    <string name="core_other">Другое</string>
     <string name="core_out_of_credits">недостаточно средств</string>
     <string name="core_output_style">Стиль вывода</string>
     <string name="core_own_text">Свой текст</string>
@@ -665,6 +686,7 @@
     <string name="core_prepare_a_summary">Подготовить краткое содержание</string>
     <string name="core_probability">Вероятность</string>
     <string name="core_profile_title">Обращение</string>
+    <string name="core_project">Проект</string>
     <string name="core_project_check">Проверка проекта</string>
     <string name="core_project_listing">Список проектов</string>
     <string name="core_project_selection">Выбор проекта</string>
@@ -692,6 +714,7 @@
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Изучает код и внесённые изменения, сообщает о проблемах. Не изменяет файлы.</string>
     <string name="core_reconnect">Переподключить</string>
     <string name="core_refresh_it">Обновить кэш</string>
+    <string name="core_refused">Отклонено</string>
     <string name="core_reload">Перезагрузить</string>
     <string name="core_remove_from_favorites">Удалить из избранного</string>
     <string name="core_remove_mcp_server">Удалить сервер MCP?</string>
@@ -755,6 +778,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">Открытые сессии и сессии, в которых ещё идёт работа, остаются как есть.</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">Укажите срок удаления архивных сессий, чтобы включить очистку.</string>
     <string name="core_set_no_model">Не задавать модель</string>
+    <string name="core_settings_storage">Хранилище</string>
     <string name="core_setup">Настройка</string>
     <string name="core_shell_program">Оболочка</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">Показывает макеты, документы и другие результаты рядом с чатом.</string>
@@ -771,6 +795,8 @@
     <string name="core_sign_out">Выйти</string>
     <string name="core_signed_out_of_mcp_server_name">Выполнен выход из MCP-сервера %1$s.</string>
     <string name="core_simple">Простой</string>
+    <string name="core_size">Размер</string>
+    <string name="core_size_freed">Освобождено %1$s</string>
     <string name="core_skill">Навык</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Навыки, MCP-серверы и хуки выбранных плагинов работают только с этими моделями.</string>
     <string name="core_something_went_wrong">Что-то пошло не так.</string>
@@ -784,6 +810,8 @@
     <string name="core_stop_agent">Остановка агента</string>
     <string name="core_stop_background_task">Остановка фоновой задачи</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Достигнут лимит продолжений хука остановки (%1$s); ход завершается.</string>
+    <string name="core_storage_and_n_more">и ещё %1$s</string>
+    <string name="core_storage_total">Всего</string>
     <string name="core_sub_agents">Субагенты</string>
     <string name="core_summarize">Кратко изложить</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Переключитесь на стандартный уровень или повторите попытку позже.</string>
@@ -793,6 +821,7 @@
     <string name="core_talking_with_you">Общение с вами</string>
     <string name="core_taskbar_flash">Мигание на панели задач</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">Объясняет модели, как писать такие скрипты. Модели Claude уже умеют это делать и не получают этот текст.</string>
+    <string name="core_temporary_files">Временные файлы</string>
     <string name="core_terminal_commands">Команды терминала</string>
     <string name="core_terminal_output">Вывод терминала</string>
     <string name="core_terminal_tabs">Вкладки терминала</string>
@@ -916,6 +945,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Разархивировать сессию</string>
     <string name="core_unavailable">Недоступно</string>
+    <string name="core_uncommitted">Незафиксированные</string>
+    <string name="core_uncommitted_files">Незафиксированные файлы</string>
+    <string name="core_unread_report">Непрочитанный отчёт</string>
+    <string name="core_untitled_session">Сессия без названия</string>
     <string name="core_up_to_size">До %1$s</string>
     <string name="core_up_to_size_default">До %1$s (по умолчанию)</string>
     <string name="core_update">Обновление</string>
@@ -925,6 +958,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">Используйте изображения меньшего размера или уменьшите их количество, затем повторите попытку.</string>
     <string name="core_use_the_second_judge_s">Взять модель второго судьи</string>
     <string name="core_use_the_system_setting">Системные настройки</string>
+    <string name="core_used_by_a_conversation">Используется в беседе</string>
     <string name="core_used_in_place_of_the_model_when_that_one">Используется, когда основная модель недоступна.</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Использует технические термины и не объясняет основы.</string>
     <string name="core_vibe_coder">Вайб-кодер</string>

@@ -167,6 +167,7 @@
     <string name="core_agent_version_is_too_old_minversion_or_later_is">%1$s %2$s is too old; %3$s or later is needed. Update it in Settings.</string>
     <string name="core_agent_was_not_allowed_to_run_call_because_nobody">%1$s was not allowed to run \"%2$s\" because nobody in this session can approve it.</string>
     <string name="core_agent_was_not_allowed_to_run_call_in_this">%1$s was not allowed to run \"%2$s\" in this session.</string>
+    <string name="core_agent_work">Agent work</string>
     <string name="core_agents_at_once">Agents at once</string>
     <string name="core_agents_per_run">Agents per run</string>
     <string name="core_all_conversations">All conversations</string>
@@ -176,11 +177,13 @@
     <string name="core_always_block">Always block</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">An attached image exceeds the provider limit.</string>
     <string name="core_an_mcp_server_that_runs_on_this_computer">An MCP server that runs on this computer.</string>
+    <string name="core_another_cleanup_is_running">Another cleanup is running.</string>
     <string name="core_another_program">Another program</string>
     <string name="core_another_program_is_using_the_settings_file_close_it">Another program is using the settings file. Close it, then try again.</string>
     <string name="core_archive_session">Archive session</string>
     <string name="core_as_large_as_the_model_has">As large as the model has</string>
     <string name="core_at_100_every_call_goes_through_and_no_rule">At 100% every call goes through and no rule is applied.</string>
+    <string name="core_attachments">Attachments</string>
     <string name="core_auto_archive_inactive_sessions">Auto-archive inactive sessions</string>
     <string name="core_auto_compact">Auto-compact</string>
     <string name="core_auto_compact_is_off_so_everything_stays">Auto-compact is off, so everything stays.</string>
@@ -206,11 +209,13 @@
     <string name="core_call_tool">Call tool</string>
     <string name="core_calling_explore">Calling Explore</string>
     <string name="core_calling_several_tools">Calling several tools</string>
+    <string name="core_can_t_be_checked_now">Can\'t be checked now</string>
     <string name="core_cancelled">cancelled</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Change %1$d file</item>
         <item quantity="other">Change %1$d files</item>
     </plurals>
+    <string name="core_changed_since">Changed since</string>
     <string name="core_check_agent_result">Check agent result</string>
     <string name="core_check_agent_status">Check agent status</string>
     <string name="core_check_connection">Check connection</string>
@@ -234,7 +239,10 @@
     <string name="core_claude_s_safeguards_took_this_for_cybersecurity_work_and">Claude’s safeguards took this for cybersecurity work and stopped the answer. Rephrase the message, or go on with another model. Accounts in Anthropic’s Cyber Verification Program are blocked less often.</string>
     <string name="core_claude_s_safeguards_took_this_for_research_on_breaking">Claude’s safeguards took this for research on breaking widely used encryption and stopped the answer. Rephrase the message, or go on with another model.</string>
     <string name="core_claude_s_safeguards_took_this_for_work_that_speeds">Claude’s safeguards took this for work that speeds up frontier AI development and stopped the answer. Rephrase the message, or go on with another model.</string>
+    <string name="core_clean_up">Clean up</string>
     <string name="core_clean_up_agents">Clean up agents</string>
+    <string name="core_clean_up_name">Clean up %1$s</string>
+    <string name="core_cleaning_up">Cleaning up…</string>
     <string name="core_code_structure">Code structure</string>
     <string name="core_comma_separated_addresses_bypassing_the_proxy">Comma-separated addresses bypassing the proxy.</string>
     <string name="core_command">Command</string>
@@ -260,6 +268,7 @@
     <string name="core_content_search">Content search</string>
     <string name="core_context_too_long">context too long</string>
     <string name="core_conversation">Conversation</string>
+    <string name="core_conversation_history">Conversation history</string>
     <string name="core_could_not_reach_host_through_proxy_code">Could not reach %1$s through %2$s (%3$s).</string>
     <string name="core_could_not_reach_the_provider">Could not reach the provider</string>
     <string name="core_could_not_rebuild_the_session_prompt_after_summarizing_the">Could not rebuild the session prompt after summarizing the conversation.</string>
@@ -394,6 +403,7 @@
     <string name="core_delete_directive">Delete directive?</string>
     <string name="core_delete_name_permanently_this_cannot_be_undone">Delete %1$s permanently? This cannot be undone.</string>
     <string name="core_delete_their_copies_of_changed_files_too">Delete their copies of changed files too</string>
+    <string name="core_deleted_conversation">Deleted conversation</string>
     <string name="core_denied">Denied</string>
     <string name="core_detailed">Detailed</string>
     <string name="core_development_experience">Development experience</string>
@@ -506,8 +516,10 @@
     <string name="core_how_you_are_addressed">How you are addressed.</string>
     <string name="core_if_the_proxy_asks_for_a_user_name_and">If the proxy asks for a user name and password, put its whole address into the environment variable HTTPS_PROXY, start Coy again and choose “%1$s”.</string>
     <string name="core_image_viewing">Image viewing</string>
+    <string name="core_images_and_video">Images and video</string>
     <string name="core_in_files">%1$s in %2$s</string>
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">In these hours Coy shows no notification and does not flash the taskbar.</string>
+    <string name="core_in_use">In use</string>
     <string name="core_in_use_path">In use: %1$s</string>
     <string name="core_instruction_content">Instruction content</string>
     <string name="core_instructions">Instructions</string>
@@ -521,10 +533,15 @@
     <string name="core_it_may_let_these_through_and_answer_in_your">It may let these through, and answer in your place where you would be asked.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">It reads the whole conversation anew, which uses more. It does not take over harmful requests, nor those for the model\'s thinking.</string>
     <string name="core_it_takes_out_what_it_no_longer_needs_you">It takes out what it no longer needs. You can put everything back.</string>
+    <string name="core_items_no_longer_needed">Items no longer needed</string>
+    <string name="core_items_no_longer_needed_size">Items no longer needed: %1$s</string>
+    <string name="core_items_that_can_t_be_restored">Items that can\'t be restored</string>
     <string name="core_judge">Judge</string>
     <string name="core_judges_and_rules">Judges and rules</string>
     <string name="core_junior">Junior</string>
+    <string name="core_just_used">Just used</string>
     <string name="core_keep_the_cache_during_breaks">Keep the cache during breaks</string>
+    <string name="core_kept_by_the_app">Kept by the app</string>
     <string name="core_leave_everything">Leave everything</string>
     <string name="core_let_through_up_to">Let through up to</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Letters a to z, digits, dots, hyphens and underscores. It cannot be changed later.</string>
@@ -570,6 +587,7 @@
     <string name="core_new_tasks_start_with_ultracode">New tasks start with ultracode</string>
     <string name="core_no_answer">No answer</string>
     <string name="core_no_configured_model_matches">No configured model matches</string>
+    <string name="core_no_items_to_delete">No items to delete.</string>
     <string name="core_no_list_of_decision_models_from_providers">No list of decision models from: %1$s</string>
     <string name="core_no_output">No output</string>
     <string name="core_no_proxy">No proxy</string>
@@ -578,6 +596,7 @@
     <string name="core_none_of_your_business">None of your business</string>
     <string name="core_not_connected">Not connected</string>
     <string name="core_not_included_in_the_plan">not included in the plan</string>
+    <string name="core_not_merged">Not merged</string>
     <string name="core_not_saved_write_the_time_like_23_00_or">Not saved. Write the time like 23:00 or 08:30.</string>
     <string name="core_nothing_about_it_goes_into_the_prompt">Nothing about it goes into the prompt.</string>
     <string name="core_nothing_in_this_message_could_be_sent_to_agent">Nothing in this message could be sent to %1$s.</string>
@@ -594,7 +613,9 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">One rule a line, in your own words. A call that no rule covers goes on.</string>
     <string name="core_only_when_i_ask">Only when I ask</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Only when the agent stopped to wait for your answer.</string>
+    <string name="core_open_in_another_program">Open in another program</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Operate desktop apps with the mouse and keyboard.</string>
+    <string name="core_other">Other</string>
     <string name="core_out_of_credits">out of credits</string>
     <string name="core_output_style">Output style</string>
     <string name="core_own_text">Own text</string>
@@ -609,6 +630,7 @@
     <string name="core_prepare_a_summary">Prepare a summary</string>
     <string name="core_probability">Probability</string>
     <string name="core_profile_title">Title</string>
+    <string name="core_project">Project</string>
     <string name="core_project_check">Project check</string>
     <string name="core_project_listing">Project listing</string>
     <string name="core_project_selection">Project selection</string>
@@ -636,6 +658,7 @@
     <string name="core_reads_code_and_changes_and_reports_what_is_wrong">Reads code and changes, and reports what is wrong. It does not edit files.</string>
     <string name="core_reconnect">Reconnect</string>
     <string name="core_refresh_it">Refresh it</string>
+    <string name="core_refused">Refused</string>
     <string name="core_reload">Reload</string>
     <string name="core_remove_from_favorites">Remove from favorites</string>
     <string name="core_remove_mcp_server">Remove MCP server?</string>
@@ -697,6 +720,7 @@
     <string name="core_sessions_that_are_open_or_still_working_are_left">Sessions that are open or still working are left alone.</string>
     <string name="core_set_a_deletion_period_for_archived_sessions_to_enable">Set a deletion period for archived sessions to enable cleanup.</string>
     <string name="core_set_no_model">Set no model</string>
+    <string name="core_settings_storage">Storage</string>
     <string name="core_setup">Setup</string>
     <string name="core_shell_program">Shell program</string>
     <string name="core_show_mockups_documents_and_other_results_beside_the_chat">Show mockups, documents, and other results beside the chat.</string>
@@ -713,6 +737,8 @@
     <string name="core_sign_out">Sign out</string>
     <string name="core_signed_out_of_mcp_server_name">Signed out of MCP server %1$s.</string>
     <string name="core_simple">Simple</string>
+    <string name="core_size">Size</string>
+    <string name="core_size_freed">%1$s freed</string>
     <string name="core_skill">Skill</string>
     <string name="core_skills_mcp_servers_and_hooks_of_the_chosen_plugins">Skills, MCP servers and hooks of the chosen plugins work with these models only.</string>
     <string name="core_something_went_wrong">Something went wrong.</string>
@@ -726,6 +752,8 @@
     <string name="core_stop_agent">Stop agent</string>
     <string name="core_stop_background_task">Stop background task</string>
     <string name="core_stop_hook_continuation_limit_limit_reached_ending_turn">Stop hook continuation limit (%1$s) reached; ending turn.</string>
+    <string name="core_storage_and_n_more">and %1$s more</string>
+    <string name="core_storage_total">Total</string>
     <string name="core_sub_agents">Sub-agents</string>
     <string name="core_summarize">Summarize</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Switch to the standard tier, or try again later.</string>
@@ -735,6 +763,7 @@
     <string name="core_talking_with_you">Talking with you</string>
     <string name="core_taskbar_flash">Taskbar flash</string>
     <string name="core_teaches_the_model_how_to_write_these_scripts_claude">Teaches the model how to write these scripts. Claude models know it already and do not get this text.</string>
+    <string name="core_temporary_files">Temporary files</string>
     <string name="core_terminal_commands">Terminal commands</string>
     <string name="core_terminal_output">Terminal output</string>
     <string name="core_terminal_tabs">Terminal tabs</string>
@@ -858,6 +887,10 @@
     <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Unarchive session</string>
     <string name="core_unavailable">Unavailable</string>
+    <string name="core_uncommitted">Uncommitted</string>
+    <string name="core_uncommitted_files">Uncommitted files</string>
+    <string name="core_unread_report">Unread report</string>
+    <string name="core_untitled_session">Untitled session</string>
     <string name="core_up_to_size">Up to %1$s</string>
     <string name="core_up_to_size_default">Up to %1$s (default)</string>
     <string name="core_update">Update</string>
@@ -867,6 +900,7 @@
     <string name="core_use_smaller_or_fewer_images_then_try_again">Use smaller or fewer images, then try again.</string>
     <string name="core_use_the_second_judge_s">Use the second judge\'s</string>
     <string name="core_use_the_system_setting">Use the system setting</string>
+    <string name="core_used_by_a_conversation">Used by a conversation</string>
     <string name="core_used_in_place_of_the_model_when_that_one">Used in place of the model when that one is not available.</string>
     <string name="core_uses_technical_terms_and_does_not_explain_the_basics">Uses technical terms and does not explain the basics.</string>
     <string name="core_vibe_coder">Vibe coder</string>

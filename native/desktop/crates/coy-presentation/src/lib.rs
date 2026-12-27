@@ -20,6 +20,8 @@ pub mod search;
 mod sent_files;
 mod sessions;
 pub mod settings;
+mod size;
+pub use size::size;
 pub mod start_context;
 mod step_list;
 pub mod steps;

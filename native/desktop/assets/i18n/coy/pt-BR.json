@@ -1709,5 +1709,6 @@
   "Read from the project's folders and from .claude in your home folder.": "Ler arquivos das pastas do projeto e de .claude na sua pasta pessoal.",
   "Items no longer needed": "Itens que não são mais necessários",
   "Delete {{items}} ({{size}})": "Excluir {{items}} ({{size}})",
-  "Worktrees with uncommitted files that stay: {{n}}": "Worktrees mantidos por terem arquivos sem commit: {{n}}"
+  "Worktrees with uncommitted files that stay: {{n}}": "Worktrees mantidos por terem arquivos sem commit: {{n}}",
+  "Items no longer needed: {{size}}": "Itens que não são mais necessários: {{size}}"
 }
