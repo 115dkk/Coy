@@ -8,13 +8,13 @@ import android.provider.MediaStore
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -331,6 +331,7 @@ class RealCoreTest {
         picture("models")
         rule.onAllNodesWithText("other").onLast().performClick()
         until("the choice") { offers("사용할 모델, other") && offers("사용할 모델, 울트라코드") }
+        until("what a task begins with on it") { offers("예상 시작 컨텍스트") }
     }
 
     @Test
