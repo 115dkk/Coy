@@ -51,6 +51,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
 
 @RunWith(RobolectricTestRunner::class)
@@ -65,6 +66,7 @@ class PorterTest {
     private val net = MutableStateFlow(Net.Free)
     private var ids = 0
     private var others: CoroutineDispatcher = Dispatchers.Unconfined
+    private var disk: CoroutineDispatcher = Dispatchers.Unconfined
     private val lost = ArrayList<String>()
     private var time = 0L
 
@@ -77,7 +79,7 @@ class PorterTest {
         started,
         now = { time },
         newId = { "id${ids++}" },
-        disk = Dispatchers.Unconfined,
+        disk = disk,
         others = others,
         patience = 200.milliseconds,
         onLost = { computer, files -> lost += files.map { "$computer ${it.name} ${it.why}" } },
@@ -301,6 +303,53 @@ class PorterTest {
         laptop.files(file("other", FileState.DONE))
         assertFalse("nobody knows of it", copy("mine").exists())
         assertTrue(porter.passing.value.words.isEmpty() && porter.passing.value.hidden.isEmpty())
+    }
+
+    /** A thread that does what it is given when a test says so. */
+    private class Held : CoroutineDispatcher() {
+        val waiting = ArrayDeque<Runnable>()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            waiting += block
+        }
+
+        fun all() {
+            while (waiting.isNotEmpty()) waiting.removeFirst().run()
+        }
+    }
+
+    @Test
+    fun `a copy that has gone while the disk was asked about others is deleted too`() {
+        val main = Held()
+        val slow = Held().also { disk = it }
+
+        fun settle() {
+            while (main.waiting.isNotEmpty() || slow.waiting.isNotEmpty()) {
+                main.all()
+                slow.all()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + main)
+        val cores = Cores(scope, desk = CompletableDeferred<FileDesk?>(desk), disk = Dispatchers.Unconfined)
+        val copies = listOf("a", "b").map { id -> copy(id).apply { writeText(id) } }
+        cores.add("pc", "Office", way = core.way)
+        porter(cores, scope)
+        settle()
+        core.online()
+        settle()
+        core.files(file("a", FileState.MOVING, comes = false), file("b", FileState.MOVING, comes = false))
+        settle()
+        core.files(file("a", FileState.DONE, comes = false), file("b", FileState.MOVING, comes = false))
+        main.all()
+        slow.all()
+        assertEquals("the first one is over", listOf(false, true), copies.map { it.exists() })
+        // The word of that is on its way back from the disk, and the news of the other one passes it.
+        assertEquals(1, main.waiting.size)
+        core.files(file("a", FileState.DONE, comes = false), file("b", FileState.DONE, comes = false))
+        while (main.waiting.size > 1) main.waiting.removeLast().run()
+        settle()
+        assertEquals(listOf(false, false), copies.map { it.exists() })
+        scope.cancel()
     }
 
     @Test
