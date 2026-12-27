@@ -85,8 +85,8 @@ offering them or explaining, recommending, or connecting connectors.
   handoff (`open`: ask the user to confirm first), a pending install, or a
   receipt that does not show the persisted value.
 - Do not run several steps in one message or queue the next question early.
-- Coy's pages are not those of Mixdog. The skill `setup` lists them; do not name
-  one from memory.
+- The skill `setup` lists the pages. Name them as they stand there, not from
+  memory.
 
 ## Resources
 

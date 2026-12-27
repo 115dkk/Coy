@@ -133,5 +133,5 @@ that a call returned without transport error.
 - `references/actions.md` — read when selecting a mutation, explaining domain
   behavior or change timing, or diagnosing MCP, plugin, or built-in failures.
 - `references/surfaces.md` — read when the user asks where a setting lives, a
-  secret must be entered, or no setup mutation exists. Coy's pages are not
-  those of Mixdog: do not name one from memory.
+  secret must be entered, or no setup mutation exists. Name a page as it
+  stands there, not from memory.
