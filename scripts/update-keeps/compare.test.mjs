@@ -30,6 +30,15 @@ test('things with an id are compared by it, and what moves with the use of a hom
   );
 });
 
+test('a skill that comes with a new version moves the ones behind it, and changes none of them', () => {
+  const [pdf, web, xlsx] = ['pdf', 'web', 'xlsx'].map((key) => ({ key, enabled: true }));
+  assert.deepEqual(lost({ skills: [pdf, xlsx] }, { skills: [pdf, web, xlsx] }), []);
+  assert.deepEqual(
+    lost({ skills: [pdf, xlsx] }, { skills: [web, { ...xlsx, enabled: false }] }).map(({ path }) => path),
+    ['/skills/pdf', '/skills/xlsx/enabled']
+  );
+});
+
 test('whether there is a newer version is no part of a home, and whether Coy takes it by itself is', () => {
   const was = { currentVersion: '0.1.0', latestVersion: '0.2.0', updateAvailable: true, autoUpdate: false };
   const is = { ...was, currentVersion: '0.3.0', updateAvailable: false };

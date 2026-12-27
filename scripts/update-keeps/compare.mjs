@@ -22,11 +22,12 @@ const MOVES =
 const place = (value) =>
   typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value;
 
-/** Things that have an id are compared by it: the lists stand in the order of the last use. */
-const byId = (value) =>
-  Array.isArray(value) && value.length > 0 && value.every((one) => typeof one?.id === 'string')
-    ? Object.fromEntries(value.map((one) => [one.id, one]))
-    : value;
+/** Things that have an id or a key are compared by it: the lists stand in the order of the last use, or of their names. */
+const byId = (value) => {
+  if (!Array.isArray(value) || !value.length) return value;
+  const name = ['id', 'key'].find((name) => value.every((one) => typeof one?.[name] === 'string'));
+  return name ? Object.fromEntries(value.map((one) => [one[name], one])) : value;
+};
 
 /**
  * What `was` has and `is` has not, or has another way: `{ path, was, is }` for each. What `is` has besides is no loss, and a `null` that

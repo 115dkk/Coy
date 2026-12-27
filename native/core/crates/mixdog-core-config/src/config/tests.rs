@@ -208,6 +208,23 @@ fn the_published_agent_settings_carry_no_mcp_credential() {
     assert_eq!(config.agent()["mcpServers"], servers("mcp-secret-2"), "the core itself reads them");
 }
 
+/// Coy's pages show the size of the context for each model and who goes on when a safeguard stops an answer. They read it from here.
+#[test]
+fn a_client_is_told_what_coy_remembers_of_the_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = json!({
+        "default": "workflow-lead", "presets": [{ "id": "workflow-lead" }], "modelSettings": { "p/m": { "contextTokens": 1 } }, "whenStopped": { "by": "nobody" },
+    });
+    let (config, publisher) = open(&dir, Some(json!({ "agent": agent })));
+    assert_eq!(client_view("agent", &config.agent().into()), agent);
+    block_on(config.update_agent(|agent| {
+        agent.insert("whenStopped".into(), json!({ "by": "model" }));
+        Ok(())
+    }))
+    .unwrap();
+    assert_eq!(publisher.published().len(), 2, "a change of it is told");
+}
+
 #[test]
 fn an_unconfirmed_transaction_cannot_enable_allow_all_actions() {
     let dir = tempfile::tempdir().unwrap();
