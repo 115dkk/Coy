@@ -28,30 +28,5 @@
     "after": "0.9.0",
     "path": "/config/read/config/agent/agents",
     "why": "agent/getAgentDefinition tells the route of an agent."
-  },
-  {
-    "after": "0.9.0",
-    "path": "/instructions/listInstructionFiles/10-tool-workflow",
-    "why": "Coy's own text is another in this version."
-  },
-  {
-    "after": "0.9.0",
-    "path": "/instructions/listInstructionFiles/60-agents",
-    "why": "Coy's own text is another in this version."
-  },
-  {
-    "after": "0.9.0",
-    "path": "/instructions/listInstructionFiles/lead",
-    "why": "Coy's own text is another in this version."
-  },
-  {
-    "after": "0.9.0",
-    "path": "/instructions/listInstructionFiles/agent",
-    "why": "Coy's own text is another in this version."
-  },
-  {
-    "after": "0.9.0",
-    "path": "/instructions/listInstructionFiles/opus-5-5-language",
-    "why": "Coy's own text is another in this version."
   }
 ]

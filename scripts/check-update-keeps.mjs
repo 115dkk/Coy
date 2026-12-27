@@ -243,6 +243,15 @@ async function live({ ask, call, open, say, version }, workspace) {
     const { error } = await ask(method, params);
     if (error) console.log(`${version} has no ${params.path ?? method}: ${JSON.stringify(error)}`);
   }
+  // One of Coy's own texts in the person's words: an update may change what Coy ships, and not this one.
+  const { result: texts } = await ask('instructions/listInstructionFiles');
+  const shipped = texts?.find?.(({ id }) => id === '25-editing');
+  if (shipped) {
+    const { group, id, revision } = shipped;
+    await call('instructions/saveInstructionFile', {
+      input: { group, id, body: 'Edit with care.', expectedRevision: revision },
+    });
+  }
   const threads = [];
   for (const { title, says, archived } of TALKS) {
     const { thread } = await call('thread/start', {
