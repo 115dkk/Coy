@@ -155,7 +155,7 @@ fn classify(path: &Path, memory: bool) -> Result<(), &'static str> {
         "projects" | "state" | "usage" | "desktop" | "userdata" if rel.components().count() == 1 => Err("container"),
         // brand-keep-next-line: Mixdog's own user-data marker, in the Mixdog folder the import reads.
         "sessions-rewrite" | ".mixdog-user-data.json" | mixdog_core_config::config::secret_changes::MARKER_FILE => Err("bookkeeping"),
-        "last-exit.json" | "watchdog-exit.json" => Err("lifecycle"),
+        "first-start.json" | "last-exit.json" | "watchdog-exit.json" => Err("lifecycle"),
         "index" | "cache" | "runtime" | "runtimes" | "helpers" | "update-check-cache.json" | "channels" => Err("derived"),
         "remote" | "remote-hosts.json" | "installation-id" | "installation_id" => Err("identity"),
         "migration" | "quarantine" | "user-data-backups" | "backups" => Err("bookkeeping"),

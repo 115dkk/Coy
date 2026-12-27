@@ -207,9 +207,14 @@ async fn imports_a_pristine_folder_and_pauses_only_staged_automation() {
         #[cfg(unix)]
         std::os::unix::fs::symlink("a.md", r.data.join("rules/link")).unwrap();
         let out = &r.roots.data;
-        r.run(lane, Mode::Check).unwrap();
+        write(r.data.join("first-start.json"), b"source note");
+        let check = r.run(lane, Mode::Check).unwrap();
+        assert!(!check.unlisted_entries.contains(&Path::new("data").join("first-start.json").display().to_string()));
+        assert!(ownership::is_new_installation(out));
         assert!(!out.join(WORK).exists());
         let report = r.run(lane, Mode::Import).unwrap();
+        assert!(ownership::is_new_installation(out));
+        assert_eq!(fs::read(r.data.join("first-start.json")).unwrap(), b"source note");
         for name in copied.iter().chain(["sessions/one/log.000000", "sessions/two/log.000000"].iter()) {
             assert_eq!(fs::read(out.join(name)).unwrap(), fs::read(r.data.join(name)).unwrap(), "{name}");
         }
@@ -335,11 +340,11 @@ async fn refuses_busy_or_unfinished_sources_and_nonempty_destinations() {
             check(code);
             write(r.data.join(name), b"{}");
         }
-        for name in [CONFIG, "sessions/id/log.000000", "rules/user.md"] {
+        for name in [CONFIG, "sessions/id/log.000000", "rules/user.md", "first-start.json"] {
             write(r.roots.data.join(name), b"used");
             check("coy_not_empty");
             let path = r.roots.data.join(name);
-            if name == CONFIG {
+            if matches!(name, CONFIG | "first-start.json") {
                 fs::remove_file(path).unwrap();
             } else {
                 fs::remove_dir_all(r.roots.data.join(plan::category(Path::new(name)))).unwrap();

@@ -161,6 +161,8 @@ test('the test files of a run end with it when the runner itself is killed', asy
   const { dir, env, started, args } = await fixture(t, 'lasting.test.mjs');
   const run = spawn(process.execPath, args, { cwd: dir, env, stdio: 'ignore' });
   const pid = await startedPid(started);
+  const before = performance.now();
   run.kill('SIGKILL');
   await ended(pid);
+  assert.ok(performance.now() - before < 60_000, 'the runner’s death ends the file, not its two-minute test timeout');
 });
