@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -108,9 +110,10 @@ fun CellView(
     modifier: Modifier = Modifier,
     ways: WaysBelow? = null,
     onChanges: (String) -> Unit = {},
+    acts: @Composable (Cell.Bubble) -> Unit = {},
 ) {
     when (cell) {
-        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier)
+        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier, acts)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
@@ -126,11 +129,22 @@ fun CellView(
 private const val BUBBLE_LINES = 12
 
 @Composable
-private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier) {
+private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier, acts: @Composable (Cell.Bubble) -> Unit) {
+    // A touch shows what can be done with it. A long press marks its words, as everywhere.
+    var open by rememberSaveable(cell.key) { mutableStateOf(false) }
     val references = cell.thumbnails
     val pictures = references.filterNotNull().map { ShotAt.There(computer, it) }
-    Bubble(cell.text, cell.attached.filterIndexed { at, _ -> references.getOrNull(at) == null }, modifier, pictures)
+    Bubble(
+        cell.text,
+        cell.attached.filterIndexed { at, _ -> references.getOrNull(at) == null },
+        modifier,
+        pictures,
+        onTouch = { open = !open },
+        under = if (open) ({ acts(cell) }) else null,
+    )
 }
+
+private val BUBBLE = RoundedCornerShape(20.dp)
 
 /** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. */
 @Composable
@@ -139,6 +153,7 @@ fun Bubble(
     attached: List<String>,
     modifier: Modifier = Modifier,
     pictures: List<ShotAt?> = emptyList(),
+    onTouch: (() -> Unit)? = null,
     under: (@Composable () -> Unit)? = null,
 ) {
     val colors = Coy.colors
@@ -168,8 +183,10 @@ fun Bubble(
             }
         }
         if (text.isNotEmpty()) {
+            val more = text(R.string.show_more)
             Share(0.86f) {
-                Column(Modifier.background(colors.bubble, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                val touched = if (onTouch == null) Modifier else Modifier.clickable(onClickLabel = more, onClick = onTouch)
+                Column(Modifier.clip(BUBBLE).background(colors.bubble).then(touched).padding(horizontal = 16.dp, vertical = 10.dp)) {
                     SelectionContainer {
                         Text(
                             text,

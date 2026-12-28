@@ -54,6 +54,7 @@ private val PLACE = Regex("\\{\\{\\s*(\\w+)\\s*\\}\\}")
  */
 fun Resources.text(say: Say, strings: Map<String, Int> = SETTINGS): String {
     if (say.own) return say.text
+    COUNTED_SETTINGS[say.text]?.let { return counted(it, say.given["count"]?.toIntOrNull() ?: 0) }
     val id = strings[say.text] ?: return PLACE.replace(say.text) { say.given[it.groupValues[1]] ?: it.value }
     // The one name that stands for a number in the resources is the count.
     val names = PLACE.findAll(say.text).mapTo(LinkedHashSet()) { it.groupValues[1] }

@@ -70,6 +70,7 @@ import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
@@ -157,6 +158,10 @@ data class Talk(
     val runs: RunsAsked = RunsAsked(),
     /** It is among those on the first screen: what an agent of it says is not, and cannot be put away by itself. */
     val listed: Boolean = false,
+    val returns: ReturnAsked = ReturnAsked(),
+    val undo: PendingUndo? = null,
+    /** The last act on the goal was refused. */
+    val goalRefused: Boolean = false,
 ) {
     /** Nothing goes on in it, or waits: it can be put away. */
     val done: Boolean
@@ -167,6 +172,9 @@ data class Talk(
         }
 
     val working: Boolean get() = conversation?.about?.working == true
+
+    /** The computer is there and no turn is at work: what was said can be changed. */
+    val rests: Boolean get() = computer?.there == true && conversation?.about?.working == false
 }
 
 @Immutable
@@ -201,6 +209,9 @@ data class TalkActions(
     val archive: (String) -> Unit = {},
     /** Shows what a turn changed, by its checkpoint; null: what has changed in the project. */
     val changes: (String?) -> Unit = {},
+    val goal: GoalActions = GoalActions(),
+    /** Going back to a message, and on from it in a new conversation. */
+    val returns: ReturnActions = ReturnActions(),
     val rename: (String) -> Unit = {},
 )
 
@@ -248,10 +259,15 @@ fun ConversationScreen(
     var plans by remember { mutableStateOf(false) }
     var renames by remember { mutableStateOf(false) }
     if (renames) Renaming(talk.title, actions.rename, { renames = false })
+    if (talk.returns.message != null) ReturnSheet(talk.returns, actions.returns)
     val there = talk.computer?.there == true
     // The turn that is to go on in a model that the person is looking for.
     var goesOnIn by remember { mutableStateOf<String?>(null) }
     val about = talk.conversation?.about
+    var goal by remember { mutableStateOf(false) }
+    val aims = about?.goal
+    val around = GoalAround(there, rests = talk.rests && about?.runs.orEmpty().isEmpty(), talk.goalRefused)
+    if (goal) GoalSheet(aims, around, actions.goal) { goal = false }
     val send = {
         following.follows = true
         actions.send()
@@ -284,6 +300,7 @@ fun ConversationScreen(
                     UsageRing(about?.use, about?.plan, look)
                     val further =
                         listOfNotNull(
+                            Further(text(R.string.goal_set), Icons.Goal) { goal = true }.takeIf { talk.listed && there && aims == null },
                             Further(text(R.string.changes), Icons.Changes) { actions.changes(null) }.takeIf { talk.folder != null && there },
                             Further(text(R.string.rename_task), Icons.Pen) { renames = true }.takeIf { talk.listed && there },
                             Further(text(R.string.archive), Icons.Archive) { actions.archive(talk.title) }.takeIf { talk.done },
@@ -321,7 +338,7 @@ fun ConversationScreen(
             ToEnd(following, Modifier.align(Alignment.BottomCenter))
         }
         if (field != null && (talk.conversation?.state != Reading.Gone || talk.cells.isEmpty())) {
-            Foot(talk, field, actions, send, onProgress = { plans = true })
+            Foot(talk, field, actions, send, onProgress = { plans = true }, onGoal = { goal = true })
         } else if (field != null) {
             Text(
                 text(R.string.conversation_gone),
@@ -407,6 +424,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
                     place,
                     ways.takeIf { cell.key == on?.row },
                     actions.changes,
+                    acts = { MessageActs(it.key, it.text, it.returns, talk.rests && talk.undo == null, talk.returns, actions.returns) },
                 )
             }
         }
@@ -487,7 +505,7 @@ private val FOOT = ReadingColumn - 24.dp
 
 /** What stands below the conversation and never scrolls away: a request, what waits, and the field. */
 @Composable
-private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit, onProgress: () -> Unit) {
+private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit, onProgress: () -> Unit, onGoal: () -> Unit) {
     val colors = Coy.colors
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
@@ -522,6 +540,10 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
+        ReturnCard(talk.undo, talk.returns, there, actions.returns, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
+        // What it works towards, over how far it is with that.
+        val goal = talk.conversation?.about?.goal?.takeIf { room && (ask == null || !largeText) && !(typing && progress != null) }
+        if (goal != null) GoalLine(goal, GoalAround(there, talk.rests && runs.isEmpty()), onGoal, Modifier.widthIn(max = FOOT))
         if (progress != null) ProgressLine(progress, there, typing, onProgress, Modifier.widthIn(max = FOOT))
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))

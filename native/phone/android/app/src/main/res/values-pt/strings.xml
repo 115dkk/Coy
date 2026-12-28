@@ -42,6 +42,8 @@
     <string name="book_damaged">Não foi possível ler a lista de computadores</string>
     <string name="book_damaged_why">O arquivo estava danificado, então uma nova lista foi criada. Conecte seus computadores novamente.</string>
     <string name="book_newer_why">A lista de computadores foi salva por uma versão mais recente do app. Esta versão não consegue ler a lista.</string>
+    <string name="branch_message">Continuar daqui em uma nova tarefa</string>
+    <string name="branch_refused">Não foi possível continuar em uma nova tarefa</string>
     <string name="by_cable">Conectar com um cabo USB</string>
     <string name="cable_cost">Enquanto o tethering USB estiver ativado, o computador poderá usar os dados móveis deste celular para acessar a internet.</string>
     <string name="cable_on">Tethering USB ativado</string>
@@ -123,6 +125,7 @@
     <string name="copied">Copiado</string>
     <string name="copy">Copiar</string>
     <string name="copy_code">Copiar código</string>
+    <string name="copy_message">Copiar mensagem</string>
     <string name="copy_response">Copiar resposta</string>
     <string name="core_14_days">14 dias</string>
     <string name="core_1_day">1 dia</string>
@@ -332,10 +335,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">Não foi possível resumir a conversa no meio do turno para %1$s; continuando na sessão atual.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">Não foi possível acessar os logins salvos neste computador. Tente novamente.</string>
     <string name="core_couldn_t_cancel_the_undo">Não foi possível cancelar o desfazer</string>
-    <string name="core_couldn_t_continue_in_a_new_task">Não foi possível continuar em uma nova tarefa</string>
     <string name="core_couldn_t_finish_the_undo">Não foi possível concluir o desfazer</string>
     <string name="core_couldn_t_reapply">Não foi possível reaplicar</string>
-    <string name="core_couldn_t_undo">Não foi possível desfazer</string>
     <plurals name="core_count_agents">
         <item quantity="one">%1$d agente</item>
         <item quantity="many">%1$d agentes</item>
@@ -1140,6 +1141,7 @@
     <string name="dismiss">Fechar sem responder</string>
     <string name="dismissed">Fechado sem resposta</string>
     <string name="edit_files">Editar arquivos</string>
+    <string name="edit_message">Editar mensagem</string>
     <string name="effort">Esforço</string>
     <string name="enter">Inserir</string>
     <string name="enter_code">Insira o código de verificação</string>
@@ -1222,6 +1224,7 @@
     <string name="files_left_out">Outros %1$d arquivos não são exibidos.</string>
     <string name="files_none">Nenhum arquivo ainda</string>
     <string name="files_none_how">Os arquivos enviados pelo computador e os que você compartilha com o Coy aparecem aqui.</string>
+    <string name="files_not_back">Estes arquivos precisam ser anexados novamente</string>
     <string name="files_of_computer">Recebidos e enviados</string>
     <string name="files_on_way">Em andamento</string>
     <string name="files_passing">Enviando e recebendo</string>
@@ -1598,6 +1601,11 @@
     <string name="unarchive">Desarquivar</string>
     <string name="undo">Desfazer</string>
     <string name="undo_changes">Desfazer</string>
+    <string name="undo_checking">Verificando…</string>
+    <string name="undo_files">Arquivos alterados desde então</string>
+    <string name="undo_give_up">Cancelar desfazer</string>
+    <string name="undo_refused">Não foi possível desfazer</string>
+    <string name="undoing">Desfazendo…</string>
     <string name="undone">Desfeito</string>
     <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Confira se o computador está ligado. Para se conectar a partir de outra rede, abra Configurações › Celular no Coy do computador e ative “Conectar a partir de outras redes”. Depois, abra este app uma vez na mesma rede Wi-Fi do computador.</string>

@@ -42,6 +42,8 @@
     <string name="book_damaged">Không thể đọc danh sách máy tính</string>
     <string name="book_damaged_why">Tệp đã bị hỏng nên ứng dụng đã tạo danh sách mới. Hãy kết nối lại các máy tính của bạn.</string>
     <string name="book_newer_why">Danh sách máy tính được lưu bằng phiên bản ứng dụng mới hơn nên phiên bản này không đọc được.</string>
+    <string name="branch_message">Tiếp tục từ đây trong tác vụ mới</string>
+    <string name="branch_refused">Không thể tiếp tục trong tác vụ mới</string>
     <string name="by_cable">Kết nối bằng cáp USB</string>
     <string name="cable_cost">Khi tính năng “Chia sẻ kết nối qua USB” được bật, máy tính có thể dùng dữ liệu di động của điện thoại này để truy cập Internet.</string>
     <string name="cable_on">Đã bật “Chia sẻ kết nối qua USB”</string>
@@ -119,6 +121,7 @@
     <string name="copied">Đã sao chép</string>
     <string name="copy">Sao chép</string>
     <string name="copy_code">Sao chép mã</string>
+    <string name="copy_message">Sao chép tin nhắn</string>
     <string name="copy_response">Sao chép phản hồi</string>
     <string name="core_14_days">14 ngày</string>
     <string name="core_1_day">1 ngày</string>
@@ -324,10 +327,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">Không thể tóm tắt cuộc trò chuyện giữa lượt cho %1$s; tiếp tục trong phiên hiện tại.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">Không thể truy cập thông tin đăng nhập đã lưu trên máy tính này. Hãy thử lại.</string>
     <string name="core_couldn_t_cancel_the_undo">Không thể hủy hoàn tác</string>
-    <string name="core_couldn_t_continue_in_a_new_task">Không thể tiếp tục trong tác vụ mới</string>
     <string name="core_couldn_t_finish_the_undo">Không thể hoàn tất hoàn tác</string>
     <string name="core_couldn_t_reapply">Không thể áp dụng lại</string>
-    <string name="core_couldn_t_undo">Không thể hoàn tác</string>
     <plurals name="core_count_agents">
         <item quantity="other">%1$d agent</item>
     </plurals>
@@ -1072,6 +1073,7 @@
     <string name="dismiss">Đóng mà không trả lời</string>
     <string name="dismissed">Đã đóng mà không trả lời</string>
     <string name="edit_files">Chỉnh sửa tệp</string>
+    <string name="edit_message">Sửa tin nhắn</string>
     <string name="effort">Mức suy luận</string>
     <string name="enter">Nhập</string>
     <string name="enter_code">Nhập mã xác minh</string>
@@ -1150,6 +1152,7 @@
     <string name="files_left_out">Còn %1$d tệp không được hiển thị.</string>
     <string name="files_none">Chưa có tệp nào</string>
     <string name="files_none_how">Tệp do máy tính gửi và tệp bạn chia sẻ với Coy sẽ hiện ở đây.</string>
+    <string name="files_not_back">Cần đính kèm lại các tệp này</string>
     <string name="files_of_computer">Đã nhận và đã gửi</string>
     <string name="files_on_way">Đang truyền</string>
     <string name="files_passing">Đang gửi và nhận</string>
@@ -1508,6 +1511,11 @@
     <string name="unarchive">Bỏ lưu trữ</string>
     <string name="undo">Hoàn tác</string>
     <string name="undo_changes">Hoàn tác</string>
+    <string name="undo_checking">Đang kiểm tra…</string>
+    <string name="undo_files">Các tệp đã thay đổi từ lúc đó</string>
+    <string name="undo_give_up">Hủy hoàn tác</string>
+    <string name="undo_refused">Không thể hoàn tác</string>
+    <string name="undoing">Đang hoàn tác…</string>
     <string name="undone">Đã hoàn tác</string>
     <string name="unlock">Mở khóa</string>
     <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”. Sau đó, mở ứng dụng này một lần khi điện thoại và máy tính dùng chung mạng Wi-Fi.</string>

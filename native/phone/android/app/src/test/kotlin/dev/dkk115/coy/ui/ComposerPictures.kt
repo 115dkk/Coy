@@ -32,6 +32,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
+import dev.dkk115.coy.model.Back
 import dev.dkk115.coy.model.Became
 import dev.dkk115.coy.model.Change
 import dev.dkk115.coy.model.ChangedFile
@@ -39,11 +40,14 @@ import dev.dkk115.coy.model.ChangedLine
 import dev.dkk115.coy.model.ChangedPart
 import dev.dkk115.coy.model.Goal
 import dev.dkk115.coy.model.GoalState
+import dev.dkk115.coy.model.GoingBack
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.LineKind
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
+import dev.dkk115.coy.model.Named
+import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Say
 import dev.dkk115.coy.model.SessionRef
@@ -51,7 +55,9 @@ import dev.dkk115.coy.model.SkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
+import dev.dkk115.coy.model.Told
 import dev.dkk115.coy.model.UndoTold
+import dev.dkk115.coy.model.WayBack
 import dev.dkk115.coy.store.Archived
 import dev.dkk115.coy.store.Findings
 import dev.dkk115.coy.store.Inside
@@ -71,7 +77,11 @@ import dev.dkk115.coy.ui.conversation.GoalActions
 import dev.dkk115.coy.ui.conversation.GoalAround
 import dev.dkk115.coy.ui.conversation.GoalDetail
 import dev.dkk115.coy.ui.conversation.Keys
+import dev.dkk115.coy.ui.conversation.MessageActs
 import dev.dkk115.coy.ui.conversation.Names
+import dev.dkk115.coy.ui.conversation.ReturnActions
+import dev.dkk115.coy.ui.conversation.ReturnAsked
+import dev.dkk115.coy.ui.conversation.ReturnDetail
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
@@ -301,6 +311,19 @@ internal val COMPOSER: Map<String, Screen> =
             },
         "goal-reached" to goal { goalNow().copy(state = GoalState.Reached, runsSince = null) },
         "goal-form" to goal { null },
+        "goal-line" to talk { talkWorking().run { copy(conversation = conversation?.run { copy(about = about?.copy(goal = goalNow())) }) } },
+        "return-ask" to back { ReturnAsked("u1", backQuestion()) },
+        "return-looking" to back { ReturnAsked("u1") },
+        "return-refused" to back { ReturnAsked("u1", GoingBack.Refused(Told(Say("Couldn’t undo"), Say("the turn is still running")))) },
+        "return-told" to talk { talkDone().copy(returns = ReturnAsked(told = backTold(), without = listOf("Quartalsbericht 2026.xlsx"))) },
+        "return-waits" to talk { talkDone().copy(undo = PendingUndo("op", waits = true, told = backTold())) },
+        "return-acts" to { _, _ ->
+            Column(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(20.dp), Arrangement.spacedBy(28.dp)) {
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(), ReturnActions()) }
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(branching = "u1"), ReturnActions()) }
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = false, free = true, ReturnAsked(), ReturnActions()) }
+            }
+        },
         "changes-turn" to { shown, _ -> ChangesScreen(shown.turnShown(), ChangesActions()) },
         "changes-told" to { shown, _ -> ChangesScreen(shown.turnTold(), ChangesActions()) },
         "changes-project" to { shown, _ -> ChangesScreen(shown.projectShown(), ChangesActions()) },
@@ -340,6 +363,23 @@ private fun Shown.goalNow() = Goal(
     usedMs = 725_000,
     runsSince = Shown.NOW,
 )
+
+private fun named(name: String, tag: String? = null) = Named(Say(name, own = true), tag?.let { Say(it) })
+
+private fun Shown.backQuestion() = GoingBack.Ask(
+    listOf(named("scripts/release-notes.mjs"), named("docs/releases/2026/v1.4.0-pre.3.ko.md", "Changed by hand")),
+    emptyList(),
+    emptyList(),
+    listOf(
+        WayBack(Say("Undo the conversation only"), Back.ConversationOnly("p")),
+        WayBack(Say("Undo the files too"), Back.Undo("p", "t", true)),
+    ),
+)
+
+private fun Shown.backTold() = Told(Say("Couldn’t undo"), Say("a file changed after this turn"), listOf(named("scripts/release-notes.mjs", "Changed by hand")))
+
+/** The sheet of the question before a conversation goes back. */
+private fun back(state: Shown.() -> ReturnAsked): Screen = over({ busy() }) { _, shown -> ReturnDetail(remember { shown.state() }, ReturnActions()) }
 
 /** The sheet of a goal over the first page. */
 private fun goal(state: Shown.() -> Goal?): Screen = over({ busy() }) { _, shown ->

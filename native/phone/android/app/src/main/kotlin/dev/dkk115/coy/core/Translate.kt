@@ -18,8 +18,10 @@ import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.ModelName
+import dev.dkk115.coy.model.Named
 import dev.dkk115.coy.model.Option
 import dev.dkk115.coy.model.Parcel
+import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.Progress
 import dev.dkk115.coy.model.Prompt
 import dev.dkk115.coy.model.RequestRef
@@ -36,7 +38,9 @@ import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.model.Agent as ModelAgent
+import dev.dkk115.coy.model.Back as ModelBack
 import dev.dkk115.coy.model.Became as ModelBecame
+import dev.dkk115.coy.model.Branch as ModelBranch
 import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.ChangedFile as ModelChangedFile
 import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
@@ -45,6 +49,10 @@ import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.Goal as ModelGoal
+import dev.dkk115.coy.model.GoalAct as ModelGoalAct
+import dev.dkk115.coy.model.GoalState as ModelGoalState
+import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
@@ -58,18 +66,23 @@ import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.Returned as ModelReturned
+import dev.dkk115.coy.model.ReturnedFile as ModelReturnedFile
 import dev.dkk115.coy.model.Run as ModelRun
 import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.StartContext as ModelStartContext
 import dev.dkk115.coy.model.StartItem as ModelStartItem
 import dev.dkk115.coy.model.StartPart as ModelStartPart
 import dev.dkk115.coy.model.StepGroup as ModelStepGroup
+import dev.dkk115.coy.model.Told as ModelTold
 import dev.dkk115.coy.model.ToolState as ModelToolState
 import dev.dkk115.coy.model.TurnChanges as ModelTurnChanges
 import dev.dkk115.coy.model.UndoTold as ModelUndoTold
 import dev.dkk115.coy.model.UsedUp as ModelUsedUp
+import dev.dkk115.coy.model.WayBack as ModelWayBack
 import dev.dkk115.coy.model.WayOn as ModelWayOn
 import dev.dkk115.coy.model.WaysOn as ModelWaysOn
+import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
@@ -309,7 +322,75 @@ internal fun ConversationState.toModel(): About = About(
     goesOnAt = goesOnAt,
     ultracode = ultracode,
     runs = runs.filter { it.state == RunState.RUNNING }.map { it.toModel() },
+    goal = goal?.toModel(),
+    undo = undo?.toModel(),
 )
+
+private fun Goal.toModel() = ModelGoal(words, state.toModel(), turns.place(), limitMs, usedMs, runsSince)
+
+private fun GoalState.toModel(): ModelGoalState = when (this) {
+    GoalState.Active -> ModelGoalState.Active
+    GoalState.Paused -> ModelGoalState.Paused
+    GoalState.Asks -> ModelGoalState.Asks
+    is GoalState.Blocked -> ModelGoalState.Blocked(why)
+    GoalState.OutOfUsage -> ModelGoalState.OutOfUsage
+    GoalState.OutOfTime -> ModelGoalState.OutOfTime
+    GoalState.Reached -> ModelGoalState.Reached
+}
+
+internal fun ModelGoalAct.toCore(): GoalAct = when (this) {
+    ModelGoalAct.Pause -> GoalAct.PAUSE
+    ModelGoalAct.Resume -> GoalAct.RESUME
+    ModelGoalAct.End -> GoalAct.END
+    ModelGoalAct.PutAway -> GoalAct.PUT_AWAY
+}
+
+private fun Undo.toModel() = PendingUndo(operation, waits = unfinished && !goesOn, told = kept?.toModel())
+
+private fun Left.toModel(): ModelTold = when (this) {
+    is Left.Over -> told.toModel()
+    is Left.Stuck -> told.toModel()
+}
+
+private fun Told.toModel() = ModelTold(line.toModel(), why?.toModel(), about.map { it.toModel() })
+
+private fun dev.dkk115.coy.core.About.toModel() = Named(name.toModel(), tag?.toModel())
+
+internal fun GoingBack.toModel(): ModelGoingBack = when (this) {
+    is GoingBack.Refused -> {
+        ModelGoingBack.Refused(told.toModel())
+    }
+
+    is GoingBack.Ask -> {
+        with(asked) {
+            ModelGoingBack.Ask(
+                files.map { it.toModel() },
+                ends.map { it.toModel() },
+                notes.map { it.toModel() },
+                ways.map { ModelWayBack(it.label.toModel(), it.back.toModel()) },
+            )
+        }
+    }
+}
+
+private fun Back.toModel(): ModelBack = when (this) {
+    is Back.Undo -> ModelBack.Undo(position, token, files)
+    is Back.ConversationOnly -> ModelBack.ConversationOnly(position)
+}
+
+internal fun ModelBack.toCore(): Back = when (this) {
+    is ModelBack.Undo -> Back.Undo(position, token, files)
+    is ModelBack.ConversationOnly -> Back.ConversationOnly(position)
+}
+
+private fun Returned.toModel() = ModelReturned(text, attachments.map { ModelReturnedFile(it.name, it.mime, it.bytes) })
+
+internal fun WentBack.toModel() = ModelWentBack(prompt?.toModel(), left?.toModel(), changed?.toModel())
+
+internal fun Branch.toModel(computer: String): ModelBranch = when (this) {
+    is Branch.Opened -> ModelBranch.Opened(SessionRef(computer, session.id), prompt.toModel())
+    is Branch.Refused -> ModelBranch.Refused(told.toModel())
+}
 
 internal fun Found.toModel(computer: String) = Shelf(sessions.map { it.toModel(computer) }, next)
 
@@ -442,7 +523,7 @@ internal fun RowItem.toModel(computer: String): Row = Row(id, at, content.toMode
 
 private fun RowContent.toModel(computer: String): Content = when (this) {
     is RowContent.Person -> {
-        Content.Person(text, sentAs, attached.map { it.name }, attached.map { it.thumbnail }.takeIf { refs -> refs.any { it != null } }.orEmpty())
+        Content.Person(text, sentAs, attached.map { it.name }, attached.map { it.thumbnail }.takeIf { refs -> refs.any { it != null } }.orEmpty(), canGoBack)
     }
 
     is RowContent.Reply -> {

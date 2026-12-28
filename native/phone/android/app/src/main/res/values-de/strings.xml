@@ -42,6 +42,8 @@
     <string name="book_damaged">Computerliste nicht lesbar</string>
     <string name="book_damaged_why">Die Datei war beschädigt. Die Liste wurde neu angelegt. Verbinden Sie Ihre Computer erneut.</string>
     <string name="book_newer_why">Die Computerliste wurde mit einer neueren Version der App gespeichert. Diese Version kann sie nicht lesen.</string>
+    <string name="branch_message">Ab hier in einer neuen Aufgabe fortfahren</string>
+    <string name="branch_refused">Fortsetzen in einer neuen Aufgabe nicht möglich</string>
     <string name="by_cable">Per USB-Kabel verbinden</string>
     <string name="cable_cost">Bei aktiviertem USB-Tethering kann der Computer über die mobilen Daten dieses Smartphones ins Internet gehen.</string>
     <string name="cable_on">USB-Tethering ist aktiviert</string>
@@ -121,6 +123,7 @@
     <string name="copied">Kopiert</string>
     <string name="copy">Kopieren</string>
     <string name="copy_code">Code kopieren</string>
+    <string name="copy_message">Nachricht kopieren</string>
     <string name="copy_response">Antwort kopieren</string>
     <string name="core_14_days">14 Tage</string>
     <string name="core_1_day">1 Tag</string>
@@ -328,10 +331,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">Die Unterhaltung konnte mitten im Zug für %1$s nicht zusammengefasst werden; die aktuelle Sitzung wird fortgesetzt.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">Auf die gespeicherten Anmeldungen auf diesem Computer konnte nicht zugegriffen werden. Versuche es erneut.</string>
     <string name="core_couldn_t_cancel_the_undo">Rückgängigmachen konnte nicht abgebrochen werden</string>
-    <string name="core_couldn_t_continue_in_a_new_task">Fortsetzen in einer neuen Aufgabe nicht möglich</string>
     <string name="core_couldn_t_finish_the_undo">Rückgängigmachen konnte nicht abgeschlossen werden</string>
     <string name="core_couldn_t_reapply">Erneutes Anwenden fehlgeschlagen</string>
-    <string name="core_couldn_t_undo">Rückgängig machen fehlgeschlagen</string>
     <plurals name="core_count_agents">
         <item quantity="one">%1$d Agent</item>
         <item quantity="other">%1$d Agenten</item>
@@ -1106,6 +1107,7 @@
     <string name="dismiss">Ohne Antwort schließen</string>
     <string name="dismissed">Ohne Antwort geschlossen</string>
     <string name="edit_files">Dateien bearbeiten</string>
+    <string name="edit_message">Nachricht bearbeiten</string>
     <string name="effort">Aufwand</string>
     <string name="enter">Eingeben</string>
     <string name="enter_code">Bestätigungscode eingeben</string>
@@ -1186,6 +1188,7 @@
     <string name="files_left_out">%1$d weitere Dateien werden nicht angezeigt.</string>
     <string name="files_none">Noch keine Dateien</string>
     <string name="files_none_how">Hier erscheinen Dateien, die der Computer sendet, und Dateien, die Sie mit Coy teilen.</string>
+    <string name="files_not_back">Diese Dateien müssen erneut angehängt werden</string>
     <string name="files_of_computer">Empfangen und gesendet</string>
     <string name="files_on_way">Unterwegs</string>
     <string name="files_passing">Senden und Empfangen</string>
@@ -1553,6 +1556,11 @@
     <string name="unarchive">Dearchivieren</string>
     <string name="undo">Rückgängig</string>
     <string name="undo_changes">Rückgängig</string>
+    <string name="undo_checking">Wird geprüft…</string>
+    <string name="undo_files">Seitdem geänderte Dateien</string>
+    <string name="undo_give_up">Rückgängigmachen abbrechen</string>
+    <string name="undo_refused">Rückgängig machen fehlgeschlagen</string>
+    <string name="undoing">Wird rückgängig gemacht…</string>
     <string name="undone">Rückgängig gemacht</string>
     <string name="unlock">Entsperren</string>
     <string name="unreachable_why">Prüfen Sie, ob der Computer eingeschaltet ist. Damit die Verbindung aus einem anderen Netzwerk klappt, öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und schalten Sie „Verbindung aus anderen Netzwerken“ ein. Öffnen Sie dann diese App einmal, wenn beide Geräte im selben WLAN sind.</string>

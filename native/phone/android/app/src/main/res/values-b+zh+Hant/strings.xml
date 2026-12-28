@@ -42,6 +42,8 @@
     <string name="book_damaged">無法讀取電腦清單</string>
     <string name="book_damaged_why">清單檔案已損毀，因此已建立新清單。請重新連接電腦。</string>
     <string name="book_newer_why">電腦清單是由較新版本的應用程式儲存的，目前的版本無法讀取。</string>
+    <string name="branch_message">在新任務中從這裡繼續</string>
+    <string name="branch_refused">無法在新任務中繼續</string>
     <string name="by_cable">使用 USB 傳輸線連接</string>
     <string name="cable_cost">「USB 網路共用」開啟時，電腦可能會使用這支手機的行動數據上網。</string>
     <string name="cable_on">USB 網路共用已開啟</string>
@@ -119,6 +121,7 @@
     <string name="copied">已複製</string>
     <string name="copy">複製</string>
     <string name="copy_code">複製程式碼</string>
+    <string name="copy_message">複製訊息</string>
     <string name="copy_response">複製回覆</string>
     <string name="core_14_days">14 天</string>
     <string name="core_1_day">1 天</string>
@@ -324,10 +327,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">無法在回合中途為 %1$s 摘要對話；將在目前工作階段繼續。</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">無法存取此電腦上儲存的登入資訊。請再試一次。</string>
     <string name="core_couldn_t_cancel_the_undo">無法取消復原</string>
-    <string name="core_couldn_t_continue_in_a_new_task">無法在新任務中繼續</string>
     <string name="core_couldn_t_finish_the_undo">無法完成復原</string>
     <string name="core_couldn_t_reapply">無法重新套用</string>
-    <string name="core_couldn_t_undo">無法復原</string>
     <plurals name="core_count_agents">
         <item quantity="other">%1$d 個代理</item>
     </plurals>
@@ -1072,6 +1073,7 @@
     <string name="dismiss">不回答，直接關閉</string>
     <string name="dismissed">已關閉，未回答</string>
     <string name="edit_files">編輯檔案</string>
+    <string name="edit_message">編輯訊息</string>
     <string name="effort">推理強度</string>
     <string name="enter">輸入</string>
     <string name="enter_code">輸入驗證碼</string>
@@ -1150,6 +1152,7 @@
     <string name="files_left_out">還有 %1$d 個檔案未顯示。</string>
     <string name="files_none">尚無檔案</string>
     <string name="files_none_how">電腦傳來的檔案和您分享給 Coy 的檔案會顯示在這裡。</string>
+    <string name="files_not_back">需要重新附加的檔案</string>
     <string name="files_of_computer">已接收和已傳送</string>
     <string name="files_on_way">進行中</string>
     <string name="files_passing">正在收發</string>
@@ -1508,6 +1511,11 @@
     <string name="unarchive">取消封存</string>
     <string name="undo">復原</string>
     <string name="undo_changes">復原</string>
+    <string name="undo_checking">檢查中…</string>
+    <string name="undo_files">之後修改過的檔案</string>
+    <string name="undo_give_up">取消復原</string>
+    <string name="undo_refused">無法復原</string>
+    <string name="undoing">正在復原…</string>
     <string name="undone">已復原</string>
     <string name="unlock">解鎖</string>
     <string name="unreachable_why">請確認電腦已開機。若要從其他網路連線，請在電腦上的 Coy 中開啟「設定」›「手機」，然後啟用「允許從其他網路連線」。接著讓手機和電腦連上同一個 Wi-Fi 網路，再開啟一次這個應用程式。</string>

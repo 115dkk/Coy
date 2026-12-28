@@ -42,6 +42,8 @@
     <string name="book_damaged">No se pudo leer la lista de equipos</string>
     <string name="book_damaged_why">El archivo estaba dañado y se creó una lista nueva. Vuelve a conectar tus equipos.</string>
     <string name="book_newer_why">La lista de equipos se guardó con una versión más reciente de la app. Esta versión no puede leerla.</string>
+    <string name="branch_message">Continuar desde aquí en una nueva tarea</string>
+    <string name="branch_refused">No se pudo continuar en una nueva tarea</string>
     <string name="by_cable">Conectar con un cable USB</string>
     <string name="cable_cost">Mientras esté activada la opción «Compartir conexión por USB», el ordenador podrá usar los datos móviles de este teléfono para acceder a Internet.</string>
     <string name="cable_on">Opción «Compartir conexión por USB» activada</string>
@@ -123,6 +125,7 @@
     <string name="copied">Copiado</string>
     <string name="copy">Copiar</string>
     <string name="copy_code">Copiar código</string>
+    <string name="copy_message">Copiar mensaje</string>
     <string name="copy_response">Copiar respuesta</string>
     <string name="core_14_days">14 días</string>
     <string name="core_1_day">1 día</string>
@@ -332,10 +335,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">No se pudo resumir la conversación a mitad del turno para %1$s; se continúa en la sesión actual.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">No se pudo acceder a los inicios de sesión guardados en este equipo. Inténtalo de nuevo.</string>
     <string name="core_couldn_t_cancel_the_undo">No se pudo cancelar el deshacer</string>
-    <string name="core_couldn_t_continue_in_a_new_task">No se pudo continuar en una nueva tarea</string>
     <string name="core_couldn_t_finish_the_undo">No se pudo terminar de deshacer</string>
     <string name="core_couldn_t_reapply">No se pudo volver a aplicar</string>
-    <string name="core_couldn_t_undo">No se pudo deshacer</string>
     <plurals name="core_count_agents">
         <item quantity="one">%1$d agente</item>
         <item quantity="many">%1$d agentes</item>
@@ -1140,6 +1141,7 @@
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
     <string name="edit_files">Editar archivos</string>
+    <string name="edit_message">Editar mensaje</string>
     <string name="effort">Esfuerzo</string>
     <string name="enter">Introducir</string>
     <string name="enter_code">Introduce el código de verificación</string>
@@ -1222,6 +1224,7 @@
     <string name="files_left_out">Hay %1$d archivos más que no se muestran.</string>
     <string name="files_none">Aún no hay archivos</string>
     <string name="files_none_how">Aquí aparecen los archivos que envía el equipo y los que compartes con Coy.</string>
+    <string name="files_not_back">Hay que volver a adjuntar estos archivos</string>
     <string name="files_of_computer">Recibidos y enviados</string>
     <string name="files_on_way">En curso</string>
     <string name="files_passing">Enviando y recibiendo</string>
@@ -1598,6 +1601,11 @@
     <string name="unarchive">Desarchivar</string>
     <string name="undo">Deshacer</string>
     <string name="undo_changes">Deshacer</string>
+    <string name="undo_checking">Comprobando…</string>
+    <string name="undo_files">Archivos modificados desde entonces</string>
+    <string name="undo_give_up">Cancelar deshacer</string>
+    <string name="undo_refused">No se pudo deshacer</string>
+    <string name="undoing">Deshaciendo…</string>
     <string name="undone">Deshecho</string>
     <string name="unlock">Desbloquear</string>
     <string name="unreachable_why">Comprueba que el equipo esté encendido. Para conectarte desde otra red, abre Coy en el equipo, ve a Configuración › Teléfono y activa «Conectar desde otras redes». Luego abre esta app una vez en la misma red wifi que el equipo.</string>

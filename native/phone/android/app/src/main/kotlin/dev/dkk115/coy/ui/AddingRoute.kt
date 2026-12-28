@@ -114,11 +114,16 @@ private const val TAKEN = "taken"
 private const val LEFT_MS = 60 * 60 * 1_000L
 
 /** Where the next picture goes. Those of before are copied by then, or were never wanted. */
-private fun Context.newPicture(): Uri {
+private fun Context.newPicture(): Uri = inTaken("photo-${DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now())}.jpg")
+
+/** An address for [name] in that folder, once [write] has put there what is known already. */
+internal fun Context.inTaken(name: String, write: (File) -> Unit = {}): Uri {
     val folder = File(cacheDir, TAKEN).apply { mkdirs() }
-    folder.listFiles().orEmpty().filter { System.currentTimeMillis() - it.lastModified() > LEFT_MS }.forEach { it.delete() }
-    val name = "photo-${DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now())}.jpg"
-    return FileProvider.getUriForFile(this, "$packageName.$TAKEN", File(folder, name))
+    folder.listFiles().orEmpty().filter { System.currentTimeMillis() - it.lastModified() > LEFT_MS }.forEach { it.deleteRecursively() }
+    val file = File(folder, name)
+    file.parentFile?.mkdirs()
+    write(file)
+    return FileProvider.getUriForFile(this, "$packageName.$TAKEN", file)
 }
 
 /** One picture from the phone's camera. The right to write there goes with the clip: Android 18 does not find the address elsewhere any more. */

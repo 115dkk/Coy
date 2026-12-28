@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -429,10 +430,78 @@ class RealCoreTest {
         settle()
         rule.onNodeWithText("변경 사항").performClick()
         until("nothing that is left of it") { shows("변경 사항 없음") }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        goBack()
+        aim()
+        // From the new conversation to the one that it came from, and from there to the list.
         repeat(2) {
             rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
             settle()
         }
+        until("the list again") { rule.onAllNodesWithContentDescription("설정").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** The message is written once more, and the file changed again. Then the conversation goes back to it with the file, and goes on in a new one. */
+    private fun goBack() {
+        val words = "Write it 고쳐 주세요"
+        val ref = (app.going.value as? Place.Talk)?.ref ?: app.cores.computers.value.single().sessions.maxBy { it.activeAt }.ref
+        val field = { app.drafts.message(ref) }
+        val said = { app.cores.conversation(ref).value.rows.count { (it.content as? Content.Person)?.text == words } }
+        writeAgain(words) { said() == 2 }
+        rule.onAllNodesWithText(words).onLast().performScrollTo().performClick()
+        until("what can be done with it") { shows("메시지 수정") }
+        rule.onNodeWithText("메시지 수정").performClick()
+        until("the question") { shows("파일까지 되돌리기") }
+        picture("back-asked")
+        assertTrue("it says which file", shows("설계 문서.md"))
+        rule.onNodeWithText("파일까지 되돌리기").performClick()
+        until("the words in the field") { field().text.toString() == words && said() == 1 }
+        picture("back-gone")
+        rule.onNode(hasText(words) and hasClickAction() and hasSetTextAction().not()).performScrollTo().performClick()
+        until("what can be done with the first") { shows("여기서부터 새 작업으로 이어가기") }
+        rule.onNodeWithText("여기서부터 새 작업으로 이어가기").performClick()
+        until("the new one") { app.cores.computers.value.single().sessions.any { it.ref != ref && app.drafts.message(it.ref).text.toString() == words } }
+        settle()
+        assertEquals("the other one stays as it is", 1, said())
+        picture("branched")
+    }
+
+    private fun writeAgain(words: String, there: () -> Boolean) {
+        rule.onNode(hasSetTextAction()).performTextInput(words)
+        settle()
+        rule.onNodeWithContentDescription("보내기").performClick()
+        until("the message") { there() }
+        until("the request") { shows("허용") }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("허용").performTouchInput { click() }
+        until("the end of the turn") { app.cores.computers.value.single().sessions.none { it.working } }
+        settle()
+    }
+
+    /** It works towards a goal, turn after turn, until the person has it rest. */
+    private fun aim() {
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("목표 설정").performClick()
+        settle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("모든 조각이 맞습니다")
+        settle()
+        picture("goal-form")
+        rule.onNodeWithText("목표 시작").performScrollTo().performClick()
+        until("its line") { shows("모든 조각이 맞습니다") && shows("진행 중") }
+        picture("goal-goes")
+        rule.onNodeWithText("모든 조각이 맞습니다", substring = true).performClick()
+        until("its sheet") { shows("일시 중지") }
+        rule.onNodeWithText("일시 중지").performClick()
+        until("that it rests") { shows("일시 중지됨") }
+        picture("goal-paused")
+        rule.onAllNodesWithText("목표 끝내기").onLast().performClick()
+        settle()
+        rule.onAllNodesWithText("목표 끝내기").onLast().performClick()
+        until("none") { !shows("모든 조각이 맞습니다") }
+        until("the end of its turns") { app.cores.computers.value.single().sessions.none { it.working } }
     }
 
     /** The other model of the provider, and ultracode. */

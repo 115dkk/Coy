@@ -37,6 +37,9 @@ data class About(
     val ultracode: Boolean? = null,
     /** The runs of ultracode that go on, also after the turn that has begun them. */
     val runs: List<Run> = emptyList(),
+    /** What it works towards, turn after turn. */
+    val goal: Goal? = null,
+    val undo: PendingUndo? = null,
 )
 
 /** A script of the model's that has many agents work at the same time. */
@@ -58,6 +61,8 @@ sealed interface Content {
         val sentAs: List<String> = emptyList(),
         val attached: List<String> = emptyList(),
         val thumbnails: List<String?> = emptyList(),
+        /** The conversation can go back to it, and go on from it in a new one. */
+        val returns: Boolean = false,
     ) : Content
 
     /** A part of the reply, in Markdown. It grows while the turn runs. */

@@ -26,6 +26,7 @@ import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.GoalAct
 import dev.dkk115.coy.model.Here
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
@@ -52,6 +53,7 @@ import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.GoalActions
 import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.RunsAsked
 import dev.dkk115.coy.ui.conversation.SentShown
@@ -354,6 +356,28 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
     }
 }
 
+/** What a person does with the goal of [ref]. How it stands then comes with the conversation. */
+@Stable
+private class Aims(private val app: CoyApp, private val ref: SessionRef) {
+    var refused by mutableStateOf(false)
+        private set
+
+    fun set(words: String, minutes: Int?) = ask { app.cores.setGoal(ref, words, minutes) }
+
+    fun act(act: GoalAct) = ask { app.cores.controlGoal(ref, act) }
+
+    private fun ask(call: suspend () -> Unit) {
+        refused = false
+        app.scope.launch {
+            try {
+                call()
+            } catch (_: RefusedException) {
+                refused = true
+            }
+        }
+    }
+}
+
 /** Where tasks are looked for, at all computers that are there. */
 @Composable
 internal fun FindRoute(app: CoyApp, places: Places) {
@@ -542,6 +566,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val going = remember(ref) { GoingOn(app, ref) }
     val change = remember(ref) { ModelChange(app, ref) }
     val ends = remember(ref) { RunEnds(app, ref) }
+    val returning = remember(ref) { Returning(app, ref) { places.go(Place.Talk(it)) } }
+    val aims = remember(ref) { Aims(app, ref) }
     LaunchedEffect(ref, conversation?.about?.ultracode) { change.switched() }
     val models by app.models.all.collectAsStateWithLifecycle()
     // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
@@ -591,6 +617,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ),
             runs = ends.asked,
             listed = session != null,
+            returns = returning.asked,
+            undo = returning.pending(conversation?.about?.undo),
+            goalRefused = aims.refused,
             asks =
                 remember(
                     computer?.answerable,
@@ -641,6 +670,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     app.putAway.archive(ref, it)
                 },
                 rename = { app.asking { app.cores.rename(ref, it) } },
+                goal = GoalActions(aims::act, aims::set, goOn = { app.outbox.send(ref, it, emptyList()) }),
+                returns = returning.actions,
                 changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
             )
         }

@@ -42,6 +42,8 @@
     <string name="book_damaged">연결한 컴퓨터 목록을 읽을 수 없습니다</string>
     <string name="book_damaged_why">파일이 손상되어 목록을 새로 만들었습니다. 컴퓨터를 다시 연결하세요.</string>
     <string name="book_newer_why">이 앱보다 새 버전에서 저장한 컴퓨터 목록이어서 읽을 수 없습니다.</string>
+    <string name="branch_message">여기서부터 새 작업으로 이어가기</string>
+    <string name="branch_refused">새 작업으로 이어가지 못했습니다</string>
     <string name="by_cable">USB 케이블로 연결</string>
     <string name="cable_cost">USB 테더링이 켜져 있는 동안 컴퓨터가 이 휴대폰의 모바일 데이터로 인터넷을 쓸 수 있습니다.</string>
     <string name="cable_on">USB 테더링 켜짐</string>
@@ -119,6 +121,7 @@
     <string name="copied">복사됨</string>
     <string name="copy">복사</string>
     <string name="copy_code">코드 복사</string>
+    <string name="copy_message">메시지 복사</string>
     <string name="copy_response">응답 복사</string>
     <string name="core_14_days">14일</string>
     <string name="core_1_day">1일</string>
@@ -324,10 +327,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">%1$s의 대화를 턴 도중 요약하지 못했습니다. 현재 세션에서 계속 진행합니다.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">이 컴퓨터에 저장된 로그인 정보에 접근하지 못했습니다. 다시 시도해 주세요.</string>
     <string name="core_couldn_t_cancel_the_undo">되돌리기를 취소하지 못했습니다</string>
-    <string name="core_couldn_t_continue_in_a_new_task">새 작업으로 이어가지 못했습니다</string>
     <string name="core_couldn_t_finish_the_undo">되돌리기를 마치지 못했습니다</string>
     <string name="core_couldn_t_reapply">다시 적용하지 못했습니다</string>
-    <string name="core_couldn_t_undo">되돌리지 못했습니다</string>
     <plurals name="core_count_agents">
         <item quantity="other">에이전트 %1$d개</item>
     </plurals>
@@ -1072,6 +1073,7 @@
     <string name="dismiss">답하지 않고 닫기</string>
     <string name="dismissed">답하지 않고 닫았습니다</string>
     <string name="edit_files">파일 편집</string>
+    <string name="edit_message">메시지 수정</string>
     <string name="effort">추론 강도</string>
     <string name="enter">입력</string>
     <string name="enter_code">인증 코드 입력</string>
@@ -1150,6 +1152,7 @@
     <string name="files_left_out">파일 %1$d개는 표시하지 않았습니다.</string>
     <string name="files_none">주고받은 파일이 없습니다</string>
     <string name="files_none_how">컴퓨터에서 보낸 파일과 Coy로 공유한 파일이 여기에 표시됩니다.</string>
+    <string name="files_not_back">다시 첨부해야 하는 파일</string>
     <string name="files_of_computer">주고받은 파일 보기</string>
     <string name="files_on_way">진행 중</string>
     <string name="files_passing">주고받는 중</string>
@@ -1508,6 +1511,11 @@
     <string name="unarchive">보관 해제</string>
     <string name="undo">실행 취소</string>
     <string name="undo_changes">되돌리기</string>
+    <string name="undo_checking">확인 중…</string>
+    <string name="undo_files">이 메시지 이후에 바뀐 파일</string>
+    <string name="undo_give_up">되돌리기 취소</string>
+    <string name="undo_refused">되돌리지 못했습니다</string>
+    <string name="undoing">되돌리는 중…</string>
     <string name="undone">되돌림</string>
     <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>

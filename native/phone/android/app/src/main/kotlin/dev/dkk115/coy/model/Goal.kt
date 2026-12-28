@@ -30,5 +30,5 @@ sealed interface GoalState {
     data object Reached : GoalState
 }
 
-/** What a person does with a goal. [GoOn]: the agent takes its next turn, of which the computer starts none by itself. */
-enum class GoalAct { Pause, Resume, GoOn, End, PutAway }
+/** What a person does with a goal. */
+enum class GoalAct { Pause, Resume, End, PutAway }

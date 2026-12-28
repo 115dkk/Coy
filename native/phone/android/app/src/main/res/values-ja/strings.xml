@@ -42,6 +42,8 @@
     <string name="book_damaged">コンピューターの一覧を読み込めませんでした</string>
     <string name="book_damaged_why">ファイルが破損していたため、一覧を作り直しました。コンピューターをもう一度接続してください。</string>
     <string name="book_newer_why">コンピューターの一覧は、このアプリより新しいバージョンで保存されたため読み込めません。</string>
+    <string name="branch_message">ここから新規タスクで続ける</string>
+    <string name="branch_refused">新規タスクで続けられませんでした</string>
     <string name="by_cable">USB ケーブルで接続</string>
     <string name="cable_cost">USB テザリングがオンの間は、パソコンがこのスマートフォンのモバイルデータ通信を使ってインターネットに接続することがあります。</string>
     <string name="cable_on">USB テザリングはオンです</string>
@@ -119,6 +121,7 @@
     <string name="copied">コピーしました</string>
     <string name="copy">コピー</string>
     <string name="copy_code">コードをコピー</string>
+    <string name="copy_message">メッセージをコピー</string>
     <string name="copy_response">応答をコピー</string>
     <string name="core_14_days">14日</string>
     <string name="core_1_day">1 日</string>
@@ -324,10 +327,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">%1$sの会話をターン途中で要約できませんでした。現在のセッションで続行します。</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">このコンピューターに保存されたサインイン情報にアクセスできませんでした。もう一度お試しください。</string>
     <string name="core_couldn_t_cancel_the_undo">元に戻す操作を取り消せませんでした</string>
-    <string name="core_couldn_t_continue_in_a_new_task">新規タスクで続けられませんでした</string>
     <string name="core_couldn_t_finish_the_undo">元に戻す操作を完了できませんでした</string>
     <string name="core_couldn_t_reapply">再適用できませんでした</string>
-    <string name="core_couldn_t_undo">元に戻せませんでした</string>
     <plurals name="core_count_agents">
         <item quantity="other">エージェント%1$d件</item>
     </plurals>
@@ -1072,6 +1073,7 @@
     <string name="dismiss">回答せずに閉じる</string>
     <string name="dismissed">回答せずに閉じました</string>
     <string name="edit_files">ファイルを編集</string>
+    <string name="edit_message">メッセージを編集</string>
     <string name="effort">推論の強さ</string>
     <string name="enter">入力</string>
     <string name="enter_code">認証コードを入力</string>
@@ -1150,6 +1152,7 @@
     <string name="files_left_out">ほかに %1$d 個のファイルが表示されていません。</string>
     <string name="files_none">まだファイルはありません</string>
     <string name="files_none_how">コンピューターから送られたファイルと、Coyに共有したファイルがここに表示されます。</string>
+    <string name="files_not_back">もう一度添付が必要なファイル</string>
     <string name="files_of_computer">受信と送信</string>
     <string name="files_on_way">進行中</string>
     <string name="files_passing">送受信中</string>
@@ -1508,6 +1511,11 @@
     <string name="unarchive">アーカイブを解除</string>
     <string name="undo">元に戻す</string>
     <string name="undo_changes">元に戻す</string>
+    <string name="undo_checking">確認中…</string>
+    <string name="undo_files">その後に変更されたファイル</string>
+    <string name="undo_give_up">元に戻すのをやめる</string>
+    <string name="undo_refused">元に戻せませんでした</string>
+    <string name="undoing">元に戻しています…</string>
     <string name="undone">元に戻しました</string>
     <string name="unlock">ロックを解除</string>
     <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>

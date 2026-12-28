@@ -42,6 +42,8 @@
     <string name="book_damaged">The list of your computers couldn’t be read</string>
     <string name="book_damaged_why">The file was damaged, so the list starts anew. Connect your computers again.</string>
     <string name="book_newer_why">A newer version of this app saved the list of your computers, and this one can’t read it.</string>
+    <string name="branch_message">Continue in a new task from here</string>
+    <string name="branch_refused">Couldn’t continue in a new task</string>
     <string name="by_cable">Connect with a USB cable</string>
     <string name="cable_cost">While USB tethering is on, the computer can use this phone’s mobile data for the internet.</string>
     <string name="cable_on">USB tethering is on</string>
@@ -121,6 +123,7 @@
     <string name="copied">Copied</string>
     <string name="copy">Copy</string>
     <string name="copy_code">Copy code</string>
+    <string name="copy_message">Copy message</string>
     <string name="copy_response">Copy response</string>
     <string name="core_14_days">14 days</string>
     <string name="core_1_day">1 day</string>
@@ -328,10 +331,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">Could not summarize the conversation mid-turn for %1$s; continuing in the current session.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">Couldn\'t access the saved sign-ins on this computer. Try again.</string>
     <string name="core_couldn_t_cancel_the_undo">Couldn’t cancel the undo</string>
-    <string name="core_couldn_t_continue_in_a_new_task">Couldn’t continue in a new task</string>
     <string name="core_couldn_t_finish_the_undo">Couldn’t finish the undo</string>
     <string name="core_couldn_t_reapply">Couldn’t reapply</string>
-    <string name="core_couldn_t_undo">Couldn’t undo</string>
     <plurals name="core_count_agents">
         <item quantity="one">%1$d agent</item>
         <item quantity="other">%1$d agents</item>
@@ -1106,6 +1107,7 @@
     <string name="dismiss">Close without answering</string>
     <string name="dismissed">Closed without an answer</string>
     <string name="edit_files">Edit files</string>
+    <string name="edit_message">Edit message</string>
     <string name="effort">Effort</string>
     <string name="enter">Enter</string>
     <string name="enter_code">Enter the verification code</string>
@@ -1186,6 +1188,7 @@
     <string name="files_left_out">%1$d more files are not shown.</string>
     <string name="files_none">No files yet</string>
     <string name="files_none_how">Files that the computer sends and files that you share with Coy appear here.</string>
+    <string name="files_not_back">These files have to be attached again</string>
     <string name="files_of_computer">Received and sent</string>
     <string name="files_on_way">In progress</string>
     <string name="files_passing">Sending and receiving</string>
@@ -1553,6 +1556,11 @@
     <string name="unarchive">Unarchive</string>
     <string name="undo">Undo</string>
     <string name="undo_changes">Undo</string>
+    <string name="undo_checking">Checking…</string>
+    <string name="undo_files">Files changed since then</string>
+    <string name="undo_give_up">Cancel undo</string>
+    <string name="undo_refused">Couldn’t undo</string>
+    <string name="undoing">Undoing…</string>
     <string name="undone">Undone</string>
     <string name="unlock">Unlock</string>
     <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>

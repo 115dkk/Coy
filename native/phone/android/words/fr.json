@@ -141,6 +141,7 @@
   "files_going": "Envoi",
   "files_none": "Aucun fichier pour l’instant",
   "files_none_how": "Les fichiers envoyés par l’ordinateur et ceux que vous partagez avec Coy apparaissent ici.",
+  "files_not_back": "Ces fichiers doivent être joints à nouveau",
   "files_of_computer": "Reçus et envoyés",
   "files_on_way": "En cours",
   "files_passing": "Envoi et réception",

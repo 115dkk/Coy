@@ -12,7 +12,14 @@ sealed interface Cell {
     /** Stays the same while the cell is there. */
     val key: String
 
-    data class Bubble(override val key: String, val text: String, val attached: List<String>, val at: Long?, val thumbnails: List<String?> = emptyList()) : Cell
+    data class Bubble(
+        override val key: String,
+        val text: String,
+        val attached: List<String>,
+        val at: Long?,
+        val thumbnails: List<String?> = emptyList(),
+        val returns: Boolean = false,
+    ) : Cell
 
     /** [starts]: it begins a part of the answer. */
     data class Prose(override val key: String, val block: Block, val starts: Boolean) : Cell
@@ -98,7 +105,7 @@ class Cells {
                     reply.clear()
                     used = false
                     val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
-                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails)
+                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns)
                 }
 
                 is Content.Reply -> {

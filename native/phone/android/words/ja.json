@@ -135,6 +135,7 @@
   "files_going": "送信中",
   "files_none": "まだファイルはありません",
   "files_none_how": "コンピューターから送られたファイルと、Coyに共有したファイルがここに表示されます。",
+  "files_not_back": "もう一度添付が必要なファイル",
   "files_of_computer": "受信と送信",
   "files_on_way": "進行中",
   "files_passing": "送受信中",

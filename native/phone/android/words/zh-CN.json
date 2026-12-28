@@ -135,6 +135,7 @@
   "files_going": "正在发送",
   "files_none": "暂无文件",
   "files_none_how": "电脑发来的文件和你分享给 Coy 的文件会显示在这里。",
+  "files_not_back": "需要重新附加的文件",
   "files_of_computer": "已接收和已发送",
   "files_on_way": "进行中",
   "files_passing": "正在收发",

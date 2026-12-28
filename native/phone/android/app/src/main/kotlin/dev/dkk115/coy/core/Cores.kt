@@ -45,13 +45,18 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.Back as ModelBack
+import dev.dkk115.coy.model.Branch as ModelBranch
 import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
+import dev.dkk115.coy.model.GoalAct as ModelGoalAct
+import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SkillName as ModelSkillName
 import dev.dkk115.coy.model.UndoTold as ModelUndoTold
+import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -740,6 +745,24 @@ class Cores(
 
     /** Tasks of a computer in which [words] were said, the best first. */
     suspend fun search(computer: String, words: String): List<FoundTask> = asking { connection(computer).search(words).map { it.toModel(computer) } }
+
+    /** Sets a goal where there is none, or changes the one there is, for [minutes] at most. */
+    suspend fun setGoal(ref: SessionRef, words: String, minutes: Int?) = asking { connection(ref.computer).setGoal(ref.session, words, minutes?.toUInt()) }
+
+    suspend fun controlGoal(ref: SessionRef, act: ModelGoalAct) = asking { connection(ref.computer).controlGoal(ref.session, act.toCore()) }
+
+    /** What going back to the message of a row would take along. */
+    suspend fun outlook(ref: SessionRef, message: String): ModelGoingBack = asking { connection(ref.computer).outlook(ref.session, message).toModel() }
+
+    suspend fun goBack(ref: SessionRef, back: ModelBack): ModelWentBack = asking { connection(ref.computer).goBack(ref.session, back.toCore()).toModel() }
+
+    /** Goes on with an undo that waits for the person, or gives it up. */
+    suspend fun settleUndo(ref: SessionRef, operation: String, goOn: Boolean): ModelWentBack =
+        asking { connection(ref.computer).settleUndo(ref.session, operation, goOn).toModel() }
+
+    /** A new conversation with what was said before the message. This one stays as it is. */
+    suspend fun branchOff(ref: SessionRef, message: String): ModelBranch =
+        asking { connection(ref.computer).branchOff(ref.session, message).toModel(ref.computer) }
 
     /** What has changed in the project of [ref] since its last commit; null without a project, and where it is no repository. */
     suspend fun projectChanges(ref: SessionRef): ModelProjectChanges? = asking { connection(ref.computer).projectChanges(ref.session)?.toModel() }

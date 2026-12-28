@@ -42,6 +42,8 @@
     <string name="book_damaged">Не удалось прочитать список компьютеров</string>
     <string name="book_damaged_why">Файл был повреждён, поэтому создан новый список. Подключите компьютеры заново.</string>
     <string name="book_newer_why">Список компьютеров сохранён в более новой версии приложения. Эта версия не может его прочитать.</string>
+    <string name="branch_message">Продолжить отсюда в новой задаче</string>
+    <string name="branch_refused">Не удалось продолжить в новой задаче</string>
     <string name="by_cable">Подключить по USB</string>
     <string name="cable_cost">Пока включён USB-модем, компьютер может расходовать мобильный трафик этого телефона для доступа в интернет.</string>
     <string name="cable_on">USB-модем включён</string>
@@ -125,6 +127,7 @@
     <string name="copied">Скопировано</string>
     <string name="copy">Копировать</string>
     <string name="copy_code">Скопировать код</string>
+    <string name="copy_message">Копировать сообщение</string>
     <string name="copy_response">Копировать ответ</string>
     <string name="core_14_days">14 дней</string>
     <string name="core_1_day">1 день</string>
@@ -336,10 +339,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">Не удалось суммировать диалог посреди хода для %1$s; продолжаем в текущей сессии.</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">Не удалось получить доступ к сохранённым данным входа на этом компьютере. Повторите попытку.</string>
     <string name="core_couldn_t_cancel_the_undo">Не удалось прервать отмену</string>
-    <string name="core_couldn_t_continue_in_a_new_task">Не удалось продолжить в новой задаче</string>
     <string name="core_couldn_t_finish_the_undo">Не удалось завершить отмену</string>
     <string name="core_couldn_t_reapply">Не удалось применить снова</string>
-    <string name="core_couldn_t_undo">Не удалось отменить</string>
     <plurals name="core_count_agents">
         <item quantity="one">%1$d агент</item>
         <item quantity="few">%1$d агента</item>
@@ -1174,6 +1175,7 @@
     <string name="dismiss">Закрыть без ответа</string>
     <string name="dismissed">Закрыто без ответа</string>
     <string name="edit_files">Редактирование файлов</string>
+    <string name="edit_message">Изменить сообщение</string>
     <string name="effort">Уровень рассуждений</string>
     <string name="enter">Ввести</string>
     <string name="enter_code">Введите код подтверждения</string>
@@ -1258,6 +1260,7 @@
     <string name="files_left_out">Не показаны остальные файлы (%1$d).</string>
     <string name="files_none">Файлов пока нет</string>
     <string name="files_none_how">Здесь появятся файлы с компьютера и файлы, которыми вы поделились с Coy.</string>
+    <string name="files_not_back">Эти файлы нужно прикрепить снова</string>
     <string name="files_of_computer">Полученные и отправленные</string>
     <string name="files_on_way">В пути</string>
     <string name="files_passing">Отправка и получение</string>
@@ -1643,6 +1646,11 @@
     <string name="unarchive">Разархивировать</string>
     <string name="undo">Отменить</string>
     <string name="undo_changes">Отменить</string>
+    <string name="undo_checking">Проверка…</string>
+    <string name="undo_files">Файлы, изменённые с тех пор</string>
+    <string name="undo_give_up">Прервать отмену</string>
+    <string name="undo_refused">Не удалось отменить</string>
+    <string name="undoing">Отмена…</string>
     <string name="undone">Отменено</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>

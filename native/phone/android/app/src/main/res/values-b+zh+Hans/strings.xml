@@ -42,6 +42,8 @@
     <string name="book_damaged">无法读取电脑列表</string>
     <string name="book_damaged_why">列表文件已损坏，已创建新列表。请重新连接电脑。</string>
     <string name="book_newer_why">电脑列表由较新版本的应用保存，当前版本无法读取。</string>
+    <string name="branch_message">在新任务中从这里继续</string>
+    <string name="branch_refused">无法在新任务中继续</string>
     <string name="by_cable">用 USB 数据线连接</string>
     <string name="cable_cost">开启“USB 网络共享”后，电脑可能会使用这部手机的移动数据上网。</string>
     <string name="cable_on">USB 网络共享已开启</string>
@@ -119,6 +121,7 @@
     <string name="copied">已复制</string>
     <string name="copy">复制</string>
     <string name="copy_code">复制代码</string>
+    <string name="copy_message">复制消息</string>
     <string name="copy_response">复制回复</string>
     <string name="core_14_days">14 天</string>
     <string name="core_1_day">1 天</string>
@@ -324,10 +327,8 @@
     <string name="core_could_not_summarize_the_conversation_mid_turn_for_agent_2">无法在回合中途为 %1$s 摘要对话；将在当前会话中继续。</string>
     <string name="core_couldn_t_access_the_saved_sign_ins_on_this">无法访问此电脑上保存的登录信息。请重试。</string>
     <string name="core_couldn_t_cancel_the_undo">无法取消撤销</string>
-    <string name="core_couldn_t_continue_in_a_new_task">无法在新任务中继续</string>
     <string name="core_couldn_t_finish_the_undo">无法完成撤销</string>
     <string name="core_couldn_t_reapply">无法重新应用</string>
-    <string name="core_couldn_t_undo">无法撤销</string>
     <plurals name="core_count_agents">
         <item quantity="other">%1$d 个代理</item>
     </plurals>
@@ -1072,6 +1073,7 @@
     <string name="dismiss">不回答，直接关闭</string>
     <string name="dismissed">已关闭，未回答</string>
     <string name="edit_files">编辑文件</string>
+    <string name="edit_message">编辑消息</string>
     <string name="effort">推理强度</string>
     <string name="enter">输入</string>
     <string name="enter_code">输入验证码</string>
@@ -1150,6 +1152,7 @@
     <string name="files_left_out">还有 %1$d 个文件未显示。</string>
     <string name="files_none">暂无文件</string>
     <string name="files_none_how">电脑发来的文件和你分享给 Coy 的文件会显示在这里。</string>
+    <string name="files_not_back">需要重新附加的文件</string>
     <string name="files_of_computer">已接收和已发送</string>
     <string name="files_on_way">进行中</string>
     <string name="files_passing">正在收发</string>
@@ -1508,6 +1511,11 @@
     <string name="unarchive">取消归档</string>
     <string name="undo">撤销</string>
     <string name="undo_changes">撤销</string>
+    <string name="undo_checking">检查中…</string>
+    <string name="undo_files">此后修改过的文件</string>
+    <string name="undo_give_up">取消撤销</string>
+    <string name="undo_refused">无法撤销</string>
+    <string name="undoing">正在撤销…</string>
     <string name="undone">已撤销</string>
     <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>

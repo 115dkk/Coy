@@ -71,7 +71,12 @@ import kotlinx.coroutines.delay
 
 /** What a person does with the goal of a conversation. [set] sets one or changes it, for so many minutes at most or without a limit. */
 @Immutable
-data class GoalActions(val act: (GoalAct) -> Unit = {}, val set: (words: String, minutes: Int?) -> Unit = { _, _ -> })
+data class GoalActions(
+    val act: (GoalAct) -> Unit = {},
+    val set: (words: String, minutes: Int?) -> Unit = { _, _ -> },
+    /** Sends a message: the agent waits for one, and the computer starts no turn by itself. */
+    val goOn: (words: String) -> Unit = {},
+)
 
 /** What is known beside the goal. [there]: the computer is. [rests]: neither a turn goes on nor anything that it waits for. [refused]: the last act. */
 @Immutable
@@ -171,19 +176,21 @@ internal fun GoalDetail(goal: Goal?, around: GoalAround, actions: GoalActions, o
                 onClose()
             }
         } else {
-            GoalStanding(goal, around, actions.act, { writing = true }, onClose)
+            GoalStanding(goal, around, actions, { writing = true }, onClose)
         }
         if (around.refused) Text(text(R.string.goal_refused), color = Coy.colors.danger, style = Type.body.breaking)
     }
 }
 
 @Composable
-private fun GoalStanding(goal: Goal, around: GoalAround, onAct: (GoalAct) -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
+private fun GoalStanding(goal: Goal, around: GoalAround, actions: GoalActions, onEdit: () -> Unit, onClose: () -> Unit) {
     val colors = Coy.colors
     val resources = LocalResources.current
     val still = rememberStill(goal, around.rests)
     val now = rememberNow()
     var ends by remember { mutableStateOf(false) }
+    val onAct = actions.act
+    val message = text(R.string.goal_keep_on)
     if (ends) {
         Confirming(text(R.string.goal_end), text(R.string.goal_end_what), text(R.string.goal_end), {
             onAct(GoalAct.End)
@@ -212,7 +219,7 @@ private fun GoalStanding(goal: Goal, around: GoalAround, onAct: (GoalAct) -> Uni
         Act(text(R.string.goal_end), { ends = true }, enabled = around.there)
         Act(text(R.string.goal_edit), onEdit, enabled = around.there)
         when {
-            still -> Act(text(R.string.goal_go_on), { onAct(GoalAct.GoOn) }, look = Look.Tinted, enabled = around.there)
+            still -> Act(text(R.string.goal_go_on), { actions.goOn(message) }, look = Look.Tinted, enabled = around.there)
             goal.state == GoalState.Active -> Act(text(R.string.goal_pause), { onAct(GoalAct.Pause) }, look = Look.Tinted, enabled = around.there)
             else -> Act(text(R.string.goal_resume), { onAct(GoalAct.Resume) }, look = Look.Tinted, enabled = around.there)
         }

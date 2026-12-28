@@ -48,6 +48,11 @@ class FakeCore {
     var onProject: suspend () -> ProjectChanges? = { null }
     var onChange: suspend (String) -> Change? = { null }
     var onUndo: suspend (again: Boolean) -> UndoTold = { UndoTold(true, null, null, emptyList(), emptyList(), null) }
+    var onGoal: suspend () -> Unit = {}
+    var onOutlook: suspend (String) -> GoingBack = { GoingBack.Ask(Asked(emptyList(), emptyList(), emptyList(), emptyList())) }
+    var onBack: suspend (Back) -> WentBack = { WentBack(null, null, null, null) }
+    var onSettle: suspend (goOn: Boolean) -> WentBack = { WentBack(null, null, null, null) }
+    var onBranch: suspend (String) -> Branch = { throw PhoneFailure.Refused(null, "no") }
     var onSkills: suspend (Here) -> List<SkillName> = { emptyList() }
     var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
@@ -162,6 +167,36 @@ class FakeCore {
         override suspend fun allSessions(after: String?): Found {
             asked += "every $after"
             return onEvery(after)
+        }
+
+        override suspend fun setGoal(session: String, words: String, minutes: UInt?) {
+            asked += "goal $session $words $minutes"
+            onGoal()
+        }
+
+        override suspend fun controlGoal(session: String, act: GoalAct) {
+            asked += "goal $session $act"
+            onGoal()
+        }
+
+        override suspend fun outlook(session: String, message: String): GoingBack {
+            asked += "outlook $session $message"
+            return onOutlook(message)
+        }
+
+        override suspend fun goBack(session: String, back: Back): WentBack {
+            asked += "back $session $back"
+            return onBack(back)
+        }
+
+        override suspend fun settleUndo(session: String, operation: String, goOn: Boolean): WentBack {
+            asked += "settle $session $operation $goOn"
+            return onSettle(goOn)
+        }
+
+        override suspend fun branchOff(session: String, message: String): Branch {
+            asked += "branch $session $message"
+            return onBranch(message)
         }
 
         override suspend fun projectChanges(session: String): ProjectChanges? {
@@ -359,7 +394,8 @@ class FakeCore {
 
         fun reply(id: String, text: String) = RowItem(id, null, RowContent.Reply(text))
 
-        fun person(id: String, text: String, vararg names: String, at: Long? = null) = RowItem(id, at, RowContent.Person(text, names.toList(), emptyList()))
+        fun person(id: String, text: String, vararg names: String, at: Long? = null, returns: Boolean = false) =
+            RowItem(id, at, RowContent.Person(text, names.toList(), emptyList(), returns))
 
         /** Files that an agent has sent: a name and the id of its transfer, or why it was kept back. */
         fun sent(id: String, vararg files: SentFile, here: Boolean = true, phone: String? = "Pixel") =
@@ -426,6 +462,8 @@ class FakeCore {
             ultracode: Boolean? = null,
             runs: List<Run> = emptyList(),
         ) = ConversationState(
+            null,
+            null,
             "A title",
             working,
             null,

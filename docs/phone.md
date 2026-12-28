@@ -76,6 +76,16 @@ At the end of a turn that changed files a line says how many. Tap it to see them
 
 **Changes** in the menu at the top of a conversation shows everything that has changed in its project since the last commit, whoever changed it.
 
+## Go back to a message
+
+Tap a message of your own to see what can be done with it. **Edit message** takes the conversation back to the point before it and puts its text into the field, together with its pictures and small files. First you see which files have changed since then, and choose whether they go back too or only the conversation. What a command did outside the project folder and what was committed to Git stays.
+
+**Continue in a new task from here** leaves the conversation as it is and opens a new one with everything before the message. While a turn is at work, neither can be pressed.
+
+## Set a goal
+
+**Set a goal** in the menu at the top of a conversation has the agent work turn after turn until it says that the goal is reached, or cannot be. You can set a time limit. The goal stands over the field with how far it is. Tap it to pause it, change it or end it.
+
 ## Files from an agent
 
 Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.
