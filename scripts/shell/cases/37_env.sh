@@ -12,4 +12,4 @@ chmod +x bin/mytool
 mytool
 type -t mytool cd if
 export -p | grep -c 'declare -x B='
-env -i X=y sh -c 'echo $X'
+env -i "PATH=$PATH" X=y sh -c 'echo $X'

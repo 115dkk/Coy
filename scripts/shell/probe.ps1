@@ -1,6 +1,12 @@
-param([string]$Mode, [string]$Shell)
+param([string]$Mode, [string]$Shell, [string]$Built)
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $PSScriptRoot 'probe.cs')
+if ($Mode -eq 'build') {
+    # The compiler of Windows PowerShell gives up in a folder with letters that the system's code page does not have. So this runs outside
+    # of the cases' folders, once for all probes.
+    Add-Type -Path (Join-Path $PSScriptRoot 'probe.cs') -OutputAssembly $Built
+    return
+}
+Add-Type -Path $Built
 
 if ($Mode -eq 'cp949') {
     # Do not let Git Bash turn cmd's /c into a drive name. The API route case tests conversion separately.

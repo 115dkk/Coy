@@ -273,25 +273,30 @@ async function timings(shell) {
   });
 }
 
-async function probes(shell) {
+const powershell = windows && join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const probe = (...args) => [
+  '-NoProfile',
+  '-NonInteractive',
+  '-ExecutionPolicy',
+  'Bypass',
+  '-File',
+  join(here, 'probe.ps1'),
+  ...args,
+];
+
+function buildProbe() {
+  const folder = mkdtempSync(join(tmpdir(), 'probe-'));
+  const dll = join(folder, 'probe.dll');
+  const built = spawnSync(powershell, probe('build', '-', dll), { cwd: folder, encoding: 'utf8', timeout: 120000 });
+  if (built.status !== 0) throw Error(`The probe was not built: ${built.stderr || built.error}`);
+  return dll;
+}
+
+async function probes(shell, dll) {
   const observations = {};
   for (const mode of ['alone', 'job', 'break', 'cp949']) {
     observations[mode] = await fresh(shell, async (context) => {
-      const ps = join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const result = await execute(
-        ps,
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-File',
-          join(here, 'probe.ps1'),
-          mode,
-          shell.exe,
-        ],
-        context
-      );
+      const result = await execute(powershell, probe(mode, shell.exe, dll), context);
       // AllocConsole may replace PowerShell's inherited output handles. Read the report from disk.
       const file = join(context.cwd, 'result');
       return result.status === 0 && existsSync(file)
@@ -314,6 +319,7 @@ async function main({ shells, reference, json, record: recording }) {
       expected[id] = { status: id === 'windows/hook' ? 2 : 0, stdout: 'ok\n', stderr: '' };
     }
   }
+  const dll = windows && buildProbe();
   const reports = [];
   for (const shell of shells) {
     const cases = [];
@@ -324,7 +330,7 @@ async function main({ shells, reference, json, record: recording }) {
       else cases.push(compare(id, expected[id], await twice(shell, id), known[shell.name]));
     }
     const timing = await timings(shell).catch((error) => ({ error: error.message }));
-    const observations = windows ? await probes(shell) : undefined;
+    const observations = windows ? await probes(shell, dll) : undefined;
     reports.push({ ...shell, cases, skipped, timing, observations });
   }
   console.log(table(reports, reference));

@@ -39,6 +39,8 @@ jobs:
     name: shells (windows)
     runs-on: windows-2022
     timeout-minutes: 60
+    # Nothing of this is in a release. A site that does not answer must not hold up a pull request.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -64,12 +66,18 @@ jobs:
           Expand-Archive "$root\niubash.zip" $root
           Expand-Archive "$root\tools.zip" $root
           Rename-Item "$root\niubash-v1.5.9-win-x64" niubash
+          # It brings gawk and a Git under the GPL. Coy would ship it without them, and the others have the runner's Git as well.
+          Remove-Item -Recurse "$root\niubash\winuxcmd\opt", "$root\niubash\winuxcmd\bin\git.exe"
           Rename-Item "$root\WinuxCmd-1.2.9-win-x64" tools
           Push-Location "$root\tools\usr\bin"
           .\create_links.ps1 -Force
+          # It knows awk, and makes no link for it.
+          if (-not (Test-Path awk.exe)) { Copy-Item winuxcmd.exe awk.exe }
+          (Get-ChildItem *.exe).BaseName -join ' '
           Pop-Location
-          (Get-ChildItem "$root\tools\usr\bin\*.exe").Count
       - name: Build unabashed
+        # The others can be compared without it.
+        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -90,7 +98,7 @@ jobs:
           node scripts/shell/suite.mjs `
             --shell '?git=C:\Program Files\Git\bin\bash.exe,C:\Program Files\Git\usr\bin,C:\shells\jq' `
             --shell '?unabashed=C:\shells\unabashed\bash.exe,C:\shells\tools\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
-            --shell '?niubash=C:\shells\niubash\winuxcmd\bin\bash.exe,C:\shells\niubash\winuxcmd\usr\bin,C:\shells\jq' `
+            --shell '?niubash=C:\shells\niubash\winuxcmd\bin\bash.exe,C:\shells\niubash\winuxcmd\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
             --reference git --json shells.json | Tee-Object table.txt
           exit $LASTEXITCODE
       - name: What Defender says of them
