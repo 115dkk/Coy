@@ -1,0 +1,125 @@
+{
+  "appearance": "light",
+  "fonts": {
+    "interface": "Lato",
+    "code": "Fira Code",
+    "size": 115,
+    "codeSize": 16,
+    "ligatures": false
+  },
+  "mixdogImportDeclined": true,
+  "onboardingStep": 2,
+  "sleepWhileWorking": true,
+  "hideMessageRail": true,
+  "webInBrowser": true,
+  "siteEngines": {
+    "gecko": [
+      "example.org"
+    ],
+    "standard": [
+      "youtube.com"
+    ]
+  },
+  "hideClaudePlugins": true,
+  "promptsBack": [
+    "back-1",
+    "back-2"
+  ],
+  "workbench": {
+    "sideWidth": 310.0,
+    "paneShare": 0.625,
+    "hiddenFiles": true,
+    "softWrap": true,
+    "diffInOne": true,
+    "commitMessages": {
+      "/work/garden": "Fix the gate\n\nKeep the latch."
+    },
+    "mergeWays": {
+      "github.com/example/garden": "rebase"
+    },
+    "taskFolders": {
+      "/work/garden": true
+    },
+    "laterPane": {
+      "wide": true
+    }
+  },
+  "updates": {
+    "choice": "tell",
+    "taken": {
+      "version": "0.15.0",
+      "at": 1798000000000
+    },
+    "withoutRights": "0.15.0"
+  },
+  "lastWindow": {
+    "tabs": [
+      {
+        "session": {
+          "id": "s1",
+          "title": "Garden"
+        }
+      },
+      {
+        "newTask": {
+          "known": true,
+          "folder": "/work/garden"
+        }
+      }
+    ],
+    "active": 1,
+    "stood": {
+      "x": 30.0,
+      "y": 80.0,
+      "width": 1040.0,
+      "height": 720.0,
+      "maximized": true
+    }
+  },
+  "windowsBeside": [
+    {
+      "tabs": [
+        {
+          "newTask": {
+            "known": true,
+            "folder": null
+          }
+        },
+        {
+          "newTask": {
+            "known": false,
+            "folder": null
+          }
+        }
+      ],
+      "active": 1,
+      "stood": {
+        "x": 62.0,
+        "y": 112.0,
+        "width": 1040.0,
+        "height": 720.0,
+        "maximized": false
+      }
+    }
+  ],
+  "whenClosed": "wait",
+  "toldAtQuit": [
+    "phone",
+    "automation"
+  ],
+  "automations": {
+    "Issues": {
+      "line": "0 9 * * *",
+      "next": "2026-12-26T00:00:00Z",
+      "missed": "2026-12-25T00:00:00Z"
+    }
+  },
+  "storageRunSeen": "clean-7",
+  "laterDesktop": {
+    "items": [
+      1,
+      false,
+      null
+    ]
+  }
+}
