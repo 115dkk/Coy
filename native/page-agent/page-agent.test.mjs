@@ -1,0 +1,436 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { after, before, test } from 'node:test';
+import { launch } from './chrome.mjs';
+
+const script = await readFile(new URL('./page-agent.js', import.meta.url), 'utf8');
+let chrome;
+let main;
+let other;
+const servers = [];
+const pages = new Map();
+async function serve() {
+  const server = createServer((request, response) => {
+    response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.end(`<!doctype html><meta charset=utf-8>${pages.get(request.url) || ''}`);
+  });
+  servers.push(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+before(async () => {
+  main = await serve();
+  other = await serve();
+  chrome = await launch();
+  await chrome.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `if (window === window.top) {
+    window.ask = (${script})(location.search === '?evaluate' ? {evaluate:true} : undefined);
+  }`,
+  });
+});
+after(async () => {
+  try {
+    await chrome?.close();
+  } finally {
+    await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  }
+});
+async function load(html, allow = false) {
+  const path = `/${pages.size}${allow ? '?evaluate' : ''}`;
+  pages.set(path, html);
+  await chrome.navigate(main + path);
+}
+const js = (expression) => chrome.evaluate(expression);
+const expression = (request) => `ask(${JSON.stringify(JSON.stringify(request))})`;
+async function answer(request) {
+  const raw = await js(expression(request));
+  assert.equal(typeof raw, 'string');
+  return JSON.parse(raw);
+}
+async function ok(request) {
+  const result = await answer(request);
+  assert.ok(Object.hasOwn(result, 'ok'), JSON.stringify(result).slice(0, 500));
+  return result.ok;
+}
+const snapshot = (fields = {}) => ok({ do: 'snapshot', mode: 'full', ...fields });
+const call = (snapshotId, ref, name, ...args) => ok({ do: 'call', snapshotId, ref, name, args });
+const run = (name, ...args) => ok({ do: 'run', name, args });
+const read = (options = {}, kind = 'text') => ok({ do: 'read', kind, options });
+const named = (s, label) => {
+  const item = s.payload.elements.find((entry) => entry.name === label);
+  assert.ok(item, `Missing ${label}: ${JSON.stringify(s.payload.elements).slice(0, 600)}`);
+  return item;
+};
+
+test('snapshot infers names, roles and states and does not edit the page', async () => {
+  await load(`<title>Inbox</title><h1>Messages</h1>
+    <label for=q>Search</label><input id=q type=search required value=notice>
+    <input type=text placeholder=Recipient readonly><textarea title=Message></textarea>
+    <button disabled aria-label=Send>Ignored</button><a href=/home><img alt=Home></a>
+    <span hidden id=t>Pin</span><span id=u>message</span><button aria-labelledby="t u" aria-pressed=true>Star</button>
+    <label><input type=checkbox checked>Notify</label><input type=radio aria-label=Never>
+    <input type=range aria-label=Volume><input type=number aria-label=Count><input type=image alt=Save>
+    <select aria-label=Folder><option>New</option></select><select multiple aria-label=Tags></select>
+    <div role=switch aria-checked=true>Dark</div><input type=file multiple accept="image/*" aria-label=Upload>
+    <div hidden><button>Invisible</button></div><button style="visibility:hidden">Missing</button>
+    <div style="opacity:0"><a href="#">Silent</a></div><div aria-hidden=true><button>Hidden</button></div>
+    <script>q.focus(); window.events=0;
+    for(const name of ['input','change','click','focus','scroll','blur','keydown']) document.addEventListener(name,()=>events++,true);
+    new MutationObserver(()=>events++).observe(document,{subtree:true,childList:true,attributes:true});</script>`);
+  await js('events=0');
+  const html = await js('document.documentElement.outerHTML');
+  const s = await snapshot();
+  assert.equal(await js('document.documentElement.outerHTML'), html);
+  assert.equal(await js('events'), 0);
+  assert.equal(s.payload.snapshotId, s.snapshotId);
+  assert.deepEqual(s.payload.headings, ['heading Messages']);
+  for (const [name, role] of Object.entries({
+    Search: 'searchbox',
+    Recipient: 'textbox',
+    Message: 'textbox',
+    Send: 'button',
+    Home: 'link',
+    'Pin message': 'button',
+    Notify: 'checkbox',
+    Never: 'radio',
+    Volume: 'slider',
+    Count: 'spinbutton',
+    Save: 'button',
+    Folder: 'combobox',
+    Tags: 'listbox',
+    Dark: 'switch',
+  })) {
+    assert.equal(named(s, name).role, role);
+  }
+  assert.equal(named(s, 'Search').value, 'notice');
+  assert.ok(named(s, 'Home').href.endsWith('/home'));
+  for (const [label, state] of [
+    ['Search', 'required'],
+    ['Search', 'focused'],
+    ['Recipient', 'readonly'],
+    ['Send', 'disabled'],
+    ['Pin message', 'pressed=true'],
+    ['Notify', 'checked'],
+    ['Never', 'unchecked'],
+    ['Dark', 'checked'],
+    ['Upload', 'file-input'],
+    ['Upload', 'multiple'],
+    ['Upload', 'accept=image/*'],
+  ]) {
+    assert.ok(named(s, label).states.includes(state), `${label}: ${state}`);
+  }
+  assert.equal(s.payload.elements.length, 15);
+  assert.equal((await call(s.snapshotId, named(s, 'Notify').ref, 'read-checked')).checked, true);
+  assert.equal((await call(s.snapshotId, named(s, 'Upload').ref, 'element-probe')).fileInput, true);
+  assert.equal(await call(s.snapshotId, named(s, 'Recipient').ref, 'editability'), 'element is readonly');
+  assert.deepEqual(await ok({ do: 'revision' }), { revision: s.revision, observation: s.observation });
+});
+
+test('cap and rank after matching the full list, not the first screen', async () => {
+  await load(Array.from({ length: 5000 }, (_, i) => `<a style="display:block" href="/item/${i}">Link ${i}</a>`).join(''));
+  const s = await snapshot({ maxElements: 7, textChars: 30 });
+  assert.equal(s.payload.totalElements, 5000);
+  assert.equal(s.payload.elements.length, 7);
+  assert.equal(s.payload.text.length, 30);
+  assert.equal(s.payload.textClipped, true);
+  const result = await snapshot({ mode: 'query', query: '4999', maxElements: 1 });
+  assert.equal(result.payload.unfilteredElements, 5000);
+  assert.equal(named(result, 'Link 4999').matchField, 'name');
+  assert.equal(named(result, 'Link 4999').inViewport, false);
+  assert.equal((await snapshot({ mode: 'query', query: '/^link 4998$/i' })).payload.totalElements, 1);
+  assert.ok((await snapshot({ mode: 'viewport' })).payload.elements.every((entry) => entry.inViewport));
+});
+
+test('open shadows, same-origin frames, opaque frame counts and bordered rectangles', async () => {
+  pages.set('/same', '<body style="margin:0"><button style="position:absolute;left:7px;top:9px">Inner</button>');
+  pages.set('/other', '<button>Do not return</button>');
+  await load(`<div id=host></div><script>
+    host.attachShadow({mode:'open'}).innerHTML='<span id=title>Shadow</span><button aria-labelledby=title>X</button>'</script>
+    <iframe src=/same style="position:absolute;left:50px;top:90px;border:4px solid;padding:3px"></iframe><iframe src="${other}/other"></iframe>`);
+  const s = await snapshot();
+  assert.equal(s.payload.crossOriginFrames, 1);
+  assert.equal(s.payload.elements.length, 2);
+  assert.ok(named(s, 'Shadow').ref);
+  assert.doesNotMatch(JSON.stringify(s), /Do not return/);
+  const inner = named(s, 'Inner');
+  const rect = await call(s.snapshotId, inner.ref, 'ref-rect');
+  assert.equal(rect.x, 64);
+  assert.equal(rect.y, 106);
+  const point = await call(s.snapshotId, inner.ref, 'ref-point-probe');
+  assert.equal(point.x, rect.x + rect.width / 2);
+  assert.equal(point.y, rect.y + rect.height / 2);
+  const frames = (await read({}, 'frames')).payload.frames;
+  assert.equal(frames.length, 2);
+  assert.equal(frames[1].parentFrameId, frames[0].frameId);
+  assert.equal((await read({}, 'documents')).payload.documents[1].frameId, frames[1].frameId);
+  assert.equal((await read({ frame: { frameId: frames[1].frameId } })).payload.text, 'Inner');
+  assert.match((await read()).payload.text, /Shadow/);
+  assert.equal((await run('approval-inspect', '__scan_sensitive__')).unreadableFrames, 1);
+  await js(`host.shadowRoot.querySelector('button').textContent='Changed'`);
+  const first = await ok({ do: 'revision' });
+  assert.ok(first.revision > s.revision);
+  await js(`document.querySelector('iframe').contentDocument.body.id='changed'`);
+  assert.ok((await ok({ do: 'revision' })).revision > first.revision);
+  await js(`document.querySelector('iframe').remove()`);
+  assert.equal((await answer({ do: 'call', snapshotId: s.snapshotId, ref: inner.ref, name: 'ref-rect' })).no, 'gone');
+});
+
+test('mint, stale generations, detached nodes and no ref reuse', async () => {
+  await load('<button id=a>First</button><button id=b>Second</button><p>Body</p>');
+  const s = await snapshot();
+  const ref = named(s, 'First').ref;
+  assert.match(ref, /^e\d+$/);
+  const mint = (selector, limit = 50) => ok({ do: 'mint', snapshotId: s.snapshotId, selector, limit });
+  assert.ok((await mint('[')).invalid);
+  assert.deepEqual(await mint('button', 1), { count: 2, matches: [] });
+  assert.equal((await mint('#a')).matches[0].ref, ref);
+  const minted = (await mint('p')).matches[0].ref;
+  assert.equal(await call(s.snapshotId, minted, 'connected'), true);
+  assert.equal((await run('selector-query', s.snapshotId, 'p', 50)).matches[0].ref, minted);
+  const fresh = await snapshot();
+  assert.equal(named(fresh, 'First').ref, ref);
+  const request = { do: 'call', snapshotId: s.snapshotId, ref, name: 'ref-rect' };
+  assert.equal((await answer(request)).no, 'staleSnapshot');
+  await js('a.replaceWith(a.cloneNode(true))');
+  assert.equal((await answer({ ...request, snapshotId: fresh.snapshotId })).no, 'gone');
+  const next = await snapshot();
+  assert.ok(![ref, minted, named(s, 'Second').ref].includes(named(next, 'First').ref));
+  assert.equal(named(s, 'Second').ref, named(next, 'Second').ref);
+});
+
+test('secret values are absent from whole answers, including names, text, attributes, probes and errors', async () => {
+  const hints = [
+    'type=password',
+    'autocomplete="section-a one-time-code"',
+    'autocomplete=cc-number',
+    'autocomplete=cc-csc',
+    'autocomplete=current-password',
+    'autocomplete=new-password',
+    'autocomplete=cc-exp',
+    'autocomplete=cc-exp-year',
+    'autocomplete=cc-exp-month',
+    'name=cvv',
+    'data-sensitive=true',
+    'aria-secret=true',
+    'style="-webkit-text-security:disc"',
+    'name=api_key',
+    'name=pin',
+    'name=cardNumber',
+    'type=text',
+  ];
+  const controls = hints.map((hint, i) => `<input ${hint} aria-label="Field ${i}" value="${i === 16 ? '4111111111111111' : `NEVER${i}END`}">`);
+  await load(
+    `<form>${controls.join('')}<input type=password aria-label=Empty><input id=changed type=password value=NEVERalpha aria-label=Changed>
+    <input type=hidden value=NEVERhidden><textarea autocomplete=one-time-code aria-label=Code>NEVERarea</textarea>
+    <div contenteditable=true data-sensitive=true aria-label=Editor>NEVEReditor</div><button>Submit</button></form>
+    <script>changed.type='text';</script>`,
+    true
+  );
+  const assertClean = (value) => assert.doesNotMatch(JSON.stringify(value), /NEVER|4111111111111111/);
+  const s = await snapshot();
+  assertClean(s);
+  assert.equal(s.payload.elements.length, hints.length + 5);
+  for (const entry of s.payload.elements) {
+    if (entry.name === 'Submit') continue;
+    assert.equal(entry.sensitive, true, entry.name);
+    assert.equal(entry.filled, entry.name !== 'Empty', entry.name);
+    assert.equal(Object.hasOwn(entry, 'value'), false);
+  }
+  for (const kind of ['frames', 'documents', 'text']) assertClean(await read({ includeHidden: true }, kind));
+  assertClean(await read({ selector: '*', attributes: ['VaLuE', 'title', 'aria-label', 'name', 'style'] }));
+  assertClean(await ok({ do: 'mint', snapshotId: s.snapshotId, selector: 'input,textarea,div', limit: 50 }));
+  assertClean(await ok({ do: 'revision' }));
+  assertClean(await ok({ do: 'quiet' }));
+  assertClean(await run('visual-locator', ''));
+  assertClean(await run('scroll-text', 'never'));
+  assertClean(await run('approval-inspect', [{ selector: 'button' }, { selector: '#changed' }]));
+  assert.equal((await run('approval-inspect', '__scan_sensitive__')).hasPopulatedSensitive, true);
+  assertClean(await run('payment-evidence', { selector: 'button' }));
+  const ref = named(s, 'Changed').ref;
+  for (const name of [
+    'focus-ref',
+    'read-editor-text',
+    'read-checked',
+    'read-select-options',
+    'payment-evidence',
+    'approval-inspect',
+    'ref-rect',
+    'ref-point-probe',
+  ]) {
+    assertClean(await call(s.snapshotId, ref, name));
+  }
+  assertClean(await call(s.snapshotId, ref, 'fill-ref', 'NEVERreplacement'));
+  assertClean(await call(s.snapshotId, ref, 'select-native', ['NEVERreplacement']));
+  assertClean(await answer({ do: 'evaluate', text: 'changed.value' }));
+  assert.equal((await answer({ do: 'evaluate', ref, text: 'element.value' })).no, 'refused');
+  assertClean(await snapshot());
+});
+
+test('fill, focus, native and custom selections dispatch only the requested edits', async () => {
+  await load(`<input id=person placeholder=Name><textarea aria-label=Notes></textarea>
+    <select aria-label=Seat><option value=a>Aisle</option><option value=w>Window</option><option disabled>Full</option></select>
+    <button aria-haspopup=listbox aria-controls=choices onclick="choices.hidden=false">Choose</button>
+    <div id=choices role=listbox hidden><div role=option data-value=cat onclick="window.picked='Cat'">Cat</div></div>
+    <script>window.log=[]; for(const event of ['input','change']) document.addEventListener(event,e=>log.push(e.type));</script>`);
+  const s = await snapshot();
+  const act = (name, op, ...args) => call(s.snapshotId, named(s, name).ref, op, ...args);
+  assert.equal((await act('Name', 'fill-ref', 'Ada')).value, 'Ada');
+  assert.equal(await js('person.value'), 'Ada');
+  assert.equal((await act('Notes', 'focus-ref')).sensitive, false);
+  assert.equal(await js('document.activeElement.localName'), 'textarea');
+  assert.deepEqual((await act('Seat', 'read-select-options')).options, ['Aisle [selected]', 'Window', 'Full [disabled]']);
+  assert.match((await act('Seat', 'select-native', ['Full'])).error, /disabled/);
+  assert.deepEqual(await act('Seat', 'select-native', ['Window']), { values: ['w'] });
+  assert.deepEqual(await js('window.log'), ['input', 'change', 'input', 'change']);
+  assert.equal((await act('Choose', 'pick-custom', 'cat')).pending, true);
+  assert.deepEqual(await act('Choose', 'open-custom'), {});
+  assert.deepEqual(await act('Choose', 'pick-custom', 'cat'), { values: ['Cat'] });
+  assert.equal(await js('window.picked'), 'Cat');
+});
+
+test('coverage, scrolling, current viewport coordinates and quiet counters', async () => {
+  await load(`<button id=target>Under</button><div id=cover style="position:absolute;inset:0;background:red"></div>
+    <div style="height:1500px"></div><button id=last>Travel here</button><div style="height:800px"></div>`);
+  const s = await snapshot();
+  const covered = await call(s.snapshotId, named(s, 'Under').ref, 'ref-point-probe');
+  assert.equal(covered.error, 'covered');
+  assert.equal(covered.coveringSelector, '#cover');
+  const ref = named(s, 'Travel here').ref;
+  const first = await call(s.snapshotId, ref, 'ref-rect');
+  assert.equal(await js('scrollY'), 0);
+  await run('scroll-page', 0, 200);
+  assert.equal((await call(s.snapshotId, ref, 'ref-rect')).y, first.y - 200);
+  assert.ok((await ok({ do: 'revision' })).revision > s.revision);
+  assert.equal((await call(s.snapshotId, ref, 'scroll-within-ref', 0, 100)).changed, true);
+  const match = await run('scroll-text-match', 'travel');
+  assert.equal(match.text, 'Travel here');
+  assert.equal((await run('scroll-text-apply', match.token)).scrolled, true);
+  assert.equal((await run('scroll-text-apply', match.token)).scrolled, false);
+  assert.ok((await call(s.snapshotId, ref, 'ref-point-probe')).y > 0);
+  assert.equal((await run('page-geometry')).height, await js('innerHeight'));
+  const quiet = await ok({ do: 'quiet' });
+  assert.equal(quiet.loading, false);
+  assert.equal(quiet.pendingFonts + quiet.pendingImages, 0);
+  await js('target.textContent="New"');
+  assert.ok((await ok({ do: 'quiet' })).mutations > quiet.mutations);
+});
+
+test('reads page in UTF-16 parts, with hidden text opt-in and table rows', async () => {
+  await load('<p>Hello🙂there</p><div hidden>Behind</div><table><tr><th>X</th><th>Y</th></tr><tr id=row><td>1</td><td>2</td></tr></table>');
+  const first = await read({ maxChars: 6 });
+  assert.equal(first.payload.text, 'Hello');
+  assert.ok(first.truncated);
+  const rest = await read({ offset: 5 });
+  assert.match(rest.payload.text, /^🙂there/);
+  assert.doesNotMatch(rest.payload.text, /Behind/);
+  assert.match((await read({ includeHidden: true })).payload.text, /Behind/);
+  const table = await read({ selector: '#row', attributes: ['id'] });
+  assert.equal(table.payload.columns, 'X | Y');
+  assert.deepEqual(table.payload.rows, [{ name: '', text: '1 | 2', attributes: { id: 'row' } }]);
+});
+
+test('approval and payment agree on a submitter and keep identities private', async () => {
+  await load(
+    `<form action=/pay><label>Buyer<input value=Ada></label><input autocomplete=cc-number><button style="background:red">Pay now</button></form>`
+  );
+  const s = await snapshot();
+  const ref = named(s, 'Pay now').ref;
+  const details = await call(s.snapshotId, ref, 'approval-inspect');
+  assert.equal(details.isSubmitControl, true);
+  assert.equal(details.receiverUrl, `${main}/pay`);
+  assert.equal(details.formFields[0].value, 'Ada');
+  assert.equal((await run('approval-inspect', [{ selector: 'button' }]))[0].elementKey, details.elementKey);
+  assert.equal(await call(s.snapshotId, ref, 'node-identity'), details.elementKey);
+  assert.deepEqual(await call(s.snapshotId, ref, 'connected-key'), { connected: true, key: details.elementKey });
+  assert.equal((await call(s.snapshotId, ref, 'payment-evidence')).payment, true);
+  assert.equal((await run('payment-evidence', { selector: 'button' })).pageCardEvidence, true);
+  assert.equal((await run('visual-locator', 'red button', 1)).candidates[0].name, 'Pay now');
+  assert.equal(await js(`Symbol.for('mixdog.approval.nodes') in window`), false);
+});
+
+test('patched page prototypes and globals do not participate in dispatch or serialization', async () => {
+  await load(`<button>Safe</button><input placeholder=Name><script>
+    const broken=()=>{throw Error('patched')};
+    JSON.stringify=JSON.parse=Array.prototype.map=Array.prototype.push=Array.prototype.sort=window.Map=broken;
+    document.querySelectorAll=Object.prototype.toJSON=broken;
+  </script>`);
+  const s = await snapshot();
+  assert.equal(named(s, 'Safe').role, 'button');
+  assert.equal((await call(s.snapshotId, named(s, 'Name').ref, 'fill-ref', 'Hello')).value, 'Hello');
+  assert.equal((await read({ selector: 'button' })).payload.rows[0].text, 'Safe');
+  assert.equal((await run('visual-locator', 'safe')).candidates[0].name, 'Safe');
+  assert.equal((await ok({ do: 'mint', snapshotId: s.snapshotId, selector: 'button', limit: 1 })).count, 1);
+  assert.equal(JSON.parse(await js(`ask('{')`)).no, 'badRequest');
+});
+
+test('evaluation is opt-in, ref-aware, bounded and cycle safe', async () => {
+  await load('<p>Default</p>');
+  assert.equal((await answer({ do: 'evaluate', text: '1+2' })).no, 'refused');
+  assert.equal((await answer({ do: 'run', name: 'constructor', args: ['return 42'] })).no, 'badRequest');
+  await load('<button>Run</button>', true);
+  const s = await snapshot();
+  const evaluate = (text, ref) => ok({ do: 'evaluate', text, ref });
+  assert.equal(await evaluate('1+2'), 3);
+  assert.equal(await evaluate('this===element && element.textContent', named(s, 'Run').ref), 'Run');
+  const value = await evaluate('(()=>{const x={f:function greet(){}, get unread(){ throw Error() }};x.me=x;return x})()');
+  assert.match(value.f, /greet/);
+  assert.match(value.me, /circular/i);
+  assert.equal(value.unread, '[Accessor]');
+  const large = await evaluate(`'가'.repeat(1100000)`);
+  assert.ok(Buffer.byteLength(large) <= 1000000 && large.endsWith('…'));
+  const error = await answer({ do: 'evaluate', text: `throw new Error('test error')` });
+  assert.equal(error.no, 'threw');
+  assert.match(error.why, /test error/);
+  assert.ok(error.line > 0 && error.column > 0);
+  assert.equal((await answer({ do: 'evaluate', text: `throw {toString(){throw 1}}` })).no, 'threw');
+});
+
+test('same-turn mutations are drained before disclosure and remain sensitive after a reveal', async () => {
+  await load('<input id=box aria-label=Entry><div id=host></div>', true);
+  const raw = await js(`(()=>{
+    box.type='password'; box.value='NOT_VISIBLE'; box.type='text';
+    return ${expression({ do: 'snapshot', mode: 'full' })};
+  })()`);
+  assert.doesNotMatch(raw, /NOT_VISIBLE/);
+  const entry = named(JSON.parse(raw).ok, 'Entry');
+  assert.equal(entry.sensitive, true);
+  assert.equal(entry.filled, true);
+  await js(`host.attachShadow({mode:'open'}).innerHTML='<input type=password aria-label=Inside value=PRIVATE_VALUE>'`);
+  const first = await snapshot();
+  assert.equal(named(first, 'Inside').sensitive, true);
+  await js(`host.shadowRoot.querySelector('input').type='text'`);
+  assert.doesNotMatch(JSON.stringify(await snapshot()), /NOT_VISIBLE|PRIVATE_VALUE/);
+  assert.equal((await answer({ do: 'evaluate', text: 'throw Error(box.value)' })).no, 'refused');
+});
+
+test('a viewport change invalidates geometry without retiring refs', async () => {
+  await load('<button>Still here</button>');
+  const first = await snapshot();
+  try {
+    await chrome.call('Emulation.setDeviceMetricsOverride', { width: 411, height: 522, deviceScaleFactor: 1, mobile: false });
+    const next = await ok({ do: 'revision' });
+    assert.ok(next.revision > first.revision);
+    assert.equal(next.observation.split(':')[2], '411');
+    assert.equal(await call(first.snapshotId, named(first, 'Still here').ref, 'connected'), true);
+  } finally {
+    await chrome.call('Emulation.clearDeviceMetricsOverride');
+  }
+});
+
+test('snapshot of 20,000 elements', async (t) => {
+  await load(
+    `<main>${Array.from({ length: 20000 }, (_, i) => (i % 100 === 0 ? `<button>Item ${i}</button>` : '<span>cell </span>')).join('')}</main>`
+  );
+  const [elapsed, raw] = await js(
+    `(()=>{const start=performance.now();const raw=${expression({ do: 'snapshot', mode: 'full' })};return [performance.now()-start,raw]})()`
+  );
+  t.diagnostic(`20,000 elements: ${elapsed.toFixed(1)} ms`);
+  const result = JSON.parse(raw).ok.payload;
+  assert.ok(result.scanned >= 20000 && !result.scanCapped);
+  assert.equal(result.totalElements, 200);
+  assert.ok(elapsed < 400);
+});
