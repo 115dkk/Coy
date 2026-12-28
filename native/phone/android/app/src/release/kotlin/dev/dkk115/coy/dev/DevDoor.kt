@@ -9,6 +9,9 @@ object DevDoor {
     @Suppress("UNUSED_PARAMETER")
     fun connect(app: CoyApp) = Unit
 
+    @Suppress("UNUSED_PARAMETER")
+    fun releases(app: CoyApp): String? = null
+
     @Composable
     fun knock(): Modifier = Modifier
 }

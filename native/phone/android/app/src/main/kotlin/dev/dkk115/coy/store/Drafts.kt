@@ -42,7 +42,11 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
     fun giveBack(ref: SessionRef, text: String) = message(ref).giveBack(text)
 
     /** Writes at once what is not on disk yet: the app leaves the screen. */
-    fun keep() = fields.forEach { (key, field) -> write(key, field.text.toString()) }
+    fun keep(): Boolean {
+        var saved = true
+        fields.forEach { (key, field) -> if (!write(key, field.text.toString())) saved = false }
+        return saved
+    }
 
     /** Everything that was written for a computer goes with it. */
     fun forget(computer: String) {
@@ -83,15 +87,21 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
     }
 
     @Synchronized
-    private fun write(key: Key, text: String) {
+    private fun write(key: Key, text: String): Boolean {
         // The field of a computer that is gone still has its last word to say.
-        if (written[key] == text || !fields.containsKey(key)) return
+        if (written[key] == text || !fields.containsKey(key)) return true
         val file = file(key)
-        try {
-            if (text.isEmpty()) file.delete() else file.replaceWith(text)
+        return try {
+            if (text.isEmpty()) {
+                if (file.exists() && !file.delete()) return false
+            } else {
+                file.replaceWith(text)
+            }
             written[key] = text
+            true
         } catch (_: IOException) {
             // The disk is full. The text is still in the field, and the next change tries again.
+            false
         }
     }
 

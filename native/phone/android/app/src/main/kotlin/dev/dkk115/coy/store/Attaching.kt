@@ -70,8 +70,7 @@ internal class Attachments(
             box.collect {
                 // A crash may leave both records but must not remove the draft before the outbox has it.
                 yield()
-                val slots = box.value
-                if (outbox.saved()) withContext(disk) { write(slots) }
+                keep()
             }
         }
         scope.launch {
@@ -197,17 +196,28 @@ internal class Attachments(
         emptyMap()
     }
 
-    private fun write(all: Map<Slot, List<Piece>>) {
+    /** The outbox must have what the draft gave away before the draft can forget it. */
+    suspend fun keep(): Boolean {
+        val slots = box.value
+        return outbox.saved() && withContext(disk) { write(slots) }
+    }
+
+    private fun write(all: Map<Slot, List<Piece>>): Boolean {
         val rows =
             all.map { (slot, pieces) ->
                 val row = JSONObject().put("task", slot == Slot.Task).put("files", pieces.json())
                 if (slot is Slot.Talk) row.put("computer", slot.ref.computer).put("session", slot.ref.session)
                 row
             }
-        try {
-            if (rows.isEmpty()) file.delete() else file.replaceWith(JSONArray(rows).toString())
+        return try {
+            if (rows.isEmpty()) {
+                !file.exists() || file.delete()
+            } else {
+                file.replaceWith(JSONArray(rows).toString())
+                true
+            }
         } catch (_: IOException) {
-            // The next edit tries again.
+            false
         }
     }
 }

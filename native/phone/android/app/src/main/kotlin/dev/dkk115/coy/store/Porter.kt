@@ -313,6 +313,13 @@ class Porter(
         putStringSet(LENT, lent.value)
     }
 
+    /** Before an update, wait for the phone to save the permissions and choices that go with the transfers. */
+    internal suspend fun keep(): Boolean {
+        write()
+        keepRead()
+        return withContext(disk) { kept.edit().commit() }
+    }
+
     fun ask(asking: Asking) {
         asked.value = asking
         kept.edit { putString(ASKING, asking.name) }
