@@ -582,6 +582,11 @@ fn cause(strings: &Strings, text: &str) -> Option<String> {
     known(text).or_else(|| known(text.rsplit_once(": ")?.1))
 }
 
+/// Whether the person has said no to a call, by what the core tells the agent then (`not_approved` in policy/pipeline.rs).
+fn was_denied(text: &str) -> bool {
+    text.strip_prefix("tool \"").and_then(|rest| rest.split_once("\" was not approved: ")).is_some_and(|(_, why)| why.starts_with("denied by user"))
+}
+
 /// What became of a step that the person was to do, by how the core begins to tell the agent (`takeover_outcome` in handoff.rs).
 const HANDED: [(&str, &str); 6] = [
     ("User pressed Done", "Done"),
@@ -603,6 +608,9 @@ pub fn outcome(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
         return vec![strings.t(word).into_owned()];
     }
     let parts: Vec<&str> = text.split(WIRE).collect();
+    if parts.last().is_some_and(|part| was_denied(part)) {
+        return vec![strings.t("Denied").into_owned()];
+    }
     let stopped = STATES.iter().any(|(word, _)| *word == parts[0]);
     let worded = |at: usize, part: &str| {
         if let Some((_, key)) = STATES.iter().find(|(word, _)| *word == part) {
@@ -821,6 +829,10 @@ mod tests {
             assert_eq!(outcome(&ko, "handoff_user", told), [shown]);
         }
         assert_eq!(outcome(&Strings::new(Locale::En), "handoff_user", "user_skipped"), ["Skipped"]);
+        let denied = "tool \"browser\" was not approved: denied by user. Do not retry it";
+        for told in [denied.to_owned(), format!("Failed{WIRE}{denied}")] {
+            assert_eq!(outcome(&ko, "browser", &told), ["거절됨"]);
+        }
         assert_eq!(header(&ko, "task", "Check result"), "결과 확인");
         for strings in [&ko, &Strings::new(Locale::En)] {
             assert_eq!(summary(strings, "task", "npm test \u{b7} a"), ["npm test \u{b7} a"], "a command is a command");

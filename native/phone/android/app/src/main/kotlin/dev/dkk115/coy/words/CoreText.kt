@@ -142,6 +142,8 @@ class CoreText(private val resources: Resources) {
         if (name == "handoff_user") HANDED.entries.find { text.startsWith(it.key) }?.let { return listOf(word(it.value)) }
         val printed = isShell(name) || tool.name.startsWith("mcp__")
         val parts = text.split(DOT)
+        // What the core tells the agent when the person has said no (`not_approved` in policy/pipeline.rs).
+        if (parts.last().run { startsWith("tool \"") && "\" was not approved: denied by user" in this }) return listOf(word(R.string.core_denied))
         val stopped = parts[0] in STATES
 
         fun worded(place: Int, part: String): String? {
