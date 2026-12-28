@@ -148,6 +148,7 @@
   "folder_choice": "Folder to work in",
   "folders_failed": "The projects could not be loaded",
   "folders_none": "This computer has no projects yet",
+  "goal_end_what": "The agent stops, and this conversation has no goal any more. What was done so far stays.",
   "home_empty": "No tasks yet",
   "home_empty_how": "Write below what you want done. It starts on {{computer}}.",
   "hours_ago": {

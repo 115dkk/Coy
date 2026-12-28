@@ -15,6 +15,7 @@ pub mod mirror;
 pub mod models;
 pub mod prompt;
 pub mod reading;
+pub mod rewind;
 mod rows;
 pub mod search;
 mod sent_files;

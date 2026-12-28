@@ -151,6 +151,7 @@
   "folder_choice": "Cartella di lavoro",
   "folders_failed": "Impossibile caricare i progetti",
   "folders_none": "Non ci sono ancora progetti su questo computer",
+  "goal_end_what": "L’agente si ferma e questa conversazione non ha più un obiettivo. Ciò che è stato fatto resta.",
   "home_empty": "Ancora nessuna attività",
   "home_empty_how": "Scrivi qui sotto cosa vuoi che faccia Coy. L’attività partirà su {{computer}}.",
   "hours_ago": {

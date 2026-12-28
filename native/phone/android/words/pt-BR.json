@@ -151,6 +151,7 @@
   "folder_choice": "Pasta de trabalho",
   "folders_failed": "Não foi possível carregar os projetos",
   "folders_none": "Ainda não há projetos neste computador",
+  "goal_end_what": "O agente para e esta conversa deixa de ter um objetivo. O que já foi feito permanece.",
   "home_empty": "Nenhuma tarefa ainda",
   "home_empty_how": "Escreva abaixo o que você quer que o Coy faça. A tarefa vai começar em {{computer}}.",
   "hours_ago": {

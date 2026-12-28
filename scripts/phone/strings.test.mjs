@@ -146,3 +146,10 @@ test('the tables of the desktop are found, and a change of their shape is notice
   assert.ok(core.phrases.some(({ code, when }) => code === 'acp-images-not-sent' && when.length === 2));
   assert.ok(core.failureReasons.length >= 13 && core.routeReasons.length >= 9, 'reasons');
 });
+
+test('a question about going back and the reasons for files left behind reach the phone', () => {
+  const table = [...written].find(([path]) => path.endsWith('SettingWords.kt'))[1];
+  for (const key of ['Undo the files too', 'Changed by hand', 'Turn {{number}}'])
+    assert.ok(table.includes(`"${key}" to R.string.`), key);
+  assert.ok(table.includes('"Partly undone, and {{count}} files were left as they are" to R.plurals.'));
+});

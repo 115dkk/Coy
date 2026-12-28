@@ -145,6 +145,7 @@
   "folder_choice": "Thư mục làm việc",
   "folders_failed": "Không thể tải danh sách dự án",
   "folders_none": "Máy tính này chưa có dự án nào",
+  "goal_end_what": "Agent sẽ dừng và cuộc trò chuyện này sẽ không còn mục tiêu. Những gì đã làm vẫn được giữ lại.",
   "home_empty": "Chưa có tác vụ nào",
   "home_empty_how": "Nhập việc cần làm bên dưới. Coy sẽ bắt đầu làm việc trên {{computer}}.",
   "hours_ago": {

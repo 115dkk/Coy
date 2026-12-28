@@ -151,6 +151,7 @@
   "folder_choice": "Dossier de travail",
   "folders_failed": "Impossible de charger les projets",
   "folders_none": "Aucun projet sur cet ordinateur pour le moment",
+  "goal_end_what": "L’agent s’arrête et cette conversation n’a plus d’objectif. Ce qui a été fait est conservé.",
   "home_empty": "Pas encore de tâches",
   "home_empty_how": "Décrivez la tâche ci-dessous. Coy la lancera sur {{computer}}.",
   "hours_ago": {

@@ -94,7 +94,6 @@
   "goal_blocked": "Given up",
   "goal_edit": "Edit goal",
   "goal_end": "End goal",
-  "goal_end_what": "The agent stops, and the session has no goal any more. What was done so far stays.",
   "goal_example": "For example: all tests pass and the page loads in under a second.",
   "goal_go_on": "Continue",
   "goal_keep_on": "Keep working towards the goal.",

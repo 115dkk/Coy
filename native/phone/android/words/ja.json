@@ -145,6 +145,7 @@
   "folder_choice": "作業フォルダー",
   "folders_failed": "プロジェクトを読み込めませんでした",
   "folders_none": "このコンピューターにはまだプロジェクトがありません",
+  "goal_end_what": "エージェントが停止し、この会話の目標は削除されます。これまでの作業は残ります。",
   "home_empty": "タスクはまだありません",
   "home_empty_how": "下に依頼内容を入力すると、{{computer}} で作業が始まります。",
   "hours_ago": {

@@ -55,6 +55,8 @@ pub enum Update {
 /// What stands around the rows of an open conversation.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConversationState {
+    pub goal: Option<crate::Goal>,
+    pub undo: Option<crate::Undo>,
     pub title: String,
     pub working: bool,
     /// What the running turn is doing, for a line that says so.

@@ -978,7 +978,7 @@ pub(crate) mod tests {
         for (go_on, method, outcome) in
             [(true, "thread/undo", json!({ "kind": "committed" })), (false, "thread/undo/abandon", json!({ "kind": "abandoned", "reason": "userAbandoned" }))]
         {
-            let settling = tokio::spawn(Core::settle_undo(client.clone(), "sess_a".into(), "op1".into(), go_on));
+            let settling = tokio::spawn(coy_presentation::rewind::settle_undo(client.clone(), "sess_a".into(), "op1".into(), go_on));
             let (called, params) = answered(&conn, done(outcome)).await;
             assert_eq!((called.as_str(), params), (method, json!({ "threadId": "sess_a", "opId": "op1" })));
             assert!(settling.await.unwrap().is_ok());
@@ -989,7 +989,7 @@ pub(crate) mod tests {
     async fn a_turns_files_that_changed_meanwhile_are_read_once_more_and_not_again() {
         let (client, conn, _) = connected().await;
         let files = |revision: i64| json!({ "status": "ready", "revision": revision, "canUndo": true, "canReapply": false, "files": [] });
-        let changing = tokio::spawn(Core::change_turn(client.clone(), "sess_a".into(), "c1".into(), false));
+        let changing = tokio::spawn(coy_presentation::rewind::change_turn(client.clone(), "sess_a".into(), "c1".into(), false));
         let (read, params) = answered(&conn, files(1)).await;
         assert_eq!((read.as_str(), &params["scope"], &params["checkpointId"]), ("review/diff/get", &json!("turn"), &json!("c1")));
         let (undo, params) = turned_down(&conn, "staleRevision").await;
@@ -999,7 +999,7 @@ pub(crate) mod tests {
         assert!(changing.await.unwrap().is_err());
 
         // It can be taken back and not brought again: nothing is asked of the core for that.
-        let changing = tokio::spawn(Core::change_turn(client, "sess_a".into(), "c1".into(), true));
+        let changing = tokio::spawn(coy_presentation::rewind::change_turn(client, "sess_a".into(), "c1".into(), true));
         answered(&conn, files(2)).await;
         assert!(changing.await.unwrap().is_err());
     }

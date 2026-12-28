@@ -145,6 +145,7 @@
   "folder_choice": "工作資料夾",
   "folders_failed": "無法載入專案清單",
   "folders_none": "這台電腦上還沒有專案",
+  "goal_end_what": "代理會停止工作，並移除此對話的目標。已完成的工作會保留。",
   "home_empty": "還沒有任務",
   "home_empty_how": "在下方寫下你想讓 Coy 做的事，任務就會在 {{computer}} 上開始。",
   "hours_ago": {

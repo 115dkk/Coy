@@ -72,6 +72,15 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     "thread/reapplyTurnChanges" => json!({"undoResult":{"status":"unchanged", "outcomes":[
                         {"path":"a.txt", "status":"left_untouched_changed_after_turn"}
                     ]}}),
+                    "thread/undo/preview" => json!({
+                        "position":"h", "previewToken":"confirmed", "removedTurns":1, "removedMessages":2, "turns":[], "files":[],
+                        "stoppedWork":{"agentTasks":[], "shellJobs":[]}, "fixedLimitations":[], "choices":[{"mode":"conversationOnly", "available":true}]
+                    }),
+                    "thread/undo" => {
+                        assert_eq!(call["params"]["previewToken"], "confirmed");
+                        let offer = json!({"opId":call["params"]["opId"], "device":"Pixel", "text":"Go"});
+                        json!({"outcome":{"kind":"committed"}, "removedTurns":1, "removedMessages":2, "restoredPrompt":offer})
+                    }
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
                     other => panic!("{other}"),
                 };
@@ -128,6 +137,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
     assert_eq!(
         rows[0].content,
         RowContent::Person {
+            can_go_back: false,
             text: "Go".into(),
             sent_as: vec!["mine".into()],
             attached: vec![Attachment { name: "pic.jpg".into(), mime: "image/jpeg".into(), thumbnail: Some("abc".into()) }]
@@ -461,4 +471,47 @@ fn the_binding_keeps_a_commands_choices_but_does_not_print_the_answer() {
         assert!(!format!("{answer:?}").contains("private"));
         assert_eq!(core::Answer::from(answer), expected);
     }
+}
+
+#[test]
+fn only_a_message_that_began_a_turn_or_came_with_the_copy_offers_a_way_back() {
+    for (position, turn, steered, expected) in [(true, true, false, true), (true, false, false, true), (true, true, true, false), (false, true, false, false)] {
+        let meta = json!({"ext": {"historyPosition": position.then_some("p")}, "turnId": turn.then_some("t")});
+        let row = coy_phone_core::Row::read(&json!({
+            "type":"userMessage", "id":"u", "displayText":"go", "content":[], "countsForPromptHistory":true, "meta":meta, "details":{"steered":steered}
+        }))
+        .unwrap();
+        let RowContent::Person { can_go_back, .. } = RowItem::of(&row, "phone", &|_| None).content else { panic!() };
+        assert_eq!(can_go_back, expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_binding_carries_the_choice_back_and_the_goal_and_undo_to_the_observer() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    let items = json!([{
+        "type":"userMessage", "id":"u", "displayText":"Go", "content":[], "countsForPromptHistory":true, "meta":{"turnId":"t", "ext":{"historyPosition":"h"}}
+    }]);
+    let (conn, answering) = core(&net, items).await;
+    phone.open_conversation("a".into()).await.unwrap();
+    until(&told, "a message", |update| matches!(update, PhoneUpdate::Conversation {edits,..} if !edits.is_empty()));
+    let GoingBack::Ask { asked, .. } = phone.outlook("a".into(), "u".into()).await.unwrap() else { panic!() };
+    assert_eq!(asked.ways[0].label.text, "Undo the conversation");
+    let went = phone.go_back("a".into(), asked.ways[0].back.clone()).await.unwrap();
+    assert_eq!(went.prompt.unwrap().text, "Go");
+    let goal = json!({"id":"g", "objective":"Done", "status":"blocked", "blocker":"why", "timeUsedMs":9});
+    conn.server_send(&frame(2, "thread/goal/updated", json!({"threadId":"a", "value":goal})));
+    let undo = json!({"opId":"op", "position":"h", "mode":"conversationOnly", "phase":"needsAttention"});
+    conn.server_send(&frame(3, "thread/pendingUndo/updated", json!({"threadId":"a", "value":undo})));
+    until(&told, "both", |update| {
+        let PhoneUpdate::Conversation { state: Some(state), .. } = update else { return false };
+        let (Some(goal), Some(undo)) = (&state.goal, &state.undo) else { return false };
+        assert_eq!(goal.state, GoalState::Blocked { why: "why".into() });
+        assert_eq!(goal.used_ms, 9);
+        assert!(matches!(undo.kept, Some(Left::Stuck { .. })) && undo.operation == "op");
+        true
+    });
+    answering.abort();
+    phone.disconnect().await.unwrap();
 }

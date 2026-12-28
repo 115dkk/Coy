@@ -24,11 +24,15 @@ mod usage;
 
 pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::changes::{Became, ChangedFile, ChangesOf, ProjectChanges, TurnChanges, UndoTold};
+pub use connection::goals::GoalAct;
+pub use connection::going_back::{Branch, GoingBack, Returned, ReturnedFile, Undo, WentBack};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Place, Project, Provider, SkillName, WaysOn};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
+pub use coy_presentation::rewind::{About, Asked, Back, Left, Told, Way};
 pub use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage};
 pub use coy_presentation::{Activity, ContextUse, Question, Queued, Refused, Route, Row, RunState, WayOn};
+pub use coy_presentation::{GoalState, SessionGoal as Goal};
 pub use error::PhoneError;
 pub use link::{Abilities, Closed, ConnectedFrom, CoreInfo, LinkProblem, LinkState};
 pub use mixdog_app_server_client::{Connector, Target, TransportClosed, TransportEvent, TransportHalves, TransportReader, TransportWriter};

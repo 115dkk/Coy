@@ -34,6 +34,8 @@ use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Sessi
 
 pub(crate) mod changes;
 mod find;
+pub(crate) mod goals;
+pub(crate) mod going_back;
 mod mentions;
 mod ways;
 
@@ -139,10 +141,19 @@ const OPTIONAL_METHODS: &[&str] = &[
     "storage/previewStorageClean",
     "thread/backgroundTerminals/output",
     "thread/compact/start",
+    "thread/delete",
+    "thread/fork",
+    "thread/goal/control",
+    "thread/goal/set",
     "thread/name/set",
     "thread/read",
     "thread/reapplyTurnChanges",
     "thread/revertTurnChanges",
+    "thread/rewind",
+    "thread/rewindTargets/list",
+    "thread/undo",
+    "thread/undo/abandon",
+    "thread/undo/preview",
     "thread/search",
     "thread/setOutputStyle",
     "thread/startingContext",
@@ -185,6 +196,8 @@ const NOTIFICATIONS: &[&str] = &[
     "thread/queue/changed",
     "thread/promptRestore",
     "thread/pendingUndo/updated",
+    "thread/goal/updated",
+    "thread/goal/cleared",
     "thread/status/changed",
     "thread/name/updated",
     "thread/agents/updated",
@@ -731,7 +744,8 @@ impl Connection {
 
     /// The model for new tasks, if this host opens that read to a phone.
     pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneError> {
-        Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
+        let client = self.inner.client().await?;
+        Ok(Self::home_route(&client).await?.and_then(|route| ModelChoice::deserialize(route).ok()))
     }
 
     /// Whether a new task starts with ultracode when nobody says so. None from a host that does not tell.
@@ -774,14 +788,13 @@ impl Connection {
     }
 
     // Keep all the host's settings when starting a task, even those the picker does not show.
-    async fn home_route(&self) -> Result<Option<Json>, PhoneError> {
-        let client = self.inner.client().await?;
+    async fn home_route(client: &Client) -> Result<Option<Json>, ClientError> {
         loop {
             match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
                 Ok(route) if route.is_object() => return Ok(Some(route)),
                 Ok(_) | Err(ClientError::Rpc(_)) => return Ok(None),
                 Err(ClientError::ConnectionLost) => continue,
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             }
         }
     }
@@ -804,6 +817,19 @@ impl Connection {
     }
 
     async fn create_task(&self, task: OpenTask, first: Option<Json>) -> Result<Session, PhoneError> {
+        let client = self.inner.client().await?;
+        Ok(self.list_task(Self::start_thread(&client, task, first).await?))
+    }
+
+    fn list_task(&self, summary: ThreadSummary) -> Session {
+        let session = Session::of(&summary, &[], &[], None, None);
+        lock(&self.inner.list).upsert(summary);
+        self.inner.touched.notify_one();
+        session
+    }
+
+    // Do not put an empty thread in the list before a copy into it has succeeded.
+    async fn start_thread(client: &Client, task: OpenTask, first: Option<Json>) -> Result<ThreadSummary, ClientError> {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(input) = first {
             params["initialInput"] = input;
@@ -817,10 +843,9 @@ impl Connection {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
         }
-        let client = self.inner.client().await?;
         if let Some(choice) = task.model {
             params["draft"]["route"] = json!(choice);
-        } else if let Some(route) = self.home_route().await? {
+        } else if let Some(route) = Self::home_route(client).await? {
             params["draft"]["route"] = route;
         }
         let answer = loop {
@@ -830,11 +855,7 @@ impl Connection {
                 answer => break answer?,
             }
         };
-        let summary = ThreadSummary::deserialize(&answer["thread"]).map_err(|error| PhoneError::Protocol(format!("thread/start: {error}")))?;
-        let session = Session::of(&summary, &[], &[], None, None);
-        lock(&self.inner.list).upsert(summary);
-        self.inner.touched.notify_one();
-        Ok(session)
+        ThreadSummary::deserialize(&answer["thread"]).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
     /// All that waits for the person now.
@@ -1068,6 +1089,8 @@ impl Inner {
         let waits = self.waits(session, || None);
         let known = lock(&self.known);
         Some(ConversationState {
+            goal: self.model.goal(session),
+            undo: self.model.undo(session).as_deref().and_then(going_back::Undo::of),
             title: lane.title,
             working: lane.working && waits.is_none(),
             activity: self.model.activity(session),
@@ -1492,7 +1515,7 @@ mod tests {
                 let name = row["method"].as_str().unwrap();
                 // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
                 // tones).
-                let desktop = matches!(name, "search/completed" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared");
+                let desktop = matches!(name, "search/completed" | "reach/read" | "reach/updated");
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }

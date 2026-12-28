@@ -27,7 +27,7 @@ pub struct RowItem {
 pub enum RowContent {
     /// A message of the person, or of who else writes into the session. `sent_as`: the names its senders gave it, those that `send`
     /// answers among them. `attached`: the files that came with it.
-    Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment> },
+    Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment>, can_go_back: bool },
     /// A part of the reply, as Markdown. It grows while the turn runs.
     Reply { text: String },
     /// What the model thought: a line of it, and all of it as Markdown.
@@ -178,6 +178,7 @@ impl RowContent {
         let running = row.meta().status == Some(ItemStatus::InProgress);
         match row {
             Row::UserMessage { text, details, sent_as, .. } => Self::Person {
+                can_go_back: presentation::rewind::point(row).is_some(),
                 text: if details.attachments.is_empty() { text.clone() } else { presentation::prompt::shown(text) },
                 sent_as: sent_as.clone(),
                 attached: details

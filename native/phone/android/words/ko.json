@@ -145,6 +145,7 @@
   "folder_choice": "작업할 폴더",
   "folders_failed": "프로젝트 목록을 불러오지 못했습니다",
   "folders_none": "이 컴퓨터에 등록된 프로젝트가 없습니다",
+  "goal_end_what": "에이전트가 작업을 멈추고 이 대화의 목표가 사라집니다. 지금까지 한 작업은 그대로 남습니다.",
   "home_empty": "아직 작업이 없습니다",
   "home_empty_how": "아래에 시킬 일을 적으면 {{computer}}에서 시작합니다.",
   "hours_ago": {

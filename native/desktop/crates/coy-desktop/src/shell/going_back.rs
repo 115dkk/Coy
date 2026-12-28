@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use coy_presentation::rewind as shared;
 use gpui_kit::component::Disableable;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use mixdog_app_protocol::v2::thread::{ThreadUndoResponse, UndoOutcome, UndoPromptOffer};
@@ -104,7 +105,7 @@ impl Shell {
         let Some(core) = self.free(&thread, "Couldn’t undo", cx) else { return };
         let asked = self.going_back.latest.ask();
         self.going_back.looking = Some((asked, false));
-        let looking = core.spawn(Core::outlook(core.client.clone(), thread.clone(), point.clone()));
+        let looking = core.spawn(rewind::outlook(core.client.clone(), thread.clone(), point.clone()));
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PATIENCE).await;
             let _ = this.update(cx, |shell, cx| {
@@ -130,12 +131,12 @@ impl Shell {
                 }
                 let strings = Self::strings(cx);
                 let question = match &outlook {
-                    Ok(outlook) => rewind::question(&strings, outlook, changed),
-                    Err(error) => Err(rewind::undo_refused(&strings, error)),
+                    Ok(outlook) => shared::question(outlook, changed),
+                    Err(error) => Err(Box::new(shared::undo_refused(error))),
                 };
                 match (question, outlook) {
-                    (Ok(question), Ok(outlook)) => shell.ask_to_go_back(thread, point, outlook, question, window, cx),
-                    (Err(told), _) => shell.say(&told, cx),
+                    (Ok(question), Ok(outlook)) => shell.ask_to_go_back(thread, point, outlook, rewind::asked(&strings, question), window, cx),
+                    (Err(told), _) => shell.say(&rewind::told(&strings, *told), cx),
                     _ => {}
                 }
             });
@@ -158,19 +159,15 @@ impl Shell {
         };
         let shell = cx.entity().downgrade();
         ask_which(choice, window, cx, move |way, window, cx| {
-            let back = match &outlook {
-                Outlook::Undo(preview) => {
-                    Back::Undo { position: preview.position.clone(), token: preview.preview_token.clone(), files: ways.get(way) == Some(&Way::UndoFiles) }
-                }
-                Outlook::ConversationOnly => Back::ConversationOnly { position: point.position.clone() },
-            };
+            let Some(&way) = ways.get(way) else { return };
+            let back = outlook.back(&point, way);
             let _ = shell.update(cx, |shell, cx| shell.do_go_back(thread, point, back, window, cx));
         });
     }
 
     fn do_go_back(&mut self, thread: String, point: Point, back: Back, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, "Couldn’t undo", cx) else { return };
-        let going = core.spawn(Core::go_back(core.client.clone(), thread.clone(), back));
+        let going = core.spawn(rewind::go_back(core.client.clone(), thread.clone(), back));
         self.stays_a_session(&thread);
         self.going_back.answered.remove(&thread);
         self.doing(&thread, Doing::Undo, cx);
@@ -179,9 +176,9 @@ impl Shell {
             let _ = this.update_in(cx, |shell, window, cx| {
                 shell.done(&thread, cx);
                 match went {
-                    Ok(Went::Undone(answer)) if answer.outcome == UndoOutcome::ScopeChanged => shell.go_back(thread, point, true, window, cx),
+                    Ok(Went::Undone { answer, .. }) if answer.outcome == UndoOutcome::ScopeChanged => shell.go_back(thread, point, true, window, cx),
                     Ok(went) => shell.went(&thread, went, window, cx),
-                    Err(error) => shell.say(&rewind::undo_refused(&Self::strings(cx), &error), cx),
+                    Err(error) => shell.say(&rewind::told(&Self::strings(cx), shared::undo_refused(&error)), cx),
                 }
             });
         })
@@ -196,10 +193,10 @@ impl Shell {
                     self.open_behind(thread.to_owned(), window, cx);
                 }
                 if let Some(composer) = self.composer_of(thread) {
-                    self.give_back(&composer, prompt, window, cx);
+                    self.give_back(&composer, crate::attachments::returned(&prompt, "text"), window, cx);
                 }
             }
-            Went::Undone(answer) => {
+            Went::Undone { answer, .. } => {
                 if let Some(offer) = &answer.restored_prompt {
                     self.take_undone(thread, offer, window, cx);
                 }
@@ -260,7 +257,7 @@ impl Shell {
     /// Goes on with an undo that stands still, or gives it up.
     fn settle_undo(&mut self, thread: String, operation: String, go_on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, if go_on { "Couldn’t finish the undo" } else { "Couldn’t cancel the undo" }, cx) else { return };
-        let settling = core.spawn(Core::settle_undo(core.client.clone(), thread.clone(), operation, go_on));
+        let settling = core.spawn(rewind::settle_undo(core.client.clone(), thread.clone(), operation, go_on));
         self.going_back.refused.remove(&thread);
         self.doing(&thread, Doing::Undo, cx);
         cx.spawn_in(window, async move |this, cx| {
@@ -271,8 +268,8 @@ impl Shell {
                     Ok(went) => shell.went(&thread, went, window, cx),
                     Err(error) => {
                         let strings = Self::strings(cx);
-                        let told = if go_on { rewind::undo_refused(&strings, &error) } else { rewind::cancel_refused(&strings, &error) };
-                        shell.going_back.refused.insert(thread, told);
+                        let told = if go_on { shared::undo_refused(&error) } else { shared::cancel_refused(&error) };
+                        shell.going_back.refused.insert(thread, rewind::told(&strings, told));
                         cx.notify();
                     }
                 }
@@ -286,8 +283,8 @@ impl Shell {
         let strings = Self::strings(cx);
         let kept = self.core.as_ref()?.model.undo(thread);
         let (operation, left) = match (self.going_back.answered.get(thread), kept) {
-            (Some(answer), _) => (String::new(), rewind::left(&strings, answer)?),
-            (None, Some(undo)) => (undo.op_id.0.clone(), rewind::kept(&strings, &undo)?),
+            (Some(answer), _) => (String::new(), shared::left(answer)?),
+            (None, Some(undo)) => (undo.op_id.0.clone(), shared::kept(&undo)?),
             (None, None) => return None,
         };
         if self.going_back.read.contains(&operation) {
@@ -298,7 +295,7 @@ impl Shell {
             let plate = plate.px(px(12.)).py(px(6.)).rounded(app.radius_lg).border_1().border_color(app.border_muted).bg(app.surface_plate);
             Some(div().w_full().pt(px(8.)).child(plate).into_any_element())
         };
-        match left {
+        match rewind::left(&strings, left) {
             Left::Over(told) => {
                 let (label, thread) = (t(cx, "Dismiss"), thread.to_owned());
                 let close =
@@ -366,7 +363,7 @@ impl Shell {
                             shell.give_back(&composer, prompt, window, cx);
                         }
                     }
-                    Err(why) => shell.say(&rewind::branch_refused(&Self::strings(cx), &why), cx),
+                    Err(why) => shell.say(&rewind::told(&Self::strings(cx), shared::branch_refused(&why)), cx),
                 }
             });
         })
@@ -383,14 +380,15 @@ impl Shell {
     /// Takes back what a turn did to files, or does it `again`, and says at the turn's end what could not be done.
     pub(super) fn change_turn(&mut self, thread: String, end: String, checkpoint: String, again: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.free(&thread, if again { "Couldn’t reapply" } else { "Couldn’t undo" }, cx) else { return };
-        let changing = core.spawn(Core::change_turn(core.client.clone(), thread.clone(), checkpoint, again));
+        let changing = core.spawn(rewind::change_turn(core.client.clone(), thread.clone(), checkpoint, again));
         self.doing(&thread, Doing::Change, cx);
         self.tell_turn(&thread, &end, None, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(changed) = changing.await else { return };
             let _ = this.update_in(cx, |shell, _, cx| {
                 shell.done(&thread, cx);
-                let Some(told) = rewind::turn_told(&Self::strings(cx), again, &changed) else { return };
+                let Some(told) = shared::turn_told(again, &changed) else { return };
+                let told = rewind::told(&Self::strings(cx), told);
                 // Its tab may be closed by now, and the person is to hear of it all the same.
                 if !shell.tell_turn(&thread, &end, Some(told.clone()), cx) {
                     shell.say(&told, cx);

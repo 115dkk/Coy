@@ -341,6 +341,10 @@ impl From<core::StepsNow> for Steps {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ConversationState {
+    #[uniffi(default = None)]
+    pub goal: Option<Goal>,
+    #[uniffi(default = None)]
+    pub undo: Option<crate::Undo>,
     pub title: String,
     pub working: bool,
     pub doing: Option<Doing>,
@@ -1094,6 +1098,8 @@ impl From<Box<core::ConversationState>> for ConversationState {
             |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
         let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {
+            goal: state.goal.map(Into::into),
+            undo: state.undo.map(Into::into),
             title: state.title,
             working: state.working,
             doing: state.activity.map(doing),
@@ -1326,5 +1332,61 @@ impl From<core::UndoTold> for UndoTold {
             reasons: told.reasons.into_iter().map(Into::into).collect(),
             note: told.note.map(Into::into),
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GoalAct {
+    Pause,
+    Resume,
+    End,
+    PutAway,
+}
+
+impl From<GoalAct> for core::GoalAct {
+    fn from(act: GoalAct) -> Self {
+        match act {
+            GoalAct::Pause => Self::Pause,
+            GoalAct::Resume => Self::Resume,
+            GoalAct::End => Self::End,
+            GoalAct::PutAway => Self::PutAway,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GoalState {
+    Active,
+    Paused,
+    Asks,
+    Blocked { why: String },
+    OutOfUsage,
+    OutOfTime,
+    Reached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Goal {
+    pub words: String,
+    pub state: GoalState,
+    pub turns: u32,
+    pub limit_ms: Option<i64>,
+    pub used_ms: i64,
+    /// The clock goes on from this epoch time, in milliseconds, while work continues.
+    pub runs_since: Option<i64>,
+}
+
+impl From<core::Goal> for Goal {
+    fn from(goal: core::Goal) -> Self {
+        let state = match goal.state {
+            core::GoalState::Active => GoalState::Active,
+            core::GoalState::Paused => GoalState::Paused,
+            core::GoalState::Asks => GoalState::Asks,
+            core::GoalState::Blocked(why) => GoalState::Blocked { why },
+            core::GoalState::OutOfUsage => GoalState::OutOfUsage,
+            core::GoalState::OutOfTime => GoalState::OutOfTime,
+            core::GoalState::Reached => GoalState::Reached,
+        };
+        Self { words: goal.words, state, turns: goal.turns, limit_ms: goal.limit_ms, used_ms: goal.used_ms, runs_since: goal.runs_since }
     }
 }

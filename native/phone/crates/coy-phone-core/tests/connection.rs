@@ -5,6 +5,8 @@
 
 mod commands;
 mod contract;
+mod goals;
+mod going_back;
 mod settings;
 
 use std::future::Future;
@@ -684,6 +686,18 @@ async fn undo_stops_at_a_missing_or_unfinished_record_and_explains_a_refusal() {
     assert_eq!(told.says.unwrap().text, "Couldn’t reapply");
     assert_eq!(told.why.unwrap().text, "a file changed after this turn");
     assert_eq!(told.files, ["one.txt"]);
+}
+
+#[tokio::test]
+async fn a_refusal_with_its_own_words_is_not_a_filename() {
+    let (_net, phone, _app, mut core) = online().await;
+    let doing = undo(&phone, false);
+    let call = change_turn(&mut core, 1, false).await;
+    core.refuse(&call, json!({"reason":"domainError", "domain":"turnReview", "message":"Disk full"}));
+    let told = doing.await.unwrap().unwrap();
+    assert!(told.files.is_empty());
+    let why = told.why.unwrap();
+    assert!(why.own && why.text == "Disk full");
 }
 
 #[tokio::test]

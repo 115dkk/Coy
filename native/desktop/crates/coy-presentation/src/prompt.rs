@@ -164,6 +164,34 @@ pub fn shown(text: &str) -> String {
     text.lines().filter(|line| !names(line)).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
+/// Remove inline tokens only for texts that came back, or the next submission would attach them twice.
+/// A file leaves its name in the sentence, as in the desktop composer.
+pub fn returned_text(text: &str, texts: &Value) -> String {
+    let shown = shown(text);
+    let (mut words, mut rest) = (String::new(), shown.as_str());
+    while let Some(at) = rest.find('[') {
+        words.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let named = ["[Pasted text #", "[File #"].iter().find_map(|start| rest.strip_prefix(start)).and_then(|name| {
+            let (name, after) = name.split_once(']').filter(|(name, _)| !name.contains('\n'))?;
+            let id = name.split(|c: char| !c.is_ascii_digit()).next()?;
+            Some((texts.get(id)?, after))
+        });
+        match named {
+            Some((entry, after)) => {
+                let file = if entry["source"] == "file" { entry["filename"].as_str().unwrap_or_default() } else { "" };
+                words.push_str(file);
+                rest = if file.is_empty() && words.ends_with(' ') { after.strip_prefix(' ').unwrap_or(after) } else { after };
+            }
+            None => {
+                words.push('[');
+                rest = &rest[1..];
+            }
+        }
+    }
+    words + rest
+}
+
 pub type Input = (Value, Map<String, Value>);
 
 struct Builder {
@@ -308,6 +336,28 @@ impl PromptFile {
     }
 }
 
+impl Kind {
+    fn content<'a>(&'a self, bytes: &'a [u8]) -> Result<Content<'a>, FileRefusal> {
+        Ok(match self {
+            Kind::Picture => Content::Picture { mime: picture_mime(bytes).ok_or(FileRefusal::Invalid)?, bytes },
+            Kind::Pdf if bytes.starts_with(b"%PDF-") => Content::Document { mime: "application/pdf", bytes },
+            Kind::Pdf => return Err(FileRefusal::Invalid),
+            Kind::Text(mime) => {
+                let text = std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0')).ok_or(FileRefusal::Invalid)?;
+                Content::TextFile { mime, text }
+            }
+        })
+    }
+}
+
+/// Whether a file that came back can be attached again on the phone, before counting the others in the field.
+pub fn can_send(name: &str, mime: &str, bytes: &[u8]) -> bool {
+    let file = PromptFile { name: name.into(), mime: mime.into(), path: String::new() };
+    let Ok(kind) = file.kind() else { return false };
+    let Ok(content) = kind.content(bytes) else { return false };
+    (!matches!(kind, Kind::Text(_)) || bytes.len() <= PROMPT_BYTES) && Totals::default().add(content).is_ok()
+}
+
 /// Synchronous: call off the UI thread. A refusal discards the whole submission, naming the item that failed.
 pub fn read_files(files: &[PromptFile], text: &str) -> Result<Input, (String, FileRefusal)> {
     let mut builder = Builder::new(text);
@@ -325,15 +375,7 @@ pub fn read_files(files: &[PromptFile], text: &str) -> Result<Input, (String, Fi
             return Err(named(FileRefusal::TooMany));
         }
         let bytes = read_bounded(Path::new(&file.path), limit).map_err(named)?;
-        let content = match &kind {
-            Kind::Picture => Content::Picture { mime: picture_mime(&bytes).ok_or_else(|| named(FileRefusal::Invalid))?, bytes: &bytes },
-            Kind::Pdf if bytes.starts_with(b"%PDF-") => Content::Document { mime: "application/pdf", bytes: &bytes },
-            Kind::Pdf => return Err(named(FileRefusal::Invalid)),
-            Kind::Text(mime) => {
-                let text = std::str::from_utf8(&bytes).ok().filter(|text| !text.contains('\0')).ok_or_else(|| named(FileRefusal::Invalid))?;
-                Content::TextFile { mime, text }
-            }
-        };
+        let content = kind.content(&bytes).map_err(named)?;
         totals.add(content).map_err(|excess| named(if excess == Excess::TooMany { FileRefusal::TooMany } else { FileRefusal::TooLarge }))?;
         let previous = builder.words.len();
         builder.push(at + 1, Part { name: &file.name, content });

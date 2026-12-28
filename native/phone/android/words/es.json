@@ -151,6 +151,7 @@
   "folder_choice": "Carpeta de trabajo",
   "folders_failed": "No se pudieron cargar los proyectos",
   "folders_none": "Aún no hay proyectos en este equipo",
+  "goal_end_what": "El agente se detiene y esta conversación deja de tener un objetivo. Lo hecho hasta ahora se conserva.",
   "home_empty": "Aún no hay tareas",
   "home_empty_how": "Escribe abajo qué quieres que haga Coy. La tarea se iniciará en {{computer}}.",
   "hours_ago": {

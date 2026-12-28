@@ -148,6 +148,7 @@
   "folder_choice": "Arbeitsordner",
   "folders_failed": "Projekte konnten nicht geladen werden",
   "folders_none": "Auf diesem Computer gibt es noch keine Projekte",
+  "goal_end_what": "Der Agent hält an, und diese Unterhaltung hat kein Ziel mehr. Was bisher getan wurde, bleibt.",
   "home_empty": "Noch keine Aufgaben",
   "home_empty_how": "Geben Sie unten eine Aufgabe ein. Coy startet sie auf {{computer}}.",
   "hours_ago": {
