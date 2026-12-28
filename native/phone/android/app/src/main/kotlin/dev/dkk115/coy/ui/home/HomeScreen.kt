@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -145,6 +147,9 @@ data class HomeActions(
     /** Brings the conversation back that was archived last. */
     val takeBack: () -> Unit = {},
     val archivedSeen: () -> Unit = {},
+    val renewedSeen: () -> Unit = {},
+    /** Leads to where the app is updated. Null in one that does not renew itself. */
+    val update: (() -> Unit)? = null,
 )
 
 /**
@@ -153,7 +158,8 @@ data class HomeActions(
  * writes; null while there is no computer to work. [chosen]: the session that is open beside this list on a tablet.
  * [trouble]: what was wrong with the file of the computers. [networkRefused]: the phone does not ask for the local network any more.
  * [files]: what is on its way, one line for each computer, and [questions]: what the person is asked about files.
- * [archived]: the conversation that has left the list just now.
+ * [archived]: the conversation that has left the list just now. [newer]: a newer version of the app waits in the settings, and [renewed]: the
+ * version that the app has just been updated to.
  */
 @Composable
 fun HomeScreen(
@@ -167,6 +173,8 @@ fun HomeScreen(
     questions: List<FileQuestion> = emptyList(),
     files: List<Traffic> = emptyList(),
     archived: Archived? = null,
+    newer: Boolean = false,
+    renewed: String? = null,
     list: LazyListState = rememberLazyListState(),
 ) {
     val colors = Coy.colors
@@ -178,7 +186,7 @@ fun HomeScreen(
     ) {
         // Large text leaves the list no line under the name of the computer and what is wrong with it.
         if (roomOverKeyboard(if (largeText) 460.dp else 300.dp)) {
-            Head(home, actions)
+            Head(home, actions, newer)
         } else {
             Spacer(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)))
         }
@@ -200,6 +208,9 @@ fun HomeScreen(
         if (archived != null) {
             Hairline()
             ArchivedLine(archived, actions.takeBack, actions.archivedSeen, Modifier.widthIn(max = LIST))
+        } else if (renewed != null) {
+            Hairline()
+            RenewedLine(renewed, actions.renewedSeen, Modifier.widthIn(max = LIST))
         }
         if (task != null) {
             Hairline()
@@ -236,7 +247,7 @@ private fun Computer.isHindered() = when (val link = link) {
 }
 
 @Composable
-private fun Head(home: Home, actions: HomeActions) {
+private fun Head(home: Home, actions: HomeActions, newer: Boolean) {
     val one = home.computers.singleOrNull()
     Row(
         Modifier
@@ -260,7 +271,11 @@ private fun Head(home: Home, actions: HomeActions) {
             home.computers.filter { !it.there && !it.isOver() }.forEach { LinkLine(it) }
         }
         if (home.computers.any { it.there }) IconAct(Icons.Search, text(R.string.find_tasks), actions.find, tint = Coy.colors.muted)
-        IconAct(Icons.Sliders, text(R.string.settings), actions.settings, tint = Coy.colors.muted)
+        val settings = listOfNotNull(R.string.settings, R.string.update_there.takeIf { newer }).map { text(it) }
+        Box {
+            IconAct(Icons.Sliders, settings.joinToString(), actions.settings, tint = Coy.colors.muted)
+            if (newer) Box(Modifier.align(Alignment.TopEnd).padding(10.dp).size(8.dp).background(Coy.colors.accent, CircleShape))
+        }
     }
 }
 
@@ -313,7 +328,7 @@ private fun Entries(
                 )
             }
         }
-        items(over, key = { "over/${it.id}" }) { Over(it, { actions.connectAgain(it.id) }, actions.connect, moving().then(noted)) }
+        items(over, key = { "over/${it.id}" }) { Over(it, { actions.connectAgain(it.id) }, actions.connect, actions.update, moving().then(noted)) }
         items(questions, key = { "files/ask/${it.computer}/${it.comes}" }) { question ->
             val computer = home.computer(question.computer)
             val from =
@@ -551,18 +566,18 @@ internal fun Outgoing.title(): String = text.lineSequence().first().ifEmpty { te
 
 /** A computer that is not tried any more, with what the person can do. */
 @Composable
-private fun Over(computer: Computer, onAgain: () -> Unit, onConnect: () -> Unit, modifier: Modifier) {
+private fun Over(computer: Computer, onAgain: () -> Unit, onConnect: () -> Unit, onUpdate: (() -> Unit)?, modifier: Modifier) {
     val resources = LocalResources.current
     val now = rememberNow(everyMs = 30_000)
     val words = remember(computer, now, resources) { resources.linkWords(computer, now) } ?: return
-    val removed = computer.link == Link.Ended(End.Removed)
-    val button =
+    val (button, onClick) =
         when {
-            removed -> text(R.string.connect_computer)
-            words.again -> text(R.string.connect_again)
-            else -> null
+            computer.link == Link.Ended(End.Removed) -> R.string.connect_computer to onConnect
+            computer.link == Link.Ended(End.AppTooOld) && onUpdate != null -> R.string.update_now to onUpdate
+            words.again -> R.string.connect_again to onAgain
+            else -> null to {}
         }
-    Notice(words.what, words.how, modifier, button, if (removed) onConnect else onAgain, last = words.last)
+    Notice(words.what, words.how, modifier, button?.let { text(it) }, onClick, last = words.last)
 }
 
 @Composable

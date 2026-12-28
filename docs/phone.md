@@ -2,7 +2,7 @@
 
 A phone connects directly to the copy of Coy running on your PC. You can pick up a conversation, start a task and answer an approval away from the keyboard. The PC does the work. It must be awake, with Coy running, on a network the phone can reach.
 
-You need the Android app, for Android 12 and newer, and a desktop build with **Settings → Phone**. The app is the file `coy-phone-<version>.apk` of a [release](https://github.com/115dkk/Coy/releases). Download it on the phone and allow your browser to install apps when Android asks. A newer one goes over it and keeps your computers. So far it was tried on emulators only. The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
+You need the Android app, for Android 12 and newer, and a desktop build with **Settings → Phone**. The app is the file `coy-phone-<version>.apk` of a [release](https://github.com/115dkk/Coy/releases). Download it on the phone and allow your browser to install apps when Android asks. After that the app [updates itself](#update-the-app). The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
 
 **Pair only a phone you trust with the whole PC.** The connection allows nearly everything Coy does, including running terminal commands, reading and changing files and approving actions. The app may show fewer controls than the connection allows. A paired phone is not a read-only viewer.
 
@@ -101,6 +101,14 @@ Open the app's settings, choose the PC and tap **Settings of this computer**. Yo
 If something was edited on the PC while you had it open on the phone, Coy keeps the PC's version and says so. Lists such as the allowed commands keep entries that were added on the PC meanwhile.
 
 These stay on the PC: which phones may connect, signing in to a provider, adding a plugin from a folder, and the look of the window. The PC needs the same version of Coy as the app or a newer one.
+
+## Update the app
+
+When you open the app, it asks GitHub once a day whether there is a newer version. If there is one, the settings button has a dot, and the version stands at the top of the settings with its size and **What is new**. Nothing is downloaded until you tap **Update**. A download that breaks off goes on where it stopped.
+
+The first time, Android wants you to allow Coy to install apps. The app leads you to that page of the phone's settings, and the update goes on when you come back. While Android installs the new version, Coy closes. Tap the notification, or open Coy again. Your computers, conversations and drafts are still there.
+
+**About** in the settings has a line to check at once and the switch for the daily check. An app with another signature than the releases, such as one you built yourself, cannot be updated this way. Versions before 0.15.0 cannot do it either: get a newer one from the [releases](https://github.com/115dkk/Coy/releases) once.
 
 ## See what is left of your plan
 

@@ -247,6 +247,73 @@ export class AppPhone {
     return words;
   }
 
+  /**
+   * The app renews itself. An older one that can be told where the releases are, a debug build, is installed by hand and connected with the
+   * core, and finds the newer one. The person presses, gives Android's leave to install, and presses once more when the download has broken
+   * off. Then Android has the newer one, which has all that the older one had.
+   */
+  async renews({ older, releases, core, to }) {
+    const { emulator } = this;
+    const name = `${APP}.debug`;
+    const version = async () => /versionName=(\S+)/.exec(await emulator.shell('dumpsys', 'package', name))?.[1];
+    const { core: told, endpoints } = core.discovery;
+    await emulator.adb('install', '-r', '-g', older);
+    await emulator.shell('cmd', 'locale', 'set-app-locales', name, '--locales', 'ko');
+    for (const port of [releases.port, told.rpc.port]) await emulator.adb('reverse', `tcp:${port}`, `tcp:${port}`);
+    const door = ['am', 'start', '-W', '-n', `${name}/${APP}.dev.DevActivity`, '--es', 'releases', releases.list];
+    const way = [
+      '--ei',
+      'port',
+      `${told.rpc.port}`,
+      '--es',
+      'token',
+      endpoints.session.token,
+      '--es',
+      'version',
+      told.version,
+    ];
+    await emulator.shell(...door, ...way);
+    await emulator.see('새 버전이 나왔습니다', { seconds: 60 });
+    await emulator.picture('newer-version');
+    await emulator.tapTo('새 버전이 나왔습니다', `새 버전 ${to}`);
+    await emulator.tapTo(word('업데이트'), /앱을 설치할 권한이 필요합니다/);
+    await emulator.picture('leave-to-install');
+    await emulator.tapTo(word('휴대폰 설정 열기'), 'Allow from this source');
+    await emulator.tap('Allow from this source');
+    await emulator.picture('leave-given');
+    await emulator.shell('input', 'keyevent', 'BACK');
+    // It goes on by itself from here, as far as the network lets it.
+    await emulator.see(/다운로드가 중단되었습니다/, { seconds: 60 });
+    await emulator.picture('download-broke-off');
+    await emulator.tap(word('다시 시도'));
+    let questions = 0;
+    await until(
+      `version ${to} on the phone`,
+      async () => {
+        if ((await version()) === to) return true;
+        // Android need not ask before an app that renews itself. Where it does, the person says yes.
+        const asks = (await emulator.look().catch(() => [])).find(
+          (node) => node.text === 'Update' && !node.app.startsWith(APP)
+        );
+        if (!asks) return false;
+        questions += 1;
+        await emulator.picture('android-asks');
+        await emulator.tap(word('Update'), { where: (node) => !node.app.startsWith(APP) });
+        return false;
+      },
+      120_000
+    );
+    // Android has ended the app with its older version. What is left of it is the way back.
+    await emulator.shell('cmd', 'statusbar', 'expand-notifications');
+    await emulator.see(`${to} 버전으로 업데이트됨`);
+    await emulator.picture('renewed');
+    await emulator.tap(`${to} 버전으로 업데이트됨`);
+    await emulator.see(/숫자 세기|하나부터/, { seconds: 60 });
+    await emulator.picture('renewed-app');
+    await emulator.adb('uninstall', name);
+    return questions;
+  }
+
   picture(name) {
     return this.emulator.picture(name);
   }

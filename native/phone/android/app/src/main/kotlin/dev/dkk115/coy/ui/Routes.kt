@@ -78,6 +78,7 @@ import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.settings.offer
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.TaskActions
@@ -113,6 +114,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
     val trouble by app.computers.trouble.collectAsStateWithLifecycle()
     val passing by app.porter.passing.collectAsStateWithLifecycle()
     val archived by app.putAway.last.collectAsStateWithLifecycle()
+    val update by app.updates.state.collectAsStateWithLifecycle()
+    val renewed by app.updates.arrived.collectAsStateWithLifecycle()
     val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val open = remember(computers) { computers.filter { it.link !is Link.Ended } }
     val focus = LocalFocusManager.current
@@ -146,6 +149,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
                 },
                 takeBack = app.putAway::back,
                 archivedSeen = app.putAway::seen,
+                renewedSeen = app.updates::arrivalSeen,
+                update = { go(Place.About) }.takeIf { app.updates.possible },
             )
         }
     HomeScreen(
@@ -159,6 +164,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
         passing.questions,
         passing.traffic,
         archived,
+        newer = update.offer != null,
+        renewed = renewed,
     )
 }
 

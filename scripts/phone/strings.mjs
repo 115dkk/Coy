@@ -351,7 +351,10 @@ export function files() {
   const entries = (plural) =>
     settings
       .filter(([, name]) => counts.get(name) === plural)
-      .map(([key, name]) => `        ${JSON.stringify(key).replaceAll('$', '\\$')} to R.${plural ? 'plurals' : 'string'}.${name},`);
+      .map(
+        ([key, name]) =>
+          `        ${JSON.stringify(key).replaceAll('$', '\\$')} to R.${plural ? 'plurals' : 'string'}.${name},`
+      );
   out.set(
     join(APP, 'app', 'src', 'main', 'kotlin', 'dev', 'dkk115', 'coy', 'words', 'SettingWords.kt'),
     `// ${HEAD}

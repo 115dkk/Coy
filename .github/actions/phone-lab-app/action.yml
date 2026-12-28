@@ -80,4 +80,4 @@ runs:
       shell: bash
       env:
         EVIDENCE: ${{ inputs.evidence }}
-      run: node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --app lab/coy-x86_64.apk --operator lab/operator.apk --device lab --evidence "$EVIDENCE/app"
+      run: node scripts/phone/lab.mjs --coyd lab/coyd --desktop lab/coy-desktop --app lab/coy-x86_64.apk --operator lab/operator.apk --device lab --older lab/renews-0.1.1.apk --newer lab/renews-0.1.2.apk --evidence "$EVIDENCE/app"

@@ -186,7 +186,8 @@ try {
   const work = join(root, 'work');
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', '설계 문서.md'), '# 설계');
-  const git = (...args) => execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args]);
+  const git = (...args) =>
+    execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args]);
   git('init', '-q', '-b', 'main');
   git('add', '.');
   git('commit', '-q', '-m', 'Begin');

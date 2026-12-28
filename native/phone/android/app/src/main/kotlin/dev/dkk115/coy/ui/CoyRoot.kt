@@ -46,13 +46,12 @@ import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.UprightHairline
-import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.AboutRoute
 import dev.dkk115.coy.ui.settings.ComputerRoute
 import dev.dkk115.coy.ui.settings.ConfigRoute
 import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
-import dev.dkk115.coy.ui.settings.versionWords
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.rememberNextTask
 import dev.dkk115.coy.ui.theme.Coy
@@ -229,7 +228,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     Place.About -> {
-                        AboutScreen(versionWords(), { places.go(Place.License(it)) }, places::back, knock = DevDoor.knock())
+                        AboutRoute(app, places)
                     }
 
                     is Place.License -> {

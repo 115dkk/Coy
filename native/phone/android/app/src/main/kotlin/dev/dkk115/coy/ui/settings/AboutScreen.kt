@@ -52,15 +52,27 @@ enum class Licence(
     Fonts("SIL Open Font License 1.1", R.raw.desktop_fonts_ofl_1_1),
 }
 
-/** What Coy is, which version this is, and what it is made of. [knock]: the way in for developers, in a debug build. */
+/**
+ * What Coy is, which version this is, and what it is made of. [knock]: the way in for developers, in a debug build. [updating]: null in an app
+ * that does not renew itself.
+ */
 @Composable
-fun AboutScreen(version: String, onLicence: (Licence) -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier, knock: Modifier = Modifier) {
+fun AboutScreen(
+    version: String,
+    onLicence: (Licence) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    knock: Modifier = Modifier,
+    updating: Updating? = null,
+    updates: UpdateActions = UpdateActions(),
+) {
     SettingsPage(text(R.string.about), onBack, modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             CoyMark(Modifier.padding(bottom = 4.dp).size(40.dp))
             Text(text(R.string.welcome_what), style = Type.reading)
         }
         Lines({ Line(text(R.string.version), knock, under = version) })
+        if (updating != null) UpdateGroup(updating, updates)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text(R.string.licenses), color = Coy.colors.muted, style = Type.label)
             Lines(*Licence.entries.map { one -> @Composable { Line(one.title) { onLicence(one) } } }.toTypedArray())

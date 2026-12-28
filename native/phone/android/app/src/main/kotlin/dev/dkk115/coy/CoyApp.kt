@@ -251,6 +251,8 @@ open class CoyApp : Application() {
         lock.back()
         network.look()
         cores.wake()
+        notifications.takeRenewed()
+        updates.returned()
         updates.seen()
     }
 

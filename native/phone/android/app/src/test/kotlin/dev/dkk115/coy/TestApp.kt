@@ -24,6 +24,7 @@ import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.smallPicture
+import dev.dkk115.coy.update.Updates
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,10 @@ class TestApp : CoyApp() {
     fun opens() = yes()
 
     val fakeDesk = FakeDesk()
+
+    /** What a test puts in the place of GitHub and of Android's installer, before the first screen is there. */
+    var renews: (() -> Updates)? = null
+    override val updates by lazy { renews?.invoke() ?: super.updates }
 
     /** At once, so that a test sees what comes of it. A core that really runs reads its notes where the app does. */
     override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk

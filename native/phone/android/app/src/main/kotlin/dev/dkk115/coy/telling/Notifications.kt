@@ -62,6 +62,9 @@ enum class Kind(val id: String, val title: Int, val importance: Int) {
     /** Files have come, or did not get through. */
     Came("came", R.string.channel_came, NotificationManager.IMPORTANCE_DEFAULT),
 
+    /** The app is a newer one now. */
+    Renewed("renewed", R.string.updates, NotificationManager.IMPORTANCE_DEFAULT),
+
     /** Files are on their way: as quiet as the next one, which it stands in for. */
     Passing("passing", R.string.channel_passing, NotificationManager.IMPORTANCE_LOW),
 
@@ -136,7 +139,7 @@ class Notifications(
                 Kind.Requests -> R.string.note_request
                 Kind.Questions -> R.string.note_question
                 Kind.Failed -> (note as Note.Failed).name
-                Kind.Ended, Kind.Staying, Kind.Files, Kind.Came, Kind.Passing -> R.string.note_ended
+                Kind.Ended, Kind.Staying, Kind.Files, Kind.Came, Kind.Renewed, Kind.Passing -> R.string.note_ended
             }
         return builder(kind).setContentTitle(resources.text(what)).setContentIntent(opens(note.place, note.tag)).setAutoCancel(note !is Note.Asks)
     }
@@ -298,6 +301,15 @@ class Notifications(
     /** What the service shows ([staying], [files]), another way. */
     fun stay(notification: Notification) = manager.notify(STAYING, notification)
 
+    /** The update has ended the app, and Android does not start it again: this is the way back into it. */
+    fun renewed(version: String) {
+        val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val words = resources.text(R.string.update_done, version)
+        manager.notify(RENEWED, builder(Kind.Renewed).setContentTitle(words).setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    fun takeRenewed() = manager.cancel(RENEWED)
+
     // Files. Their names are words too, so nothing of them stands on a locked phone when the app has a lock.
 
     override fun put(note: FileNote, quietly: Boolean) = manager.notify(note.tag, FILE, note.drawn(quietly))
@@ -445,6 +457,7 @@ class Notifications(
         const val STAYING = 1
         private const val NOTE = 2
         private const val FILE = 3
+        private const val RENEWED = 4
         private const val PARTS = 1_000
         private const val QUIET = "quiet"
         private const val LINES = 6

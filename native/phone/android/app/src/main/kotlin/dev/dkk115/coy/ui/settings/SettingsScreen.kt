@@ -71,9 +71,13 @@ data class SettingsActions(
     val stay: (Boolean) -> Unit = {},
     val receiving: () -> Unit = {},
     val about: () -> Unit = {},
+    val updates: UpdateActions = UpdateActions(),
 )
 
-/** [lockable]: the phone has a lock of its own, which the app's needs. [notes]: the phone lets the app show notifications. */
+/**
+ * [lockable]: the phone has a lock of its own, which the app's needs. [notes]: the phone lets the app show notifications. [updating]: a newer
+ * version stands above everything else.
+ */
 @Composable
 fun SettingsScreen(
     computers: List<ComputerLine>,
@@ -86,9 +90,11 @@ fun SettingsScreen(
     actions: SettingsActions,
     modifier: Modifier = Modifier,
     asking: Asking = Asking.OnMobile,
+    updating: Updating? = null,
 ) {
     val colors = Coy.colors
     SettingsPage(text(R.string.settings), actions.back, modifier) {
+        if (updating?.state?.offer != null) UpdateCard(updating, actions.updates)
         Group(text(R.string.computers_name)) {
             val add = @Composable { Line(text(R.string.add_computer), icon = Icons.Plus, tint = colors.accent, leads = false, onClick = actions.connect) }
             val each = computers.map { one -> @Composable { Line(one.name, under = one.state, more = one.last) { actions.computer(one.id) } } }

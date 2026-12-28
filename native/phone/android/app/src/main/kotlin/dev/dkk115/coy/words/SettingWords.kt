@@ -366,7 +366,7 @@ internal val SETTINGS: Map<String, Int> =
         "Unavailable" to R.string.core_unavailable,
         "Up to {{size}}" to R.string.core_up_to_size,
         "Up to {{size}} (default)" to R.string.core_up_to_size_default,
-        "Update" to R.string.core_update,
+        "Update" to R.string.update_now,
         "Use quiet hours" to R.string.core_use_quiet_hours,
         "Use the second judge's" to R.string.core_use_the_second_judge_s,
         "Use the system setting" to R.string.core_use_the_system_setting,
