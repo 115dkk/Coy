@@ -1116,7 +1116,7 @@
   "Push this branch for the first time": "首次推送此分支",
   "Pushing…": "正在推送…",
   "Put everything back": "全部放回",
-  "Put into the message": "在消息中提及",
+  "Put into the message": "插入到消息中",
   "Quit Mixdog, including its background service, then try again.": "请退出 Mixdog 并停止其后台服务，然后再试一次。",
   "Quit Mixdog, then try again.": "请退出 Mixdog 后再试一次。",
   "Quit Mixdog, then try again. If it is closed, check that Coy can read Mixdog's folder.": "请退出 Mixdog 后再试一次。如果已经退出，请检查 Coy 能否读取 Mixdog 的文件夹。",
