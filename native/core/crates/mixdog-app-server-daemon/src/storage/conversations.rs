@@ -255,6 +255,9 @@ impl ConversationKeeper {
         found.paths.extend(ending.iter().map(|id| self.data.join("sessions").join(id)));
         found.beside = refs.only_of(&ending).iter().map(|(_, bytes)| bytes.next_multiple_of(UNIT)).sum();
         for id in ids {
+            if mixdog_core_goal::goal::state::is_session_id(id) {
+                found.paths.push(self.data.join("side-chats").join(format!("{id}.json")));
+            }
             let segment = safe_segment(id);
             if !refs.others_name_results(&segment_key(&segment), Some(id)) {
                 found.paths.push(self.data.join("tool-results").join(segment));
@@ -369,7 +372,7 @@ impl Keeper for ConversationKeeper {
         "c"
     }
     fn roots(&self) -> &'static [&'static str] {
-        &["sessions", "sessions-rewrite", "blobs", "tool-results"]
+        &["sessions", "sessions-rewrite", "blobs", "tool-results", "side-chats"]
     }
     fn names_refs(&self) -> bool {
         true

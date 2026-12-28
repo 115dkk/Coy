@@ -44,6 +44,7 @@ mod prefs;
 mod pulls;
 pub mod search_view;
 pub mod side;
+pub mod side_chat;
 pub mod terminal;
 pub mod watch;
 
@@ -201,6 +202,28 @@ pub(crate) fn show_terminal(window: &mut Window, cx: &mut App) {
         }
         terminal::summon(&folder, window, cx);
     });
+}
+
+/// Shows the chat beside the conversation that is looked at, and gives it the keys. A new task that has not begun has none.
+pub(crate) fn open_side_chat(window: &mut Window, cx: &mut App) {
+    later(window, cx, Workbench::open_side_chat);
+}
+
+/// The same by its shortcut, which leads back to the message when it is pressed in there.
+pub(crate) fn turn_to_side_chat(window: &mut Window, cx: &mut App) {
+    later(window, cx, |workbench, window, cx| {
+        let key = workbench.here.as_ref().and_then(side_chat::key_beside);
+        if key.is_some() && workbench.pane_here().is_some_and(|pane| pane.read(cx).has_focus(window, cx) && pane.read(cx).shown(cx) == key) {
+            workbench.reveal_conversation(window, cx);
+            return cx.emit(WorkbenchEvent::Conversation);
+        }
+        workbench.open_side_chat(window, cx);
+    });
+}
+
+/// Takes away what lies over the conversation, for something that is about to be written into its field.
+pub(crate) fn reveal_conversation(window: &mut Window, cx: &mut App) {
+    later(window, cx, Workbench::reveal_conversation);
 }
 
 pub(crate) fn toggle_pane(window: &mut Window, cx: &mut App) {
@@ -594,6 +617,14 @@ impl Workbench {
         }
     }
 
+    fn open_side_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(folder) = self.here.clone()
+            && let Some(key) = side_chat::key_beside(&folder)
+        {
+            self.open(&folder, Open::keep(key), window, cx);
+        }
+    }
+
     /// Hides the pane and shows it again as it was. One without a document offers what can be opened.
     fn toggle_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(folder) = self.here.clone() else { return };
@@ -902,6 +933,13 @@ pub fn pane_toggle(app: &AppTheme, cx: &App) -> Option<AnyElement> {
     let workbench = workbench(cx)?;
     workbench.read(cx).here.as_ref()?;
     Some(pane_button(workbench.read(cx).pane_open(cx), app, cx).into_any_element())
+}
+
+/// The button that opens the chat beside the conversation, for the same place; `None` for a new task, and without a folder.
+pub fn side_chat_button(app: &AppTheme, cx: &App) -> Option<AnyElement> {
+    here(cx).as_ref().and_then(side_chat::key_beside)?;
+    let label = with_keys(t(cx, "Side chat"), side_chat::OPEN);
+    Some(side::band_button("open-side-chat", side_chat::icon(), label, app).on_click(|_, window, cx| open_side_chat(window, cx)).into_any_element())
 }
 
 fn pane_button(open: bool, app: &AppTheme, cx: &App) -> Stateful<Div> {

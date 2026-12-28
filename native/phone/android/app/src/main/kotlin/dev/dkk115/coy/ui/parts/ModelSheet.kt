@@ -60,6 +60,10 @@ data class ModelField(
     val refused: Boolean = false,
     /** Whether ultracode is on; null where it cannot be had, or where nobody knows. */
     val ultracode: Boolean? = null,
+    /** What the choice is called that leaves the model to Coy, where that is not the default of new tasks. No effort is asked for then. */
+    val byCoy: String? = null,
+    /** What there is to know of that choice and the others, above them. */
+    val about: List<String> = emptyList(),
 ) {
     val holds: ModelChoice? get() = chosen ?: usual
 }
@@ -115,20 +119,27 @@ private const val FEW = 12
 
 /**
  * First the provider, then its model, and then how much that is to think, where it can be told. It opens at the provider in use: another of
- * its models, or another effort, is what is wanted most.
+ * its models, or another effort, is what is wanted most. Where the choice can be Coy's it opens before the providers, for that comes first.
  */
 @Composable
 internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAgain: () -> Unit, onUltracode: (Boolean) -> Unit = {}) {
     val all = (field.models as? ModelsRead.Known)?.all
     if (all.isNullOrEmpty()) {
-        Choosing(text(R.string.model)) { item("none") { Instead(field.models, onAgain) } }
+        Choosing(text(R.string.model)) {
+            if (field.byCoy != null) told(field)
+            byCoy(field, onPick)
+            item("none") { Instead(field.models, onAgain) }
+        }
         return
     }
     val holds = field.holds
     // Empty: the page of the providers, which the person has gone back to.
     var provider by rememberSaveable { mutableStateOf<String?>(null) }
     var model by rememberSaveable { mutableStateOf<String?>(null) }
-    val first = remember(all) { all.find { it.provider == holds?.provider }?.provider ?: all.singleOrNull()?.provider }
+    val first =
+        remember(all, field.byCoy == null) {
+            if (field.byCoy != null) null else all.find { it.provider == holds?.provider }?.provider ?: all.singleOrNull()?.provider
+        }
     val group = all.find { it.provider == (provider ?: first) }
     val one = group?.models?.find { it.id == model }
     when {
@@ -138,8 +149,8 @@ internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAga
 
         one == null -> {
             val back = { provider = "" }
-            ModelsOf(group, field, back.takeIf { all.size > 1 || field.usual != null }, onUltracode) {
-                if (it.efforts.isEmpty()) onPick(ModelChoice(group.provider, it.id)) else model = it.id
+            ModelsOf(group, field, back.takeIf { all.size > 1 || field.usual != null || field.byCoy != null }, onUltracode) {
+                if (it.efforts.isEmpty() || field.byCoy != null) onPick(ModelChoice(group.provider, it.id)) else model = it.id
             }
         }
 
@@ -151,9 +162,10 @@ internal fun ModelPages(field: ModelField, onPick: (ModelChoice?) -> Unit, onAga
 
 @Composable
 private fun Providers(all: List<ModelGroup>, field: ModelField, onPick: (ModelChoice?) -> Unit, onUltracode: (Boolean) -> Unit, onProvider: (String) -> Unit) {
-    Choosing(text(R.string.providers)) {
+    Choosing(text(if (field.byCoy == null) R.string.providers else R.string.model)) {
         told(field)
         ultracode(field, onUltracode)
+        byCoy(field, onPick)
         field.usual?.let { usual ->
             item("usual") { Option(text(R.string.model_usual), all.nameOf(usual), field.chosen == null, Rounded, InList) { onPick(null) } }
         }
@@ -223,6 +235,13 @@ private fun LazyListScope.ultracode(field: ModelField, onChange: (Boolean) -> Un
         SwitchLine(text(R.string.ultracode), text(R.string.ultracode_does), on, onChange, Rounded)
         Hairline(Modifier.padding(horizontal = InList, vertical = 4.dp))
     }
+}
+
+/** The choice that leaves the model to Coy, and what there is to know of choosing at all. */
+private fun LazyListScope.byCoy(field: ModelField, onPick: (ModelChoice?) -> Unit) {
+    val name = field.byCoy ?: return
+    items(field.about) { Text(it, Modifier.padding(horizontal = InList).padding(bottom = 8.dp), color = Coy.colors.muted, style = Type.body.breaking) }
+    item("free") { Option(name, null, field.chosen == null, Rounded, InList) { onPick(null) } }
 }
 
 /** What has become of the choice, over all that can be chosen. */

@@ -71,12 +71,14 @@ mod rail;
 mod runs;
 mod sent_files;
 mod session_panel;
+mod side_chat;
 mod task_folders;
 mod ultracode_switch;
 mod update_mark;
 mod was_open;
 mod ways_on;
 
+pub use side_chat::{conversation_title, put_into_message, show_providers};
 pub use task_folders::{
     delete_task_folder, folder_settings_changed, go_on_with, look_at_project, open_session, open_worked_session, session_in, title_of_folder, worker_of,
 };
@@ -956,6 +958,7 @@ impl Shell {
             ComposerEvent::PickFolder => this.pick_folder(composer.clone(), window, cx),
             ComposerEvent::Place(place) => this.set_place(composer, place.clone(), window, cx),
             ComposerEvent::Ultracode => this.switch_ultracode(composer, cx),
+            ComposerEvent::SideChat(question) => this.ask_beside(composer, question.clone(), window, cx),
             ComposerEvent::NewTask => this.new_task(window, cx),
             ComposerEvent::Archived => {
                 this.in_archive = true;
@@ -1791,7 +1794,7 @@ impl Shell {
                 .tooltip(move |window, cx| Tooltip::new(new_task.clone()).build(window, cx))
                 .on_click(cx.listener(|this, _, window, cx| this.new_task(window, cx))),
         );
-        strip.child(div().flex_1()).children(workbench::pane_toggle(app, cx))
+        strip.child(div().flex_1()).children(workbench::side_chat_button(app, cx)).children(workbench::pane_toggle(app, cx))
     }
 
     /// The core link's state (ConnectionStatusBanner.tsx `CoreLinkStatus`): hidden while ready; Connection lost says

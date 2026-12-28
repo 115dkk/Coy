@@ -40,6 +40,7 @@ import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SideState
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Inside
@@ -526,6 +527,48 @@ class RealCoreTest {
         assertTrue(app.cores.computers.value.isEmpty())
     }
 
+    private fun write(words: String) {
+        rule.onNode(hasSetTextAction()).performTextInput(words)
+        settle()
+        rule.onNodeWithContentDescription("보내기").performClick()
+    }
+
+    /** While the task waits for its leave, the chat beside it is asked, stopped, asked again and cleared, and its line leads to the request. */
+    private fun askBeside() {
+        val ref = app.cores.computers.value.single().sessions.single().ref
+        val chat = { app.cores.sideChat(ref).value }
+        val before = app.cores.conversation(ref).value.rows
+        rule.onNodeWithContentDescription("사이드 채팅 열기").performClick()
+        until("who answers") { chat().answers != null && shows("작업에 대한 질문") }
+        assertTrue("the task waits", shows("승인 대기 중"))
+        picture("side-empty")
+        write("Side question 하나")
+        until("the first answer") { shows("Beside the task.") && !chat().isAnswering }
+        write("Side question 둘")
+        rule.onNodeWithContentDescription("중지").performClick()
+        until("that it is stopped") { shows("중지됨") }
+        assertEquals(listOf(SideState.Done, SideState.Stopped), chat().exchanges.map { it.state })
+        picture("side-stopped")
+        rule.onNodeWithText("다시 시도").performClick()
+        until("the third answer") { chat().exchanges.map { it.state } == listOf(SideState.Done, SideState.Stopped, SideState.Done) }
+        until("it on the screen") { rule.onAllNodesWithText("Beside the task.").fetchSemanticsNodes().size == 2 && offers("보내기") }
+        picture("side-three")
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("지우기").performClick()
+        settle()
+        rule.onAllNodesWithText("지우기").onLast().performClick()
+        until("nothing left") { chat().exchanges.isEmpty() && shows("작업에 대한 질문") }
+        rule.onNodeWithText("승인 대기 중", substring = true).performClick()
+        until("the request itself") { shows("명령어 실행 승인") }
+        repeat(2) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
+        until("the conversation") { shows("허용") }
+        assertEquals("nothing of it is in the conversation", before, app.cores.conversation(ref).value.rows)
+    }
+
     private fun converse() {
         until("the computer") { app.cores.computers.value.single().run { there && known } }
         picture("home")
@@ -535,6 +578,7 @@ class RealCoreTest {
         until("the request") { shows("허용") }
         until("the steps") { shows("단계 3개 중 0개 완료, 명령 실행하기") }
         picture("asked")
+        askBeside()
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         settle()
         rule.onNodeWithText("허용").performTouchInput { click() }

@@ -103,6 +103,23 @@ async fn a_periods_cost_is_split_by_what_it_was_for_and_an_agent_belongs_to_the_
 }
 
 #[tokio::test]
+async fn a_side_chat_costs_its_conversation_but_is_not_a_conversation_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut conn, reader) = ledger(dir.path());
+    append_batch(&mut conn, &[record(1, "talk", "", "lead", 0.5), record(2, "talk", "", "side-chat", 0.1)]).unwrap();
+    let now = NOON_JAN_1 + 1_000;
+    for view in ["7d", "hour"] {
+        let stats = reader.usage_stats(options(json!({ "view": view })), now).await.unwrap();
+        assert_eq!(parts(&stats), [("conversation", 0.5), ("agent", 0.0), ("other", 0.1)], "{view}");
+        assert_adds_up(&stats);
+        let page = reader.usage_stats(options(json!({ "view": view, "page": 0 })), now).await.unwrap();
+        assert_eq!(rows(&page), [("talk", 0.6)], "{view}");
+        let talk = reader.usage_stats(options(json!({ "view": view, "source": "conversation" })), now).await.unwrap();
+        assert_eq!(round(&talk["totals"]["costUsd"]), 0.5, "{view}");
+    }
+}
+
+#[tokio::test]
 async fn a_historical_days_usage_of_unknown_purpose_is_in_the_last_part() {
     let dir = tempfile::tempdir().unwrap();
     let (mut conn, reader) = ledger(dir.path());

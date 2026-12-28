@@ -191,7 +191,7 @@ class Updates internal constructor(
                         checkApk(file, one, packages)
                     }
                     if (!inSight()) {
-                        current.value = Update.Ready(one)
+                        rest(Update.Ready(one))
                         return@launch
                     }
                     current.value = Update.Installing(one)
@@ -202,16 +202,16 @@ class Updates internal constructor(
                     if (!withContext(disk) { kept.edit().putString("pressed", one.version).commit() }) throw Failed(Trouble.NoRoom)
                     if (!inSight()) {
                         abandon()
-                        current.value = Update.Ready(one)
+                        rest(Update.Ready(one))
                         return@launch
                     }
                     installer.commit(id)
                 } catch (cancelled: CancellationException) {
-                    current.value = Update.Found(one)
+                    rest(Update.Found(one))
                     throw cancelled
                 } catch (failure: Exception) {
                     if (download?.isCancelled == true) {
-                        current.value = Update.Found(one)
+                        rest(Update.Found(one))
                         return@launch
                     }
                     abandon()
@@ -221,10 +221,16 @@ class Updates internal constructor(
                             failure is IOException && failure.noRoom() -> Trouble.NoRoom
                             else -> Trouble.Refused
                         }
-                    current.value = Update.Found(one, why)
+                    rest(Update.Found(one, why))
                 }
             }
         download?.start()
+    }
+
+    /** The download ends with this. Whoever sees it may press again at once, before the job has returned. */
+    private fun rest(at: Update) {
+        download = null
+        current.value = at
     }
 
     /** Ends the download, or the wait for the leave to install. */

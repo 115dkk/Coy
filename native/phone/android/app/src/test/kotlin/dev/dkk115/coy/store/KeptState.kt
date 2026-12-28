@@ -110,6 +110,7 @@ internal fun says(app: KeptApp) = with(app) {
                 "task" to drafts.task().text.toString(),
                 "home" to drafts.message(home).text.toString(),
                 "work" to drafts.message(work).text.toString(),
+                "side" to drafts.sideChat(work).text.toString(),
                 "answer" to drafts.answer(question, 1).text.toString(),
             ),
         "outbox" to JSONArray(outbox.all.value.map { it.says() }),

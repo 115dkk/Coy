@@ -30,6 +30,7 @@ import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Shelf
+import dev.dkk115.coy.model.SideChat
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Step
 import dev.dkk115.coy.model.Tone
@@ -71,6 +72,11 @@ import dev.dkk115.coy.model.Returned as ModelReturned
 import dev.dkk115.coy.model.ReturnedFile as ModelReturnedFile
 import dev.dkk115.coy.model.Run as ModelRun
 import dev.dkk115.coy.model.SentFile as ModelSentFile
+import dev.dkk115.coy.model.SideAnswerer as ModelSideAnswerer
+import dev.dkk115.coy.model.SideExchange as ModelSideExchange
+import dev.dkk115.coy.model.SideState as ModelSideState
+import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
+import dev.dkk115.coy.model.SideWhy as ModelSideWhy
 import dev.dkk115.coy.model.StartContext as ModelStartContext
 import dev.dkk115.coy.model.StartItem as ModelStartItem
 import dev.dkk115.coy.model.StartPart as ModelStartPart
@@ -87,6 +93,60 @@ import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
+
+internal fun SideTrouble.toModel() = ModelSideTrouble(
+    when (why) {
+        SideWhy.NO_CONVERSATION -> ModelSideWhy.NoConversation
+        SideWhy.NO_MODEL -> ModelSideWhy.NoModel
+        SideWhy.BUSY -> ModelSideWhy.Busy
+        SideWhy.TOO_LONG -> ModelSideWhy.TooLong
+        SideWhy.OTHER_VERSION -> ModelSideWhy.OtherVersion
+        SideWhy.UNREACHABLE -> ModelSideWhy.Unreachable
+        SideWhy.CUT_OFF -> ModelSideWhy.CutOff
+        SideWhy.NO_WORDS -> ModelSideWhy.NoWords
+        SideWhy.OTHER -> ModelSideWhy.Other
+    },
+    detail,
+)
+
+private fun SideExchange.toModel() = ModelSideExchange(
+    id,
+    question,
+    askedAt,
+    answer,
+    when (state) {
+        SideState.RUNNING -> ModelSideState.Running
+        SideState.DONE -> ModelSideState.Done
+        SideState.STOPPED -> ModelSideState.Stopped
+        SideState.FAILED -> ModelSideState.Failed
+    },
+    trouble?.toModel(),
+    model,
+)
+
+private fun SideAnswerer.toModel() = ModelSideAnswerer(choice.toModel(), name)
+
+internal fun PhoneUpdate.SideChat.applyTo(before: SideChat): SideChat {
+    val next = if (reset) ArrayList() else ArrayList(before.exchanges)
+    for (edit in edits) {
+        when (edit) {
+            is SideEdit.Splice -> next.splice(edit.at.place(), edit.remove.place(), edit.insert.map { it.toModel() })
+            is SideEdit.Replace -> next.replace(edit.at.place(), edit.item.toModel()) { it.id }
+        }
+    }
+    return SideChat(
+        exchanges = next.onlyOnce { it.id },
+        sending = info.sending,
+        isRead = info.isRead,
+        supported = info.supported,
+        trouble = info.trouble?.toModel(),
+        answers = info.answers?.toModel(),
+        chosen = info.chosen?.toModel(),
+        tokens = info.tokens,
+        cached = info.cached,
+        refused = before.refused,
+    )
+}
 
 internal fun TurnChanges.toModel() = ModelTurnChanges(checkpoint, files.map { it.toModel() }, canUndo, canReapply)
 

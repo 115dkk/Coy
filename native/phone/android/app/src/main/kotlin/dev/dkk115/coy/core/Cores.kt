@@ -22,6 +22,8 @@ import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SettingsAnswer
 import dev.dkk115.coy.model.Shelf
+import dev.dkk115.coy.model.SideChat
+import dev.dkk115.coy.model.SideRefused
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
@@ -54,6 +56,8 @@ import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.SettingChange as Change
+import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
+import dev.dkk115.coy.model.SideWhy as ModelSideWhy
 import dev.dkk115.coy.model.SkillName as ModelSkillName
 import dev.dkk115.coy.model.UndoTold as ModelUndoTold
 import dev.dkk115.coy.model.WentBack as ModelWentBack
@@ -118,6 +122,9 @@ class Cores(
         /** When its lists last had to be read anew, because they would have been wrong. */
         val broken = ArrayDeque<Long>()
 
+        /** The version of Coy there that turned out to have no side chats. Another one may have them. */
+        @Volatile var withoutSideChat: String? = null
+
         val files = MutableStateFlow<Files>(Files.Opening)
 
         /** The files are being opened. Whoever does not want them any more takes this away, and they are closed as soon as they are there. */
@@ -140,6 +147,9 @@ class Cores(
 
     private class Followed(val state: MutableStateFlow<Conversation>, var followers: Int = 0, var leaving: Job? = null) {
         @Volatile var opened = false
+        val side = MutableStateFlow(SideChat())
+        var watching = 0
+        var subscribed = false
     }
 
     private val held = LinkedHashMap<String, Held>()
@@ -166,6 +176,9 @@ class Cores(
 
     /** Told of a message that comes back because another device stopped its turn before anything came of it. Set it before [add]. */
     var onGivenBack: (SessionRef, String) -> Unit = { _, _ -> }
+
+    /** Returns a question once, whether or not anybody still looks at the chat. */
+    var onSideRefused: (SessionRef, String) -> Unit = { _, _ -> }
 
     /** Shows what an earlier run of the app knew of a computer. The way to it comes with [add]. */
     fun expect(computer: Computer) = shown.update { all ->
@@ -277,7 +290,10 @@ class Cores(
         change(id) { copy(link = one.seen(Link.Connecting())) }
         // What is followed is told anew by the new connection.
         val open = followed.filterKeys { it.computer == id }
-        open.values.forEach { it.opened = false }
+        open.values.forEach {
+            it.opened = false
+            it.subscribed = false
+        }
         scope.launch {
             before?.let { end(it) }
             val told = Told(id, one, mirror, generation)
@@ -489,6 +505,7 @@ class Cores(
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
                             link = one.seen(mirror.link),
+                            sideChat = (mirror.link as? Link.Online)?.let { it.version != one.withoutSideChat } ?: sideChat,
                             lastThere =
                                 if (left) {
                                     now()
@@ -521,6 +538,21 @@ class Cores(
                 is PhoneUpdate.ConversationEnded -> {
                     mirror.closes(update.session)
                     followed[SessionRef(id, update.session)]?.state?.update { it.copy(state = Reading.Gone) }
+                }
+
+                is PhoneUpdate.SideChat -> {
+                    followed[SessionRef(id, update.session)]?.side?.update { update.applyTo(it) }
+                    if (!update.info.supported) {
+                        one.withoutSideChat = (mirror.link as? Link.Online)?.version
+                        change(id) { copy(sideChat = false) }
+                    }
+                }
+
+                is PhoneUpdate.SideRefused -> {
+                    val ref = SessionRef(id, update.session)
+                    val refused = SideRefused(update.question, update.trouble.toModel())
+                    followed[ref]?.side?.update { it.copy(refused = refused, sending = it.sending.takeIf { sent -> sent != update.question }) }
+                    onSideRefused(ref, update.question)
                 }
 
                 is PhoneUpdate.GivenBack -> {
@@ -593,6 +625,56 @@ class Cores(
 
     private fun one(ref: SessionRef) = followed.getOrPut(ref) { Followed(MutableStateFlow(Conversation(ref))) }
 
+    /** The side chat has its own flow: its answer streams without changing [conversation]. */
+    fun sideChat(ref: SessionRef): StateFlow<SideChat> = one(ref).side
+
+    /** Keeps the conversation open for its feed too. Pair each call with [unwatchSideChat]. */
+    fun watchSideChat(ref: SessionRef) {
+        val it = one(ref)
+        if (++it.watching != 1) return
+        follow(ref)
+        if (it.subscribed) synchronized(held) { held[ref.computer] }?.connection?.watchSideChat(ref.session)
+    }
+
+    fun unwatchSideChat(ref: SessionRef) {
+        val it = followed[ref] ?: return
+        if (it.watching == 0 || --it.watching != 0) return
+        if (it.subscribed) synchronized(held) { held[ref.computer] }?.connection?.unwatchSideChat(ref.session)
+        leave(ref)
+    }
+
+    /** Reads the side chat once more, for whoever could not and still looks. */
+    fun readSideChatAgain(ref: SessionRef) {
+        val it = followed[ref] ?: return
+        if (it.watching > 0 && it.subscribed) synchronized(held) { held[ref.computer] }?.connection?.watchSideChat(ref.session)
+    }
+
+    /**
+     * Puts a question to the side chat of a conversation that is open here, whether anybody watches the chat yet or not. A refused one goes
+     * back to the draft by [onSideRefused], never by the outbox.
+     */
+    fun askBeside(ref: SessionRef, question: String) {
+        val it = one(ref)
+        val connection = synchronized(held) { held[ref.computer] }?.connection
+        if (connection == null || !it.subscribed) {
+            val trouble = ModelSideTrouble(ModelSideWhy.Unreachable)
+            it.side.update { chat -> chat.copy(refused = SideRefused(question, trouble)) }
+            onSideRefused(ref, question)
+            return
+        }
+        // It stands there at once: a second press asks nothing more.
+        it.side.update { chat -> chat.copy(refused = null, sending = question) }
+        connection.askBeside(ref.session, question)
+    }
+
+    suspend fun stopSideChat(ref: SessionRef): ModelSideTrouble? = asking { connection(ref.computer).stopSideChat(ref.session)?.toModel() }
+
+    suspend fun clearSideChat(ref: SessionRef): ModelSideTrouble? = asking { connection(ref.computer).clearSideChat(ref.session)?.toModel() }
+
+    /** The choice holds for every side chat on this computer. Null leaves it to Coy. */
+    suspend fun chooseSideModel(computer: String, choice: ModelChoice?): ModelSideTrouble? =
+        asking { connection(computer).chooseSideModel(choice?.toCore())?.toModel() }
+
     /** Somebody looks at the conversation until they [leave]. */
     fun follow(ref: SessionRef) {
         val it = one(ref)
@@ -615,6 +697,7 @@ class Cores(
             scope.launch {
                 delay(LINGER)
                 it.opened = false
+                it.subscribed = false
                 synchronized(held) { held[ref.computer] }?.let { one ->
                     one.mirror.closes(ref.session)
                     one.connection?.closeConversation(ref.session)
@@ -637,10 +720,15 @@ class Cores(
         val connection = one.connection ?: return
         it.opened = true
         it.state.update { conversation -> conversation.copy(state = Reading.Opening) }
+        it.subscribed = false
         one.mirror.opens(ref.session)
         scope.launch {
             try {
                 connection.openConversation(ref.session)
+                if (one.connection === connection && it.opened) {
+                    it.subscribed = true
+                    if (it.watching > 0) connection.watchSideChat(ref.session)
+                }
             } catch (_: PhoneFailure.Closed) {
                 // The computer says why it is away.
                 it.opened = false

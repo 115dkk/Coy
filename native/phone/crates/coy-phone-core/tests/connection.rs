@@ -8,6 +8,7 @@ mod contract;
 mod goals;
 mod going_back;
 mod settings;
+mod side_chat;
 
 use std::future::Future;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -168,6 +169,11 @@ struct App {
     back: Vec<String>,
     ended: Vec<String>,
     state: ConversationState,
+    main_updates: usize,
+    side: Option<coy_phone_core::SideInfo>,
+    exchanges: Vec<coy_phone_core::SideItem>,
+    replaced: bool,
+    refused: Vec<coy_phone_core::presentation::side_chat::Refused>,
 }
 
 fn edit<T, U>(list: &mut Vec<U>, edits: Vec<Edit<T>>, show: impl Fn(T) -> U) {
@@ -191,6 +197,11 @@ impl App {
             back: vec![],
             ended: vec![],
             state: ConversationState::default(),
+            main_updates: 0,
+            side: None,
+            exchanges: vec![],
+            replaced: false,
+            refused: vec![],
         }
     }
 
@@ -204,10 +215,24 @@ impl App {
             }
             Some(Update::Requests(requests)) => self.requests = requests,
             Some(Update::Conversation { edits, state, .. }) => {
+                self.main_updates += 1;
                 edit(&mut self.rows, edits, |row| row);
                 self.state = state.map_or_else(|| std::mem::take(&mut self.state), |state| *state);
             }
             Some(Update::ConversationEnded { session }) => self.ended.push(session),
+            Some(Update::SideChat { session, reset, edits, info }) => {
+                assert_eq!(session, "a");
+                if reset {
+                    self.exchanges.clear();
+                }
+                self.replaced = matches!(edits.as_slice(), [Edit::Replace { at: 0, .. }]);
+                edit(&mut self.exchanges, edits, |item| item);
+                self.side = Some(*info);
+            }
+            Some(Update::SideRefused { session, refused }) => {
+                assert_eq!(session, "a");
+                self.refused.push(refused);
+            }
             Some(Update::GivenBack { text, .. }) => self.back.push(text),
             None => return false,
         }

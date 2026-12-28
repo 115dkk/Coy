@@ -48,6 +48,7 @@ fn work(kind: &str) -> Option<&'static str> {
         "session-title" => Some("Session title"),
         "native-web-search" => Some("Web search"),
         "cache-warm" => Some("Cache warm-up"),
+        "side-chat" => Some("Side chat"),
         _ => Some("Background task"),
     }
 }

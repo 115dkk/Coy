@@ -66,6 +66,8 @@ open class TestApp : CoyApp() {
     /** At once, so that a test sees what comes of it. A core that really runs reads its notes where the app does. */
     override val disk: CoroutineDispatcher get() = if (System.getProperty("coy.pairing") == null) Dispatchers.Unconfined else super.disk
 
+    override val making: CoroutineDispatcher get() = Dispatchers.Unconfined
+
     /** Robolectric's own ImageDecoder ends the whole run now and then when another thread uses it. */
     override val shots by lazy { Shots(Dispatchers.Unconfined) { smallPicture(it) } }
 

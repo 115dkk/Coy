@@ -36,6 +36,7 @@ use crate::v2::host::UiOpenRequestedParams;
 use crate::v2::host::VisualizeChangedParams;
 use crate::v2::host_notification::HostNotificationCloseParams;
 use crate::v2::relay_payload::UiRelayPayloadRefusedParams;
+use crate::v2::side_chat::SideChatUpdatedNotification;
 use crate::v2::thread::*;
 use crate::v2::ultracode::UltracodeRunUpdatedParams;
 
@@ -207,6 +208,8 @@ crate::notification_definitions! {
     ThreadUndoScopeUpdated => "thread/undoScope/updated" (ThreadSectionParams<String>) @thread,
     /// Section `ultracode`: the session's switch moved.
     ThreadUltracodeUpdated => "thread/ultracode/updated" (ThreadSectionParams<bool>) @thread,
+    /// A whole exchange beside the thread, or null after a clear. `sideChat/read` holds the history.
+    SideChatUpdated => "sideChat/updated" (SideChatUpdatedNotification) @thread,
     /// An ultracode run of the thread moved. News and not a section: `ultracode/list` holds the runs.
     UltracodeRunUpdated => "ultracode/run/updated" (UltracodeRunUpdatedParams) @thread,
     ThreadProviderAccountChanged => "thread/providerAccount/changed" (ThreadSectionParams<Option<ProviderAccountChange>>) @thread,

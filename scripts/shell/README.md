@@ -4,16 +4,20 @@ Run from the repository root with Node 22. Nothing is installed. On Linux, use B
 
 ```sh
 node scripts/shell/suite.mjs --shell bash=/bin/bash
-node --test scripts/shell/suite.test.mjs
+node --test scripts/shell/suite.test.mjs scripts/shell/tools.test.mjs
 ```
 
-On Windows the workflow [`shell`](../../.github/workflows/shell.yml) does it: it fetches the candidates and their tools by their hashes, runs the suite beside Git Bash and keeps the table and all results as an artifact. A shell is given as `--shell name=<bash.exe>,<folder>,…`, with its `sh.exe` beside it.
+On Windows the workflow [`shell`](../../.github/workflows/shell.yml) does it. It builds the shell that Coy brings along with `tools.mjs`, as a release does, runs the suite with it beside Git Bash and keeps the table and all results as an artifact. A shell is given as `--shell name=<bash.exe>,<folder>,…`, with its `sh.exe` beside it.
 
 The shell's folder comes first on `PATH`, then the listed folders, then Node and Windows. Git Bash is a comparison, not the source of the answers. The UNC check uses the runner's own `\\localhost\C$` share.
 
 Each case runs twice in fresh directories, with 25 seconds per attempt. We compare stdout, stderr and status, normalizing CRLF and temporary paths. A disagreement between runs is flaky. Failures and flakes exit 1 unless the shell has a `?` prefix or `known.json` gives a reason, for example `{"niubash":{"windows/crlf":"Does not read CRLF scripts yet"}}`.
 
 Timings (median of 40 starts, 200 external calls, 50 five-stage pipelines) and Windows probes are observations, not gates. Compare killing just the shell with closing its job, then check Ctrl+Break traps and status (73 for INT or TERM). CP949 bytes for `한글` are `C7-D1-B1-DB`.
+
+## What Coy brings along
+
+`node scripts/shell/tools.mjs --out <folder>` builds it on Linux: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [GoAWK](https://github.com/benhoyt/goawk), [jq](https://github.com/jqlang/jq) and [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools. awk and jq are changed in one place each, so that they end their lines with LF as scripts for Bash expect. The folder is the root that the shell sees: its `etc/fstab` makes `/tmp` the person's temporary folder, and `shell.json` names the hard links that whoever unpacks it has to make.
 
 ## Add a case
 

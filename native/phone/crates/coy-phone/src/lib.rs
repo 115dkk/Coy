@@ -11,6 +11,8 @@ mod going_back;
 mod reach;
 mod rows;
 mod settings;
+mod side_chat;
+pub use side_chat::{SideAnswerer, SideEdit, SideExchange, SideInfo, SideState, SideTrouble, SideWhy};
 mod types;
 pub use settings::{Confirms, Entry, Say, Setting, SettingChange, SettingKind, SettingOption, SettingsGroup, SettingsPage, SettingsRefused};
 
@@ -311,6 +313,35 @@ impl CoreConnection {
     pub async fn branch_off(&self, session: String, message: String) -> Result<Branch, PhoneFailure> {
         let connection = self.connection.clone();
         Ok(run(async move { connection.branch_off(&session, &message).await }).await?.into())
+    }
+
+    pub fn watch_side_chat(&self, session: String) {
+        self.connection.watch_side_chat(&session);
+    }
+
+    pub fn unwatch_side_chat(&self, session: String) {
+        self.connection.unwatch_side_chat(&session);
+    }
+
+    /// A refusal comes by the observer even if the screen has gone away.
+    pub fn ask_beside(&self, session: String, question: String) {
+        self.connection.ask_beside(&session, question);
+    }
+
+    pub async fn stop_side_chat(&self, session: String) -> Result<Option<SideTrouble>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { Ok(connection.stop_side_chat(&session).await.map(Into::into)) }).await
+    }
+
+    pub async fn clear_side_chat(&self, session: String) -> Result<Option<SideTrouble>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { Ok(connection.clear_side_chat(&session).await.map(Into::into)) }).await
+    }
+
+    pub async fn choose_side_model(&self, choice: Option<ModelChoice>) -> Result<Option<SideTrouble>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let choice = choice.map(|it| coy_phone_core::presentation::side_chat::SideModel { provider: it.provider, model: it.model });
+        run(async move { Ok(connection.choose_side_model(choice).await.map(Into::into)) }).await
     }
 
     pub async fn set_goal(&self, session: String, words: String, minutes: Option<u32>) -> Result<(), PhoneFailure> {

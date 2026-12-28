@@ -49,6 +49,8 @@ import dev.dkk115.coy.ui.parts.SmallChip
 import dev.dkk115.coy.ui.parts.UltracodeChip
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.largeText
+import dev.dkk115.coy.ui.side.Unasked
+import dev.dkk115.coy.ui.side.UnaskedLine
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
@@ -114,6 +116,8 @@ data class TaskField(
     val model: ModelField = ModelField(),
     /** What its first message can name. */
     val names: Names = Names(),
+    /** Why what is written did not go where it was meant to. */
+    val unasked: Unasked? = null,
 )
 
 @Immutable
@@ -136,21 +140,24 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
     val actions = task.actions
     var choosing by rememberSaveable { mutableStateOf<Choosable?>(null) }
     val close = { choosing = null }
-    Composer(
-        task.words,
-        text(R.string.what_to_do),
-        task.files,
-        actions.start,
-        modifier,
-        name = text(R.string.new_task),
-        goes = text(R.string.start),
-        keys = task.keys,
-        covered = choosing != null,
-        names = task.names.takeIf { task.computer.there },
-    ) { oneLine ->
-        Chips(task, oneLine) {
-            if (it == Choosable.Folder) actions.folders()
-            choosing = it
+    Column(modifier) {
+        if (task.unasked != null) UnaskedLine(task.unasked, Modifier.padding(bottom = 6.dp))
+        Composer(
+            task.words,
+            text(R.string.what_to_do),
+            task.files,
+            actions.start,
+            Modifier.weight(1f, fill = false),
+            name = text(R.string.new_task),
+            goes = text(R.string.start),
+            keys = task.keys,
+            covered = choosing != null,
+            names = task.names.takeIf { task.computer.there },
+        ) { oneLine ->
+            Chips(task, oneLine) {
+                if (it == Choosable.Folder) actions.folders()
+                choosing = it
+            }
         }
     }
     when (choosing) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.Doing
 import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Reading
@@ -119,6 +121,8 @@ import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.parts.name
 import dev.dkk115.coy.ui.parts.rememberNow
 import dev.dkk115.coy.ui.parts.roomOverKeyboard
+import dev.dkk115.coy.ui.side.Unasked
+import dev.dkk115.coy.ui.side.UnaskedLine
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Type
@@ -162,6 +166,10 @@ data class Talk(
     val undo: PendingUndo? = null,
     /** The last act on the goal was refused. */
     val goalRefused: Boolean = false,
+    /** The computer has side chats, as far as is known. */
+    val side: Boolean = false,
+    /** Why a question in the field did not go to the side chat. */
+    val unasked: Unasked? = null,
 ) {
     /** Nothing goes on in it, or waits: it can be put away. */
     val done: Boolean
@@ -213,6 +221,8 @@ data class TalkActions(
     /** Going back to a message, and on from it in a new conversation. */
     val returns: ReturnActions = ReturnActions(),
     val rename: (String) -> Unit = {},
+    /** To the chat beside the conversation. */
+    val side: () -> Unit = {},
 )
 
 /**
@@ -284,30 +294,35 @@ fun ConversationScreen(
     ) {
         if (roomOverKeyboard()) {
             val place = facts(talk.computer?.name?.takeIf { talk.several }, talk.folder?.let(::folderName)).map { it.copy(givesWay = true) }
-            TopBar(
-                talk.title,
-                text(R.string.back),
-                actions.back,
-                under = {
-                    val computer = talk.computer
-                    if (computer != null && !computer.there) {
-                        LinkLine(computer, lines = 2)
-                    } else {
-                        Facts(place, color = colors.muted, style = Type.meta, lines = 1)
-                    }
-                },
-                end = {
-                    UsageRing(about?.use, about?.plan, look)
-                    val further =
-                        listOfNotNull(
-                            Further(text(R.string.goal_set), Icons.Goal) { goal = true }.takeIf { talk.listed && there && aims == null },
-                            Further(text(R.string.changes), Icons.Changes) { actions.changes(null) }.takeIf { talk.folder != null && there },
-                            Further(text(R.string.rename_task), Icons.Pen) { renames = true }.takeIf { talk.listed && there },
-                            Further(text(R.string.archive), Icons.Archive) { actions.archive(talk.title) }.takeIf { talk.done },
-                        )
-                    OffersAct(further)
-                },
-            )
+            BoxWithConstraints {
+                TopBar(
+                    talk.title,
+                    text(R.string.back),
+                    actions.back,
+                    under = {
+                        val computer = talk.computer
+                        if (computer != null && !computer.there) {
+                            LinkLine(computer, lines = 2)
+                        } else {
+                            Facts(place, color = colors.muted, style = Type.meta, lines = 1)
+                        }
+                    },
+                    end = {
+                        val beside = talk.side && maxWidth >= ROOM_FOR_SIDE && !largeText
+                        if (beside) IconAct(Icons.Side, text(R.string.side_open), actions.side, tint = colors.muted)
+                        UsageRing(about?.use, about?.plan, look)
+                        val further =
+                            listOfNotNull(
+                                Further(text(R.string.side_chat), Icons.Side, actions.side).takeIf { talk.side && !beside },
+                                Further(text(R.string.goal_set), Icons.Goal) { goal = true }.takeIf { talk.listed && there && aims == null },
+                                Further(text(R.string.changes), Icons.Changes) { actions.changes(null) }.takeIf { talk.folder != null && there },
+                                Further(text(R.string.rename_task), Icons.Pen) { renames = true }.takeIf { talk.listed && there },
+                                Further(text(R.string.archive), Icons.Archive) { actions.archive(talk.title) }.takeIf { talk.done },
+                            )
+                        OffersAct(further)
+                    },
+                )
+            }
             Hairline()
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -389,20 +404,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             }
         }
     val cells = talk.cells
-    following.ends = cells.size + talk.outgoing.size + 1
-    // Runs after the new cells were composed and before they are laid out.
-    WhenOther(remember(cells, talk.outgoing) { Any() }) { following.keep() }
-    LaunchedEffect(following) {
-        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following.follows = false }
-    }
-    LaunchedEffect(following) {
-        snapshotFlow { !list.isScrollInProgress && !list.canScrollForward && list.layoutInfo.totalItemsCount > 0 }.collect { atEnd ->
-            if (atEnd) {
-                following.follows =
-                    true
-            }
-        }
-    }
+    KeepsEnd(following, cells.size + talk.outgoing.size + 1, remember(cells, talk.outgoing) { Any() })
     LazyColumn(
         // The keyboard and a request take room from below: the end stays in sight then too.
         Modifier.fillMaxSize().onSizeChanged { following.keep() },
@@ -444,6 +446,23 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
     }
 }
 
+/** Has [following] go by what the person does with its list, which is about to have so many entries ([ends]) and to say [what]. */
+@Composable
+internal fun KeepsEnd(following: Following, ends: Int, what: Any) {
+    val list = following.list
+    following.ends = ends
+    // Runs after the new cells were composed and before they are laid out.
+    WhenOther(what) { following.keep() }
+    LaunchedEffect(following) {
+        list.interactionSource.interactions.collect { if (it is DragInteraction.Start) following.follows = false }
+    }
+    LaunchedEffect(following) {
+        snapshotFlow { !list.isScrollInProgress && !list.canScrollForward && list.layoutInfo.totalItemsCount > 0 }.collect { atEnd ->
+            if (atEnd) following.follows = true
+        }
+    }
+}
+
 /** Runs [effect] when [key] is another one than the last time, before the layout. */
 @Composable
 private fun WhenOther(key: Any, effect: () -> Unit) {
@@ -466,7 +485,7 @@ private fun Instead(what: String, action: String? = null, onAction: () -> Unit =
 
 /** The way back to the end, for whoever has read further up. */
 @Composable
-private fun ToEnd(following: Following, modifier: Modifier) {
+internal fun ToEnd(following: Following, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val moves = LocalMotion.current
     val shown = !following.follows && following.list.canScrollForward
@@ -500,8 +519,11 @@ private fun ToEnd(following: Following, modifier: Modifier) {
     }
 }
 
+/** From this width on the title keeps its room beside three buttons. */
+private val ROOM_FOR_SIDE = 384.dp
+
 /** As much wider than the text on a tablet as on a phone. */
-private val FOOT = ReadingColumn - 24.dp
+internal val FOOT = ReadingColumn - 24.dp
 
 /** What the keyboard has to leave of the screen for the bar at the top, one line and a message as long as the field shows. */
 private val ROOM_TO_TELL = 460.dp
@@ -540,7 +562,10 @@ private fun Foot(
         val roomForBoth = plan == null || !(typing || largeText)
         val progress = talk.conversation?.about?.progress?.takeIf { room && (ask == null || !largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
-        if (room && ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
+        // At a computer that is away nobody knows what goes on: the top says since when.
+        if (room && ask == null && talk.working && there && !(typing && progress != null)) {
+            WorkLine(talk.conversation?.about?.doing, Modifier.padding(top = 6.dp, bottom = 2.dp).widthIn(max = FOOT))
+        }
         // Over the keyboard a large text has room for what is written and for little else.
         val waiting = if (room && !(typing && largeText)) talk.conversation?.about?.waiting.orEmpty() else emptyList()
         // At a computer that is away nobody knows what still goes on.
@@ -557,7 +582,7 @@ private fun Foot(
         if (runs.isNotEmpty()) RunLines(runs, talk.runs, actions.stopRun, Modifier.widthIn(max = FOOT))
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
-            if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
+            if (typing) AskStrip(ask, Modifier.padding(top = 6.dp)) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         ReturnCard(talk.undo, talk.returns, there, actions.returns, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
@@ -565,6 +590,7 @@ private fun Foot(
         if (progress != null) ProgressLine(progress, there, typing, onProgress, Modifier.widthIn(max = FOOT))
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
+        if (talk.unasked != null) UnaskedLine(talk.unasked, Modifier.padding(top = 6.dp).widthIn(max = FOOT))
         val where = text(if (talk.metered) R.string.file_into_folder_metered else R.string.file_into_folder)
         var picks by rememberSaveable { mutableStateOf(false) }
         // A computer that is away takes no other model, and before it has said which one it is there is nothing to change.
@@ -591,16 +617,13 @@ private fun Foot(
 
 /** What the agent does now, and for how long it has. */
 @Composable
-private fun WorkLine(talk: Talk) {
+internal fun WorkLine(doing: Doing?, modifier: Modifier = Modifier) {
     val resources = LocalResources.current
     val core = remember(resources) { CoreText(resources) }
-    // At a computer that is away nobody knows what goes on: the top says since when.
-    if (talk.computer?.there != true) return
-    val doing = talk.conversation?.about?.doing
     val now = rememberNow()
     val words = doing?.let { core.doing(it, null, now) } ?: listOf(text(R.string.working))
     Row(
-        Modifier.widthIn(max = FOOT).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp),
+        modifier.fillMaxWidth().padding(horizontal = 10.dp),
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
@@ -694,18 +717,18 @@ private fun AskPanel(ask: Ask, talk: Talk, actions: TalkActions) {
     }
 }
 
-/** While the person types there is room for a line only. */
+/** While the person types there is room for a line only. [first]: what is to be known before what it is about. */
 @Composable
-private fun AskStrip(ask: Ask, onOpen: () -> Unit) {
+internal fun AskStrip(ask: Ask, modifier: Modifier = Modifier, first: String? = null, onOpen: () -> Unit) {
     val colors = Coy.colors
-    Pressable(onOpen, Modifier.padding(top = 6.dp).widthIn(max = FOOT).fillMaxWidth(), shape = InnerShape, plate = colors.warningPlate) {
+    Pressable(onOpen, modifier.widthIn(max = FOOT).fillMaxWidth(), shape = InnerShape, plate = colors.warningPlate) {
         Row(
             Modifier.heightIn(min = TouchSize).padding(horizontal = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
             Arrangement.spacedBy(8.dp),
             Alignment.CenterVertically,
         ) {
             Glyph(ask.request.asks.icon, size = 18.dp, tint = colors.warning)
-            Facts(ask.request.asks.facts(), Modifier.weight(1f), style = Type.label, lines = 1)
+            Facts(facts(first) + ask.request.asks.facts(), Modifier.weight(1f), style = Type.label, lines = 1)
             Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
         }
     }

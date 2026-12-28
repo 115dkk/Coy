@@ -22,6 +22,7 @@ pub mod search;
 mod sent_files;
 mod sessions;
 pub mod settings;
+pub mod side_chat;
 mod size;
 pub use size::size;
 pub mod start_context;
@@ -40,6 +41,7 @@ use mixdog_app_protocol::v2::cache::CacheStatus;
 use mixdog_app_protocol::v2::files::{FileNews, FilesListResponse};
 use mixdog_app_protocol::v2::reach::ReachState;
 use mixdog_app_protocol::v2::shell_prompt::ShellPromptReplyResponse;
+use mixdog_app_protocol::v2::side_chat::SideChatUpdatedNotification;
 use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
 use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
@@ -104,6 +106,8 @@ struct State {
     undos: HashMap<String, Arc<PendingUndoState>>,
     /// By the session that conducts them. A session need not be open for that: one of its agents may be.
     runs: HashMap<String, Runs>,
+    /// The chats beside the threads, those of threads that are not open among them once somebody has asked for one.
+    side_chats: HashMap<String, side_chat::Talk>,
     /// Whether ultracode is on, for the threads that can have it.
     ultracode_on: HashMap<String, bool>,
     /// The files on their way to the phones, whichever conversation sent them.
@@ -488,6 +492,7 @@ impl PresentationModel {
                     Ok(ClientEvent::Notification(n)) => model.app_event(&n),
                     Ok(ClientEvent::Status(ConnectionStatus::Ready { .. })) | Err(RecvError::Lagged(_)) => {
                         let Ok(client) = model.client() else { break };
+                        model.side_chats_may_have_moved();
                         model.sync_pending(&*client, concrete.as_ref());
                         listing.abort();
                         listing = model.refresh_in_background(false);
@@ -761,6 +766,11 @@ impl ThreadObserver for PresentationModel {
                 state.runs_changed(thread_id, went_on, &mut change);
             }
         }
+        if method == "sideChat/updated"
+            && let Ok(news) = SideChatUpdatedNotification::deserialize(p)
+        {
+            change.side_chat_changed = state.side_chats.entry(thread_id.into()).or_default().tell(news.exchange);
+        }
         if method == "thread/route/updated"
             && let Some(route) = Route::read(&p["value"])
             && state.routes.get(thread_id) != Some(&route)
@@ -825,7 +835,8 @@ impl ThreadObserver for PresentationModel {
                 _ => {}
             }
         }
-        if change.lanes_changed || change.runs_changed || !change.inserted.is_empty() || !change.updated.is_empty() || !change.removed.is_empty() {
+        let rows_changed = !change.inserted.is_empty() || !change.updated.is_empty() || !change.removed.is_empty();
+        if rows_changed || change.lanes_changed || change.runs_changed || change.side_chat_changed {
             self.changes.send(change);
         }
     }
@@ -848,10 +859,11 @@ impl ThreadObserver for PresentationModel {
         state.undos.remove(thread_id);
         state.runs.remove(thread_id);
         state.ultracode_on.remove(thread_id);
+        change.side_chat_changed = state.side_chats.remove(thread_id).is_some();
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.into_rows().into_keys());
         }
-        if change.lanes_changed || !change.removed.is_empty() {
+        if change.lanes_changed || change.side_chat_changed || !change.removed.is_empty() {
             self.changes.send(change);
         }
     }

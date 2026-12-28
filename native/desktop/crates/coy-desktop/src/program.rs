@@ -115,6 +115,11 @@ impl Program {
         program
     }
 
+    /// The same for whoever hears what it says, and does not want one that connects for that alone.
+    pub fn there(cx: &App) -> Option<Entity<Program>> {
+        Some(cx.try_global::<Shared>()?.0.clone())
+    }
+
     /// What it is just now, for whoever only looks.
     pub fn now(cx: &App) -> Option<&Program> {
         Some(cx.try_global::<Shared>()?.0.read(cx))

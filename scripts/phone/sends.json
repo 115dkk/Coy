@@ -141,6 +141,11 @@
     "shell/prompt/act": ["action", "promptId"],
     "shell/prompt/answer": ["promptId", "text"],
     "shell/prompt/provideSecret": ["promptId", "secret"],
+    "sideChat/clear": ["opId", "threadId"],
+    "sideChat/read": ["threadId"],
+    "sideChat/send": ["opId", "text", "threadId"],
+    "sideChat/setModel": ["model", "model.model", "model.provider", "opId"],
+    "sideChat/stop": ["opId", "threadId"],
     "skills/saveSkill": [
       "input",
       "input.description",

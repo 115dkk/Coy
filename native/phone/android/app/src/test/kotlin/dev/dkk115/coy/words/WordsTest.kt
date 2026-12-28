@@ -12,6 +12,8 @@ import dev.dkk115.coy.model.PlanLimit
 import dev.dkk115.coy.model.Request
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SideTrouble
+import dev.dkk115.coy.model.SideWhy
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
 import dev.dkk115.coy.model.UsedUp
@@ -348,6 +350,26 @@ class WordsTest {
             "Waiting for approval | 9s",
             en.doing(doing.copy(waitingSince = 10_000), WaitsFor.Approval, 66_000).apart(),
         )
+    }
+
+    @Test
+    fun `the side chat has a sentence for all that can go wrong, and none speaks of a session`() {
+        for (phone in listOf("en-rUS", "ko-rKR", "de-rDE")) {
+            val words = words(phone)
+            for (why in SideWhy.entries) {
+                for (asked in SideAsked.entries) {
+                    val said = words.sideSaid(SideTrouble(why, "x".repeat(900)), asked)
+                    assertFalse(
+                        "$phone $why: ${said.what}",
+                        said.what.isEmpty() || Regex("session|세션|Sitzung", RegexOption.IGNORE_CASE).containsMatchIn(said.what),
+                    )
+                    assertEquals("a provider may say very much", 600, said.detail?.length)
+                }
+            }
+        }
+        val ko = words("ko-rKR")
+        assertEquals("연결이 끊겼습니다. 질문을 다시 보내세요.", ko.sideSaid(SideTrouble(SideWhy.Unreachable), SideAsked.Question).what)
+        assertEquals("연결 안 됨", ko.sideSaid(SideTrouble(SideWhy.Unreachable), SideAsked.Change).what)
     }
 
     @Test

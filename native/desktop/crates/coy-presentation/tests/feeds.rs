@@ -1273,3 +1273,72 @@ async fn a_command_that_asks_marks_its_conversation_until_it_has_its_answer() {
     .unwrap();
     assert!(!peer.model.lanes()[0].awaiting_question);
 }
+
+fn beside(id: &str, state: &str, answer: &str) -> Json {
+    json!({"id":id, "asked":"Why?", "askedAt":1, "answer":answer, "state":state, "error":null, "provider":"p", "model":"small", "usage":null})
+}
+
+#[tokio::test]
+async fn a_side_chat_follows_the_feed_and_costs_the_conversation_no_drawing() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "I work.")])).await;
+    let said = |peer: &Peer| peer.model.side_chat("t").unwrap().exchanges.iter().map(|it| it.answer.clone()).collect::<Vec<_>>();
+
+    let asking = peer.model.ask_beside("t", "Why?".into());
+    assert_eq!(peer.model.side_chat("t").unwrap().sending.as_deref(), Some("Why?"), "before the core has heard of it");
+    let core = async {
+        let call = next(&peer.conn).await;
+        assert_eq!((&call["method"], &call["params"]["text"]), (&json!("sideChat/send"), &json!("Why?")));
+        peer.send("t", 2, "sideChat/updated", json!({"threadId":"t", "exchange":beside("x", "running", "")}));
+        peer.conn.server_send(&json!({"id":call["id"], "result":{"exchangeId":"x"}}));
+    };
+    tokio::join!(asking, core);
+    peer.send("t", 3, "sideChat/updated", json!({"threadId":"t", "exchange":beside("x", "running", "Because")}));
+    timeout(WAIT, async {
+        while said(&peer) != ["Because"] {
+            let change = peer.change().await;
+            assert!(change.side_chat_changed && !change.lanes_changed && change.updated.is_empty());
+            let batch = coy_presentation::mirror::coalesce([change]);
+            assert!(batch.side_chats.contains("t") && batch.delta("t").is_none());
+        }
+    })
+    .await
+    .unwrap();
+
+    // What was answered to a question from before the end of it.
+    let (read, _) = tokio::join!(peer.model.read_side_chat("t"), async {
+        let call = next(&peer.conn).await;
+        assert_eq!((&call["method"], &call["params"]), (&json!("sideChat/read"), &json!({"threadId":"t"})));
+        peer.send("t", 4, "sideChat/updated", json!({"threadId":"t", "exchange":beside("x", "done", "Because so.")}));
+        timeout(WAIT, async {
+            while said(&peer) != ["Because so."] {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let chat = json!({"threadId":"t", "exchanges":[beside("w", "done", "Before."), beside("x", "running", "Bec")], "model":null,
+            "answers":{"provider":"p","model":"small"}, "next":{"tokens":30_000,"again":0}});
+        peer.conn.server_send(&json!({"id":call["id"], "result":chat}));
+    });
+    read.unwrap();
+    let chat = peer.model.side_chat("t").unwrap();
+    assert_eq!(said(&peer), ["Before.", "Because so."]);
+    assert_eq!((chat.next(), chat.is_stale, chat.is_answering()), (Some((30_000, false)), true, false));
+
+    // What the core refuses comes back, and once.
+    let refused = json!({"code":-32_000, "message":"domainError", "data":{"reason":"domainError", "message":"Wait for the answer, or stop it."}});
+    tokio::join!(peer.model.ask_beside("t", "And?".into()), async {
+        let call = next(&peer.conn).await;
+        peer.conn.server_send(&json!({"id":call["id"], "error":refused}));
+    });
+    let back = peer.model.take_refused("t");
+    assert_eq!((back[0].question.as_str(), back[0].trouble.why), ("And?", coy_presentation::side_chat::SideWhy::Busy));
+    assert!(peer.model.take_refused("t").is_empty() && peer.model.side_chat("t").unwrap().sending.is_none());
+
+    // It goes with the conversation, and what is asked of one that is closed is heard of only by asking again.
+    assert!(peer.model.is_heard("t"));
+    let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
+    closed.unwrap();
+    assert!(peer.model.side_chat("t").is_none() && !peer.model.is_heard("t"));
+}

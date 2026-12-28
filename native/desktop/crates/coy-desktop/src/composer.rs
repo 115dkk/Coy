@@ -39,6 +39,7 @@ use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
 use crate::wait_strip::WaitStrip;
 use crate::widgets::{self, Look, fact};
+use crate::workbench;
 use crate::working_mark::WorkingMark;
 
 /// What an Enter press in the composer does.
@@ -138,6 +139,8 @@ pub enum ComposerEvent {
     Size(i64),
     /// Turn ultracode on, or off when it is on.
     Ultracode,
+    /// Show the chat beside this conversation, and ask it this, if there is something.
+    SideChat(Option<String>),
     NewTask,
     /// Show the archived sessions.
     Archived,
@@ -316,6 +319,9 @@ impl Composer {
 
     /// Sends the prompt. A new task needs a model first: without one the prompt stays, and the models are shown.
     fn send(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(question) = commands::beside(&text) {
+            return self.ask_beside(question.to_owned(), true, window, cx);
+        }
         if self.attachments.is_empty() {
             if let Some(words) = commands::goal(&text).map(str::to_owned) {
                 self.set_text(String::new(), window, cx);
@@ -350,9 +356,31 @@ impl Composer {
         self.give(command, true, window, cx);
     }
 
+    /// Opens the chat beside the conversation, with a question for it when there is one. What cannot go there stays in the field.
+    fn ask_beside(&mut self, question: String, typed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.refusal = None;
+        let why = match workbench::here(cx).and_then(|folder| folder.thread().map(str::to_owned)) {
+            _ if self.draft => Some("Send a message first, then try /btw."),
+            None => Some("The side chat is not available in this session."),
+            Some(_) if !question.is_empty() && !self.attachments.is_empty() => Some("The side chat takes no files. Remove them, then send the question again."),
+            Some(_) => None,
+        };
+        self.not_run = why.map(|why| t(cx, why));
+        if why.is_none() {
+            if typed {
+                self.set_text(String::new(), window, cx);
+            }
+            cx.emit(ComposerEvent::SideChat(Some(question).filter(|question| !question.is_empty())));
+        }
+        cx.notify();
+    }
+
     /// Gives a command. One that was `typed` stands in the field, which is empty afterwards; one from elsewhere leaves what is written there,
     /// with its cursor and what can be undone.
     pub(crate) fn give(&mut self, command: Command, typed: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if command == Command::SideChat {
+            return self.ask_beside(String::new(), typed, window, cx);
+        }
         self.refusal = None;
         if command == Command::Compact && self.draft {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
@@ -391,6 +419,7 @@ impl Composer {
             Command::Ultracode => cx.emit(ComposerEvent::Ultracode),
             Command::Goal => self.goal.update(cx, |goal, cx| goal.write(None, window, cx)),
             Command::Automations => cx.emit(ComposerEvent::Automations),
+            Command::SideChat => {}
         }
         cx.notify();
     }
@@ -430,6 +459,7 @@ impl Composer {
                     Command::Ultracode => self.can_switch_ultracode(),
                     Command::Project => self.draft,
                     Command::Context => self.context.is_some(),
+                    Command::SideChat => !self.draft,
                     _ => true,
                 });
                 let line = |entry: &commands::Entry| Line {
@@ -741,6 +771,18 @@ impl Composer {
             _ => "\n\n",
         };
         self.write(&format!("{}\n\n", lines.trim_end()), ahead, window, cx);
+    }
+
+    /// The same behind all that stands in the field.
+    pub fn add_lines(&mut self, lines: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.update(cx, |state, cx| {
+            if state.is_composing() {
+                state.unmark_text(window, cx);
+            }
+            let end = state.value().len();
+            state.set_selected_range(end..end, cx);
+        });
+        self.write_lines(lines, window, cx);
     }
 
     /// Writes `words` at the cursor, or where text is selected behind it, after what `ahead` puts between them and the text before.

@@ -59,7 +59,13 @@ async function model(request, response) {
   const begins = tools?.length && messages.at(-1).role !== 'tool';
   // How many calls the turn has made so far, one with each answer.
   const made = [...messages].reverse().findIndex(({ role }) => role === 'user') / 2;
-  if (begins && asked.includes('Build'))
+  // A side question gets a distinct streamed answer, never a tool call even when the record mentions the scripted tasks.
+  if (!tools?.length && asked.includes('Side question')) {
+    say({ role: 'assistant', content: 'Beside ' });
+    await new Promise((done) => setTimeout(done, 300));
+    say({ content: 'the task.' });
+    say({}, 'stop');
+  } else if (begins && asked.includes('Build'))
     use('todo', { op: 'set', items: ['명령 실행하기', '결과 알리기', '정리하기'] });
   else if (tools?.length && made === 1 && asked.includes('Build')) use('shell', { command: 'echo made' });
   else if (tools?.length && made === 2 && asked.includes('Build')) use('todo', { op: 'advance' });

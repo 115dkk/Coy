@@ -32,6 +32,9 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
     /** The field for a message to a session. */
     fun message(ref: SessionRef): TextFieldState = field("message\n${ref.session}", ref.computer)
 
+    /** A question beside a task never goes in the field for its agent. */
+    fun sideChat(ref: SessionRef): TextFieldState = field("sideChat\n${ref.session}", ref.computer)
+
     /** The field for a new task. */
     fun task(): TextFieldState = field("task")
 
@@ -115,6 +118,12 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
 fun TextFieldState.giveBack(text: String) {
     val typed = this.text.toString()
     setTextAndPlaceCursorAtEnd(if (typed.isBlank()) text else "$text\n\n$typed")
+}
+
+/** Puts [text] behind what was typed. */
+fun TextFieldState.add(text: String) {
+    val typed = this.text.toString()
+    setTextAndPlaceCursorAtEnd(if (typed.isBlank()) text else "${typed.trimEnd()}\n\n$text")
 }
 
 /** What is in the field, which is empty afterwards. */
