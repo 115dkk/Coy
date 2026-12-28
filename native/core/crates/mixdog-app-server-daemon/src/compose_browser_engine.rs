@@ -245,6 +245,7 @@ impl RunApprovals for RunGates {
 /// What a Browser Use card is decided and named by: the session's life mark, the "Allow all actions" option, the session's
 /// allowances (the one registry the sessions' gates read), the requester's name, and the human-only hold of the card.
 pub struct BrowserApprovalContext {
+    pub pages: Arc<crate::agent_pages::AgentPages>,
     pub late: Arc<LateDirectory>,
     pub allow_all: Arc<dyn AllowAllActions>,
     pub session_grants: Arc<SessionGrantRegistry>,
@@ -490,6 +491,9 @@ pub fn action_policy(env: &dyn Fn(&str) -> Option<String>) -> ActionPolicy {
 }
 #[async_trait]
 impl ApprovalContext for BrowserApprovalContext {
+    fn agent_web_page(&self, session: &str, page: &str) -> bool {
+        self.pages.web_page(session, page)
+    }
     async fn facts(&self, thread: &ThreadId) -> SessionFacts {
         // The life mark, and the unattended run that owns the session with its owner (`bridge-tools.mjs`: `unattendedRun:
         // isGrantedRun(run)`, `unattendedAgent: run?.agentId || ''`); the bot is read from the session id.

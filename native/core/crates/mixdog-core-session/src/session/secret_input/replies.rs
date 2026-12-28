@@ -81,6 +81,10 @@ impl RedactingHostCommands {
 
 #[async_trait]
 impl HostCommands for RedactingHostCommands {
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
+        self.inner.prepare_takeover(thread, tab).await
+    }
+
     async fn browser(&self, thread: &ThreadId, action: &str, input: JsonValue, cancel: &mixdog_rt::CancellationToken) -> Result<JsonValue, HostCommandError> {
         let mut reply = self.inner.browser(thread, action, input, cancel).await.map_err(|error| self.redact_error(thread, error))?;
         self.redact_reply(thread, &mut reply);

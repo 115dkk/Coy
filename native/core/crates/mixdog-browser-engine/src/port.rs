@@ -122,6 +122,9 @@ pub trait ApprovalPort: Send + Sync {
 
 /// A person's takeover of a session's pages.
 pub trait TakeoverPort: Send + Sync {
+    fn held(&self, _session_id: &str) -> bool {
+        false
+    }
     fn begin(&self, session_id: &str) -> Result<TakeoverGuard, String>;
 }
 

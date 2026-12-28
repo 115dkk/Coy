@@ -122,8 +122,39 @@ fn row_answer(answer: &Result<BrowserToolReply, HostCommandError>) -> Result<&Js
     }
 }
 
+struct Handover {
+    channel: Arc<dyn HostChannel>,
+    id: String,
+}
+impl Drop for Handover {
+    fn drop(&mut self) {
+        let _ = self.channel.notify(
+            HostCapability::BrowserEngine,
+            mixdog_core_api::ids::Method("host/browser/handover/end"),
+            serde_json::json!({"pageId":self.id}),
+        );
+    }
+}
+
 #[async_trait]
 impl HostCommands for EngineHostCommands {
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
+        if !self.engine.uses_agent_pages() {
+            return Ok((false, Box::new(())));
+        }
+        let result = self
+            .channel
+            .request(
+                HostCapability::BrowserEngine,
+                mixdog_core_api::ids::Method("host/browser/handover/begin"),
+                serde_json::json!({"sessionId":thread,"tab":tab}),
+            )
+            .await
+            .map_err(|_| HostCommandError::NoHost)?;
+        let id = result["pageId"].as_str().ok_or(HostCommandError::NoHost)?.to_owned();
+        Ok((result["reloaded"] == true, Box::new(Handover { channel: self.channel.clone(), id })))
+    }
+
     async fn browser(&self, thread: &ThreadId, action: &str, input: JsonValue, cancel: &CancellationToken) -> Result<JsonValue, HostCommandError> {
         self.browser_for_tool(thread, action, input, cancel).await.map(reply_value)
     }

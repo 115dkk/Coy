@@ -197,6 +197,10 @@ fn device_of(resolution: &ApprovalResolution) -> &str {
     }
 }
 
+fn finished(resolution: &ApprovalResolution) -> Option<&mixdog_protocol::ToolApprovalDecision> {
+    decided(resolution).filter(|d| d.response == Some(HumanGateResponse::Done) || d.reason.as_deref() == Some("saved_login"))
+}
+
 /// Result of a takeover: what the user did and where the page is now, never "signed in".
 pub fn takeover_outcome(resolution: &ApprovalResolution, page_url: &str) -> String {
     if expired(resolution) {
@@ -205,7 +209,7 @@ pub fn takeover_outcome(resolution: &ApprovalResolution, page_url: &str) -> Stri
     if matches!(resolution, ApprovalResolution::Unavailable { .. }) {
         return "blocked".to_owned();
     }
-    let Some(decision) = decided(resolution) else {
+    let Some(decision) = finished(resolution) else {
         return "user_skipped".to_owned();
     };
     let did = if decision.reason.as_deref() == Some("saved_login") { "User chose a saved login; it was filled in" } else { "User pressed Done" };
@@ -665,19 +669,37 @@ impl HandoffUserTool {
     async fn hand_over(&self, ctx: &ToolContext, takeover: Value, tab: &str, gate: &GateRecord) -> Result<String, ToolError> {
         let thread = &ctx.thread_id;
         let browser = takeover.get("surface").and_then(Value::as_str) == Some("browser");
+        let (reloaded, hold) = if browser {
+            let target = takeover["tab"].as_str().unwrap_or(tab);
+            self.host
+                .prepare_takeover(thread, target)
+                .await
+                .map_err(|_| action_failed("handoff", "The tab could not be prepared for the person. Take another snapshot.".to_owned()))?
+        } else {
+            (false, Box::new(()) as Box<dyn Send>)
+        };
         let resolution = ctx.approvals.request(takeover_ask(Some(ctx.call_id.clone()), takeover)).await;
         if matches!(resolution, ApprovalResolution::Cancelled { .. } | ApprovalResolution::Interrupted { .. }) {
             return Err(cancelled());
         }
-        let page_url = if !expired(&resolution) && decided(&resolution).is_some() && browser {
+        drop(hold);
+        let page_url = if !expired(&resolution) && finished(&resolution).is_some() && browser {
             let input = if tab.is_empty() { json!({}) } else { json!({"tab": tab}) };
             self.page(thread, "page_url", input, &ctx.cancel).await.and_then(|v| v.get("url").and_then(Value::as_str).map(str::to_owned)).unwrap_or_default()
         } else {
             String::new()
         };
-        let answer = takeover_outcome(&resolution, &page_url);
-        let response = if decided(&resolution).is_some() && !expired(&resolution) { "done" } else { answer.as_str() };
+        let mut answer = takeover_outcome(&resolution, &page_url);
+        let response = if finished(&resolution).is_some() && !expired(&resolution) { "done" } else { answer.as_str() };
         self.record(thread, gate, response, device_of(&resolution)).await?;
+        if reloaded {
+            answer.push_str("\nThe tab was reloaded before hand-over because your script ran in it.");
+        }
+        if let ApprovalResolution::Decided { decision, .. } = &resolution
+            && let Some(note) = decision.reply.as_deref().map(str::trim).filter(|s| !s.is_empty())
+        {
+            return Ok(format!("{answer}\nUser note: {note}"));
+        }
         Ok(answer)
     }
 }
@@ -1039,6 +1061,27 @@ mod tests {
         assert_eq!(filled.answer, "entered");
         let unknown = handoff(secret_args("computer"), &[], "bound", "garbage", vec![provided]).await;
         assert_eq!(unknown.answer, "blocked");
+    }
+
+    #[tokio::test]
+    async fn a_generic_approval_does_not_finish_a_takeover() {
+        let args = json!({"handoff": {"kind": "takeover", "surface": "browser", "instructions": "sign in"}});
+        for response in [None, Some(HumanGateResponse::Approve), Some(HumanGateResponse::Skip)] {
+            let run = handoff(args.clone(), &[], "", "", vec![decision(true, None, response)]).await;
+            assert_eq!((run.answer.as_str(), run.recorded), ("user_skipped", vec!["user_skipped".to_owned()]));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_skipped_takeover_can_carry_a_note_without_recording_it() {
+        let args = json!({"handoff":{"kind":"takeover","surface":"browser","instructions":"sign in"}});
+        let mut reply = decision(false, None, Some(HumanGateResponse::Deny));
+        if let ApprovalResolution::Decided { decision, .. } = &mut reply {
+            decision.reply = Some("Try tomorrow".into());
+        }
+        let run = handoff(args, &[], "", "", vec![reply]).await;
+        assert_eq!(run.answer, "user_skipped\nUser note: Try tomorrow");
+        assert_eq!(run.recorded, ["user_skipped"]);
     }
 
     #[tokio::test]

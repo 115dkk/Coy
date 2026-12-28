@@ -95,6 +95,9 @@ async fn agent_page_requests() {
         let start = host.calls().len();
         let result = run(&engine, name, input).await;
         let calls = host.calls();
+        if name == "navigate" {
+            assert_eq!(calls[start].1["open"]["url"], "https://b.test/");
+        }
         let mut requests = Vec::new();
         for (method, _) in &calls[start..] {
             let request = method.trim_start_matches("host/browser/");

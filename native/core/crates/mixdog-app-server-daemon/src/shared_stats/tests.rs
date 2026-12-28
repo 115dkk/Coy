@@ -1048,7 +1048,8 @@ async fn a_changed_measure_tells_the_closed_days_anew_in_full_and_once() {
     assert_eq!(rig.stored("share:out:").len(), 1);
     drop(first);
     rig.house.set_sharing(false).await.unwrap();
-    rig.house.set_sharing(true).await.unwrap();
+    // Do not advance the clock ten minutes through the joining core's two-minute lease.
+    rig.join_telling().await;
     let (one, _one) = core();
     let (two, _two) = core();
     for _ in 0..12 * 6 {

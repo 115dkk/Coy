@@ -594,7 +594,20 @@ impl Inner {
                 return Ok(ToolReply::text(text));
             }
         }
-        let (descriptor, placement, _lease) = self.resolve_page(session, action, background, background_asked, &tab, &ctx.cancel).await?;
+        let open = match action {
+            Action::Open => Some(BrowserOpenSpec { url: None, reveal: !background }),
+            Action::Navigate => {
+                let url = if self.agent_pages.load(Ordering::Relaxed) {
+                    navigation::opening_url(&command, &self.ports.urls, wall_clock_ms()).map_err(RunError::Failed)?
+                } else {
+                    None
+                };
+                Some(BrowserOpenSpec { url, reveal: false })
+            }
+            _ => None,
+        };
+        let opening_url = open.as_ref().is_some_and(|spec| spec.url.is_some());
+        let (descriptor, placement, _lease) = self.resolve_page(session, open, background_asked, &tab, &ctx.cancel).await?;
         let page_id = descriptor.page_id.clone();
         // From here a takeover of the page it acts on aborts it, whatever page its queue key named; a hold of that page since it
         // came, or since the agent last observed it, means its observation is older than the person's input. A navigation or
@@ -623,6 +636,7 @@ impl Inner {
             user_wait: ctx.user_wait.clone(),
             timer: timer.clone(),
             background: background || descriptor.background,
+            opened_url: opening_url && descriptor.created,
         };
         let hints = SignInHints::of(&command);
         let worked = async {
@@ -671,18 +685,12 @@ impl Inner {
     async fn resolve_page(
         &self,
         session: &str,
-        action: Action,
-        background: bool,
+        open: Option<BrowserOpenSpec>,
         background_asked: Option<bool>,
         tab: &str,
         cancel: &CancelView,
     ) -> Result<(PageDescriptor, Option<BrowserPlacement>, Option<LeaseGuard>), RunError> {
         let command_id = format!("{session}:{}", self.commands.fetch_add(1, Ordering::Relaxed));
-        let open = match action {
-            Action::Open => Some(BrowserOpenSpec { url: None, reveal: !background }),
-            Action::Navigate => Some(BrowserOpenSpec { url: None, reveal: false }),
-            _ => None,
-        };
         let params = HostBrowserPagesResolveParams {
             session_id: session.to_owned(),
             background: background_asked,
@@ -984,6 +992,18 @@ impl BrowserEngine {
 
     pub fn use_agent_pages(&self) {
         self.inner.agent_pages.store(true, Ordering::Relaxed);
+    }
+
+    pub fn uses_agent_pages(&self) -> bool {
+        self.inner.agent_pages.load(Ordering::Relaxed)
+    }
+
+    pub fn taken_over(&self, session: &str) -> bool {
+        self.inner.ports.takeover.held(session)
+    }
+
+    pub fn page_moved(&self, id: &str) {
+        self.inner.ports.hold.release_page(id);
     }
 
     pub fn page_closed(&self, id: &str) {

@@ -40,7 +40,7 @@ impl From<HostCallError> for RunError {
             HostCallError::Cancelled => Self::Cancelled(None),
             HostCallError::ConnectionLost => Self::ConnectionLost,
             HostCallError::DialogBlocking { dialog } => Self::Reply(Box::new(blocking_dialog_reply(&dialog, false, &|text: &str| redact_browser_text(text)))),
-            HostCallError::PageGone => Self::Failed("the page is gone; call list_tabs to see what is open, then navigate or use background:true".to_owned()),
+            HostCallError::PageGone => Self::Failed("the page is gone; call list_tabs to see what is open, then navigate".to_owned()),
             HostCallError::UserInput { .. } => Self::Failed(LOCAL_INPUT_TAKEOVER.to_owned()),
             HostCallError::StaleSnapshot => Self::Failed("the snapshot is stale; take a fresh snapshot before continuing".to_owned()),
             HostCallError::PreconditionFailed { reason, .. } => Self::Failed(format!(

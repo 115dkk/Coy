@@ -27,7 +27,7 @@ pub fn list_tabs_text(pages: &[PageDescriptor], active_page_id: Option<&str>) ->
         lines.push(format!("- {} [\"{}\"] ({kind}): {}", page.page_id, page.tab_id, title_and_address(page)));
     }
     if lines.is_empty() {
-        return "No tabs are open. navigate opens the visible tab; background:true opens a hidden page.".to_owned();
+        return "No tabs are open. Use navigate to open a tab.".to_owned();
     }
     format!("Tabs:\n{}", lines.join("\n"))
 }

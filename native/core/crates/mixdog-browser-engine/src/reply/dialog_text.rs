@@ -24,17 +24,23 @@ pub enum DismissedReason {
     Unreachable,
     /// It fired where the bridge was not yet installed and Chromium dismissed it.
     Early,
+    Timeout,
 }
 
 impl DismissedReason {
     /// The reason the host names (`reason` of a dismissed dialog); a host that names none (or another) is read as `Unreachable`.
     pub fn from_wire(reason: Option<&str>) -> Self {
-        if reason == Some("early") { Self::Early } else { Self::Unreachable }
+        match reason {
+            Some("early") => Self::Early,
+            Some("timeout") => Self::Timeout,
+            _ => Self::Unreachable,
+        }
     }
 
     fn because(self) -> &'static str {
         match self {
             Self::Unreachable => "its request never reached the browser (a page security policy can refuse it)",
+            Self::Timeout => "it went unanswered for 30 seconds",
             Self::Early => "it opened before the browser was intercepting dialogs on this page",
         }
     }
@@ -67,7 +73,7 @@ impl DismissedNotice {
 /// The page-report line for a dialog that was dismissed unseen (`describeDismissedDialog`).
 pub fn describe_dismissed_dialog(dialog: &DismissedNotice) -> String {
     format!(
-        "Dismissed {} dialog {}: {}, so nobody saw it and the page received a dismissal \
+        "Dismissed {} dialog {}: {}, so the page received a dismissal \
          (confirm returns false, prompt returns null). handle_dialog has nothing to answer.",
         dialog.kind,
         json_string(&redact_browser_text(&dialog.message)),
@@ -142,6 +148,14 @@ mod tests {
 
     fn dialog(kind: &str, message: &str) -> BrowserPendingDialog {
         serde_json::from_value(json!({"type": kind, "message": message, "openedAt": 1, "bridge": false})).expect("dialog")
+    }
+
+    #[test]
+    fn a_dialog_left_for_thirty_seconds_is_not_a_bridge_failure() {
+        let notice =
+            DismissedNotice { kind: "alert".into(), message: "hello".into(), reason: DismissedReason::from_wire(Some("timeout")), at: 1, reported: false };
+        let text = describe_dismissed_dialog(&notice);
+        assert!(text.contains("30 seconds") && !text.contains("nobody saw"), "{text}");
     }
 
     #[test]

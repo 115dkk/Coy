@@ -615,7 +615,13 @@ impl Drop for AbandonOnDrop {
             HostCapability::ModelProxy => notification_frame("model/proxy/cancel", serde_json::json!({ "requestId": self.id })),
             _ => abandoned_request_frame(&self.id),
         };
-        let _ = self.conn.sink.send_control(word);
+        if let Some(engine) = &self.conn.engine {
+            if self.conn.host_request_method(&self.id).is_some() {
+                let _ = engine.direct.send_control(word);
+            }
+        } else {
+            let _ = self.conn.sink.send_control(word);
+        }
     }
 }
 

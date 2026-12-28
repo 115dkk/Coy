@@ -135,6 +135,14 @@ impl DomainService for BrowserEngineService {
     }
 
     fn notify(&self, method: Method, mut params: Value, from: ConnectionId) -> Admit {
+        if method.as_str() == USER_INPUT
+            && let Some(pages) = &self.pages
+        {
+            if let Ok(input) = serde_json::from_value(params) {
+                pages.input(from, input, &*self.sink);
+            }
+            return Admit::Accepted;
+        }
         if !self.pages.as_ref().map_or_else(|| self.claimants.is_claimant(from), |pages| pages.accept(from, &mut params)) {
             return Admit::Accepted;
         }

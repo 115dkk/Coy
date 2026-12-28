@@ -17,7 +17,7 @@ The runner that Coy took over from Mixdog (`mixdog-browser-engine`) knows how to
 5. **What goes into a page has a name.** The runner sends scripts as text. Coy names each of them, and an engine carries them all in one file, `native/page-agent/page-agent.js`. Only `evaluate` takes the model's own text, and only in the agents' tabs. A browser extension may not run text that did not come with it, and it will use the same file.
 6. **A tool offers what works.** An engine says which requests it answers, and `browser` lists the actions that need no others. Chrome's own protocol is not imitated. `browser_devtools` stays away until an engine can answer it.
 7. **The core keeps the list of pages** and is the runner's only browser. It knows which engine has a page, whose it is and whom it is shared with, sends each request there, and refuses every other. An engine answers for a page only when the core has asked for it by name.
-8. **What leaves a page of the web is asked about.** A post, an upload and a form that is not plainly a search wait for the person, or for the judge in auto mode. A payment always waits for the person. Pages of this computer are free.
+8. **What leaves a page of the web is asked about.** A post, an upload and a form that is not plainly a search wait for the person, once or for the whole conversation. A conversation in which everything is allowed is not asked, but a payment always waits for the person. Pages of this computer are free. The judge of auto mode does not see these steps yet, so auto mode asks the person too.
 
 ## Considered
 

@@ -1095,6 +1095,9 @@ impl PageCtx {
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured browser failure and reply by value without boxing or changing this API")]
     pub(super) async fn navigate_action(&self, action: Action, command: &Value, options: &ReplyOptions) -> Result<ToolReply, RunError> {
         self.invalidate();
+        if self.opened_url && action == Action::Navigate && command["url"].is_string() {
+            return self.settled(command, options).await;
+        }
         match self.moved(action, command).await? {
             NavigateOutcome::Refused(text) if action == Action::Back => Ok(ToolReply::text(text)),
             NavigateOutcome::Refused(text) => Err(RunError::Failed(text)),

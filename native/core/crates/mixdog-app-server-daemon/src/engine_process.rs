@@ -258,6 +258,7 @@ struct Run {
     used: Notify,
     /// Its connection is gone.
     lost: CancellationToken,
+    retired: CancellationToken,
 }
 
 struct Usage {
@@ -294,6 +295,7 @@ impl Run {
             usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), agents: Default::default(), pages: None, since: Instant::now() }),
             used: Notify::new(),
             lost: CancellationToken::new(),
+            retired: CancellationToken::new(),
         })
     }
 
@@ -500,6 +502,28 @@ impl EngineSupervisor {
     /// A page for the desktop on the connection `from`, from the engine that runs or from one started for it.
     pub async fn attach(&self, wanted: &BrowserSurfaceAttachParams, from: ConnectionId) -> Result<BrowserSurfaceAttachResult, NoPage> {
         self.open(wanted, Some(from)).await.map(|(answer, _)| answer)
+    }
+
+    pub(crate) fn unresponsive(&self, connection: ConnectionId) {
+        for engine in [&self.here, &self.agent, &self.agent_gecko] {
+            let current = locked(&engine.state).current.clone();
+            if let Some(run) = current
+                && matches!(*run.phase.borrow(), Phase::Serving(id) if id == connection)
+            {
+                engine.give_up(&run);
+                engine.door.close(connection);
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn end_agents(&self) {
+        for engine in [&self.agent, &self.agent_gecko] {
+            if let Some(run) = &locked(&engine.state).current {
+                run.leaves();
+                run.retired.cancel();
+            }
+        }
     }
 
     pub(crate) fn release(&self, connection: ConnectionId, page: &str) {
@@ -805,6 +829,7 @@ impl Inner {
         let connection = tokio::select! {
             biased;
             () = self.stop.cancelled() => return killed(&mut *program).await,
+            () = run.retired.cancelled() => return killed(&mut *program).await,
             words = program.ended() => return End::AtTheStart(words),
             connection = self.door.claimed(&run.host) => connection,
             () = sleep(claim) => {
@@ -819,6 +844,10 @@ impl Inner {
             tokio::select! {
                 biased;
                 () = self.stop.cancelled() => return killed(&mut *program).await,
+                () = run.retired.cancelled() => {
+                    self.door.close(connection);
+                    return killed(&mut *program).await;
+                }
                 words = program.ended() => return End::Later(words),
                 () = run.lost.cancelled() => return End::Later(self.gone(&mut *program).await),
                 _ = run.reached(|phase| matches!(phase, Phase::Leaving)) => {
@@ -894,7 +923,7 @@ impl DomainService for EngineSupervisor {
                 return Ok(Reply::Value(pages.list()));
             }
             let BrowserSurfaceCloseParams { page_id } = decode(&req)?;
-            pages.close(&page_id).await;
+            pages.close(&page_id);
             return Ok(Reply::Value(json!({})));
         }
         if method.starts_with("browser/gecko/") {
@@ -919,7 +948,7 @@ impl DomainService for EngineSupervisor {
             let params: mixdog_app_protocol::v2::browser_surface::BrowserSurfaceClearParams = decode(&req)?;
             if params.which.is_some() {
                 if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
-                    pages.close_all().await;
+                    pages.close_all();
                 }
                 Self::clear_profiles([&self.agent, &self.agent_gecko]).await?;
             } else {
@@ -928,7 +957,8 @@ impl DomainService for EngineSupervisor {
             return Ok(Reply::Value(json!({})));
         }
         let params: BrowserSurfaceAttachParams = decode(&req)?;
-        if matches!(params.engine, BrowserSurfaceEngine::Agent | BrowserSurfaceEngine::AgentGecko)
+        if (matches!(params.engine, BrowserSurfaceEngine::Agent | BrowserSurfaceEngine::AgentGecko)
+            || params.page_id.as_deref().is_some_and(|id| id.starts_with("agent-")))
             && !self.directory.get().and_then(std::sync::Weak::upgrade).is_some_and(|pages| pages.can_attach(from, &params))
         {
             return Err(invalid("pageId", "an open agent page"));

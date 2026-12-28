@@ -1,5 +1,5 @@
 //! The engine's [`ApprovalPort`] for Browser Use submit, post and upload steps, with the outcomes of the desktop's
-//! `approval-dialog.ts`: a session that is no bot's own runs unasked (except certain payments and operator `confirm` in
+//! `approval-dialog.ts`: outside the agents' web pages a non-bot session runs unasked (except certain payments and operator `confirm` in
 //! runs); ordinary form submits (`BrowserSubmit` with `SubmitRisk::Clear`) run unasked by default unless blocked, while
 //! risky or uncertain submits (`Credential`/`Delete`/`Uncertain`), posts (`BrowserPost`) and uploads (`BrowserUpload`)
 //! ask unless the bot holds a standing or session per-kind allowance (or an existing saved per-site allowance); "Allow
@@ -110,6 +110,8 @@ impl Drop for CardHold {
 /// What the core knows of the asking session, read where the composition holds it.
 #[async_trait]
 pub trait ApprovalContext: Send + Sync {
+    fn agent_web_page(&self, session: &str, page: &str) -> bool;
+
     /// The session's facts as the turn path reads them: its life mark, and the unattended run that owns it (`unattendedRunOf`) with
     /// that run's owner as `agent_id`. Whose own session it is comes from the session id alone ([`own_bot_of_session`]), as the
     /// desktop read it: a run's owner never makes another session a bot's.
@@ -600,8 +602,6 @@ pub(super) async fn check_session_grant(store: &dyn GrantStore, grants: &Session
 impl ApprovalPort for BrowserApprovals {
     async fn ask(&self, prompt: BrowserApprovalPrompt) -> Result<ApprovalAnswer, ToolError> {
         let thread = prompt.thread_id.clone().unwrap_or_else(|| ThreadId::from(prompt.session_id.as_str()));
-        // A standing allow is a bot's own (its home chat or room seat, read from the session id alone); non-bot sessions skip
-        // ordinary prompts, EXCEPT certain payments and operator `confirm` in runs, which ask in every session kind.
         let bot = own_bot_of_session(&prompt.session_id);
         let mut facts = self.context.facts(&thread).await;
         let core_run = !prompt.unattended && facts.run.is_some_and(RunKind::is_granted);
@@ -614,7 +614,8 @@ impl ApprovalPort for BrowserApprovals {
         // Operator `confirm` in a run AND certain payments ask a person in EVERY session kind (even sessions
         // without an owning bot): no allowance, option or session kind may return Allow before this floor.
         let run_confirm = (prompt.unattended || core_run) && confirm;
-        if bot.is_empty() && !run_confirm && !certain_payment {
+        let personal_web = bot.is_empty() && self.context.agent_web_page(&prompt.session_id, &prompt.page_id);
+        if bot.is_empty() && !run_confirm && !certain_payment && !personal_web {
             return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
         }
         // The card is an attended one's: the run that owns the session changes nothing in what it offers.
@@ -632,6 +633,25 @@ impl ApprovalPort for BrowserApprovals {
         let settings = self.context.settings();
         if run_confirm || (facts.agent_id.is_empty() && certain_payment) {
             return self.raise(&thread, &facts, &grants, &prompt, &[], vec![ApprovalRemember::Once]).await;
+        }
+        if personal_web {
+            // No bot owns a standing grant here. Only this conversation can remember the answer.
+            let sends = has_submit_risk(&prompt) || kinds.iter().any(|k| matches!(k, ActionKind::BrowserPost | ActionKind::BrowserUpload));
+            if !sends || settings.allow_all_actions {
+                return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
+            }
+            facts.agent_id = thread.as_str().to_owned();
+            let mut offer = vec![ApprovalRemember::Once];
+            if let Some(life) = facts.life.as_deref().filter(|life| !life.is_empty())
+                && !confirm
+                && !prompt.receiver_unconfirmed
+            {
+                if kinds.iter().all(|kind| grants.has(&facts.agent_id, &GrantKey::Kind(*kind), life)) {
+                    return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
+                }
+                offer.push(ApprovalRemember::Session);
+            }
+            return self.raise(&thread, &facts, &grants, &prompt, &kinds, offer).await;
         }
         match self.judge(&facts, &grants, settings, &prompt, &kinds, site.as_ref()).await {
             Verdict::Run => Ok(ApprovalAnswer::Allow { remember: Remember::Once }),
@@ -722,6 +742,10 @@ mod tests {
 
     #[async_trait]
     impl ApprovalContext for Ctx {
+        fn agent_web_page(&self, _: &str, page: &str) -> bool {
+            page == "p1"
+        }
+
         async fn facts(&self, thread: &ThreadId) -> SessionFacts {
             // `sess_home_<bot>` is a bot's own chat; any other session is no bot's, unless a run's owner acts for it (the turn path's
             // facts name the run's owner for every session the run owns).
@@ -891,6 +915,33 @@ mod tests {
             assert!(!shown && allowed(&outcome), "{kinds:?}");
         }
         assert!(rig.store.audit().is_empty() && rig.ctx.held.load(Ordering::SeqCst) == 0);
+    }
+
+    #[tokio::test]
+    async fn a_persons_web_step_asks_once_or_for_this_conversation() {
+        for kind in [Post, Upload, Submit] {
+            let rig = rig();
+            *rig.ctx.life.lock().unwrap() = Some("life".into());
+            let mut web = step("sess_coding", &[kind]);
+            web.page_id = "p1".into();
+            let mut local = web.clone();
+            local.page_id = "local".into();
+            local.submit_risk = SubmitRisk::Uncertain;
+            assert!(!rig.ask(local, decided(false, None, None)).await.0);
+            if kind == Submit {
+                web.submit_risk = SubmitRisk::Clear;
+                assert!(!rig.ask(web.clone(), decided(false, None, None)).await.0);
+            }
+            web.submit_risk = SubmitRisk::Uncertain;
+            let (shown, result) = rig.ask(web.clone(), decided(true, Some(ApprovalRemember::Session), None)).await;
+            assert!(shown && allowed(&result), "{kind:?}");
+            assert_eq!(rig.ctx.gate.asked()[0].remember, [ApprovalRemember::Session]);
+            let (shown, result) = rig.ask(web.clone(), decided(false, None, None)).await;
+            assert!(!shown && allowed(&result));
+            web.payment = true;
+            rig.ctx.allow_all.store(true, Ordering::SeqCst);
+            assert!(rig.ask(web, decided(false, None, None)).await.0);
+        }
     }
 
     #[tokio::test]
@@ -2010,6 +2061,7 @@ impl BrowserApprovals {
         let grantable = remember.len() > 1 && !prompt.payment && !prompt.receiver_unconfirmed;
         // "For this session" answers as such only where it was offered (the session has a life mark); else it is a single allow.
         let session_offered = grantable && remember.contains(&ApprovalRemember::Session);
+        let always_offered = grantable && remember.contains(&ApprovalRemember::Always);
         let (requester, media) =
             tokio::join!(async { mixdog_rt::time::timeout(REQUESTER_TIMEOUT, self.context.requester(thread)).await.unwrap_or_default() }, async {
                 if prompt.snapshot.is_none()
@@ -2039,7 +2091,7 @@ impl BrowserApprovals {
         let hold = self.context.hold_card(&id, thread);
         let resolution = gate.request(ask).await;
         drop(hold);
-        let Some((answer, device)) = answer_of(resolution, grantable, session_offered) else { return Err(cancelled()) };
+        let Some((answer, device)) = answer_of(resolution, always_offered, session_offered) else { return Err(cancelled()) };
         if grantable {
             self.settle(thread, agent, (facts, grants), kinds, &answer, &device).await;
         }

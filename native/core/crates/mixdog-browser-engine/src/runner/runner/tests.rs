@@ -319,6 +319,7 @@ async fn the_document_revision_of_a_page_is_read_from_the_host_now_and_unknown_w
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        opened_url: false,
     };
     assert_eq!(page.document_revision(&CancellationToken::new()).await, Some(7));
     assert_eq!(page.document_revision(&CancellationToken::new()).await, None);
@@ -394,6 +395,7 @@ fn page_ctx(engine: &BrowserEngine, page: &str) -> PageCtx {
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        opened_url: false,
     }
 }
 
@@ -1016,6 +1018,10 @@ async fn releasing_a_session_ends_the_persons_hold_on_its_pages() {
     hold.on_user_input(UserInputParams { page_id: "p1".into(), seq: 1, held: true, until: None, reason: BrowserUserInputReason::Pointer });
     let key = QueueKey::new("session:s1:foreground", Some("p1".into()));
     assert!(hold.holds(&key));
+    engine.page_moved("p1");
+    assert!(!hold.holds(&key));
+    hold.on_user_input(person("p1", true));
+    assert!(hold.holds(&key));
     engine.forget_session(&thread()).await;
     assert!(!hold.holds(&key));
     assert!(locked(&engine.inner.directory).sessions.is_empty());
@@ -1258,6 +1264,14 @@ async fn forgetting_a_session_drops_page_slots_facts_and_download_reports() {
 }
 
 #[test]
+fn a_missing_page_never_suggests_a_hidden_tab() {
+    let RunError::Failed(text) = RunError::from(HostCallError::PageGone) else { panic!() };
+    for line in [text, list_tabs_text(&[], None)] {
+        assert!(!line.contains("background:true"), "{line}");
+    }
+}
+
+#[test]
 fn a_selector_match_the_snapshot_did_not_list_joins_the_snapshots_ref_set() {
     let store = FactsStore::default();
     let result: HostBrowserSnapshotResult = serde_json::from_value(serde_json::json!({
@@ -1269,15 +1283,16 @@ fn a_selector_match_the_snapshot_did_not_list_joins_the_snapshots_ref_set() {
     let covered = store.snapshot("p1", "p1-s1").expect("observed").refs.covered_elements;
     // The host minted `p1-s1-t1` for a match the snapshot did not list; the one it listed keeps its own place.
     let minted: HostBrowserRefMintResult = serde_json::from_value(serde_json::json!({
-        "count": 2, "facts": page_facts("p1", 3),
-        "matches": [{"ref": "p1-s1-e1", "role": "button", "name": "Go"}, {"ref": "p1-s1-t1", "role": "div", "name": "card"}],
+        "count": 3, "facts": page_facts("p1", 3),
+        "matches": [{"ref":"p1-s1-e9","role":"button","name":"More"}, {"ref": "p1-s1-e1", "role": "button", "name": "Go"}, {"ref": "p1-s1-t1", "role": "div", "name": "card"}],
     }))
     .expect("mint");
     minted.observe(&store);
     let joined = store.snapshot("p1", "p1-s1").expect("still observed").refs.clone();
     let found = joined.get("p1-s1-t1").expect("the minted ref joined");
     assert_eq!((found.role.as_str(), found.name.as_str(), found.url.as_str()), ("div", "card", "https://a.test/"));
-    assert_eq!((joined.len(), joined.covered_elements, joined.document_id.as_str()), (2, covered, "p1:1"));
+    assert_eq!((joined.len(), joined.covered_elements, joined.document_id.as_str()), (3, covered, "p1:1"));
+    assert!(joined.get("p1-s1-e9").is_some());
     // A ref of another snapshot is not this one's.
     store.register_minted("p1", "p1-s9", &[crate::refs::target_resolve::css_element("p1-s9-t1".into(), "div".into(), "x".into())]);
     assert!(store.snapshot("p1", "p1-s1").expect("kept").refs.get("p1-s9-t1").is_none());

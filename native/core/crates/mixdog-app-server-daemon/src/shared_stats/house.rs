@@ -865,8 +865,8 @@ impl House {
 
     /// Takes or renews the lease on what is asked of the server.
     async fn claim(&self) -> Result<bool, Failed> {
-        let (id, now) = (self.id.clone(), (self.now)());
-        self.write(move |conn| share::claim(conn, &id, now)).await
+        let (id, clock) = (self.id.clone(), self.now.clone());
+        self.write(move |conn| share::claim(conn, &id, &*clock)).await
     }
 
     /// The consent whose usage before is still to be told, while it is this core that does it; with `of`, only that one.
@@ -1213,10 +1213,10 @@ impl House {
         let _one = self.talking.acquire().await.expect("semaphore is never closed");
         let mut new_ticket = false;
         for _ in 0..MOST_REQUESTS {
-            let (id, now) = (self.id.clone(), (self.now)());
-            if !self.write(move |conn| share::claim(conn, &id, now)).await? {
+            if !self.claim().await? {
                 break;
             }
+            let now = (self.now)();
             // Read under the lease: another core may just have done what was due.
             let control = self.control(false).await?;
             if control.retry.at > now {

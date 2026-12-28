@@ -1278,8 +1278,10 @@ struct Lease {
 }
 
 /// Takes or renews the right to talk to the server; `false` while another core has it.
-pub fn claim(conn: &mut Connection, by: &str, now: i64) -> Result<bool> {
+pub fn claim(conn: &mut Connection, by: &str, clock: &dyn Fn() -> i64) -> Result<bool> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A time read before waiting for the writer could make its new lease look too long.
+    let now = clock();
     // One that ends later than a lease can was written by a clock that has been set since.
     let taken = get::<Lease>(&tx, LEASE)?.is_some_and(|lease| lease.by != by && lease.until > now && lease.until <= now + LEASE_MS);
     if !taken {

@@ -43,7 +43,7 @@ use mixdog_browser_engine::runner::runner::{BrowserEngine, address_is_here, comm
 use mixdog_core_api::ids::{ConnectionId, Method};
 use mixdog_core_api::{CoreError, HostCapability, HostChannel, HostError};
 use mixdog_protocol::ThreadId;
-use mixdog_rt::time::{Instant, sleep};
+use mixdog_rt::time::{Instant, sleep, timeout};
 use mixdog_rt::{CancellationToken, TaskClass};
 use mixdog_services::memory::tool::MemoryCallers;
 use mixdog_tools::desktop::browser_engine::BrowserSwitch;
@@ -84,9 +84,20 @@ struct Page {
     active: bool,
     leases: HashSet<String>,
     used: Instant,
+    scripted: bool,
+    handing_over: bool,
 }
 
 impl Page {
+    fn update(&mut self, facts: PageFacts) {
+        let old = &self.row.facts;
+        // A change of history keeps the same scripts.
+        if old.load_id.as_ref().unwrap_or(&old.document_id) != facts.load_id.as_ref().unwrap_or(&facts.document_id) {
+            self.scripted = false;
+        }
+        self.row.facts = facts;
+    }
+
     fn facts(&self, facts: &mut PageFacts) -> bool {
         if facts.page_id != self.link.physical {
             return false;
@@ -101,10 +112,28 @@ impl Page {
 #[derive(Default)]
 struct Directory {
     pages: Vec<Page>,
+    next: u64,
+    generation: u64,
     lost: HashSet<String>,
 }
 
+// Dropping the caller, including after the attach answered, must still close the physical page.
+struct Opening {
+    owner: Arc<AgentPages>,
+    link: Option<Link>,
+    facts: PageFacts,
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        if let Some(link) = self.link.take() {
+            self.owner.retire(link);
+        }
+    }
+}
+
 pub struct AgentPages {
+    weak: Weak<Self>,
     outgoing: Arc<Outgoing>,
     other: Arc<dyn HostChannel>,
     switch: Arc<dyn BrowserSwitch>,
@@ -118,7 +147,8 @@ pub struct AgentPages {
 
 impl AgentPages {
     pub fn new(outgoing: Arc<Outgoing>, other: Arc<dyn HostChannel>, switch: Arc<dyn BrowserSwitch>) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new_cyclic(|weak| Self {
+            weak: weak.clone(),
             outgoing,
             other,
             switch,
@@ -144,11 +174,11 @@ impl AgentPages {
                 let occupied = !pages.state().pages.is_empty();
                 tokio::select! {
                     () = stop.cancelled() => break,
-                    () = pages.switch.off(), if occupied => pages.close_all().await,
-                    () = sleep(Duration::from_secs(15)), if occupied => pages.expire().await,
+                    () = pages.switch.off(), if occupied => pages.close_all(),
+                    () = sleep(Duration::from_secs(15)), if occupied => pages.expire(),
                     () = pages.changed.notified() => {
                         sleep(Duration::from_millis(250)).await;
-                        pages.expire().await;
+                        pages.expire();
                         pages.outgoing.notify_desktops(Method("browser/agentPages/changed"), &pages.list());
                     }
                 }
@@ -186,6 +216,10 @@ impl AgentPages {
         json!(BrowserAgentPages { pages })
     }
 
+    pub(crate) fn web_page(&self, session: &str, id: &str) -> bool {
+        self.state().pages.iter().any(|p| p.row.session_id == session && p.row.page_id == id && matches!(p.link.engine, Kind::Agent | Kind::AgentGecko))
+    }
+
     pub(crate) fn can_attach(&self, from: ConnectionId, params: &BrowserSurfaceAttachParams) -> bool {
         self.outgoing.local_desktop(from)
             && self.state().pages.iter().any(|p| p.link.engine == params.engine && Some(&p.link.physical) == params.page_id.as_ref())
@@ -204,7 +238,7 @@ impl AgentPages {
 
     pub(crate) fn disconnected(&self, from: ConnectionId) {
         let mut state = self.state();
-        let Directory { pages, lost } = &mut *state;
+        let Directory { pages, lost, .. } = &mut *state;
         pages.retain(|page| {
             if page.link.connection != from {
                 return true;
@@ -213,6 +247,22 @@ impl AgentPages {
             self.forget(&page.row.page_id);
             false
         });
+    }
+
+    pub(crate) fn input(
+        &self,
+        from: ConnectionId,
+        mut params: mixdog_app_protocol::v2::browser_engine::HostBrowserUserInputParams,
+        sink: &dyn mixdog_browser_engine::EngineSink,
+    ) {
+        // Do not let a hold arrive between the swap and the release of the old page.
+        let mut state = self.state();
+        if let Some(page) = state.pages.iter_mut().find(|p| p.link.connection == from && p.link.physical == params.page_id) {
+            page.used = Instant::now();
+            params.page_id.clone_from(&page.row.page_id);
+            params.seq = params.seq.saturating_add(page.link.offset);
+            sink.user_input(params);
+        }
     }
 
     pub(crate) fn accept(&self, from: ConnectionId, params: &mut Value) -> bool {
@@ -234,7 +284,7 @@ impl AgentPages {
                 return false;
             }
             *raw = json!(facts);
-            page.row.facts = facts;
+            page.update(facts);
             self.changed.notify_one();
         }
         params["pageId"] = json!(page.row.page_id);
@@ -244,81 +294,126 @@ impl AgentPages {
         true
     }
 
-    async fn retire(&self, link: &Link) {
+    async fn ask(&self, link: &Link, method: Method, params: Value) -> Result<Value, HostError> {
+        let request = self.outgoing.ask_engine(link.connection, method, params);
+        if method != CLOSE && method != SYNC {
+            return request.await;
+        }
+        match timeout(Duration::from_secs(5), request).await {
+            Ok(result) => result,
+            Err(_) => {
+                if let Some(supervisor) = self.supervisor.get() {
+                    supervisor.unresponsive(link.connection);
+                }
+                Err(failed("The browser engine did not answer in time."))
+            }
+        }
+    }
+
+    fn retire(&self, link: Link) {
         if let Some(supervisor) = self.supervisor.get() {
             supervisor.release(link.connection, &link.physical);
         }
-        let _ = self.outgoing.ask_engine(link.connection, CLOSE, json!({"pageId":link.physical,"reason":"agent"})).await;
+        if let Some(owner) = self.weak.upgrade() {
+            mixdog_rt::spawn("agent-page-close", TaskClass::Work, async move {
+                let _ = owner.ask(&link, CLOSE, json!({"pageId":link.physical,"reason":"agent"})).await;
+            });
+        }
     }
 
-    async fn remove(&self, predicate: impl Fn(&Page) -> bool) {
+    fn remove(&self, predicate: impl Fn(&Page) -> bool) {
         let removed: Vec<_> = self.state().pages.extract_if(.., |p| predicate(p)).collect();
+        for page in removed {
+            self.forget(&page.row.page_id);
+            self.retire(page.link);
+        }
+    }
+
+    pub(crate) fn close_all(&self) {
+        let removed = {
+            let mut state = self.state();
+            state.generation += 1;
+            state.lost.clear();
+            std::mem::take(&mut state.pages)
+        };
         for page in &removed {
             self.forget(&page.row.page_id);
         }
+        self.outgoing.notify_desktops(Method("browser/agentPages/changed"), &self.list());
+        if let Some(supervisor) = self.supervisor.get() {
+            supervisor.end_agents();
+        }
         for page in removed {
-            self.retire(&page.link).await;
+            if page.link.engine == Kind::Here {
+                self.retire(page.link);
+            }
         }
     }
 
-    pub(crate) async fn close_all(&self) {
-        let _guard = self.openings.acquire().await.expect("semaphore is never closed");
-        self.remove(|_| true).await;
-        self.state().lost.clear();
+    pub(crate) fn close(&self, physical: &str) {
+        self.remove(|p| p.link.physical == physical);
     }
 
-    pub(crate) async fn close(&self, physical: &str) {
-        self.remove(|p| p.link.physical == physical).await;
+    fn idle(&self, p: &Page) -> bool {
+        p.leases.is_empty() && !p.handing_over && !self.runner.get().and_then(Weak::upgrade).is_some_and(|r| r.taken_over(&p.row.session_id))
     }
 
-    async fn expire(&self) {
-        self.remove(|p| p.leases.is_empty() && p.used.elapsed() >= IDLE).await;
+    fn expire(&self) {
+        self.remove(|p| self.idle(p) && p.used.elapsed() >= IDLE);
     }
 
-    async fn room(&self, session: &str) -> Result<(), HostError> {
-        let id = {
-            let state = self.state();
+    fn room(&self, session: &str) -> Result<(), HostError> {
+        let page = {
+            let mut state = self.state();
             let full = state.pages.iter().filter(|p| p.row.session_id == session).count() >= 8;
             if !full && state.pages.len() < 24 {
                 return Ok(());
             }
-            state
+            let (index, _) = state
                 .pages
                 .iter()
-                .filter(|p| p.leases.is_empty() && (!full || p.row.session_id == session))
-                .min_by_key(|p| p.used)
-                .map(|p| p.row.page_id.clone())
-                .ok_or_else(|| failed("All browser tabs are busy. Try again when one is free."))?
+                .enumerate()
+                .filter(|(_, p)| self.idle(p) && (!full || p.row.session_id == session))
+                .min_by_key(|(_, p)| p.used)
+                .ok_or_else(|| failed("All browser tabs are busy. Try again when one is free."))?;
+            state.pages.remove(index)
         };
-        self.remove(|p| p.row.page_id == id).await;
+        self.forget(&page.row.page_id);
+        self.retire(page.link);
         Ok(())
     }
 
-    async fn open(&self, url: &str, engine: Kind, offset: u64) -> Result<(Link, PageFacts), HostError> {
-        let supervisor = self.supervisor.get().ok_or_else(gone)?;
+    async fn open(&self, url: &str) -> Result<Opening, HostError> {
+        let owner = self.weak.upgrade().ok_or_else(gone)?;
+        let engine = kind(url);
         let params = BrowserSurfaceAttachParams { url: url.into(), engine, page_id: None };
-        let (answer, connection) = supervisor.open(&params, None).await.map_err(CoreError::from)?;
-        let link = Link { connection, physical: answer.page_id, engine, offset };
-        if self.state().pages.iter().any(|p| p.link.physical == link.physical) {
-            return Err(failed("The browser returned an existing tab."));
-        }
-        let result = self.outgoing.ask_engine(connection, SYNC, json!({"pageId":link.physical})).await;
-        if let Ok(value) = &result
-            && let Ok(facts) = serde_json::from_value::<PageFacts>(value["facts"].clone())
-            && facts.page_id == link.physical
-            && self.available()
-        {
-            return Ok((link, facts));
-        }
-        self.retire(&link).await;
-        Err(result.err().unwrap_or_else(gone))
+        mixdog_rt::spawn("agent-page-open", TaskClass::Work, async move {
+            let supervisor = owner.supervisor.get().ok_or_else(gone)?;
+            let (answer, connection) = supervisor.open(&params, None).await.map_err(CoreError::from)?;
+            let link = Link { connection, physical: answer.page_id, engine, offset: 0 };
+            if owner.state().pages.iter().any(|p| p.link.physical == link.physical) {
+                return Err(failed("The browser returned an existing tab."));
+            }
+            let result = owner.ask(&link, SYNC, json!({"pageId":link.physical})).await;
+            if let Ok(value) = &result
+                && let Ok(facts) = serde_json::from_value::<PageFacts>(value["facts"].clone())
+                && facts.page_id == link.physical
+                && owner.available()
+            {
+                return Ok(Opening { owner, link: Some(link), facts });
+            }
+            owner.retire(link);
+            Err(result.err().unwrap_or_else(gone))
+        })
+        .await
+        .map_err(|_| gone())?
     }
 
     async fn resolve(&self, session: &str, params: Value) -> Result<Value, HostError> {
         let wanted: HostBrowserPagesResolveParams = serde_json::from_value(params).map_err(|_| gone())?;
-        let _guard = self.openings.acquire().await.expect("semaphore is never closed");
+        let generation = self.state().generation;
         let tab = wanted.tab.and_then(|t| t.page_id);
-        let existing = {
+        let existing = || {
             let state = self.state();
             let mut own = state.pages.iter().filter(|p| p.row.session_id == session);
             match tab.as_deref() {
@@ -327,8 +422,19 @@ impl AgentPages {
             }
             .map(|p| p.row.page_id.clone())
         };
-        let created = existing.is_none();
-        let id = if let Some(id) = existing {
+        // A tab that is already open does not wait behind another engine's startup.
+        let mut guard = None;
+        let found = if let Some(id) = existing() {
+            Some(id)
+        } else {
+            guard = Some(self.openings.acquire().await.expect("semaphore is never closed"));
+            if generation != self.state().generation || !self.available() {
+                return Err(gone());
+            }
+            existing()
+        };
+        let created = found.is_none();
+        let id = if let Some(id) = found {
             id
         } else {
             if let Some(name) = &tab
@@ -336,14 +442,21 @@ impl AgentPages {
             {
                 return Err(gone());
             }
-            self.room(session).await?;
+            self.room(session)?;
             let url = wanted.open.as_ref().and_then(|open| open.url.as_deref()).unwrap_or("about:blank");
-            let (link, mut facts) = self.open(url, kind(url), 0).await?;
+            let mut opened = self.open(url).await?;
             let lead = match self.leads.get() {
                 Some(leads) => leads.runtime_owner(&ThreadId::from(session)).await,
                 None => session.to_owned(),
             };
-            let id = format!("tab-{:032x}", rand::random::<u128>());
+            let mut state = self.state();
+            if generation != state.generation || !self.available() {
+                return Err(gone());
+            }
+            state.next += 1;
+            let id = format!("p{}", state.next);
+            let link = opened.link.take().ok_or_else(gone)?;
+            let mut facts = opened.facts.clone();
             facts.page_id.clone_from(&id);
             let background = wanted.background.unwrap_or(tab.is_some());
             facts.background = background;
@@ -356,9 +469,10 @@ impl AgentPages {
                 background,
                 facts,
             };
-            self.state().pages.push(Page { link, row, lead, active: false, used: Instant::now(), leases: HashSet::new() });
+            state.pages.push(Page { link, row, lead, scripted: false, handing_over: false, active: false, used: Instant::now(), leases: HashSet::new() });
             id
         };
+        drop(guard);
         let mut state = self.state();
         for p in state.pages.iter_mut().filter(|p| p.row.session_id == session) {
             p.active = p.row.page_id == id;
@@ -377,26 +491,91 @@ impl AgentPages {
 
     async fn move_page(&self, page: &Page, url: &str, params: &Value) -> Result<Value, HostError> {
         let _guard = self.openings.acquire().await.expect("semaphore is never closed");
-        if params["expect"]["documentId"] != page.row.facts.document_id {
-            return Err(failed("The page changed. Take another snapshot."));
-        }
-        let (link, mut facts) = self.open(url, kind(url), page.row.facts.seq).await?;
-        let moved = {
-            let mut state = self.state();
-            state.pages.iter_mut().find(|p| p.row.page_id == page.row.page_id && p.row.facts.seq == page.row.facts.seq).is_some_and(|p| {
-                p.link = link.clone();
-                p.facts(&mut facts);
-                p.row.facts = facts.clone();
-                true
-            })
+        let check = |p: &Page| {
+            if params["expect"]["documentId"] != p.row.facts.document_id {
+                return Err(HostError::Rpc {
+                    code: -32010,
+                    message: "The document changed.".into(),
+                    data: Some(json!({"reason":"document","facts":p.row.facts})),
+                });
+            }
+            Ok(())
         };
-        if !moved {
-            self.retire(&link).await;
-            return Err(gone());
+        let same = |p: &Page| p.link.physical == page.link.physical && p.row.page_id == page.row.page_id;
+        check(self.state().pages.iter().find(|p| same(p)).ok_or_else(gone)?)?;
+        let mut opened = self.open(url).await?;
+        let mut facts = opened.facts.clone();
+        {
+            let mut state = self.state();
+            let current = state.pages.iter_mut().find(|p| same(p)).ok_or_else(gone)?;
+            check(current)?;
+            let mut link = opened.link.take().ok_or_else(gone)?;
+            link.offset = current.row.facts.seq;
+            current.link = link;
+            current.facts(&mut facts);
+            current.row.facts = facts.clone();
+            current.scripted = false;
+            if let Some(runner) = self.runner.get().and_then(Weak::upgrade) {
+                runner.page_moved(&current.row.page_id);
+            }
         }
         self.changed.notify_one();
-        self.retire(&page.link).await;
+        self.retire(page.link.clone());
         Ok(json!({"facts":facts}))
+    }
+
+    fn end_handover(&self, id: &str) {
+        if let Some(p) = self.state().pages.iter_mut().find(|p| p.row.page_id == id) {
+            p.handing_over = false;
+            p.used = Instant::now();
+        }
+    }
+
+    async fn begin_handover(&self, session: &str, tab: &str) -> Result<Value, HostError> {
+        let page = {
+            let mut state = self.state();
+            let page = state
+                .pages
+                .iter_mut()
+                .filter(|p| p.row.session_id == session && (tab.is_empty() || p.row.page_id == tab || p.row.tab_id == tab))
+                .min_by_key(|p| (!p.active, std::cmp::Reverse(p.used)))
+                .ok_or_else(gone)?;
+            if page.handing_over || !page.leases.is_empty() {
+                return Err(failed("The tab is busy."));
+            }
+            page.handing_over = true;
+            page.clone()
+        };
+        let id = &page.row.page_id;
+        // The caller may stop while the engine reloads. Only a delivered card keeps this hold.
+        struct Pending<'a>(&'a AgentPages, Option<&'a str>);
+        impl Drop for Pending<'_> {
+            fn drop(&mut self) {
+                if let Some(id) = self.1 {
+                    self.0.end_handover(id);
+                }
+            }
+        }
+        let mut pending = Pending(self, Some(id));
+        if page.scripted {
+            let params = json!({"pageId":page.link.physical,"kind":"reload","wait":true,"expect":{"documentId":page.row.facts.document_id}});
+            let answer = timeout(Duration::from_secs(30), self.ask(&page.link, Method("host/browser/page/navigate"), params)).await.map_err(|_| gone())??;
+            let mut facts: PageFacts = serde_json::from_value(answer["facts"].clone()).map_err(|_| gone())?;
+            if !page.facts(&mut facts) || facts.loading || facts.fault.is_some() || facts.crashed || !facts.alive {
+                return Err(gone());
+            }
+            let mut state = self.state();
+            let current = state.pages.iter_mut().find(|p| p.row.page_id == *id && p.link.physical == page.link.physical).ok_or_else(gone)?;
+            if facts.seq >= current.row.facts.seq {
+                current.update(facts);
+            }
+            if current.scripted {
+                return Err(failed("The page did not reload."));
+            }
+            self.changed.notify_one();
+        }
+        pending.1 = None;
+        Ok(json!({"pageId":id,"reloaded":page.scripted}))
     }
 
     async fn dispatch(&self, session: &str, method: Method, mut params: Value) -> Result<Value, HostError> {
@@ -429,9 +608,20 @@ impl AgentPages {
             "host/browser/signIn" => return Ok(json!({})),
             _ => {}
         }
-        let page = self.state().pages.iter().find(|p| p.row.session_id == session && params["pageId"] == p.row.page_id).cloned().ok_or_else(gone)?;
+        let page = {
+            let mut state = self.state();
+            let page = state.pages.iter_mut().find(|p| p.row.session_id == session && params["pageId"] == p.row.page_id).ok_or_else(gone)?;
+            if page.handing_over {
+                return Err(failed("The person is using this page."));
+            }
+            // A script can install listeners even when it throws or its caller stops waiting.
+            if matches!(method.as_str(), "host/browser/page/eval" | "host/browser/ref/call") && !params["asset"].is_string() {
+                page.scripted = true;
+            }
+            page.clone()
+        };
         if method == CLOSE {
-            self.remove(|p| p.row.page_id == page.row.page_id).await;
+            self.remove(|p| p.row.page_id == page.row.page_id);
             return Ok(json!({"closed":true}));
         }
         if method.as_str() == "host/browser/page/navigate"
@@ -447,7 +637,7 @@ impl AgentPages {
             fields.shift_remove("expression");
             fields.shift_remove("functionDeclaration");
         }
-        let mut result = self.outgoing.ask_engine(page.link.connection, method, params).await;
+        let mut result = self.ask(&page.link, method, params).await;
         let body = match &mut result {
             Ok(value) | Err(HostError::Rpc { data: Some(value), .. }) => value,
             _ => return result,
@@ -461,7 +651,7 @@ impl AgentPages {
             let mut state = self.state();
             let current = state.pages.iter_mut().find(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(gone)?;
             if facts.seq >= current.row.facts.seq && facts != current.row.facts {
-                current.row.facts = facts;
+                current.update(facts);
                 self.changed.notify_one();
             }
         }
@@ -479,12 +669,18 @@ impl HostChannel for AgentPages {
         if capability != HostCapability::BrowserEngine {
             return self.other.request(capability, method, params).await;
         }
+        if method.as_str() == "host/browser/handover/begin" {
+            if !self.available() {
+                return Err(gone());
+            }
+            return self.begin_handover(params["sessionId"].as_str().ok_or_else(gone)?, params["tab"].as_str().unwrap_or_default()).await;
+        }
         if method.as_str() == "host/browser/turn" {
             if params["op"] == "forget"
                 && let Some(session) = params["sessionId"].as_str()
             {
                 let _guard = self.openings.acquire().await.expect("semaphore is never closed");
-                self.remove(|p| p.row.session_id == session).await;
+                self.remove(|p| p.row.session_id == session);
                 self.state().lost.remove(session);
             }
             return Ok(json!({}));
@@ -495,6 +691,11 @@ impl HostChannel for AgentPages {
     fn notify(&self, capability: HostCapability, method: Method, params: Value) -> Result<(), CoreError> {
         if capability != HostCapability::BrowserEngine {
             return self.other.notify(capability, method, params);
+        }
+        if method.as_str() == "host/browser/handover/end"
+            && let Some(id) = params["pageId"].as_str()
+        {
+            self.end_handover(id);
         }
         if method.as_str() == "host/browser/lease/release"
             && let Some(id) = params["leaseId"].as_str()

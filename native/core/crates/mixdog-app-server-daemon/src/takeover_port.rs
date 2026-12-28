@@ -237,6 +237,9 @@ fn watch_operations(shared: Arc<Shared>) {
     }));
 }
 impl TakeoverPort for CoreTakeover {
+    fn held(&self, session_id: &str) -> bool {
+        self.shared.held(session_id)
+    }
     /// Needs a tokio runtime: the command is watched for its session's takeover.
     fn begin(&self, session_id: &str) -> Result<TakeoverGuard, String> {
         let hold = self.shared.holds.hold(&ThreadId::from(session_id));

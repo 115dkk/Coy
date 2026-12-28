@@ -156,7 +156,7 @@
           "script": {
             "type": "string",
             "maxLength": 100000,
-            "description": "evaluate: JS expression/IIFE (promises awaited). With ref, element and this are that DOM node in its frame."
+            "description": "evaluate: JS expression/IIFE (promises awaited). Some sites forbid scripts. With ref, element and this are that DOM node in its frame."
           },
           "limit": {
             "type": "integer",

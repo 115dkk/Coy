@@ -351,7 +351,7 @@
           "tab": {
             "type": "string",
             "maxLength": 64,
-            "description": "Page ID (p1…), tab ID (v1…) from browser list_tabs, or background page name (background:true creates one; popups get one)."
+            "description": "Page ID (p1…), tab ID (v1…) from browser list_tabs, or a named tab."
           },
           "background": {
             "type": "boolean",

@@ -75,6 +75,7 @@ pub(super) fn build_browser(b: &Built, inputs: BrowserInputs<'_>) -> BrowserPart
                     mixdog_tools::desktop::browser_approval::BrowserApprovals::new_inner(
                         grants.clone(),
                         Arc::new(crate::compose_browser_engine::BrowserApprovalContext {
+                            pages: pages.clone(),
                             late: late.clone(),
                             allow_all: Arc::new(mixdog_core::run_host::mcp_seams::ConfigAllowAll(config.clone())),
                             session_grants: session_grants.clone(),

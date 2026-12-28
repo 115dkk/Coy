@@ -598,7 +598,21 @@ async fn agent_page_claim_allows_only_named_requests() {
     assert!(
         matches!(refused, Err(mixdog_core_api::HostError::Core(mixdog_core_api::CoreError::CapabilityUnavailable { detail, .. })) if &*detail == "unsupportedMethod")
     );
-    asking.abort();
+    let attach = engine.next().await.unwrap();
+    engine.send(json!({"id":attach["id"],"result":{"pageId":"page","address":"local","token":"test"}})).await;
+    asking.await.unwrap();
+    harness.outgoing.notify_local(Method("serverRequest/resolved"), &json!({"requestId":"unrelated"}));
+    let request = {
+        let mut wait = std::pin::pin!(harness.outgoing.ask_engine(id, Method("host/browser/snapshot"), json!({"pageId":"page"})));
+        tokio::select! {
+            frame = engine.next() => frame.unwrap(),
+            _ = &mut wait => panic!("the engine has not answered"),
+        }
+    };
+    assert_eq!(request["method"], "host/browser/snapshot");
+    let word = mixdog_rt::time::timeout(Duration::from_secs(2), engine.next()).await.expect("abandoned request").unwrap();
+    assert_eq!(word["method"], "serverRequest/resolved");
+    assert_eq!(word["params"]["requestId"], request["id"]);
     harness.engine.stop().await;
 }
 

@@ -447,6 +447,10 @@ fn request_id_of(input: &JsonValue) -> &str {
 
 #[async_trait]
 impl HostCommands for SecretHostCommands {
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
+        self.inner.prepare_takeover(thread, tab).await
+    }
+
     async fn browser(&self, thread: &ThreadId, action: &str, input: JsonValue, cancel: &mixdog_rt::CancellationToken) -> Result<JsonValue, HostCommandError> {
         self.inner.browser(thread, action, input, cancel).await
     }

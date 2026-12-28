@@ -100,6 +100,8 @@ pub(crate) struct Engine {
     /// It asked for something else before: the log says so once.
     strayed: AtomicBool,
     serves: Serves,
+    // Only the pending request's owner can cancel it. Broadcasts still go through Told.
+    pub(crate) direct: Arc<dyn ConnectionSink>,
 }
 
 /// `params` of its `initialize`. Its `version` is judged as any client's.
@@ -114,8 +116,8 @@ impl AppServer {
     /// Registers the connection that came in with the token of the engine host `host`.
     pub fn open_engine(&self, id: ConnectionId, sink: Arc<dyn ConnectionSink>, host: HostId) -> ConnectionHandle {
         let serves = Serves::default();
-        let mut conn = Connection::new(id, Arc::new(Told(sink, serves.clone())), None);
-        conn.engine = Some(Engine { host, serves, strayed: AtomicBool::new(false) });
+        let mut conn = Connection::new(id, Arc::new(Told(sink.clone(), serves.clone())), None);
+        conn.engine = Some(Engine { host, serves, direct: sink, strayed: AtomicBool::new(false) });
         self.register(conn)
     }
 }
