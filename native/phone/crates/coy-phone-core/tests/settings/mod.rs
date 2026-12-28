@@ -82,6 +82,20 @@ async fn exchange(core: &mut Core, request: impl Future<Output = Result<Settings
     page
 }
 #[tokio::test]
+async fn a_followed_conversation_takes_the_settings_read_after_a_write() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let call = core.asked("config/getPromptCacheSettings").await;
+    let mut first = recorded("config/getPromptCacheSettings", &Value::Null);
+    first["whenGone"] = json!("headEdits");
+    core.answer(&call, first);
+    app.until("the choice before the write", |a| a.state.cache_settings.is_some()).await;
+    let change = phone.change_setting("general", "whenGone", Chosen("leave".into()));
+    let page = exchange(&mut core, change, Some(("config/setPromptCacheSettings", json!({"input":{"whenGone":"leave"}})))).await;
+    assert!(page.prompt_cache.is_some());
+    app.until("the choice after the write", |a| a.state.cache_settings == page.prompt_cache).await;
+}
+
+#[tokio::test]
 async fn every_page_is_read_from_the_paired_computer() {
     let (_net, phone, _app, mut core) = online().await;
     core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));

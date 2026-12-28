@@ -43,12 +43,14 @@ import dev.dkk115.coy.core.PairingEnd
 import dev.dkk115.coy.core.StepsPace
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
+import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.Cell
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.NoWay
+import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
@@ -305,8 +307,31 @@ class Pictures(private val name: String, private val held: Held) {
         private fun usage(sized: Boolean = false, tight: Long? = null, asked: UsageAsked = UsageAsked(), state: Shown.() -> Talk): Screen = { shown, wide ->
             val talk = remember { shown.state() }
             Open(shown, wide) { ConversationScreen(talk, remember { TextFieldState() }, TalkActions(back = {}.takeIf { !wide })) }
-            Sheet { UsageDetail(talk.conversation?.about?.use, talk.conversation?.about?.plan, asked, UsageActions(), sized = sized, tight = tight) }
+            Sheet {
+                UsageDetail(
+                    talk.conversation?.about?.use,
+                    talk.conversation?.about?.cache,
+                    talk.conversation?.about?.plan,
+                    asked,
+                    UsageActions(),
+                    sized = sized,
+                    tight = tight,
+                )
+            }
         }
+
+        /** The same conversation with its prompt cache in this state. */
+        private fun Talk.cached(cache: Cache): Talk = copy(
+            conversation =
+                conversation?.run {
+                    copy(state = Reading.Open, about = about?.run { copy(cache = cache.copy(again = use?.used.takeIf { cache.again != null })) })
+                },
+        )
+
+        /** Gone, and the next message sends all of the context. How much that is, is what the conversation uses. */
+        private val cold = Cache(gone = Cache.Gone.Expired, next = Cache.Next.Whole, again = "")
+
+        private fun inMinutes(count: Int) = Shown.NOW + count * 60_000L
 
         /** The sheet of one of the steps, by its place, over the conversation. */
         private fun step(cell: Int, row: Int, state: Shown.() -> Talk): Screen = { shown, wide ->
@@ -493,6 +518,22 @@ class Pictures(private val name: String, private val held: Held) {
                         asked = UsageAsked(asking = true),
                     ) { talkPlan().run { copy(conversation = conversation!!.let { it.copy(about = it.about!!.copy(plan = null)) }) } },
                 "usage-unread" to usage(asked = UsageAsked(unread = true)) { talkLow() },
+                "cache-warm" to usage { talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Refresh(inMinutes(36)))) },
+                "cache-last-minute" to
+                    usage {
+                        talkPlan().cached(
+                            Cache(inMinutes(0) + 47_000, about = true, keeps = Cache.Keeps.Stopped(Cache.Stop.Quota, 3)),
+                        )
+                    },
+                "cache-ended" to usage { talkPlan().cached(cold.copy(endsAt = inMinutes(-25), next = Cache.Next.HeadEdits)) },
+                "cache-ended-long-ago" to usage { talkLow().cached(cold.copy(endsAt = inMinutes(-26 * 60))) },
+                "cache-other-model" to usage { talkPlan().cached(cold.copy(gone = Cache.Gone.Model)) },
+                "cache-open" to usage { talkKey().cached(Cache(open = true)) },
+                "cache-line" to talk { talkDone().cached(cold) },
+                "cache-line-tidies" to talk { talkDone().cached(cold.copy(next = Cache.Next.HeadEdits)) },
+                "cache-line-summary" to talk { talkDone().cached(cold.copy(next = Cache.Next.Held)) },
+                "cache-line-steps" to talk { talkStepsDone().cached(cold.copy(gone = Cache.Gone.Model)) },
+                "cache-line-typing" to typing("OK") { talkDone().cached(cold) },
                 "send" to sending { share() },
                 "send-typed" to sending({ shareWords }) { share(metered = true) },
                 "send-many" to sending { share(count = 24, downloads = true, metered = true) },

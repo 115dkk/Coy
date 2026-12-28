@@ -63,6 +63,7 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     }
                     "initialized" => continue,
                     "app/subscribe" => json!({ "subscription": subscription }),
+                    "config/getPromptCacheSettings" => Value::Null,
                     "ultracode/list" => json!({"runs":[]}),
                     "thread/list" => json!({ "data": [session()] }),
                     "git/status" => json!({"repository":true, "branch":"main", "files":[{"path":"a.txt", "untracked":true, "additions":1}]}),
@@ -395,6 +396,78 @@ fn numbers_of_tokens_come_as_they_are_written() {
     let context = ContextUse::from(core::Context { used, sizes, next: Some(272_000), is_by_plan: true, compacts: None });
     assert_eq!([&context.used, &context.window, &context.sizes[0].said, context.next.as_ref().unwrap()], ["310k", "380k", "1M", "272k"]);
     assert!(context.nearly_full && context.compacts, "until it is known the person is warned of the summary");
+}
+
+fn cache_view(status: Value, when: Option<&str>, applies: bool, used: i64) -> CacheView {
+    use coy_phone_core as core;
+    let used = core::ContextUse { used, window: 500_000, size: 500_000 };
+    let state = core::ConversationState {
+        context: Some(core::Context { used, sizes: vec![], next: None, is_by_plan: true, compacts: None }),
+        cache: Some(serde_json::from_value(status).unwrap()),
+        cache_settings: when.map(|when| {
+            serde_json::from_value(
+                json!({"keep":true,"share":10,"before":"refresh","whenGone":when,"rule":"share","beforeApplies":true,"whenGoneApplies":applies}),
+            )
+            .unwrap()
+        }),
+        ..Default::default()
+    };
+    ConversationState::from(Box::new(state)).cache.unwrap()
+}
+
+#[test]
+fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
+    assert_eq!(ConversationState::from(Box::<coy_phone_core::ConversationState>::default()).cache, None);
+    let open = cache_view(json!({"state":"unknown","proof":"declared"}), None, true, 0);
+    assert!(open.open && open.ends_at.is_none() && open.next.is_none());
+    let live = |when, applies, used| cache_view(json!({"state":"live","expiresAt":12,"proof":"declared"}), when, applies, used);
+    let cache = live(None, true, 310_000);
+    assert_eq!((cache.ends_at, cache.about, cache.gone, cache.open), (Some(12), true, None, false));
+    assert_eq!((cache.again.as_deref(), cache.next), (Some("310k"), None));
+    let small = live(Some("headEdits"), true, 19_999);
+    assert_eq!((small.again, small.next), (None, Some(CacheNext::Whole)));
+    let large = live(Some("headEdits"), true, 20_000);
+    assert_eq!((large.again.as_deref(), large.next), (Some("20k"), Some(CacheNext::HeadEdits)));
+    assert_eq!(live(Some("summarise"), true, 20_000).next, Some(CacheNext::Summary));
+    assert_eq!(live(Some("summarise"), false, 20_000).next, Some(CacheNext::Whole));
+    for (why, gone) in [
+        ("expired", CacheGone::Expired),
+        ("rewritten", CacheGone::Rewritten),
+        ("provider", CacheGone::Provider),
+        ("model", CacheGone::Model),
+        ("account", CacheGone::Account),
+    ] {
+        let status = json!({"state":"gone","proof":"usage","goneWhy":why});
+        let cache = cache_view(status, Some("leave"), true, 310_000);
+        assert_eq!((cache.gone, cache.about, cache.open), (Some(gone), false, false));
+        assert_eq!(cache.next, Some(if gone == CacheGone::Rewritten { CacheNext::AsIs } else { CacheNext::Whole }));
+    }
+}
+
+#[test]
+fn what_the_phone_knows_of_the_work_before_the_end() {
+    let view = |action: &str, at: Option<i64>, why: Option<&str>| {
+        let keep = json!({"action":action,"actsAt":at,"stopped":why,"done":7,"most":19});
+        cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep}), Some("leave"), true, 50_000)
+    };
+    assert_eq!(view("refresh", Some(90), None).keeps, Some(CacheKeeps::Refresh { at: 90 }));
+    assert_eq!(view("refresh", None, None).keeps, None);
+    assert_eq!(view("summary", Some(80), None).keeps, Some(CacheKeeps::Summary { at: 80 }));
+    let ready = view("summary", None, None);
+    assert_eq!((ready.keeps, ready.next), (Some(CacheKeeps::Ready), Some(CacheNext::Held)));
+    for (name, why) in [
+        ("off", CacheStopped::Off),
+        ("provider", CacheStopped::Provider),
+        ("most", CacheStopped::Most),
+        ("quota", CacheStopped::Quota),
+        ("late", CacheStopped::Late),
+        ("missed", CacheStopped::Missed),
+        ("failed", CacheStopped::Failed),
+    ] {
+        let stopped = view("summary", None, Some(name));
+        assert_eq!(stopped.keeps, Some(CacheKeeps::Stopped { why, done: 7 }));
+        assert_eq!(stopped.next, Some(CacheNext::Whole));
+    }
 }
 
 /// How a conversation can go on, and when it does by itself, as the core of the phone tells it.
