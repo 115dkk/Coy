@@ -177,7 +177,7 @@ pub fn choices(strings: &Strings, approval: &Approval) -> Vec<Choice> {
     let choice = |label: &str, primary, act| Choice { label: strings.t(label).into_owned(), primary, act };
     let answers = |label: &str, primary, answer| choice(label, primary, Act::Answer(decision(answer)));
     if let Some(step) = &approval.hand_over {
-        let skip = answers("Skip", false, json!({ "approved": false, "response": "skip" }));
+        let skip = answers("Skip", false, json!({ "approved": false, "response": if step.secret { "skip" } else { "deny" } }));
         let open = step.tab.clone().map(|tab| choice("Open tab", false, Act::Open(tab)));
         let ends = if step.secret && step.surface == "browser" {
             // The core asks for the page itself next, and that card has "Done".
@@ -309,7 +309,7 @@ mod tests {
         assert_eq!((plate(&en, &sign_in), preview(&sign_in)), (None, None));
         let [skip, open, done] = &choices(&en, &sign_in)[..] else { panic!() };
         assert_eq!((skip.label.as_str(), open.label.as_str(), done.label.as_str()), ("Skip", "Open tab", "Done"));
-        assert_eq!((answer(skip), answer(done)), (json!({"approved":false,"response":"skip"}), json!({"approved":true,"response":"done"})));
+        assert_eq!((answer(skip), answer(done)), (json!({"approved":false,"response":"deny"}), json!({"approved":true,"response":"done"})));
         assert_eq!(open.act, Act::Open("p7".into()));
         assert!(done.primary && !open.primary);
         // In a window there is no tab to open.
