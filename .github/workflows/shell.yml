@@ -32,7 +32,7 @@ jobs:
           node-version: "22"
       - name: Test the suite with the system's Bash
         run: |
-          node scripts/shell/suite.mjs --shell bash=/bin/bash
+          BASH_ENV=/definitely/missing node scripts/shell/suite.mjs --shell bash=/bin/bash
           node --test scripts/shell/suite.test.mjs
 
   windows:
