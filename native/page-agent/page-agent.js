@@ -212,20 +212,7 @@
     return attr(el, 'aria-valuetext') || attr(el, 'aria-valuenow') || el.textContent || '';
   }
   const cardCodes = new WeakTable();
-  function addSecret(list, value, word) {
-    // Keep the longest spelling even if the person backspaces or switches fields.
-    for (let i = 0; i < list.length; i++) {
-      const previous = list[i].value;
-      if (locate(previous, value) === 0) {
-        if (!word && previous === value) list[i] = { value, word };
-        return;
-      }
-    }
-    let kept = 0;
-    for (let i = 0; i < list.length; i++) if (locate(value, list[i].value) !== 0) list[kept++] = list[i];
-    list.length = kept;
-    push(list, { value, word });
-  }
+  const typed = new WeakTable();
   function protect(value, word = false) {
     if (!secrets || typeof value !== 'string' || !value) return;
     // What a field holds now is kept from the text as it stands, also where a longer secret begins with it.
@@ -236,9 +223,22 @@
     }
     push(secrets, { value, word });
   }
-  function rememberValue(value, word = false) {
+  // One entry for each field while somebody types in it, so the beginnings of a secret do not hide the words of the page. Letters that are
+  // taken away change nothing, and a secret of one field never stands for that of another.
+  function rememberValue(el, value, word = false) {
     if (value.length < 4 && !word) return;
-    addSecret(recent, value, word);
+    const before = get(typed, el);
+    if (before && before.word === word && index(recent, before) >= 0) {
+      if (locate(before.value, value) === 0) return;
+      if (locate(value, before.value) === 0) {
+        before.value = value;
+        return;
+      }
+    }
+    for (let i = 0; i < recent.length; i++) if (recent[i].value === value && recent[i].word === word) return;
+    const entry = { value, word };
+    put(typed, el, entry);
+    push(recent, entry);
     if (recent.length > 16) recent = take(recent, 1);
   }
   function remembered(value) {
@@ -277,7 +277,7 @@
         value += fieldValue(group.boxes[j]);
       }
       if (value.length >= 4) {
-        rememberValue(value);
+        rememberValue(group.boxes[0], value);
         protect(value);
       }
     }
@@ -335,7 +335,7 @@
     if (!get(marked, el)) return;
     const card = get(cardCodes, el);
     const word = card && test(/^\d{3,4}$/, raw);
-    if (word) rememberValue(raw, true);
+    if (word) rememberValue(el, raw, true);
     protect(raw, word);
     if (el.isContentEditable) protect(el.textContent);
     if (tag(el) === 'select') {
@@ -427,7 +427,7 @@
         if (event.target?.nodeType === 1 && matches(event.target, fields)) {
           if (matches(event.target, 'input[maxlength="1"]')) splitCodes(root);
           classify(event.target);
-          if (sensitive(event.target) && !get(cardCodes, event.target)) rememberValue(fieldValue(event.target));
+          if (sensitive(event.target) && !get(cardCodes, event.target)) rememberValue(event.target, fieldValue(event.target));
         }
         change(state, true);
       };

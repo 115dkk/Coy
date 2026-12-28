@@ -558,6 +558,18 @@ test('typing, deleting and starting over keep whole secrets, not every prefix', 
   assert.equal((await read()).payload.text, 'Forgot your password? [REDACTED] [REDACTED] [REDACTED]');
 });
 
+test('a secret stays hidden after its field is gone, also where a longer one begins with it', async () => {
+  for (const order of [
+    ['#a', '#b'],
+    ['#b', '#a'],
+  ]) {
+    await load('<form><input id=a type=password><input id=b type=password></form><p>1234 or 12345678</p>', 'web');
+    for (const field of order) await typeText(field, field === '#a' ? '1234' : '12345678');
+    await js(`document.querySelector('form').remove()`);
+    assert.equal((await read()).payload.text, '[REDACTED] or [REDACTED]');
+  }
+});
+
 test('a secret with which another one begins is hidden as well', async () => {
   await load('<input type=password value=1234><input type=password value=12345678><p>1234 or 12345678</p>');
   assert.equal((await read()).payload.text, '[REDACTED] or [REDACTED]');

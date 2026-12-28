@@ -643,7 +643,7 @@ impl ApprovalPort for BrowserApprovals {
             if judged {
                 return self.raise(&thread, &facts, &grants, &prompt, &kinds, vec![ApprovalRemember::Once]).await;
             }
-            // One answer covers all sends except file uploads.
+            // One answer covers all sends except file uploads and scripts (`session_keys`).
             let mut kinds = kinds;
             if kinds.contains(&ActionKind::BrowserPost) || kinds.contains(&ActionKind::BrowserSubmit) {
                 kinds.retain(|k| *k != ActionKind::BrowserPost);
@@ -657,7 +657,7 @@ impl ApprovalPort for BrowserApprovals {
                 && !confirm
                 && !prompt.receiver_unconfirmed
             {
-                if kinds.iter().all(|kind| grants.has(&facts.agent_id, &GrantKey::Kind(*kind), life)) {
+                if session_keys(&prompt, &kinds).iter().all(|key| grants.has(&facts.agent_id, key, life)) {
                     return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
                 }
                 offer.push(ApprovalRemember::Session);
@@ -974,15 +974,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn personal_web_remembers_posts_submits_and_scripts_together_but_uploads_apart() {
+    async fn personal_web_remembers_posts_and_submits_together_but_uploads_and_scripts_apart() {
         let rig = rig();
         *rig.ctx.life.lock().unwrap() = Some(LIFE.into());
         let web = |kind| BrowserApprovalPrompt { page_id: "p1".into(), ..step("sess_coding", &[kind]) };
-        assert!(rig.ask(web(Post), decided(true, Some(ApprovalRemember::Session), None)).await.0);
-        let script = BrowserApprovalPrompt { action: "evaluate".into(), submit_risk: SubmitRisk::Uncertain, ..web(Submit) };
-        assert!(!rig.ask(script, decided(false, None, None)).await.0);
+        let script = || BrowserApprovalPrompt { action: "evaluate".into(), submit_risk: SubmitRisk::Uncertain, ..web(Submit) };
+        let lasting = || decided(true, Some(ApprovalRemember::Session), None);
+        assert!(rig.ask(web(Post), lasting()).await.0);
         assert!(!rig.ask(web(Submit), decided(false, None, None)).await.0);
         assert!(rig.ask(web(Upload), decided(false, None, None)).await.0);
+        // A script can press "Pay", so the answer to a form is none to it, and the other way round.
+        assert!(rig.ask(script(), lasting()).await.0);
+        assert!(!rig.ask(script(), decided(false, None, None)).await.0);
+        let other = BrowserApprovalPrompt { session_id: "sess_other".into(), thread_id: None, ..script() };
+        assert!(rig.ask(other.clone(), lasting()).await.0);
+        assert!(rig.ask(BrowserApprovalPrompt { action: "click".into(), ..other }, decided(false, None, None)).await.0);
     }
 
     #[tokio::test]
@@ -2137,7 +2143,7 @@ impl BrowserApprovals {
         drop(hold);
         let Some((answer, device)) = answer_of(resolution, always_offered, session_offered) else { return Err(cancelled()) };
         if grantable {
-            self.settle(thread, agent, (facts, grants), kinds, &answer, &device).await;
+            self.settle(thread, agent, (facts, grants), (kinds, &session_keys(prompt, kinds)), &answer, &device).await;
         }
         Ok(answer)
     }
@@ -2148,7 +2154,7 @@ impl BrowserApprovals {
         thread: &ThreadId,
         agent: &str,
         context: (&SessionFacts, &SessionGrants),
-        kinds: &[ActionKind],
+        (kinds, keys): (&[ActionKind], &[GrantKey]),
         answer: &ApprovalAnswer,
         device: &str,
     ) {
@@ -2163,8 +2169,8 @@ impl BrowserApprovals {
             Remember::Session => {
                 if let Some(life) = facts.life.as_deref() {
                     let mut granted = false;
-                    for kind in kinds {
-                        granted |= grants.grant(agent, &GrantKey::Kind(*kind), life);
+                    for key in keys {
+                        granted |= grants.grant(agent, key, life);
                     }
                     if granted {
                         self.audit(agent, kinds, "session-granted").await;
@@ -2187,6 +2193,15 @@ impl BrowserApprovals {
             }
         }
     }
+}
+
+/// What an answer for the session is kept under. An answer to forms and buttons is none to a script: a script can press "Pay" as well, and
+/// nobody can tell beforehand.
+fn session_keys(prompt: &BrowserApprovalPrompt, kinds: &[ActionKind]) -> Vec<GrantKey> {
+    if prompt.action == "evaluate" {
+        return vec![GrantKey::Tool("browser.evaluate".to_owned())];
+    }
+    kinds.iter().map(|kind| GrantKey::Kind(*kind)).collect()
 }
 
 /// The card's request as the gate carries it: the card, its step details and summary, and the page and receiver origins of a
