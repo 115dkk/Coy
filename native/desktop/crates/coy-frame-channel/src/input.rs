@@ -1,4 +1,4 @@
-//! Wire format: byte 0 = tag (1..11 in enum order). Byte 1 = modifiers,
+//! Wire format: byte 0 = tag (1..12 in enum order). Byte 1 = modifiers,
 //! button, or selection-present; byte 2 = clicks or first string length;
 //! byte 3 = optional KeyDown text length (255 = None). Starting at 4: LE
 //! f32 coordinates/deltas, u32 dimensions/scale or selection endpoints, or
@@ -62,6 +62,16 @@ pub enum InputEvent {
     Ping {
         sent_at_micros: u64,
     },
+    /// The person has begun answering this prompt. The text stays on the desktop.
+    DialogEdit {
+        id: u64,
+    },
+}
+
+impl InputEvent {
+    pub fn dialog_edit(id: u64) -> Self {
+        Self::DialogEdit { id }
+    }
 }
 
 const TEXT: usize = 20;
@@ -125,6 +135,10 @@ impl Packet {
                 put(12, *scale_milli);
                 (10, 0)
             }
+            DialogEdit { id } => {
+                bytes[4..12].copy_from_slice(&id.to_le_bytes());
+                (12, 0)
+            }
             Ping { sent_at_micros } => {
                 bytes[4..12].copy_from_slice(&sent_at_micros.to_le_bytes());
                 (11, 0)
@@ -177,6 +191,7 @@ impl Packet {
             8 => ImeCommit { text: first()? },
             9 => ImeDismissed,
             10 => Resize { width: word(4), height: word(8), scale_milli: word(12) },
+            12 => DialogEdit { id: u64::from(word(4)) | u64::from(word(8)) << 32 },
             11 => Ping { sent_at_micros: u64::from(word(4)) | u64::from(word(8)) << 32 },
             _ => return None,
         })

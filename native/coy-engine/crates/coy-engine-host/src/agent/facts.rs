@@ -26,8 +26,12 @@ impl Agent {
         self.seq
     }
     pub(super) fn changed(&mut self) {
-        let seq = self.next();
-        self.out.push(json!({"method":"host/browser/page/facts","params":{"pageId":self.facts["pageId"],"seq":seq,"facts":self.facts}}));
+        // Reserve one place in the ledger, even when events arrive between changes.
+        if self.pending_facts.is_none() {
+            let seq = self.next();
+            self.pending_facts = Some(self.out.len());
+            self.out.push(json!({"method":"host/browser/page/facts","params":{"pageId":self.facts["pageId"],"seq":seq}}));
+        }
     }
     pub(super) fn event(&mut self, method: &str, params: Value) {
         let seq = self.next();
@@ -35,6 +39,11 @@ impl Agent {
             "events":[{"method":method,"params":params,"t":millis()}]}}));
     }
     pub fn flush(&mut self, core: &mut Core) {
+        if let Some(at) = self.pending_facts.take() {
+            let params = &mut self.out[at]["params"];
+            params["facts"] = self.facts.clone();
+            params["facts"]["seq"] = params["seq"].clone();
+        }
         for frame in self.out.drain(..) {
             core.notify(frame);
         }
@@ -43,13 +52,13 @@ impl Agent {
         let before = self.facts.clone();
         if self.generation != generation || before["url"] != facts.url {
             self.snapshot = Value::Null;
-            self.facts["documentId"] = json!(format!("{}:{}", before["pageId"].as_str().unwrap_or_default(), self.seq + 1));
+            self.document += 1;
+            self.facts["documentId"] = json!(format!("{}:{}", before["pageId"].as_str().unwrap_or_default(), self.document));
             if self.generation.1 != generation.1 {
                 self.facts["loadId"] = self.facts["documentId"].clone();
                 self.facts["refusedRequests"] = json!([]);
                 self.facts["dismissedDialog"] = Value::Null;
                 self.facts["crashed"] = json!(false);
-                self.last_frame = self.published;
             }
             self.generation = generation;
         }
@@ -66,19 +75,28 @@ impl Agent {
     pub fn desktop(&mut self, attached: bool) {
         self.attached = attached;
         if !attached {
+            self.buttons.clear();
             self.visibility(true);
         }
-        self.dismiss = (!attached && !self.dialogs.is_empty()).then(|| Instant::now() + Duration::from_secs(30));
+        self.deadline();
+    }
+    fn deadline(&mut self) {
+        if !self.dialogs.is_empty() && (!self.attached || self.facts["visible"] == false) {
+            self.dismiss.get_or_insert_with(|| Instant::now() + Duration::from_secs(30));
+        } else {
+            self.dismiss = None;
+        }
     }
     fn visibility(&mut self, on: bool) {
         if self.facts["visible"] != on {
             self.facts["visible"] = json!(on);
             self.facts["background"] = json!(!on);
+            self.deadline();
             self.changed();
         }
     }
     pub(super) fn refused(&mut self, url: &str, reason: &str) {
-        let url = &url[..url.floor_char_boundary(65536)];
+        let url = &url[..url.floor_char_boundary(2048)];
         let refusal = json!({"url":url,"reason":reason});
         let mut list = self.facts["refusedRequests"].take().as_array().cloned().unwrap_or_default();
         if list.len() >= 16 {
@@ -100,7 +118,10 @@ impl Agent {
             ToDesktop::Open { url } if !self.attached => self.refused(url, "a popup needs a desktop"),
             ToDesktop::Elsewhere { url } => self.refused(url, "the address is outside this engine"),
             // The wire permits only dialogs and runtime events. Report native requests as host diagnostics, not new event methods.
-            ToDesktop::Open { url } => self.notice("popup", Some(url)),
+            ToDesktop::Open { url } => {
+                self.refused(url, "the person sees the popup as an offer");
+                self.notice("popup", Some(&url[..url.floor_char_boundary(2048)]));
+            }
             ToDesktop::Files(_) => self.notice("file chooser", None),
             ToDesktop::Choice(_) => self.notice("select list", None),
             _ => {}
@@ -116,7 +137,7 @@ impl Agent {
         self.dialogs.push((dialog.id, item.clone()));
         if self.dialogs.len() == 1 {
             self.facts["pendingDialog"] = item.clone();
-            self.desktop(self.attached);
+            self.deadline();
             self.changed();
         }
         self.event("Page.javascriptDialogOpening", item);
@@ -124,11 +145,15 @@ impl Agent {
     pub(super) fn closed_dialog(&mut self, id: u64, accept: bool, expired: bool) {
         let Some(at) = self.dialogs.iter().position(|(number, _)| *number == id) else { return };
         let (_, item) = self.dialogs.remove(at);
+        self.owned.remove(&id);
+        if at == 0 {
+            self.dismiss = None;
+        }
         if expired {
             self.facts["dismissedDialog"] = json!({"type":item["type"],"message":item["message"],"at":millis(),"reason":"timeout"});
         }
         self.facts["pendingDialog"] = self.dialogs.first().map(|(_, d)| d.clone()).unwrap_or_default();
-        self.desktop(self.attached);
+        self.deadline();
         self.changed();
         self.event("Page.javascriptDialogClosed", json!({"result":accept}));
     }
@@ -152,16 +177,35 @@ impl Agent {
     }
     pub fn touch(&mut self, event: &InputEvent) {
         use InputEvent::*;
+        match event {
+            PointerMove { .. } if self.buttons.is_empty() => return,
+            PointerDown { button, .. } => {
+                self.buttons.insert(*button);
+            }
+            PointerUp { button, .. } => {
+                self.buttons.remove(button);
+            }
+            DialogEdit { id } => {
+                if self.dialogs.first().is_some_and(|d| d.0 == *id) {
+                    self.user("dialog");
+                }
+                return;
+            }
+            _ => {}
+        }
         self.user(match event {
             PointerDown { .. } | PointerUp { .. } | PointerMove { .. } | Scroll { .. } => "pointer",
             _ => "key",
         });
     }
     fn user(&mut self, reason: &'static str) {
+        if let Some((id, _)) = self.dialogs.first() {
+            self.owned.insert(*id);
+        }
         let now = millis();
         let repeat = self.hold.is_some_and(|(_, last)| last == reason) && self.facts["userInputAt"].as_u64().is_some_and(|at| now.saturating_sub(at) < 16);
         self.hold = Some((Instant::now() + Duration::from_secs(1), reason));
-        if let Some(work) = &mut self.work {
+        for work in self.running.iter_mut().chain(&mut self.queue) {
             work.interrupted = true;
         }
         if repeat {
@@ -205,6 +249,35 @@ impl Agent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_turn_tells_one_bounded_list_of_refusals() {
+        let mut agent = Agent::new("page", &Facts::default());
+        for i in 0..20 {
+            agent.refused(&format!("{i}:{}", "한".repeat(1000)), "not here");
+        }
+        let list = agent.facts["refusedRequests"].as_array().unwrap();
+        assert_eq!(list.len(), 16);
+        assert!(list.iter().all(|r| r["url"].as_str().unwrap().len() <= 2048));
+        assert_eq!(agent.out.len(), 1);
+    }
+
+    #[test]
+    fn hover_does_not_take_the_page_but_drag_does() {
+        use InputEvent::*;
+        let mut agent = Agent::new("page", &Facts::default());
+        let moving = PointerMove { x: 1., y: 1. };
+        agent.touch(&moving);
+        assert_eq!(agent.facts["actor"], "agent");
+        agent.touch(&PointerDown { x: 1., y: 1., button: 0, clicks: 1 });
+        agent.hold = None;
+        agent.touch(&moving);
+        assert!(agent.hold.is_some());
+        agent.touch(&PointerUp { x: 1., y: 1., button: 0 });
+        let before = agent.hold;
+        agent.touch(&moving);
+        assert_eq!(agent.hold, before);
+    }
+
     #[test]
     fn a_same_address_push_retires_refs_but_keeps_the_load() {
         let facts = Facts { url: "http://localhost/".into(), ..Facts::default() };

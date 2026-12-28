@@ -2,6 +2,7 @@
 //! address: the words are the page's own, and nobody is to take them for Coy's. The bar and the tab stay free, so a page that asks and
 //! asks can always be left.
 
+use coy_frame_channel::InputEvent as Wire;
 use coy_i18n::Arg;
 use coy_page_link::{Dialog, DialogKind, ToEngine};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
@@ -45,10 +46,11 @@ impl PageDocument {
         self.leave_open(window, cx);
         let id = dialog.id;
         let _hears = field.as_ref().map(|field| {
-            cx.subscribe_in(field, window, move |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    this.answer(id, true, window, cx);
-                }
+            cx.subscribe_in(field, window, move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } => this.answer(id, true, window, cx),
+                // In a page of an agent the engine then leaves the answer to the person. It hears nothing of the text.
+                InputEvent::Change => this.put(Wire::dialog_edit(id)),
+                _ => {}
             })
         });
         self.asked.push(Asked { dialog, field, yes: cx.focus_handle().tab_index(0).tab_stop(true), _hears });

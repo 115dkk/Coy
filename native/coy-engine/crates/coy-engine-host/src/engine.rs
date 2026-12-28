@@ -75,6 +75,10 @@ pub trait Page {
     fn leave(&mut self, id: u64);
     /// Paints into the frame channel if there is something new. Only a page that is visible is asked.
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError>;
+    /// Publish a new frame for this request, even on a still page. Never reuse a previous publication.
+    fn capture(&mut self, _id: u64, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        self.paint(frames)
+    }
     /// How long after a turn of its engine the page wants the next, although nothing wakes the program: while it moves. None lets the program
     /// sleep.
     fn pace(&self) -> Option<Duration>;
@@ -176,7 +180,7 @@ impl Tell {
     }
 
     pub(crate) fn agent(shows: Shows) -> Result<Self, EngineError> {
-        Ok(Self(Rc::new(Told { shows, script: Some(crate::agent::script::Script::new()?), ..Told::default() })))
+        Ok(Self(Rc::new(Told { shows, script: Some(crate::agent::script::Script::new(shows == Shows::Web)?), ..Told::default() })))
     }
 
     pub fn installation(&self) -> Option<String> {

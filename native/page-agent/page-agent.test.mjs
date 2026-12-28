@@ -28,7 +28,7 @@ before(async () => {
   chrome = await launch();
   await chrome.call('Page.addScriptToEvaluateOnNewDocument', {
     source: `if (window === window.top) {
-    window.ask = (${script})(location.search === '?evaluate' ? {evaluate:true} : undefined);
+    window.ask = (${script})(location.search ? {evaluate:true, web:location.search === '?web', events:true} : undefined);
   }`,
   });
 });
@@ -40,7 +40,7 @@ after(async () => {
   }
 });
 async function load(html, allow = false) {
-  const path = `/${pages.size}${allow ? '?evaluate' : ''}`;
+  const path = `/${pages.size}${allow === 'web' ? '?web' : allow ? '?evaluate' : ''}`;
   pages.set(path, html);
   await chrome.navigate(main + path);
 }
@@ -461,4 +461,80 @@ test('snapshot of 20,000 elements', async (t) => {
   assert.ok(result.scanned >= 20000 && !result.scanCapped);
   assert.equal(result.totalElements, 200);
   assert.ok(elapsed < 400);
+});
+
+test('the agent runs in strict mode but the model script need not', async () => {
+  await load('<button>Test</button>', true);
+  await js(`Object.defineProperty(document.body, 'shadowRoot', {
+    get: function getter() { window.strictCaller = getter.caller === null; return null; }
+  })`);
+  await snapshot();
+  assert.equal(await js('strictCaller'), true);
+  assert.equal(await ok({ do: 'evaluate', text: 'undeclaredName = 7' }), 7);
+});
+
+test('empty credentials stop web evaluation, not development on this computer', async () => {
+  for (const field of ['type=password', 'autocomplete=one-time-code', 'autocomplete=cc-number', 'name=cardNumber']) {
+    await load(`<input ${field}>`, 'web');
+    assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused', field);
+    await load(`<input ${field}>`, true);
+    assert.equal(await ok({ do: 'evaluate', text: '42' }), 42);
+  }
+});
+
+test('input and change protect the last sixteen values after removal', async () => {
+  await load('<input type=password>', 'web');
+  await js(`const field = document.querySelector('input');
+    for (let i = 10; i <= 26; i++) {
+      field.value = 'test' + i;
+      field.dispatchEvent(new Event(i % 2 ? 'input' : 'change'));
+    }
+    console.log('test25'); field.remove(); document.body.textContent = 'test10 test11 test26';`);
+  const result = await answer({ do: 'read', kind: 'text' });
+  assert.match(result.ok.payload.text, /test10/);
+  assert.doesNotMatch(JSON.stringify(result), /test11|test25|test26/);
+  assert.equal(await ok({ do: 'evaluate', text: '"test26"' }), '[REDACTED]');
+});
+
+test('split digits and short numeric codes are secret, ordinary quantities are not', async () => {
+  await load(
+    `<p>Code</p><input inputmode=numeric maxlength=6 value=789012>
+    <div>${[1, 2, 3, 4].map((i) => `<input maxlength=1 value=${i}>`).join('')}</div>
+    <div><input inputmode=numeric maxlength=4 name=amount value=1500></div>`,
+    'web'
+  );
+  const items = (await snapshot()).payload.elements.filter((row) => row.role === 'textbox');
+  assert.equal(items.filter((row) => row.sensitive).length, 5);
+  assert.equal(items.at(-1).value, '1500');
+  await js(`document.querySelectorAll('input').forEach(e => e.value = '')`);
+  assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused');
+});
+
+test('picture masks follow filled fields and replacements without returning their values', async () => {
+  await load(`<input type=password><input autocomplete=one-time-code style="position:fixed;top:35px;left:24px">`);
+  await js(`const code = document.querySelector('[autocomplete]'); code.value='567812'; code.dispatchEvent(new Event('input'));`);
+  const { rects } = await ok({ do: 'masks' });
+  assert.equal(rects.length, 1);
+  assert.equal(rects[0].x, 24);
+  assert.equal(rects[0].y, 35);
+  assert.ok(rects[0].height > 0);
+  assert.doesNotMatch(JSON.stringify(rects), /567812/);
+  await js(`document.body.innerHTML = '<input value=567812>'`);
+  assert.equal((await ok({ do: 'masks' })).rects.length, 1);
+});
+
+test('a remembered numeric code is redacted even when returned as a number', async () => {
+  await load('<input autocomplete=one-time-code>', 'web');
+  await js(`const field = document.querySelector('input'); field.value = '524631';
+    field.dispatchEvent(new Event('change')); field.remove()`);
+  assert.equal(await ok({ do: 'evaluate', text: '524631' }), '[REDACTED]');
+});
+
+test('a label still protects input between requests', async () => {
+  await load('<main></main>', 'web');
+  await snapshot();
+  await js(`document.body.innerHTML = '<label>One time code<input></label>'`);
+  await js(`const field = document.querySelector('input'); field.value='438217';
+    field.dispatchEvent(new Event('input')); field.remove()`);
+  assert.equal(await ok({ do: 'evaluate', text: '"438217"' }), '[REDACTED]');
 });

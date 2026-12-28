@@ -67,7 +67,7 @@ impl<E: Engine> Driver<'_, E> {
                 self.agent.message(&message);
             }
             let mut view = View { page: &mut self.page, tell: &self.tell, frames: self.frames, dialogs: &mut dialogs, shows: Shows::Here, blocked: false };
-            if let Some((_, result)) = self.agent.turn(&mut view) {
+            if let Some((_, result)) = self.agent.turn(&mut view).pop() {
                 return result.map_err(|e| e.message);
             }
             std::thread::sleep(Duration::from_millis(4));

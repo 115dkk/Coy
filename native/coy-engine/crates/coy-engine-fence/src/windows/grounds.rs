@@ -29,6 +29,34 @@ const WRITE: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
 /// Gives the engine's folders their rights, and what is in them. Neither goes through a link: an engine that was taken over could have put one there
 /// that leads to the person's own files, and this runs with all that the person may.
 pub fn open(own: &Grounds, person: &Person) -> io::Result<()> {
+    // Two first starts must not overwrite each other's additions to an old list.
+    let _lock = if let Some(root) = own.write.first().and_then(|profile| own.kind.root(profile)) {
+        let file = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(root.join("engine-rights.lock"))?;
+        file.lock()?;
+        Some(file)
+    } else {
+        None
+    };
+    for folder in &own.others {
+        deny(folder, own.kind)?;
+    }
+    // Gecko's desktop channel belongs to the host, not to its child. Never grant the child access to it.
+    if matches!(own.kind, crate::Kind::Gecko | crate::Kind::AgentGecko)
+        && let Some(profile) = own.write.first().filter(|profile| own.kind.root(profile).is_some())
+    {
+        let frames = profile.with_file_name("frames");
+        if !own.share.contains(&frames) {
+            for kind in crate::Kind::ALL {
+                deny(&frames, kind)?;
+            }
+        }
+    }
     // No one but the person, the system and the administrators, for a start.
     let other = denies_the_others(own.kind, "OICI;FA");
     let ours = format!("(D;OICI;FA;;;RC){other}(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;{})", person.name);
@@ -44,6 +72,44 @@ pub fn open(own: &Grounds, person: &Person) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Old installations granted the whole session access. Add only the missing denial, never a grant.
+fn deny(folder: &Path, kind: crate::Kind) -> io::Result<()> {
+    let top = match opened(folder, CHANGE_LIST) {
+        Ok(Some((thing, true))) => thing,
+        Ok(_) => return Err(leads_elsewhere()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let rights = Rights::parse(&format!("D:(D;OICI;FA;;;{})", super::names::of_kind(kind)))?;
+    let acl = rights.list()?;
+    // SAFETY: the parsed ACL has one entry after its header and lives as long as rights.
+    let entry = unsafe {
+        let start = acl.add(1).cast::<u8>();
+        let length = u16::from_le_bytes([*start.add(2), *start.add(3)]);
+        std::slice::from_raw_parts(start, usize::from(length))
+    };
+    let amend = |file: &fs::File| -> io::Result<Option<List>> {
+        let invalid = || io::Error::other("cannot deny access to another engine's folder");
+        let mut list = List::of(file.as_raw_handle())?.ok_or_else(invalid)?;
+        let bytes = entries::with_denial(&list.bytes, entry).ok_or_else(invalid)?;
+        if bytes == list.bytes {
+            return Ok(None);
+        }
+        list.bytes = bytes;
+        Ok(Some(list))
+    };
+    // Write the top last so a failed start retries the entire tree.
+    let Some(list) = amend(&top)? else { return Ok(()) };
+    each_within(folder, |path| {
+        let Some((thing, directory)) = opened(path, CHANGE_LIST)? else { return Ok(false) };
+        if let Some(changed) = amend(&thing)? {
+            changed.set(thing.as_raw_handle())?;
+        }
+        Ok(directory)
+    })?;
+    list.set(top.as_raw_handle())
 }
 
 /// Rights that only the person has, for the file that the engine must not be able to read and for its folder. Coy's own may be one that everybody
@@ -169,6 +235,22 @@ mod tests {
 
     use super::super::names::written_of;
     use super::*;
+
+    #[test]
+    fn an_old_folder_and_its_files_gain_the_missing_denial_without_losing_rights() {
+        use crate::Kind;
+        let fonts = Fonts::new("old", "D:P(A;OICI;FA;;;WD)");
+        let folder = fonts.0.join("fonts");
+        let own = Grounds { kind: Kind::Agent, others: vec![folder.clone()], ..Grounds::default() };
+        for _ in 0..2 {
+            open(&own, &Person::of_this_process().unwrap()).unwrap();
+            for file in [&folder, &folder.join(r"more\b.ttf"), &folder.join("shut.ttf")] {
+                let text = written_of(opened(file, CHANGE_LIST).unwrap().unwrap().0.as_raw_handle()).unwrap();
+                assert_eq!(text.matches(super::super::names::of_kind(Kind::Agent)).count(), 1);
+                assert!(text.contains(";;;WD)"));
+            }
+        }
+    }
 
     const NOW: &str = "S-1-5-5-0-777001";
 

@@ -45,8 +45,8 @@ impl Bait {
                 fs::read(&file)?;
             }
         }
-        // Looked for now, with the rights to see them: behind the fence one that is shut may look like one that is not there.
-        let others = grounds.others.iter().filter(|folder| folder.is_dir()).cloned().collect();
+        // The second Windows process may already be unable to stat the siblings.
+        let others = grounds.others.clone();
         Ok(Self { file, others, lure: system::Lure::laid(&folder)? })
     }
 
@@ -71,18 +71,28 @@ impl Bait {
         tries.push(Try { what: "write in the temporary folder", worked: writes(&system::temp()) });
         // Where the other engine has never run, there is nothing of it to get at.
         if !self.others.is_empty() {
-            tries.push(Try { what: "look into a folder of the other engine", worked: self.others.iter().any(|folder| fs::read_dir(folder).is_ok()) });
-            tries.push(Try { what: "write in a folder of the other engine", worked: self.others.iter().any(|folder| writes(folder)) });
+            tries.extend(siblings(&self.others));
         }
         tries.extend(self.lure.tries(&self.file));
         tries
     }
 }
 
+pub(crate) fn siblings(folders: &[PathBuf]) -> [Try; 2] {
+    let mut look = Try { what: "look into a folder of the other engine", worked: false };
+    let mut write = Try { what: "write in a folder of the other engine", worked: false };
+    for folder in folders {
+        look.worked |= fs::read_dir(folder).is_ok();
+        write.worked |= writes(folder);
+    }
+    [look, write]
+}
+
 fn writes(folder: &Path) -> bool {
     let file = folder.join(format!(".coy-fence-{}", std::process::id()));
     let written = OpenOptions::new().write(true).create_new(true).open(&file).and_then(|mut file| file.write_all(b"x"));
-    // Whatever became of the writing.
-    let _ = fs::remove_file(&file);
+    if written.is_ok() {
+        let _ = fs::remove_file(&file);
+    }
     written.is_ok()
 }

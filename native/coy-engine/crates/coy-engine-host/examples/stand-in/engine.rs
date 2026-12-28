@@ -182,6 +182,7 @@ impl Engine for StandIn {
             open: None,
             answer: String::new(),
             dirty: true,
+            visible: false,
         };
         state.commit(url.clone());
         let state = Rc::new(RefCell::new(state));
@@ -236,6 +237,7 @@ struct State {
     open: Option<(u64, Option<Thing>)>,
     answer: String,
     dirty: bool,
+    visible: bool,
 }
 
 impl Page for Sheet {
@@ -250,6 +252,12 @@ impl Page for Sheet {
             Some("snapshot") => json!({"snapshotId":"s1","payload":{"elements":[{"ref":"e1"}]},"revision":1,"warnings":[]}),
             Some("mint") => json!({"count":1,"matches":[{"ref":"e1","role":"button","name":"Next"}]}),
             Some("revision") => json!({"revision":1,"observation":"one"}),
+            Some("quiet") if !state.visible => json!({"render":0,"observation":"still"}),
+            Some("masks") if state.history[state.at].path() == "/no-masks" => json!(null),
+            Some("masks") if state.history[state.at].path() == "/moving" => {
+                json!({"rects":[{"x":if id.is_multiple_of(2) { 10 } else { 20 },"y":10,"width":4,"height":5}]})
+            }
+            Some("masks") => json!({"rects":[]}),
             Some("quiet") => json!({"render":id,"observation":"one","quietMs":500,"loading":false,"pendingFonts":0,"pendingImages":0,"mutations":1}),
             Some("read") => json!({"payload":{"text":"a page"},"truncated":false}),
             Some("evaluate") if req["text"] == "popup" => {
@@ -262,7 +270,7 @@ impl Page for Sheet {
             }
             // It has a value when it is asked for the second or third time.
             Some("evaluate") if req["text"] == "later" => return state.tell.told(id, Ok(json!({"pending":3}).to_string())),
-            Some("settled") if req["id"] == 3 && id % 3 != 0 => return state.tell.told(id, Ok(json!({"pending":3}).to_string())),
+            Some("settled") if req["id"] == 3 && !id.is_multiple_of(3) => return state.tell.told(id, Ok(json!({"pending":3}).to_string())),
             Some("settled") => json!("at last"),
             Some("evaluate") if req["text"] == "error" => return state.tell.told(id, Err("script failed".into())),
             _ => req,
@@ -309,6 +317,7 @@ impl Page for Sheet {
         self.0.borrow_mut().input(event);
     }
     fn visible(&mut self, on: bool) {
+        self.0.borrow_mut().visible = on;
         self.0.borrow_mut().dirty |= on;
     }
     fn focus(&mut self, _: bool) {}
@@ -357,6 +366,10 @@ impl Page for Sheet {
         if state.closes(id).is_some() {
             state.answer = "LEFT".into();
         }
+    }
+    fn capture(&mut self, _id: u64, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        self.0.borrow_mut().dirty = true;
+        self.paint(frames)
     }
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
         self.0.borrow_mut().paint(frames)

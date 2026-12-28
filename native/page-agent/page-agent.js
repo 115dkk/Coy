@@ -1,4 +1,6 @@
 (function make(options) {
+  // biome-ignore lint/suspicious/noRedundantUseStrict: The engines install this expression as a classic script.
+  'use strict';
   const allowed = options != null && options.evaluate === true;
   const bind = (fn) => fn && Function.prototype.call.bind(fn);
   const { parse, stringify } = JSON;
@@ -171,7 +173,15 @@
     /\bpin\b|otp|2fa|mfa|(?:verification|auth|security)[-_\s]?code|one[-_\s]?time|ssn|비밀번호|패스워드|보안코드|인증번호|확인[-_\s]?코드|카드번호/i;
   const fields =
     'input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[data-sensitive],[aria-secret],[autocomplete]:not(form)';
-  let secrets = [];
+  let secrets;
+  let recent = [];
+  let credential = false;
+  const credentialName = /password|passwd|pwd|passcode|otp|2fa|mfa|(?:verification|auth|security)[-_\s]?code|one[-_\s]?time|비밀번호|패스워드|인증번호|카드번호/i;
+  const cardNumber = /(?:credit[-_\s]?)?card[-_\s]?(?:num|no)|cc[-_\s]?num/i;
+  function checkEvaluation() {
+    if (populated) fail('refused', 'A sensitive field is populated');
+    if (options?.web && credential) fail('refused', 'A credential field is present');
+  }
   let populated = false;
   function secretHint(name, value) {
     if (name === 'type') return test(/^(password|hidden)$/i, value);
@@ -192,15 +202,40 @@
     return attr(el, 'aria-valuetext') || attr(el, 'aria-valuenow') || el.textContent || '';
   }
   function protect(text) {
-    if (typeof text === 'string' && text && index(secrets, text) < 0) push(secrets, text);
+    if (secrets && typeof text === 'string' && text && index(secrets, text) < 0) push(secrets, text);
+  }
+  function codeField(el, label) {
+    if (tag(el) !== 'input') return false;
+    if (attr(el, 'maxlength') === '1') {
+      let count = 1;
+      for (const side of ['previousElementSibling', 'nextElementSibling']) {
+        for (let node = el[side]; node && matches(node, 'input[maxlength="1"]'); node = node[side]) {
+          if (++count >= 4) return true;
+        }
+      }
+    }
+    if (lower(attr(el, 'inputmode')) !== 'numeric' || !test(/^[4-8]$/, attr(el, 'maxlength'))) return false;
+    const hint = /code|otp|pin|verification|인증|코드/i;
+    if (test(hint, label)) return true;
+    for (const side of ['previousSibling', 'nextSibling']) {
+      for (let node = el[side]; node; node = node[side]) {
+        const text = compact(node.textContent, 160);
+        if (test(hint, text)) return true;
+        if (text || node.nodeType === 1) break;
+      }
+    }
+    return false;
   }
   function classify(el, hasLabels = true) {
     mark(el, 'type', attr(el, 'type'));
     mark(el, 'autocomplete', attr(el, 'autocomplete'));
     const raw = fieldValue(el);
-    if (!get(marked, el)) {
+    if (!get(credentials, el)) {
       const associated = hasLabels || attr(el, 'aria-labelledby') ? labels(el) : '';
       const label = `${el.id} ${attr(el, 'name')} ${attr(el, 'placeholder')} ${attr(el, 'aria-label')} ${attr(el, 'title')} ${associated}`;
+      if (codeField(el, label) || test(credentialName, label) || test(cardNumber, label) || test(/(?:^|\s)cc-number(?:\s|$)/i, attr(el, 'autocomplete'))) {
+        put(credentials, el, true);
+      }
       const mask = style(el).webkitTextSecurity;
       const secretLabel = test(/credit[-_\s]?card|card[-_\s]?exp|cc[-_\s]?exp|card[-_\s]?security/i, label);
       if (
@@ -212,6 +247,10 @@
         test(/(?:^|\D)(?:\d[ -]?){13,19}(?:\D|$)/, raw)
       )
         put(marked, el, true);
+    }
+    if (get(credentials, el)) {
+      credential = true;
+      put(marked, el, true);
     }
     if (!get(marked, el)) return;
     protect(raw);
@@ -232,6 +271,7 @@
     return false;
   }
   function clean(text) {
+    if (!secrets) return text;
     for (let i = 0; i < secrets.length; i++) {
       const secret = secrets[i];
       if (text === secret) return '[REDACTED]';
@@ -295,8 +335,12 @@
       listen(root, 'scroll', (event) => scroll(state, event.target), true);
       const edited = (event) => {
         if (event.target?.nodeType === 1 && matches(event.target, fields)) {
-          mark(event.target, 'type', attr(event.target, 'type'));
-          mark(event.target, 'autocomplete', attr(event.target, 'autocomplete'));
+          classify(event.target);
+          const value = fieldValue(event.target);
+          if (sensitive(event.target) && value.length >= 4 && recent[recent.length - 1] !== value) {
+            push(recent, value);
+            if (recent.length > 16) recent = take(recent, 1);
+          }
         }
         change(state, true);
       };
@@ -1584,6 +1628,26 @@
     if (threw) throw value;
     return value;
   }
+  function masks(page) {
+    const rects = [];
+    for (let i = 0; i < page.roots.length; i++) {
+      const nodes = all(page.roots[i], `${fields},iframe,frame`);
+      for (let j = 0; j < nodes.length; j++) {
+        const el = nodes[j];
+        if (tag(el) === 'iframe' || tag(el) === 'frame') {
+          // Cover unreadable frames rather than assume that they contain no fields.
+          if (child(el)?.defaultView) continue;
+        } else {
+          const value = fieldValue(el);
+          if (!value || (!sensitive(el) && index(recent, value) < 0)) continue;
+        }
+        const rect = geometry(el);
+        if (rect.width && rect.height && rect.onScreen) push(rects, rect);
+        if (rects.length > 256) fail('refused', 'Too many fields to cover');
+      }
+    }
+    return { rects };
+  }
   function requestValue(request, page) {
     const args = request.args == null ? [] : request.args;
     if (!isArray(args)) bad('Expected positional arguments');
@@ -1592,6 +1656,8 @@
         return snapshot(request, page);
       case 'revision':
         return observePage(page);
+      case 'masks':
+        return masks(page);
       case 'quiet':
         return quiet(page);
       case 'read':
@@ -1605,7 +1671,7 @@
         return run(request, page, args);
       case 'evaluate': {
         if (!allowed) fail('refused', 'Evaluation is disabled');
-        if (populated) fail('refused', 'A sensitive field is populated');
+        checkEvaluation();
         const text = string(request.text);
         if (request.snapshotId != null) check(request.snapshotId);
         if (request.ref == null) return settle(evaluatePage(text));
@@ -1616,7 +1682,7 @@
       }
       case 'settled':
         if (!allowed) fail('refused', 'Evaluation is disabled');
-        if (populated) fail('refused', 'A sensitive field is populated');
+        checkEvaluation();
         return settled(request.id);
       default:
         bad('Unknown request');
@@ -1624,6 +1690,7 @@
   }
   // Only stringify primitives. A page may have installed toJSON even on Object.prototype.
   function encode(value, bounded) {
+    sort(secrets, (a, b) => b.length - a.length);
     const path = [];
     let left = bounded ? 998000 : Infinity;
     function quote(raw, protocol = false) {
@@ -1647,6 +1714,7 @@
       if (typeof item === 'bigint' || typeof item === 'symbol') return quote(str(item));
       if (item == null || typeof item !== 'object') {
         const literal = stringify(item) || 'null';
+        if (bounded && typeof item === 'number' && index(recent, literal) >= 0) return quote('[REDACTED]');
         left -= literal.length;
         return literal;
       }
@@ -1736,10 +1804,10 @@
     }
   }
   collect();
-  secrets = [];
   return function agent(text) {
     try {
-      secrets = [];
+      secrets = take(recent);
+      credential = false;
       populated = false;
       let request;
       try {
@@ -1752,7 +1820,7 @@
       const value = requestValue(request, page);
       const evaluating = request.do === 'evaluate' || request.do === 'settled';
       if (evaluating || request.do === 'call') collect();
-      if (evaluating && populated) fail('refused', 'A sensitive field is populated');
+      if (evaluating) checkEvaluation();
       if (value === pending) return `{"pending":${waited.id}}`;
       const result = encode(value, evaluating);
       if (!events.length) return `{"ok":${result}}`;
@@ -1767,7 +1835,7 @@
         return '{"no":"threw","why":"Page exception"}';
       }
     } finally {
-      secrets = [];
+      secrets = undefined;
     }
   };
 } /* biome-ignore format: The host can append the call directly. */)

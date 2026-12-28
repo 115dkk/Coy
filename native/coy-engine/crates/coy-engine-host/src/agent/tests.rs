@@ -142,6 +142,7 @@ fn input_in_order_and_a_real_desktop_interrupts_an_ongoing_batch() {
     core.write(json!({"id":"type","method":"host/browser/input/batch","params":{"pageId":page,"steps":steps,"expect":expect}}));
     assert!(matches!(rx.recv_timeout(SOON), Ok(KeyDown { .. })));
     desk.input(PointerMove { x: 2., y: 3. });
+    desk.input(Scroll { x: 2., y: 3., dx: 0., dy: 5. });
     let mut held = false;
     loop {
         let frame = core.read();
@@ -183,4 +184,171 @@ fn the_agents_web_profiles_are_not_personal_profiles_or_local_pages() {
     }
     let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| StandIn::new(Shows::Web));
     assert_eq!(core.ask(ATTACH, json!({"engine":"web","url":"https://example.com/","agent":true}))["error"]["code"], -32011);
+}
+
+#[test]
+fn missing_agent_names_never_reopen_as_personal_pages() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    ask(&mut core, &page, "pages/close", json!({}));
+    assert_eq!(core.ask(ATTACH, json!({"pageId":page,"url":HERE}))["error"]["code"], -32011);
+    assert!(page.as_str().unwrap().starts_with("agent-"));
+    assert!(!core.attach(json!({"url":HERE}))["pageId"].as_str().unwrap().starts_with("agent-"));
+}
+
+#[test]
+fn agents_have_their_own_page_limit() {
+    let (_host, mut core) = stand_in(Limits { pages: 1, frame: (32, 32), ..LIMITS });
+    for _ in 0..24 {
+        open(&mut core);
+    }
+    assert_eq!(core.ask(ATTACH, json!({"agent":true,"url":HERE}))["error"]["code"], -32603);
+    core.attach(json!({"url":HERE}));
+    assert_eq!(core.ask(ATTACH, json!({"url":HERE}))["error"]["code"], -32603);
+}
+
+fn reply(core: &mut FakeCore) -> Value {
+    loop {
+        let frame = core.read();
+        if !frame["id"].is_null() {
+            return frame;
+        }
+    }
+}
+
+#[test]
+fn reads_run_while_quiet_counts_and_writes_wait_in_order_with_their_own_time() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    for (id, method, mut params) in [
+        (1, "page/domQuiet", json!({"quietMs":1000,"timeoutMs":300})),
+        (2, "page/read", json!({"kind":"text"})),
+        (3, "page/eval", json!({"expression":"first","timeoutMs":150})),
+        (4, "page/eval", json!({"expression":"second"})),
+    ] {
+        params["pageId"] = page.clone();
+        core.write(json!({"id":id,"method":format!("host/browser/{method}"),"params":params}));
+    }
+    let read = reply(&mut core);
+    assert_eq!(read["id"], 2);
+    assert_eq!(read["result"]["payload"]["text"], "a page", "{read}");
+    assert_eq!(reply(&mut core)["result"]["quiet"], false);
+    for text in ["first", "second"] {
+        assert_eq!(reply(&mut core)["result"]["value"]["text"], text);
+    }
+}
+
+#[test]
+fn the_seventeenth_waiter_is_refused() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    core.write(json!({"id":0,"method":"host/browser/page/eval","params":{"pageId":page,"expression":"never"}}));
+    ask(&mut core, &page, "page/sync", json!({}));
+    for id in 1..=17 {
+        core.write(json!({"id":id,"method":"host/browser/revision","params":{"pageId":page}}));
+    }
+    let refused = reply(&mut core);
+    assert_eq!(refused["id"], 17);
+    assert_eq!(refused["error"]["code"], -32000);
+}
+
+#[test]
+fn resolved_drops_a_waiter_and_releases_a_running_batch() {
+    use InputEvent::*;
+    let (tx, rx) = mpsc::channel();
+    let (_host, mut core) = host(LIMITS, move |_| {
+        let mut engine = StandIn::default();
+        engine.input = Some(tx);
+        engine
+    });
+    let page = open(&mut core);
+    let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+    let steps = json!([{"op":"pointer","kind":"down","x":5,"y":8,"button":"left"},{"op":"type","text":"ab","delayMs":500}]);
+    let params = json!({"pageId":page,"expect":{"documentId":facts["documentId"]},"steps":steps});
+    core.write(json!({"id":1,"method":"host/browser/input/batch","params":params}));
+    core.write(json!({"id":2,"method":"host/browser/input/batch","params":params}));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(PointerDown { .. })));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(KeyDown { .. })));
+    for id in [2, 1] {
+        core.write(json!({"method":"serverRequest/resolved","params":{"threadId":"","requestId":id,"resolution":{"kind":"cancelled","at":1}}}));
+    }
+    assert!(matches!(rx.recv_timeout(SOON), Ok(KeyUp { .. })));
+    assert!(matches!(rx.recv_timeout(Duration::from_secs(2)), Ok(PointerUp { button: 0, .. })));
+    core.write(json!({"id":3,"method":"host/browser/revision","params":{"pageId":page}}));
+    assert_eq!(reply(&mut core)["id"], 3);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_desktop_can_watch_without_taking_the_dialog() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    let mut desk = Desktop::at(&core.attach(json!({"pageId":page,"url":HERE})));
+    desk.arrives(HERE);
+    let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+    let params = json!({"pageId":page,"accept":true,"expect":{"documentId":facts["documentId"]}});
+    let dialog = || json!({"pageId":page,"expression":"dialog"});
+    assert_eq!(core.ask("host/browser/page/eval", dialog())["error"]["code"], -32014);
+    let id = desk.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    desk.input(InputEvent::PointerMove { x: 1., y: 1. });
+    assert_eq!(ask(&mut core, &page, "page/dialog/answer", params.clone())["answered"], true);
+    desk.hears(|m| matches!(m,ToDesktop::DialogGone{id:gone} if *gone == id).then_some(()));
+    assert_eq!(core.ask("host/browser/page/eval", dialog())["error"]["code"], -32014);
+    let id = desk.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    desk.input(InputEvent::dialog_edit(id));
+    let end = Instant::now() + SOON;
+    while ask(&mut core, &page, "page/sync", json!({}))["facts"]["actor"] != "person" {
+        assert!(Instant::now() < end);
+    }
+    assert_eq!(core.ask("host/browser/page/dialog/answer", params)["error"]["code"], -32015);
+}
+
+#[test]
+fn a_popup_offered_to_the_person_is_also_reported_to_the_agent() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    let desk = Desktop::at(&core.attach(json!({"pageId":page,"url":HERE})));
+    desk.arrives(HERE);
+    let result = ask(&mut core, &page, "page/eval", json!({"expression":"popup"}));
+    let item = &result["facts"]["refusedRequests"][0];
+    assert_eq!(item["url"], HERE);
+    assert!(item["reason"].as_str().unwrap().contains("offer"));
+}
+
+#[test]
+fn hidden_desktop_does_not_stop_paint_or_animation() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = open(&mut core);
+    let mut desk = Desktop::at(&core.attach(json!({"pageId":page,"url":HERE})));
+    desk.arrives(HERE);
+    let picture = json!({"format":"png","timeoutMs":1500});
+    let first = ask(&mut core, &page, "screenshot", picture.clone());
+    desk.say(ToEngine::Visible { on: false });
+    desk.input(InputEvent::Resize { width: 550, height: 330, scale_milli: 1000 });
+    let end = Instant::now() + SOON;
+    while ask(&mut core, &page, "page/sync", json!({}))["facts"]["visible"] == true {
+        assert!(Instant::now() < end);
+    }
+    let next = ask(&mut core, &page, "screenshot", picture);
+    assert_eq!(next["width"], 550);
+    assert_ne!(first["data"], next["data"]);
+    assert_eq!(ask(&mut core, &page, "page/eval", json!({"expression":"1","checkUnchanged":true,"timeoutMs":1000}))["unchanged"], true);
+    assert_eq!(ask(&mut core, &page, "page/renderCheckpoint", json!({"timeoutMs":1000}))["reached"], true);
+}
+
+#[test]
+fn picture_covers_both_positions_and_refuses_missing_masks() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = core.attach(json!({"agent":true,"url":"http://localhost/moving"}))["pageId"].clone();
+    let picture = ask(&mut core, &page, "screenshot", json!({"format":"png","clip":{"x":9,"y":9,"width":22,"height":10}}));
+    let bytes = STANDARD.decode(picture["data"].as_str().unwrap()).unwrap();
+    let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
+    for x in [1, 4, 11, 14] {
+        assert_eq!(image.get_pixel(x, 2).0, [0; 3]);
+    }
+    assert_ne!(image.get_pixel(7, 2).0, [0; 3]);
+    let page = core.attach(json!({"agent":true,"url":"http://localhost/no-masks"}))["pageId"].clone();
+    let result = core.ask("host/browser/screenshot", json!({"pageId":page,"format":"png"}));
+    assert_eq!(result["error"]["code"], -32000);
 }

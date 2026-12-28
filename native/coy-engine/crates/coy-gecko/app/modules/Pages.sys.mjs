@@ -269,11 +269,11 @@ class Page {
     });
   }
 
-  async ask({ id, text }) {
+  async ask({ id, text, web = true }) {
     try {
       const global = this.browser.browsingContext.currentWindowGlobal;
       if (!this.agent || this.dead || !global) throw new Error();
-      const answer = await global.getActor('CoyPage').sendQuery('ask', text);
+      const answer = await global.getActor('CoyPage').sendQuery('ask', { text, web });
       if (!global.isCurrentGlobal || typeof answer !== 'string') throw new Error();
       const bytes = new TextEncoder().encode(JSON.stringify(answer)).length;
       if (bytes > 1024 * 1024 - 256) return this.send('told', { id, error: 'The result is too large for Gecko.' });
@@ -292,7 +292,8 @@ class Page {
     switch (message.type) {
       case 'ask': return this.ask(message);
       case 'picture':
-        if (this.alone && !this.frames.waiting) {
+        if (this.agent && !this.frames.waiting) {
+          this.frames.capture = message.capture;
           this.frames.showing = true;
           this.frames.whole();
         }

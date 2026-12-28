@@ -24,19 +24,14 @@ pub struct Confined {
 /// `read` is what the program has read from its standard input, and all that it gets there. On Windows this process starts another one that reads it
 /// again, and comes back from here only if that did not work ([`enter_after`]).
 pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined> {
+    with_kind(profile, if shows == Shows::Web { Kind::Web } else { Kind::Here }, read)
+}
+
+pub(crate) fn with_kind(profile: &Path, kind: Kind, read: &[u8]) -> io::Result<Confined> {
     let folders = prepare(profile)?;
     let (cache, temp) = (profile.join("own-cache"), profile.join("own-temp"));
     let (frames, picked) = (folders.frames(), folders.picked());
-    let kind = if shows == Shows::Web { Kind::Web } else { Kind::Here };
-    // An agent profile is a sibling of web. Run the same check against this computer's folders.
-    let other = folders.of_the_other(shows).or_else(|| {
-        let parent = profile.parent()?;
-        if shows != Shows::Web || !parent.ends_with("agent") {
-            return None;
-        }
-        Folders::beside(&parent.parent()?.join("profile"))
-    });
-    let others = other.map_or_else(Vec::new, |other| vec![other.profile(), other.frames(), other.picked()]);
+    let others = kind.siblings(profile);
     let grounds = Grounds { kind, read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], others };
     #[cfg(target_os = "linux")]
     let fonts = coy_engine_fence::fonts::write(&cache, kind);

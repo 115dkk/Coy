@@ -53,6 +53,17 @@ pub struct Start {
 }
 
 impl Start {
+    pub fn fence_kind(&self) -> coy_engine_fence::Kind {
+        use coy_engine_fence::Kind as Fence;
+        match self.kind {
+            Kind::Here => Fence::Here,
+            Kind::Web => Fence::Web,
+            Kind::Gecko => Fence::Gecko,
+            Kind::Agent => Fence::Agent,
+            Kind::AgentGecko => Fence::AgentGecko,
+        }
+    }
+
     pub fn read(from: impl BufRead) -> Result<Self, String> {
         Self::of(&Self::line(from)?)
     }

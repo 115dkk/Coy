@@ -116,6 +116,7 @@ fn input_variants_and_utf8_boundaries() {
         ImeDismissed,
         Resize { width: 2560, height: 1800, scale_milli: 2000 },
         Ping { sent_at_micros: u64::MAX - 4 },
+        DialogEdit { id: u64::MAX - 1 },
     ];
     for event in &events {
         reader.send_input(event).unwrap();

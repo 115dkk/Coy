@@ -254,6 +254,13 @@ impl<E: Engine> Host<E> {
         match wake {
             // The turn comes after every wake.
             Wake::Engine | Wake::Core(FromCore::Ended(_)) => {}
+            Wake::Core(FromCore::Resolved(id)) => {
+                for held in self.pages.values_mut() {
+                    if let Some(agent) = &mut held.agent {
+                        agent.cancel(&id, &mut held.page, &held.tell);
+                    }
+                }
+            }
             Wake::Core(FromCore::Claimed) => {
                 self.claimed = true;
                 self.core.pages(self.pages.len());
@@ -307,12 +314,14 @@ impl<E: Engine> Host<E> {
         if asked.agent && (asked.page_id.is_some() || (self.kind != Kind::Here && !self.kind.agent())) {
             return Err(Refusal::gone());
         }
+        let agent_name = asked.page_id.as_ref().is_some_and(|id| id.starts_with("agent-"));
         let known = asked.page_id.filter(|id| self.pages.contains_key(id));
-        if self.kind.agent() && !asked.agent && known.is_none() {
+        if (agent_name || self.kind.agent()) && !asked.agent && known.is_none() {
             return Err(Refusal::gone());
         }
         let page = match &known {
             Some(id) => id.clone(),
+            None if asked.agent => format!("agent-{}", random().map_err(|error| failed(&error))?),
             None => random().map_err(|error| failed(&error))?,
         };
         self.links += 1;
@@ -340,7 +349,8 @@ impl<E: Engine> Host<E> {
         }
         let url = Url::parse(&asked.url).ok().filter(|url| self.shows.takes(url));
         let url = url.ok_or_else(|| refuse(INVALID_PARAMS, format!("the address is not one of {ours}")))?;
-        if self.pages.len() >= self.limits.pages {
+        let limit = if asked.agent { 24 } else { self.limits.pages };
+        if self.pages.values().filter(|held| held.agent.is_some() == asked.agent).count() >= limit {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
@@ -417,7 +427,10 @@ impl<P: Page> Held<P> {
             blocked: self.astray.is_some() || self.broken,
         });
         agent.flush(core);
-        if let Some((id, result)) = answer {
+        for id in std::mem::take(&mut agent.gone) {
+            self.say(&ToDesktop::DialogGone { id });
+        }
+        for (id, result) in answer {
             core.answer(&id, result);
         }
     }
@@ -459,14 +472,14 @@ impl<P: Page> Held<P> {
     fn show(&mut self, on: bool) {
         if self.visible != on {
             self.visible = on;
-            self.page.visible(on);
+            self.tell.desktop(on);
+            self.page.visible(on || self.agent.is_some());
         }
     }
 
     /// A desktop is there: it learns where the frames are and all that is known.
     fn greet(&mut self, id: &str, limits: &Limits) {
         self.until = None;
-        self.tell.desktop(true);
         if let Some(agent) = &mut self.agent {
             agent.desktop(true);
         }
@@ -573,6 +586,10 @@ impl<P: Page> Held<P> {
                     agent.size = size;
                 }
                 self.page.resize(size);
+            } else if matches!(event, InputEvent::DialogEdit { .. }) {
+                if let Some(agent) = &mut self.agent {
+                    agent.touch(&event);
+                }
             } else if let Some(event) = named(event)
                 && self.astray.is_none()
             {
@@ -595,18 +612,13 @@ impl<P: Page> Held<P> {
             self.heard = now + HEARD;
         }
         self.pass_on();
-        if !self.shown() {
+        if !self.shown() || self.agent.as_ref().is_some_and(Agent::capturing) {
             return;
         }
         let painted = if self.broken || !self.sized || self.astray.is_some() { Ok(Painted::Nothing) } else { self.page.paint(&mut self.frames) };
         match painted {
             // A frame says as much.
             Ok(Painted::Frame) => {
-                if let Some(agent) = &mut self.agent
-                    && let Some(frame) = self.frames.published()
-                {
-                    agent.published = frame.seq;
-                }
                 self.beat = now + limits.beat;
             }
             Ok(Painted::Nothing) => {}
@@ -645,7 +657,7 @@ impl<P: Page> Held<P> {
                 }
                 if let Some(agent) = &mut self.agent {
                     agent.message(&message);
-                    if self.tell.alone() && matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Open { .. }) {
+                    if !self.attached() && matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Open { .. }) {
                         continue;
                     }
                 }
@@ -726,7 +738,7 @@ fn named(event: InputEvent) -> Option<InputEvent> {
     match event {
         KeyDown { key, text, modifiers } => Some(KeyDown { key: keys::name(&key).into(), text, modifiers }),
         KeyUp { key, modifiers } => Some(KeyUp { key: keys::name(&key).into(), modifiers }),
-        Resize { .. } | Ping { .. } => None,
+        Resize { .. } | Ping { .. } | DialogEdit { .. } => None,
         event => finite.then_some(event),
     }
 }

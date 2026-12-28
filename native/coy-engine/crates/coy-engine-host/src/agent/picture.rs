@@ -32,7 +32,60 @@ fn encode(mut image: RgbImage, p: &Value, partial: bool) -> Reply {
     }
 }
 
-fn crop(frame: coy_frame_channel::Frame<'_>, p: &Value, scale: f64, clip: &Value) -> Reply {
+pub(super) struct Capture {
+    id: u64,
+    size: Size,
+    scale: f64,
+    masks: Vec<Rect>,
+    image: Option<Crop>,
+}
+struct Crop {
+    image: RgbImage,
+    x: u32,
+    y: u32,
+    partial: bool,
+}
+#[derive(serde::Deserialize)]
+struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn masks(response: Value) -> Result<Vec<Rect>, Refusal> {
+    let invalid = || Refusal::failed("could not locate private fields");
+    let rects = response["ok"]["rects"].as_array().filter(|r| r.len() <= 256).ok_or_else(invalid)?;
+    rects
+        .iter()
+        .map(|value| {
+            let rect: Rect = serde_json::from_value(value.clone()).map_err(|_| invalid())?;
+            if rect.width <= 0. || rect.height <= 0. {
+                return Err(invalid());
+            }
+            Ok(rect)
+        })
+        .collect()
+}
+
+impl Crop {
+    fn cover(&mut self, rect: Rect, scale: f64) {
+        let left = ((rect.x * scale).floor() as u32).saturating_sub(self.x);
+        let top = ((rect.y * scale).floor() as u32).saturating_sub(self.y);
+        let right = (((rect.x + rect.width) * scale).ceil() as u32).saturating_sub(self.x).min(self.image.width());
+        let bottom = (((rect.y + rect.height) * scale).ceil() as u32).saturating_sub(self.y).min(self.image.height());
+        if left >= right {
+            return;
+        }
+        let stride = self.image.width() as usize * 3;
+        for row in top..bottom {
+            let at = row as usize * stride;
+            self.image.as_mut()[at + left as usize * 3..at + right as usize * 3].fill(0);
+        }
+    }
+}
+
+fn crop(frame: coy_frame_channel::Frame<'_>, p: &Value, scale: f64, clip: &Value) -> Result<Crop, Refusal> {
     let (width, height) = (frame.width, frame.height);
     let mut partial = p["fullPage"] == true;
     let (x, y, right, bottom) = if clip.is_null() {
@@ -51,10 +104,14 @@ fn crop(frame: coy_frame_channel::Frame<'_>, p: &Value, scale: f64, clip: &Value
         let at = ((y + j) * frame.stride + (x + i) * 4) as usize;
         image::Rgb([frame.bgra[at + 2], frame.bgra[at + 1], frame.bgra[at]])
     });
-    encode(image, p, partial)
+    Ok(Crop { image, x, y, partial })
 }
 
 impl Agent {
+    pub fn capturing(&self) -> bool {
+        self.running.iter().any(|w| w.capture.as_ref().is_some_and(|c| c.image.is_none()))
+    }
+
     pub(super) fn picture(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, answer: Option<Value>) -> Progress {
         let clip = &w.p["clip"];
         if !clip["ref"].is_null() {
@@ -64,28 +121,41 @@ impl Agent {
                     return Err(Refusal::failed("the element is not visible"));
                 }
                 w.p["clip"] = rect["value"].clone();
+                return self.ask(w, v, json!({"do":"masks"}));
             } else {
                 let short = script::element(clip, &self.snapshot)?;
                 return self.ask(w, v, json!({"do":"call","snapshotId":self.snapshot,"ref":short,"name":"ref-rect"}));
             }
         }
-        if !w.capture_started {
-            w.sent_in = self.facts["documentId"].clone();
-            w.capture_started = true;
-            if v.tell.alone() {
-                self.last_frame = self.published;
+        let scale = f64::from(self.size.scale) * self.facts["zoom"].as_f64().unwrap_or(1.);
+        if w.capture.is_none() {
+            let Some(before) = answer else {
+                return self.ask(w, v, json!({"do":"masks"}));
+            };
+            w.capture = Some(Capture { id: self.serial, size: self.size, scale, masks: masks(before)?, image: None });
+        } else if let Some(after) = answer {
+            let mut capture = w.capture.take().expect("capture started");
+            if self.size != capture.size || scale != capture.scale {
+                return Err(Refusal::failed("the viewport changed during capture"));
             }
-        } else if w.sent_in != self.facts["documentId"] {
-            return Err(Refusal::failed("document changed during capture"));
+            let mut crop = capture.image.take().ok_or_else(|| Refusal::failed("missing picture"))?;
+            for rect in capture.masks.into_iter().chain(masks(after)?) {
+                crop.cover(rect, scale);
+            }
+            return encode(crop.image, &w.p, crop.partial).map(Some);
         }
-        if v.tell.alone() {
-            v.page.paint(v.frames).map_err(|e| Refusal::failed(e.0))?;
+        let capture = w.capture.as_mut().expect("capture started");
+        if w.sent_in != self.facts["documentId"] || self.size != capture.size || scale != capture.scale {
+            return Err(Refusal::failed("the page changed during capture"));
         }
-        if let Some(frame) = v.frames.published().filter(|f| f.seq > self.last_frame && (f.width, f.height) == (self.size.width, self.size.height)) {
-            self.published = frame.seq;
-
-            let scale = f64::from(self.size.scale) * self.facts["zoom"].as_f64().unwrap_or(1.);
-            return crop(frame, &w.p, scale, &w.p["clip"]).map(Some);
+        if v.page.capture(capture.id, v.frames).map_err(|e| Refusal::failed(e.0))? == crate::Painted::Frame {
+            let frame = v
+                .frames
+                .published()
+                .filter(|f| (f.width, f.height) == (self.size.width, self.size.height))
+                .ok_or_else(|| Refusal::failed("no current picture"))?;
+            capture.image = Some(crop(frame, &w.p, scale, &w.p["clip"])?);
+            return self.ask(w, v, json!({"do":"masks"}));
         }
         w.next = Instant::now() + TICK;
         Ok(None)

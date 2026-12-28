@@ -110,7 +110,7 @@ pub(super) fn cursor(kind: &str) -> CursorStyle {
 }
 
 impl PageDocument {
-    fn put(&self, event: Wire) {
+    pub(super) fn put(&self, event: Wire) {
         if let Some(link) = &self.link {
             link.pipe.order(Order::Put(event));
         }

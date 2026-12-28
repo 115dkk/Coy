@@ -9,30 +9,32 @@ pub struct Ask {
     /// Servo evaluates this expression. Gecko already holds the function in its actor.
     pub servo: String,
     pub text: String,
+    pub web: bool,
 }
 
 pub(crate) struct Script {
     name: String,
     secret: String,
+    web: bool,
 }
 impl Script {
-    pub fn new() -> Result<Self, EngineError> {
+    pub fn new(web: bool) -> Result<Self, EngineError> {
         let key = || random().map_err(|_| EngineError("could not name the page agent".into()));
-        Ok(Self { name: key()?, secret: key()? })
+        Ok(Self { name: key()?, secret: key()?, web })
     }
     pub fn install(&self) -> String {
         // Do not put the secret in the installed function's source: Function.prototype.toString can read it.
         format!(
             r#"if (window === top && !Object.hasOwn(window, '{0}')) ((secret, agent) => {{
           Object.defineProperty(window, '{0}', {{value: (key, text) => key === secret ? agent(text) : undefined}});
-        }})('{1}', {SOURCE}({{evaluate:true,events:true}}));"#,
-            self.name, self.secret
+        }})('{1}', {SOURCE}({{evaluate:true,events:true,web:{2}}}));"#,
+            self.name, self.secret, self.web
         )
     }
     pub fn ask(&self, request: &Value) -> Ask {
         let text = request.to_string();
         let servo = format!("this['{}']('{}', {})", self.name, self.secret, json!(text));
-        Ask { servo, text }
+        Ask { servo, text, web: self.web }
     }
 }
 

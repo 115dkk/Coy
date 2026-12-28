@@ -18,7 +18,11 @@ fn main() -> ExitCode {
     let result = match args.as_slice() {
         [mode] if mode == "--serve" => coy_engine_host::serve_child(|start, waker| {
             let folder = start.gecko.as_deref().ok_or_else(|| EngineError("the core has not named Gecko's folder".into()))?;
-            Gecko::new(folder, &start.profile, None, std::sync::Arc::new(move || waker.wake()))
+            let kind = match start.fence_kind() {
+                coy_engine_fence::Kind::AgentGecko => coy_engine_fence::Kind::AgentGecko,
+                _ => coy_engine_fence::Kind::Gecko,
+            };
+            Gecko::new(folder, &start.profile, kind, None, std::sync::Arc::new(move || waker.wake()))
         }),
         [mode, folder] if mode == "--self-test" => match self_test::run_with_ratio(Path::new(folder), gecko_ratio) {
             Ok(true) => Ok(()),
@@ -43,7 +47,7 @@ fn main() -> ExitCode {
             let build = |profile: &Path, wake| {
                 let gecko = std::env::var_os("COY_GECKO_DIR").ok_or_else(|| EngineError("COY_GECKO_DIR does not say where Gecko is".into()))?;
                 let _lock = coy_engine_host::for_child(profile).map_err(|error| EngineError(format!("the engine's folders: {error}")))?;
-                Gecko::new(Path::new(&gecko), profile, None, wake).map(|(engine, _)| engine)
+                Gecko::new(Path::new(&gecko), profile, coy_engine_fence::Kind::Gecko, None, wake).map(|(engine, _)| engine)
             };
             coy_engine_host::trial::run(Path::new(folder), &steps.to_string_lossy(), build).map_err(|EngineError(error)| error)
         }

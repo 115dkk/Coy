@@ -23,6 +23,7 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
     let (mut engine, how) = Gecko::new(
         Path::new(&folder),
         profile,
+        coy_engine_fence::Kind::Gecko,
         Some(part),
         std::sync::Arc::new(move || {
             let _ = tx.try_send(());

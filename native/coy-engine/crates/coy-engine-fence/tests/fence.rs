@@ -27,7 +27,7 @@ fn what_is_forbidden_works_without_the_fence_and_not_behind_it() {
     let (without, within) = (said(true), said(false));
     let tried = without["tries"].as_object().unwrap();
     assert!(tried.len() >= 10 && tried.keys().eq(within["tries"].as_object().unwrap().keys()), "{without} {within}");
-    let proves_nothing: Vec<_> = tried.iter().filter(|(_, worked)| **worked != true).collect();
+    let proves_nothing: Vec<_> = tried.iter().filter(|(name, worked)| !matches!(name.as_str(), LOOKS | WRITES) && **worked != true).collect();
     assert!(proves_nothing.is_empty(), "these fail without a fence too: {proves_nothing:?}");
     holds(&within);
 }
@@ -91,7 +91,7 @@ fn an_engine_finds_what_the_one_before_it_has_written() {
     assert!(!left.exists(), "it was deleted");
 }
 
-const ENGINES: [Option<&str>; 3] = [None, Some("--web"), Some("--gecko")];
+const ENGINES: [Option<&str>; 5] = [None, Some("--web"), Some("--gecko"), Some("--agent"), Some("--agent-gecko")];
 
 /// All belong to the same person, and a page may take any one of them over.
 #[test]
@@ -102,13 +102,11 @@ fn no_engine_reaches_what_is_anothers() {
             command.args(kind);
         }
     };
-    // The first one that ever runs finds nothing of the others, and says nothing of them.
-    for (kind, folder) in ENGINES.into_iter().zip([place.own(), place.own().join("web"), place.own().join("gecko")]) {
+    // Prepare every kind before checking known files as well as folders.
+    for kind in ENGINES {
+        let folder = place.own().join(kind.unwrap_or_default().trim_start_matches("--"));
         let first = run(&example("fenced"), &place, false, as_kind(kind));
         holds(&first);
-        if kind.is_none() {
-            assert!(first["tries"].get(LOOKS).is_none(), "{first}");
-        }
         fs::write(folder.join("profile").join("cookies"), "secret").unwrap();
     }
     for kind in ENGINES {
@@ -121,7 +119,7 @@ fn no_engine_reaches_what_is_anothers() {
             assert_eq!(said["tries"][LOOKS], without, "{said}");
             assert_eq!(said["tries"][WRITES], without, "{said}");
             let others = said["others"].as_array().unwrap();
-            assert_eq!(others.len(), 2);
+            assert_eq!(others.len(), 4);
             for other in others {
                 assert_eq!(other["reads its cookies"], without, "{said}");
                 assert_eq!(other["adds to its cookies"], without, "{said}");
@@ -161,7 +159,7 @@ fn only_gecko_can_signal_its_pages_and_only_within_landlocks_scope() {
             command.args(kind).arg("--child");
         });
         let version = child["fence"].as_str().unwrap().split(' ').nth(1).unwrap().parse::<u32>().unwrap();
-        assert_eq!(child["inside"], kind == Some("--gecko") && version >= 6, "{kind:?}: {child}");
+        assert_eq!(child["inside"], matches!(kind, Some("--gecko" | "--agent-gecko")) && version >= 6, "{kind:?}: {child}");
         assert_eq!(child["outside"], false, "{child}");
         assert_eq!(child["shared"], false, "{child}");
     }

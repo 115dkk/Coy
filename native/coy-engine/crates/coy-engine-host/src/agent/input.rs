@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 #[derive(Default)]
 pub(super) struct Batch {
     events: VecDeque<InputEvent>,
+    releases: Vec<InputEvent>,
     guard: Option<Value>,
     delay: u64,
     completed: usize,
@@ -35,6 +36,29 @@ fn coord(v: &Value) -> Result<f32, Refusal> {
 }
 
 impl Batch {
+    fn pressed(&mut self, event: &InputEvent) {
+        match event {
+            KeyDown { key, .. } => self.releases.push(KeyUp { key: key.clone(), modifiers: 0 }),
+            KeyUp { key, .. } => self.releases.retain(|e| !matches!(e, KeyUp {key:k,..} if k == key)),
+            PointerDown { x, y, button, .. } => self.releases.push(PointerUp { x: *x, y: *y, button: *button }),
+            PointerUp { button, .. } => self.releases.retain(|e| !matches!(e, PointerUp {button:b,..} if b == button)),
+            PointerMove { x, y } => {
+                for event in &mut self.releases {
+                    if let PointerUp { x: a, y: b, .. } = event {
+                        (*a, *b) = (*x, *y);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn release(&mut self, page: &mut impl Page, tell: &Tell) {
+        tell.sending(true);
+        for event in self.releases.drain(..).rev() {
+            page.input(event);
+        }
+        tell.sending(false);
+    }
     pub fn done(&self, p: &Value) -> bool {
         self.completed > 0 && p["steps"].as_array().is_some_and(|steps| steps.len() == self.completed)
     }
@@ -192,6 +216,7 @@ impl Agent {
             } else {
                 b.mouse += 1;
             }
+            b.pressed(&event);
             v.tell.sending(true);
             v.page.input(event);
             v.tell.sending(false);

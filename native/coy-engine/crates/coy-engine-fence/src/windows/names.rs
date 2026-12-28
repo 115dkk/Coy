@@ -32,13 +32,15 @@ pub fn of_kind(kind: Kind) -> &'static str {
         Kind::Here => "S-1-9-67-111-121-1",
         Kind::Web => "S-1-9-67-111-121-2",
         Kind::Gecko => "S-1-9-67-111-121-3",
+        Kind::Agent => "S-1-9-67-111-121-4",
+        Kind::AgentGecko => "S-1-9-67-111-121-5",
     }
 }
 
-/// Deny both other engines before allowing anyone: for a folder and all that is in it
+/// Deny all other engines before allowing anyone: for a folder and all that is in it
 /// (`"OICI;FA"`), or for a thing of another kind (`";GA"`).
 pub fn denies_the_others(kind: Kind, everything: &str) -> String {
-    [Kind::Here, Kind::Web, Kind::Gecko].into_iter().filter(|&other| other != kind).map(|other| format!("(D;{everything};;;{})", of_kind(other))).collect()
+    Kind::ALL.into_iter().filter(|&other| other != kind).map(|other| format!("(D;{everything};;;{})", of_kind(other))).collect()
 }
 
 /// The level at which a process can change nothing that has none.
@@ -236,15 +238,16 @@ mod tests {
 
     #[test]
     fn each_kind_of_engine_is_denied_by_what_is_the_others() {
-        let [here, web, gecko] = [Kind::Here, Kind::Web, Kind::Gecko].map(of_kind);
-        assert!(here != web && here != gecko && web != gecko);
-        for (kind, a, b) in [(Kind::Here, web, gecko), (Kind::Web, here, gecko), (Kind::Gecko, here, web)] {
+        for kind in Kind::ALL {
             for all in ["OICI;FA", ";GA"] {
                 let text = format!("D:P{}(A;OICI;FA;;;SY)", denies_the_others(kind, all));
                 let rights = Rights::parse(&text).unwrap();
                 // As the system gives it back: that is how a folder is known to have its rights already.
                 let written = Rights::written(rights.given.0, rights.parts).unwrap();
-                assert_eq!(entries(&written), [format!("(D;{all};;;{a})"), format!("(D;{all};;;{b})"), "(A;OICI;FA;;;SY)".into()]);
+                assert_eq!(entries(&written).len(), 5);
+                for other in Kind::ALL {
+                    assert_eq!(written.contains(&format!("(D;{all};;;{})", of_kind(other))), kind != other);
+                }
             }
         }
     }

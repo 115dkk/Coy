@@ -485,7 +485,7 @@ impl Page for ServoPage {
                 }
                 return;
             }
-            Wire::Resize { .. } | Wire::Ping { .. } => return,
+            Wire::Resize { .. } | Wire::Ping { .. } | Wire::DialogEdit { .. } => return,
         };
         self.view.notify_input_event(event);
     }
@@ -550,6 +550,11 @@ impl Page for ServoPage {
 
     fn leave(&mut self, id: u64) {
         drop(self.seen.closes(id));
+    }
+
+    fn capture(&mut self, _id: u64, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        self.seen.ready.set(true);
+        self.paint(frames)
     }
 
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {

@@ -1,4 +1,4 @@
-//! One outstanding action per page. A stop, dialog answer, sync or close can still come through.
+//! Page actions run in order. Reads can overlap, and stop, dialog answer, sync and close can still come through.
 mod facts;
 mod input;
 mod picture;
@@ -12,6 +12,7 @@ use crate::{
 use coy_frame_channel::FrameWriter;
 use coy_page_link::{Dialog, Shows};
 use serde_json::{Value, json};
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -74,18 +75,22 @@ pub struct Agent {
     pub size: Size,
     pub facts: Value,
     seq: u64,
+    document: u64,
+    pending_facts: Option<usize>,
     generation: (u64, u64),
     snapshot: Value,
     dialogs: Vec<(u64, Value)>,
     attached: bool,
+    buttons: std::collections::BTreeSet<u8>,
+    owned: std::collections::BTreeSet<u64>,
+    pub gone: Vec<u64>,
     hold: Option<(Instant, &'static str)>,
     dismiss: Option<Instant>,
     out: Vec<Value>,
-    work: Option<Work>,
-    control: Option<Work>,
+    running: Vec<Work>,
+    queue: VecDeque<Work>,
+    control: VecDeque<Work>,
     serial: u64,
-    last_frame: u64,
-    pub published: u64,
     console: u64,
 }
 
@@ -99,11 +104,23 @@ struct Work {
     waiting: Option<u64>,
     interrupted: bool,
     sent_in: Value,
-    capture_started: bool,
+    capture: Option<picture::Capture>,
     batch: input::Batch,
     wait: wait::Wait,
 }
+const WAIT: Duration = Duration::from_secs(20);
+const QUEUE: usize = 16;
+
 impl Work {
+    fn reads(&self) -> bool {
+        matches!(self.method.as_str(), "snapshot" | "revision" | "page/read" | "page/domQuiet" | "page/renderCheckpoint" | "screenshot")
+    }
+    fn start(&mut self, now: Instant) {
+        self.end = now + (self.end - self.start);
+        self.start = now;
+        self.next = now;
+    }
+
     fn new(id: Value, method: &str, p: Value) -> Self {
         let start = Instant::now();
         let timeout = p["timeoutMs"].as_u64().map(Duration::from_millis).unwrap_or(LIMIT).min(LIMIT);
@@ -117,7 +134,7 @@ impl Work {
             waiting: None,
             interrupted: false,
             sent_in: Value::Null,
-            capture_started: false,
+            capture: None,
             batch: input::Batch::default(),
             wait: wait::Wait::default(),
         }
@@ -132,28 +149,48 @@ impl Agent {
     }
     pub(crate) fn begin(&mut self, id: Value, method: &str, p: Value) -> Result<(), Refusal> {
         let w = Work::new(id, method, p);
-        let slot = if matches!(w.method.as_str(), "page/stop" | "page/dialog/answer" | "page/sync") { &mut self.control } else { &mut self.work };
-        if slot.is_some() {
-            return Err(Refusal::failed("the page already has an action in progress"));
+        if self.queue.len() + self.control.len() >= QUEUE {
+            return Err(Refusal::failed("the page request queue is full"));
         }
-        *slot = Some(w);
+        if matches!(w.method.as_str(), "page/stop" | "page/dialog/answer" | "page/sync") {
+            self.control.push_back(w);
+        } else {
+            self.queue.push_back(w);
+        }
         Ok(())
     }
+    pub fn cancel(&mut self, id: &Value, page: &mut impl Page, tell: &Tell) {
+        self.queue.retain(|w| w.id != *id);
+        self.control.retain(|w| w.id != *id);
+        if let Some(at) = self.running.iter().position(|w| w.id == *id) {
+            self.running.remove(at).batch.release(page, tell);
+        }
+    }
     pub fn close(&mut self, core: &mut Core) {
-        for w in [self.work.take(), self.control.take()].into_iter().flatten() {
+        for w in self.running.drain(..).chain(self.queue.drain(..)).chain(self.control.drain(..)) {
             core.answer(&w.id, Err(Refusal::gone()));
         }
     }
     pub fn busy(&self) -> bool {
-        self.work.is_some() || self.control.is_some()
+        !self.running.is_empty() || !self.queue.is_empty() || !self.control.is_empty()
+    }
+    fn ready(&self, w: &Work) -> bool {
+        // A snapshot retires refs and a picture needs a private copy of the pixels.
+        self.running.len() < QUEUE
+            && self
+                .running
+                .iter()
+                .all(|active| w.reads() && active.reads() && (active.method != w.method || !matches!(w.method.as_str(), "snapshot" | "screenshot")))
     }
     pub fn due(&self) -> Option<Instant> {
-        [self.work.as_ref().map(|w| w.end.min(w.next)), self.control.as_ref().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
+        let front = self.queue.front().map(|w| if self.ready(w) { w.start } else { w.start + WAIT });
+        [front, self.control.front().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
             .into_iter()
             .flatten()
+            .chain(self.running.iter().map(|w| w.end.min(w.next)))
             .min()
     }
-    pub fn turn(&mut self, v: &mut View<'_, impl Page>) -> Option<(Value, Reply)> {
+    pub fn turn(&mut self, v: &mut View<'_, impl Page>) -> Vec<(Value, Reply)> {
         let now = Instant::now();
         if let Some((_, reason)) = self.hold.take_if(|(at, _)| *at <= now) {
             self.notify_user(reason, false, None);
@@ -163,37 +200,57 @@ impl Agent {
         {
             let id = dialog.id;
             v.dialogs.remove(0);
+            self.gone.push(id);
             self.closed_dialog(id, false, true);
             v.page.answer(id, false, None);
         }
-        if let Some(w) = self.control.take() {
+        let mut replies = Vec::new();
+        while let Some(w) = self.control.pop_front() {
             let result = self.control(&w, v);
-            return Some((w.id, self.with_facts(result)));
+            replies.push((w.id, self.with_facts(result)));
         }
-        let answers = v.tell.answers();
-        let mut w = self.work.take()?;
-        let answer = answers.into_iter().find_map(|(id, result)| (Some(id) == w.waiting).then_some(result));
-        let result = self.advance(&mut w, v, answer);
-        match result {
-            Ok(None) => {
-                self.work = Some(w);
-                None
+        while let Some(front) = self.queue.front() {
+            let expired = now.duration_since(front.start) > WAIT;
+            if !expired && !self.ready(front) {
+                break;
             }
-            Ok(Some(value)) => {
-                let edited = w.p["edits"] == true
-                    && (value["outcome"] == "completed"
-                        || (w.method == "ref/call"
-                            && value["exception"].is_null()
-                            && value["value"]["error"].is_null()
-                            && value["value"]["unchanged"] != true));
-                if edited && self.facts["actor"] != "agent" {
-                    self.facts["actor"] = json!("agent");
-                    self.changed();
+            let mut w = self.queue.pop_front().expect("front present");
+            if expired {
+                replies.push((w.id, Err(Refusal::failed("the page request waited too long"))));
+            } else {
+                w.start(now);
+                self.running.push(w);
+            }
+        }
+        let mut answers = v.tell.answers();
+        for mut w in std::mem::take(&mut self.running) {
+            let answer = answers.iter().position(|(id, _)| Some(*id) == w.waiting).map(|at| answers.swap_remove(at).1);
+            let reply = match self.advance(&mut w, v, answer) {
+                Ok(None) => {
+                    self.running.push(w);
+                    continue;
                 }
-                Some((w.id, self.with_facts(Ok(value))))
+                Ok(Some(value)) => {
+                    let edited = w.p["edits"] == true
+                        && (value["outcome"] == "completed"
+                            || (w.method == "ref/call"
+                                && value["exception"].is_null()
+                                && value["value"]["error"].is_null()
+                                && value["value"]["unchanged"] != true));
+                    if edited && self.facts["actor"] != "agent" {
+                        self.facts["actor"] = json!("agent");
+                        self.changed();
+                    }
+                    self.with_facts(Ok(value))
+                }
+                Err(error) => Err(error),
+            };
+            if w.method == "input/batch" && !reply.as_ref().is_ok_and(|value| value["outcome"] == "completed") {
+                w.batch.release(v.page, v.tell);
             }
-            Err(error) => Some((w.id, Err(error))),
+            replies.push((w.id, reply));
         }
+        replies
     }
     fn with_facts(&self, reply: Reply) -> Reply {
         reply.map(|mut value| {
@@ -210,13 +267,14 @@ impl Agent {
                 Ok(json!({}))
             }
             _ => {
-                if self.attached {
-                    return Err(Refusal::refused("the desktop answers this dialog"));
-                }
                 let Some(dialog) = v.dialogs.first() else { return Ok(json!({"answered":false})) };
                 let id = dialog.id;
+                if self.owned.contains(&id) {
+                    return Err(Refusal::refused("the person has begun answering this dialog"));
+                }
                 let accept = w.p["accept"].as_bool().ok_or_else(|| Refusal::invalid("expected accept"))?;
                 v.dialogs.remove(0);
+                self.gone.push(id);
                 self.closed_dialog(id, accept, false);
                 v.page.answer(id, accept, w.p["promptText"].as_str().map(str::to_owned));
                 Ok(json!({"answered":true}))

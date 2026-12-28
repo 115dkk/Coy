@@ -189,9 +189,9 @@ export class CoyPageChild extends JSWindowActorChild {
         const make = Services.scriptloader.loadSubScriptWithOptions('resource://coy/actors/page-agent.js', {
           target: sandbox, wantReturnValue: true,
         });
-        this.agent = make(Cu.cloneInto({ evaluate: true, events: true }, sandbox));
+        this.agent = make(Cu.cloneInto({ evaluate: true, events: true, web: data.web }, sandbox));
       }
-      return this.agent(data);
+      return this.agent(data.text);
     }
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;

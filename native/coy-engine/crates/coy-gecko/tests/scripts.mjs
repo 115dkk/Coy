@@ -1189,8 +1189,11 @@ test('An agent keeps its refs in one document without painting for an absent des
   const quiet = await ask({ do: 'quiet' });
   assert.equal(typeof quiet.ok.observation, 'string');
   assert(!messages.some(m => m.type === 'frame'));
-  send('picture');
-  await take('frame');
+  assert.deepEqual((await ask({ do: 'masks' })).ok.rects, []);
+  send('picture', { capture: 17 });
+  const fresh = await take('frame');
+  assert.equal(fresh.capture, 17);
+  send('seen', { number: fresh.number });
   messages.length = 0;
   send('reload');
   await take('document', m => m.loaded);

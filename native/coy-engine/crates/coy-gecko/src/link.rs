@@ -33,7 +33,7 @@ pub enum Body {
     Ready { gecko: String },
     Connected { id: u64, ok: bool },
     Facts { url: String, title: String, loading: bool, back: bool, forward: bool, icon: Option<String>, missing: Option<Missing> },
-    Frame { number: u64, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32 },
+    Frame { number: u64, capture: Option<u64>, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32 },
     Cursor { kind: String },
     Caret { x: Option<f32>, y: Option<f32>, width: Option<f32>, height: Option<f32> },
     Extent { x: f32, y: f32, width: f32, height: f32, view_width: f32, view_height: f32, percent: u16 },
@@ -90,7 +90,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
                 && icon.as_ref().is_none_or(|s| s.len() <= 65536 && s.starts_with("data:image/png;base64,"))
                 && missing.as_ref().is_none_or(|m| address(&m.at) && Url::parse(&m.at).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
         }
-        Frame { number: n, width, height, x, y, w, h } => {
+        Frame { number: n, width, height, x, y, w, h, .. } => {
             number(n) && *w > 0 && *h > 0 && x.checked_add(*w).is_some_and(|end| end <= *width) && y.checked_add(*h).is_some_and(|end| end <= *height)
         }
         Cursor { kind } => !kind.is_empty() && kind.len() <= 64 && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'),

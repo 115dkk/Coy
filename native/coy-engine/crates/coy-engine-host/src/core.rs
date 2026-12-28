@@ -40,6 +40,7 @@ pub const INTERNAL_ERROR: i64 = -32603;
 /// What the main loop hears of the core.
 pub(crate) enum FromCore {
     Claimed,
+    Resolved(Value),
     Asked {
         id: Value,
         method: String,
@@ -167,8 +168,12 @@ fn listen(socket: &mut WebSocket<Line>, claim: &Value, post: &SyncSender<Wake>) 
         };
         let id = frame["id"].take();
         if let Some(method) = frame["method"].as_str() {
-            // A notification asks for nothing.
-            if !id.is_null() {
+            if method == "serverRequest/resolved" && id.is_null() {
+                let request = frame["params"]["requestId"].take();
+                if !request.is_null() && post.send(Wake::Core(FromCore::Resolved(request))).is_err() {
+                    return End::Closed;
+                }
+            } else if !id.is_null() {
                 let asked = FromCore::Asked { id, method: method.to_owned(), params: frame["params"].take() };
                 if post.send(Wake::Core(asked)).is_err() {
                     return End::Closed;
