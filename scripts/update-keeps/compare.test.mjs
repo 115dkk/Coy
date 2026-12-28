@@ -30,6 +30,21 @@ test('things with an id are compared by it, and what moves with the use of a hom
   );
 });
 
+test('a tool that comes with a new version moves none, and one that goes is named', () => {
+  const [ask, goal, media] = ['ask', 'goal', 'media'].map((name) => ({ name, on: true }));
+  assert.deepEqual(lost({ tools: [ask, media] }, { tools: [ask, goal, media] }), []);
+  assert.deepEqual(
+    lost({ tools: [ask, goal, media] }, { tools: [ask, { ...media, on: false }] }).map(({ path }) => path),
+    ['/tools/goal', '/tools/media/on']
+  );
+  const same = [{ name: 'a' }, { name: 'a' }];
+  assert.deepEqual(
+    lost({ list: same }, { list: [same[0]] }).map(({ path }) => path),
+    ['/list'],
+    'no name of its own'
+  );
+});
+
 test('a skill that comes with a new version moves the ones behind it, and changes none of them', () => {
   const [pdf, web, xlsx] = ['pdf', 'web', 'xlsx'].map((key) => ({ key, enabled: true }));
   assert.deepEqual(lost({ count: 2, skills: [pdf, xlsx] }, { count: 3, skills: [pdf, web, xlsx] }), []);

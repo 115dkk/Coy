@@ -28,5 +28,25 @@
     "after": "0.9.0",
     "path": "/config/read/config/agent/agents",
     "why": "agent/getAgentDefinition tells the route of an agent."
+  },
+  {
+    "after": "0.19.0",
+    "path": "/config/getSettingsSnapshot/skills/skills/builtin:browser-use",
+    "why": "Agents open pages of the web since then, so the skill about it is on."
+  },
+  {
+    "after": "0.19.0",
+    "path": "/skills/skillsStatus/skills/builtin:browser-use",
+    "why": "Agents open pages of the web since then, so the skill about it is on."
+  },
+  {
+    "after": "0.19.0",
+    "path": "/instructions/listHarnessTools/browser/featureBlocked",
+    "why": "Agents have the tool since then."
+  },
+  {
+    "after": "0.19.0",
+    "path": "/instructions/listHarnessTools/browser_devtools",
+    "why": "It could not be switched on, and is gone from the list."
   }
 ]

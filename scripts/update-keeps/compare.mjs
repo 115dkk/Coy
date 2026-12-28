@@ -25,10 +25,11 @@ const MOVES =
 const place = (value) =>
   typeof value === 'string' ? value.replace(/([\\/]shipped[\\/])[0-9a-f]{64}(?=[\\/])/g, '$1*') : value;
 
-/** Things that have an id or a key are compared by it: the lists stand in the order of the last use, or of their names. */
+/** Things that each have an id, a key or a name are compared by it: the lists stand in the order of the last use, or of their names. */
 const byId = (value) => {
   if (!Array.isArray(value) || !value.length) return value;
-  const name = ['id', 'key'].find((name) => value.every((one) => typeof one?.[name] === 'string'));
+  const each = (name) => new Set(value.map((one) => one?.[name]).filter((own) => typeof own === 'string'));
+  const name = ['id', 'key', 'name'].find((name) => each(name).size === value.length);
   return name ? Object.fromEntries(value.map((one) => [one[name], one])) : value;
 };
 
@@ -51,8 +52,10 @@ export function lost(was, is, path = '') {
   if (was === null || typeof was !== 'object')
     return place(was) === place(is) || (was === null && is === undefined) ? [] : [{ path, was, is }];
   if (is === null || typeof is !== 'object' || Array.isArray(was) !== Array.isArray(is)) return [{ path, was, is }];
-  if (Array.isArray(was) && was.length > is.length) return [{ path, was, is }];
   const [a, b] = [byId(was), byId(is)];
+  // What is gone from things with an id is told of each.
+  if (Array.isArray(was) && was.length > is.length && (Array.isArray(a) || Array.isArray(b)))
+    return [{ path, was, is }];
   const own = wording(was, is);
   return Object.keys(a)
     .filter((key) => !own.includes(key))
