@@ -1,8 +1,7 @@
 name: shell
 
-# Which shell can stand in for bash on Windows, for hooks and commands (scripts/shell/README.md). Git Bash is there to compare with; Coy
-# does not ship it. The others are what Coy could bring along. All of them carry a question mark, so none can fail this run: it is there to
-# choose one. What was fetched is held to its hash, for nobody has looked at another file.
+# The shell that Coy brings along on Windows for hooks and commands (scripts/shell/README.md), built as a release builds it and tried on a
+# real Windows. Git Bash is there to compare with, so it carries a question mark and cannot fail this run; Coy does not ship it.
 on:
   pull_request:
     paths:
@@ -33,12 +32,12 @@ jobs:
       - name: Test the suite with the system's Bash
         run: |
           BASH_ENV=/definitely/missing node scripts/shell/suite.mjs --shell bash=/bin/bash
-          node --test scripts/shell/suite.test.mjs
+          node --test scripts/shell/suite.test.mjs scripts/shell/tools.test.mjs
 
-  windows:
-    name: shells (windows)
-    runs-on: windows-2022
-    timeout-minutes: 60
+  tools:
+    name: build the shell (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -46,66 +45,75 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
-      # Nothing of this is in a release. A site that does not answer, or a shell that fails, must not hold up a pull request.
-      - name: Fetch the shells and their tools
-        continue-on-error: true
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends g++-mingw-w64-x86-64-posix
+      - run: node scripts/shell/tools.mjs --out "$RUNNER_TEMP/coy-shell"
+      - run: find "$RUNNER_TEMP/coy-shell" -type f -exec sha256sum {} +
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: coy-shell
+          path: ${{ runner.temp }}/coy-shell
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: suite (windows)
+    needs: tools
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: coy-shell
+          path: C:\shells\coy
+      # As the core does it where the person's data is.
+      - name: Give the programs their names
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $root = 'C:\shells'
-          New-Item -ItemType Directory -Force $root, "$root\unabashed", "$root\jq" | Out-Null
-          function Get-Checked($url, $hash, $file) {
-            curl.exe -sSfL --retry 3 -o $file $url
-            $got = (Get-FileHash -Algorithm SHA256 $file).Hash
-            if ($got -ne $hash) { throw "$url has the hash $got" }
+          Set-Location C:\shells\coy\usr\bin
+          $links = (Get-Content -Raw ..\..\shell.json | ConvertFrom-Json).links
+          foreach ($program in $links.PSObject.Properties) {
+            foreach ($name in $program.Value) { New-Item -ItemType HardLink -Path "$name.exe" -Target "$($program.Name).exe" | Out-Null }
           }
-          Get-Checked 'https://github.com/unixwin/niubash/releases/download/v1.5.9/niubash-v1.5.9-win-x64.zip' '9a978204d6baf4918c67fdfc8e59d417d10d2f02a9e65b42782969133f4969e3' "$root\niubash.zip"
-          Get-Checked 'https://github.com/unixwin/WinuxCmd/releases/download/v1.2.9/WinuxCmd-1.2.9-win-x64.zip' 'adb1d1eda024ef6bc2ff5e580eb8ea560b386de7acd6067862dff358816cf945' "$root\tools.zip"
-          Get-Checked 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe' 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627' "$root\jq\jq.exe"
-          Expand-Archive "$root\niubash.zip" $root
-          Expand-Archive "$root\tools.zip" $root
-          Rename-Item "$root\niubash-v1.5.9-win-x64" niubash
-          # It brings gawk and a Git under the GPL. Coy would ship it without them, and the others have the runner's Git as well.
-          Remove-Item -Recurse "$root\niubash\winuxcmd\opt", "$root\niubash\winuxcmd\bin\git.exe"
-          Rename-Item "$root\WinuxCmd-1.2.9-win-x64" tools
-          Push-Location "$root\tools\usr\bin"
-          .\create_links.ps1 -Force
-          # It knows awk, and makes no link for it.
-          if (-not (Test-Path awk.exe)) { Copy-Item winuxcmd.exe awk.exe }
-          (Get-ChildItem *.exe).BaseName -join ' '
-          Pop-Location
-      - name: Build unabashed
-        continue-on-error: true
+          (Get-ChildItem *.exe).Count
+          .\bash.exe -c 'echo $BASH_VERSION $OSTYPE; mount 2>/dev/null; which cat awk jq sh'
+      - name: Fetch jq for Git Bash
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          git init -q C:\unabashed
-          Set-Location C:\unabashed
-          # The tag v0.10.1
-          git fetch -q --depth 1 https://github.com/skeeto/unabashed b8f9c563fe8e4f3ed7e7f4f6af7b38e64797e743
-          git checkout -q FETCH_HEAD
-          g++ --version
-          g++ -std=c++20 -nostartfiles -fno-exceptions -O2 -s -o C:\shells\unabashed\bash.exe main_win32.cpp
-          Copy-Item C:\shells\unabashed\bash.exe C:\shells\unabashed\sh.exe
-          C:\shells\unabashed\bash.exe -c 'echo $BASH_VERSION $OSTYPE'
-      - name: Compare them
-        continue-on-error: true
+          New-Item -ItemType Directory C:\shells\jq | Out-Null
+          curl.exe -sSfL --retry 3 -o C:\shells\jq\jq.exe https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe
+          $got = (Get-FileHash -Algorithm SHA256 C:\shells\jq\jq.exe).Hash
+          if ($got -ne 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627') { throw "jq has the hash $got" }
+      - name: Run the suite in both
         shell: pwsh
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           node scripts/shell/suite.mjs `
             --shell '?git=C:\Program Files\Git\bin\bash.exe,C:\Program Files\Git\usr\bin,C:\shells\jq' `
-            --shell '?unabashed=C:\shells\unabashed\bash.exe,C:\shells\tools\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
-            --shell '?niubash=C:\shells\niubash\winuxcmd\bin\bash.exe,C:\shells\niubash\winuxcmd\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
+            --shell 'coy=C:\shells\coy\usr\bin\bash.exe,C:\Program Files\Git\cmd' `
             --reference git --json shells.json | Tee-Object table.txt
           exit $LASTEXITCODE
-      - name: What Defender says of them
+      - name: What Defender says of it
         if: always()
         shell: pwsh
         run: |
           Get-MpComputerStatus | Select-Object AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureLastUpdated | Format-List
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File C:\shells\coy -DisableRemediation
           Get-MpThreatDetection | Select-Object ThreatID, Resources | Format-List
           exit 0
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

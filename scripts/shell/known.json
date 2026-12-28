@@ -1,1 +1,6 @@
-{}
+{
+  "coy": {
+    "windows/api": "An argument such as /api/v1 becomes a path, as in Git Bash. MSYS_NO_PATHCONV=1 leaves it alone there and here.",
+    "windows/cmd_lookup": "Finds tool.cmd only under its whole name, as Git Bash does."
+  }
+}
