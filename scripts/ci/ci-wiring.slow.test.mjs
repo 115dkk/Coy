@@ -195,7 +195,7 @@ test('the release gates the exact build commit and only publishes after the buil
   assert.ok(needsOf(lab).includes('bundle'));
   // The bundle packs what the build jobs made. The app and the core come from checkouts stamped with one version; the engine learns the
   // core's from the core.
-  assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'engine', 'plan', 'setup']);
+  assert.deepEqual(needsOf(bundle).sort(), ['build', 'desktop', 'engine', 'plan', 'setup', 'windows-shell']);
   for (const job of [build, desktop, setup]) {
     const stamp = stepsOf(job).find((step) => step.name === 'Stamp the version');
     assert.equal(stamp?.run, 'node scripts/set-core-version.mjs "$VERSION"');

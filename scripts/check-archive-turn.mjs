@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Run the packed core in place. Only the remote end of the model connection is a fixture.
+// Run the packed core in place. Only the remote end of the model connection is a fixture. With --shell a hook that is written for bash runs
+// before the tool as well: on Windows in the shell that Coy brings along (native-tools/shell).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,8 +13,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { isolatedEnv, isolatedPaths } from './rust-core/lib/core-session.mjs';
 
-const { values } = parseArgs({ options: { programs: { type: 'string' } } });
-assert(values.programs, 'usage: node scripts/check-archive-turn.mjs --programs <dir>');
+const { values } = parseArgs({ options: { programs: { type: 'string' }, shell: { type: 'boolean' } } });
+assert(values.programs, 'usage: node scripts/check-archive-turn.mjs --programs <dir> [--shell]');
 const binary = resolve(values.programs, process.platform === 'win32' ? 'coyd.exe' : 'coyd');
 const model = 'fixture';
 const prompt = 'Create turn.txt in this project.';
@@ -21,6 +22,14 @@ const finalText = 'The requested file is ready.';
 const args = { file_path: 'turn.txt', old_string: '', new_string: 'archive-turn\n' };
 const tool = { name: 'edit', arguments: JSON.stringify(args) };
 const callId = 'call_create_file';
+
+// What hooks for Claude Code do: read the call with jq, compare, pipe through a tool and awk, and write below /tmp.
+const hookLine = `input=$(cat)
+name=$(jq -r .tool_name <<< "$input")
+if [[ "$name" == edit ]]; then
+  printf '%s one\n%s two\n' "$name" "$name" | sort -r | awk '{print $2}' > /tmp/coy-turn-$$ && cat /tmp/coy-turn-$$ > hook.txt
+  rm /tmp/coy-turn-$$
+fi`;
 
 // Mutations require UUIDv7. Keep the random tail and variant, replacing the timestamp and version.
 function opId() {
@@ -178,6 +187,7 @@ async function exchange(doc, baseURL, projectPath, notifications, signal, fail) 
     assert(!end.params.turn.error);
     assert.equal(notifications.filter(approval).length, 1);
     assert.equal(readFileSync(file, 'utf8'), 'archive-turn\n');
+    if (values.shell) assert.equal(readFileSync(join(projectPath, 'hook.txt'), 'utf8'), 'two\none\n');
     const items = await open();
     assert(
       items.some((item) => item.type === 'agentMessage' && item.text === finalText),
@@ -206,7 +216,9 @@ async function check(paths) {
     mkdirSync(dir, { recursive: true });
   // A coding task normally edits local files without asking. Keep its default mode and ask only for this edit.
   const toolBefore = [{ tool: 'edit', match: 'turn.txt', action: 'ask' }];
-  writeFileSync(join(paths.dataDir, 'hooks.json'), JSON.stringify({ toolBefore }));
+  const handler = { type: 'command', shell: 'bash', command: hookLine, timeout: 30, onFailure: 'block' };
+  const hooks = values.shell ? { PreToolUse: [{ matcher: 'edit', hooks: [handler] }] } : undefined;
+  writeFileSync(join(paths.dataDir, 'hooks.json'), JSON.stringify({ toolBefore, hooks }));
   const requests = [];
   const notifications = [];
   const controller = new AbortController();
@@ -268,6 +280,10 @@ async function check(paths) {
     if (failure) throw failure;
     signal.throwIfAborted();
     assert.equal(requests.filter((r) => r.method === 'POST').length, 2);
+    if (values.shell && process.platform === 'win32') {
+      const laidOut = readdirSync(join(paths.dataDir, 'shell'));
+      assert(laidOut.length === 1 && /^[0-9a-f]{12}$/.test(laidOut[0]), `the shell was laid out as ${laidOut}`);
+    }
   } catch (error) {
     console.error(diagnostics);
     for (const n of notifications) console.error(JSON.stringify(n));
@@ -287,5 +303,5 @@ try {
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
 console.log(
-  `turn OK: approval answered, edit wrote turn.txt, 2 model requests, ${((performance.now() - start) / 1000).toFixed(1)} s`
+  `turn OK: approval answered, edit wrote turn.txt, ${values.shell ? 'a hook ran in bash, ' : ''}2 model requests, ${((performance.now() - start) / 1000).toFixed(1)} s`
 );
