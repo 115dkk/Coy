@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.ContextSize
 import dev.dkk115.coy.model.ContextUse
 import dev.dkk115.coy.model.Plan
@@ -153,7 +154,7 @@ internal fun UsageRing(use: ContextUse?, plan: Plan?, onClick: () -> Unit, modif
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun UsageSheet(use: ContextUse?, plan: Plan?, asked: UsageAsked, actions: UsageActions, onClose: () -> Unit) {
+internal fun UsageSheet(use: ContextUse?, cache: Cache?, plan: Plan?, asked: UsageAsked, actions: UsageActions, onClose: () -> Unit) {
     val colors = Coy.colors
     ModalBottomSheet(
         onDismissRequest = onClose,
@@ -161,13 +162,14 @@ internal fun UsageSheet(use: ContextUse?, plan: Plan?, asked: UsageAsked, action
         containerColor = if (colors.dark) colors.band else colors.base,
         scrimColor = colors.scrim,
         dragHandle = null,
-    ) { UsageDetail(use, plan, asked, actions, onClose = onClose) }
+    ) { UsageDetail(use, cache, plan, asked, actions, onClose = onClose) }
 }
 
 /** [sized]: with the sizes shown. [tight]: the size that the person is being warned of. */
 @Composable
 internal fun UsageDetail(
     use: ContextUse?,
+    cache: Cache?,
     plan: Plan?,
     asked: UsageAsked,
     actions: UsageActions,
@@ -179,6 +181,7 @@ internal fun UsageDetail(
     val waits = plan == null && asked.asking && use?.byPlan == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 18.dp), Arrangement.spacedBy(16.dp)) {
         if (use != null) Context(use, asked.unset, actions, sized, tight)
+        if (cache != null) CacheDetail(cache)
         if (use != null && asked.compacts) {
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 if (asked.uncompacted) Text(text(R.string.compact_failed), color = Coy.colors.danger, style = Type.body)

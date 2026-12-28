@@ -45,8 +45,11 @@ data class Cache(
     enum class Gone { Expired, Rewritten, Provider, Model, Account }
 
     sealed interface Keeps {
-        data class Refresh(val at: Long) : Keeps
-        data class Summary(val at: Long) : Keeps
+        /** From then on the computer is at it. */
+        val at: Long? get() = null
+
+        data class Refresh(override val at: Long) : Keeps
+        data class Summary(override val at: Long) : Keeps
         data object Ready : Keeps
         data class Stopped(val why: Stop, val done: Int) : Keeps
     }
@@ -54,6 +57,12 @@ data class Cache(
     enum class Stop { Off, Provider, Most, Quota, Late, Missed, Failed }
 
     enum class Next { HeadEdits, Summary, Held, Whole, AsIs }
+
+    /**
+     * From when on the person is told, unasked, that the time has run out. Where Coy means to do something before the end it is given a
+     * minute more: the phone's clock may be ahead of the computer's, and the news that the cache lasts longer takes its way.
+     */
+    val toldFrom: Long? get() = if (keeps?.at == null) endsAt else endsAt?.plus(60_000)
 }
 
 sealed interface CacheNow {
@@ -74,6 +83,23 @@ fun cacheNow(cache: Cache, nowMs: Long): CacheNow {
     val left = end - nowMs
     val seconds = if (left <= 120_000) (left + 999) / 1_000 else left / 60_000 * 60
     return CacheNow.Live(seconds / 60, (seconds % 60).toInt(), cache.about)
+}
+
+/** In how many milliseconds time alone makes that something else, as the desktop counts it (`changes_in`); null when it does no more. */
+fun changesIn(cache: Cache, nowMs: Long): Long? {
+    if (cacheNow(cache, nowMs) !is CacheNow.Live) return null
+    val left = (cache.endsAt ?: return null) - nowMs
+    val step =
+        when {
+            left <= 120_000 -> (left - 1) % 1_000 + 1
+
+            // Two minutes say the same as so many seconds.
+            left < 180_000 -> left - 120_000 + 1_000
+
+            else -> left % 60_000 + 1
+        }
+    val acts = cache.keeps?.at?.let { it - nowMs }?.takeIf { it > 0 }
+    return if (acts == null) step else minOf(acts, step)
 }
 
 /** What is left at the provider for whoever goes on with a conversation. Nothing is known of a model that runs on the computer. */

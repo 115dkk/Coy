@@ -118,6 +118,8 @@ The ring at the top of a conversation shows how full the model's context is. Tap
 
 You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
+The same place says how long the provider still holds the conversation in its prompt cache, and what your next message does once the cache is gone. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
+
 ## If a phone is lost
 
 On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Coy drops requests that are still waiting. Removal does not erase what the phone has already seen or undo work it started.

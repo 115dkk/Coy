@@ -1,6 +1,8 @@
 package dev.dkk115.coy.model
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CacheTest {
@@ -37,5 +39,31 @@ class CacheTest {
             assertEquals(CacheNow.Lost(why), cacheNow(cache.copy(gone = why), 1))
             assertEquals(CacheNow.Lost(why), cacheNow(cache.copy(gone = why), 10_001))
         }
+    }
+
+    /** The desktop's own cases (`the_time_that_is_left_is_in_minutes_and_at_the_end_in_seconds`). */
+    @Test
+    fun `it says something else when it is said to, and not before`() {
+        val cache = Cache(endsAt = 4_000_000)
+        for ((left, wait) in listOf(
+            3_600_000L to 1L,
+            3_599_999L to 60_000L,
+            2_530_000L to 10_001L,
+            150_000L to 31_000L,
+            120_000L to 1_000L,
+            119_000L to 1_000L,
+            118_500L to 500L,
+            1_000L to 1_000L,
+            1L to 1L,
+        )) {
+            val now = 4_000_000 - left
+            assertEquals("$left", wait, changesIn(cache, now))
+            assertEquals("$left", cacheNow(cache, now), cacheNow(cache, now + wait - 1))
+            assertNotEquals("$left", cacheNow(cache, now), cacheNow(cache, now + wait))
+        }
+        // The moment to act comes before the next full minute, and once it is past it no longer counts.
+        assertEquals(7_000L, changesIn(cache.copy(keeps = Cache.Keeps.Refresh(4_000_000 - 643_000)), 4_000_000 - 650_000))
+        assertEquals(50_001L, changesIn(cache.copy(keeps = Cache.Keeps.Summary(4_000_000 - 651_000)), 4_000_000 - 650_000))
+        for (over in listOf(cache.copy(gone = Cache.Gone.Model), cache.copy(open = true), Cache(), cache.copy(endsAt = 1))) assertNull(changesIn(over, 1))
     }
 }
