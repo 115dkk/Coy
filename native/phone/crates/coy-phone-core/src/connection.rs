@@ -33,8 +33,10 @@ use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
 mod find;
+mod mentions;
 mod ways;
 
+pub use mentions::{Place, SkillName};
 pub use ways::WaysOn;
 
 /// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
@@ -90,6 +92,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "config/setWhenStopped",
     "config/testNetworkProxy",
     "config/value/write",
+    "feed/subscribe",
+    "feed/unsubscribe",
     "instructions/deletePromptLayer",
     "instructions/deleteSystemRule",
     "instructions/getHarnessMeta",
@@ -113,6 +117,9 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/setPluginEnabled",
     "plugins/updatePlugin",
+    "search/start",
+    "search/stop",
+    "search/update",
     "shell/prompt/act",
     "shell/prompt/answer",
     "shell/prompt/provideSecret",
@@ -152,6 +159,7 @@ const OPTIONAL_METHODS: &[&str] = &[
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
     "reach/ways/updated",
+    "search/updated",
     "app/snapshot",
     "serverRequest/resolved",
     "shell/prompts/updated",
@@ -240,6 +248,7 @@ pub struct Connection {
     core: CoreRef,
     pub(crate) inner: Arc<Inner>,
     keeper: JoinHandle<()>,
+    searches: mentions::Searches,
     pub(crate) pinned: Option<Arc<PinnedConnector>>,
 }
 
@@ -395,7 +404,8 @@ impl Connection {
         });
         let core = options.core.clone();
         let keeper = tokio::spawn(keep(inner.clone(), options, pinned.clone()));
-        (Self { core, inner: inner.clone(), keeper, pinned }, Updates::new(inner, changes))
+        let searches = mentions::Searches::new(inner.clone());
+        (Self { core, inner: inner.clone(), keeper, pinned, searches }, Updates::new(inner, changes))
     }
 
     /// Starts a direct connection. Reads the association once; a hint can never replace its key.
@@ -449,7 +459,7 @@ impl Connection {
     pub async fn close(&self) {
         self.keeper.abort();
         if let Some(client) = self.inner.end(Closed::ByApp) {
-            client.close().await;
+            self.searches.close(client).await;
         }
     }
 
@@ -869,7 +879,7 @@ impl Drop for Connection {
         self.keeper.abort();
         // What still waits for an answer holds the client, which would go on connecting for it.
         if let Some(client) = self.inner.end(Closed::ByApp) {
-            self.inner.runtime.spawn(async move { client.close().await });
+            self.inner.runtime.spawn(self.searches.close(client));
         }
     }
 }
@@ -1434,7 +1444,7 @@ mod tests {
 
         // Look through every module, including macro arguments, not just today's match arms. This sees literal wire names and
         // the protocol's variant identifiers, not computed names, aliases from another crate or generated code. The engine's
-        // implicit subscriptions, calls and error policy are listed by hand. Search and diff are desktop-only entry points.
+        // implicit subscriptions, calls and error policy are listed by hand. The phone uses the search results but not the end notice.
         fn collect(tokens: TokenStream, words: &mut HashSet<String>) {
             for token in tokens {
                 match token {
@@ -1472,10 +1482,8 @@ mod tests {
                 let name = row["method"].as_str().unwrap();
                 // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
                 // tones).
-                let desktop = matches!(
-                    name,
-                    "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared"
-                );
+                let desktop =
+                    matches!(name, "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared");
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }

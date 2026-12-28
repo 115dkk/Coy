@@ -169,6 +169,20 @@ pub struct SessionItem {
     pub goes_on_at: Option<i64>,
 }
 
+/// Where the message is written. A new task without a project has no path.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Here {
+    Session { id: String },
+    Folder { path: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SkillName {
+    pub name: String,
+    pub about: String,
+    pub plugin: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FoundSession {
     pub id: String,
@@ -1027,6 +1041,22 @@ impl From<core::CoreInfo> for CoreInfo {
         };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
         Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
+    }
+}
+
+impl From<Here> for core::Place {
+    fn from(place: Here) -> Self {
+        match place {
+            Here::Session { id } => Self::Session(id),
+            Here::Folder { path } => Self::Folder(path),
+        }
+    }
+}
+
+impl From<core::SkillName> for SkillName {
+    fn from(skill: core::SkillName) -> Self {
+        let core::SkillName { name, about, plugin } = skill;
+        Self { name, about, plugin }
     }
 }
 

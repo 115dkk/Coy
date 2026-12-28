@@ -147,7 +147,7 @@ impl<'a> Matches<'a> {
     }
 }
 
-async fn read_session(client: &Client, id: &str) -> Result<ThreadSummary, PhoneError> {
+pub(super) async fn read_session(client: &Client, id: &str) -> Result<ThreadSummary, PhoneError> {
     // Without a window the core would send the whole conversation with the summary.
     #[derive(Deserialize)]
     struct Read {
@@ -158,7 +158,7 @@ async fn read_session(client: &Client, id: &str) -> Result<ThreadSummary, PhoneE
     Ok(read.thread)
 }
 
-async fn read<T: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Json) -> Result<T, PhoneError> {
+pub(super) async fn read<T: serde::de::DeserializeOwned>(client: &Client, method: &str, params: Json) -> Result<T, PhoneError> {
     loop {
         match client.call_typed(method, &params, CallOptions::default()).await {
             Err(ClientError::ConnectionLost) => continue,

@@ -53,6 +53,8 @@
     "config/testNetworkProxy": ["options", "options.provider"],
     "config/value/write": ["mode", "opId", "path", "value"],
     "desktop/attachment/thumbnail": ["attachmentRef"],
+    "feed/subscribe": ["feedId"],
+    "feed/unsubscribe": ["feedId"],
     "files/answer": ["accept", "id", "opId"],
     "files/cancel": ["id", "opId"],
     "files/list": [],
@@ -130,6 +132,9 @@
       "route.disabled",
       "route.fallbacks"
     ],
+    "search/start": ["includeDirectories", "limit", "roots", "sessionId"],
+    "search/stop": ["sessionId"],
+    "search/update": ["query", "sessionId"],
     "shell/prompt/act": ["action", "promptId"],
     "shell/prompt/answer": ["promptId", "text"],
     "shell/prompt/provideSecret": ["promptId", "secret"],
@@ -145,7 +150,7 @@
     ],
     "skills/setSkillEnabled": ["enabled", "key", "opId"],
     "skills/skillContent": ["name"],
-    "skills/skillsStatus": [],
+    "skills/skillsStatus": ["options", "options.cwd", "options.projectPath", "options.scoped", "threadId"],
     "storage/cancelStorageClean": ["opId", "runId"],
     "storage/cleanStorage": [
       "input",

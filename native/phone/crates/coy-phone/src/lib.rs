@@ -29,9 +29,9 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
-    FileRefusal, Found, FoundSession, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork,
+    FileRefusal, Found, FoundSession, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork,
     Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
-    Run, RunState, SessionEdit, SessionItem, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
+    Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -268,6 +268,19 @@ impl CoreConnection {
         let connection = self.connection.clone();
         let sessions = run(async move { connection.search(&words).await }).await?;
         Ok(sessions.into_iter().map(Into::into).collect())
+    }
+
+    /// The skills that a message can name here, without the dollar sign.
+    pub async fn skills_here(&self, place: Here) -> Result<Vec<SkillName>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let skills = run(async move { connection.skills_here(&place.into()).await }).await?;
+        Ok(skills.into_iter().map(Into::into).collect())
+    }
+
+    /// The best matches in the project here. A folder ends in a slash.
+    pub async fn files_here(&self, place: Here, words: String) -> Result<Vec<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.files_here(&place.into(), &words).await }).await
     }
 
     /// Puts a summary in place of what was said so far, at the end of the turn if one runs.
