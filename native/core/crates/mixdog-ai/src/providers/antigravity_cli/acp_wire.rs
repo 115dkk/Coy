@@ -1419,7 +1419,7 @@ impl AcpClient {
                     "terminal": false,
                 },
                 "clientInfo": {
-                    "name": "mixdog",
+                    "name": "coy",
                     "title": "Coy",
                     "version": mixdog_rt::app_version(),
                 },

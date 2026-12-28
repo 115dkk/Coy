@@ -16,6 +16,8 @@ use mixdog_js::value_to_string;
 use serde_json::Value;
 use url::Url;
 
+use crate::connector_keys::{self, KeyField, Keys};
+
 /// A process environment as a plain map, so resolution is a pure function of its inputs.
 pub type Env = HashMap<String, String>;
 
@@ -535,8 +537,14 @@ fn string_map(value: Option<&Value>) -> Vec<(String, String)> {
 
 /// The child environment: the whole process environment plus `env`, unless `env_vars` is
 /// given, in which case only the base keys, the named keys and `env`.
-fn stdio_environment(entry: &Value, env: &Env, missing: &mut Vec<String>) -> BTreeMap<String, String> {
-    let explicit: Vec<(String, String)> = string_map(entry.get("env")).into_iter().map(|(k, v)| (k, expand_env(&v, env, missing))).collect();
+fn stdio_environment(entry: &Value, env: &Env, key: Option<&KeyField>, missing: &mut Vec<String>) -> BTreeMap<String, String> {
+    let explicit: Vec<(String, String)> = string_map(entry.get("env"))
+        .into_iter()
+        .map(|(k, v)| {
+            let value = connector_keys::expand(key, "env", &k, &v, env, missing);
+            (k, value)
+        })
+        .collect();
     let mut out: BTreeMap<String, String> = match entry.get("env_vars").and_then(Value::as_array) {
         None => env.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
         Some(named) => {
@@ -555,10 +563,11 @@ fn stdio_environment(entry: &Value, env: &Env, missing: &mut Vec<String>) -> BTr
         }
     };
     out.extend(explicit);
+    out.retain(|name, _| !connector_keys::reserved(name));
     out
 }
 
-fn http_headers(entry: &Value, env: &Env, missing: &mut Vec<String>) -> BTreeMap<String, String> {
+fn http_headers(entry: &Value, env: &Env, key: Option<&KeyField>, missing: &mut Vec<String>) -> BTreeMap<String, String> {
     let mut headers = BTreeMap::new();
     for (header, env_name) in string_map(entry.get("env_http_headers")) {
         if let Some(value) = env_lookup(env, &env_name).filter(|v| !v.is_empty()) {
@@ -571,7 +580,8 @@ fn http_headers(entry: &Value, env: &Env, missing: &mut Vec<String>) -> BTreeMap
         headers.insert("Authorization".to_owned(), format!("Bearer {value}"));
     }
     for (header, value) in string_map(entry.get("headers")) {
-        headers.insert(header, expand_env(&value, env, missing));
+        let value = connector_keys::expand(key, "headers", &header, &value, env, missing);
+        headers.insert(header, value);
     }
     headers
 }
@@ -733,7 +743,7 @@ fn positive(value: Option<&Value>) -> Option<usize> {
     value.and_then(number_or_off).flatten().and_then(|n| usize::try_from(n).ok())
 }
 
-fn transport_of(kind: TransportKind, entry: &Value, env: &Env, missing: &mut Vec<String>) -> Result<TransportConfig, ConfigError> {
+fn transport_of(kind: TransportKind, entry: &Value, env: &Env, key: Option<&KeyField>, missing: &mut Vec<String>) -> Result<TransportConfig, ConfigError> {
     Ok(match kind {
         TransportKind::Stdio => {
             let command = entry.get("command").and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty()).ok_or(ConfigError::MissingCommand)?;
@@ -745,7 +755,7 @@ fn transport_of(kind: TransportKind, entry: &Value, env: &Env, missing: &mut Vec
             TransportConfig::Stdio {
                 command: expand_env(command, env, missing),
                 args,
-                env: stdio_environment(entry, env, missing),
+                env: stdio_environment(entry, env, key, missing),
                 cwd: entry.get("cwd").and_then(Value::as_str).map(|c| expand_env(c, env, missing)),
                 stderr: entry.get("stderr").and_then(Value::as_str).unwrap_or("pipe").to_owned(),
             }
@@ -758,7 +768,7 @@ fn transport_of(kind: TransportKind, entry: &Value, env: &Env, missing: &mut Vec
             };
             let raw = entry.get("url").and_then(Value::as_str).filter(|u| !js_trim(u).is_empty()).ok_or(ConfigError::MissingUrl(label))?;
             let url = normalize_url(&expand_env(raw, env, missing), kind == TransportKind::WebSocket)?;
-            let headers = http_headers(entry, env, missing);
+            let headers = http_headers(entry, env, key, missing);
             match kind {
                 TransportKind::Http => TransportConfig::Http { url, headers },
                 TransportKind::Sse => TransportConfig::Sse { url, headers },
@@ -788,13 +798,18 @@ impl McpServerConfig {
     /// Builds a config from a JSON entry. `env` is the process environment (plus
     /// `COY_MCP_*` overrides, read from it like any other variable).
     pub fn from_entry(name: &str, entry: &Value, env: &Env) -> Result<Self, ConfigError> {
+        Self::from_entry_with_keys(name, entry, env, &Keys::default())
+    }
+
+    pub(crate) fn from_entry_with_keys(name: &str, entry: &Value, env: &Env, keys: &Keys) -> Result<Self, ConfigError> {
         if !entry.is_object() {
             return Err(ConfigError::NotAnObject);
         }
         let auto = truthy(entry.get("autoDetect"));
         let kind = if auto { TransportKind::Http } else { transport_kind(entry)? };
         let mut missing = Vec::new();
-        let transport = if auto { auto_detect_transport(entry, env)? } else { transport_of(kind, entry, env, &mut missing)? };
+        let key = keys.for_entry(entry);
+        let transport = if auto { auto_detect_transport(entry, env)? } else { transport_of(kind, entry, env, key.as_ref(), &mut missing)? };
         let connector = entry.get("connector").and_then(Value::as_str).filter(|id| crate::connectors::connector(id).is_some()).map(str::to_owned);
         let stored_accounts = crate::connector_model::accounts_of(entry);
         // `createMcpTransport`: an http/sse server whose accounts are all switched off is neither connected nor routed to.
@@ -810,7 +825,7 @@ impl McpServerConfig {
                 Ok(McpAccountConfig {
                     id: account["id"].as_str().unwrap_or_default().to_owned(),
                     email: crate::connector_model::gmail_app_password_account(&own),
-                    server: Self::from_entry(account["name"].as_str().unwrap_or_default(), &own, env)?,
+                    server: Self::from_entry_with_keys(account["name"].as_str().unwrap_or_default(), &own, env, keys)?,
                 })
             })
             .collect::<Result<Vec<_>, ConfigError>>()?;
@@ -860,7 +875,7 @@ impl McpServerConfig {
             roots_follow_scope: entry.get("_mixdogRootsFollowScope").and_then(Value::as_bool) == Some(true),
             project_root,
             warnings,
-            blocked: all_disabled.then(|| format!("Every account of \"{name}\" is disabled")),
+            blocked: key.and_then(|k| k.blocked).or_else(|| all_disabled.then(|| format!("Every account of \"{name}\" is disabled"))),
             accounts,
             shutdown_grace: DEFAULT_SHUTDOWN_GRACE,
             outbound_kinds: string_map(entry.get("outbound")).into_iter().filter_map(|(tool, kind)| Some((tool, parse_action_kind(&kind)?))).collect(),
@@ -890,6 +905,9 @@ impl McpServerConfig {
             }
             TransportConfig::AutoDetect(_) => {}
         }
+        if let Some(key) = connector_keys::resolved(self) {
+            out.push(key.to_owned());
+        }
         out
     }
 }
@@ -905,7 +923,7 @@ pub fn scrub(text: &str, secrets: &[String]) -> String {
 }
 
 /// Secrets at least this long are redacted inside any text; shorter ones only as a whole value.
-const EMBEDDED_SECRET_CHARS: usize = 8;
+pub(crate) const EMBEDDED_SECRET_CHARS: usize = 8;
 
 /// The byte ranges of `text` that [`scrub`] replaces, found in `text` as written, sorted and merged where they overlap:
 /// every occurrence of a secret (a short one only as a whole value), the user info of a URI of any scheme, and the value of

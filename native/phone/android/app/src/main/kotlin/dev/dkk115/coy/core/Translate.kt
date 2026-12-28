@@ -43,12 +43,14 @@ import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
+import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
 import dev.dkk115.coy.model.NoWay as ModelNoWay
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.Run as ModelRun
 import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.StartContext as ModelStartContext
 import dev.dkk115.coy.model.StartItem as ModelStartItem
@@ -255,13 +257,17 @@ internal fun ConversationState.toModel(): About = About(
     working = working,
     doing = doing?.toModel()?.takeIf { working },
     waiting = waiting.map { Waiting(it.name, it.text) },
-    model = model,
+    model = provider?.let { from -> model?.let { ModelModelChoice(from, it, effort) } },
     use = context?.toModel(),
     plan = plan?.toModel(),
     progress = steps?.toModel(),
     ways = waysOn?.toModel(),
     goesOnAt = goesOnAt,
+    ultracode = ultracode,
+    runs = runs.filter { it.state == RunState.RUNNING }.map { it.toModel() },
 )
+
+private fun Run.toModel() = ModelRun(id, name, done.place(), all.place(), failed.place(), since)
 
 private fun WaysOn.toModel(): ModelWaysOn = ModelWaysOn(
     row = row,

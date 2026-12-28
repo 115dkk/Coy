@@ -43,6 +43,8 @@ import dev.dkk115.coy.core.RequestKind
 import dev.dkk115.coy.core.RowContent
 import dev.dkk115.coy.core.RowEdit
 import dev.dkk115.coy.core.RowItem
+import dev.dkk115.coy.core.Run
+import dev.dkk115.coy.core.RunState
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.SessionItem
 import dev.dkk115.coy.core.StepItem
@@ -116,7 +118,7 @@ class Shown(internal val korean: Boolean) {
         cores.add("pc", if (korean) "회사 PC" else "Büro-PC", lastThere = NOW - 3 * MINUTE, way = pc.way)
     }
 
-    private fun say(ko: String, de: String) = if (korean) ko else de
+    internal fun say(ko: String, de: String) = if (korean) ko else de
 
     private fun session(
         id: String,
@@ -604,8 +606,8 @@ class Shown(internal val korean: Boolean) {
     private fun end(id: String, ending: Ending = Ending.DONE, ms: Long = 134_000, files: Int = 0, failure: Failure? = null) =
         RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
 
-    private fun state(working: Boolean, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList()) =
-        ConversationState(sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, emptyList())
+    private fun state(working: Boolean = false, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList(), runs: List<Run> = emptyList()) =
+        ConversationState(sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, runs)
 
     // What a conversation uses, as the library tells it.
 
@@ -883,6 +885,19 @@ class Shown(internal val korean: Boolean) {
                 waiting = listOf(WaitingMessage("w1", say("날짜는 넣지 말아 주세요", "Bitte ohne Datum"))),
             ),
         )
+    }
+
+    val runName get() = say("릴리스 노트 교차 확인", "Release Notes gegenprüfen")
+
+    /** The turn is over, and two scripts of the model's go on. */
+    fun talkRuns(): Talk {
+        online()
+        val runs =
+            listOf(
+                Run("r1", runName, RunState.RUNNING, say("커밋 읽기", "Commits lesen"), 5u, 1u, 12u, NOW - 125_000),
+                Run("r2", say("깨진 링크 찾기", "Defekte Links suchen"), RunState.RUNNING, null, 0u, 0u, 0u, NOW - 4_000),
+            )
+        return talk(listOf(person("u1", ask), reply("a1", say("두 실행이 끝나면 정리하겠습니다.", "Ich fasse zusammen, sobald beide fertig sind."))), state(runs = runs))
     }
 
     // The steps that an agent has set itself, as the library tells them.

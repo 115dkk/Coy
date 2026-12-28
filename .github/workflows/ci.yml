@@ -1316,6 +1316,9 @@ jobs:
       # understands is found here and not on somebody's phone.
       - name: Check the contract with the core
         run: node scripts/phone/contract.mjs --check
+      # And what its library can do, against the app: something that no screen asks for is missing on every phone.
+      - name: Check that the app uses its library
+        run: node scripts/phone/used.mjs
       - name: Check the notice of the app's crates against the lockfile
         run: |
           cargo fetch --locked --manifest-path native/phone/Cargo.toml

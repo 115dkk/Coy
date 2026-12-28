@@ -240,6 +240,10 @@ impl McpServerSecrets {
         first.map_or(Ok(()), Err)
     }
 
+    pub(crate) async fn store_connector_key(&self, connector: &str, id: uuid::Uuid, account: &mut Value) -> Result<(), crate::mcp_error_codes::McpFailure> {
+        crate::connector_keys::store(self.ops.as_ref(), connector, id, account).await
+    }
+
     /// The user's OAuth client secret goes to the keychain only; clearing the client id forgets it.
     pub async fn store_oauth_client_secret(&self, input: &Value, cfg: &Value, previous: &Value) -> Result<(), String> {
         match Self::client_secret_write(input, cfg, previous) {
@@ -294,9 +298,13 @@ impl McpServerSecrets {
         Ok(true)
     }
 
-    /// What the two stores kept for `cfg`, gone again unless a configured server uses it (an add
-    /// that was not saved).
+    pub(crate) async fn forget_unused_connector_key(&self, cfg: &Value) -> Result<(), String> {
+        crate::connector_keys::forget_unused(self.ops.as_ref(), cfg).await
+    }
+
+    /// Undo an add that was not saved unless a configured server uses the secret.
     pub async fn forget_stored_secrets(&self, cfg: &Value) -> Result<(), String> {
+        self.forget_unused_connector_key(cfg).await?;
         self.forget_unused_gmail_app_password(&gmail_app_password_account(cfg)).await?;
         let (Some(url), true) = (cfg.get("url").filter(|u| truthy(u)), cfg.get("oauthClientId").is_some_and(truthy)) else { return Ok(()) };
         let servers = expanded_configs(&self.ops.configured_servers());
@@ -309,6 +317,7 @@ impl McpServerSecrets {
     /// A removed account keeps no sign-in another configured server or account does not share.
     pub async fn release_account(&self, account_cfg: &Value) -> Result<Option<Release>, String> {
         self.ops.forget_account_health(account_cfg.get("name").and_then(Value::as_str).unwrap_or_default());
+        self.forget_unused_connector_key(account_cfg).await?;
         let address = gmail_app_password_account(account_cfg);
         if !address.is_empty() {
             let forgotten = self.forget_unused_gmail_app_password(&address).await?;

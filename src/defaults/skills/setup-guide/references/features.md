@@ -20,11 +20,11 @@ localProvider and tidy.
 Explain first, in a sentence or two: a connector links an outside service so
 that Coy and its agents can read and act in it. Then suggest by what the user does, only these:
 
-- Notion, Linear or Jira.
+- Notion, Linear, Jira or Gmail.
 
 GitHub is not a connector; it is the signed-in GitHub CLI of Git & GitHub.
 
-Gmail, Google Calendar and Google Drive cannot be connected yet.
+Google Calendar and Google Drive cannot be connected yet.
 
 `connect_connector` tells how one is connected. Follow its note, then confirm
 with `status mcp`.

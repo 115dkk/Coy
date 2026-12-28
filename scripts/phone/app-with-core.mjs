@@ -38,14 +38,17 @@ async function model(request, response) {
   if (request.method !== 'POST') {
     response.writeHead(200, { 'content-type': 'application/json' });
     return response.end(
-      JSON.stringify({ object: 'list', data: [{ id: 'm', object: 'model', context_length: 200_000 }] })
+      JSON.stringify({
+        object: 'list',
+        data: ['m', 'other'].map((id) => ({ id, object: 'model', context_length: 200_000 })),
+      })
     );
   }
-  const { messages, tools } = JSON.parse(body);
+  const { messages, tools, model: which } = JSON.parse(body);
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const say = (delta, finish = null) =>
     response.write(
-      `data: ${JSON.stringify({ model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+      `data: ${JSON.stringify({ model: which, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
     );
   const asked = JSON.stringify(messages.filter(({ role }) => role === 'user').at(-1));
   const use = (name, args) => {
@@ -71,7 +74,7 @@ async function model(request, response) {
   }
   // The core tells how full the context is once the provider has counted.
   const usage = { prompt_tokens: 124_000, completion_tokens: 60, total_tokens: 124_060 };
-  response.write(`data: ${JSON.stringify({ model: 'm', choices: [], usage })}\n\n`);
+  response.write(`data: ${JSON.stringify({ model: which, choices: [], usage })}\n\n`);
   response.end('data: [DONE]\n\n');
 }
 

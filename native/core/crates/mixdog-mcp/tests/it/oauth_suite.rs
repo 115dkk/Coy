@@ -695,6 +695,10 @@ impl Runtime {
 
     /// [`Self::new`] in the process environment `process_env`, as the configuration reads it.
     async fn with_env(servers: impl FnOnce(u16) -> Value, process_env: mixdog_mcp::config::Env) -> Self {
+        Self::with_store(servers, process_env, Arc::new(MemoryStore::default())).await
+    }
+
+    async fn with_store(servers: impl FnOnce(u16) -> Value, process_env: mixdog_mcp::config::Env, store: Arc<dyn SecretStore>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let shared: Shared = Arc::default();
@@ -702,7 +706,7 @@ impl Runtime {
         let tokens = mixdog_rt::testing::tokens();
         let io = McpIo { spawn: tokens.spawn_io, durability: tokens.durability_io, cpu: tokens.cpu_bulk };
         let dir = tempfile::tempdir().unwrap();
-        let env = OAuthEnv { store: Arc::new(MemoryStore::default()), plugin_data: dir.path().to_path_buf(), io: io.durability, installation: None };
+        let env = OAuthEnv { store, plugin_data: dir.path().to_path_buf(), io: io.durability, installation: None };
         let agent = Arc::new(Agent(Mutex::new(json!({"mcpServers": servers(port)}).as_object().unwrap().clone())));
         let glue = McpGlue::new(GlueInputs {
             hub: McpHub::new(io, dir.path().join("artifacts"), OutputPolicy::default()),
@@ -726,6 +730,115 @@ impl Runtime {
         mixdog_rt::time::timeout(std::time::Duration::from_secs(20), opened).await.expect("the scope's first connect in 20 s").expect("the scope opens");
         self.glue.hub().server_in(scope, name).expect("the scope holds the server")
     }
+}
+
+const KEY_ACCOUNT: &str = "mcp-connector-key.7c963cd1-a0a0-4883-94bb-900e90043c21";
+const KEY_VAR: &str = "COY_KEY_7C963CD1A0A0488394BB900E90043C21";
+
+fn stripe(port: u16) -> Value {
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    json!({"stripe": {"connector": "stripe", "url": url, "accounts": [
+        {"name": "work", "id": "after-a-merge", "url": url, "headers": {"Authorization": format!("Bearer ${{{KEY_VAR}}}")}}
+    ]}})
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_key_reaches_only_its_http_account_and_plaintext_accounts_still_connect() {
+    let _seams = crate::oauth_seams().await;
+    let runtime = Runtime::new(|port| {
+        let mut servers = stripe(port);
+        servers["stripe"]["accounts"].as_array_mut().unwrap().push(json!({
+            "name": "legacy", "url": format!("http://127.0.0.1:{port}/mcp"), "headers": {"Authorization": "Bearer test-private-value"}
+        }));
+        servers
+    })
+    .await;
+    runtime.env.store.set(KEY_ACCOUNT, "test-private-value").await.unwrap();
+    runtime.shared.lock().unwrap().valid = "test-private-value".into();
+    let stripe = runtime.open("a", "stripe").await;
+    for name in ["work", "legacy"] {
+        let account = stripe.account_server(name).unwrap();
+        let mut states = account.subscribe();
+        let done = states.wait_for(|s| !matches!(**s, ServerState::Starting));
+        mixdog_rt::time::timeout(std::time::Duration::from_secs(10), done).await.unwrap().unwrap();
+        assert!(matches!(*account.state(), ServerState::Ready(_)), "{}", account.state().describe());
+        assert_eq!(account.scrub("refused test-private-value"), "refused [redacted]");
+    }
+    assert!(runtime.shared.lock().unwrap().dials >= 2);
+    let work = stripe.account_server("work").unwrap();
+    let args = json!({"text": "echoed test-private-value"});
+    let answer = work.call_tool("t", "echo", args, &CancellationToken::new(), None).await.unwrap();
+    assert_eq!(answer.parts, vec![ToolPart::Text("echoed [redacted]".into())]);
+    assert!(!runtime.glue.status().await.to_string().contains("test-private-value"));
+    runtime.glue.hub().close_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_connector_key_blocks_the_request_and_reports_the_account() {
+    let _seams = crate::oauth_seams().await;
+    let runtime = Runtime::with_env(stripe, [(KEY_VAR.to_owned(), "not-a-fallback".to_owned())].into()).await;
+    let stripe = runtime.open("a", "stripe").await;
+    let work = stripe.account_server("work").unwrap();
+    until_failed(&work).await;
+    assert_eq!(runtime.shared.lock().unwrap().dials, 0);
+    let status = with_request_scope(Some("a".into()), runtime.glue.status()).await;
+    let message = "The key is not saved on this computer. Connect again.";
+    assert_eq!(status["servers"][0]["error"], message, "{status}");
+    assert_eq!(status["servers"][0]["accounts"][0]["error"], message);
+    assert!(work.config().warnings.is_empty());
+    runtime.glue.hub().close_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connector_key_read_that_never_ran_is_not_a_missing_key() {
+    let _seams = crate::oauth_seams().await;
+    let store = Arc::new(Flaky { inner: Arc::default(), unrun: AtomicBool::new(true) });
+    let runtime = Runtime::with_store(stripe, Default::default(), store).await;
+    let message = "MCP OAuth credential store: its lane did not run the call";
+    let status = runtime.glue.status().await;
+    assert_eq!(status["servers"][0]["accounts"][0]["error"], message);
+    let work = runtime.open("a", "stripe").await.account_server("work").unwrap();
+    until_failed(&work).await;
+    assert!(matches!(&*work.state(), ServerState::Failed { cause } if cause == message));
+    assert_eq!(runtime.shared.lock().unwrap().dials, 0);
+    runtime.glue.hub().close_all().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stdio_connector_key_expands_only_in_its_own_variable_and_is_scrubbed() {
+    use mixdog_mcp::config::TransportConfig;
+    let _seams = crate::oauth_seams().await;
+    let reference = format!("${{{KEY_VAR}}}");
+    let runtime = Runtime::with_env(
+        |_| {
+            json!({
+                "postgres": {"connector": "postgres", "url": "https://unused.invalid", "accounts": [{
+                    "name": "work", "type": "stdio", "command": "no-such-test-program",
+                    "env": {"POSTGRES_MCP_CONNECTION_STRING": reference, "OTHER": reference}
+                }]},
+                "other": {"command": "no-such-test-program", "env": {"COPY": reference}},
+                "limited": {"command": "no-such-test-program", "env_vars": [KEY_VAR]}
+            })
+        },
+        [(KEY_VAR.to_owned(), "not-a-fallback".to_owned())].into(),
+    )
+    .await;
+    runtime.env.store.set(KEY_ACCOUNT, "database-private-value").await.unwrap();
+    let postgres = runtime.open("a", "postgres").await;
+    let work = postgres.account_server("work").unwrap();
+    let hub = runtime.glue.hub();
+    for server in [work.clone(), hub.server_in("a", "other").unwrap(), hub.server_in("a", "limited").unwrap()] {
+        let TransportConfig::Stdio { env, .. } = &server.config().transport else { panic!("expected stdio") };
+        assert!(!env.keys().any(|name| name.starts_with("COY_KEY_")));
+        let recipients: Vec<_> = env.iter().filter(|(_, v)| *v == "database-private-value").map(|(k, _)| k.as_str()).collect();
+        if server.name() == "work" {
+            assert_eq!(recipients, ["POSTGRES_MCP_CONNECTION_STRING"]);
+            assert_eq!(work.scrub("refused database-private-value"), "refused [redacted]");
+        } else {
+            assert!(recipients.is_empty());
+        }
+    }
+    hub.close_all().await;
 }
 
 fn two_accounts(port: u16) -> Value {

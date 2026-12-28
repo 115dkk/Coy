@@ -40,7 +40,12 @@ import dev.dkk115.coy.ui.parts.Choice
 import dev.dkk115.coy.ui.parts.Choosing
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.LinkLine
+import dev.dkk115.coy.ui.parts.ModelActions
+import dev.dkk115.coy.ui.parts.ModelChip
+import dev.dkk115.coy.ui.parts.ModelField
+import dev.dkk115.coy.ui.parts.ModelSheet
 import dev.dkk115.coy.ui.parts.SmallChip
+import dev.dkk115.coy.ui.parts.UltracodeChip
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.theme.Coy
@@ -58,12 +63,15 @@ sealed interface Folders {
 
 /** What the person has chosen for the next task. It stays while they look at something else, as their words do. */
 @Stable
-class NextTask(computer: String? = null, folder: String? = null) {
+class NextTask(computer: String? = null, folder: String? = null, ultracode: Boolean? = null) {
     /** Null: the one that is there. */
     var computer by mutableStateOf(computer)
         private set
     var folder by mutableStateOf(folder)
         private set
+
+    /** Null leaves it to the computer. It holds for one task, however often its folder is changed. */
+    var ultracode by mutableStateOf(ultracode)
 
     val keys = Keys()
 
@@ -72,8 +80,15 @@ class NextTask(computer: String? = null, folder: String? = null) {
         this.folder = folder
     }
 
+    /** The one before has gone: this one begins with nothing chosen. */
+    fun anew() {
+        starts()
+        ultracode = null
+    }
+
     companion object {
-        val Saver = listSaver<NextTask, String?>({ listOf(it.computer, it.folder) }) { NextTask(it[0], it[1]) }
+        val Saver =
+            listSaver<NextTask, Any?>({ listOf(it.computer, it.folder, it.ultracode) }) { NextTask(it[0] as String?, it[1] as String?, it[2] as Boolean?) }
     }
 }
 
@@ -94,6 +109,8 @@ data class TaskField(
     val keys: Keys = Keys(),
     /** What it would begin with, once the computer has said so. */
     val start: StartContext? = null,
+    /** The model that it begins on. */
+    val model: ModelField = ModelField(),
 )
 
 @Immutable
@@ -103,11 +120,12 @@ data class TaskActions(
     /** Somebody wants to choose a folder: the computer is asked for them. */
     val folders: () -> Unit = {},
     val start: () -> Unit = {},
+    val model: ModelActions = ModelActions(),
     /** To a page of the computer's settings. */
     val page: (String) -> Unit = {},
 )
 
-internal enum class Choosable { Folder, Computer, Start }
+internal enum class Choosable { Folder, Computer, Model, Start }
 
 /** Text first: the folder and the computer are right for most tasks as they stand, and come with the keyboard. */
 @Composable
@@ -150,6 +168,10 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
             }
         }
 
+        Choosable.Model -> {
+            ModelSheet(task.model, actions.model, close)
+        }
+
         Choosable.Start -> {
             task.start?.let { start ->
                 Sheet(close) {
@@ -176,10 +198,14 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
     val computer = @Composable { place: Modifier ->
         if (task.computers.size > 1) SmallChip(Icons.Computer, task.computer.name, text(R.string.computer_choice), place) { onChoose(Choosable.Computer) }
     }
+    val model = @Composable { place: Modifier -> ModelChip(task.model, place) { onChoose(Choosable.Model) } }
+    val ultracode = @Composable { short: Boolean -> UltracodeChip(task.model, short) { onChoose(Choosable.Model) } }
     val start = @Composable { if (task.start != null) StartChip(task.start) { onChoose(Choosable.Start) } }
     val around = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 4.dp)
     if (oneLine) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            model(Modifier.widthIn(max = 280.dp))
+            ultracode(false)
             folder(Modifier.widthIn(max = 280.dp))
             computer(Modifier.widthIn(max = 280.dp))
             start()
@@ -187,16 +213,25 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
     } else if (largeText) {
         // As high as a finger wants them, they need the room between them that smaller ones bring along.
         FlowRow(around.padding(bottom = 6.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+            model(Modifier)
+            ultracode(false)
             folder(Modifier)
             computer(Modifier)
             start()
         }
     } else {
-        // The folder has what the computer leaves of the line, and neither takes a second one.
-        Row(around, Arrangement.spacedBy(8.dp)) {
-            folder(Modifier.weight(1f, fill = false))
-            computer(Modifier.widthIn(max = if (task.start == null) 150.dp else 120.dp))
-            start()
+        Column(around) {
+            // What it begins with goes by the model.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                model(Modifier.weight(1f, fill = false))
+                ultracode(true)
+                start()
+            }
+            // The folder has what the computer leaves of the line.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                folder(Modifier.weight(1f, fill = false))
+                computer(Modifier.widthIn(max = 150.dp))
+            }
         }
     }
 }

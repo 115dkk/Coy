@@ -40,9 +40,11 @@ import dev.dkk115.coy.store.Gate
 import dev.dkk115.coy.store.LastTalks
 import dev.dkk115.coy.store.Lock
 import dev.dkk115.coy.store.Looks
+import dev.dkk115.coy.store.Models
 import dev.dkk115.coy.store.Outbox
 import dev.dkk115.coy.store.PhoneGate
 import dev.dkk115.coy.store.Porter
+import dev.dkk115.coy.store.PutAway
 import dev.dkk115.coy.store.Remembered
 import dev.dkk115.coy.telling.Awake
 import dev.dkk115.coy.telling.FileTeller
@@ -112,6 +114,8 @@ open class CoyApp : Application() {
     val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
+    val putAway by lazy { PutAway(cores, scope) }
+    val models by lazy { Models(getSharedPreferences("models", MODE_PRIVATE), cores, scope) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
     private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope) }
@@ -250,6 +254,7 @@ open class CoyApp : Application() {
         porter.forget(computer)
         computers.remove(computer)
         configs.forget(computer)
+        models.forget(computer)
         drafts.forget(computer)
         outbox.forget(computer)
         attachments.forget(computer)

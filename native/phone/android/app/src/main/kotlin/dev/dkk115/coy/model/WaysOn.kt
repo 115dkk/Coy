@@ -38,5 +38,17 @@ data class ModelGroup(val provider: String, val name: String, val models: List<M
 /** [efforts]: how much it can be told to think, by the ids of the core. None where it cannot be told, or where nobody chooses it. */
 data class ModelName(val id: String, val name: String, val efforts: List<String> = emptyList())
 
+/** The models of a computer, as far as they have been read. */
+sealed interface ModelsRead {
+    data object Reading : ModelsRead
+
+    data object Failed : ModelsRead
+
+    data class Known(val all: List<ModelGroup>) : ModelsRead
+}
+
+/** The model by its ids; null where the list does not have it, as when its provider is signed out. */
+fun List<ModelGroup>.find(choice: ModelChoice): ModelName? = find { it.provider == choice.provider }?.models?.find { it.id == choice.model }
+
 /** A model that was chosen, by the ids of the core. [effort]: null leaves it to the computer. */
 data class ModelChoice(val provider: String, val model: String, val effort: String? = null)

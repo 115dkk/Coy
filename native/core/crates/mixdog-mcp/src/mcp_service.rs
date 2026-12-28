@@ -510,7 +510,9 @@ impl McpService {
         // A fresh identity: a conversation that used a removed account of this name never takes
         // this one for it.
         let mut account = account_entry(&account_name, &account_cfg);
-        account["id"] = json!(uuid::Uuid::new_v4().to_string());
+        let id = uuid::Uuid::new_v4();
+        account["id"] = json!(id.to_string());
+        self.secrets.store_connector_key(connector_id, id, &mut account).await?;
         // A sign-in is stored per exact URL: another account signing in at the same URL gets its
         // own key, so the two never share tokens.
         let as_server = account_server(&json!({"connector": connector_id}), &account);
@@ -595,6 +597,7 @@ impl McpService {
     /// Forgets what an edit from `previous` to `next` left unused: the old Gmail app password, and the Google sign-in when
     /// the account moved to an app password.
     async fn release_replaced_credentials(&self, previous: &Value, next: &Value) -> Result<(), Failure> {
+        self.secrets.forget_unused_connector_key(previous).await?;
         let previous_account = gmail_app_password_account(previous);
         let account = gmail_app_password_account(next);
         if previous_account != account {
@@ -768,6 +771,7 @@ impl McpService {
             let combined = (!released.is_empty()).then(|| Release { removed: released.iter().all(|r| r.removed), revoked: released.iter().all(|r| r.revoked) });
             return Ok(with_release(status, combined));
         }
+        self.secrets.forget_unused_connector_key(removed).await?;
         let account = gmail_app_password_account(removed);
         if !account.is_empty() {
             let forgotten = self.secrets.forget_unused_gmail_app_password(&account).await?;

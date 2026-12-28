@@ -263,7 +263,12 @@ class Porter(
         }
         // How far each is changes all the time. The disk is asked when another one is over.
         val over = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.filter { it.isOver }.map { it.ref.id } }
-        if (tidies || (read.isEmpty() && (copies == 0 || over == tidiedFor))) return
+        if (read.isEmpty() && (copies == 0 || over == tidiedFor)) return
+        if (tidies) {
+            // The last file may be over by now, and then nobody would ask again.
+            askedAgain = true
+            return
+        }
         tidies = true
         tidiedFor = over
         scope.launch {
@@ -275,10 +280,15 @@ class Porter(
                 if (read.isNotEmpty()) release()
             }
             tidies = false
+            if (askedAgain) {
+                askedAgain = false
+                tidy()
+            }
         }
     }
 
     private var tidies = false
+    private var askedAgain = false
     private var tidiedFor: Set<String>? = null
 
     /** How many files lie copied; less than none before somebody has counted them. */

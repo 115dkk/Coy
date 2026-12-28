@@ -24,6 +24,8 @@ import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelChoice
+import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.PieceState
@@ -32,8 +34,10 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Turn
 import dev.dkk115.coy.model.WayOn
+import dev.dkk115.coy.model.find
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
+import dev.dkk115.coy.store.ModelsThere
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
@@ -43,7 +47,7 @@ import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
-import dev.dkk115.coy.ui.conversation.ModelsToGoOn
+import dev.dkk115.coy.ui.conversation.RunsAsked
 import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
@@ -58,6 +62,8 @@ import dev.dkk115.coy.ui.files.rememberOpenings
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.home.title
+import dev.dkk115.coy.ui.parts.ModelActions
+import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
@@ -96,6 +102,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
     val home = remember(computers, fates, outgoing) { homeOf(computers, fates, outgoing) }
     val trouble by app.computers.trouble.collectAsStateWithLifecycle()
     val passing by app.porter.passing.collectAsStateWithLifecycle()
+    val archived by app.putAway.last.collectAsStateWithLifecycle()
     val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val open = remember(computers) { computers.filter { it.link !is Link.Ended } }
     val focus = LocalFocusManager.current
@@ -120,6 +127,13 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
                 troubleRead = app.computers::forgetTrouble,
                 answerFiles = { question, reply -> app.porter.answer(question.files.map { it.ref }, reply, question.metered) },
                 files = { go(Place.Files(it)) },
+                archive = {
+                    // On a tablet it may be the one that is open beside the list.
+                    if (Place.Talk(it.ref) in places.stack) places.home()
+                    app.putAway.archive(it.ref, it.title)
+                },
+                takeBack = app.putAway::back,
+                archivedSeen = app.putAway::seen,
             )
         }
     HomeScreen(
@@ -132,6 +146,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
         network.refusedForGood,
         passing.questions,
         passing.traffic,
+        archived,
     )
 }
 
@@ -150,6 +165,7 @@ private fun rememberTask(
     val scope = rememberCoroutineScope()
     val words = remember(app) { app.drafts.task() }
     val pieces by app.attaching.all.collectAsStateWithLifecycle()
+    val model = rememberModel(app, computer, next.ultracode)
     val actions =
         TaskActions(
             // The folders of one computer are not those of another.
@@ -169,10 +185,19 @@ private fun rememberTask(
                 }
             },
             start = {
-                val id = app.outbox.start(computer.id, next.folder, words.take().trim(), app.attaching.take(Slot.Task))
-                next.starts()
+                val id = app.outbox.start(computer.id, next.folder, words.take().trim(), app.attaching.take(Slot.Task), model.chosen, next.ultracode)
+                next.anew()
                 onStarted(id)
             },
+            model =
+                ModelActions(
+                    look = { app.models.look(computer.id) },
+                    pick = { choice, done ->
+                        app.models.choose(computer.id, choice)
+                        done()
+                    },
+                    ultracode = { next.ultracode = it },
+                ),
             page = { page(computer.id, it) },
         )
     val files =
@@ -185,7 +210,31 @@ private fun rememberTask(
             show = null,
             rememberAdding(app, Slot.Task, metered),
         )
-    return TaskField(words, computer, next.folder, open, folders, files, actions, next.keys, rememberStart(app, computer, next.folder))
+    return TaskField(
+        words,
+        computer,
+        next.folder,
+        open,
+        folders,
+        files,
+        actions,
+        next.keys,
+        rememberStart(app, computer, next.folder, model.chosen, next.ultracode),
+        model,
+    )
+}
+
+/** The model of a new task. One that the computer has no more is forgotten: a task on it would not start. */
+@Composable
+private fun rememberModel(app: CoyApp, computer: Computer, ultracode: Boolean?): ModelField {
+    val all by app.models.all.collectAsStateWithLifecycle()
+    val chosen by app.models.chosen.collectAsStateWithLifecycle()
+    LaunchedEffect(app, computer.id, computer.there) { if (computer.there) app.models.look(computer.id) }
+    val there = all[computer.id] ?: ModelsThere()
+    val known = (there.models as? ModelsRead.Known)?.all
+    val choice = chosen[computer.id]?.takeIf { known.isNullOrEmpty() || known.find(it) != null }
+    // One that says nothing of it may be too old to have it.
+    return ModelField(there.models, choice, there.usual, ultracode = there.ultracode?.let { ultracode ?: it })
 }
 
 /** So long servers of the computer are given to connect, before it is asked once more what a task would begin with, and so many times. */
@@ -194,14 +243,16 @@ private const val CONNECTING_TIMES = 10
 
 /** What a task in [folder] would begin with. It is asked for anew whenever the first page comes up: the settings may have changed it. */
 @Composable
-private fun rememberStart(app: CoyApp, computer: Computer, folder: String?): StartContext? {
-    var start by remember(computer.id, folder) { mutableStateOf<StartContext?>(null) }
-    LaunchedEffect(app, computer.id, computer.there, folder) {
+private fun rememberStart(app: CoyApp, computer: Computer, folder: String?, model: ModelChoice?, ultracode: Boolean?): StartContext? {
+    // How much it is to think changes nothing of it.
+    val on = model?.copy(effort = null)
+    var start by remember(computer.id, folder, on, ultracode) { mutableStateOf<StartContext?>(null) }
+    LaunchedEffect(app, computer.id, computer.there, folder, on, ultracode) {
         if (!computer.there) return@LaunchedEffect
         repeat(CONNECTING_TIMES) {
             start =
                 try {
-                    app.cores.startingContext(computer.id, folder)
+                    app.cores.startingContext(computer.id, folder, on, ultracode)
                 } catch (_: RefusedException) {
                     null
                 }
@@ -278,6 +329,76 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
     }
 }
 
+/** Ends runs of ultracode, and knows how that goes. */
+@Stable
+private class RunEnds(private val app: CoyApp, private val ref: SessionRef) {
+    var asked by mutableStateOf(RunsAsked())
+        private set
+
+    fun stop(run: String) {
+        if (run in asked.stopping) return
+        asked = RunsAsked(asked.stopping + run)
+        app.scope.launch {
+            try {
+                // It leaves the conversation once the computer has ended it, and stands there as ending until then.
+                app.cores.stopRun(ref, run)
+            } catch (_: RefusedException) {
+                asked = RunsAsked(asked.stopping - run, refused = run)
+            }
+        }
+    }
+}
+
+/** Tells the computer which model a conversation goes on with, and knows how that goes. */
+@Stable
+private class ModelChange(private val app: CoyApp, private val ref: SessionRef) {
+    var going by mutableStateOf(false)
+        private set
+    var refused by mutableStateOf(false)
+        private set
+
+    /** What the person has switched ultracode to, until the computer says how it stands. */
+    var ultracode by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun ultracode(on: Boolean) {
+        ultracode = on
+        refused = false
+        app.scope.launch {
+            try {
+                app.cores.setUltracode(ref, on)
+            } catch (_: RefusedException) {
+                refused = true
+                ultracode = null
+            }
+        }
+    }
+
+    fun switched() {
+        ultracode = null
+    }
+
+    fun look() {
+        refused = false
+        app.models.look(ref.computer)
+    }
+
+    fun to(choice: ModelChoice, done: () -> Unit) {
+        if (going) return
+        going = true
+        refused = false
+        app.scope.launch {
+            try {
+                app.cores.setModel(ref, choice)
+                done()
+            } catch (_: RefusedException) {
+                refused = true
+            }
+            going = false
+        }
+    }
+}
+
 /** Has a stopped conversation go on, and knows how that goes. */
 @Stable
 private class GoingOn(private val app: CoyApp, private val ref: SessionRef) {
@@ -292,13 +413,13 @@ private class GoingOn(private val app: CoyApp, private val ref: SessionRef) {
     fun look() = app.asking { app.cores.lookForWays(ref) }
 
     fun models() {
-        asked = asked.copy(models = ModelsToGoOn.Reading)
+        asked = asked.copy(models = ModelsRead.Reading)
         app.scope.launch {
             val models =
                 try {
-                    ModelsToGoOn.Known(app.cores.modelsToGoOn(ref))
+                    ModelsRead.Known(app.cores.modelsToGoOn(ref))
                 } catch (_: RefusedException) {
-                    ModelsToGoOn.Failed
+                    ModelsRead.Failed
                 }
             asked = asked.copy(models = models)
         }
@@ -369,6 +490,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val conversation = shown?.first
     val look = remember(ref) { UsageLook(app, ref) }
     val going = remember(ref) { GoingOn(app, ref) }
+    val change = remember(ref) { ModelChange(app, ref) }
+    val ends = remember(ref) { RunEnds(app, ref) }
+    LaunchedEffect(ref, conversation?.about?.ultracode) { change.switched() }
+    val models by app.models.all.collectAsStateWithLifecycle()
     // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
     var worked by remember(ref) { mutableStateOf(false) }
     val works = conversation?.about?.working
@@ -383,6 +508,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val openings = rememberOpenings()
     LaunchedEffect(conversation) { conversation?.let(app.outbox::saw) }
     val computer = computers.find { it.id == ref.computer }
+    // What the model is called stands beside the field.
+    LaunchedEffect(ref, computer?.there) { if (computer?.there == true && models[ref.computer]?.models !is ModelsRead.Known) app.models.look(ref.computer) }
     val session = computer?.sessions?.find { it.ref == ref }
     // How far each file is changes a few times a second. A conversation is drawn anew only for those that it speaks of.
     val spoken by remember(ref) { app.spokenOf(ref) }.collectAsStateWithLifecycle(SpokenFiles())
@@ -404,6 +531,16 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             trouble = openings.trouble,
             usage = look.asked,
             ways = going.asked,
+            model =
+                ModelField(
+                    models[ref.computer]?.models ?: ModelsRead.Reading,
+                    conversation?.about?.model,
+                    going = change.going,
+                    refused = change.refused,
+                    ultracode = conversation?.about?.ultracode?.let { change.ultracode ?: it },
+                ),
+            runs = ends.asked,
+            listed = session != null,
             asks =
                 remember(
                     computer?.answerable,
@@ -414,7 +551,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val slot = remember(ref) { Slot.Talk(ref) }
     val adding = rememberAdding(app, slot, spoken.metered)
     val actions =
-        remember(app, places, ref, back, openings, look, going, adding) {
+        remember(app, places, ref, back, openings, look, going, change, ends, adding) {
             TalkActions(
                 back = places::back.takeIf { back },
                 send = { app.outbox.send(ref, field.take().trim(), app.attaching.take(slot)) },
@@ -443,6 +580,13 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         size = look::size,
                     ),
                 ways = WaysActions(going::take, going::models, going::goOnIn, going::stopWaiting),
+                // A conversation has a model: there is none to leave to the computer.
+                model = ModelActions(change::look, { choice, done -> if (choice != null) change.to(choice, done) }, change::ultracode),
+                stopRun = ends::stop,
+                archive = {
+                    places.home()
+                    app.putAway.archive(ref, it)
+                },
             )
         }
     ConversationScreen(talk, field, actions)
@@ -477,6 +621,7 @@ internal fun StartingRoute(app: CoyApp, places: Places, id: String, next: NextTa
                 app.outbox.takeBack(it) { files -> app.attaching.giveBack(Slot.Task, files) }?.let { text ->
                     app.drafts.task().giveBack(text)
                     next.starts(task.computer, task.folder)
+                    next.ultracode = task.ultracode
                     places.home()
                     next.keys.want()
                 }

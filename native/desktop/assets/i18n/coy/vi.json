@@ -374,6 +374,7 @@
   "Goes the usual way": "Xử lý như thường lệ",
   "There is no command in it.": "Không có lệnh nào trong dòng.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Chỉ {{allowed}}/{{total}} lệnh có trong danh sách được phép, nhưng phải có đủ tất cả. Vì vậy, các lệnh phải qua chế độ tự động hoặc chờ bạn phê duyệt.",
+  "The key is not saved on this computer. Connect again.": "Khóa không được lưu trên máy tính này. Hãy kết nối lại.",
   "The lists do not decide. Auto mode or an approval does.": "Không thể quyết định dựa trên hai danh sách. Lệnh phải qua chế độ tự động hoặc chờ bạn phê duyệt.",
   "On the allowed list": "Trong danh sách cho phép",
   "On the forbidden list": "Trong danh sách cấm",
@@ -1644,6 +1645,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Số commit chưa có trên GitHub, sẽ được đẩy lên trước: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "Số tệp có thay đổi chưa commit, không nằm trong pull request: {{count}}",
   "Discard the new pull request": "Hủy tạo pull request mới",
+  "Disconnect {{name}}": "Ngắt kết nối {{name}}",
   "The title and the description that you have written are lost.": "Tiêu đề và mô tả đã viết sẽ mất.",
   "Let Coy write it": "Để Coy viết",
   "Opening the pull request…": "Đang tạo pull request…",
@@ -1734,5 +1736,7 @@
   "Stage {{count}} changes": "Đưa {{count}} thay đổi vào vùng chờ",
   "The sign-in to {{name}} has expired or was refused.": "Phiên đăng nhập vào {{name}} đã hết hạn hoặc yêu cầu đăng nhập bị từ chối.",
   "The MCP server {{name}} needs a new sign-in.": "Bạn cần đăng nhập lại vào máy chủ MCP {{name}}.",
+  "Sends mail that you have approved.": "Gửi những email bạn đã phê duyệt.",
+  "The saved sign-in is deleted too.": "Thông tin đăng nhập đã lưu cũng bị xóa.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Số thư mục tác vụ không còn cần thiết: {{count}}. Các thư mục này sẽ tự động bị xóa sau một ngày. Các nhánh vẫn được giữ lại. Khi bạn tiếp tục một tác vụ, thư mục của tác vụ đó sẽ được tạo lại."
 }

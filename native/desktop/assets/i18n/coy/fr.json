@@ -373,6 +373,7 @@
   "Goes the usual way": "Traitée comme d’habitude",
   "There is no command in it.": "La ligne ne contient aucune commande.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Commandes autorisées : {{allowed}} sur {{total}}. Comme elles ne figurent pas toutes sur la liste, le mode automatique intervient ou votre approbation est requise.",
+  "The key is not saved on this computer. Connect again.": "La clé n'est pas enregistrée sur cet ordinateur. Reconnectez-vous.",
   "The lists do not decide. Auto mode or an approval does.": "Aucune liste ne s’applique. Le mode automatique intervient ou votre approbation est requise.",
   "On the allowed list": "Autorisée",
   "On the forbidden list": "Interdite",
@@ -1642,6 +1643,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Commits à pousser en premier, car ils ne sont pas encore sur GitHub : {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "Fichiers modifiés sans commit, donc absents de la pull request : {{count}}",
   "Discard the new pull request": "Abandonner la nouvelle pull request",
+  "Disconnect {{name}}": "Déconnecter {{name}}",
   "The title and the description that you have written are lost.": "Le titre et la description que vous avez écrits seront perdus.",
   "Let Coy write it": "Laisser Coy l’écrire",
   "Opening the pull request…": "Ouverture de la pull request…",
@@ -1736,5 +1738,7 @@
   "Stage {{count}} changes": "Indexer {{count}} modifications",
   "The sign-in to {{name}} has expired or was refused.": "La connexion à {{name}} a expiré ou a été refusée.",
   "The MCP server {{name}} needs a new sign-in.": "Le serveur MCP {{name}} nécessite une nouvelle connexion.",
+  "Sends mail that you have approved.": "Envoie les e-mails que vous avez approuvés.",
+  "The saved sign-in is deleted too.": "La connexion enregistrée est également supprimée.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Dossiers de tâche qui ne sont plus nécessaires : {{count}}. Ils seront supprimés automatiquement dans un jour. Les branches seront conservées. À la reprise d’une tâche, son dossier sera recréé."
 }

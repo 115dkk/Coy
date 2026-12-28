@@ -373,6 +373,7 @@
   "Goes the usual way": "Wird wie sonst behandelt",
   "There is no command in it.": "Die Zeile enthält keinen Befehl.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Erlaubte Befehle: {{allowed}} von {{total}}. Da nicht alle auf der Liste stehen, greift der automatische Modus oder Sie werden um Genehmigung gebeten.",
+  "The key is not saved on this computer. Connect again.": "Der Schlüssel ist auf diesem Computer nicht gespeichert. Verbinden Sie sich erneut.",
   "The lists do not decide. Auto mode or an approval does.": "Keine Liste greift. Der automatische Modus entscheidet oder Sie werden um Genehmigung gebeten.",
   "On the allowed list": "Erlaubt",
   "On the forbidden list": "Verboten",
@@ -1643,6 +1644,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Commits, die noch nicht auf GitHub sind und zuerst gepusht werden: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "Dateien mit nicht committeten Änderungen, die nicht im Pull-Request sind: {{count}}",
   "Discard the new pull request": "Neuen Pull-Request verwerfen",
+  "Disconnect {{name}}": "{{name}} trennen",
   "The title and the description that you have written are lost.": "Der geschriebene Titel und die Beschreibung gehen verloren.",
   "Let Coy write it": "Von Coy schreiben lassen",
   "Opening the pull request…": "Pull-Request wird geöffnet…",
@@ -1735,5 +1737,7 @@
   "Stage {{count}} changes": "{{count}} Änderungen vormerken",
   "The sign-in to {{name}} has expired or was refused.": "Die Anmeldung bei {{name}} ist abgelaufen oder wurde abgelehnt.",
   "The MCP server {{name}} needs a new sign-in.": "Für den MCP-Server {{name}} ist eine erneute Anmeldung erforderlich.",
+  "Sends mail that you have approved.": "Sendet E-Mails, die Sie genehmigt haben.",
+  "The saved sign-in is deleted too.": "Die gespeicherte Anmeldung wird ebenfalls gelöscht.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Nicht mehr benötigte Aufgabenordner: {{count}}. Sie werden in einem Tag automatisch gelöscht. Die Branches bleiben erhalten. Beim Fortsetzen einer Aufgabe wird ihr Ordner neu erstellt."
 }

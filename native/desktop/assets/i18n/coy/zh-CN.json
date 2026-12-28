@@ -373,6 +373,7 @@
   "Goes the usual way": "按常规方式处理",
   "There is no command in it.": "其中没有命令。",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "{{total}} 个命令中只有 {{allowed}} 个在允许列表中。只有全部列出才能直接运行，因此要由自动模式判断或请求批准。",
+  "The key is not saved on this computer. Connect again.": "此电脑上未保存密钥。请重新连接。",
   "The lists do not decide. Auto mode or an approval does.": "无法根据这两个列表判断，需由自动模式判断或请求批准。",
   "On the allowed list": "在允许列表中",
   "On the forbidden list": "在禁止列表中",
@@ -1643,6 +1644,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "还有 {{count}} 个提交不在 GitHub 上，将先推送这些提交。",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "有 {{count}} 个文件的更改尚未提交，因此这些文件不会包含在拉取请求中。",
   "Discard the new pull request": "放弃新的拉取请求",
+  "Disconnect {{name}}": "断开 {{name}} 的连接",
   "The title and the description that you have written are lost.": "你填写的标题和说明将丢失。",
   "Let Coy write it": "让 Coy 撰写",
   "Opening the pull request…": "正在创建拉取请求…",
@@ -1733,5 +1735,7 @@
   "Stage {{count}} changes": "暂存 {{count}} 项更改",
   "The sign-in to {{name}} has expired or was refused.": "登录 {{name}} 的会话已过期或登录请求被拒绝。",
   "The MCP server {{name}} needs a new sign-in.": "需要重新登录 MCP 服务器 {{name}}。",
+  "Sends mail that you have approved.": "发送你已批准的邮件。",
+  "The saved sign-in is deleted too.": "已保存的登录信息也会被删除。",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "不再需要的任务文件夹：{{count}} 个。这些文件夹将在 1 天后自动删除，分支会保留。继续任务时，系统会重新创建对应的文件夹。"
 }

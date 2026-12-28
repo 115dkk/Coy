@@ -22,6 +22,11 @@
     <string name="appearance">外观</string>
     <string name="approval_for">批准：%1$s</string>
     <string name="approval_needed">需要工具批准</string>
+    <string name="archive">归档</string>
+    <string name="archive_kept">无法取消归档</string>
+    <string name="archive_refused">无法归档</string>
+    <string name="archive_returning">正在取消归档</string>
+    <string name="archived">已归档</string>
     <string name="at_the_computer">只能在 %1$s 上允许此请求。</string>
     <string name="auto_mode">自动模式</string>
     <string name="auto_mode_blocked">自动模式已阻止此调用</string>
@@ -547,7 +552,6 @@
     <string name="core_merge_agent_changes">合并代理的更改</string>
     <string name="core_message_for_the_agent">给代理的消息</string>
     <string name="core_minimal">精简</string>
-    <string name="core_model">模型</string>
     <string name="core_model_not_available">模型不可用</string>
     <string name="core_models">模型</string>
     <string name="core_modified">已修改</string>
@@ -857,7 +861,6 @@
     <string name="core_turn_on_name">开启 %1$s</string>
     <string name="core_turn_on_with_the_word">用关键词开启</string>
     <string name="core_two_judges">两位评判</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">取消归档会话</string>
     <string name="core_unavailable">不可用</string>
     <string name="core_uncommitted">未提交</string>
@@ -1106,6 +1109,11 @@
         <item quantity="other">%1$d 分钟前</item>
     </plurals>
     <string name="minutes_short">%1$s 分钟</string>
+    <string name="model">模型</string>
+    <string name="model_choice">要使用的模型</string>
+    <string name="model_going">正在更换模型</string>
+    <string name="model_unset">无法更换模型。请重试。</string>
+    <string name="model_usual">默认模型</string>
     <string name="models_failed">无法加载模型</string>
     <string name="models_none">没有可用模型。</string>
     <string name="must_connect_anew">需要重新连接</string>
@@ -1202,6 +1210,7 @@
     <string name="plan_warning">即将用尽：%1$s</string>
     <string name="preparing">准备中</string>
     <string name="private_answer">私有</string>
+    <string name="providers">提供商</string>
     <plurals name="questions">
         <item quantity="other">%1$d 个问题</item>
     </plurals>
@@ -1234,7 +1243,14 @@
     <string name="request_whole">查看完整请求</string>
     <string name="reset_default">恢复默认</string>
     <string name="run_again">再次运行</string>
+    <string name="run_agents">已完成任务的代理：%1$s/%2$s</string>
     <string name="run_command">运行命令</string>
+    <string name="run_failed">%1$d 个失败</string>
+    <string name="run_not_stopped">无法停止</string>
+    <string name="run_stop">停止“%1$s”</string>
+    <string name="run_stop_ask">停止本次运行？</string>
+    <string name="run_stop_what">“%1$s”及其所有代理都会停止。已收到的回复会保留。</string>
+    <string name="run_stopping">正在停止…</string>
     <string name="save">保存</string>
     <string name="search_models">搜索模型</string>
     <string name="seconds_short">%1$s 秒</string>
@@ -1323,6 +1339,9 @@
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="typed_answer">回答</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
+    <string name="undo">撤销</string>
     <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>

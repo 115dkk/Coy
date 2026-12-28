@@ -349,18 +349,18 @@ async fn a_connector_is_connected_in_ways_that_coy_has() {
     let notion = ask("notion").await.unwrap();
     assert_eq!((&notion["connected"], &notion["backend"]), (&json!(false), &json!("oauth")));
     let said = |answer: &Value| answer["note"].as_str().unwrap().to_owned();
-    assert!(said(&notion).contains("add_mcp_server (name notion, url https://mcp.notion.com/mcp), then open mcp"), "{notion}");
-    // Once it is added on that word, or by hand, it is known by its address.
+    assert_eq!(said(&notion), "Notion is not connected. Open mcp: the user presses Connect at Notion there and signs in.");
+    // One that was added by hand is known by its address.
     run(&f, json!({"action": "add_mcp_server", "server": {"name": "notion", "url": "https://mcp.notion.com/mcp"}})).await.unwrap();
     run(&f, json!({"action": "add_mcp_server", "server": {"name": "bugs", "url": "https://mcp.sentry.dev/mcp/"}})).await.unwrap();
     for (id, server) in [("notion", "notion"), ("sentry", "bugs")] {
         let added = ask(id).await.unwrap();
         assert_eq!((&added["server"], &added["connected"]), (&json!(server), &json!(false)));
-        assert!(said(&added).contains("is among the servers and not connected: open mcp"), "{added}");
+        assert!(said(&added).contains("is among the servers and not connected. Open mcp: the user finishes it there."), "{added}");
     }
     assert!(ask("linear").await.unwrap().get("server").is_none());
     // A key stays with the person.
-    for (id, there) in [("stripe", "the address https://mcp.stripe.com and the key"), ("postgres", "the variable POSTGRES_MCP_CONNECTION_STRING")] {
+    for (id, there) in [("stripe", "types the key,"), ("postgres", "types the connection string,"), ("gmail", "types the address and an app password,")] {
         let note = said(&ask(id).await.unwrap());
         assert!(note.contains("must not come into the conversation") && note.contains(there), "{note}");
     }

@@ -22,6 +22,11 @@
     <string name="appearance">Giao diện</string>
     <string name="approval_for">Phê duyệt: %1$s</string>
     <string name="approval_needed">Cần phê duyệt công cụ</string>
+    <string name="archive">Lưu trữ</string>
+    <string name="archive_kept">Không thể bỏ lưu trữ</string>
+    <string name="archive_refused">Không thể lưu trữ</string>
+    <string name="archive_returning">Đang bỏ lưu trữ</string>
+    <string name="archived">Đã lưu trữ</string>
     <string name="at_the_computer">Bạn chỉ có thể cho phép yêu cầu này trên %1$s.</string>
     <string name="auto_mode">Chế độ tự động</string>
     <string name="auto_mode_blocked">Chế độ tự động đã không chạy lệnh gọi này</string>
@@ -547,7 +552,6 @@
     <string name="core_merge_agent_changes">Hợp nhất thay đổi của agent</string>
     <string name="core_message_for_the_agent">Tin nhắn cho agent</string>
     <string name="core_minimal">Tối giản</string>
-    <string name="core_model">Mô hình</string>
     <string name="core_model_not_available">mô hình không khả dụng</string>
     <string name="core_models">Mô hình</string>
     <string name="core_modified">Đã sửa đổi</string>
@@ -857,7 +861,6 @@
     <string name="core_turn_on_name">Bật %1$s</string>
     <string name="core_turn_on_with_the_word">Bật bằng từ khóa</string>
     <string name="core_two_judges">Hai bộ phán xét</string>
-    <string name="core_ultracode">Ultracode</string>
     <string name="core_unarchive_session">Bỏ lưu trữ phiên</string>
     <string name="core_unavailable">Không khả dụng</string>
     <string name="core_uncommitted">Chưa commit</string>
@@ -1106,6 +1109,11 @@
         <item quantity="other">%1$d phút trước</item>
     </plurals>
     <string name="minutes_short">%1$s phút</string>
+    <string name="model">Mô hình</string>
+    <string name="model_choice">Mô hình sử dụng</string>
+    <string name="model_going">Đang đổi mô hình</string>
+    <string name="model_unset">Không thể đổi mô hình. Hãy thử lại.</string>
+    <string name="model_usual">Mô hình mặc định</string>
     <string name="models_failed">Không thể tải mô hình</string>
     <string name="models_none">Không có mô hình khả dụng.</string>
     <string name="must_connect_anew">Cần kết nối lại</string>
@@ -1202,6 +1210,7 @@
     <string name="plan_warning">Giới hạn sắp hết: %1$s</string>
     <string name="preparing">Đang chuẩn bị</string>
     <string name="private_answer">Riêng tư</string>
+    <string name="providers">Nhà cung cấp</string>
     <plurals name="questions">
         <item quantity="other">%1$d câu hỏi</item>
     </plurals>
@@ -1234,7 +1243,14 @@
     <string name="request_whole">Xem toàn bộ yêu cầu</string>
     <string name="reset_default">Về mặc định</string>
     <string name="run_again">Chạy lại</string>
+    <string name="run_agents">Agent đã hoàn thành: %1$s trên %2$s</string>
     <string name="run_command">Chạy lệnh</string>
+    <string name="run_failed">%1$d thất bại</string>
+    <string name="run_not_stopped">Không thể dừng</string>
+    <string name="run_stop">Dừng “%1$s”</string>
+    <string name="run_stop_ask">Dừng lượt chạy?</string>
+    <string name="run_stop_what">Lượt chạy “%1$s” và tất cả các agent trong lượt chạy này sẽ dừng. Các phản hồi đã nhận sẽ được giữ lại.</string>
+    <string name="run_stopping">Đang dừng…</string>
     <string name="save">Lưu</string>
     <string name="search_models">Tìm mô hình</string>
     <string name="seconds_short">%1$s giây</string>
@@ -1323,6 +1339,9 @@
     <string name="turn_complete">Hoàn tất</string>
     <string name="turn_worked">Đã làm việc trong %1$s</string>
     <string name="typed_answer">Câu trả lời</string>
+    <string name="ultracode">Ultracode</string>
+    <string name="ultracode_does">Mô hình có thể chia một tác vụ lớn cho nhiều agent cùng xử lý. Cách này tốn nhiều token hơn hẳn.</string>
+    <string name="undo">Hoàn tác</string>
     <string name="unlock">Mở khóa</string>
     <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”. Sau đó, mở ứng dụng này một lần khi điện thoại và máy tính dùng chung mạng Wi-Fi.</string>
     <string name="use_of_computer">Sử dụng màn hình, chuột và bàn phím</string>

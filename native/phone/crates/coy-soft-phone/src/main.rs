@@ -303,7 +303,7 @@ impl Screen {
                 Ok(())
             }
             Command::Starting(folder) => {
-                println!("{:?}", self.phone.starting_context(folder.as_deref()).await?);
+                println!("{:?}", self.phone.starting_context(folder.as_deref(), None, None).await?);
                 Ok(())
             }
             Command::SetModel(session, choice) => self.phone.set_model(&session, choice).await,

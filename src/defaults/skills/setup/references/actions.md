@@ -417,11 +417,10 @@ markers are read with `status desktop`.
   `declarationErrors` and `warnings`.
 - `connect_connector` tells how a catalog service that the user asks for
   ("Notion 연결해 줘") is connected in Coy; it changes nothing itself. Follow
-  its `note`: a service with a sign-in is added with `add_mcp_server` at the
-  address in the note, and the user signs in on the page that `open mcp`
-  shows; a service with a key is added there by the user, since the key must
-  not come into the conversation. Gmail, Google Calendar and Google Drive
-  cannot be connected yet. Read `status mcp` afterwards.
+  its `note`: the page that `open mcp` shows lists the services, and the user
+  connects one there with a sign-in or a key. A key, an app password or a
+  connection string must not come into the conversation. Google Calendar and
+  Google Drive cannot be connected yet. Read `status mcp` afterwards.
 - Agent permissions and connector switches change only toward less: `block`
   or `ask`, a connector off, a tool to `disabled`. An action permission
   `allow` or a connector back on is refused ("make it on the desktop");

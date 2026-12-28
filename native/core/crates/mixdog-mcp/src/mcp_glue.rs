@@ -280,7 +280,8 @@ fn empty_catalog() -> Catalog {
 struct Bridge(std::sync::Weak<McpGlue>);
 
 impl McpGlue {
-    pub fn new(inputs: GlueInputs) -> Arc<Self> {
+    pub fn new(mut inputs: GlueInputs) -> Arc<Self> {
+        inputs.env.retain(|name, _| !crate::connector_keys::reserved(name));
         inputs.hub.set_oauth_env(inputs.oauth_env.clone());
         inputs.hub.set_account_runtime(crate::connector_transport::AccountRuntime {
             health: inputs.health.clone(),
@@ -605,12 +606,16 @@ impl McpGlue {
 
     /// The connections the catalog asks for, and the servers whose configuration could not be
     /// turned into one.
-    fn configs_of(&self, catalog: &Catalog) -> (Vec<McpServerConfig>, HashMap<String, String>) {
+    async fn configs_of(&self, catalog: &Catalog) -> (Vec<McpServerConfig>, HashMap<String, String>) {
         let mut out = Vec::new();
         let mut bad = HashMap::new();
         for (name, cfg) in &catalog.servers {
-            match McpServerConfig::from_entry(name, cfg, &self.env) {
-                Ok(config) => out.push(config),
+            let keys = crate::connector_keys::Keys::load(cfg, self.oauth_env.store.as_ref()).await;
+            match McpServerConfig::from_entry_with_keys(name, cfg, &self.env, &keys) {
+                Ok(config) => {
+                    crate::connector_keys::record_failures(&config, &mut bad);
+                    out.push(config);
+                }
                 Err(error) => {
                     if cfg.get("enabled") != Some(&Value::Bool(false)) {
                         bad.insert(name.clone(), crate::config::scrub(&error.to_string(), &[]));
@@ -713,7 +718,7 @@ impl McpGlue {
 
     /// What the hub says per server name: the connected ones, the failed ones, and the enabled ones
     /// whose connect is still running.
-    fn hub_view(&self, catalog: &Catalog) -> HubView {
+    async fn hub_view(&self, catalog: &Catalog) -> HubView {
         let mut live = HashMap::new();
         let mut failures = HashMap::new();
         let mut connecting = HashSet::new();
@@ -809,7 +814,7 @@ impl McpGlue {
                 connecting.insert(name.clone());
             }
         }
-        for (name, msg) in self.configs_of(catalog).1.iter() {
+        for (name, msg) in self.configs_of(catalog).await.1.iter() {
             failures.entry(name.clone()).or_insert(Failure { msg: msg.clone(), auth_required: false });
         }
         // A scope whose first connect did not return carries one generic failure named `mcp`, matched by
@@ -867,7 +872,7 @@ impl McpGlue {
             );
         }
         let catalog = self.resolve_configured_catalog().await;
-        let (live, failures, connecting, _) = self.hub_view(&catalog);
+        let (live, failures, connecting, _) = self.hub_view(&catalog).await;
         let mut oauth: HashMap<String, Value> = HashMap::new();
         let mut in_use: HashMap<String, (String, String)> = HashMap::new();
         for (name, cfg) in &catalog.servers {
@@ -1030,7 +1035,7 @@ impl ScopeConfigs for GlueConfigs {
     async fn resolve(&self, _scope: &str, cwd: &str, only: Option<&str>) -> Resolved {
         let Some(glue) = self.glue.upgrade() else { return Resolved { configs: Vec::new(), targets: Vec::new(), data_folders: Vec::new() } };
         let catalog = if mcp_disabled() { empty_catalog() } else { glue.catalog_at(Ok(cwd.to_owned())).await };
-        let (configs, _) = glue.configs_of(&catalog);
+        let (configs, _) = glue.configs_of(&catalog).await;
         let targets = only.map(|name| McpGlue::targets_of(&catalog, name)).unwrap_or_default();
         Resolved { configs, targets, data_folders: McpGlue::plugin_data_folders(&catalog) }
     }

@@ -9,6 +9,7 @@ import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.core.RefusedFile
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
+import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.SessionRef
 import kotlinx.coroutines.CoroutineDispatcher
@@ -55,6 +56,9 @@ data class Outgoing(
     /** A task that must be opened before the message. Its operation id is saved before the first attempt. */
     val opening: String? = null,
     internal val withdrawn: Boolean = false,
+    /** For a new task: what the person chose of these; null leaves it to the computer. */
+    val model: ModelChoice? = null,
+    val ultracode: Boolean? = null,
 ) {
     enum class State {
         /** There is no connection. It goes out by itself once there is one, and can be taken back until then. */
@@ -124,12 +128,19 @@ class Outbox(
     }
 
     /** Sends a message, now or when there is a connection and all of its [files] are there. */
-    fun send(ref: SessionRef, text: String, files: List<Piece> = emptyList()): String = put(ref.computer, ref.session, null, text, files)
+    fun send(ref: SessionRef, text: String, files: List<Piece> = emptyList()): String = put(ref.computer, ref.session, null, text, files, null, null)
 
     /** Starts a task, now or when there is a connection and all that goes with it is ready. */
-    fun start(computer: String, folder: String?, text: String, files: List<Piece> = emptyList()): String = put(computer, null, folder, text, files)
+    fun start(
+        computer: String,
+        folder: String?,
+        text: String,
+        files: List<Piece> = emptyList(),
+        model: ModelChoice? = null,
+        ultracode: Boolean? = null,
+    ): String = put(computer, null, folder, text, files, model, ultracode)
 
-    private fun put(computer: String, session: String?, folder: String?, text: String, files: List<Piece> = emptyList()): String {
+    private fun put(computer: String, session: String?, folder: String?, text: String, files: List<Piece>, model: ModelChoice?, ultracode: Boolean?): String {
         val one =
             Outgoing(
                 newName(),
@@ -142,6 +153,8 @@ class Outbox(
                 Outgoing.State.Waiting,
                 name = newName(),
                 files.limited().seen(cores.files.value[computer]),
+                model = model,
+                ultracode = ultracode,
             )
         box.update { it + one }
         carry(one)
@@ -196,7 +209,7 @@ class Outbox(
                 try {
                     if (one.ref == null) cores.computers.first { all -> all.any { it.id == one.computer && it.there } }
                     if (!retiring.containsKey(one.id)) break
-                    val ref = one.ref ?: cores.openTask(one.computer, one.folder, requireNotNull(one.opening))
+                    val ref = one.ref ?: cores.openTask(one.computer, one.folder, requireNotNull(one.opening), one.model, one.ultracode)
                     cores.filesOpen(ref.computer)
                     val moving = one.files.filterNot { it.landed }.map { it.ref(ref) }
                     if (porter != null) porter.act(moving, FileAct.Cancel) else cores.act(moving, FileAct.Cancel)
@@ -295,7 +308,7 @@ class Outbox(
             change(one.id) { copy(opening = name) }
             if (!saved()) return refused(one.id)
             try {
-                ref = cores.openTask(one.computer, one.folder, name)
+                ref = cores.openTask(one.computer, one.folder, name, one.model, one.ultracode)
                 change(one.id) { copy(session = ref.session) }
                 if (!saved()) return refused(one.id)
             } catch (failure: RefusedException) {
@@ -323,7 +336,7 @@ class Outbox(
         try {
             val ref = one.ref
             if (ref == null) {
-                val started = cores.startTask(one.computer, one.folder, one.name, text, pictures)
+                val started = cores.startTask(one.computer, one.folder, one.name, text, pictures, one.model, one.ultracode)
                 change(one.id) { copy(session = started.session, state = Outgoing.State.Arrived) }
             } else {
                 cores.send(ref, one.name, text, pictures)
@@ -383,6 +396,8 @@ class Outbox(
         .put("files", files.json())
         .put("opening", opening)
         .put("withdrawn", withdrawn)
+        .put("model", model?.json())
+        .put("ultracode", ultracode)
         .put("badFile", refusedFile?.name)
         .put("reason", refusedFile?.why?.name)
 
@@ -406,6 +421,8 @@ class Outbox(
             files = optJSONArray("files")?.pieces().orEmpty(),
             opening = text("opening"),
             withdrawn = optBoolean("withdrawn"),
+            model = optJSONObject("model")?.modelChoice(),
+            ultracode = if (isNull("ultracode")) null else optBoolean("ultracode"),
             refusedFile = FileRefusal.entries.find { it.name == text("reason") }?.let { RefusedFile(optString("badFile"), it) },
         )
     }

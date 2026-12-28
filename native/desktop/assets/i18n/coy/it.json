@@ -373,6 +373,7 @@
   "Goes the usual way": "Trattato come di consueto",
   "There is no command in it.": "Non contiene alcun comando.",
   "{{allowed}} of {{total}} commands are on the allowed list, and all of them have to be. Auto mode or an approval decides.": "Comandi consentiti: {{allowed}} su {{total}}. Poiché non sono tutti nell’elenco, interviene la modalità automatica o viene chiesta la tua approvazione.",
+  "The key is not saved on this computer. Connect again.": "La chiave non è salvata su questo computer. Connettiti di nuovo.",
   "The lists do not decide. Auto mode or an approval does.": "Nessun elenco si applica. Decide la modalità automatica o serve la tua approvazione.",
   "On the allowed list": "Consentito",
   "On the forbidden list": "Vietato",
@@ -1641,6 +1642,7 @@
   "Commits that are not on GitHub yet and are pushed first: {{count}}": "Commit non ancora su GitHub, inviati per primi: {{count}}",
   "Files with changes that are in no commit, and so not in the pull request: {{count}}": "File con modifiche senza commit, quindi non nella pull request: {{count}}",
   "Discard the new pull request": "Scarta la nuova pull request",
+  "Disconnect {{name}}": "Disconnetti {{name}}",
   "The title and the description that you have written are lost.": "Il titolo e la descrizione scritti vanno persi.",
   "Let Coy write it": "Fallo scrivere a Coy",
   "Opening the pull request…": "Apertura della pull request…",
@@ -1735,5 +1737,7 @@
   "Stage {{count}} changes": "Aggiungi {{count}} modifiche allo stage",
   "The sign-in to {{name}} has expired or was refused.": "L’accesso a {{name}} è scaduto o è stato rifiutato.",
   "The MCP server {{name}} needs a new sign-in.": "Il server MCP {{name}} richiede un nuovo accesso.",
+  "Sends mail that you have approved.": "Invia le email che hai approvato.",
+  "The saved sign-in is deleted too.": "Viene eliminato anche l'accesso salvato.",
   "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when its task goes on.": "Cartelle delle attività non più necessarie: {{count}}. Verranno eliminate automaticamente tra un giorno. I branch verranno mantenuti. Quando riprendi un’attività, la sua cartella viene ricreata."
 }

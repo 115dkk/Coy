@@ -10,6 +10,7 @@ import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.state
 import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.core.WaitingMessage
+import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import kotlinx.coroutines.CompletableDeferred
@@ -169,6 +170,24 @@ class StoresTest {
         assertEquals(listOf("send a waits", "send b later"), again.asked.filter { it.startsWith("send") })
         assertEquals("the computer runs one name once", core.names.single(), again.names.first())
         assertTrue(after.all.value.all { it.state == Outgoing.State.Arrived })
+    }
+
+    @Test
+    fun `a task that waits for its computer keeps what the person chose for it when the app is killed`() = runTest {
+        val opus = ModelChoice("anthropic", "opus", "high")
+        val before = outbox(cores())
+        before.start("home", null, "on opus", model = opus, ultracode = true)
+        before.start("home", null, "as the computer has it")
+        runCurrent()
+
+        val again = FakeCore().apply { onStart = { _, _ -> forever() } }
+        val fresh = Cores(backgroundScope) { 1_000 }.also { it.add("home", "Home", way = again.way) }
+        runCurrent()
+        assertEquals(listOf(opus, null), outbox(fresh).all.value.map { it.model })
+        again.online()
+        runCurrent()
+        assertEquals(listOf("opus", null), again.startedOn.map { it?.model })
+        assertEquals(listOf(true, null), again.startedWith)
     }
 
     @Test

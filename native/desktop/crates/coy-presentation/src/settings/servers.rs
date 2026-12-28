@@ -1,5 +1,7 @@
+use super::connectors::Service;
 use super::words;
 use serde_json::Value;
+
 /// A status pill's tone (`settingsStatus`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -113,8 +115,10 @@ impl State {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Server {
     pub name: String,
+    /// The service that it stands for.
+    pub service: Option<&'static Service>,
     pub kind: Option<Kind>,
-    /// The program that is started, or the host of the address.
+    /// The program that is started, or the host of the address. For a service that the core connected, whose account it is.
     pub place: String,
     pub state: State,
     pub enabled: bool,
@@ -139,7 +143,10 @@ impl Server {
     pub fn read(row: &Value, config: &Value) -> Option<Server> {
         let text = |value: &Value| value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
         let name = text(&row["name"])?;
+        // What the core connected has an address that stands for its accounts and leads nowhere.
+        let marked = row["connector"].is_string();
         let kind = match row["transport"].as_str() {
+            _ if marked => None,
             Some("stdio") => Some(Kind::Command),
             Some("http" | "sse" | "ws") => Some(Kind::Address),
             _ => None,
@@ -158,10 +165,14 @@ impl Server {
             let with_sign_in: Vec<&Value> = accounts.iter().copied().filter(|account| account["oauth"].is_object()).collect();
             with_sign_in.iter().find(|account| account["authRequired"] == true).or(with_sign_in.first()).and_then(|account| text(&account["name"]))
         };
+        let signed_in = signed_in(&row) || accounts.iter().any(signed_in);
+        let one = accounts.len() < 2;
         let own = plugin.is_none() && row["configured"] == true;
+        let whose: Vec<&str> = if accounts.is_empty() { vec![row] } else { accounts }.into_iter().filter_map(whose).collect();
         Some(Server {
+            service: Service::of(row, config),
             kind,
-            place: place.unwrap_or_default().to_owned(),
+            place: if marked { whose.join(", ") } else { place.unwrap_or_default().to_owned() },
             state: State::read(row["status"].as_str().unwrap_or_default()),
             enabled: row["enabled"] != false,
             tools: row["toolCount"].as_i64().unwrap_or_default(),
@@ -169,9 +180,9 @@ impl Server {
             warnings: row["warnings"].as_array().into_iter().flatten().filter_map(text).collect(),
             switchable: row["configured"] == true && row["pluginEnabled"] != false,
             plugin,
-            editable: own && kind.is_some() && accounts.is_empty() && row["connector"].is_null(),
-            removable: own && accounts.len() < 2,
-            signed_in: signed_in(&row) || accounts.iter().any(signed_in),
+            editable: own && kind.is_some() && one,
+            removable: own && one,
+            signed_in,
             account,
             name,
         })
@@ -182,6 +193,12 @@ impl Server {
         let rows = answer["servers"].as_array().or(answer["status"]["servers"].as_array())?;
         Some(rows.iter().filter_map(|row| Server::read(row, &configs[row["name"].as_str()?])).collect())
     }
+}
+
+/// Whose account a connection uses, as the service or the person named it.
+fn whose(account: &Value) -> Option<&str> {
+    let named = |value: &'static str| account[value]["account"].as_str();
+    named("oauth").or(named("appPassword")).or(account["oauth"]["workspace"].as_str()).map(str::trim).filter(|name| !name.is_empty())
 }
 
 /// The file name of a program: its folder says little, and is long.

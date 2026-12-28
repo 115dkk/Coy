@@ -10,6 +10,7 @@ import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcel
@@ -682,24 +683,48 @@ class Cores(
 
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
 
-    /** What a task in [folder] would begin with; null where the computer does not reckon it. */
-    suspend fun startingContext(computer: String, folder: String?): StartContext? = asking { connection(computer).startingContext(folder)?.toModel() }
+    /** What a task in [folder] would begin with on [model], and with [ultracode] or without; null where the computer does not reckon it. */
+    suspend fun startingContext(computer: String, folder: String?, model: ModelChoice? = null, ultracode: Boolean? = null): StartContext? =
+        asking { connection(computer).startingContext(folder, model?.toCore(), ultracode)?.toModel() }
 
-    /** Starts a task with its first message, whose [name] says the same as in [send]. */
-    suspend fun startTask(computer: String, folder: String?, name: String, text: String, files: List<PromptFile> = emptyList()): SessionRef = asking {
-        val task = NewTask(model = null, files = files, name = name, folder = folder, text = text, ultracode = null)
+    /** Whether a new task starts with ultracode when nobody says so; null where the computer does not tell. */
+    suspend fun newTaskUltracode(computer: String): Boolean? = asking { connection(computer).newTaskUltracode() }
+
+    /** Switches ultracode for the next turn of a conversation. */
+    suspend fun setUltracode(ref: SessionRef, on: Boolean) = asking { connection(ref.computer).setUltracode(ref.session, on) }
+
+    /** Ends a run of ultracode with all of its agents. */
+    suspend fun stopRun(ref: SessionRef, run: String) = asking { connection(ref.computer).stopRun(ref.session, run) }
+
+    /** The model that a new task begins on when nobody chooses one; null where the computer does not say. */
+    suspend fun newTaskModel(computer: String): ModelChoice? = asking { connection(computer).newTaskModel()?.toModel() }
+
+    /** Has a conversation go on in another model from its next message on. */
+    suspend fun setModel(ref: SessionRef, model: ModelChoice) = asking { connection(ref.computer).setModel(ref.session, model.toCore()) }
+
+    /** Starts a task with its first message, whose [name] says the same as in [send]. [model]: null leaves it to the computer. */
+    suspend fun startTask(
+        computer: String,
+        folder: String?,
+        name: String,
+        text: String,
+        files: List<PromptFile> = emptyList(),
+        model: ModelChoice? = null,
+        ultracode: Boolean? = null,
+    ): SessionRef = asking {
+        val task = NewTask(model = model?.toCore(), files = files, name = name, folder = folder, text = text, ultracode = ultracode)
         SessionRef(computer, connection(computer).startTask(task).id)
     }
 
-    suspend fun openTask(computer: String, folder: String?, name: String): SessionRef = asking {
-        SessionRef(computer, connection(computer).openTask(OpenTask(folder, null, null, name)).id)
+    suspend fun openTask(computer: String, folder: String?, name: String, model: ModelChoice? = null, ultracode: Boolean? = null): SessionRef = asking {
+        SessionRef(computer, connection(computer).openTask(OpenTask(folder, model?.toCore(), ultracode, name)).id)
     }
 
     suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }
 
-    suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
+    suspend fun unarchive(ref: SessionRef) = asking { connection(ref.computer).unarchive(ref.session) }
 
-    suspend fun refresh(computer: String) = asking { connection(computer).refreshSessions() }
+    suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 
     suspend fun more(computer: String) = asking { connection(computer).moreSessions() }
 

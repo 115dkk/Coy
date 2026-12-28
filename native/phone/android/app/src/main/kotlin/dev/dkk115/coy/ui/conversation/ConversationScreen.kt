@@ -93,13 +93,19 @@ import dev.dkk115.coy.ui.parts.Fact
 import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Hairline
+import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.LinkLine
+import dev.dkk115.coy.ui.parts.ModelActions
+import dev.dkk115.coy.ui.parts.ModelChip
+import dev.dkk115.coy.ui.parts.ModelField
+import dev.dkk115.coy.ui.parts.ModelSheet
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.Target
 import dev.dkk115.coy.ui.parts.TopBar
 import dev.dkk115.coy.ui.parts.TouchSize
+import dev.dkk115.coy.ui.parts.UltracodeChip
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.calmTaps
@@ -143,7 +149,20 @@ data class Talk(
     val trouble: FilesTrouble? = null,
     val usage: UsageAsked = UsageAsked(),
     val ways: WaysAsked = WaysAsked(),
+    /** The model that the next message goes to. */
+    val model: ModelField = ModelField(),
+    val runs: RunsAsked = RunsAsked(),
+    /** It is among those on the first screen: what an agent of it says is not, and cannot be put away by itself. */
+    val listed: Boolean = false,
 ) {
+    /** Nothing goes on in it, or waits: it can be put away. */
+    val done: Boolean
+        get() {
+            val about = conversation?.about ?: return false
+            val rests = !about.working && about.waiting.isEmpty() && about.runs.isEmpty() && about.goesOnAt == null
+            return listed && rests && computer?.there == true && asks.isEmpty() && outgoing.isEmpty()
+        }
+
     val working: Boolean get() = conversation?.about?.working == true
 }
 
@@ -170,6 +189,11 @@ data class TalkActions(
     val sent: FilesActions = FilesActions(),
     val usage: UsageActions = UsageActions(),
     val ways: WaysActions = WaysActions(),
+    val model: ModelActions = ModelActions(),
+    /** Ends a run of ultracode. */
+    val stopRun: (String) -> Unit = {},
+    /** Puts the conversation away, under its title, and leaves it. */
+    val archive: (String) -> Unit = {},
 )
 
 /**
@@ -246,6 +270,7 @@ fun ConversationScreen(
                         uses = true
                         actions.usage.look()
                     }
+                    if (talk.done) IconAct(Icons.Archive, text(R.string.archive), { actions.archive(talk.title) }, tint = colors.muted)
                     UsageRing(about?.use, about?.plan, look)
                 },
             )
@@ -462,7 +487,11 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         val progress = talk.conversation?.about?.progress?.takeIf { room && (ask == null || !largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
         if (room && ask == null && talk.working && !(typing && progress != null)) WorkLine(talk)
-        val waiting = if (room) talk.conversation?.about?.waiting.orEmpty() else emptyList()
+        // Over the keyboard a large text has room for what is written and for little else.
+        val waiting = if (room && !(typing && largeText)) talk.conversation?.about?.waiting.orEmpty() else emptyList()
+        // At a computer that is away nobody knows what still goes on.
+        val runs = talk.conversation?.about?.runs.orEmpty().takeIf { there && room && !(typing && largeText) }.orEmpty()
+        if (runs.isNotEmpty()) RunLines(runs, talk.runs, actions.stopRun, Modifier.widthIn(max = FOOT))
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
             if (typing) AskStrip(ask) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
@@ -472,6 +501,14 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
         val where = text(if (talk.metered) R.string.file_into_folder_metered else R.string.file_into_folder)
+        var picks by rememberSaveable { mutableStateOf(false) }
+        // A computer that is away takes no other model, and before it has said which one it is there is nothing to change.
+        val model = @Composable { _: Boolean ->
+            Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
+                ModelChip(talk.model, Modifier.weight(1f, fill = false)) { picks = true }
+                UltracodeChip(talk.model, short = largeText) { picks = true }
+            }
+        }
         Composer(
             field,
             text(R.string.message_hint),
@@ -479,7 +516,10 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             onSend,
             Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && there },
+            covered = picks,
+            under = model.takeIf { there && talk.model.chosen != null },
         )
+        if (picks) ModelSheet(talk.model, actions.model) { picks = false }
     }
 }
 

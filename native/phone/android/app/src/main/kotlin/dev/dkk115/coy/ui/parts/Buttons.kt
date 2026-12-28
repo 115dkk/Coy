@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -157,6 +159,10 @@ fun Choices(modifier: Modifier = Modifier, gap: Dp = 8.dp, ranked: Boolean = tru
     }
 }
 
+/** What a long press on something does besides the press itself. It has a name, for whoever cannot press long. */
+@Immutable
+data class Further(val name: String, val act: () -> Unit)
+
 /** Something larger than a button that can be pressed as a whole. */
 @Composable
 fun Pressable(
@@ -165,6 +171,7 @@ fun Pressable(
     shape: Shape = RectangleShape,
     plate: Color = Color.Transparent,
     says: String? = null,
+    further: Further? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -172,7 +179,14 @@ fun Pressable(
         modifier
             .clip(shape)
             .background(plate)
-            .clickable(source, ripple(color = Coy.colors.text), onClickLabel = says, onClick = onClick),
+            .combinedClickable(
+                source,
+                ripple(color = Coy.colors.text),
+                onClickLabel = says,
+                onLongClickLabel = further?.name,
+                onLongClick = further?.act,
+                onClick = onClick,
+            ),
         content = content,
     )
 }

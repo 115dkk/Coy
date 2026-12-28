@@ -22,7 +22,8 @@ data class About(
     val doing: Doing?,
     /** The messages that wait for the running turn, the next one first. */
     val waiting: List<Waiting>,
-    val model: String?,
+    /** The model of the next turn. */
+    val model: ModelChoice?,
     /** Null before the first reply. */
     val use: ContextUse? = null,
     val plan: Plan? = null,
@@ -32,7 +33,14 @@ data class About(
     val ways: WaysOn? = null,
     /** When the computer goes on by itself with a turn that a limit has stopped. */
     val goesOnAt: Long? = null,
+    /** Whether the next turn has ultracode. Null in a conversation that cannot have it. */
+    val ultracode: Boolean? = null,
+    /** The runs of ultracode that go on, also after the turn that has begun them. */
+    val runs: List<Run> = emptyList(),
 )
+
+/** A script of the model's that has many agents work at the same time. */
+data class Run(val id: String, val name: String, val done: Int, val of: Int, val failed: Int, val since: Long)
 
 data class Waiting(val name: String, val text: String)
 
