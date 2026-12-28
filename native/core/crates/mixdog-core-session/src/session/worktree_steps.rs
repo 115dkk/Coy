@@ -38,7 +38,14 @@ impl Inner {
             .host
             .apply(
                 session,
-                WorkspaceChange { cwd: next.cwd.clone(), workspace: next.to_value(), moved: moved.clone(), desktop_session: None, project_move: None },
+                WorkspaceChange {
+                    cwd: next.cwd.clone(),
+                    hook_project: None,
+                    workspace: next.to_value(),
+                    moved: moved.clone(),
+                    desktop_session: None,
+                    project_move: None,
+                },
             )
             .await?;
         journal.push(applied);
@@ -47,13 +54,13 @@ impl Inner {
             gate.set_workspace_cwd_lock(&id, prior_lock.as_deref());
             Ok(())
         }));
-        self.retarget_workers(session, &next.cwd, &moved, journal).await?;
+        self.retarget_workers(session, &next, &moved, journal).await?;
         self.gate.set_workspace_cwd_lock(session, next.is_bound().then_some(next.cwd.as_str()));
         Ok(json!({ "revision": next.revision, "workspace": next.to_value() }))
     }
 
     /// The Lead's workers move with it, so one that is sent a message later works in the new folder.
-    async fn retarget_workers(self: &Arc<Self>, session: &str, cwd: &str, moved: &Option<Move>, journal: &mut Journal) -> Result<(), ScmFailure> {
+    async fn retarget_workers(self: &Arc<Self>, session: &str, next: &Workspace, moved: &Option<Move>, journal: &mut Journal) -> Result<(), ScmFailure> {
         let workers: Vec<String> = self
             .host
             .live_sessions()
@@ -64,12 +71,12 @@ impl Inner {
                     && !c.closed
                     && c.owner.as_deref().is_some_and(mixdog_store::agent_mode::is_agent_owner_text)
                     && (c.owner_session_id.as_deref() == Some(session) || c.parent_session_id.as_deref() == Some(session))
-                    && !c.cwd.as_deref().is_some_and(|worker_cwd| same_path(worker_cwd, cwd))
+                    && !c.cwd.as_deref().is_some_and(|worker_cwd| same_path(worker_cwd, &next.cwd))
             })
             .map(|c| c.id)
             .collect();
         for worker in workers {
-            journal.push(self.host.retarget_worker(&worker, cwd, moved.clone()).await?);
+            journal.push(self.host.retarget_worker(&worker, &next.cwd, &next.project_path, moved.clone()).await?);
         }
         Ok(())
     }

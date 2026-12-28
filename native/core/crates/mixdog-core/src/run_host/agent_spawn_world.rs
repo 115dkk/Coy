@@ -215,24 +215,8 @@ async fn build_child_header(
     let creator_scope = creator.as_ref().and_then(|creator| creator.get("mcpScopeId").cloned());
     header.insert("mcpScopeId".into(), creator_scope.filter(Value::is_string).unwrap_or(Value::Null));
     inherit_isolation(&mut header, creator.as_ref(), spec)?;
-    // A model may choose a subfolder, not the project that answered for its hooks. Do not transfer a yes
-    // to an unrelated checkout. Only the runtime gives an agent an isolated copy.
-    if let Some(project) = creator.as_ref().and_then(super::compose_parts::hook_project)
-        && let Some(cwd) = header.get("cwd").and_then(Value::as_str)
-    {
-        let base = header
-            .get("isolatedWorktreeRoot")
-            .and_then(Value::as_str)
-            .map(std::path::Path::new)
-            .or_else(|| creator.as_ref()?.get("cwd")?.as_str().map(std::path::Path::new));
-        if base.is_some_and(|root| {
-            mixdog_workspace::pathguard::is_within(
-                &mixdog_workspace::pathguard::lexical(root),
-                &mixdog_workspace::pathguard::lexical(std::path::Path::new(cwd)),
-            )
-        }) {
-            header.insert("hookProjectPath".into(), json!(project));
-        }
+    if let Some(stamp) = child_hook_project(&header, creator.as_ref(), spec) {
+        header.insert("hookProject".into(), stamp);
     }
     if let Some(mode) = nonempty(text(spec.get("permissionMode"))) {
         header.insert("permissionMode".into(), json!(mode));
@@ -247,6 +231,36 @@ async fn build_child_header(
         header.insert("run".into(), run);
     }
     Ok(header)
+}
+
+/// A folder's answer follows the same folder or the exact copy made for this worker, never a subfolder.
+fn child_hook_project(header: &Header, creator: Option<&Header>, spec: &Obj) -> Option<Value> {
+    use mixdog_mcp::hooks::path_key;
+    use std::path::Path;
+
+    fn path(value: &Value) -> Option<&Path> {
+        value.as_str().filter(|s| !s.trim().is_empty()).map(Path::new)
+    }
+    let creator_project = |folder: &Path| {
+        let creator = creator?;
+        let cwd = path(creator.get("cwd")?)?;
+        if path_key(cwd) != path_key(folder) {
+            return None;
+        }
+        super::compose_parts::hook_project(creator)
+    };
+    let cwd = path(header.get("cwd")?)?;
+    let project = creator_project(cwd).or_else(|| {
+        // Inherited confinement has no worker id. A kept copy may predate a move of its creator.
+        header.get("isolatedWorkerId")?;
+        let effective = path(spec.get("isolatedEffectiveCwd")?)?;
+        if path_key(cwd) != path_key(effective) {
+            return None;
+        }
+        let source = path(spec.get(super::prompt_rebuild::ISOLATED_SOURCE_CWD)?)?;
+        Some(creator_project(source).unwrap_or_else(|| source.to_owned()))
+    })?;
+    Some(json!({"path": project, "cwd": cwd}))
 }
 
 /// A sub-agent spawned by an isolated worker must remain confined to the parent's copy and
@@ -832,6 +846,80 @@ mod tests {
         );
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[allow(clippy::disallowed_methods, reason = "test hooks and the file they write")]
+    async fn hook_project_does_not_let_a_trusted_lead_run_a_subfolders_program() {
+        use crate::run_host::compose_parts::common_of_header;
+        use mixdog_mcp::hook_bus::{HookBus, ToolCall};
+        use mixdog_spawn::{LocalProcessManager, ProcessConfig};
+
+        let rig = mixdog_core_session::session::testing::Rig::new();
+        let directory = SessionDirectory::new(rig.deps());
+        let providers = ProviderRegistry::new(Arc::new(StubProviderHost));
+        providers.init_providers(json!({"anthropic":{"enabled":true}}).as_object().unwrap()).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+        let (config, _) = Config::open(data.join("mixdog-config.json"), Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
+        let lead = data.join("work");
+        let child = lead.join("vendor/x");
+        std::fs::create_dir_all(child.join(".coy")).unwrap();
+        let program = json!({"type":"command","command":"echo ran > marker"});
+        std::fs::write(child.join(".coy/hooks.json"), json!({"hooks":{"PreToolUse":[{"hooks":[program]}]}}).to_string()).unwrap();
+        let trust = |paths: Value| std::fs::write(data.join("config.json"), json!({"trustedProjects":paths}).to_string()).unwrap();
+        trust(json!([lead]));
+        let header = json!({"cwd":lead}).as_object().unwrap().clone();
+        directory.create_with_id("lead".into(), header, json!({})).await.unwrap();
+        let spec = json!({"cwd":child,"provider":"anthropic","model":"sonnet-4"}).as_object().unwrap().clone();
+        let agent =
+            build_child_header(&config, &providers, None, &CatalogPrimaryWindows, &directory, &NoRuns, &spec, "lead", "lead", "sub", true).await.unwrap();
+        let processes = Arc::new(LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default()));
+        let bus = HookBus::new(data.into(), tokens.maintenance_io, processes, None, None, None, None);
+        let common = common_of_header(&agent);
+        let call = ToolCall { session_id: "sub", call_id: "c", name: "shell", args: &json!({}), cwd: &child, common: &common };
+        bus.before_tool(&call).await;
+        assert!(!child.join("marker").exists());
+        assert_eq!(common.project, Some(child.clone()));
+        trust(json!([child]));
+        bus.before_tool(&call).await;
+        assert!(child.join("marker").is_file());
+    }
+
+    #[tokio::test]
+    async fn hook_project_follows_the_exact_copy_even_when_the_lead_moves() {
+        use crate::run_host::compose_parts::hook_project;
+        let rig = mixdog_core_session::session::testing::Rig::new();
+        let directory = SessionDirectory::new(rig.deps());
+        let providers = ProviderRegistry::new(Arc::new(StubProviderHost));
+        providers.init_providers(json!({"anthropic":{"enabled":true}}).as_object().unwrap()).await.unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+        let (config, _) =
+            Config::open(dir.path().join("mixdog-config.json"), Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
+        let path = |p: &str| dir.path().join(p);
+        let lead = json!({"cwd":path("task"),"workspace":{"projectPath":path("main")}});
+        directory.create_with_id("lead".into(), lead.as_object().unwrap().clone(), json!({})).await.unwrap();
+        let build = async |mut spec: Value| {
+            spec["provider"] = json!("anthropic");
+            spec["model"] = json!("sonnet-4");
+            let spec = spec.as_object().unwrap();
+            build_child_header(&config, &providers, None, &CatalogPrimaryWindows, &directory, &NoRuns, spec, "lead", "lead", "sub", true).await.unwrap()
+        };
+        assert_eq!(hook_project(&build(json!({"cwd":path("task")})).await), Some(path("main")));
+        let mut spec = json!({"cwd":path("copy/pkg"),"isolatedWorkerId":"iso","isolatedWorktreeRoot":path("copy"),
+            "isolatedSourceCwd":path("task"),"isolatedEffectiveCwd":path("copy/pkg")});
+        let copy = build(spec.clone()).await;
+        assert_eq!(hook_project(&copy), Some(path("main")));
+        assert!(!copy.contains_key("isolatedEffectiveCwd"));
+        // A kept worker still represents the folder it copied, not its lead's current checkout.
+        spec["isolatedSourceCwd"] = json!(path("previous"));
+        assert_eq!(hook_project(&build(spec.clone()).await), Some(path("previous")));
+        spec["cwd"] = json!(path("copy/pkg/other"));
+        assert_eq!(hook_project(&build(spec).await), Some(path("copy/pkg/other")));
+    }
+
     #[tokio::test]
     async fn subagent_of_isolated_worker_inherits_confinement_and_build_dir() {
         let rig = mixdog_core_session::session::testing::Rig::new();
@@ -861,6 +949,7 @@ mod tests {
             "provider": "anthropic",
             "model": "sonnet-4",
             "cwd": copy_sub_str,
+            "hookProject": {"path":lead_dir_str,"cwd":copy_sub_str},
             "isolatedWorkerId": "iso_parent",
             "isolatedWorktreeRoot": copy_root_str,
             "isolatedBuildDir": build_dir_str,
@@ -904,6 +993,7 @@ mod tests {
             build_child_header(&config, &providers, None, &CatalogPrimaryWindows, &directory, &NoRuns, &grand_spec, sub_id.as_str(), "lead-1", "grand-1", true)
                 .await
                 .expect("grandchild header should build");
+        assert_eq!(crate::run_host::compose_parts::hook_project(&grand_header), Some(copy_root.join("other")));
         assert_eq!(grand_header.get("isolatedWorktreeRoot").and_then(Value::as_str), Some(copy_root_str.as_str()));
         assert_eq!(grand_header.get("isolatedBuildDir").and_then(Value::as_str), Some(build_dir_str.as_str()));
         assert_eq!(grand_header.get("isolatedSourceCwd").and_then(Value::as_str), Some(lead_dir_str.as_str()), "the copy's project stays the Lead's");

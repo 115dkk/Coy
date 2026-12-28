@@ -190,8 +190,12 @@ pub fn read_trusted_projects(_lane: &InLane<MaintenanceIo>, data_dir: &Path) -> 
 
 pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<String>) {
     let Ok(text) = std::str::from_utf8(bytes) else { return };
-    let Ok(parsed) = serde_json::from_str::<Value>(text) else { return };
-    let lists = [parsed.get("trustedProjects"), parsed.pointer("/hooks/trustedProjects")];
+    let Ok(Value::Object(parsed)) = serde_json::from_str(text) else { return };
+    collect_trusted_projects(&parsed, out);
+}
+
+pub(crate) fn collect_trusted_projects(doc: &serde_json::Map<String, Value>, out: &mut HashSet<String>) {
+    let lists = [doc.get("trustedProjects"), doc.get("hooks").and_then(|hooks| hooks.get("trustedProjects"))];
     for item in lists.into_iter().flatten().filter_map(Value::as_array).flatten() {
         let raw = js_trim(item.as_str().unwrap_or_default());
         if raw.is_empty() {

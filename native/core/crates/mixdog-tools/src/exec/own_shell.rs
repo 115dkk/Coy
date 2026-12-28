@@ -7,6 +7,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
+use std::time::Instant;
 use std::time::SystemTime;
 
 use mixdog_fsio as fs;
@@ -28,21 +29,47 @@ pub struct OwnShell {
 pub struct ShellLayout {
     shipped: PathBuf,
     data: PathBuf,
-    ready: Mutex<Option<OwnShell>>,
+    cache: Mutex<LayoutCache>,
+}
+
+enum LayoutCache {
+    Empty,
+    Ready(OwnShell),
+    Failed { retry_at: Instant, error: io::Error },
 }
 
 impl ShellLayout {
     pub fn new(shipped: PathBuf, data: PathBuf) -> Self {
-        Self { shipped, data, ready: Mutex::default() }
+        Self { shipped, data, cache: Mutex::new(LayoutCache::Empty) }
     }
 
-    /// Blocking. Only a successful layout is cached, so a failed installation can be retried.
+    /// Blocking. A drive without hard links should not pay for another copy on every hook.
     pub fn get(&self) -> io::Result<Option<OwnShell>> {
-        let mut ready = self.ready.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !ready.as_ref().is_some_and(|shell| fs::is_file(&Unlaned, &shell.bash)) {
-            *ready = own_shell(&self.shipped, &self.data)?;
+        self.get_with_clock(Instant::now)
+    }
+
+    fn get_with_clock(&self, now: impl Fn() -> Instant) -> io::Result<Option<OwnShell>> {
+        let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let retry = match &*cache {
+            LayoutCache::Empty => true,
+            LayoutCache::Ready(shell) => !fs::is_file(&Unlaned, &shell.bash),
+            LayoutCache::Failed { retry_at, .. } => now() >= *retry_at,
+        };
+        if retry {
+            *cache = match own_shell(&self.shipped, &self.data) {
+                Ok(Some(shell)) => LayoutCache::Ready(shell),
+                Ok(None) => LayoutCache::Empty,
+                Err(error) => LayoutCache::Failed { retry_at: now() + Duration::from_secs(5 * 60), error },
+            };
         }
-        Ok(ready.clone())
+        match &*cache {
+            LayoutCache::Empty => Ok(None),
+            LayoutCache::Ready(shell) => Ok(Some(shell.clone())),
+            LayoutCache::Failed { error, .. } => Err(match error.raw_os_error() {
+                Some(code) => io::Error::from_raw_os_error(code),
+                None => io::Error::new(error.kind(), error.to_string()),
+            }),
+        }
     }
 }
 
@@ -85,16 +112,16 @@ fn prune(root: &Path, current: &Path, now: SystemTime) {
     }
 }
 
-fn intact(target: &Path, manifest: &[u8], sizes: &[u64]) -> bool {
+fn intact(target: &Path, bytes: &[u8], manifest: &Manifest, sizes: &[u64]) -> bool {
     let bin = target.join("usr/bin");
     directory(target)
         && directory(&target.join("usr"))
         && directory(&bin)
-        && fs::read(&Unlaned, target.join("shell.json")).is_ok_and(|bytes| bytes == manifest)
-        && PROGRAMS
-            .iter()
-            .zip(sizes)
-            .all(|(name, size)| fs::symlink_metadata(&Unlaned, bin.join(format!("{name}.exe"))).is_ok_and(|meta| meta.is_file() && meta.len() == *size))
+        && fs::read(&Unlaned, target.join("shell.json")).is_ok_and(|saved| saved == bytes)
+        && PROGRAMS.into_iter().zip(sizes).all(|(program, size)| {
+            let valid = |name: &str| fs::symlink_metadata(&Unlaned, bin.join(format!("{name}.exe"))).is_ok_and(|meta| meta.is_file() && meta.len() == *size);
+            valid(program) && manifest.links.get(program).is_none_or(|names| names.iter().all(|name| valid(name)))
+        })
 }
 
 /// Blocking. `None` if no shell came with this copy of Coy.
@@ -130,7 +157,7 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
     prune(&root, &target, SystemTime::now());
     let bin = target.join("usr/bin");
     let shell = OwnShell { bash: bin.join("bash.exe"), bin };
-    if intact(&target, &bytes, &sizes) {
+    if intact(&target, &bytes, &manifest, &sizes) {
         return Ok(Some(shell));
     }
 
@@ -163,7 +190,7 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
             }
         }
         fs::write(&Unlaned, stage.join("shell.json"), &bytes)?;
-        if !intact(&stage, &bytes, &sizes) {
+        if !intact(&stage, &bytes, &manifest, &sizes) {
             return Err(io::Error::other("the copy of Coy's bash is incomplete"));
         }
         if fs::exists(&Unlaned, &target)? {

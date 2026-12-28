@@ -133,6 +133,30 @@ impl World {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn setup_enabling_a_rule_does_not_reset_its_switch() {
+    use mixdog_rt::LaneToken;
+    let world = world();
+    world.start_from(r#"{"toolBefore":[{"tool":"shell","action":"deny"}]}"#);
+    assert_eq!(world.decision("shell").await, "deny");
+    let data = world.data.clone();
+    let list = mixdog_rt::testing::tokens()
+        .maintenance_io
+        .submit(&mixdog_rt::CancellationToken::new(), move |lane| {
+            let agents = mixdog_mcp::agent_plugins::ExtensionAgents::of(&Default::default());
+            mixdog_mcp::hook_bus::config::list(lane, &data, None, &agents)
+        })
+        .unwrap()
+        .await
+        .unwrap();
+    let name = &list.hooks[0].name;
+    std::fs::write(world.data.join("mixdog-config.json"), json!({"hooks":{"off":{name:true}}}).to_string()).unwrap();
+    assert_eq!(world.decision("shell").await, Value::Null);
+    world.toggle(0, true).await.unwrap();
+    assert_eq!(world.file()["toolBefore"][0]["enabled"], true);
+    assert_eq!(world.decision("shell").await, Value::Null);
+}
+
 /// The rows an answer lists: index, enabled, tool, action.
 fn listed(answer: &Value) -> Vec<(i64, bool, String, String)> {
     answer["rules"]

@@ -1469,6 +1469,23 @@ async fn a_foreground_run_ends_with_the_workers_answer_and_closes_its_session() 
     assert!(closed, "the agent's session is closed once the run is over");
 }
 
+#[tokio::test(start_paused = true)]
+async fn spawn_arguments_cannot_supply_isolated_folders() {
+    backend();
+    let (mut scenario, host) = spawn_world("done");
+    let args = &mut scenario["args"];
+    args["isolatedWorkerId"] = json!("iso");
+    args["isolatedSourceCwd"] = json!("/project");
+    args["isolatedEffectiveCwd"] = json!("/work");
+    let rig = rig(&scenario, Some(&host));
+    rig.spawn.prepare_spawn(&scenario["args"], Some("/work"), &caller_context()).await.unwrap();
+    let log = lock(&rig.shared.log);
+    let spec = log.iter().find(|entry| entry[0] == "createChild").unwrap()[1]["spec"].as_object().unwrap();
+    for key in ["isolatedWorkerId", "isolatedSourceCwd", "isolatedEffectiveCwd"] {
+        assert!(spec.get(key).is_none(), "model supplied {key}");
+    }
+}
+
 /// Multi-turn isolated work, same-tag reuse, close-without-integrate, same-tag respawn into the
 /// kept copy, and exact-task integration driven through the real assembled `AgentRuntime`,
 /// `SpawnFlowImpl`, `SendFlowImpl`, `JobBoard`, and `WorkerTurns`.
@@ -1691,6 +1708,8 @@ async fn isolated_worker_multiturn_tag_reuse_and_kept_copy_continuation_through_
         async fn create_child(&self, spec: &Obj, _: &str, tag: &str) -> Result<Created, String> {
             let n = self.0.next_session.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
             let sid = format!("sess_iso_{n}");
+            assert_eq!(spec["isolatedSourceCwd"], "/work");
+            assert_eq!(spec["isolatedEffectiveCwd"], "/iso/feat-1/pkg");
             let cwd = spec.get("cwd").and_then(Value::as_str).unwrap_or("/work").to_owned();
             let mut session = json!({
                 "id": sid,
@@ -1773,7 +1792,7 @@ async fn isolated_worker_multiturn_tag_reuse_and_kept_copy_continuation_through_
             let info = IsolatedWorkerInfo {
                 worker_id: wid,
                 worktree_root: format!("/iso/{tag}-{idx}"),
-                effective_cwd: format!("/iso/{tag}-{idx}"),
+                effective_cwd: format!("/iso/{tag}-{idx}/pkg"),
                 source_cwd: "/work".into(),
                 build_dir: format!("/iso/build-{tag}-{idx}"),
                 worker_session_id: None,
@@ -1952,10 +1971,10 @@ async fn isolated_worker_multiturn_tag_reuse_and_kept_copy_continuation_through_
     assert_eq!(
         asked,
         vec![
-            ("sess_iso_1".into(), "/iso/feat-1".into(), told("turn 1 work")),
-            ("sess_iso_1".into(), "/iso/feat-1".into(), "turn 2 follow-up".into()),
-            ("sess_iso_1".into(), "/iso/feat-1".into(), "turn 3 reuse".into()),
-            ("sess_iso_2".into(), "/iso/feat-1".into(), told("turn 4 continue")),
+            ("sess_iso_1".into(), "/iso/feat-1/pkg".into(), told("turn 1 work")),
+            ("sess_iso_1".into(), "/iso/feat-1/pkg".into(), "turn 2 follow-up".into()),
+            ("sess_iso_1".into(), "/iso/feat-1/pkg".into(), "turn 3 reuse".into()),
+            ("sess_iso_2".into(), "/iso/feat-1/pkg".into(), told("turn 4 continue")),
         ]
     );
 

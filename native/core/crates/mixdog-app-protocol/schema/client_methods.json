@@ -7840,7 +7840,8 @@
         "http",
         "mcp_tool",
         "prompt",
-        "rule"
+        "rule",
+        "other"
       ],
       "type": "string"
     },

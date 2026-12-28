@@ -10,9 +10,9 @@ A person installs a plugin for its skills and its tools. One of its hooks may co
 
 1. **A hook is on to begin with.** This holds for a person's own files and for installed plugins. A plugin's hooks still go with its agents and models (ADR 0035 and ADR 0046). Switching a hook on does not switch its plugin on.
 2. **A repository is somebody else's programs.** Coy asks once for the folder. Until the person says yes nothing in its hooks files decides anything, not even a rule that allows a call or a switch that turns other hooks off. A no holds too. Waiting for an answer is not an error.
-3. **The project answers for its copies.** A task in a worktree and an agent in an isolated copy read the files where they work. The session says which project they belong to. A path in a tool call cannot choose whose answer counts.
-4. **A switch belongs to a name, not a file position.** The name says whose hook it is, the event and a short digest of the matcher and what is to run, before a path is filled in or a program chosen for this computer. The older rules have names too. A switch stays when a plugin goes away.
-5. **Only a person changes the switches.** They have a section of their own in `mixdog-config.json`, outside the agent's setup tool. The next event reads the change, even in a conversation already running. A hook that is off takes no other hook's place when two would run the same program.
+3. **An answer covers one folder and the copies Coy makes of it.** A task in a worktree and an agent in an isolated copy read the hooks where they work. The answer for the source folder counts there. Every other folder needs its own answer, even a subfolder of the original or of a copy.
+4. **A switch belongs to a name, not a file position.** The name includes the source, event and a short digest of the declaration. The digest covers the matcher, type, `if`, `shell`, `platforms` and what runs. It includes the input to an MCP tool and the model and `continueOnBlock` for a prompt. Coy takes it before filling in paths or choosing a program for this computer. For an older `toolBefore` rule it covers the rule except for `enabled`. A switch stays when a plugin goes away.
+5. **The agent's setup tool cannot change the switches.** Coy keeps them in their own section of `mixdog-config.json`. The next event reads the change, even in a conversation already running. A hook that is off takes no other hook's place when two would run the same program.
 
 ## Considered
 

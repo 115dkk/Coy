@@ -24,10 +24,10 @@ const tool = { name: 'edit', arguments: JSON.stringify(args) };
 const callId = 'call_create_file';
 
 // What hooks for Claude Code do: read the call with jq, compare, pipe through a tool and awk, and write below /tmp.
-const hookLine = `input=$(cat)
+const hookLine = String.raw`input=$(cat)
 name=$(jq -r .tool_name <<< "$input")
 if [[ "$name" == edit ]]; then
-  printf '%s one\n%s two\n' "$name" "$name" | sort -r | awk '{print $2}' > /tmp/coy-turn-$$ && cat /tmp/coy-turn-$$ > hook.txt
+  printf '%s one\n%s two\n' "$name" "$name" > /tmp/coy-turn-$$ && cat /tmp/coy-turn-$$ | sort -r | awk '{print $2}' > hook.txt
   rm /tmp/coy-turn-$$
 fi`;
 
@@ -281,7 +281,9 @@ async function check(paths) {
     signal.throwIfAborted();
     assert.equal(requests.filter((r) => r.method === 'POST').length, 2);
     if (values.shell && process.platform === 'win32') {
-      const laidOut = readdirSync(join(paths.dataDir, 'shell'));
+      const laidOut = readdirSync(join(paths.dataDir, 'shell'), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name);
       assert(laidOut.length === 1 && /^[0-9a-f]{12}$/.test(laidOut[0]), `the shell was laid out as ${laidOut}`);
     }
   } catch (error) {

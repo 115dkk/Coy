@@ -158,13 +158,21 @@ impl RunStamps for LateRunStamps {
 
 /// A task and an isolated worker read files in their own checkout, but their project answers for them.
 pub fn hook_project(header: &Header) -> Option<PathBuf> {
+    use mixdog_mcp::hooks::path_key;
+
     let path = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
-    ["workspace", "desktopSession"]
-        .into_iter()
-        .find_map(|key| path(header.get(key)?.get("projectPath")))
-        .or_else(|| path(header.get("hookProjectPath")))
-        .or_else(|| path(header.get("isolatedWorktreeRoot")).and_then(|_| path(header.get(super::prompt_rebuild::ISOLATED_SOURCE_CWD))))
-        .or_else(|| path(header.get("cwd")))
+    if let Some(project) = ["workspace", "desktopSession"].into_iter().find_map(|key| path(header.get(key)?.get("projectPath"))) {
+        return Some(project);
+    }
+    let cwd = path(header.get("cwd"))?;
+    if let Some(stamp) = header.get("hookProject")
+        && let Some(folder) = path(stamp.get("cwd"))
+        && path_key(&folder) == path_key(&cwd)
+        && let Some(project) = path(stamp.get("path"))
+    {
+        return Some(project);
+    }
+    Some(cwd)
 }
 
 /// `hookCommonPayload`'s permission mode and effort for a session header: the mode is
@@ -551,6 +559,19 @@ mod tests {
         assert_eq!(hook_project(&task), Some(PathBuf::from("/old")));
         task.shift_remove("desktopSession");
         assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub")));
+    }
+
+    #[test]
+    fn hook_project_expires_when_a_fork_changes_folder() {
+        let mut agent = header(&[
+            ("cwd", json!("/copy")),
+            ("hookProject", json!({"path":"/main","cwd":"/copy"})),
+            ("isolatedWorktreeRoot", json!("/copy")),
+            ("isolatedSourceCwd", json!("/main")),
+        ]);
+        assert_eq!(hook_project(&agent), Some(PathBuf::from("/main")));
+        agent.insert("cwd".into(), json!("/copy/sub"));
+        assert_eq!(hook_project(&agent), Some(PathBuf::from("/copy/sub")));
     }
 
     #[test]

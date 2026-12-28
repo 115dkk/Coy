@@ -14,6 +14,7 @@ use std::time::UNIX_EPOCH;
 
 use mixdog_rt::InLane;
 use mixdog_rt::MaintenanceIo;
+use serde_json::Map;
 use serde_json::Value;
 use sha2::Digest;
 use sha2::Sha256;
@@ -145,12 +146,6 @@ enum ContentStamp {
     Error,
 }
 
-impl ContentStamp {
-    fn matches(self, other: Self) -> bool {
-        !matches!(self, Self::Error) && self == other
-    }
-}
-
 fn read_content_stamp(path: &Path) -> (ContentStamp, Option<Vec<u8>>) {
     match mixdog_statefile::read_content(path) {
         Ok(Some(bytes)) => (ContentStamp::Present(sha256_bytes(&bytes)), Some(bytes)),
@@ -240,9 +235,47 @@ fn read_merges_fast(path: &Path) -> Merges {
 #[derive(Debug)]
 pub(crate) struct NeedsRecovery(PathBuf);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Settings {
+    NotYetCreated,
+    Readable,
+    Unreadable,
+}
+
+#[derive(Clone)]
 struct CachedControls {
     stamps: [ContentStamp; 3],
+    settings: Settings,
     controls: Arc<Controls>,
+}
+
+impl CachedControls {
+    fn read(data_dir: &Path, previous: Option<&Self>, adopted: &Map<String, Value>) -> Self {
+        // Coy writes the first. The others are the person's, by hand, for the projects they trust.
+        let read = [mixdog_core_files::CONFIG_FILE, "config.json", "settings.json"].map(|name| read_content_stamp(&data_dir.join(name)));
+        let stamps = [read[0].0, read[1].0, read[2].0];
+        if let Some(cached) = previous
+            && cached.stamps == stamps
+        {
+            return cached.clone();
+        }
+        let by_hand = [read[1].1.as_deref(), read[2].1.as_deref()];
+        let parsed = read[0].1.as_deref().and_then(|bytes| mixdog_statefile::parse_json_text(bytes).ok());
+        let (settings, controls) = if let Some(Value::Object(doc)) = parsed {
+            (Settings::Readable, Arc::new(Controls::read(&doc, by_hand)))
+        } else if let Some(cached) = previous.filter(|c| c.settings != Settings::NotYetCreated) {
+            // Keep the whole choice, including a no that overrides a handwritten yes, until an object reads again.
+            (Settings::Unreadable, Arc::clone(&cached.controls))
+        } else if !adopted.is_empty() {
+            (Settings::Unreadable, Arc::new(Controls::read(adopted, by_hand)))
+        } else if stamps[0] == ContentStamp::Missing {
+            (Settings::NotYetCreated, Arc::new(Controls::read(adopted, by_hand)))
+        } else {
+            // No readable settings yet: the broken file could hold a no for any handwritten yes.
+            (Settings::Unreadable, Arc::new(Controls::default()))
+        };
+        Self { stamps, settings, controls }
+    }
 }
 
 struct CachedRegistry {
@@ -264,18 +297,8 @@ impl SourceCache {
     }
 
     fn controls(&mut self, data_dir: &Path) -> Arc<Controls> {
-        // Coy writes the first. The others are the person's, by hand, for the projects they trust.
-        let read = [mixdog_core_files::CONFIG_FILE, "config.json", "settings.json"].map(|name| read_content_stamp(&data_dir.join(name)));
-        let stamps = [read[0].0, read[1].0, read[2].0];
-        if let Some(cached) = &self.switches
-            && cached.stamps.iter().zip(stamps).all(|(then, now)| then.matches(now))
-        {
-            return Arc::clone(&cached.controls);
-        }
-        let controls = Arc::new(Controls::read(read[0].1.as_deref(), [read[1].1.as_deref(), read[2].1.as_deref()]));
-        let whole = !stamps.iter().any(|stamp| matches!(stamp, ContentStamp::Error));
-        self.switches = whole.then(|| CachedControls { stamps, controls: Arc::clone(&controls) });
-        controls
+        let cached = CachedControls::read(data_dir, self.switches.as_ref(), &Map::new());
+        Arc::clone(&self.switches.insert(cached).controls)
     }
 
     fn plugins(&mut self, data_dir: &Path) -> Result<Vec<RegisteredPlugin>, NeedsRecovery> {
@@ -722,18 +745,19 @@ pub fn inspect_config(data_dir: &Path, cwd: &Path, env_file: Option<&Path>, prev
 }
 
 pub fn load_config(lane: &InLane<MaintenanceIo>, data_dir: &Path, cwd: &Path, env_file: Option<&Path>, previous: Option<Arc<HookConfig>>) -> Loaded {
-    load_project(lane, data_dir, cwd, cwd, env_file, previous)
+    load_project(lane, &Mutex::new(SourceCache::default()), data_dir, cwd, cwd, env_file, previous)
 }
 
 pub(super) fn load_project(
     lane: &InLane<MaintenanceIo>,
+    sources: &Mutex<SourceCache>,
     data_dir: &Path,
     cwd: &Path,
     project: &Path,
     env_file: Option<&Path>,
     previous: Option<Arc<HookConfig>>,
 ) -> Loaded {
-    let controls = SourceCache::default().controls(data_dir);
+    let controls = sources.lock().unwrap_or_else(|e| e.into_inner()).controls(data_dir);
     let folder = controls.folder(project);
     let plugins = if env_file.is_none() { read_registry(lane, data_dir) } else { Vec::new() };
     let entries = entries_for(data_dir, cwd, env_file, &plugins, folder.answer);
@@ -768,11 +792,29 @@ pub fn project_names(lane: &InLane<MaintenanceIo>, data_dir: &Path, project: &Pa
 
 /// A list is a read, not an event: it neither runs a handler nor announces another change.
 pub fn list(lane: &InLane<MaintenanceIo>, data_dir: &Path, location: Option<(&Path, &Path)>, agents: &crate::agent_plugins::ExtensionAgents) -> HooksList {
+    list_with_settings(lane, data_dir, location, agents, &Map::new())
+}
+
+/// Prefer current choices on disk, falling back to the daemon's adopted settings if the file no longer reads.
+pub fn list_with_settings(
+    lane: &InLane<MaintenanceIo>,
+    data_dir: &Path,
+    location: Option<(&Path, &Path)>,
+    agents: &crate::agent_plugins::ExtensionAgents,
+    adopted: &Map<String, Value>,
+) -> HooksList {
     let env = std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from);
     let (cwd, project) = location.unwrap_or((data_dir, data_dir));
     let mut cache = SourceCache::default();
-    let controls = cache.controls(data_dir);
+    let CachedControls { controls, settings, .. } = CachedControls::read(data_dir, None, adopted);
     let mut catalog = Catalog::new(&controls, location.map(|(_, p)| p), agents);
+    if settings == Settings::Unreadable {
+        let path = data_dir.join(mixdog_core_files::CONFIG_FILE);
+        catalog.problems.push(HookProblem {
+            file: std::path::absolute(&path).unwrap_or(path).display().to_string(),
+            text: "This file cannot be read. The last choices that could be read still count.".into(),
+        });
+    }
     let mut plugins = if env.is_none() {
         cache.plugins(data_dir).unwrap_or_else(|NeedsRecovery(path)| {
             catalog.problems.push(HookProblem { file: path.display().to_string(), text: "The plugin registry could not be read.".into() });

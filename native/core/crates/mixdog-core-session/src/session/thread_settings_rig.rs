@@ -245,7 +245,25 @@ impl HostRuntime for Runtime {
         LeadActivity { turn_running: super::agent_registry::LiveSessions::running(&*self.directory, id), ..LeadActivity::default() }
     }
     fn live_sessions(&self) -> Vec<LiveSession> {
-        Vec::new()
+        // Let the workspace host move the idle workers loaded alongside their Lead.
+        self.directory
+            .loaded_handles()
+            .into_iter()
+            .filter_map(|handle| {
+                let header = handle.header_snapshot();
+                let text = |key: &str| header.get(key).and_then(Value::as_str).map(str::to_owned);
+                let owner = text("owner").filter(|owner| mixdog_store::agent_mode::is_agent_owner_text(owner))?;
+                Some(LiveSession {
+                    id: handle.id.as_str().to_owned(),
+                    cwd: text("cwd"),
+                    closed: header.get("closed") == Some(&Value::Bool(true)),
+                    owner: Some(owner),
+                    owner_session_id: text("ownerSessionId"),
+                    parent_session_id: text("parentSessionId"),
+                    ..LiveSession::default()
+                })
+            })
+            .collect()
     }
     async fn stored_consumers(&self) -> Result<Vec<LiveSession>, ScmFailure> {
         Ok(Vec::new())

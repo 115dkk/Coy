@@ -21,6 +21,7 @@ pub enum HookKind {
     McpTool,
     Prompt,
     Rule,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

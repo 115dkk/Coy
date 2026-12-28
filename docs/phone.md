@@ -116,7 +116,7 @@ These stay on the PC: which phones may connect, signing in to a provider, adding
 
 ## Switch hooks off
 
-[Hooks](hooks.md) are programs that run on the PC by themselves at certain moments, such as before a tool runs. If one of them refuses what the agent does, or costs a call to a model each time, you can stop it from the phone. Open **Settings of this computer** and tap **Hooks**. The first switch is for all of them. Below it stand your own hooks, those of each plugin and those of a project. Tap a hook to see the whole line that runs. A change counts from the next event on, also in a conversation that is running.
+[Hooks](hooks.md) are programs that run on the PC by themselves at certain moments, such as before a tool runs. If one of them refuses what the agent does, or costs a call to a model each time, you can stop it from the phone. Open **Settings of this computer** and tap **Hooks**. The first switch is for all of them. Below it stand your own hooks, those of each plugin and those of a project. Tap a hook to see the whole line that runs. A change counts from the next event on, even in an open conversation. The agent's setup tool cannot change these switches.
 
 The page begins with the project of the conversation that you were in during the last hour. Tap its name to choose another. A switch in grey is on, but the hook does not run: its folder waits for your answer, for example, or it is for another operating system.
 

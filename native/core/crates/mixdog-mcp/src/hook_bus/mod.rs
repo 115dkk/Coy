@@ -441,9 +441,12 @@ impl HookBus {
                 Ok(FastLoad::NeedsRecovery(_)) => {
                     let (data_dir, cwd_rec, env_rec) = (self.data_dir.clone(), key.cwd.clone(), key.env_file.clone());
                     let project = key.project.clone();
+                    let sources_for_recovery = Arc::clone(&sources);
                     let job = self
                         .maintenance
-                        .submit(&CancellationToken::new(), move |lane| config::load_project(lane, &data_dir, &cwd_rec, &project, env_rec.as_deref(), previous))
+                        .submit(&CancellationToken::new(), move |lane| {
+                            config::load_project(lane, &sources_for_recovery, &data_dir, &cwd_rec, &project, env_rec.as_deref(), previous)
+                        })
                         .map_err(|_| "the hooks configuration could not be read: the maintenance lane is full".to_owned());
                     let recovered = match job {
                         Ok(job) => job.await.map_err(|e| format!("the hooks configuration could not be read: {e:?}")),

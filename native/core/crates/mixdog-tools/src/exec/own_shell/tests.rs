@@ -1,6 +1,6 @@
 use super::*;
 
-const MANIFEST: &str = r#"{"id":"a-1","links":{"bash":["sh"],"winuxcmd":["cat","sha256sum"]}}"#;
+const MANIFEST: &str = r#"{"id":"a-1","links":{"bash":["sh"],"winuxcmd":["cat","grep","sha256sum"]}}"#;
 
 fn package() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -58,7 +58,7 @@ fn two_cores_publish_one_complete_shell() {
         assert_eq!(first.join().unwrap(), second);
         assert_eq!(identity(&second.bash), identity(&second.bin.join("sh.exe")));
     });
-    assert_eq!(links.into_inner(), 3);
+    assert_eq!(links.into_inner(), 4);
 }
 
 #[test]
@@ -159,4 +159,35 @@ fn a_link_cannot_redirect_cleanup() {
     assert!(own_shell(&shipped, &data).is_err());
     prune(&root, &root.join("other"), SystemTime::now() + DAY * 2);
     assert_eq!(fs::read_to_string(&Unlaned, shipped.join("shell.json")).unwrap(), MANIFEST);
+}
+
+#[test]
+fn the_next_core_repairs_a_missing_grep() {
+    let (_dir, shipped, data) = package();
+    let start = || ShellLayout::new(shipped.clone(), data.clone()).get().unwrap().unwrap();
+    let shell = start();
+    let grep = shell.bin.join("grep.exe");
+    fs::remove_file(&Unlaned, &grep).unwrap();
+    assert_eq!(start(), shell);
+    assert_eq!(fs::read(&Unlaned, &grep).unwrap(), b"winuxcmd");
+    fs::remove_file(&Unlaned, &grep).unwrap();
+    fs::write(&Unlaned, &grep, "short").unwrap();
+    assert_eq!(start(), shell);
+    assert_eq!(fs::read(&Unlaned, grep).unwrap(), b"winuxcmd");
+}
+
+#[test]
+fn a_failed_layout_retries_after_five_minutes() {
+    let (_dir, shipped, data) = package();
+    let layout = ShellLayout::new(shipped.clone(), data.clone());
+    let program = shipped.join("usr/bin/awk.exe");
+    fs::remove_file(&Unlaned, &program).unwrap();
+    let start = Instant::now();
+    let at = |seconds| layout.get_with_clock(|| start + Duration::from_secs(seconds));
+    let first = at(0).unwrap_err();
+    fs::write(&Unlaned, program, "awk").unwrap();
+    let cached = at(299).unwrap_err();
+    assert_eq!(cached.kind(), first.kind());
+    assert_eq!(cached.to_string(), first.to_string());
+    assert!(at(300).unwrap().is_some());
 }

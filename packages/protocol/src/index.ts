@@ -2547,7 +2547,7 @@ export type Hook = { name: string, source: HookSource, event: string, matcher: s
 
 export type HookFolder = { path: string, answer: FolderAnswer, hooks: number, };
 
-export type HookKind = "command" | "http" | "mcp_tool" | "prompt" | "rule";
+export type HookKind = "command" | "http" | "mcp_tool" | "prompt" | "rule" | "other";
 
 export type HookProblem = { file: string, text: string, };
 

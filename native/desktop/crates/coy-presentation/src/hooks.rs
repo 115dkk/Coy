@@ -100,7 +100,7 @@ impl Runs {
     fn read(hook: &Hook) -> Runs {
         let line = hook.runs.trim().to_owned();
         match hook.kind {
-            HookKind::Command => Runs::Program(line),
+            HookKind::Command | HookKind::Other => Runs::Program(line),
             HookKind::Http => Runs::Address(line),
             HookKind::McpTool => Runs::Tool(line),
             HookKind::Prompt => Runs::Question(line),

@@ -73,10 +73,11 @@ impl Service {
     async fn list(&self, req: &CoreRequest, location: Option<(PathBuf, PathBuf)>) -> Result<HooksList, CoreError> {
         let data = self.config.path().parent().ok_or_else(|| failed("hooks", "The data folder is missing."))?.to_owned();
         let agents = ExtensionAgents::of(&self.config.agent());
+        let adopted = self.config.full();
         let root = data.clone();
         let mut list = on_lane_wait(self.io, &req.ctx.cancel, move |lane| {
             let at = location.as_ref().map(|(cwd, project)| (cwd.as_path(), project.as_path()));
-            mixdog_mcp::hook_bus::config::list(lane, &root, at, &agents)
+            mixdog_mcp::hook_bus::config::list_with_settings(lane, &root, at, &agents, &adopted)
         })
         .await?;
         if list.hooks.iter().any(|row| row.source.id.is_some()) {
@@ -104,13 +105,12 @@ impl Service {
         Ok(HooksFolder { folder: list.folder, hooks })
     }
 
-    async fn known(&self, req: &CoreRequest, project: &Path) -> Result<Vec<String>, CoreError> {
+    async fn known(&self, req: &CoreRequest, project: &Path, include_tasks: bool) -> Result<Vec<String>, CoreError> {
         let mut locations = vec![project.to_owned()];
-        // A card can describe a task checkout whose declarations do not exist in the original checkout.
-        for id in self.directory.loaded_ids() {
-            if let Some(header) =
-                self.directory.loaded_fields(&id, &["workspace", "desktopSession", "cwd", "hookProjectPath", "isolatedWorktreeRoot", "isolatedSourceCwd"])
-            {
+        // A card can describe a task checkout. The page only shows the project's own folder.
+        let tasks = if include_tasks { self.directory.loaded_ids() } else { Vec::new() };
+        for id in tasks {
+            if let Some(header) = self.directory.loaded_fields(&id, &["workspace", "desktopSession", "cwd", "hookProject"]) {
                 let common = common_of_header(&header);
                 if let (Some(owner), Some(cwd)) = (common.project, common.session_cwd)
                     && mixdog_mcp::hooks::path_key(&owner) == mixdog_mcp::hooks::path_key(project)
@@ -138,12 +138,12 @@ impl Service {
             "hooks/answerFolder" => {
                 let params: HooksAnswerFolderParams = decode(req)?;
                 let folder = path(params.path)?;
-                let known = if params.run == Some(true) { self.known(req, &folder).await? } else { Vec::new() };
+                let known = if params.run == Some(true) { self.known(req, &folder, true).await? } else { Vec::new() };
                 Change::Answer { path: folder.display().to_string(), run: params.run, known }
             }
             "hooks/markSeen" => {
                 let folder = path(decode::<HooksMarkSeenParams>(req)?.path)?;
-                Change::Seen { path: folder.display().to_string(), known: self.known(req, &folder).await? }
+                Change::Seen { path: folder.display().to_string(), known: self.known(req, &folder, false).await? }
             }
             other => return Err(wrong_method("hooks", other)),
         };
@@ -178,6 +178,35 @@ mod tests {
     use super::*;
     use mixdog_core_api::domain::mock::MockProcessManager;
     use mixdog_core_base::support::testing::{request, scopes, value, with_op};
+
+    #[tokio::test]
+    async fn broken_settings_show_the_adopted_choices_and_a_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let file = data.join(mixdog_core_config::user_data::CONFIG_FILE);
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+        let (config, _) = Config::open(&file, Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
+        let rig = mixdog_core_session::session::testing::Rig::new();
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let bus = HookBus::new(data.into(), tokens.maintenance_io, Arc::new(MockProcessManager::default()), None, None, None, None);
+        let service = Service::new(config, directory, &bus, scopes(data, "config").await, tokens.maintenance_io, tokens.interactive_io);
+        let page = async || value(&service, request("hooks/list", json!({}), None)).await.unwrap();
+        assert_eq!(page().await["problems"], json!([]));
+        hooks::apply(&service.config, Change::All { on: false }).await.unwrap();
+        let saved = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "").unwrap();
+        for _ in 0..2 {
+            let list = page().await;
+            assert_eq!(list["allOff"], true);
+            assert_eq!(list["problems"], json!([{"file":file,"text":"This file cannot be read. The last choices that could be read still count."}]));
+            if file.exists() {
+                std::fs::remove_file(&file).unwrap();
+            }
+        }
+        std::fs::write(&file, saved).unwrap();
+        assert_eq!(page().await["problems"], json!([]));
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_folder_is_answered_once_even_when_the_task_adds_a_hook() {
@@ -218,8 +247,27 @@ mod tests {
         assert_eq!(view["hooks"][0]["isNew"], false);
         assert_eq!(view["hooks"][1]["isNew"], true);
         assert!(view["hooks"][1]["silent"].is_null());
+        std::fs::create_dir_all(project.join(".coy")).unwrap();
+        let own = project.join(".coy/hooks.json");
+        std::fs::write(&own, r#"{"toolBefore":[{"action":"allow"}]}"#).unwrap();
+        let page = async || value(&service, request("hooks/list", json!({"projectPath":project}), None)).await.unwrap();
+        assert_eq!(page().await["hooks"][0]["isNew"], true);
         change("hooks/markSeen", json!({"path":project}), 2).await;
+        assert_eq!(page().await["hooks"][0]["isNew"], false);
+        assert_eq!(card().await["hooks"][0]["isNew"], false, "keep what the card already showed");
+        assert_eq!(card().await["hooks"][1]["isNew"], true, "the page did not show the task's new hook");
+        std::fs::remove_file(&own).unwrap();
+        change("hooks/answerFolder", json!({"path":project,"run":true}), 6).await;
         assert_eq!(card().await["hooks"][1]["isNew"], false);
+        std::fs::write(&own, r#"{"toolBefore":[{"action":"allow"}]}"#).unwrap();
+        assert_eq!(page().await["hooks"][0]["isNew"], false, "an answer keeps names that are absent now");
+        let sub = task.join("vendor/x");
+        std::fs::create_dir_all(sub.join(".coy")).unwrap();
+        std::fs::copy(&file, sub.join(".coy/hooks.json")).unwrap();
+        let agent = json!({"cwd":sub,"hookProject":{"path":project,"cwd":task},"isolatedWorktreeRoot":task,"isolatedSourceCwd":project});
+        service.directory.create_with_id("agent".into(), agent.as_object().unwrap().clone(), json!({})).await.unwrap();
+        let question = value(&service, request("hooks/folder", json!({"threadId":"agent"}), None)).await.unwrap();
+        assert_eq!(question["folder"], json!({"path":sub,"answer":"none","hooks":2}));
         change("hooks/setSwitch", json!({"name":view["hooks"][1]["name"],"on":false}), 3).await;
         assert_eq!(card().await["hooks"][1]["on"], false);
         change("hooks/setAll", json!({"on":false}), 4).await;

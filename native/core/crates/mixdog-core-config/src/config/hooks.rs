@@ -28,6 +28,15 @@ fn folder<'a>(section: &'a mut Map<String, Value>, path: &str) -> Result<&'a mut
     object(folders, stored.as_deref().unwrap_or(path))
 }
 
+fn remember(entry: &mut Map<String, Value>, mut known: Vec<String>) {
+    if let Some(previous) = entry.get("known").and_then(Value::as_array) {
+        known.extend(previous.iter().filter_map(Value::as_str).map(str::to_owned));
+    }
+    known.sort_unstable();
+    known.dedup();
+    entry.insert("known".into(), json!(known));
+}
+
 pub async fn apply(config: &Config, change: Change) -> Result<(), ConfigError> {
     config
         .update(move |doc| {
@@ -48,7 +57,11 @@ pub async fn apply(config: &Config, change: Change) -> Result<(), ConfigError> {
                     let entry = folder(section, &path)?;
                     if let Some(run) = run {
                         entry.insert("run".into(), json!(run));
-                        entry.insert("known".into(), json!(known));
+                        if run {
+                            remember(entry, known);
+                        } else {
+                            entry.insert("known".into(), json!(known));
+                        }
                     } else {
                         entry.shift_remove("run");
                         entry.shift_remove("known");
@@ -59,7 +72,7 @@ pub async fn apply(config: &Config, change: Change) -> Result<(), ConfigError> {
                     }
                 }
                 Change::Seen { path, known } => {
-                    folder(section, &path)?.insert("known".into(), json!(known));
+                    remember(folder(section, &path)?, known);
                 }
             }
             Ok(())

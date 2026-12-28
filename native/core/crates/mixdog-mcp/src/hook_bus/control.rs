@@ -21,16 +21,14 @@ pub(super) struct Controls {
 
 impl Controls {
     /// `settings` is the file that Coy writes; `by_hand` are those in which a person may have listed trusted projects.
-    pub fn read(settings: Option<&[u8]>, by_hand: [Option<&[u8]>; 2]) -> Self {
+    pub fn read(settings: &serde_json::Map<String, Value>, by_hand: [Option<&[u8]>; 2]) -> Self {
         let mut trusted = HashSet::new();
-        for bytes in by_hand.into_iter().chain([settings]).flatten() {
+        for bytes in by_hand.into_iter().flatten() {
             crate::hooks::collect_trusted_projects_bytes(bytes, &mut trusted);
         }
-        let section = settings
-            .and_then(|bytes| mixdog_statefile::parse_json_text(bytes).ok())
-            .and_then(|mut doc| doc.get_mut("hooks").map(Value::take))
-            .unwrap_or_default();
-        let stamp = digest(&section);
+        crate::hooks::collect_trusted_projects(settings, &mut trusted);
+        let section = settings.get("hooks").cloned().unwrap_or_default();
+        let stamp = digest(section.clone());
         let mut folders = HashMap::new();
         for (path, entry) in section["folders"].as_object().into_iter().flatten() {
             let known = entry["known"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
@@ -66,8 +64,7 @@ pub(super) struct FolderChoice<'a> {
     known: Option<&'a HashSet<String>>,
 }
 
-fn digest(raw: &Value) -> String {
-    let mut canonical = raw.clone();
+fn digest(mut canonical: Value) -> String {
     canonical.sort_all_objects();
     mixdog_js::hex_encode(&Sha256::digest(canonical.to_string().as_bytes()))
 }
@@ -76,11 +73,11 @@ fn identity(raw: &Value, matcher: Option<&str>) -> Value {
     let action = match raw["type"].as_str().map(str::trim) {
         Some("command") => json!([raw["command"], raw["args"], raw["commandWindows"], raw["command_windows"]]),
         Some("http") => raw["url"].clone(),
-        Some("mcp_tool") => json!([raw["server"], raw["tool"]]),
-        Some("prompt") => raw["prompt"].clone(),
+        Some("mcp_tool") => json!([raw["server"], raw["tool"], raw["input"]]),
+        Some("prompt") => json!([raw["prompt"], raw["model"], raw["continueOnBlock"]]),
         _ => Value::Null,
     };
-    json!([matcher, raw["type"], action, raw["platforms"]])
+    json!([matcher, raw["type"], raw["if"], raw["shell"], action, raw["platforms"]])
 }
 
 pub(super) fn name(entry: &HookConfigEntry, project: &str, event: &str, matcher: Option<&str>, raw: &Value, rule: bool) -> String {
@@ -90,7 +87,15 @@ pub(super) fn name(entry: &HookConfigEntry, project: &str, event: &str, matcher:
         SourceType::Project => format!("project:{project}"),
         SourceType::Plugin => format!("plugin:{}", entry.plugin_id.as_deref().unwrap_or_default()),
     };
-    let hash = if rule { digest(raw) } else { digest(&identity(raw, matcher)) };
+    let hash = if rule {
+        let mut rule = raw.clone();
+        if let Some(fields) = rule.as_object_mut() {
+            fields.shift_remove("enabled");
+        }
+        digest(rule)
+    } else {
+        digest(identity(raw, matcher))
+    };
     format!("{source}/{event}/{}", &hash[..12])
 }
 
@@ -105,14 +110,14 @@ fn endpoint(url: &str) -> String {
     format!("{scheme}://{host}{path}")
 }
 
-fn description(raw: &Value, rule: bool) -> Option<(HookKind, String)> {
+fn description(raw: &Value, rule: bool) -> (HookKind, String) {
     let text = |key: &str| raw[key].as_str().unwrap_or_default();
     if rule {
         let subject = rules::Subject { name: "", args: &Value::Null, cwd: "" };
         let action = rules::decision_from_rule(raw, &subject).action;
-        return Some((HookKind::Rule, action.into()));
+        return (HookKind::Rule, action.into());
     }
-    Some(match text("type").trim() {
+    match text("type").trim() {
         "command" => {
             let args = raw["args"].as_array().into_iter().flatten().filter_map(Value::as_str);
             (HookKind::Command, std::iter::once(text("command")).chain(args).collect::<Vec<_>>().join(" "))
@@ -120,8 +125,8 @@ fn description(raw: &Value, rule: bool) -> Option<(HookKind, String)> {
         "http" => (HookKind::Http, endpoint(text("url"))),
         "mcp_tool" => (HookKind::McpTool, format!("{} {}", text("server"), text("tool"))),
         "prompt" => (HookKind::Prompt, text("prompt").chars().take(200).collect()),
-        _ => return None,
-    })
+        other => (HookKind::Other, other.into()),
+    }
 }
 
 /// Used only by inspection. The event path never builds display strings or reads switched-off plugins.
@@ -168,10 +173,10 @@ impl<'a> Catalog<'a> {
             if !self.seen.insert(name.clone()) {
                 return;
             }
-            let Some((kind, runs)) = description(raw, rule) else {
+            let (kind, runs) = description(raw, rule);
+            if kind == HookKind::Other {
                 self.problems.push(HookProblem { file: entry.path.display().to_string(), text: "This hook has an unsupported type.".into() });
-                return;
-            };
+            }
             let on = self.controls.section["off"][&name] != true;
             let silent = if !on {
                 None

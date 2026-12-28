@@ -820,6 +820,62 @@ async fn an_off_hook_does_not_replace_an_equal_one_or_reappear_as_a_fallback_rul
 }
 
 #[tokio::test]
+async fn broken_settings_keep_switches_until_repaired() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    let file = data.join(mixdog_core_files::CONFIG_FILE);
+    std::fs::write(data.join("hooks.json"), r#"{"toolBefore":[{"action":"deny"}]}"#).unwrap();
+    std::fs::write(&file, r#"{"hooks":{"allOff":true}}"#).unwrap();
+    assert!(rig.call("s").await.is_none());
+    for bad in ["", "{", "[]", "null"] {
+        std::fs::write(&file, bad).unwrap();
+        assert!(rig.call("s").await.is_none(), "settings: {bad:?}");
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::create_dir(&file).unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::write(&file, "{}").unwrap();
+    assert!(rig.call("s").await.is_some());
+}
+
+#[tokio::test]
+async fn missing_settings_allow_handwritten_trust_only_until_a_broken_file_appears() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    let file = data.join(mixdog_core_files::CONFIG_FILE);
+    std::fs::create_dir(data.join(".coy")).unwrap();
+    std::fs::write(data.join(".coy/hooks.json"), r#"{"toolBefore":[{"action":"deny"}]}"#).unwrap();
+    std::fs::write(data.join("settings.json"), json!({"trustedProjects":[data]}).to_string()).unwrap();
+    assert!(rig.call("s").await.is_some());
+    std::fs::write(&file, "[]").unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::remove_file(&file).unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::write(data.join("hooks.json"), r#"{"toolBefore":[{"action":"ask"}]}"#).unwrap();
+    assert_eq!(rig.call("s").await.unwrap().action, "ask");
+}
+
+#[tokio::test]
+async fn broken_settings_do_not_let_handwritten_trust_override_a_no_or_a_cold_start() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    let file = data.join(mixdog_core_files::CONFIG_FILE);
+    std::fs::create_dir(data.join(".coy")).unwrap();
+    std::fs::write(data.join(".coy/hooks.json"), r#"{"toolBefore":[{"action":"deny"}]}"#).unwrap();
+    std::fs::write(data.join("config.json"), json!({"trustedProjects":[data]}).to_string()).unwrap();
+    std::fs::write(&file, "{").unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::write(&file, json!({"hooks":{"folders":{(data.to_string_lossy()):{"run":false}}}}).to_string()).unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::write(&file, "").unwrap();
+    assert!(rig.call("s").await.is_none());
+    std::fs::write(&file, "{}").unwrap();
+    assert!(rig.call("s").await.is_some());
+}
+
+#[tokio::test]
 async fn a_projects_answer_covers_the_session_subfolder_not_a_tool_chosen_folder() {
     let rig = Rig::new();
     let project = rig.dir.path().join("main");
@@ -878,7 +934,7 @@ async fn the_name_is_of_the_declaration_not_the_installation_or_its_order() {
     let hash = name.strip_prefix("plugin:guard/PreToolUse/").unwrap();
     assert!(hash.len() == 12 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
     command["timeout"] = json!(90);
-    command["if"] = json!("read");
+    command["statusMessage"] = json!("checking");
     rig.plugin(".claude-plugin/plugin.json", &[http, command.clone()]);
     let root = data.join("plugins/new-version");
     std::fs::rename(data.join("plugins/guard"), &root).unwrap();
@@ -889,6 +945,56 @@ async fn the_name_is_of_the_declaration_not_the_installation_or_its_order() {
     command["command"] = json!("another");
     rig.plugin(".claude-plugin/plugin.json", &[command]);
     assert_ne!(listed(&rig, data, data).await["hooks"][0]["name"], name);
+}
+
+#[tokio::test]
+async fn distinct_hook_actions_have_independent_switches() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    let command = refusing("still running");
+    let prompt = json!({"type":"prompt","prompt":"check"});
+    for (second, key, value) in [
+        (command.clone(), "if", json!("read")),
+        (command, "shell", json!(if cfg!(windows) { "bash" } else { "powershell" })),
+        (json!({"type":"mcp_tool","server":"guard","tool":"check"}), "input", json!({"path":"a"})),
+        (prompt.clone(), "model", json!("other")),
+        (prompt, "continueOnBlock", json!(true)),
+    ] {
+        let mut first = second.clone();
+        first[key] = value;
+        rig.own("PreToolUse", &[first, second]);
+        let view = listed(&rig, data, data).await;
+        let rows = view["hooks"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{key}");
+        let off = rows[0]["name"].as_str().unwrap();
+        let other = rows[1]["name"].as_str().unwrap();
+        let set = |off: Value| std::fs::write(data.join(mixdog_core_files::CONFIG_FILE), json!({"hooks":{"off":off}}).to_string()).unwrap();
+        set(json!({off:true}));
+        // The command refuses. The prompt and MCP tool have no runner here, so either one also refuses.
+        assert!(rig.refusal("s").await.is_some(), "{key}");
+        set(json!({off:true,other:true}));
+        assert!(rig.call("s").await.is_none(), "{key}");
+    }
+}
+
+#[tokio::test]
+async fn unsupported_hooks_can_be_switched_off_without_hiding_the_problem() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    rig.own("PreToolUse", &[json!({"type":"agent"}), json!({"type":"future"}), json!({"command":"ignored"})]);
+    let view = listed(&rig, data, data).await;
+    let rows = view["hooks"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["kind"], "other");
+    assert_eq!(rows[0]["runs"], "agent");
+    assert_eq!(rows[1]["runs"], "future");
+    assert!(rig.refusal("s").await.is_some());
+    let off = json!({(rows[0]["name"].as_str().unwrap()):true,(rows[1]["name"].as_str().unwrap()):true});
+    std::fs::write(data.join(mixdog_core_files::CONFIG_FILE), json!({"hooks":{"off":off}}).to_string()).unwrap();
+    assert!(rig.call("s").await.is_none());
+    let view = listed(&rig, data, data).await;
+    assert_eq!(view["problems"].as_array().unwrap().len(), 2);
+    assert_eq!(view["hooks"][0]["on"], false);
 }
 
 #[tokio::test]

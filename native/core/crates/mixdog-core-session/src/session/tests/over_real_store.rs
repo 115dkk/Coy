@@ -85,6 +85,29 @@ async fn a_fork_is_placed_where_the_desktop_places_an_heir() {
     assert_eq!(into["cwd"], "/repo/.wt/feat");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_root_fork_keeps_the_hook_project_bound_to_the_original_cwd() {
+    let rig = Rig::new();
+    let directory = SessionDirectory::new(rig.deps());
+    let id = ThreadId::from("sess_isolated");
+    let pair = json!({ "path": "/project", "cwd": "/copy" });
+    let header = json!({
+        "owner": "agent", "ownerSessionId": "sess_parent", "visibility": "agent-only",
+        "cwd": "/copy", "isolatedSourceCwd": "/project", "hookProject": pair,
+    });
+    directory.create_with_id(id.clone(), header.as_object().unwrap().clone(), json!({})).await.expect("source");
+    let source = directory.handle(&id).expect("loaded");
+    give_conversation(&source).await;
+    let fork = fork_of(&directory, &source, "fork-copy", json!({})).await;
+    let heir = rig.store.stored_header(&fork.id).expect("durable fork");
+    assert!(mixdog_store::summary::is_root_lead_session(&heir));
+    assert!(heir.get("isolatedSourceCwd").is_none());
+    // Memory belongs to the new Lead, but the copy still uses its project's hook answer. Keeping the pair is safe:
+    // it counts only while the fork's cwd matches the stamped cwd, never as permission for a different folder.
+    assert_eq!(heir["cwd"], "/copy");
+    assert_eq!(heir.get("hookProject"), Some(&pair));
+}
+
 /// `notification-bus.test.mjs` "a queued completion wakes its owner session" and
 /// `ask-queue.mjs:87-101`: the completion is the woken turn's input, a task-notification row.
 #[tokio::test(start_paused = true)]
