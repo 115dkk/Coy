@@ -16,6 +16,9 @@ pub(super) struct Piece {
     pub through: Option<ItemId>,
     pub digest: String,
     pub working: bool,
+    /// What went on when the question was asked ([`super::record::pending`]). Kept, for what was once sent stays as it was.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub now: String,
     #[serde(flatten)]
     extra: Map<String, Value>,
 }
@@ -30,8 +33,8 @@ pub(super) struct Exchange {
 }
 
 impl Exchange {
-    pub fn new(view: SideExchange, working: bool) -> Self {
-        Self { view, piece: Piece { working, ..Piece::default() }, extra: Map::new() }
+    pub fn new(view: SideExchange, working: bool, now: String) -> Self {
+        Self { view, piece: Piece { working, now, ..Piece::default() }, extra: Map::new() }
     }
 
     pub fn included(&self) -> bool {

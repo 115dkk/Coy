@@ -98,6 +98,25 @@ fn an_amendable_input_and_overlapping_calls_do_not_advance_the_prefix_early() {
 }
 
 #[test]
+fn what_goes_on_now_is_told_beside_the_record() {
+    let now = |rows: &[(ItemId, Value)], working| pending(rows, &SensitiveMarksOf::new(Default::default()), &ThreadId::from("main"), working);
+    let mut input = rows(&[
+        json!({ "role": "assistant", "content": "previous answer" }),
+        json!({ "role": "user", "content": "new task", "meta": { "transcript": { "attemptId": "next", "typed": true } } }),
+    ]);
+    assert_eq!(now(&input, true), "[person] new task");
+    assert_eq!(now(&input, false), "", "nothing goes on while nobody works");
+    input.extend(rows(&[call("a"), result("a", "done"), call("b")]));
+    assert_eq!(now(&input, true), "[agent used read] {\"path\":\"b\"}", "what is final stands in the record");
+    let many: Vec<_> = (0..30).map(|n| call(&format!("c{n}"))).collect();
+    let told = now(&rows(&many), true);
+    assert_eq!(told.lines().count(), PENDING);
+    assert!(told.ends_with("{\"path\":\"c29\"}"));
+    let long = rows(&[json!({ "role": "user", "content": "x".repeat(5000), "meta": { "transcript": { "attemptId": "next", "typed": true } } })]);
+    assert!(now(&long, true).chars().count() < 1000);
+}
+
+#[test]
 fn a_detached_result_can_still_change_while_idle() {
     let mut input = rows(&[call("ask"), result("ask", "provisional"), json!({ "role": "assistant", "content": "later" })]);
     input[1].1["meta"] = json!({ "backgroundPending": true });

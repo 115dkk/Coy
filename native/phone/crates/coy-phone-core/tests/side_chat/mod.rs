@@ -136,6 +136,7 @@ async fn losing_the_link_returns_a_question_not_taken_and_reads_the_chat_again()
                 "thread/resume" => core.answer(&call, json!({"thread":summary("a",1,json!({})),"subscription":subscription("resume",2)})),
                 "thread/list" => core.answer(&call, json!({"data":core.threads})),
                 "ultracode/list" => core.answer(&call, json!({"runs":[]})),
+                "config/getPromptCacheSettings" => core.answer(&call, Value::Null),
                 "op/status" => {
                     let id = &first["params"]["opId"];
                     assert_eq!(call["params"]["opIds"][0], *id);

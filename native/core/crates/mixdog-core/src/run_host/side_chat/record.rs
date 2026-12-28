@@ -22,6 +22,9 @@ pub(super) struct Row {
     pub tool: bool,
 }
 
+/// So many rows say what goes on. A turn with many calls at once has more of them.
+const PENDING: usize = 8;
+
 fn calls(row: &Value) -> &[Value] {
     row.get("toolCalls").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
 }
@@ -73,7 +76,21 @@ fn block_id(id: &ItemId, nth: usize) -> ItemId {
 }
 
 pub(super) fn render(rows: &[(ItemId, Value)], sensitive: &dyn SensitiveMarks, thread: &ThreadId, working: bool) -> Vec<Row> {
-    let rows = finished(rows, working);
+    words(finished(rows, working), sensitive, thread)
+}
+
+/// What goes on now: the last rows that [`render`] holds back while the agent works, an instruction that has no answer yet or a command
+/// that still runs. It stands beside one question and is never taken for the record, where the same rows come again once they are final.
+pub(super) fn pending(rows: &[(ItemId, Value)], sensitive: &dyn SensitiveMarks, thread: &ThreadId, working: bool) -> String {
+    if !working {
+        return String::new();
+    }
+    let rows = words(&rows[finished(rows, working).len()..], sensitive, thread);
+    let last = rows.len().saturating_sub(PENDING);
+    rows.into_iter().skip(last).map(|row| cut(row.text)).collect::<Vec<_>>().join("\n")
+}
+
+fn words(rows: &[(ItemId, Value)], sensitive: &dyn SensitiveMarks, thread: &ThreadId) -> Vec<Row> {
     // A tool can mark a value while we read an earlier row containing it. The first pass in that case is not safe to send.
     loop {
         let version = sensitive.version(thread);

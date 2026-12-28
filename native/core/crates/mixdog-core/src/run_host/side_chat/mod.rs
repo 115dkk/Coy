@@ -116,6 +116,7 @@ pub struct Chats {
 
 struct Snapshot {
     rows: Vec<record::Row>,
+    now: String,
     working: bool,
     compacted: bool,
     language: String,
@@ -144,12 +145,23 @@ impl Snapshot {
                 usage: None,
             },
             self.working,
+            self.now.clone(),
         ))
     }
 
     fn estimate(&self, book: &Book) -> SideNext {
         let Ok(question) = self.question(String::new(), 0) else { return SideNext::default() };
-        self.input().and_then(|input| input.prepare(&mut book.clone(), question)).map(|request| request.next).unwrap_or_default()
+        let last = book.exchanges.last().filter(|last| last.included()).and_then(|last| Some((last.view.usage?, &last.view.answer)));
+        let Ok(request) = self.input().and_then(|input| input.prepare(&mut book.clone(), question)) else { return SideNext::default() };
+        match last {
+            // Counted by the provider as far as it was sent. Only what has come since is an estimate.
+            Some((usage, answer)) if request.restart.is_none() && usage.input + usage.cached > 0 => {
+                let sent = usage.input + usage.cached;
+                let since = request.next.tokens.saturating_sub(request.next.again + prompt::weight(answer));
+                SideNext { tokens: sent + usage.output + since, again: sent }
+            }
+            _ => request.next,
+        }
     }
 }
 
@@ -165,8 +177,9 @@ impl Chats {
         let working = self.directory.handle(thread).is_some_and(|h| h.turn_running());
         let raw = context.read().await.map_err(|e| e.to_string())?;
         let compacted = raw.iter().any(|(_, row)| mixdog_protocol::message_class::meta_source(row) == Some("compact-summary"));
-        let rows = record::render(&raw, &*self.directory.deps().sensitive, thread, working);
-        Ok(Snapshot { rows, working, compacted, language, model, route })
+        let sensitive = &*self.directory.deps().sensitive;
+        let (rows, now) = (record::render(&raw, sensitive, thread, working), record::pending(&raw, sensitive, thread, working));
+        Ok(Snapshot { rows, now, working, compacted, language, model, route })
     }
 
     async fn tell(&self, thread: &ThreadId, exchange: Option<SideExchange>) {
@@ -301,7 +314,8 @@ fn finish(view: &mut SideExchange, result: Result<OneShotOutput, String>) {
     view.error = match result {
         Ok(output) => {
             let usage = output.usage;
-            view.usage = Some(SideUsage { input: usage.input_tokens, cached: usage.cache_read_tokens, output: usage.output_tokens });
+            // What is written to the cache was sent as well, and paid for.
+            view.usage = Some(SideUsage { input: usage.input_tokens + usage.cache_write_tokens, cached: usage.cache_read_tokens, output: usage.output_tokens });
             view.answer = output.text;
             if output.cut {
                 Some("The answer was cut off.".into())
