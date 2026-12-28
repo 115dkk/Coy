@@ -317,7 +317,7 @@ fn build_payload_owned(event: &str, input: &ToolCall<'_>, response: Option<Value
 }
 
 fn has_matching_handlers(config: &HookConfig, common: &HookCommon, event: &str, field: Option<&str>) -> bool {
-    if config.disabled_for(common) || !config.standard {
+    if config.disabled || !config.standard {
         return false;
     }
     let Some(groups) = config.events.get(event) else { return false };
@@ -830,7 +830,7 @@ impl HookBus {
             self.emit_tool(input, "tool:deny", Some(reason));
             return Some(Outcome { prevent_continuation: false, action: "deny", name: None, args: None, reason: Some(reason.clone()) });
         }
-        if loaded.config.disabled_for(input.common) {
+        if loaded.config.disabled {
             return None;
         }
         self.check_pre(input, &loaded, false).await

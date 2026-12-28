@@ -14,6 +14,8 @@ Hooks run with your permissions. Only use those you trust.
 
 A change holds from the next call on.
 
+`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once it is in `trustedProjects`. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
+
 ```json
 {
   "hooks": {
