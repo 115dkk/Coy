@@ -389,6 +389,34 @@ test('evaluation is opt-in, ref-aware, bounded and cycle safe', async () => {
   assert.equal((await answer({ do: 'evaluate', text: `throw {toString(){throw 1}}` })).no, 'threw');
 });
 
+test('a script that comes to a promise is asked for its value', async () => {
+  await load('<p id=text>Before</p>', true);
+  const begins = async (text) => (await answer({ do: 'evaluate', text })).pending;
+  const ends = async (id) => {
+    for (;;) {
+      const said = await answer({ do: 'settled', id });
+      if (said.pending !== id) return said;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
+  const id = await begins(`(async () => { await new Promise(r => setTimeout(r, 40)); text.textContent = 'After'; return {n: 7} })()`);
+  assert.ok(id > 0);
+  assert.deepEqual(await answer({ do: 'settled', id }), { pending: id });
+  assert.deepEqual((await ends(id)).ok, { n: 7 });
+  assert.equal(await js('text.textContent'), 'After');
+  assert.equal((await answer({ do: 'settled', id })).no, 'gone', 'it is told once');
+  const broken = await ends(await begins(`Promise.reject(new Error('no luck'))`));
+  assert.equal(broken.no, 'threw');
+  assert.match(broken.why, /no luck/);
+  // What a page has made to look like a promise is a value like any other.
+  assert.equal(typeof (await ok({ do: 'evaluate', text: '({then(f) { f(1) }})' })).then, 'string');
+  // A secret that a script waits for is not told either.
+  const secret = await begins(`(async () => { document.body.innerHTML = '<input type=password value=NOT_VISIBLE>'; return 1 })()`);
+  assert.equal(secret === undefined || (await ends(secret)).no === 'refused', true);
+  await load('<p>Default</p>');
+  assert.equal((await answer({ do: 'settled', id: 1 })).no, 'refused');
+});
+
 test('same-turn mutations are drained before disclosure and remain sensitive after a reveal', async () => {
   await load('<input id=box aria-label=Entry><div id=host></div>', true);
   const raw = await js(`(()=>{

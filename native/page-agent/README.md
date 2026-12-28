@@ -22,7 +22,8 @@ This is not a sandbox: page code can conceal fields, retain copies or transform 
   Use `options.frame.frameId` or `run.frame.frameId` from `read` to target a document. Only same-origin documents and open shadow roots are readable.
 - `call` needs `snapshotId` and `ref`. `call` and `run` take `name` and positional `args` and return the function result directly.
   Geometry uses current top-viewport CSS pixels. Scroll explicitly, then repeat probes across frames for stability. A control refusal is `{error}` inside `ok`.
-- `evaluate` takes `text` and optionally `ref` (`this` and `element`). It returns a bounded JSON value, not an awaited promise.
+- `evaluate` takes `text` and optionally `ref` (`this` and `element`). It returns a bounded JSON value. A script that comes to a promise is answered with
+  `{pending: id}`: ask `{do: 'settled', id}` until there is an `ok`, or an exception. It is told once, and is `gone` with its document.
 
 ## Runner calls
 

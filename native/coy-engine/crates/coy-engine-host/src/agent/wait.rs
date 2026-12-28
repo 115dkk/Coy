@@ -10,6 +10,8 @@ pub(super) struct Wait {
     before: Option<(Value, u64)>,
     pub result: Option<Value>,
     evaluating: bool,
+    /// The model's script that has come to a promise, and the document that it runs in.
+    pub script: Option<(Value, Value)>,
 }
 
 impl Agent {

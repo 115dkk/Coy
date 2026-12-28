@@ -38,6 +38,8 @@ fn reads_refs_waits_navigation_and_pictures_without_a_desktop() {
     assert_eq!(acted["value"], json!({"do":"call","name":"fill-ref","args":["ok"],"frame":null,"ref":"e1","snapshotId":"s1"}));
     assert_eq!(call("page/eval", json!({"asset":"page-geometry","expression":"unused"}))["value"]["do"], "run");
     assert_eq!(call("page/eval", json!({"expression":"1"}))["value"]["text"], "1");
+    assert_eq!(call("page/eval", json!({"expression":"later"}))["value"], "at last");
+    assert_eq!(call("page/eval", json!({"expression":"later","checkUnchanged":true}))["value"], "at last");
     assert_eq!(call("page/read", json!({"kind":"text"}))["payload"]["text"], "a page");
     assert_eq!(call("page/domQuiet", json!({"quietMs":20,"timeoutMs":2000}))["quiet"], true);
     assert_eq!(call("page/renderCheckpoint", json!({"timeoutMs":2000}))["reached"], true);

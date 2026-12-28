@@ -278,7 +278,7 @@ impl Agent {
         if answer.is_none() && now < w.next {
             return Ok(None);
         }
-        if !w.wait.navigating && w.wait.result.is_none() && (w.waiting.is_none() || input) {
+        if !w.wait.navigating && w.wait.result.is_none() && w.wait.script.is_none() && (w.waiting.is_none() || input) {
             self.check(&w.p, input || w.method == "page/navigate")?;
             if self.hold.is_some() && matches!(w.method.as_str(), "page/navigate" | "page/eval" | "ref/call" | "input/batch") {
                 return Err(Refusal { data: json!({"until":null}), ..Refusal::new(-32012, "the person holds the page") });
@@ -300,10 +300,23 @@ impl Agent {
                 return Err(Refusal::failed("invalid page response"));
             }
             self.events(response["events"].take());
+            if w.p["asset"].is_null() && matches!(w.method.as_str(), "page/eval" | "ref/call") {
+                w.wait.script = response.get("pending").map(|id| (id.clone(), w.sent_in.clone()));
+                if w.wait.script.is_some() {
+                    w.next = now + TICK;
+                    return Ok(None);
+                }
+            }
             Some(response)
         } else {
             None
         };
+        if let Some((id, document)) = w.wait.script.clone() {
+            if document != self.facts["documentId"] {
+                return Err(Refusal::failed("the page went on before the script ended"));
+            }
+            return self.ask(w, v, json!({"do":"settled","id":id}));
+        }
         match w.method.as_str() {
             "page/navigate" | "page/renderCheckpoint" | "page/domQuiet" => self.wait(w, v, answer),
             "page/eval" if w.p["checkUnchanged"] == true => self.checked_eval(w, v, answer),

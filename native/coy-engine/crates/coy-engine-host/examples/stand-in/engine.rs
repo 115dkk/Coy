@@ -260,6 +260,10 @@ impl Page for Sheet {
                 state.tell.dialog(DialogKind::Confirm, "sure?".into(), None);
                 json!(null)
             }
+            // It has a value when it is asked for the second or third time.
+            Some("evaluate") if req["text"] == "later" => return state.tell.told(id, Ok(json!({"pending":3}).to_string())),
+            Some("settled") if req["id"] == 3 && id % 3 != 0 => return state.tell.told(id, Ok(json!({"pending":3}).to_string())),
+            Some("settled") => json!("at last"),
             Some("evaluate") if req["text"] == "error" => return state.tell.told(id, Err("script failed".into())),
             _ => req,
         };

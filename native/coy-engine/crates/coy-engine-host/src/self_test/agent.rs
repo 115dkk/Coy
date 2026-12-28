@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use url::Url;
 
-pub(super) const STEPS: [&str; 7] = ["agent open", "agent snapshot", "agent fill", "agent click", "agent choose", "agent read", "agent picture"];
+pub(super) const STEPS: [&str; 8] =
+    ["agent open", "agent snapshot", "agent fill", "agent click", "agent choose", "agent read", "agent script", "agent picture"];
 
 pub(super) fn run(origin: &str, deadline: Instant) -> Probe<Vec<Value>> {
     let data = Data::create()?;
@@ -133,6 +134,14 @@ impl<E: Engine> Driver<'_, E> {
         record(step, chosen["value"].clone());
         self.text("clicked violet chose green")?;
         record(step, json!("clicked violet chose green"));
+        // A script of the model's own, and one that ends later.
+        for (text, wanted) in [("6 * 7", 42), ("(async () => { await new Promise(r => setTimeout(r, 30)); return 6 * 8 })()", 48)] {
+            let said = self.call("page/eval", json!({"expression":text}))?;
+            if said["value"] != wanted {
+                return Err(format!("the script gave {said}"));
+            }
+        }
+        record(step, json!([42, 48]));
         let end = Instant::now() + Duration::from_secs(5);
         loop {
             let picture = self.call("screenshot", json!({"format":"png"}))?;

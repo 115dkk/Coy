@@ -38,6 +38,7 @@
   const test = (pattern, value) => exec(pattern, value) !== null;
   const own = bind(Object.prototype.hasOwnProperty);
   const invoke = Reflect.apply;
+  const then = bind(window.Promise.prototype.then);
   const listen = bind(EventTarget.prototype.addEventListener);
   const dispatch = bind(EventTarget.prototype.dispatchEvent);
   const observe = MutationObserver && bind(MutationObserver.prototype.observe);
@@ -1554,6 +1555,35 @@
   let evaluateRef;
   // biome-ignore lint/security/noGlobalEval: Only the host can opt an agent tab into model scripts.
   const evaluatePage = allowed && window.eval;
+  // The promise that the last script came to. Requests are answered at once, so the host comes back for its value.
+  const pending = {};
+  let scripts = 0;
+  let waited;
+  function settle(value) {
+    if (value === null || typeof value !== 'object') return value;
+    const script = { id: scripts + 1, done: false, threw: false, value: undefined };
+    const ends = (threw) => (result) => {
+      script.done = true;
+      script.threw = threw;
+      script.value = result;
+    };
+    try {
+      then(value, ends(false), ends(true));
+    } catch {
+      return value;
+    }
+    scripts = script.id;
+    waited = script;
+    return pending;
+  }
+  function settled(id) {
+    if (!waited || waited.id !== id) fail('gone', 'The page went on before the script ended');
+    if (!waited.done) return pending;
+    const { threw, value } = waited;
+    waited = undefined;
+    if (threw) throw value;
+    return value;
+  }
   function requestValue(request, page) {
     const args = request.args == null ? [] : request.args;
     if (!isArray(args)) bad('Expected positional arguments');
@@ -1578,12 +1608,16 @@
         if (populated) fail('refused', 'A sensitive field is populated');
         const text = string(request.text);
         if (request.snapshotId != null) check(request.snapshotId);
-        if (request.ref == null) return evaluatePage(text);
+        if (request.ref == null) return settle(evaluatePage(text));
         const el = resolve(request.ref);
         if (sensitive(el)) fail('refused', 'Sensitive field');
         if (!evaluateRef) evaluateRef = Compile('element', 'script', 'return eval(script);');
-        return invoke(evaluateRef, el, [el, text]);
+        return settle(invoke(evaluateRef, el, [el, text]));
       }
+      case 'settled':
+        if (!allowed) fail('refused', 'Evaluation is disabled');
+        if (populated) fail('refused', 'A sensitive field is populated');
+        return settled(request.id);
       default:
         bad('Unknown request');
     }
@@ -1716,9 +1750,10 @@
       if (!request || typeof request !== 'object' || isArray(request) || !own(request, 'do')) bad('Expected a request');
       const page = collect();
       const value = requestValue(request, page);
-      const evaluating = request.do === 'evaluate';
+      const evaluating = request.do === 'evaluate' || request.do === 'settled';
       if (evaluating || request.do === 'call') collect();
       if (evaluating && populated) fail('refused', 'A sensitive field is populated');
+      if (value === pending) return `{"pending":${waited.id}}`;
       const result = encode(value, evaluating);
       if (!events.length) return `{"ok":${result}}`;
       const messages = encode(events, false);
