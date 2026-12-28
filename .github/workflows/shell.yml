@@ -39,8 +39,6 @@ jobs:
     name: shells (windows)
     runs-on: windows-2022
     timeout-minutes: 60
-    # Nothing of this is in a release. A site that does not answer must not hold up a pull request.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -48,7 +46,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
+      # Nothing of this is in a release. A site that does not answer, or a shell that fails, must not hold up a pull request.
       - name: Fetch the shells and their tools
+        continue-on-error: true
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -76,7 +76,6 @@ jobs:
           (Get-ChildItem *.exe).BaseName -join ' '
           Pop-Location
       - name: Build unabashed
-        # The others can be compared without it.
         continue-on-error: true
         shell: pwsh
         run: |
@@ -92,6 +91,7 @@ jobs:
           Copy-Item C:\shells\unabashed\bash.exe C:\shells\unabashed\sh.exe
           C:\shells\unabashed\bash.exe -c 'echo $BASH_VERSION $OSTYPE'
       - name: Compare them
+        continue-on-error: true
         shell: pwsh
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
