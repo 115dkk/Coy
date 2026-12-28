@@ -1,7 +1,8 @@
 name: shell
 
 # The shell that Coy brings along on Windows for hooks and commands (scripts/shell/README.md), built as a release builds it and tried on a
-# real Windows. Git Bash is there to compare with, so it carries a question mark and cannot fail this run; Coy does not ship it.
+# real Windows. Git Bash is there to compare with; Coy does not ship it. A shell with a question mark cannot fail this run: Coy's loses its own when
+# hooks run in it.
 on:
   pull_request:
     paths:
@@ -89,7 +90,7 @@ jobs:
             foreach ($name in $program.Value) { New-Item -ItemType HardLink -Path "$name.exe" -Target "$($program.Name).exe" | Out-Null }
           }
           (Get-ChildItem *.exe).Count
-          .\bash.exe -c 'echo $BASH_VERSION $OSTYPE; mount 2>/dev/null; which cat awk jq sh'
+          .\bash.exe -c 'echo "$BASH_VERSION $OSTYPE"'
       - name: Fetch jq for Git Bash
         shell: pwsh
         run: |
@@ -105,7 +106,7 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           node scripts/shell/suite.mjs `
             --shell '?git=C:\Program Files\Git\bin\bash.exe,C:\Program Files\Git\usr\bin,C:\shells\jq' `
-            --shell 'coy=C:\shells\coy\usr\bin\bash.exe,C:\Program Files\Git\cmd' `
+            --shell '?coy=C:\shells\coy\usr\bin\bash.exe,C:\Program Files\Git\cmd' `
             --reference git --json shells.json | Tee-Object table.txt
           exit $LASTEXITCODE
       - name: What Defender says of it
