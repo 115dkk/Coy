@@ -5,6 +5,7 @@
     <string name="add">添加</string>
     <string name="add_computer">添加电脑</string>
     <string name="add_to_message">添加到消息</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">代理</string>
     <string name="allow">允许</string>
     <string name="allow_agent">允许此代理</string>
@@ -687,7 +688,6 @@
         <item quantity="other">未撤销任何更改，%1$d 个文件保持原样</item>
     </plurals>
     <string name="core_notification_scope">通知范围</string>
-    <string name="core_off">关</string>
     <string name="core_office_action">文档操作</string>
     <string name="core_office_count_actions">文档操作 %1$d 次</string>
     <string name="core_on">开</string>
@@ -726,7 +726,6 @@
     <string name="core_prepare_a_summary">准备摘要</string>
     <string name="core_probability">概率</string>
     <string name="core_profile_title">称呼</string>
-    <string name="core_project">项目</string>
     <string name="core_project_check">查看工作项目</string>
     <string name="core_project_listing">列出项目</string>
     <string name="core_project_selection">指定工作项目</string>
@@ -942,7 +941,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">会话没有可用于启动智能体的工作文件夹。</string>
     <string name="core_the_session_is_no_longer_available">该会话已不可用。</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">%1$s 启动期间会话已关闭。</string>
-    <string name="core_the_setting_could_not_be_saved">无法保存设置。</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">GPT 模型用来写文件的工具。</string>
     <string name="core_the_tool_by_which_most_models_write_files">大多数模型用来写文件的工具。</string>
     <string name="core_the_turn_is_still_running">此轮仍在运行</string>
@@ -1239,6 +1237,58 @@
     <string name="hide_password">隐藏密码</string>
     <string name="home_empty">还没有任务</string>
     <string name="home_empty_how">在下方写下你想让 Coy 做的事，任务将在 %1$s 上开始。</string>
+    <string name="hook_address">网址</string>
+    <string name="hook_agents">仅对 %1$s 生效</string>
+    <string name="hook_allows">允许调用</string>
+    <string name="hook_asks">请求批准调用</string>
+    <string name="hook_changes">修改调用内容</string>
+    <string name="hook_event">事件</string>
+    <string name="hook_folder_no">你已选择不运行此文件夹中的钩子。</string>
+    <string name="hook_for">仅适用于</string>
+    <string name="hook_model">每次运行时都请模型作出判断</string>
+    <string name="hook_new">新钩子</string>
+    <string name="hook_nobody">没有代理使用此插件</string>
+    <string name="hook_off_in_file">已在钩子配置文件中关闭</string>
+    <string name="hook_other_system">不适用于这台电脑的操作系统</string>
+    <string name="hook_refuses">阻止调用</string>
+    <string name="hook_some_models">仅在使用部分模型时运行</string>
+    <string name="hook_tool">已连接服务的工具</string>
+    <string name="hook_unanswered">你尚未选择是否运行此文件夹中的钩子。</string>
+    <string name="hook_unknown_event">Coy 不支持此事件，因此该钩子不会运行</string>
+    <string name="hooks">钩子</string>
+    <string name="hooks_about">钩子会在对话中的特定时刻自动运行，例如在工具运行前。钩子可以阻止代理执行操作。</string>
+    <string name="hooks_ask">运行此文件夹中的钩子</string>
+    <string name="hooks_ask_again">再问一次</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="other">此文件夹中有 %1$d 个钩子。钩子是一种程序，会在特定时刻在电脑上自动运行。</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="other">%1$d 个钩子</item>
+    </plurals>
+    <string name="hooks_do_not_run">不运行</string>
+    <string name="hooks_do_run">运行</string>
+    <string name="hooks_env">来自 COY_HOOKS_FILE 的钩子</string>
+    <string name="hooks_from">Coy 会从你自己的 hooks.json 文件、插件和项目文件夹中加载钩子。</string>
+    <string name="hooks_more">再显示 %1$d 个</string>
+    <plurals name="hooks_new_count">
+        <item quantity="other">%1$d 个新钩子</item>
+    </plurals>
+    <string name="hooks_none">暂无钩子</string>
+    <string name="hooks_none_runs">所有钩子都不会运行。</string>
+    <plurals name="hooks_off">
+        <item quantity="other">%1$d 个已关闭</item>
+    </plurals>
+    <string name="hooks_old">已安装的版本不支持在手机上查看钩子。</string>
+    <string name="hooks_own">你添加的钩子</string>
+    <string name="hooks_plugin">插件</string>
+    <string name="hooks_plugin_off">插件已关闭</string>
+    <string name="hooks_problems">钩子配置文件中的问题</string>
+    <string name="hooks_project">项目</string>
+    <string name="hooks_project_none">此项目中没有钩子</string>
+    <string name="hooks_project_pick">选择项目</string>
+    <string name="hooks_run">运行钩子</string>
+    <string name="hooks_unanswered">尚未选择</string>
+    <string name="hooks_unread">无法加载钩子。</string>
     <plurals name="hours_ago">
         <item quantity="other">%1$d 小时前</item>
     </plurals>
@@ -1299,6 +1349,7 @@
     <string name="models_none">没有可用模型。</string>
     <string name="must_connect_anew">需要重新连接</string>
     <string name="name">名称</string>
+    <string name="names_more">%1$s，另有 %2$d 个</string>
     <string name="network_request">网络请求</string>
     <string name="new_task">新建任务</string>
     <string name="no">否</string>
@@ -1458,6 +1509,7 @@
     <string name="sends_later">连接后发送</string>
     <string name="sent_elsewhere">请在手机（%1$s）或电脑上查看文件的传输进度。</string>
     <string name="sent_forgotten">已没有此次传输的结果记录。</string>
+    <string name="setting_not_saved">无法保存设置。</string>
     <string name="settings">设置</string>
     <string name="settings_failed">无法加载设置。</string>
     <string name="share_computer">目标电脑</string>
@@ -1568,6 +1620,7 @@
     <string name="turn_changes_gone">本轮对话的更改记录已不再保留。</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="turned_off">关</string>
     <string name="typed_answer">回答</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
@@ -1618,6 +1671,20 @@
     <string name="welcome">用手机操作电脑上的 Coy</string>
     <string name="welcome_what">Coy 是在你电脑上运行的编程代理。你可以在这里继续对话，给它布置新任务，回应它的请求。</string>
     <string name="what_to_do">想让 Coy 做什么？</string>
+    <string name="when_after_compaction">压缩上下文后</string>
+    <string name="when_after_tool">工具运行后</string>
+    <string name="when_after_tools">一个步骤中的所有工具运行完毕后</string>
+    <string name="when_agent_ends">子代理停止时</string>
+    <string name="when_agent_starts">子代理启动时</string>
+    <string name="when_before_compaction">压缩上下文前</string>
+    <string name="when_before_tool">工具运行前</string>
+    <string name="when_conversation_closes">关闭对话时</string>
+    <string name="when_conversation_opens">打开对话时</string>
+    <string name="when_folder_changes">工作文件夹更改时</string>
+    <string name="when_message_sent">发送消息时</string>
+    <string name="when_tool_failed">工具运行失败后</string>
+    <string name="when_turn_ends">代理停止时</string>
+    <string name="when_turn_fails">一轮对话因错误而结束时</string>
     <string name="why">原因</string>
     <string name="work_no_answer">提供商尚未响应…</string>
     <string name="work_overloaded">提供商过载…</string>

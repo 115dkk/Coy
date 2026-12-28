@@ -25,6 +25,7 @@ use crate::commands::{self, Command};
 use crate::connection::Core;
 use crate::context_size::{ContextSize, SizePicked, context_ink};
 use crate::goal_strip::GoalStrip;
+use crate::hooks_panel::card::FolderCard;
 use crate::mentions::{self, Kind, Mentions};
 use crate::model_picker::ModelPicker;
 use crate::palette::{Line, Listing, Palette, Pick};
@@ -147,6 +148,8 @@ pub enum ComposerEvent {
     Automations,
     /// Show the settings, or one page of them.
     Settings(Option<Category>),
+    /// Show the list of the hooks.
+    Hooks,
     /// Show the instructions: those of one model, or the ones that every model gets.
     Instructions {
         per_model: bool,
@@ -168,6 +171,8 @@ pub struct Composer {
     /// Whether a new task gets a folder of its own, and the one that a session has.
     folder_choice: Entity<FolderChoice>,
     folder_chip: Entity<FolderChip>,
+    /// The question whether the hooks of the folder run. The window draws it, over the field.
+    folder_card: Entity<FolderCard>,
     picker: Entity<ModelPicker>,
     running: Option<Running>,
     /// The task is still being started for its first prompt.
@@ -281,7 +286,8 @@ impl Composer {
             in_form,
             place: None,
             recent: Rc::default(),
-            folder_choice: cx.new(|cx| FolderChoice::new(composer, window, cx)),
+            folder_choice: cx.new(|cx| FolderChoice::new(composer.clone(), window, cx)),
+            folder_card: cx.new(|cx| FolderCard::new(composer, cx)),
             folder_chip: cx.new(|_| FolderChip::default()),
             picker,
             running: None,
@@ -411,6 +417,7 @@ impl Composer {
             Command::Archived => cx.emit(ComposerEvent::Archived),
             Command::Settings => cx.emit(ComposerEvent::Settings(None)),
             Command::Page(category) => cx.emit(ComposerEvent::Settings(Some(category))),
+            Command::Hooks => cx.emit(ComposerEvent::Hooks),
             Command::Project => self.palette.show_projects(),
             Command::Context => self.show_context(true, cx),
             Command::Model => self.picker.update(cx, |picker, cx| picker.open_models(true, window, cx)),
@@ -578,10 +585,17 @@ impl Composer {
         self.size.update(cx, |size, _| size.set_core(core));
         self.start.update(cx, |line, _| line.set_core(core));
         self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none() && !self.in_form), cx));
+        if !self.in_form {
+            self.folder_card.update(cx, |card, cx| card.set(core, thread.map(String::as_str), project, cx));
+        }
         if self.mentions.update(cx, |mentions, _| mentions.set_work(core, thread, project)) {
             self.palette.unmark();
             self.follow_list(cx);
         }
+    }
+
+    pub fn folder_card(&self) -> &Entity<FolderCard> {
+        &self.folder_card
     }
 
     pub(crate) fn send_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {

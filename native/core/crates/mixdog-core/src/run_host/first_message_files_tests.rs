@@ -149,7 +149,7 @@ fn core(rig: &Rig, off: &'static [&'static str]) -> Core {
     let directory = Arc::new(SessionDirectory::new(Arc::new(deps)));
     let connectors = Arc::new(NoConnectors);
     let hooks =
-        HookBus::new(data.join("hooks"), tokens.maintenance_io, Arc::new(mixdog_core_api::domain::mock::MockProcessManager::default()), None, None, None);
+        HookBus::new(data.join("hooks"), tokens.maintenance_io, Arc::new(mixdog_core_api::domain::mock::MockProcessManager::default()), None, None, None, None);
     let reads = PipelineDispatcher::new(
         directory.clone(),
         Arc::new(ToolPolicy::new(Arc::new(MemoryGrantStore::default()), connectors.clone())),

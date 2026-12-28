@@ -62,6 +62,7 @@ pub enum NotStarted {
     OtherSystem,
     NotExecutable,
     NotFound,
+    BashUnavailable,
     /// Nobody here can ask a handler of its type.
     NotSupported,
     /// The handler does not have this field, which says what to ask.
@@ -209,6 +210,7 @@ pub(super) fn of(run: &HandlerRun, handler: &HookHandler, event: &str, on_failur
         return match why {
             NotStarted::OtherSystem => named("system", system(), failure("otherSystem", format!("is not a program for this system ({})", system()))),
             NotStarted::NotExecutable => Some(failure("notExecutable", "may not be executed".to_owned())),
+            NotStarted::BashUnavailable => saying(&run.stderr, failure("failed", "could not start".to_owned())),
             NotStarted::NotFound => Some(failure("notFound", "was not found".to_owned())),
             NotStarted::NotSupported => {
                 let kind = type_of(handler);
@@ -303,7 +305,7 @@ mod tests {
     use super::*;
 
     fn handler(raw: Value) -> HookHandler {
-        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false }
+        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false }
     }
 
     fn ended(exit_code: i32, stdout: &str, stderr: &str) -> HandlerRun {

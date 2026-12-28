@@ -5,6 +5,7 @@
     <string name="add">Добавить</string>
     <string name="add_computer">Добавить компьютер</string>
     <string name="add_to_message">Добавить к сообщению</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">Агенты</string>
     <string name="allow">Разрешить</string>
     <string name="allow_agent">Разрешить для этого агента</string>
@@ -780,7 +781,6 @@
         <item quantity="other">Ничего не отменено. Файлов без изменений: %1$d</item>
     </plurals>
     <string name="core_notification_scope">Область уведомлений</string>
-    <string name="core_off">Выкл</string>
     <string name="core_office_action">Действие с документом</string>
     <string name="core_office_count_actions">Действий с документами: %1$d</string>
     <string name="core_on">Вкл</string>
@@ -825,7 +825,6 @@
     <string name="core_prepare_a_summary">Подготовить краткое содержание</string>
     <string name="core_probability">Вероятность</string>
     <string name="core_profile_title">Обращение</string>
-    <string name="core_project">Проект</string>
     <string name="core_project_check">Проверка проекта</string>
     <string name="core_project_listing">Список проектов</string>
     <string name="core_project_selection">Выбор проекта</string>
@@ -1044,7 +1043,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">У сессии нет рабочей папки для запуска агента.</string>
     <string name="core_the_session_is_no_longer_available">Сеанс больше недоступен.</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">Сессия была закрыта во время запуска %1$s.</string>
-    <string name="core_the_setting_could_not_be_saved">Не удалось сохранить настройку.</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">Инструмент, которым модели GPT записывают файлы.</string>
     <string name="core_the_tool_by_which_most_models_write_files">Инструмент, которым большинство моделей записывает файлы.</string>
     <string name="core_the_turn_is_still_running">ход ещё выполняется</string>
@@ -1347,6 +1345,70 @@
     <string name="hide_password">Скрыть пароль</string>
     <string name="home_empty">Задач пока нет</string>
     <string name="home_empty_how">Напишите ниже, что нужно сделать. Coy начнёт работу на компьютере «%1$s».</string>
+    <string name="hook_address">Веб-адрес</string>
+    <string name="hook_agents">Запускается только для %1$s</string>
+    <string name="hook_allows">Разрешает вызов</string>
+    <string name="hook_asks">Запрашивает одобрение вызова</string>
+    <string name="hook_changes">Изменяет вызов</string>
+    <string name="hook_event">Событие</string>
+    <string name="hook_folder_no">Вы решили не запускать хуки из этой папки.</string>
+    <string name="hook_for">Только для</string>
+    <string name="hook_model">При каждом запуске обращается к модели</string>
+    <string name="hook_new">Новый хук</string>
+    <string name="hook_nobody">Ни у одного агента нет этого плагина</string>
+    <string name="hook_off_in_file">Отключён в файле хуков</string>
+    <string name="hook_other_system">Не подходит для операционной системы этого компьютера</string>
+    <string name="hook_refuses">Блокирует вызов</string>
+    <string name="hook_some_models">Запускается только с некоторыми моделями</string>
+    <string name="hook_tool">Инструмент подключённого сервиса</string>
+    <string name="hook_unanswered">Вы ещё не выбрали, запускать ли хуки из этой папки.</string>
+    <string name="hook_unknown_event">Никогда не запускается, так как Coy не поддерживает это событие</string>
+    <string name="hooks">Хуки</string>
+    <string name="hooks_about">Хук запускается автоматически в определённые моменты беседы, например перед запуском инструмента. Он может блокировать действия агента.</string>
+    <string name="hooks_ask">Запускать хуки из этой папки</string>
+    <string name="hooks_ask_again">Спросить снова</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="one">В этой папке %1$d хук. Хуки — это программы, которые в определённые моменты автоматически запускаются на компьютере.</item>
+        <item quantity="few">В этой папке %1$d хука. Хуки — это программы, которые в определённые моменты автоматически запускаются на компьютере.</item>
+        <item quantity="many">В этой папке %1$d хуков. Хуки — это программы, которые в определённые моменты автоматически запускаются на компьютере.</item>
+        <item quantity="other">В этой папке %1$d хука. Хуки — это программы, которые в определённые моменты автоматически запускаются на компьютере.</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="one">%1$d хук</item>
+        <item quantity="few">%1$d хука</item>
+        <item quantity="many">%1$d хуков</item>
+        <item quantity="other">%1$d хука</item>
+    </plurals>
+    <string name="hooks_do_not_run">Не запускать</string>
+    <string name="hooks_do_run">Запуск</string>
+    <string name="hooks_env">Хуки из COY_HOOKS_FILE</string>
+    <string name="hooks_from">Coy загружает хуки из вашего файла hooks.json, из плагинов и из папки проекта.</string>
+    <string name="hooks_more">Показать ещё %1$d</string>
+    <plurals name="hooks_new_count">
+        <item quantity="one">%1$d новый хук</item>
+        <item quantity="few">%1$d новых хука</item>
+        <item quantity="many">%1$d новых хуков</item>
+        <item quantity="other">%1$d новых хука</item>
+    </plurals>
+    <string name="hooks_none">Нет хуков</string>
+    <string name="hooks_none_runs">Ни один хук не запускается.</string>
+    <plurals name="hooks_off">
+        <item quantity="one">%1$d выключен</item>
+        <item quantity="few">%1$d выключены</item>
+        <item quantity="many">%1$d выключено</item>
+        <item quantity="other">%1$d выключено</item>
+    </plurals>
+    <string name="hooks_old">Установленная там версия не позволяет показать её хуки на телефоне.</string>
+    <string name="hooks_own">Ваши хуки</string>
+    <string name="hooks_plugin">Плагин</string>
+    <string name="hooks_plugin_off">Плагин отключён</string>
+    <string name="hooks_problems">Проблемы в файлах хуков</string>
+    <string name="hooks_project">Проект</string>
+    <string name="hooks_project_none">В этом проекте нет хуков</string>
+    <string name="hooks_project_pick">Выбрать проект</string>
+    <string name="hooks_run">Запускать хуки</string>
+    <string name="hooks_unanswered">Выбор не сделан</string>
+    <string name="hooks_unread">Не удалось загрузить хуки.</string>
     <plurals name="hours_ago">
         <item quantity="one">%1$d ч назад</item>
         <item quantity="few">%1$d ч назад</item>
@@ -1413,6 +1475,7 @@
     <string name="models_none">Нет доступных моделей.</string>
     <string name="must_connect_anew">Нужно подключить заново</string>
     <string name="name">Имя</string>
+    <string name="names_more">%1$s и ещё %2$d</string>
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
     <string name="no">Нет</string>
@@ -1578,6 +1641,7 @@
     <string name="sends_later">Отправится при подключении</string>
     <string name="sent_elsewhere">Ход передачи файлов смотрите на телефоне (%1$s) или на компьютере.</string>
     <string name="sent_forgotten">Запись о результате передачи не сохранилась.</string>
+    <string name="setting_not_saved">Не удалось сохранить настройку.</string>
     <string name="settings">Настройки</string>
     <string name="settings_failed">Не удалось загрузить настройки.</string>
     <string name="share_computer">Компьютер-получатель</string>
@@ -1703,6 +1767,7 @@
     <string name="turn_changes_gone">Изменения за этот ход больше не хранятся.</string>
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
+    <string name="turned_off">Выкл</string>
     <string name="typed_answer">Ответ</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Модель может распределить большую задачу между многими агентами, которые работают одновременно. На это уходит гораздо больше токенов.</string>
@@ -1753,6 +1818,20 @@
     <string name="welcome">Управляйте Coy на компьютере с телефона</string>
     <string name="welcome_what">Coy — агент разработки, который работает на вашем компьютере. Здесь можно продолжать беседы, давать агенту новые задачи и отвечать на его запросы.</string>
     <string name="what_to_do">Что поручить Coy?</string>
+    <string name="when_after_compaction">После сжатия контекста</string>
+    <string name="when_after_tool">После выполнения инструмента</string>
+    <string name="when_after_tools">После выполнения всех инструментов шага</string>
+    <string name="when_agent_ends">При остановке субагента</string>
+    <string name="when_agent_starts">При запуске субагента</string>
+    <string name="when_before_compaction">До сжатия контекста</string>
+    <string name="when_before_tool">Перед запуском инструмента</string>
+    <string name="when_conversation_closes">При закрытии беседы</string>
+    <string name="when_conversation_opens">При открытии беседы</string>
+    <string name="when_folder_changes">При смене рабочей папки</string>
+    <string name="when_message_sent">При отправке сообщения</string>
+    <string name="when_tool_failed">После сбоя инструмента</string>
+    <string name="when_turn_ends">При остановке агента</string>
+    <string name="when_turn_fails">Когда ход завершается с ошибкой</string>
     <string name="why">Причина</string>
     <string name="work_no_answer">Ответа от провайдера пока нет…</string>
     <string name="work_overloaded">Провайдер перегружен…</string>

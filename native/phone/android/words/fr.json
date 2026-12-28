@@ -160,6 +160,20 @@
   "goal_end_what": "L’agent s’arrête et cette conversation n’a plus d’objectif. Ce qui a été fait est conservé.",
   "home_empty": "Pas encore de tâches",
   "home_empty_how": "Décrivez la tâche ci-dessous. Coy la lancera sur {{computer}}.",
+  "hook_folder_no": "Vous avez choisi de ne pas exécuter les hooks de ce dossier.",
+  "hook_some_models": "S’exécute uniquement avec certains modèles",
+  "hook_unanswered": "Vous n’avez pas encore choisi si les hooks de ce dossier doivent s’exécuter.",
+  "hooks_ask_what": {
+    "one": "Ce dossier contient {{count}} hook. Les hooks sont des programmes qui s’exécutent automatiquement sur l’ordinateur à certains moments.",
+    "many": "Ce dossier contient {{count}} hooks. Les hooks sont des programmes qui s’exécutent automatiquement sur l’ordinateur à certains moments.",
+    "other": "Ce dossier contient {{count}} hooks. Les hooks sont des programmes qui s’exécutent automatiquement sur l’ordinateur à certains moments."
+  },
+  "hooks_off": {
+    "one": "{{count}} désactivé",
+    "many": "{{count}} désactivés",
+    "other": "{{count}} désactivés"
+  },
+  "hooks_old": "La version installée ne permet pas d’afficher ses hooks sur le téléphone.",
   "hours_ago": {
     "one": "il y a {{count}} h",
     "many": "il y a {{count}} d’heures",

@@ -33,6 +33,13 @@ static FOUND: LazyLock<(Option<PathBuf>, Option<PathBuf>)> = LazyLock::new(|| {
     (of_program(installed, std::env::current_exe().ok().as_deref()), Folders::from_process().map(of_data))
 });
 
+/// The folder with the person's own `hooks.json`, which is also the place for one that is not there yet. The separator at its end is for
+/// Windows, as below.
+pub fn with_hooks() -> Option<PathBuf> {
+    static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| Folders::from_process().map(|folders| folders.coy_data.join("")));
+    FOLDER.clone()
+}
+
 fn row(id: &'static str, title: SharedString, whose: Option<SharedString>, folder: &Path, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
     let shown = SharedString::from(folder.display().to_string());
     let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);

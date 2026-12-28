@@ -54,6 +54,7 @@ mod channel_follow;
 mod desktop;
 pub mod harness;
 pub mod hidden_agents;
+pub mod hooks;
 pub mod model_family;
 mod network_proxy_store;
 mod notifications;

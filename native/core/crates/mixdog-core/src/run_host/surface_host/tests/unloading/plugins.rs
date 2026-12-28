@@ -201,6 +201,31 @@ async fn an_agent_goes_by_its_own_and_a_conductor_without_agents_has_all() {
     assert!(alone.composed().0.is_empty());
 }
 
+/// The hooks of a plugin run for those who have it: not for the conductor or the agent that it was not given to, for all where the
+/// conductor is alone, and for a conversation whose user brings it in.
+#[tokio::test]
+async fn the_hooks_of_a_plugin_go_where_the_plugin_goes() {
+    use crate::run_host::compose_parts::common_of_header;
+    let world = world(true);
+    world.settings.set(&["pdf"], &["office"]);
+    let mut lead = world.host.seed_imported(&ThreadId::from("sess_a"), &self::lead()).await.expect("a seed");
+    let common = common_of_header(&lead);
+    assert_eq!((common.absent_plugins, common.agent), (vec!["pdf".to_owned()], None));
+    lead.insert(OPENED.to_owned(), json!(["pdf"]));
+    assert!(common_of_header(&lead).absent_plugins.is_empty());
+    lead.insert(OTHER_MODELS.to_owned(), json!(["pdf"]));
+    assert_eq!(common_of_header(&lead).absent_plugins, ["pdf"], "what is another model's is not judged here, also when it was opened");
+
+    let worker = json!({ "id": "sess_w", "owner": "agent", "agent": "worker", "model": "m", "preset": "full" }).as_object().cloned().unwrap();
+    let common = common_of_header(&world.host.seed_agent(&ThreadId::from("sess_w"), &worker).await.expect("an agent's seed"));
+    assert_eq!((common.absent_plugins, common.agent.as_deref()), (vec!["office".to_owned()], Some("worker")));
+
+    let alone = self::world(false);
+    alone.settings.set(&["pdf"], &[]);
+    let seeded = alone.host.seed_imported(&ThreadId::from("sess_a"), &self::lead()).await.expect("a seed");
+    assert!(common_of_header(&seeded).absent_plugins.is_empty());
+}
+
 #[tokio::test]
 #[allow(clippy::disallowed_methods, reason = "the test writes layers on the test thread")]
 async fn a_models_plugins_follow_its_own_route_even_in_solo_and_on_a_full_fold() {
@@ -225,13 +250,13 @@ async fn a_models_plugins_follow_its_own_route_even_in_solo_and_on_a_full_fold()
     lead.insert("cwd".into(), json!(data.path()));
     let seeded = host.seed_imported(&thread, &lead).await.unwrap();
     assert_eq!(World::servers(&seeded), [ALL[0], ALL[1]]);
-    assert_eq!(common_of_header(&seeded).other_models_plugins, ["pdf"]);
+    assert_eq!(common_of_header(&seeded).absent_plugins, ["pdf"]);
     assert!(!seeded["promptStable"].as_str().unwrap().contains("Fill forms."));
     let worker =
         json!({ "id": "worker", "owner": "agent", "agent": "worker", "model": "gpt-5", "provider": "openai", "preset": "full" }).as_object().unwrap().clone();
     let agent = host.seed_agent(&ThreadId::from("worker"), &worker).await.unwrap();
     assert_eq!(World::servers(&agent), ALL);
-    assert!(common_of_header(&agent).other_models_plugins.is_empty());
+    assert!(common_of_header(&agent).absent_plugins.is_empty());
     // As after a switch away from the models of the plugin: the conversation says that its server's tools are gone.
     let mut seeded = seeded;
     seeded.insert(TOLD_REMOVED.into(), json!([ALL[2]]));

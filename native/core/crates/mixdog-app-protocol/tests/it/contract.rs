@@ -1296,3 +1296,30 @@ fn reach_is_local_and_only_the_screen_can_confirm() {
     }
     assert_eq!(count, 3);
 }
+
+#[test]
+fn a_person_controls_hooks_from_any_client_and_forgetting_requires_explicit_null() {
+    use mixdog_app_protocol::common::Origin;
+    let request = |method: &str, params: Value| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    for (method, params) in [
+        ("hooks/list", json!({})),
+        ("hooks/folder", json!({"threadId":"sess_a"})),
+        ("hooks/setSwitch", json!({"opId":"op", "name":"missing", "on":true})),
+        ("hooks/setAll", json!({"opId":"op", "on":false})),
+        ("hooks/answerFolder", json!({"opId":"op", "path":"/work", "run":null})),
+        ("hooks/markSeen", json!({"opId":"op", "path":"/work"})),
+    ] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+        assert_eq!(request(method, params.clone()).unwrap().op().is_some(), params.get("opId").is_some());
+    }
+    assert!(request("hooks/answerFolder", json!({"opId":"op", "path":"/work"})).is_err());
+}

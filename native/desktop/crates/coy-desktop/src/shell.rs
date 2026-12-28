@@ -229,6 +229,10 @@ impl Shell {
             this.in_front = window.is_window_active();
             if this.in_front {
                 windows::is_in_front(this.window, cx);
+                // The person may come back from a program that has just put hooks into the folder.
+                if let Some(tab) = this.tabs.get(this.active) {
+                    tab.composer.read(cx).folder_card().clone().update(cx, |card, cx| card.read(cx));
+                }
             }
             this.bench.update(cx, |bench, cx| bench.set_window_front(this.in_front, cx));
             this.look_at_task_folders(window, cx);
@@ -477,6 +481,17 @@ impl Shell {
             self.settings = Some(settings);
         }
         if let Some(settings) = self.settings.as_ref().filter(|_| self.page != page) {
+            if page == Page::Settings {
+                // The list of the hooks begins with the project that the person comes from.
+                let tab = self.tabs.get(self.active);
+                let place = tab.and_then(|tab| match &tab.thread_id {
+                    Some(thread) => self.sessions.get(thread).map(Place::of),
+                    None => tab.place.place.clone(),
+                });
+                let projects = Rc::new(project::all(self.sessions.listed(), &self.folders).collect());
+                let project = place.as_ref().and_then(Place::folder).map(str::to_owned);
+                settings.update(cx, |settings, cx| settings.set_work(project, projects, cx));
+            }
             settings.update(cx, |settings, cx| if page == Page::Settings { settings.entered(cx) } else { settings.left(cx) });
         }
         if page != Page::Automations {
@@ -514,6 +529,12 @@ impl Shell {
                     settings.update(cx, |settings, cx| settings.told(notification, window, cx));
                 }
             }
+            Told::App(notification) if notification.method == coy_presentation::hooks::CHANGED => {
+                self.look_at_hooks(cx);
+                if let Some(settings) = &self.settings {
+                    settings.update(cx, |settings, cx| settings.told(notification, window, cx));
+                }
+            }
             Told::App(notification) => {
                 if notification.method == "thread/deleted"
                     && let Some(thread) = notification.params.as_ref().and_then(|params| params["threadId"].as_str())
@@ -532,6 +553,7 @@ impl Shell {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.reread(window, cx));
                 }
+                self.look_at_hooks(cx);
                 self.list_all_runs();
                 self.list_files();
                 self.automations.update(cx, |view, cx| view.reread(cx));
@@ -543,6 +565,13 @@ impl Shell {
         // What has changed in the model is looked at piece by piece.
         if !matches!(told, Told::Changed(_)) {
             cx.notify();
+        }
+    }
+
+    /// Has the cards over the message fields ask the core again how it stands with the hooks of their folders.
+    fn look_at_hooks(&self, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            tab.composer.read(cx).folder_card().clone().update(cx, |card, cx| card.read(cx));
         }
     }
 
@@ -967,6 +996,7 @@ impl Shell {
             ComposerEvent::Automations => this.show_automations(None, window, cx),
             ComposerEvent::Settings(None) => this.show_page(Page::Settings, cx),
             ComposerEvent::Settings(Some(category)) => this.show_settings(*category, cx),
+            ComposerEvent::Hooks => this.show_hooks(window, cx),
             ComposerEvent::Instructions { per_model } => {
                 this.show_page(Page::Settings, cx);
                 if let Some(settings) = &this.settings {
@@ -1090,6 +1120,13 @@ impl Shell {
         self.show_page(Page::Settings, cx);
         if let Some(settings) = &self.settings {
             settings.update(cx, |settings, cx| settings.show(category, cx));
+        }
+    }
+
+    fn show_hooks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_page(Page::Settings, cx);
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.show_hooks(window, cx));
         }
     }
 
@@ -2017,6 +2054,8 @@ impl Shell {
                             }))
                         })
                         .children(command.map(|card| div().pt(px(8.)).child(card)))
+                        // Nothing waits for it, so what does stands above it.
+                        .child(tab.composer.read(cx).folder_card().clone())
                         .children(undo)
                         .children(automation)
                         .children(gone)

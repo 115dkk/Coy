@@ -108,11 +108,19 @@ The conversation has a card for the files. On the phone they are for, it shows h
 
 ## Change the PC's settings
 
-Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: auto mode, allowed and forbidden commands, ultracode, instructions, agents and their models, MCP servers, skills, plugins, notifications and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
+Open the app's settings, choose the PC and tap **Settings of this computer**. You can change most of what the PC's own window offers: auto mode, allowed and forbidden commands, ultracode, instructions, agents and their models, MCP servers, skills, plugins, [hooks](#switch-hooks-off), notifications and the general page. A change is saved on the PC at once and counts there as if you had made it in the window.
 
 If something was edited on the PC while you had it open on the phone, Coy keeps the PC's version and says so. Lists such as the allowed commands keep entries that were added on the PC meanwhile.
 
 These stay on the PC: which phones may connect, signing in to a provider, adding a plugin from a folder, and the look of the window. The PC needs the same version of Coy as the app or a newer one.
+
+## Switch hooks off
+
+[Hooks](hooks.md) are programs that run on the PC by themselves at certain moments, such as before a tool runs. If one of them refuses what the agent does, or costs a call to a model each time, you can stop it from the phone. Open **Settings of this computer** and tap **Hooks**. The first switch is for all of them. Below it stand your own hooks, those of each plugin and those of a project. Tap a hook to see the whole line that runs. A change counts from the next event on, even in an open conversation. The agent's setup tool cannot change these switches.
+
+The page begins with the project of the conversation that you were in during the last hour. Tap its name to choose another. A switch in grey is on, but the hook does not run: its folder waits for your answer, for example, or it is for another operating system.
+
+When a folder has hooks that nobody has answered for, a card over the message field asks whether to run them, in a conversation and in a new task. You can write and send without answering. Until you answer, the hooks of that folder do not run. The answer holds for the PC as well. To change it, choose the project on the page **Hooks**.
 
 ## Update the app
 

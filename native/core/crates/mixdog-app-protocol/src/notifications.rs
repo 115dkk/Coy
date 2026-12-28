@@ -274,6 +274,8 @@ crate::notification_definitions! {
     Warning => "warning" (WarningParams) @app,
     ConfigWarning => "configWarning" (WarningParams) @app,
     UiOpenRequested => "ui/openRequested" (UiOpenRequestedParams) @app,
+    /// Read the hooks again after a switch or a project file changed.
+    HooksChanged => "hooks/changed" (crate::v2::feed::EmptyResult) @app,
     /// Node's `settings-changed` event: settings pages re-read (a writer's announcement, a notification store write, or a
     /// change of the config outside `desktop`).
     UiSettingsChanged => "ui/settings/changed" (UiSettingsChangedParams) @app,

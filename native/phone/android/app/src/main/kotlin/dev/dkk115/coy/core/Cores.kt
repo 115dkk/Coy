@@ -51,9 +51,13 @@ import dev.dkk115.coy.model.Back as ModelBack
 import dev.dkk115.coy.model.Branch as ModelBranch
 import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
+import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.GoalAct as ModelGoalAct
 import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.HookFailure as ModelHookFailure
+import dev.dkk115.coy.model.HookTarget as ModelHookTarget
+import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
@@ -125,6 +129,8 @@ class Cores(
         /** The version of Coy there that turned out to have no side chats. Another one may have them. */
         @Volatile var withoutSideChat: String? = null
 
+        @Volatile var withoutHooks: String? = null
+
         val files = MutableStateFlow<Files>(Files.Opening)
 
         /** The files are being opened. Whoever does not want them any more takes this away, and they are closed as soon as they are there. */
@@ -152,6 +158,9 @@ class Cores(
         var subscribed = false
     }
 
+    private class HookWatch(val state: MutableStateFlow<ModelHookView>, var viewers: Int = 0)
+
+    private val hookWatches = ConcurrentHashMap<Pair<String, HookTarget>, HookWatch>()
     private val held = LinkedHashMap<String, Held>()
     private val followed = ConcurrentHashMap<SessionRef, Followed>()
 
@@ -215,6 +224,7 @@ class Cores(
         decided.update { all -> all.filterKeys { it.computer != id } }
         passing.update { it - id }
         followed.keys.filter { it.computer == id }.forEach { followed.remove(it) }
+        hookWatches.keys.filter { it.first == id }.forEach { hookWatches.remove(it) }
         gone?.let(::closeFiles)
         gone?.connection?.let { end(it) }
     }
@@ -310,6 +320,9 @@ class Cores(
             if (one.generation != generation) return@launch end(connection)
             if (own.isNotEmpty()) connection.setOwnNetworks(own)
             one.made.value = connection
+            hookWatches.forEach { (key, watch) ->
+                if (key.first == id && watch.viewers > 0) connection.watchHooks(key.second)
+            }
             followed.keys.filter { it.computer == id }.forEach { open(it) }
             openFiles(id, one, connection, generation)
         }
@@ -505,6 +518,7 @@ class Cores(
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
                             link = one.seen(mirror.link),
+                            hooks = (mirror.link as? Link.Online)?.let { it.version != one.withoutHooks } ?: hooks,
                             sideChat = (mirror.link as? Link.Online)?.let { it.version != one.withoutSideChat } ?: sideChat,
                             lastThere =
                                 if (left) {
@@ -538,6 +552,15 @@ class Cores(
                 is PhoneUpdate.ConversationEnded -> {
                     mirror.closes(update.session)
                     followed[SessionRef(id, update.session)]?.state?.update { it.copy(state = Reading.Gone) }
+                }
+
+                is PhoneUpdate.Hooks -> {
+                    val view = update.view.toModel()
+                    if (view is ModelHookView.Failed && view.why == ModelHookFailure.OldComputer) {
+                        one.withoutHooks = (mirror.link as? Link.Online)?.version
+                        change(id) { copy(hooks = false) }
+                    }
+                    hookWatches[id to update.target]?.state?.value = view
                 }
 
                 is PhoneUpdate.SideChat -> {
@@ -624,6 +647,47 @@ class Cores(
     fun conversation(ref: SessionRef): StateFlow<Conversation> = one(ref).state
 
     private fun one(ref: SessionRef) = followed.getOrPut(ref) { Followed(MutableStateFlow(Conversation(ref))) }
+
+    /** Pair each watch with [unwatchHooks]. A page and several fields may be open at the same time. */
+    fun watchHooks(computer: String, target: ModelHookTarget): StateFlow<ModelHookView> {
+        val key = computer to target.toCore()
+        val empty = target is ModelHookTarget.Card && target.here == ModelHere.NewTask(null)
+        val watch = hookWatches.getOrPut(key) { HookWatch(MutableStateFlow(if (empty) ModelHookView.Card(null) else ModelHookView.Reading)) }
+        if (++watch.viewers == 1) synchronized(held) { held[computer] }?.connection?.watchHooks(key.second)
+        return watch.state
+    }
+
+    fun unwatchHooks(computer: String, target: ModelHookTarget) {
+        val key = computer to target.toCore()
+        val watch = hookWatches[key] ?: return
+        if (--watch.viewers > 0) return
+        hookWatches.remove(key)
+        synchronized(held) { held[computer] }?.connection?.unwatchHooks(key.second)
+    }
+
+    fun readHooksAgain(computer: String, target: ModelHookTarget) {
+        val key = computer to target.toCore()
+        if (key in hookWatches.keys) synchronized(held) { held[computer] }?.connection?.watchHooks(key.second)
+    }
+
+    /** Null means taken. A lost answer is never a reason to send the same change again. */
+    suspend fun setHook(computer: String, name: String, on: Boolean): ModelHookFailure? = changeHooks(computer) { setHook(name, on) }
+
+    suspend fun setAllHooks(computer: String, on: Boolean): ModelHookFailure? = changeHooks(computer) { setAllHooks(on) }
+
+    suspend fun answerHookFolder(computer: String, path: String, answer: ModelFolderAnswer): ModelHookFailure? =
+        changeHooks(computer) { answerHookFolder(path, answer.toCore()) }
+
+    suspend fun markHooksSeen(computer: String, path: String): ModelHookFailure? = changeHooks(computer) { markHooksSeen(path) }
+
+    private suspend fun changeHooks(computer: String, call: suspend CoreConnectionInterface.() -> HookFailure?): ModelHookFailure? {
+        val connection = synchronized(held) { held[computer] }?.connection ?: return ModelHookFailure.Away
+        return try {
+            connection.call()?.toModel()
+        } catch (_: PhoneFailure) {
+            ModelHookFailure.Unknown
+        }
+    }
 
     /** The side chat has its own flow: its answer streams without changing [conversation]. */
     fun sideChat(ref: SessionRef): StateFlow<SideChat> = one(ref).side

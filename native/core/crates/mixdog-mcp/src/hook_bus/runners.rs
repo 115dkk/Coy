@@ -34,6 +34,8 @@ use mixdog_protocol::ProcessHandle;
 use mixdog_tools::exec::codepage::decode_shell_bytes;
 use mixdog_tools::exec::codepage::host_ansi;
 use mixdog_tools::exec::codepage::host_oem;
+use mixdog_tools::exec::own_shell::OwnShell;
+use mixdog_tools::exec::own_shell::ShellLayout;
 use mixdog_tools::exec::signal_name;
 use serde_json::Value;
 use url::Url;
@@ -43,7 +45,7 @@ use super::failure::NotStarted;
 use super::output::HandlerRun;
 use super::output::MAX_BUFFER_BYTES;
 use super::output::handler_timeout;
-use super::rules::default_shell_kind;
+use super::rules::shell_kind;
 use crate::hooks::HookHandler;
 
 /// Variables a user command must not inherit from the host (runtime root, daemon identity,
@@ -65,24 +67,65 @@ fn resolve_placeholders(text: &str, project: &str, plugin_data: &str, plugin_roo
     out
 }
 
-/// The program and arguments a command handler runs: `command` + `args` as an exec, else the
-/// command line through the handler's shell.
-fn spawn_spec(handler: &HookHandler, project: &str, plugin_data: &str, plugin_root: &str) -> Option<(String, Vec<String>)> {
+#[derive(Debug)]
+struct HookCommand {
+    program: String,
+    args: Vec<String>,
+    bin: Option<std::path::PathBuf>,
+}
+
+/// A program with arguments goes straight to the launcher. Only a line for Coy's bash gets its tools on PATH.
+fn spawn_spec(
+    handler: &HookHandler,
+    project: &str,
+    plugin_data: &str,
+    plugin_root: &str,
+    windows: bool,
+    shell: Result<Option<OwnShell>, String>,
+) -> Result<HookCommand, (NotStarted, String)> {
     let raw = &handler.raw;
-    let command = resolve_placeholders(raw.get("command")?.as_str()?, project, plugin_data, plugin_root);
+    let line = raw.get("command").and_then(Value::as_str).ok_or_else(|| (NotStarted::Incomplete("command"), "command handler has no command".into()))?;
+    let expand = |text: &str| resolve_placeholders(text, project, plugin_data, plugin_root);
     if let Some(args) = raw.get("args").and_then(Value::as_array) {
-        let args = args.iter().map(|a| resolve_placeholders(&value_to_string(a), project, plugin_data, plugin_root)).collect();
-        return Some((command, args));
+        let args = args.iter().map(|a| expand(&value_to_string(a))).collect();
+        return Ok(HookCommand { program: expand(line), args, bin: None });
     }
-    let shell = match raw.get("shell").and_then(Value::as_str) {
-        Some(shell @ ("powershell" | "bash")) => shell,
-        _ => default_shell_kind(),
-    };
-    Some(if shell == "powershell" {
-        (if cfg!(windows) { "powershell.exe" } else { "pwsh" }.to_owned(), vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), command])
-    } else {
-        (if cfg!(windows) { "bash.exe" } else { "bash" }.to_owned(), vec!["-lc".into(), command])
+    if shell_kind(handler, windows) == "bash" {
+        if !windows {
+            return Ok(HookCommand { program: "bash".into(), args: vec!["-lc".into(), expand(line)], bin: None });
+        }
+        match shell {
+            Ok(Some(shell)) => {
+                let [project, plugin_data, plugin_root] = [project, plugin_data, plugin_root].map(|path| path.replace('\\', "/"));
+                let command = resolve_placeholders(line, &project, &plugin_data, &plugin_root);
+                return Ok(HookCommand { program: shell.bash.to_string_lossy().into_owned(), args: vec!["-c".into(), command], bin: Some(shell.bin) });
+            }
+            Err(error) if raw["shell"] == "bash" => return Err((NotStarted::BashUnavailable, format!("Coy could not prepare its bash: {error}"))),
+            Ok(None) if raw["shell"] == "bash" => {
+                return Err((NotStarted::BashUnavailable, "this hook needs bash, but this copy of Coy came without it".into()));
+            }
+            _ => {} // A Claude plugin that names no shell can still run in PowerShell.
+        }
+    }
+    Ok(HookCommand {
+        program: if windows { "powershell.exe" } else { "pwsh" }.into(),
+        args: vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), expand(line)],
+        bin: None,
     })
+}
+
+/// `EnvSpec` replaces all spellings of a key on Windows. Keep the parent's spelling and give it just one value.
+fn shell_path(bin: &Path, env: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> (String, String) {
+    let mut value = bin.to_string_lossy().into_owned();
+    if value.contains(';') {
+        value = format!("\"{value}\"");
+    }
+    let Some((key, old)) = env.into_iter().find(|(key, _)| key.eq_ignore_ascii_case(std::ffi::OsStr::new("PATH"))) else { return ("Path".into(), value) };
+    if !old.is_empty() {
+        value.push(';');
+        value.push_str(&old.to_string_lossy());
+    }
+    (key.to_string_lossy().into_owned(), value)
 }
 
 /// The payload as JSON in ASCII, which a hook reads alike in every code page.
@@ -115,6 +158,7 @@ impl Drop for KillOnDrop {
 
 /// Runs command handlers.
 pub struct CommandRunner {
+    shell: Option<Arc<ShellLayout>>,
     processes: Arc<dyn ProcessManager>,
     next: AtomicU64,
     prefix: String,
@@ -223,6 +267,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_shell_table_and_missing_or_broken_bash() {
+        let bin = std::env::temp_dir().join("shell/one/usr/bin");
+        let shell = OwnShell { bash: bin.join("bash.exe"), bin: bin.clone() };
+        let mut handler = HookHandler {
+            raw: serde_json::json!({"type": "command", "command": "${CLAUDE_PROJECT_DIR} ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_DATA}"}),
+            source: Default::default(),
+            plugin_root: None,
+            plugin_id: None,
+            plugin_data: None,
+            claude: false,
+            untrusted: false,
+        };
+        let spec = |handler: &HookHandler, shell| spawn_spec(handler, r"C:\work", r"C:\data", r"C:\plugin", true, shell);
+        for claude in [false, true] {
+            handler.claude = claude;
+            for choice in [None, Some("powershell"), Some("bash")] {
+                handler.raw.as_object_mut().unwrap().remove("shell");
+                if let Some(name) = choice {
+                    handler.raw["shell"] = name.into();
+                }
+                let command = spec(&handler, Ok(Some(shell.clone()))).unwrap();
+                if choice == Some("bash") || (claude && choice.is_none()) {
+                    assert_eq!(command.program, shell.bash.to_string_lossy());
+                    assert_eq!(command.args, ["-c", "C:/work C:/plugin C:/data"]);
+                    assert_eq!(command.bin.as_ref(), Some(&bin));
+                } else {
+                    assert_eq!(command.program, "powershell.exe");
+                    assert_eq!(command.args, ["-NoProfile", "-NonInteractive", "-Command", r"C:\work C:\plugin C:\data"]);
+                    assert!(command.bin.is_none());
+                }
+                for missing in [Ok(None), Err("no hard links".into())] {
+                    let result = spec(&handler, missing);
+                    if choice == Some("bash") {
+                        let (why, error) = result.unwrap_err();
+                        assert_eq!(why, NotStarted::BashUnavailable);
+                        assert!(error.contains("needs bash") || error.contains("no hard links"));
+                    } else {
+                        let command = result.unwrap();
+                        assert_eq!(command.program, "powershell.exe");
+                        assert!(command.bin.is_none());
+                    }
+                }
+            }
+        }
+        handler.raw["args"] = serde_json::json!(["${CLAUDE_PROJECT_DIR}"]);
+        let direct = spec(&handler, Ok(Some(shell))).unwrap();
+        assert_eq!(direct.program, r"C:\work C:\plugin C:\data");
+        assert_eq!(direct.args, [r"C:\work"]);
+        assert!(direct.bin.is_none());
+    }
+
+    #[test]
+    fn a_bash_layout_error_reaches_the_hook_log() {
+        let handler = HookHandler {
+            raw: serde_json::json!({"type": "command", "command": "guard", "shell": "bash"}),
+            source: Default::default(),
+            plugin_root: None,
+            plugin_id: None,
+            plugin_data: None,
+            claude: true,
+            untrusted: false,
+        };
+        let (why, error) = spawn_spec(&handler, "", "", "", true, Err("cannot make hard links".into())).unwrap_err();
+        let run = HandlerRun { not_started: Some(why), ..HandlerRun::spawn_failed(error) };
+        let failure = failure::of(&run, &handler, "PreToolUse", failure::OnFailure::Continue).unwrap();
+        assert_eq!(failure.text(), "the hook guard could not start: Coy could not prepare its bash: cannot make hard links");
+    }
+
+    #[test]
+    fn windows_shell_path_keeps_one_spelling_and_the_old_search_path() {
+        for spelling in ["Path", "PATH"] {
+            let env = [("other".into(), "ignored".into()), (spelling.into(), r"C:\system;D:\else".into())];
+            assert_eq!(shell_path(Path::new(r"C:\my data\usr\bin"), env), (spelling.into(), r"C:\my data\usr\bin;C:\system;D:\else".into()));
+        }
+        let both = [("Path".into(), "one".into()), ("PATH".into(), "two".into())];
+        assert_eq!(shell_path(Path::new("bin"), both), ("Path".into(), "bin;one".into()));
+        assert_eq!(shell_path(Path::new("bin"), []), ("Path".into(), "bin".into()));
+    }
+
+    #[test]
     fn private_and_local_hosts_are_recognised() {
         for host in [
             "localhost",
@@ -278,6 +402,7 @@ mod tests {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
+            claude: false,
             untrusted: false,
         };
         let run = run_http(&handler, &serde_json::json!({"ok": true}), "PreToolUse").await;
@@ -294,13 +419,14 @@ mod tests {
     async fn a_payload_the_input_queue_refuses_fails_the_hook() {
         let manager = Arc::new(mixdog_core_api::domain::mock::MockProcessManager::default());
         manager.saturate(mixdog_core_api::domain::process::ProcessQueue::Input);
-        let runner = CommandRunner::new(manager);
+        let runner = CommandRunner::new(manager, None);
         let handler = HookHandler {
             raw: serde_json::json!({"command": "cat", "args": []}),
             source: std::path::PathBuf::new(),
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
+            claude: false,
             untrusted: false,
         };
         let dir = std::env::temp_dir();
@@ -319,11 +445,12 @@ mod tests {
     fn local_runner_and_manager() -> (CommandRunner, Arc<mixdog_spawn::LocalProcessManager>) {
         let config = mixdog_spawn::ProcessConfig { ring_bytes: 64 * 1024, input_queue_bytes: 64 * 1024, ..mixdog_spawn::ProcessConfig::default() };
         let manager = Arc::new(mixdog_spawn::LocalProcessManager::new(mixdog_rt::testing::tokens().spawn_io, config));
-        (CommandRunner::new(manager.clone()), manager)
+        (CommandRunner::new(manager.clone(), None), manager)
     }
 
     async fn run_hook(runner: &CommandRunner, raw: Value, payload: &Value) -> HandlerRun {
-        let handler = HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler =
+            HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false };
         let dir = std::env::temp_dir();
         let ctx = CommandContext { project_dir: &dir, project_exists: true, plugin_data_dir: &dir, payload, event: "Stop", report_detached: None };
         runner.run(&handler, &ctx).await
@@ -379,8 +506,8 @@ mod tests {
 }
 
 impl CommandRunner {
-    pub fn new(processes: Arc<dyn ProcessManager>) -> Self {
-        Self { processes, next: AtomicU64::new(0), prefix: format!("hook-{}", std::process::id()) }
+    pub fn new(processes: Arc<dyn ProcessManager>, shell: Option<Arc<ShellLayout>>) -> Self {
+        Self { shell, processes, next: AtomicU64::new(0), prefix: format!("hook-{}", std::process::id()) }
     }
 
     fn handle(&self) -> ProcessHandle {
@@ -391,8 +518,18 @@ impl CommandRunner {
         let project = ctx.project_dir.to_string_lossy().into_owned();
         let plugin_root = handler.plugin_root.as_ref().map_or_else(|| project.clone(), |p| p.to_string_lossy().into_owned());
         let plugin_data = ctx.plugin_data_dir.to_string_lossy().into_owned();
-        let Some((program, args)) = spawn_spec(handler, &project, &plugin_data, &plugin_root) else {
-            return HandlerRun::spawn_failed("command handler has no command");
+        let shell = if cfg!(windows)
+            && !handler.raw.get("args").is_some_and(Value::is_array)
+            && shell_kind(handler, true) == "bash"
+            && let Some(layout) = self.shell.clone()
+        {
+            super::hooks_io::run(move || layout.get()).await.and_then(|result| result.map_err(|error| error.to_string()))
+        } else {
+            Ok(None)
+        };
+        let HookCommand { program, args, bin } = match spawn_spec(handler, &project, &plugin_data, &plugin_root, cfg!(windows), shell) {
+            Ok(command) => command,
+            Err((why, error)) => return HandlerRun { not_started: Some(why), ..HandlerRun::spawn_failed(error) },
         };
         let cwd = if ctx.project_exists { ctx.project_dir.to_path_buf() } else { std::env::current_dir().unwrap_or_default() };
         if handler.raw.get("args").is_some_and(Value::is_array) && program.contains(['/', '\\']) {
@@ -410,6 +547,9 @@ impl CommandRunner {
             ("CLAUDE_PLUGIN_ROOT".to_owned(), plugin_root),
             ("CLAUDE_PLUGIN_DATA".to_owned(), plugin_data),
         ];
+        if let Some(bin) = bin {
+            set.push(shell_path(&bin, std::env::vars_os()));
+        }
         let effort = ctx.payload.get("effort").map(|e| e.get("level").unwrap_or(e)).filter(|e| !e.is_null() && e.as_str() != Some(""));
         if let Some(level) = effort {
             set.push(("CLAUDE_EFFORT".to_owned(), value_to_string(level)));

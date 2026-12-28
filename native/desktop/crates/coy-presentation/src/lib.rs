@@ -9,6 +9,7 @@ mod changes;
 mod context_edit;
 mod diff;
 mod goal;
+pub mod hooks;
 mod jobs;
 pub mod limits;
 pub mod listing;
@@ -28,6 +29,7 @@ pub use size::size;
 pub mod start_context;
 mod step_list;
 pub mod steps;
+pub mod turns;
 mod ultracode;
 mod ways_on;
 

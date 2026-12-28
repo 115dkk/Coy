@@ -446,7 +446,7 @@ impl WorkspaceHost for FakeHost {
         self.state.lock().unwrap().sharing_shell_jobs
     }
 
-    async fn retarget_worker(&self, worker_id: &str, cwd: &str, _moved: Option<Move>) -> Result<Undo, ScmFailure> {
+    async fn retarget_worker(&self, worker_id: &str, cwd: &str, _project: &str, _moved: Option<Move>) -> Result<Undo, ScmFailure> {
         self.state.lock().unwrap().retargeted.push((worker_id.to_owned(), cwd.to_owned()));
         Ok(undo(async { Ok(()) }))
     }
@@ -1071,7 +1071,7 @@ mod raw_git_worktree_guard_tests {
             0
         }
 
-        async fn retarget_worker(&self, _worker_id: &str, _cwd: &str, _moved: Option<Move>) -> Result<Undo, ScmFailure> {
+        async fn retarget_worker(&self, _worker_id: &str, _cwd: &str, _project: &str, _moved: Option<Move>) -> Result<Undo, ScmFailure> {
             Ok(undo(async { Ok(()) }))
         }
 

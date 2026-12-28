@@ -39,7 +39,9 @@ val Edge = 20.dp
 /** Lines longer than this are hard to follow: on a tablet the text stays a column. */
 val Column = 680.dp
 
-val CardShape = RoundedCornerShape(18.dp)
+internal val CARD_CORNER = 18.dp
+
+val CardShape = RoundedCornerShape(CARD_CORNER)
 
 /** What lies within a card has the corners that fit its own: the card's less the space between them. */
 val InnerShape = RoundedCornerShape(10.dp)

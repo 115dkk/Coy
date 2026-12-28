@@ -80,7 +80,10 @@ pub fn dedupe_key(handler: &HookHandler) -> String {
     match raw.get("type").and_then(Value::as_str).unwrap_or_default() {
         "command" => {
             let args = raw.get("args").filter(|v| !v.is_null()).map_or_else(|| "null".to_owned(), json_stringify);
-            format!("command:{root}:{}:{args}:{}", text("command"), shell_count_for(handler))
+            // An implicit bash may fall back to PowerShell. It cannot answer for a hook that requires bash.
+            let shell = shell_count_for(handler);
+            let fallback = cfg!(windows) && shell == "bash" && raw["shell"] != "bash";
+            format!("command:{root}:{}:{args}:{shell}:{fallback}", text("command"))
         }
         "http" => format!("http:{}", text("url")),
         "mcp_tool" => {
@@ -100,18 +103,34 @@ pub fn shell_count_for(handler: &HookHandler) -> String {
             if raw.get("args").is_some_and(|a| !a.is_null() && a.as_bool() != Some(false)) {
                 return "exec".to_owned();
             }
-            match raw.get("shell").and_then(Value::as_str) {
-                Some(shell @ ("powershell" | "bash")) => shell.to_owned(),
-                _ => default_shell_kind().to_owned(),
-            }
+            shell_kind(handler, cfg!(windows)).to_owned()
         }
         Some(other) => other.to_owned(),
         None => "unknown".to_owned(),
     }
 }
 
-pub fn default_shell_kind() -> &'static str {
-    if cfg!(windows) { "powershell" } else { "bash" }
+/// The shell a handler's line is written for. Claude Code means bash where none is named, on Windows too; a line of the person's
+/// own has always gone to PowerShell there.
+pub fn shell_kind(handler: &HookHandler, windows: bool) -> &str {
+    match handler.raw.get("shell").and_then(Value::as_str) {
+        Some(shell @ ("powershell" | "bash")) => shell,
+        _ if windows && !handler.claude => "powershell",
+        _ => "bash",
+    }
+}
+
+/// The same three spellings as `normalize_rules`, for switches and connector renames.
+pub(crate) fn rule_list_mut(document: &mut Value) -> Option<&mut Vec<Value>> {
+    if document.is_array() {
+        return document.as_array_mut();
+    }
+    for key in ["toolBefore", "beforeTool"] {
+        if document.get(key).is_some_and(Value::is_array) {
+            return document.get_mut(key).and_then(Value::as_array_mut);
+        }
+    }
+    document.pointer_mut("/hooks/toolBefore").and_then(Value::as_array_mut)
 }
 
 /// The legacy rule list of a parsed document: an array, or `toolBefore` / `beforeTool` /

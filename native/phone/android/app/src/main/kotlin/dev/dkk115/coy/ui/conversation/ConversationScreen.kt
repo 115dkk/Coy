@@ -86,6 +86,9 @@ import dev.dkk115.coy.store.namedIn
 import dev.dkk115.coy.ui.files.FilesActions
 import dev.dkk115.coy.ui.files.FilesTrouble
 import dev.dkk115.coy.ui.files.TroubleOfFile
+import dev.dkk115.coy.ui.hooks.HookAsk
+import dev.dkk115.coy.ui.hooks.HookOver
+import dev.dkk115.coy.ui.hooks.rememberHookOver
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Asked
 import dev.dkk115.coy.ui.parts.BesideLine
@@ -170,6 +173,8 @@ data class Talk(
     val side: Boolean = false,
     /** Why a question in the field did not go to the side chat. */
     val unasked: Unasked? = null,
+    /** The hooks of the folder wait for a yes or a no. */
+    val hooks: HookAsk? = null,
 ) {
     /** Nothing goes on in it, or waits: it can be put away. */
     val done: Boolean
@@ -557,10 +562,13 @@ private fun Foot(
         val now = rememberNow(MINUTES_MS)
         // Where nothing but the field has room, only a request stands over it.
         val room = roomOverKeyboard(if (largeText && talk.pieces.isNotEmpty()) 460.dp else 300.dp)
-        val plan = talk.conversation?.about?.goesOnAt?.takeIf { room && (ask == null || !largeText) && (there || it > now) }
+        // The agent waits for the answer to a request, and nothing for the one about the hooks: that comes after it.
+        val hooks = rememberHookOver(talk.hooks.takeIf { room && ask == null })
+        val asks = ask != null || hooks.ask != null
+        val plan = talk.conversation?.about?.goesOnAt?.takeIf { room && !(asks && largeText) && (there || it > now) }
         // While it waits nobody is at the steps. Where there is room for one of the two lines it is the one that says when that changes.
         val roomForBoth = plan == null || !(typing || largeText)
-        val progress = talk.conversation?.about?.progress?.takeIf { room && (ask == null || !largeText) && roomForBoth }
+        val progress = talk.conversation?.about?.progress?.takeIf { room && !(asks && largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
         // At a computer that is away nobody knows what goes on: the top says since when.
         if (room && ask == null && talk.working && there && !(typing && progress != null)) {
@@ -571,7 +579,7 @@ private fun Foot(
         // At a computer that is away nobody knows what still goes on.
         val runs = talk.conversation?.about?.runs.orEmpty().takeIf { there && room && !(typing && largeText) }.orEmpty()
         // What it works towards, over how far it is with that.
-        val goal = talk.conversation?.about?.goal?.takeIf { room && (ask == null || !largeText) && !(typing && progress != null) }
+        val goal = talk.conversation?.about?.goal?.takeIf { room && !(asks && largeText) && !(typing && progress != null) }
         // Over all that stands still between two turns, where the line of a turn is too: when it comes, neither the field nor anything else
         // that can be touched moves. It has room over one other line at most. Over the keyboard and at a large text it stands alone or not at
         // all, and only where the longest message loses nothing by it.
@@ -584,6 +592,7 @@ private fun Foot(
         if (ask != null) {
             if (typing) AskStrip(ask, Modifier.padding(top = 6.dp)) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
+        HookOver(hooks, line = typing, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT))
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         ReturnCard(talk.undo, talk.returns, there, actions.returns, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
         if (goal != null) GoalLine(goal, GoalAround(there, talk.rests && runs.isEmpty()), onGoal, Modifier.widthIn(max = FOOT))
@@ -607,7 +616,7 @@ private fun Foot(
             onSend,
             Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && there },
-            covered = picks,
+            covered = picks || hooks.whole,
             names = actions.names.takeIf { there },
             under = model.takeIf { there && talk.model.chosen != null },
         )

@@ -465,6 +465,9 @@ impl ToolService for SetupService {
             .map(mixdog_js::js_trim)
             .filter(|action| !action.is_empty())
             .ok_or_else(|| invalid("action", "action must be one of the setup actions"))?;
+        if args.get("hooks").is_some() || args.pointer("/desktop/hooks").is_some() || args.pointer("/agent/hooks").is_some() {
+            return Err(PortError::Failed { capability: "setup".into(), message: "Only a person can change hooks in Settings.".into() });
+        }
         // `validateSetupInput`, before the caller gate: GitHub is the signed-in CLI, not a
         // catalog connector.
         if action == "connect_connector"

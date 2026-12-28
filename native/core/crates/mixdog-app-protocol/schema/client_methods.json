@@ -6215,6 +6215,14 @@
       ],
       "type": "object"
     },
+    "FolderAnswer": {
+      "enum": [
+        "none",
+        "yes",
+        "no"
+      ],
+      "type": "string"
+    },
     "FsUnwatchParams": {
       "description": "Params of `fs/unwatch`.",
       "properties": {
@@ -7740,6 +7748,328 @@
         "step",
         "surface",
         "takeoverId"
+      ],
+      "type": "object"
+    },
+    "Hook": {
+      "properties": {
+        "agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "event": {
+          "type": "string"
+        },
+        "isNew": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/definitions/HookKind"
+        },
+        "matcher": {
+          "type": "string"
+        },
+        "models": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "runs": {
+          "type": "string"
+        },
+        "silent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HookSilent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/definitions/HookSource"
+        }
+      },
+      "required": [
+        "event",
+        "isNew",
+        "kind",
+        "matcher",
+        "models",
+        "name",
+        "on",
+        "runs",
+        "source"
+      ],
+      "type": "object"
+    },
+    "HookFolder": {
+      "properties": {
+        "answer": {
+          "$ref": "#/definitions/FolderAnswer"
+        },
+        "hooks": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "answer",
+        "hooks",
+        "path"
+      ],
+      "type": "object"
+    },
+    "HookKind": {
+      "enum": [
+        "command",
+        "http",
+        "mcp_tool",
+        "prompt",
+        "rule",
+        "other"
+      ],
+      "type": "string"
+    },
+    "HookProblem": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "file",
+        "text"
+      ],
+      "type": "object"
+    },
+    "HookSilent": {
+      "enum": [
+        "allOff",
+        "folder",
+        "folderNo",
+        "platform",
+        "pluginOff",
+        "disabled"
+      ],
+      "type": "string"
+    },
+    "HookSource": {
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/definitions/HookSourceKind"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "HookSourceKind": {
+      "enum": [
+        "own",
+        "env",
+        "plugin",
+        "project"
+      ],
+      "type": "string"
+    },
+    "HooksAnswerFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/answerFolder`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "path",
+        "run"
+      ],
+      "type": "object"
+    },
+    "HooksFolder": {
+      "properties": {
+        "folder": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HookFolder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hooks": {
+          "items": {
+            "$ref": "#/definitions/Hook"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hooks"
+      ],
+      "type": "object"
+    },
+    "HooksFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/folder`.",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "HooksList": {
+      "properties": {
+        "allOff": {
+          "type": "boolean"
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HookFolder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hooks": {
+          "items": {
+            "$ref": "#/definitions/Hook"
+          },
+          "type": "array"
+        },
+        "problems": {
+          "items": {
+            "$ref": "#/definitions/HookProblem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "allOff",
+        "hooks",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "HooksListParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/list`.",
+      "properties": {
+        "projectPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HooksMarkSeenParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/markSeen`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "path"
+      ],
+      "type": "object"
+    },
+    "HooksSetAllParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/setAll`.",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "HooksSetSwitchParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/setSwitch`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "on",
+        "opId"
       ],
       "type": "object"
     },
@@ -33463,6 +33793,54 @@
         "$ref": "#/definitions/GithubStatusParams"
       },
       "result": true
+    },
+    "hooks/answerFolder": {
+      "params": {
+        "$ref": "#/definitions/HooksAnswerFolderParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "hooks/folder": {
+      "params": {
+        "$ref": "#/definitions/HooksFolderParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HooksFolder"
+      }
+    },
+    "hooks/list": {
+      "params": {
+        "$ref": "#/definitions/HooksListParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HooksList"
+      }
+    },
+    "hooks/markSeen": {
+      "params": {
+        "$ref": "#/definitions/HooksMarkSeenParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "hooks/setAll": {
+      "params": {
+        "$ref": "#/definitions/HooksSetAllParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "hooks/setSwitch": {
+      "params": {
+        "$ref": "#/definitions/HooksSetSwitchParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
     },
     "host/claim": {
       "params": {

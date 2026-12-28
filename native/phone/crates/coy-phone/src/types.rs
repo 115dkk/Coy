@@ -29,6 +29,10 @@ pub enum PhoneUpdate {
         edits: Vec<RowEdit>,
         state: Option<Box<ConversationState>>,
     },
+    Hooks {
+        target: crate::HookTarget,
+        view: Box<crate::HookView>,
+    },
     SideChat {
         session: String,
         reset: bool,
@@ -1116,6 +1120,7 @@ impl PhoneUpdate {
                 };
                 Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }
+            core::Update::Hooks { target, view } => Self::Hooks { target: target.into(), view: Box::new((*view).into()) },
             core::Update::SideChat { session, reset, edits, info } => {
                 Self::SideChat { session, reset, edits: edits.into_iter().map(Into::into).collect(), info: Box::new((*info).into()) }
             }

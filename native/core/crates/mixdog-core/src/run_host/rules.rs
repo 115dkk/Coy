@@ -488,7 +488,7 @@ pub struct PromptLayers {
 }
 
 impl PromptLayers {
-    pub(super) fn read(files: &dyn PromptFiles, data_dir: &Path) -> Self {
+    pub fn read(files: &dyn PromptFiles, data_dir: &Path) -> Self {
         let dir = prompt_layer_dir(data_dir);
         let files: Vec<_> = layer_names(files, &dir)
             .into_iter()

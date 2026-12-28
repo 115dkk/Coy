@@ -10,16 +10,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -29,27 +26,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Asking
-import dev.dkk115.coy.ui.parts.Choices
 import dev.dkk115.coy.ui.parts.Edge
+import dev.dkk115.coy.ui.parts.FewChoices
 import dev.dkk115.coy.ui.parts.Group
 import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.Icons
-import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.Line
 import dev.dkk115.coy.ui.parts.Lines
 import dev.dkk115.coy.ui.parts.SwitchLine
 import dev.dkk115.coy.ui.parts.TopBar
-import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Look
 import dev.dkk115.coy.ui.theme.Type
@@ -137,6 +129,27 @@ internal fun SettingsPage(
     under: String? = null,
     scroll: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
+) = SettingsFrame(title, onBack, modifier, under) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = BESIDE_CARDS, vertical = Edge),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) { Column(Modifier.widthIn(max = SettingsColumn).fillMaxWidth(), Arrangement.spacedBy(28.dp), content = content) }
+}
+
+/** As wide as the lines of the settings become on a tablet. */
+internal val SettingsColumn = 560.dp
+
+/** Between the cards of the settings and the edge of the screen. */
+internal val BESIDE_CARDS = 14.dp
+
+/** What stands around a page of the settings, whichever way its [content] scrolls. */
+@Composable
+internal fun SettingsFrame(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    under: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier.fillMaxSize().background(Coy.colors.sheet).windowInsetsPadding(WindowInsets.safeDrawing)) {
         TopBar(
@@ -146,10 +159,7 @@ internal fun SettingsPage(
             under = under?.let { { Text(it, color = Coy.colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         )
         Hairline()
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 14.dp, vertical = Edge),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) { Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), Arrangement.spacedBy(28.dp), content = content) }
+        content()
     }
 }
 
@@ -185,29 +195,6 @@ private fun TextSize(look: Look, onLook: (Look) -> Unit) {
 
 @Composable
 private fun Themes(look: Look, onLook: (Look) -> Unit) {
-    val colors = Coy.colors
     val names = listOf(Look.Theme.System to R.string.system, Look.Theme.Light to R.string.light, Look.Theme.Dark to R.string.dark)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colors.plate).padding(4.dp)) {
-        Choices(gap = 4.dp, ranked = false) {
-            names.forEach { (theme, name) ->
-                val chosen = look.theme == theme
-                Box(
-                    Modifier
-                        .clip(InnerShape)
-                        .background(
-                            if (!chosen) {
-                                Color.Transparent
-                            } else if (colors.dark) {
-                                colors.layer3
-                            } else {
-                                colors.base
-                            },
-                        ).selectable(chosen, role = Role.RadioButton) { onLook(look.copy(theme = theme)) }
-                        .heightIn(min = TouchSize - 4.dp)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    Alignment.Center,
-                ) { Text(text(name), color = if (chosen) colors.text else colors.muted, style = Type.button, textAlign = TextAlign.Center) }
-            }
-        }
-    }
+    FewChoices(names.map { text(it.second) }, names.indexOfFirst { it.first == look.theme }) { onLook(look.copy(theme = names[it].first)) }
 }

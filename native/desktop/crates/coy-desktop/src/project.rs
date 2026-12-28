@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use coy_presentation::listing::folder_of;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Side, h_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -253,9 +253,14 @@ pub fn differ<'a>(sessions: impl IntoIterator<Item = &'a ThreadSummary>) -> bool
 /// The projects the menu lists.
 const OFFERED: usize = 8;
 
-/// The projects last worked in, without those that are gone.
+/// The projects that were worked in, without those that are gone, the last one first.
+pub fn all<'a>(newest_first: impl IntoIterator<Item = &'a ThreadSummary>, known: &Folders) -> impl Iterator<Item = String> {
+    folders(newest_first).filter(|folder| !known.gone(folder)).map(str::to_owned)
+}
+
+/// The projects last worked in.
 pub fn recent<'a>(newest_first: impl IntoIterator<Item = &'a ThreadSummary>, known: &Folders) -> Vec<String> {
-    folders(newest_first).filter(|folder| !known.gone(folder)).take(OFFERED).map(str::to_owned).collect()
+    all(newest_first, known).take(OFFERED).collect()
 }
 
 /// What the menu lists: the recent projects, and before them the chosen folder when it is none of these.
@@ -295,13 +300,7 @@ pub fn chip(composer: &Entity<Composer>, place: Option<&Place>, recent: &Rc<Vec<
         // The sessions are not read yet, and with them where the last one worked.
         (None, None) => t(cx, "Project"),
     };
-    let words = h_flex()
-        .min_w_0()
-        .gap(px(4.))
-        .text_size(app.font_ui)
-        .text_color(app.text)
-        .child(Icon::new(IconName::Folder).size(px(14.)).flex_none().text_color(app.icon_muted))
-        .child(div().min_w_0().truncate().child(words));
+    let words = named(words, app);
     if !draft {
         return h_flex()
             .id("project-chip")
@@ -321,18 +320,54 @@ pub fn chip(composer: &Entity<Composer>, place: Option<&Place>, recent: &Rc<Vec<
         .tooltip(folder.map_or_else(|| t(cx, "Select project"), SharedString::from))
         .child(words.child(Icon::new(IconName::ChevronDown).size(px(14.)).flex_none()))
         .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
-            // Windows has no short word for the home folder.
-            let home = std::env::home_dir().filter(|_| cfg!(not(windows)));
             let none = PopupMenuItem::new(t(cx, "No project")).checked(place == Some(Place::NoProject));
             let none = none.on_click(tells(&composer, || ComposerEvent::Place(Place::NoProject)));
-            let menu = offered(place.as_ref(), &recent).into_iter().fold(menu.check_side(Side::Right).item(none), |menu, folder| {
-                let (name, parent) = (SharedString::from(name(&folder)), parent(&folder, home.as_deref()).map(SharedString::from));
-                let chosen = place.as_ref().and_then(Place::folder).is_some_and(|place| same(place, &folder));
-                let line = PopupMenuItem::element(move |_, cx| project_line(name.clone(), parent.clone(), AppTheme::global(cx)));
-                let line = line.accessibility_label(folder.clone()).checked(chosen);
-                menu.item(line.on_click(tells(&composer, move || ComposerEvent::Place(Place::Folder(folder.clone())))))
+            let picks = composer.clone();
+            let menu = with_projects(menu.check_side(Side::Right).item(none), place.as_ref(), &recent, move |folder, _, cx| {
+                let _ = picks.update(cx, |_, cx| cx.emit(ComposerEvent::Place(Place::Folder(folder))));
             });
             menu.separator().item(PopupMenuItem::new(t(cx, "Choose a folder…")).on_click(tells(&composer, || ComposerEvent::PickFolder)))
+        })
+        .into_any_element()
+}
+
+/// The name of a project behind the sign of a folder.
+fn named(name: SharedString, app: &AppTheme) -> Div {
+    let line = h_flex().min_w_0().gap(px(4.)).text_size(app.font_ui).text_color(app.text);
+    line.child(Icon::new(IconName::Folder).size(px(14.)).flex_none().text_color(app.icon_muted)).child(div().min_w_0().truncate().child(name))
+}
+
+/// Adds a line for each project, with a tick at the one that is chosen.
+fn with_projects(menu: PopupMenu, place: Option<&Place>, known: &[String], pick: impl Fn(String, &mut Window, &mut App) + Clone + 'static) -> PopupMenu {
+    // Windows has no short word for the home folder.
+    let home = std::env::home_dir().filter(|_| cfg!(not(windows)));
+    offered(place, known).into_iter().fold(menu, |menu, folder| {
+        let (name, parent) = (SharedString::from(name(&folder)), parent(&folder, home.as_deref()).map(SharedString::from));
+        let chosen = place.and_then(Place::folder).is_some_and(|place| same(place, &folder));
+        let line = PopupMenuItem::element(move |_, cx| project_line(name.clone(), parent.clone(), AppTheme::global(cx)));
+        let (line, pick) = (line.accessibility_label(folder.clone()).checked(chosen), pick.clone());
+        menu.item(line.on_click(move |_, window, cx| pick(folder.clone(), window, cx)))
+    })
+}
+
+/// The same button for a page that shows something of one project. All that are `known` are offered.
+pub fn chooser(
+    id: &'static str,
+    chosen: &str,
+    known: &Rc<Vec<String>>,
+    app: &AppTheme,
+    pick: impl Fn(String, &mut Window, &mut App) + Clone + 'static,
+) -> AnyElement {
+    let (place, known) = (Place::Folder(chosen.to_owned()), known.clone());
+    Button::new(id)
+        .ghost()
+        .h(px(28.))
+        .max_w(px(280.))
+        .px(px(8.))
+        .tooltip(SharedString::from(chosen.to_owned()))
+        .child(named(name(chosen).into(), app).child(Icon::new(IconName::ChevronDown).size(px(14.)).flex_none()))
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            with_projects(menu.check_side(Side::Right).scrollable(true), Some(&place), &known, pick.clone())
         })
         .into_any_element()
 }

@@ -6,6 +6,11 @@ import android.net.NetworkCapabilities
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -46,6 +51,7 @@ import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Slot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -522,9 +528,117 @@ class RealCoreTest {
     fun `a task is started, allowed, answered and gone on with`() {
         overLoopback()
         converse()
+        switchHooks()
         rule.runOnUiThread { app.cores.remove("pc") }
         settle()
         assertTrue(app.cores.computers.value.isEmpty())
+    }
+
+    private fun back() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+    }
+
+    private fun hook(heard: String) = rule.onNodeWithContentDescription(heard, substring = true)
+
+    /** The agent runs its command in a new task: with a word before that where the person's hook [asks]. */
+    private fun build(asks: Boolean) {
+        val before = app.cores.computers.value.single().sessions.map { it.ref }.toSet()
+        rule.runOnUiThread { app.going.value = Place.Home }
+        until("the first page") { offers("새 작업") }
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Build it 다시 만들어 주세요")
+        settle()
+        rule.onNodeWithContentDescription("시작").performClick()
+        val session = { app.cores.computers.value.single().sessions.singleOrNull { it.ref !in before } }
+        val asked = { app.cores.computers.value.single().requests.isNotEmpty() }
+        if (asks) {
+            until("the request") { asked() && shows("허용") }
+            picture("hooks-ask-again")
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+            settle()
+            rule.onNodeWithText("허용").performTouchInput { click() }
+        }
+        until("the end of the turn, asks: $asks") {
+            assertTrue("nobody is asked now", asks || !asked())
+            session()?.let { one -> app.cores.conversation(one.ref).value.rows.any { it.content is Content.TurnEnd } } == true
+        }
+    }
+
+    private fun hooks() {
+        rule.runOnUiThread { app.going.value = Place.Hooks("pc") }
+        until("the page of the hooks") { shows("직접 추가한 훅") && offers(OWN_HOOK) }
+    }
+
+    /**
+     * The hooks of the computer are found in its settings. The person answers for a folder, stops one hook and then all of them, and each time the
+     * next task tells whether the computer goes by it.
+     */
+    private fun switchHooks() {
+        val runs = "훅 실행"
+        rule.runOnUiThread { app.going.value = Place.Config("pc", "") }
+        until("how they stand") { shows("훅 1개") }
+        rule.onNodeWithText("훅 1개").performScrollTo()
+        picture("hooks-entry")
+        rule.onNodeWithText("훅 1개").performClick()
+        until("the hook of the person") { offers(OWN_HOOK) }
+        hook(OWN_HOOK).assertIsOn()
+        rule.onNodeWithText("프로젝트 선택").performClick()
+        until("the projects") { rule.onAllNodesWithText("work").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("work").onLast().performClick()
+        until("the question about the folder") { shows("선택하지 않음") && offers(FOLDER_HOOK) }
+        picture("hooks-unanswered")
+        rule.onNodeWithText("실행").performClick()
+        until("the answer") { shows("다시 묻기") && !shows("선택하지 않음") }
+        picture("hooks-answered")
+
+        hook(OWN_HOOK).performClick()
+        until("that one off") { !isOn(OWN_HOOK) }
+        picture("hooks-one-off")
+        build(asks = false)
+        hooks()
+        hook(OWN_HOOK).assertIsOff().performClick()
+        until("it on again") { isOn(OWN_HOOK) }
+        build(asks = true)
+
+        hooks()
+        rule.onNode(hasText(runs) and isToggleable()).performClick()
+        until("all of them off") { shows("모든 훅이 꺼져 있습니다.") }
+        hook(OWN_HOOK).assertIsOn().assertIsNotEnabled()
+        picture("hooks-all-off")
+        build(asks = false)
+        hooks()
+        rule.onNode(hasText(runs) and isToggleable()).performClick()
+        until("them on again") { !shows("모든 훅이 꺼져 있습니다.") }
+
+        // Asked again, the folder waits, and a new task there brings the question.
+        rule.onNodeWithText("프로젝트 선택").performClick()
+        until("the projects") { rule.onAllNodesWithText("work").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("work").onLast().performClick()
+        until("the answer from before") { shows("다시 묻기") }
+        rule.onNodeWithText("다시 묻기").performClick()
+        until("no answer") { shows("선택하지 않음") }
+        back()
+        until("the first page") { offers("새 작업") }
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        until("the card") { shows("이 폴더의 훅 실행") }
+        picture("hooks-card")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("실행 안 함").performTouchInput { click() }
+        until("the card gone") { !shows("이 폴더의 훅 실행") }
+        folder("프로젝트 없음")
+        folder("work")
+        repeat(20) {
+            Thread.sleep(20)
+            settle()
+        }
+        assertFalse("the computer keeps the no", shows("이 폴더의 훅 실행"))
+    }
+
+    private fun isOn(heard: String): Boolean {
+        settle()
+        return rule.onNodeWithContentDescription(heard, substring = true).fetchSemanticsNode().config[SemanticsProperties.ToggleableState] == ToggleableState.On
     }
 
     private fun write(words: String) {
@@ -603,5 +717,11 @@ class RealCoreTest {
         until("nothing left to be sent") { app.outbox.all.value.isEmpty() }
         assertEquals("the message is there once", 1, rule.onAllNodesWithText("고맙습니다. 이어서 해 주세요.").fetchSemanticsNodes().size)
         picture("gone-on")
+    }
+
+    private companion object {
+        /** The hooks that the script has put there, as a screen reader calls their switches. */
+        const val OWN_HOOK = "도구 실행 전, echo"
+        const val FOLDER_HOOK = "도구 실행 전, true, read"
     }
 }

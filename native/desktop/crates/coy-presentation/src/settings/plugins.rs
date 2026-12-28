@@ -75,7 +75,7 @@ impl Plugin {
             parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(": ")
         };
         let local = row["sourceType"] == "local";
-        Some(Plugin {
+        let mut plugin = Plugin {
             title: [text(row, "title"), text(row, "name")].into_iter().find(|name| !name.is_empty()).unwrap_or_else(|| id.clone()),
             version: text(row, "version"),
             description: text(row, "description"),
@@ -104,7 +104,10 @@ impl Plugin {
             projects: extensions::projects(row),
             allotment: Allotment::read(row),
             id,
-        })
+        };
+        // The core says of each plugin that was just installed that it is asked about, before it looks at what is in it.
+        plugin.allotment.asking &= plugin.is_coys_to_allot();
+        Some(plugin)
     }
 
     /// The plugins of an answer, those whose folder is gone last.
@@ -117,9 +120,14 @@ impl Plugin {
         self.servers.iter().any(|server| server.state == State::Connecting)
     }
 
-    /// Whether it has anything that one agent can have and another not. Its hooks run for everybody.
+    /// Whether it has anything that one agent can have and another not.
     pub fn is_shared_out(&self) -> bool {
-        !self.gone && (self.skill_files + self.commands > 0 || !self.servers.is_empty())
+        !self.gone && (self.hooks || self.is_coys_to_allot())
+    }
+
+    /// Whether Coy can say who needs it. Of hooks alone it does not: only the person takes a rule from anybody.
+    pub fn is_coys_to_allot(&self) -> bool {
+        self.skill_files + self.commands > 0 || !self.servers.is_empty()
     }
 
     /// The same for one that is on: while it is off, nobody has it.

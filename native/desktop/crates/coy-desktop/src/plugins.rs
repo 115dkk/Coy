@@ -32,6 +32,7 @@ use crate::allotment::{ASKING, By, Fold, HEAD, Line, Members, NOBODY_FITS, Who, 
 use crate::confirm::{Question, ask};
 use crate::extensions::{Answer, Extensions, Phase, Words, at_hand, button, fact, head, is_escape, line, opener, section, text, title};
 use crate::fonts::CodeText;
+use crate::hooks_panel::Hooks;
 use crate::mcp::{State, reason_lines};
 use crate::provider_model::Tone;
 use crate::settings::Place;
@@ -131,8 +132,14 @@ enum View {
     Allotting,
 }
 
+/// The person wants to see the hooks of this plugin.
+pub struct ToHooks(pub String);
+
+impl EventEmitter<ToHooks> for PluginsPanel {}
+
 pub struct PluginsPanel {
     lists: Entity<Extensions>,
+    hooks: Entity<Hooks>,
     scroll: ScrollHandle,
     place: Place,
     /// The same for a marketplace that a plugin is opened from, and the marketplace meanwhile.
@@ -167,10 +174,11 @@ pub struct PluginsPanel {
 
 impl PluginsPanel {
     /// `scroll` moves the page.
-    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
+    pub fn new(lists: Entity<Extensions>, hooks: Entity<Hooks>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
         PluginsPanel {
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
+            hooks,
             place: Place::new(scroll.clone()),
             within: Place::new(scroll.clone()),
             scroll,
@@ -218,6 +226,18 @@ impl PluginsPanel {
         self.looked = false;
         self.failed.clear();
         cx.notify();
+    }
+
+    /// Shows the plugin `id`, for whoever comes from its hooks. Its switch stands at the top.
+    pub fn show(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.turn(View::Opened(id.to_owned()), cx);
+    }
+
+    /// The way to the hooks of `plugin`, where there is a list of them.
+    fn hooks_link(&self, plugin: &Plugin, app: &AppTheme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let id = Some(plugin.id.clone()).filter(|id| self.hooks.read(cx).come_with(id))?;
+        let link = widgets::text_link(SharedString::from(format!("hooks-of-{id}")), t(cx, "Show hooks"), app);
+        Some(link.on_click(cx.listener(move |_, _, _, cx| cx.emit(ToHooks(id.clone())))))
     }
 
     /// The view changes to `view`, and takes the keys.
@@ -545,7 +565,7 @@ impl PluginsPanel {
         if rows.is_empty() {
             rows.push(div().py(px(20.)).child(widgets::muted(t(cx, "No plugins."), app)).into_any_element());
         }
-        let allot = plugins.iter().any(Plugin::is_offered).then(|| self.allot_button(app, cx));
+        let allot = plugins.iter().any(|plugin| plugin.is_offered() && plugin.is_coys_to_allot()).then(|| self.allot_button(app, cx));
         let buttons = h_flex().flex_none().gap(px(8.)).children(allot).child(self.add_button(app, cx));
         // In a narrow window the buttons go below the words.
         let about = widgets::muted(about, app).flex_1().min_w(px(200.));
@@ -693,7 +713,7 @@ impl PluginsPanel {
         // Above the ticks it is always one line: another one that comes or goes would move them from under the pointer.
         let now = [words, asks, told].into_iter().flatten().take(if open { 1 } else { 3 }).map(IntoElement::into_any_element).collect();
         let mut buttons = Vec::new();
-        if plugin.enabled && !asked && (by != Some(By::Coy) || failed.is_some()) {
+        if plugin.enabled && plugin.is_coys_to_allot() && !asked && (by != Some(By::Coy) || failed.is_some()) {
             let id = plugin.id.clone();
             let hand = button("let-coy-allot", t(cx, if failed.is_some() { "Try again" } else { "Allot automatically" }), Look::Plain, true, app);
             buttons.push(hand.on_click(cx.listener(move |this, _, _, cx| this.let_coy_choose(&id, cx))).into_any_element());
@@ -713,6 +733,9 @@ impl PluginsPanel {
         }
         if plugin.brings_agents() {
             notes.push(t(cx, "The agents that come with the plugin always have it."));
+        }
+        if plugin.hooks {
+            notes.push(t(cx, "Its hooks run only for the agents that have it."));
         }
         let fold = Fold { title: t(cx, "Agents that have it"), beside: by.map(|by| t(cx, by.words())), now, buttons, lines, notes };
         Some(fold.draw(last, app, cx))
@@ -802,7 +825,12 @@ impl PluginsPanel {
         let name = title(&plugin.title, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let version = Some(&plugin.version).filter(|version| !version.is_empty()).map(|version| widgets::muted(version, app).flex_none());
         let about = (!plugin.description.is_empty()).then(|| widgets::muted(&plugin.description, app).min_w_0().truncate());
-        let (brings, members) = (self.brings(plugin, skills, cx), members.filter(|_| on && plugin.is_offered()));
+        let hooks = self.hooks_link(plugin, app, cx);
+        let (mut brings, members) = (self.brings(plugin, skills, cx), members.filter(|_| on && plugin.is_offered()));
+        if hooks.is_some() {
+            let named = t(cx, "Hooks");
+            brings.retain(|brought| *brought != named);
+        }
         let not_allotted = members.and_then(|_| self.not_allotted(plugin, cx)).map(|failed| widgets::muted(failed, app).text_color(app.warning));
         // Why it was not allotted says as well that everybody has it.
         let named = members.filter(|_| not_allotted.is_none() || plugin.allotment.who != Who::Everybody);
@@ -833,7 +861,7 @@ impl PluginsPanel {
             button(SharedString::from(format!("update-{id}")), t(cx, updating(phase, settings_words::UPDATE)), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&id, cx))))
         });
-        let controls = h_flex().gap(px(12.)).children(update).child(self.on_switch(plugin, cx));
+        let controls = h_flex().gap(px(12.)).children(hooks).children(update).child(self.on_switch(plugin, cx));
         v_flex()
             .w_full()
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
@@ -905,7 +933,8 @@ impl PluginsPanel {
         if plugin.hooks {
             let words = t(cx, "Its hooks run programs on this computer when something happens in a session, such as before a tool runs.");
             let row = div().w_full().py(px(12.)).child(widgets::muted(words, app)).into_any_element();
-            page = page.child(widgets::group(t(cx, "Hooks"), None, vec![row], app).gap(px(10.)));
+            let link = self.hooks_link(plugin, app, cx).map(IntoElement::into_any_element);
+            page = page.child(widgets::group(t(cx, "Hooks"), link, vec![row], app).gap(px(10.)));
         }
         page.into_any_element()
     }
@@ -1173,13 +1202,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_plugin_with_skills_or_servers_is_given_to_some_agents() {
+    fn a_plugin_with_skills_servers_or_hooks_is_given_to_some_agents() {
         let with = |more: Value| {
-            let mut row = json!({ "id": "x", "title": "X", "enabled": true, "hooks": true, "skillCount": 0, "mcpServers": [] });
+            let mut row = json!({ "id": "x", "title": "X", "enabled": true, "hooks": false, "skillCount": 0, "mcpServers": [] });
             row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             Plugin::read(&row).unwrap()
         };
-        assert!(!with(json!({})).is_offered(), "its hooks run for everybody");
+        assert!(!with(json!({})).is_offered());
+        let hooks = with(json!({ "hooks": true }));
+        assert!(hooks.is_offered() && !hooks.is_coys_to_allot(), "only a person takes a rule from anybody");
+        let asking = |more: Value| with(json!({ "hooks": true, "agentsAsking": true, "skillCount": more })).allotment.asking;
+        assert!(asking(json!(1)) && !asking(json!(0)));
         assert!(!with(json!({ "agentCount": 2 })).is_offered(), "its agents are there for whoever has work for them");
         assert!(with(json!({ "skillCount": 1 })).is_offered() && with(json!({ "commandCount": 1 })).is_offered());
         assert!(with(json!({ "mcpServers": [{ "name": "a", "status": "connected" }] })).is_offered());

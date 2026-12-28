@@ -5,6 +5,7 @@
     <string name="add">Añadir</string>
     <string name="add_computer">Añadir un equipo</string>
     <string name="add_to_message">Añadir al mensaje</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">Agentes</string>
     <string name="allow">Permitir</string>
     <string name="allow_agent">Permitir para este agente</string>
@@ -749,7 +750,6 @@
         <item quantity="other">No se deshizo ningún cambio. Archivos sin cambios: %1$d</item>
     </plurals>
     <string name="core_notification_scope">Alcance de notificaciones</string>
-    <string name="core_off">Desactivado</string>
     <string name="core_office_action">Acción de documento</string>
     <string name="core_office_count_actions">%1$d acciones de documento</string>
     <string name="core_on">Activado</string>
@@ -792,7 +792,6 @@
     <string name="core_prepare_a_summary">Preparar un resumen</string>
     <string name="core_probability">Probabilidad</string>
     <string name="core_profile_title">Tratamiento</string>
-    <string name="core_project">Proyecto</string>
     <string name="core_project_check">Comprobación de proyecto</string>
     <string name="core_project_listing">Lista de proyectos</string>
     <string name="core_project_selection">Selección de proyecto</string>
@@ -1010,7 +1009,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">La sesión no tiene una carpeta de trabajo para iniciar el agente.</string>
     <string name="core_the_session_is_no_longer_available">La sesión ya no está disponible.</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">La sesión se cerró mientras %1$s se iniciaba.</string>
-    <string name="core_the_setting_could_not_be_saved">No se pudo guardar el ajuste.</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">La herramienta con la que los modelos GPT escriben archivos.</string>
     <string name="core_the_tool_by_which_most_models_write_files">La herramienta con la que la mayoría de los modelos escribe archivos.</string>
     <string name="core_the_turn_is_still_running">el turno sigue en curso</string>
@@ -1311,6 +1309,66 @@
     <string name="hide_password">Ocultar contraseña</string>
     <string name="home_empty">Aún no hay tareas</string>
     <string name="home_empty_how">Escribe abajo qué quieres que haga Coy. La tarea se iniciará en %1$s.</string>
+    <string name="hook_address">Dirección web</string>
+    <string name="hook_agents">Solo se ejecuta para %1$s</string>
+    <string name="hook_allows">Permite la llamada</string>
+    <string name="hook_asks">Solicita aprobación para la llamada</string>
+    <string name="hook_changes">Modifica la llamada</string>
+    <string name="hook_event">Evento</string>
+    <string name="hook_folder_no">Has elegido no ejecutar los hooks de esta carpeta.</string>
+    <string name="hook_for">Solo para</string>
+    <string name="hook_model">Consulta a un modelo cada vez</string>
+    <string name="hook_new">Nuevo hook</string>
+    <string name="hook_nobody">Ningún agente tiene este plugin</string>
+    <string name="hook_off_in_file">Desactivado en un archivo de hooks</string>
+    <string name="hook_other_system">No es compatible con el sistema operativo de este equipo</string>
+    <string name="hook_refuses">Bloquea la llamada</string>
+    <string name="hook_some_models">Solo se ejecuta con algunos modelos</string>
+    <string name="hook_tool">Herramienta de un servicio conectado</string>
+    <string name="hook_unanswered">Aún no has elegido si se ejecutan los hooks de esta carpeta.</string>
+    <string name="hook_unknown_event">Nunca se ejecuta porque Coy no admite este evento</string>
+    <string name="hooks">Hooks</string>
+    <string name="hooks_about">Un hook se ejecuta automáticamente en determinados momentos de una conversación, por ejemplo, antes de que se ejecute una herramienta. Puede bloquear las acciones del agente.</string>
+    <string name="hooks_ask">Ejecutar los hooks de esta carpeta</string>
+    <string name="hooks_ask_again">Preguntar de nuevo</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="one">Esta carpeta contiene %1$d hook. Los hooks son programas que se ejecutan automáticamente en el equipo en determinados momentos.</item>
+        <item quantity="many">Esta carpeta contiene %1$d hooks. Los hooks son programas que se ejecutan automáticamente en el equipo en determinados momentos.</item>
+        <item quantity="other">Esta carpeta contiene %1$d hooks. Los hooks son programas que se ejecutan automáticamente en el equipo en determinados momentos.</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="one">%1$d hook</item>
+        <item quantity="many">%1$d hooks</item>
+        <item quantity="other">%1$d hooks</item>
+    </plurals>
+    <string name="hooks_do_not_run">No ejecutar</string>
+    <string name="hooks_do_run">Ejecutar</string>
+    <string name="hooks_env">Hooks de COY_HOOKS_FILE</string>
+    <string name="hooks_from">Coy carga los hooks desde tu propio archivo hooks.json, los plugins y la carpeta del proyecto.</string>
+    <string name="hooks_more">Mostrar %1$d más</string>
+    <plurals name="hooks_new_count">
+        <item quantity="one">%1$d hook nuevo</item>
+        <item quantity="many">%1$d hooks nuevos</item>
+        <item quantity="other">%1$d hooks nuevos</item>
+    </plurals>
+    <string name="hooks_none">Sin hooks</string>
+    <string name="hooks_none_runs">No se ejecuta ningún hook.</string>
+    <plurals name="hooks_off">
+        <item quantity="one">%1$d desactivado</item>
+        <item quantity="many">%1$d desactivados</item>
+        <item quantity="other">%1$d desactivados</item>
+    </plurals>
+    <string name="hooks_old">La versión instalada no permite ver sus hooks en el teléfono.</string>
+    <string name="hooks_own">Tus hooks</string>
+    <string name="hooks_plugin">Plugin</string>
+    <string name="hooks_plugin_off">Plugin desactivado</string>
+    <string name="hooks_problems">Problemas en los archivos de hooks</string>
+    <string name="hooks_project">Proyecto</string>
+    <string name="hooks_project_none">Sin hooks en este proyecto</string>
+    <string name="hooks_project_pick">Seleccionar proyecto</string>
+    <string name="hooks_run">Ejecutar hooks</string>
+    <string name="hooks_unanswered">Sin decidir</string>
+    <string name="hooks_unread">No se pudieron cargar los hooks.</string>
     <plurals name="hours_ago">
         <item quantity="one">hace %1$d h</item>
         <item quantity="many">hace %1$d de horas</item>
@@ -1375,6 +1433,7 @@
     <string name="models_none">No hay modelos disponibles.</string>
     <string name="must_connect_anew">Es necesario volver a conectarse</string>
     <string name="name">Nombre</string>
+    <string name="names_more">%1$s y %2$d más</string>
     <string name="network_request">Solicitud de red</string>
     <string name="new_task">Nueva tarea</string>
     <string name="no">No</string>
@@ -1538,6 +1597,7 @@
     <string name="sends_later">Se enviará cuando haya conexión</string>
     <string name="sent_elsewhere">Para ver el progreso de los archivos, consulta el teléfono (%1$s) o el equipo.</string>
     <string name="sent_forgotten">Ya no consta el resultado de la transferencia.</string>
+    <string name="setting_not_saved">No se pudo guardar el ajuste.</string>
     <string name="settings">Configuración</string>
     <string name="settings_failed">No se pudo cargar la configuración.</string>
     <string name="share_computer">Equipo de destino</string>
@@ -1658,6 +1718,7 @@
     <string name="turn_changes_gone">Ya no se conservan los cambios de este turno.</string>
     <string name="turn_complete">Completar</string>
     <string name="turn_worked">Trabajó durante %1$s</string>
+    <string name="turned_off">Desactivado</string>
     <string name="typed_answer">Respuesta</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">El modelo puede repartir una tarea grande entre muchos agentes que trabajan a la vez. Esto consume muchos más tokens.</string>
@@ -1708,6 +1769,20 @@
     <string name="welcome">Usa Coy en tu equipo desde el teléfono</string>
     <string name="welcome_what">Coy es un agente de programación que trabaja en tu equipo. Aquí puedes continuar las conversaciones, darle nuevas tareas y responder a sus solicitudes.</string>
     <string name="what_to_do">¿Qué quieres que haga Coy?</string>
+    <string name="when_after_compaction">Después de compactar el contexto</string>
+    <string name="when_after_tool">Después de ejecutar una herramienta</string>
+    <string name="when_after_tools">Tras ejecutar todas las herramientas de un paso</string>
+    <string name="when_agent_ends">Cuando se detiene un subagente</string>
+    <string name="when_agent_starts">Cuando se inicia un subagente</string>
+    <string name="when_before_compaction">Antes de compactar el contexto</string>
+    <string name="when_before_tool">Antes de ejecutar una herramienta</string>
+    <string name="when_conversation_closes">Al cerrar una conversación</string>
+    <string name="when_conversation_opens">Al abrir una conversación</string>
+    <string name="when_folder_changes">Al cambiar de carpeta de trabajo</string>
+    <string name="when_message_sent">Al enviar un mensaje</string>
+    <string name="when_tool_failed">Tras un fallo al ejecutar una herramienta</string>
+    <string name="when_turn_ends">Cuando se detiene el agente</string>
+    <string name="when_turn_fails">Cuando un turno termina con un error</string>
     <string name="why">Motivo</string>
     <string name="work_no_answer">Aún sin respuesta del proveedor…</string>
     <string name="work_overloaded">Proveedor sobrecargado…</string>

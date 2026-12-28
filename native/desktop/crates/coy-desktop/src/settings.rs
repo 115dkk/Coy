@@ -1,8 +1,10 @@
 //! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
 //! area. Instructions, Auto mode, Command permissions, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
 
+use coy_presentation::hooks;
 use coy_presentation::settings::words as settings_words;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -15,11 +17,12 @@ use crate::auto_mode::AutoModePanel;
 use crate::checkup::Checkup;
 use crate::command_rules::CommandRulesPanel;
 use crate::connection::Core;
-use crate::extensions::{Extensions, ExtensionsPage};
+use crate::extensions::{Extensions, ExtensionsPage, List};
 use crate::font_settings::FontsPanel;
 use crate::fonts;
 use crate::gecko_settings;
 use crate::general::GeneralPanel;
+use crate::hooks_panel::Hooks;
 use crate::import_gate::Appearance;
 use crate::instructions::InstructionsPage;
 use crate::mcp::McpPanel;
@@ -189,8 +192,11 @@ pub struct SettingsView {
     agents: Option<Entity<AgentsPanel>>,
     /// The skills and the plugins, which two pages show: that of the agents says which plugins each of them has.
     lists: Entity<Extensions>,
+    hooks: Entity<Hooks>,
     /// Made when it is first shown.
     extensions: Option<Entity<ExtensionsPage>>,
+    /// The project of the conversation that the window shows, and all that there are.
+    work: (Option<String>, Rc<Vec<String>>),
     notifications: Entity<NotificationsPanel>,
     /// Made when the Appearance page is first shown.
     fonts: Option<Entity<FontsPanel>>,
@@ -212,6 +218,7 @@ impl SettingsView {
         let providers = cx.new(|cx| ProvidersPanel::new(PanelMode::Settings, core.clone(), cx));
         let notifications = cx.new(|cx| NotificationsPanel::new(core.clone(), cx));
         let lists = cx.new(|_| Extensions::new(core.clone()));
+        let hooks = cx.new(|_| Hooks::new(core.clone()));
         // The page About names Gecko as soon as the core has said that it can be had.
         let gecko = Gecko::shared(cx);
         cx.observe(&gecko, |this, _, cx| {
@@ -237,7 +244,9 @@ impl SettingsView {
             mcp: None,
             agents: None,
             lists,
+            hooks,
             extensions: None,
+            work: Default::default(),
             notifications,
             fonts: None,
             storage: None,
@@ -283,6 +292,7 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         self.lists.update(cx, |lists, cx| lists.set_core(core.clone(), cx));
+        self.hooks.update(cx, |hooks, cx| hooks.set_core(core.clone(), cx));
         self.notifications.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         self.providers.update(cx, |panel, cx| panel.set_core(core, cx));
         cx.notify();
@@ -317,6 +327,9 @@ impl SettingsView {
         if let Some(panel) = self.storage.as_ref().filter(|_| notification.method.starts_with("storage/")) {
             panel.update(cx, |panel, cx| panel.told(notification, cx));
         }
+        if notification.method == hooks::CHANGED {
+            self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
+        }
     }
 
     /// News of the core may have been missed.
@@ -327,6 +340,31 @@ impl SettingsView {
         if let Some(panel) = &self.storage {
             panel.update(cx, |panel, cx| panel.reread(cx));
         }
+        self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
+    }
+
+    /// The project of the conversation that the window shows, and all that there are.
+    pub fn set_work(&mut self, project: Option<String>, projects: Rc<Vec<String>>, cx: &mut Context<Self>) {
+        self.work = (project.clone(), projects.clone());
+        if let Some(page) = &self.extensions {
+            page.update(cx, |page, cx| page.set_work(project, projects, cx));
+        }
+    }
+
+    fn extensions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<ExtensionsPage> {
+        if let Some(page) = &self.extensions {
+            return page.clone();
+        }
+        let (lists, hooks, scroll) = (self.lists.clone(), self.hooks.clone(), self.scroll.clone());
+        let page = cx.new(|cx| ExtensionsPage::new(lists, hooks, scroll, window, cx));
+        let (project, projects) = self.work.clone();
+        page.update(cx, |page, cx| page.set_work(project, projects, cx));
+        self.extensions.insert(page).clone()
+    }
+
+    pub fn show_hooks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show(Category::Extensions, cx);
+        self.extensions(window, cx).update(cx, |page, cx| page.turn(List::Hooks, cx));
     }
 
     pub fn set_models(&mut self, models: Models, names: Names, cx: &mut Context<Self>) {
@@ -523,6 +561,9 @@ impl SettingsView {
         if let (Category::CommandRules, Some(panel)) = (self.category, &self.command_rules) {
             panel.update(cx, |panel, _| panel.left());
         }
+        if let (Category::Extensions, Some(page)) = (self.category, &self.extensions) {
+            page.update(cx, |page, cx| page.left(cx));
+        }
         if let (Category::Storage, Some(panel)) = (self.category, &self.storage) {
             panel.update(cx, |panel, _| panel.left());
         }
@@ -683,10 +724,7 @@ impl Render for SettingsView {
                 self.mcp.get_or_insert_with(|| cx.new(|_| McpPanel::new(core))).clone().into_any_element()
             }
             Category::Agents => self.agents(window, cx).into_any_element(),
-            Category::Extensions => {
-                let (lists, scroll) = (self.lists.clone(), self.scroll.clone());
-                self.extensions.get_or_insert_with(|| cx.new(|cx| ExtensionsPage::new(lists, scroll, window, cx))).clone().into_any_element()
-            }
+            Category::Extensions => self.extensions(window, cx).into_any_element(),
             Category::Notifications => self.notifications.clone().into_any_element(),
             Category::Appearance => v_flex()
                 .gap(px(16.))

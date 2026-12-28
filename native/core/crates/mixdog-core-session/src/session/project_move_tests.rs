@@ -493,6 +493,78 @@ async fn a_prompt_sent_during_a_move_out_of_a_worktree_starts_in_the_new_project
     next.await.expect("joined");
 }
 
+/// Read each durable cwd change, not just the folded header: a later patch would leave a window with the wrong hook project.
+fn worker_moves(rig: &Rig, worker: &SessionHandle) -> Vec<(Value, Option<Value>)> {
+    use mixdog_store::schema::blob::Slot;
+
+    rig.store
+        .records(&worker.id)
+        .into_iter()
+        .filter_map(|(_, record)| {
+            let Record::Meta(meta) = record else { return None };
+            let Slot::Inline(change) = meta.change else { return None };
+            Some((change.set.get("cwd")?.clone(), change.set.get("hookProject").cloned()))
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_moves_its_hook_project_with_its_cwd_into_a_worktree_and_back() {
+    use mixdog_tools::git::SessionOp;
+
+    let (rig, folders) = (Rig::new(), folders());
+    let served = served(&rig, &folders).await;
+    let lead = create(&rig, &served.directory, &folders, json!({})).await;
+    let agent = json!({ "owner": "agent", "ownerSessionId": ID, "desktopSession": null });
+    let worker = create_in(&rig, &served.directory, "sess_worker", &folders.a, agent).await;
+    eventually_on!(&[&lead.cell.stepped, &worker.cell.stepped], || (settled_idle(&lead) && settled_idle(&worker)).then_some(())).await;
+
+    let check = |folder: &str| {
+        let header = worker.header_snapshot();
+        let pair = json!({ "path": folders.a, "cwd": folder });
+        assert_eq!(header["cwd"], folder);
+        assert_eq!(header.get("hookProject"), Some(&pair));
+        assert_eq!(worker_moves(&rig, &worker).pop(), Some((json!(folder), Some(pair))), "one durable change");
+    };
+    let cancel = CancellationToken::new();
+    let workspaces = &served.hosted.workspaces;
+    let entered = workspaces.run(enter("feat", "w1"), ID, &cancel).await.expect("entered");
+    let worktree = entered["workspace"]["cwd"].as_str().expect("worktree folder");
+    assert!(!same(worktree, &folders.a));
+    check(worktree);
+
+    workspaces.run(SessionOp::Return { session_id: None, tx_id: "w2:return".into() }, ID, &cancel).await.expect("returned");
+    assert!(same(&cwd(&lead), &folders.a));
+    check(&cwd(&lead));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_project_switch_restores_the_workers_previous_hook_project_and_cwd() {
+    let (rig, folders) = (Rig::new(), folders());
+    let served = served(&rig, &folders).await;
+    let lead = create(&rig, &served.directory, &folders, json!({})).await;
+    eventually_on!(&[&lead.cell.stepped], || settled_idle(&lead).then_some(())).await;
+    let worktree = in_worktree(&served).await;
+    // A worker in its own copy: undo must restore both fields, not rebuild the pair from the Lead's workspace.
+    let prior = json!({ "path": folders.c, "cwd": folders.b });
+    let agent = json!({ "owner": "agent", "parentSessionId": ID, "desktopSession": null, "hookProject": prior });
+    let worker = create_in(&rig, &served.directory, "sess_worker", &folders.b, agent).await;
+    eventually_on!(&[&worker.cell.stepped], || settled_idle(&worker).then_some(())).await;
+
+    served.hosted.workspaces.fail_next_project_switch(ScmFailure::git("the switch failed"));
+    move_to(&served, &folders.c, 1).await.expect_err("the switch fails after the return");
+    assert_eq!(PathBuf::from(cwd(&lead)), worktree);
+    let header = worker.header_snapshot();
+    assert_eq!(header["cwd"], folders.b);
+    assert_eq!(header.get("hookProject"), Some(&prior));
+    // Check the intervening return too: a worker that never moved would also have its old header.
+    let moves = worker_moves(&rig, &worker);
+    let [(returned, stamp), restored] = moves.as_slice() else { panic!("expected the return and its undo: {moves:?}") };
+    assert!(same(returned.as_str().expect("project folder"), &folders.a));
+    assert_eq!(*stamp, Some(json!({ "path": folders.a, "cwd": returned })));
+    assert_eq!(*restored, (json!(folders.b), Some(prior)));
+}
+
 /// A session working in a managed worktree another session owns moves, and the switch fails once it left the worktree: the
 /// session is back in that worktree, the owner's worktree intact, and a later move goes through.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

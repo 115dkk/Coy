@@ -5,6 +5,7 @@
     <string name="add">新增</string>
     <string name="add_computer">新增電腦</string>
     <string name="add_to_message">加入訊息</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">代理</string>
     <string name="allow">允許</string>
     <string name="allow_agent">允許此代理</string>
@@ -687,7 +688,6 @@
         <item quantity="other">未復原任何變更，%1$d 個檔案保持原樣</item>
     </plurals>
     <string name="core_notification_scope">通知範圍</string>
-    <string name="core_off">關</string>
     <string name="core_office_action">文件操作</string>
     <string name="core_office_count_actions">文件操作 %1$d 次</string>
     <string name="core_on">開</string>
@@ -726,7 +726,6 @@
     <string name="core_prepare_a_summary">準備摘要</string>
     <string name="core_probability">機率</string>
     <string name="core_profile_title">稱呼</string>
-    <string name="core_project">專案</string>
     <string name="core_project_check">檢視工作專案</string>
     <string name="core_project_listing">列出專案</string>
     <string name="core_project_selection">指定工作專案</string>
@@ -942,7 +941,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">工作階段沒有可用於啟動代理程式的工作資料夾。</string>
     <string name="core_the_session_is_no_longer_available">此工作階段已無法使用。</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">%1$s 啟動期間工作階段已關閉。</string>
-    <string name="core_the_setting_could_not_be_saved">無法儲存設定。</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">GPT 模型用來寫檔案的工具。</string>
     <string name="core_the_tool_by_which_most_models_write_files">大多數模型用來寫檔案的工具。</string>
     <string name="core_the_turn_is_still_running">此輪仍在執行</string>
@@ -1239,6 +1237,58 @@
     <string name="hide_password">隱藏密碼</string>
     <string name="home_empty">還沒有任務</string>
     <string name="home_empty_how">在下方寫下你想讓 Coy 做的事，任務就會在 %1$s 上開始。</string>
+    <string name="hook_address">網址</string>
+    <string name="hook_agents">僅對 %1$s 生效</string>
+    <string name="hook_allows">允許呼叫</string>
+    <string name="hook_asks">要求核准呼叫</string>
+    <string name="hook_changes">變更呼叫內容</string>
+    <string name="hook_event">事件</string>
+    <string name="hook_folder_no">你已選擇不執行此資料夾中的掛鉤。</string>
+    <string name="hook_for">僅適用於</string>
+    <string name="hook_model">每次執行時都請模型判斷</string>
+    <string name="hook_new">新掛鉤</string>
+    <string name="hook_nobody">沒有代理使用此外掛</string>
+    <string name="hook_off_in_file">已在掛鉤設定檔中停用</string>
+    <string name="hook_other_system">不適用於這台電腦的作業系統</string>
+    <string name="hook_refuses">封鎖呼叫</string>
+    <string name="hook_some_models">僅在使用部分模型時執行</string>
+    <string name="hook_tool">已連線服務的工具</string>
+    <string name="hook_unanswered">你尚未選擇是否執行此資料夾中的掛鉤。</string>
+    <string name="hook_unknown_event">Coy 不支援這個事件，因此這個掛鉤不會執行</string>
+    <string name="hooks">掛鉤</string>
+    <string name="hooks_about">掛鉤會在對話中的特定時刻自動執行，例如在工具執行前。掛鉤可以阻止代理執行操作。</string>
+    <string name="hooks_ask">執行此資料夾中的掛鉤</string>
+    <string name="hooks_ask_again">再問一次</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="other">此資料夾中有 %1$d 個掛鉤。掛鉤是一種程式，會在特定時刻在電腦上自動執行。</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="other">%1$d 個掛鉤</item>
+    </plurals>
+    <string name="hooks_do_not_run">不執行</string>
+    <string name="hooks_do_run">執行</string>
+    <string name="hooks_env">來自 COY_HOOKS_FILE 的掛鉤</string>
+    <string name="hooks_from">Coy 會從你自己的 hooks.json 檔案、外掛和專案資料夾載入掛鉤。</string>
+    <string name="hooks_more">再顯示 %1$d 個</string>
+    <plurals name="hooks_new_count">
+        <item quantity="other">%1$d 個新掛鉤</item>
+    </plurals>
+    <string name="hooks_none">沒有掛鉤</string>
+    <string name="hooks_none_runs">所有掛鉤都不會執行。</string>
+    <plurals name="hooks_off">
+        <item quantity="other">%1$d 個已關閉</item>
+    </plurals>
+    <string name="hooks_old">已安裝的版本不支援在手機上檢視掛鉤。</string>
+    <string name="hooks_own">你新增的掛鉤</string>
+    <string name="hooks_plugin">外掛</string>
+    <string name="hooks_plugin_off">外掛已停用</string>
+    <string name="hooks_problems">掛鉤設定檔中的問題</string>
+    <string name="hooks_project">專案</string>
+    <string name="hooks_project_none">此專案中沒有掛鉤</string>
+    <string name="hooks_project_pick">選擇專案</string>
+    <string name="hooks_run">執行掛鉤</string>
+    <string name="hooks_unanswered">尚未選擇</string>
+    <string name="hooks_unread">無法載入掛鉤。</string>
     <plurals name="hours_ago">
         <item quantity="other">%1$d 小時前</item>
     </plurals>
@@ -1299,6 +1349,7 @@
     <string name="models_none">沒有可用的模型。</string>
     <string name="must_connect_anew">需要重新連線</string>
     <string name="name">名稱</string>
+    <string name="names_more">%1$s，另有 %2$d 個</string>
     <string name="network_request">網路請求</string>
     <string name="new_task">新增任務</string>
     <string name="no">否</string>
@@ -1458,6 +1509,7 @@
     <string name="sends_later">連線後傳送</string>
     <string name="sent_elsewhere">請在手機（%1$s）或電腦上查看檔案的傳輸進度。</string>
     <string name="sent_forgotten">已無這次傳輸的結果記錄。</string>
+    <string name="setting_not_saved">無法儲存設定。</string>
     <string name="settings">設定</string>
     <string name="settings_failed">無法載入設定。</string>
     <string name="share_computer">目標電腦</string>
@@ -1568,6 +1620,7 @@
     <string name="turn_changes_gone">這個回合的變更記錄已不再保留。</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
+    <string name="turned_off">關</string>
     <string name="typed_answer">回答</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把大型任務分給多個代理同時處理。這會大幅增加 Token 用量。</string>
@@ -1618,6 +1671,20 @@
     <string name="welcome">用手機操作電腦上的 Coy</string>
     <string name="welcome_what">Coy 是在你電腦上執行的程式開發代理。你可以在這裡繼續對話、指派新任務給它，也可以回應它的請求。</string>
     <string name="what_to_do">想讓 Coy 做什麼？</string>
+    <string name="when_after_compaction">壓縮上下文後</string>
+    <string name="when_after_tool">工具執行後</string>
+    <string name="when_after_tools">一個步驟中的所有工具執行完畢後</string>
+    <string name="when_agent_ends">子代理停止時</string>
+    <string name="when_agent_starts">子代理啟動時</string>
+    <string name="when_before_compaction">壓縮上下文前</string>
+    <string name="when_before_tool">工具執行前</string>
+    <string name="when_conversation_closes">關閉對話時</string>
+    <string name="when_conversation_opens">開啟對話時</string>
+    <string name="when_folder_changes">工作資料夾變更時</string>
+    <string name="when_message_sent">傳送訊息時</string>
+    <string name="when_tool_failed">工具執行失敗後</string>
+    <string name="when_turn_ends">代理停止時</string>
+    <string name="when_turn_fails">回合因錯誤而結束時</string>
     <string name="why">原因</string>
     <string name="work_no_answer">提供者尚未回應…</string>
     <string name="work_overloaded">提供者過載…</string>

@@ -1,8 +1,7 @@
 name: shell
 
 # The shell that Coy brings along on Windows for hooks and commands (scripts/shell/README.md), built as a release builds it and tried on a
-# real Windows. Git Bash is there to compare with; Coy does not ship it. A shell with a question mark cannot fail this run: Coy's loses its own when
-# hooks run in it.
+# real Windows. Git Bash is there to compare with; Coy does not ship it. A shell with a question mark cannot fail this run.
 on:
   pull_request:
     paths:
@@ -106,7 +105,7 @@ jobs:
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           node scripts/shell/suite.mjs `
             --shell '?git=C:\Program Files\Git\bin\bash.exe,C:\Program Files\Git\usr\bin,C:\shells\jq' `
-            --shell '?coy=C:\shells\coy\usr\bin\bash.exe,C:\Program Files\Git\cmd' `
+            --shell 'coy=C:\shells\coy\usr\bin\bash.exe,C:\Program Files\Git\cmd' `
             --reference git --json shells.json | Tee-Object table.txt
           exit $LASTEXITCODE
       - name: What Defender says of it

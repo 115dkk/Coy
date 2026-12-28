@@ -5867,6 +5867,140 @@
     },
     {
       "class": "C1",
+      "method": "hooks/list",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksListParams",
+      "result": "mixdog_protocol::hooks::HooksList",
+      "scope": {
+        "key": "config",
+        "kind": "sharedRead"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "hooks/folder",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksFolderParams",
+      "result": "mixdog_protocol::hooks::HooksFolder",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "hooks/setSwitch",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksSetSwitchParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "hooks/setAll",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksSetAllParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "hooks/answerFolder",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksAnswerFolderParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "hooks/markSeen",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "HooksMarkSeenParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C1",
       "method": "config/read",
       "mutation": {
         "kind": "none"
@@ -15056,6 +15190,11 @@
       "delivery": "app",
       "method": "ui/openRequested",
       "params": "UiOpenRequestedParams"
+    },
+    {
+      "delivery": "app",
+      "method": "hooks/changed",
+      "params": "crate::v2::feed::EmptyResult"
     },
     {
       "delivery": "app",

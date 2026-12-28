@@ -9,12 +9,14 @@ Hooks run with your permissions. Only use those you trust.
 ## Where hooks are read from
 
 - `hooks.json` in Coy's data folder: your own, for all projects.
-- `.coy/hooks.json` in a project. Its programs run only when the project is in `trustedProjects`.
+- `.coy/hooks.json` in a project. Coy asks once before it runs them.
 - The `hooks/hooks.json` of a [plugin](plugins.md), and the `hooks` of its Claude manifest.
 
 A change holds from the next call on.
 
-`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once it is in `trustedProjects`. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
+The hooks of a plugin run for the agents that [have the plugin](plugins.md): for all of them until it is given to some. Whoever does not have it is not checked by them. Which agents have a plugin is settled when a conversation or an agent begins. The hooks in the two files of your own and of the project run for all agents.
+
+`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once you have said yes to it. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
 
 ```json
 {
@@ -32,6 +34,37 @@ A change holds from the next call on.
 `matcher` is a list of names with `|` or `,` between them, or a regular expression. Without it the hook runs each time.
 
 In your own files the tools have Coy's names: `shell`, `read`, `write`, `edit`, `grep`, `glob`. In a plugin with a Claude manifest they have Claude Code's: `Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`. The input goes by the same names.
+
+## Switching hooks off
+
+Your own hooks and the hooks of installed plugins are on to begin with. Switch one off to keep the rest of the plugin, or switch them all off for a time. Switching them all back on leaves the individual switches as you set them. The change holds from the next event on, even in a conversation that is running. A hook that is off runs no program, asks no model and makes no entry in the log.
+
+A repository can bring programs you did not choose. When a folder has hooks, Coy asks whether to run them. Until you say yes, none of them run. A no keeps them off without asking again. Forget the answer to be asked again. Your answer covers that folder and the copies Coy makes of it. A task in a worktree and an agent in an isolated copy read the files where they work. Each other folder needs its own answer, even a subfolder. A yes covers hooks added later too. They run and are marked new until you mark them seen. Marking hooks seen on the project page covers only those in the project's own folder.
+
+Each switch has a name such as `plugin:guard/PreToolUse/78fcb405a6b1`. The first part is `own`, `env` (when `COY_HOOKS_FILE` names the only file), `plugin:` and the plugin id, or `project:` and the project path. Then come the event and twelve hex digits for the matcher, the type and what runs. The name includes `if`, `shell` and `platforms`. For an MCP tool it includes `input`. For a prompt it includes `model` and `continueOnBlock`. Coy reads these fields before choosing a program or filling in paths. An older `toolBefore` rule has `PreToolUse` and the digest of the rule without `enabled`. Two copies in one source share a switch. Moving a hook, changing its timeout or updating a plugin without changing the command keeps the name. A different command gets a new one.
+
+Coy keeps your choices in `mixdog-config.json`. A name stays even when you remove its plugin. The agent's setup tool cannot change these settings.
+
+```json
+{
+  "hooks": {
+    "allOff": false,
+    "off": { "plugin:guard/PreToolUse/78fcb405a6b1": true },
+    "folders": { "/home/me/work": { "run": true, "known": [] } }
+  }
+}
+```
+
+The older way to say yes still works: list the folder in `trustedProjects` in a `config.json` or `settings.json` beside it, at the top or inside `hooks`. An explicit answer takes precedence. Forgetting it leaves the older list in effect.
+
+### App Server v2
+
+Clients on this computer, over SSH and on the phone use the same calls:
+
+- `hooks/list { projectPath? }` returns `allOff`, `hooks`, `folder` and `problems`. Leave out the path for just the personal and plugin hooks. Each hook has a switch (`on`) and a separate reason it cannot run (`silent`, otherwise `null`). `agents: null` means everybody. `models` says that a model instruction names the plugin. The list shows no headers or environment values. An HTTP address leaves out login details, the query and the fragment.
+- `hooks/folder { threadId }` returns just the conversation's `folder` and its `hooks`. The folder has `path`, `answer` (`none`, `yes` or `no`) and a count `hooks`. With no hooks the folder is `null`.
+- `hooks/setSwitch { opId, name, on }`, `hooks/setAll { opId, on }`, `hooks/answerFolder { opId, path, run }` and `hooks/markSeen { opId, path }` return `{}`. Use the folder's absolute path. `run` is `true`, `false` or `null` to forget. A missing plugin or an empty folder can be set in advance.
+- On `hooks/changed {}` read again. The app feed sends it at most once a second when the settings change or the bus reads a project's hooks file anew.
 
 ## A hook in Go
 
@@ -168,7 +201,7 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `statusMessage`                                                         | all, in Claude plugins | A line for the log of hook events.                                                         |
 | `command`                                                               | `command`              | The program, or a line for the shell when there is no `args`.                              |
 | `args`                                                                  | `command`              | The program's arguments. With it no shell runs. For a compiled program write `"args": []`. |
-| `shell`                                                                 | `command`              | `bash` or `powershell`, for a `command` without `args`.                                    |
+| `shell`                                                                 | `command`              | `bash` or `powershell`, for a `command` without `args`. See [below](#which-shell).         |
 | `async`                                                                 | `command`              | `true`: Coy does not wait, and the answer does not count.                                  |
 | `platforms`                                                             | `command`              | Which program is for which system. See [below](#one-hook-for-several-systems).             |
 | `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http`                 | The input is sent there with POST, and the answer is read like what a program prints.      |
@@ -178,6 +211,19 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `continueOnBlock`                                                       | `prompt`               | `true` gives the reason back to the agent on a tool call. The default is `false`.          |
 
 In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
+
+### Which shell
+
+A `command` without `args` is a line for a shell. On Linux and macOS that is bash. On Windows it depends on where the hook comes from:
+
+|                                 | Without `shell`                                  | `"bash"`   | `"powershell"`         |
+| :------------------------------ | :----------------------------------------------- | :--------- | :--------------------- |
+| A plugin with a Claude manifest | Coy's bash, or Windows PowerShell if unavailable | Coy's bash | Windows PowerShell 5.1 |
+| All others                      | Windows PowerShell 5.1                           | Coy's bash | Windows PowerShell 5.1 |
+
+Coy's bash is unabashed. It comes with the everyday tools (WinuxCmd), `awk` (GoAWK) and `jq`. In a line for bash the placeholders above have `/` in place of `\`. `/tmp` is your temporary folder. As in Git Bash, an argument such as `/api/v1` becomes a path when you pass it to a Windows program. Set `MSYS_NO_PATHCONV=1` to pass it unchanged.
+
+If Coy cannot prepare bash, a hook that names `"shell": "bash"` fails. The log of hook events says why.
 
 ## A hook that asks a model
 
@@ -217,6 +263,9 @@ It gets one JSON object on standard input. Every event has these fields:
 | `hook_event_name`           | The event.                                     |
 | `transcript_path`           | [The conversation as a file](#the-transcript). |
 | `permission_mode`, `effort` | As they are set.                               |
+| `agent_type`                | The agent, when it happens inside of one.      |
+
+A hook of a Claude plugin gets `agent_id` with `agent_type`, as in Claude Code.
 
 | Event                           | When                              | Also has                                                      | `matcher` is about                       |
 | :------------------------------ | :-------------------------------- | :------------------------------------------------------------ | :--------------------------------------- |

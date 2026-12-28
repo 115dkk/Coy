@@ -5611,6 +5611,111 @@
       },
       "type": "object"
     },
+    "HooksAnswerFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/answerFolder`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "run": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "opId",
+        "path",
+        "run"
+      ],
+      "type": "object"
+    },
+    "HooksFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/folder`.",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "HooksListParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/list`.",
+      "properties": {
+        "projectPath": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HooksMarkSeenParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/markSeen`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "path"
+      ],
+      "type": "object"
+    },
+    "HooksSetAllParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/setAll`.",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "HooksSetSwitchParams": {
+      "additionalProperties": false,
+      "description": "Params of `hooks/setSwitch`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "on",
+        "opId"
+      ],
+      "type": "object"
+    },
     "HostCapabilities": {
       "description": "The desktop host role (DS §12.2): what this connection serves for the core.",
       "properties": {
@@ -23828,6 +23933,144 @@
         },
         "params": {
           "$ref": "#/definitions/ConfigSetExtensionAgentsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "List personal and plugin hooks, and those of the given project if any.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/list"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksListParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Read just the hooks of the folder this conversation works in.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/folder"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksFolderParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Switch one hook by name, even if its plugin is away.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/setSwitch"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksSetSwitchParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Switch all hooks without changing the individual switches.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/setAll"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksSetAllParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Allow or refuse a folder, or forget its answer with null.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/answerFolder"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksAnswerFolderParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Mark the current hooks of a folder as seen.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "hooks/markSeen"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HooksMarkSeenParams"
         }
       },
       "required": [

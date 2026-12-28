@@ -115,28 +115,6 @@ pub(super) fn code(text: SharedString, app: &AppTheme, cx: &App) -> Div {
 }
 
 impl CommandRulesPanel {
-    /// Moves the page so that the element is seen in which this is drawn.
-    fn shows_itself(&self) -> impl IntoElement + use<> {
-        let scroll = self.scroll.clone();
-        let look = move |place: Bounds<Pixels>, window: &mut Window, _: &mut App| {
-            let (page, around, mut offset) = (scroll.bounds(), px(24.), scroll.offset());
-            let (above, below) = (page.top() + around - place.top(), place.bottom() + around - page.bottom());
-            if above > px(0.) {
-                offset.y += above;
-            } else if below > px(0.) {
-                // Of something higher than the page its beginning is seen.
-                offset.y -= below.min(-above);
-            }
-            let least = (-scroll.max_offset().y.abs()).min(px(0.));
-            offset.y = offset.y.max(least).min(px(0.));
-            if offset != scroll.offset() {
-                scroll.set_offset(offset);
-                window.refresh();
-            }
-        };
-        canvas(look, |_, _, _, _| {}).absolute().size_full()
-    }
-
     fn mark(&self, mark: &Mark, list: CommandList, app: &AppTheme, cx: &App) -> Div {
         let (says, warns) = mark_words(mark, list);
         let says = match mark {
@@ -235,7 +213,7 @@ impl CommandRulesPanel {
             .children(message.map(|message| widgets::muted(message, app).w_full().min_w_0().line_clamp(3).text_ellipsis()))
             .children(mark.map(|mark| self.mark(mark, list, app, cx)))
             .children(shown)
-            .children(reveal.then(|| self.shows_itself()))
+            .children(reveal.then(|| widgets::shows_itself(self.scroll.clone())))
             .into_any_element()
     }
 
@@ -291,7 +269,7 @@ impl CommandRulesPanel {
             .child(v_flex().w_full().gap(px(6.)).child(command).children(mark.map(|mark| self.mark(mark, editor.list, app, cx))))
             .children(told)
             .child(h_flex().w_full().flex_wrap().gap(px(8.)).child(hint).child(h_flex().flex_none().gap(px(8.)).child(cancel).child(save)))
-            .children(reveal.then(|| self.shows_itself()))
+            .children(reveal.then(|| widgets::shows_itself(self.scroll.clone())))
             .into_any_element()
     }
 
@@ -356,7 +334,7 @@ impl CommandRulesPanel {
                     this.step(list, false, cx);
                 }
             }))
-            .children(reveal.then(|| self.shows_itself()))
+            .children(reveal.then(|| widgets::shows_itself(self.scroll.clone())))
             .into_any_element()
     }
 

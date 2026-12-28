@@ -5,6 +5,7 @@
     <string name="add">Add</string>
     <string name="add_computer">Add a computer</string>
     <string name="add_to_message">Add to the message</string>
+    <string name="agent_head">Head</string>
     <string name="agents">Agents</string>
     <string name="allow">Allow</string>
     <string name="allow_agent">Allow for this agent</string>
@@ -718,7 +719,6 @@
         <item quantity="other">Nothing was undone, and %1$d files were left as they are</item>
     </plurals>
     <string name="core_notification_scope">Notification scope</string>
-    <string name="core_off">Off</string>
     <string name="core_office_action">Office action</string>
     <string name="core_office_count_actions">Office %1$d actions</string>
     <string name="core_on">On</string>
@@ -759,7 +759,6 @@
     <string name="core_prepare_a_summary">Prepare a summary</string>
     <string name="core_probability">Probability</string>
     <string name="core_profile_title">Title</string>
-    <string name="core_project">Project</string>
     <string name="core_project_check">Project check</string>
     <string name="core_project_listing">Project listing</string>
     <string name="core_project_selection">Project selection</string>
@@ -976,7 +975,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">The session has no working folder to start the agent in.</string>
     <string name="core_the_session_is_no_longer_available">The session is no longer available.</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">The session was closed while %1$s was starting.</string>
-    <string name="core_the_setting_could_not_be_saved">The setting could not be saved.</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">The tool by which GPT models write files.</string>
     <string name="core_the_tool_by_which_most_models_write_files">The tool by which most models write files.</string>
     <string name="core_the_turn_is_still_running">the turn is still running</string>
@@ -1275,6 +1273,62 @@
     <string name="hide_password">Hide password</string>
     <string name="home_empty">No tasks yet</string>
     <string name="home_empty_how">Write below what you want done. It starts on %1$s.</string>
+    <string name="hook_address">Web address</string>
+    <string name="hook_agents">Runs only for %1$s</string>
+    <string name="hook_allows">Allows the call</string>
+    <string name="hook_asks">Asks for approval of the call</string>
+    <string name="hook_changes">Changes the call</string>
+    <string name="hook_event">Event</string>
+    <string name="hook_folder_no">You chose not to run this folder’s hooks.</string>
+    <string name="hook_for">Only for</string>
+    <string name="hook_model">Asks a model each time</string>
+    <string name="hook_new">New hook</string>
+    <string name="hook_nobody">No agent has this plugin</string>
+    <string name="hook_off_in_file">Switched off in a hooks file</string>
+    <string name="hook_other_system">Not for the operating system of this computer</string>
+    <string name="hook_refuses">Refuses the call</string>
+    <string name="hook_some_models">Runs only with some models</string>
+    <string name="hook_tool">Tool of a connected service</string>
+    <string name="hook_unanswered">You have not chosen yet whether this folder’s hooks run.</string>
+    <string name="hook_unknown_event">Never runs, because Coy does not have this event</string>
+    <string name="hooks">Hooks</string>
+    <string name="hooks_about">A hook runs by itself when something happens in a conversation, such as before a tool runs. It can refuse what the agent does.</string>
+    <string name="hooks_ask">Run this folder\'s hooks</string>
+    <string name="hooks_ask_again">Ask again</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="one">This folder has %1$d hook. Hooks are programs that run on the computer by themselves at certain moments.</item>
+        <item quantity="other">This folder has %1$d hooks. Hooks are programs that run on the computer by themselves at certain moments.</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="one">%1$d hook</item>
+        <item quantity="other">%1$d hooks</item>
+    </plurals>
+    <string name="hooks_do_not_run">Do not run</string>
+    <string name="hooks_do_run">Run</string>
+    <string name="hooks_env">Hooks from COY_HOOKS_FILE</string>
+    <string name="hooks_from">They come from your own hooks.json, from plugins, and from the folder of a project.</string>
+    <string name="hooks_more">Show %1$d more</string>
+    <plurals name="hooks_new_count">
+        <item quantity="one">%1$d new hook</item>
+        <item quantity="other">%1$d new hooks</item>
+    </plurals>
+    <string name="hooks_none">No hooks</string>
+    <string name="hooks_none_runs">No hook runs.</string>
+    <plurals name="hooks_off">
+        <item quantity="one">%1$d off</item>
+        <item quantity="other">%1$d off</item>
+    </plurals>
+    <string name="hooks_old">The version it has cannot show its hooks on the phone.</string>
+    <string name="hooks_own">Your hooks</string>
+    <string name="hooks_plugin">Plugin</string>
+    <string name="hooks_plugin_off">Plugin is off</string>
+    <string name="hooks_problems">Problems in hooks files</string>
+    <string name="hooks_project">Project</string>
+    <string name="hooks_project_none">No hooks in this project</string>
+    <string name="hooks_project_pick">Select project</string>
+    <string name="hooks_run">Run hooks</string>
+    <string name="hooks_unanswered">Not answered</string>
+    <string name="hooks_unread">Couldn\'t load the hooks.</string>
     <plurals name="hours_ago">
         <item quantity="one">%1$d hr ago</item>
         <item quantity="other">%1$d hr ago</item>
@@ -1337,6 +1391,7 @@
     <string name="models_none">No models are available.</string>
     <string name="must_connect_anew">Needs to be connected again</string>
     <string name="name">Name</string>
+    <string name="names_more">%1$s and %2$d more</string>
     <string name="network_request">Network request</string>
     <string name="new_task">New task</string>
     <string name="no">No</string>
@@ -1498,6 +1553,7 @@
     <string name="sends_later">Will be sent when connected</string>
     <string name="sent_elsewhere">To see how far the files are, look on the phone (%1$s) or on the computer.</string>
     <string name="sent_forgotten">The outcome is no longer on record.</string>
+    <string name="setting_not_saved">The setting could not be saved.</string>
     <string name="settings">Settings</string>
     <string name="settings_failed">Couldn\'t load settings.</string>
     <string name="share_computer">Computer to send to</string>
@@ -1613,6 +1669,7 @@
     <string name="turn_changes_gone">What this turn changed is no longer kept.</string>
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
+    <string name="turned_off">Off</string>
     <string name="typed_answer">Answer</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">The model can hand a large task to many agents that work at the same time. This uses many more tokens.</string>
@@ -1663,6 +1720,20 @@
     <string name="welcome">Coy on your computer, from your phone</string>
     <string name="welcome_what">Coy is a coding agent that works on your computer. Here you go on with its conversations, give it new tasks and answer its requests.</string>
     <string name="what_to_do">What do you want done?</string>
+    <string name="when_after_compaction">After the context was compacted</string>
+    <string name="when_after_tool">After a tool has run</string>
+    <string name="when_after_tools">After all tools of a step</string>
+    <string name="when_agent_ends">When a sub-agent stops</string>
+    <string name="when_agent_starts">When a sub-agent starts</string>
+    <string name="when_before_compaction">Before the context is compacted</string>
+    <string name="when_before_tool">Before a tool runs</string>
+    <string name="when_conversation_closes">When a conversation closes</string>
+    <string name="when_conversation_opens">When a conversation opens</string>
+    <string name="when_folder_changes">When the working folder changes</string>
+    <string name="when_message_sent">When a message is sent</string>
+    <string name="when_tool_failed">After a tool has failed</string>
+    <string name="when_turn_ends">When the agent stops</string>
+    <string name="when_turn_fails">When a turn ends with an error</string>
     <string name="why">Reason</string>
     <string name="work_no_answer">No response from the provider yet…</string>
     <string name="work_overloaded">Provider overloaded…</string>

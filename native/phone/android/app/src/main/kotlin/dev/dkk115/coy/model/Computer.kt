@@ -21,6 +21,8 @@ data class Computer(
     val requests: List<Request> = emptyList(),
     /** It has side chats, as far as is known: one that is too old says so when the first is to be read. */
     val sideChat: Boolean = true,
+    /** False once this version of the computer said it has no hook switches. */
+    val hooks: Boolean = true,
 ) {
     val there: Boolean get() = link is Link.Online
 

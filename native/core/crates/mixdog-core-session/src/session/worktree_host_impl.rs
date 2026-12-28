@@ -102,7 +102,7 @@ pub fn staged_reroot(prior: Option<&Value>, presented: &Value, cwd: &str, contex
 }
 
 /// The header keys a workspace change writes.
-const KEYS: [&str; 6] = ["cwd", "workspace", "desktopSession", "workspaceReroot", "pendingSetupNotice", MOVED_AT];
+const KEYS: [&str; 7] = ["cwd", "hookProject", "workspace", "desktopSession", "workspaceReroot", "pendingSetupNotice", MOVED_AT];
 /// When a sub-agent was last moved with its Lead (epoch ms): its folder is as new to it as that.
 const MOVED_AT: &str = "cwdMovedAt";
 
@@ -247,8 +247,15 @@ impl WorkspaceHost for SessionWorkspaceHost {
         self.apply_to(session_id, change, true).await
     }
 
-    async fn retarget_worker(&self, worker_id: &str, cwd: &str, moved: Option<Move>) -> Result<Undo, ScmFailure> {
-        let change = WorkspaceChange { cwd: cwd.to_owned(), workspace: Value::Null, moved, desktop_session: None, project_move: None };
+    async fn retarget_worker(&self, worker_id: &str, cwd: &str, project: &str, moved: Option<Move>) -> Result<Undo, ScmFailure> {
+        let change = WorkspaceChange {
+            cwd: cwd.to_owned(),
+            hook_project: Some(project.to_owned()),
+            workspace: Value::Null,
+            moved,
+            desktop_session: None,
+            project_move: None,
+        };
         self.apply_to(worker_id, change, false).await
     }
 
@@ -296,7 +303,7 @@ impl WorkspaceHost for SessionWorkspaceHost {
 
 impl SessionWorkspaceHost {
     /// The workspace change of one session. `lead`: the Lead itself, whose runtime cwd, last-session cwd and pool row follow
-    /// and whose cwd-applied hooks run; a worker of the Lead (`retargetWorkers`) only has its cwd and prompt context moved.
+    /// and whose cwd-applied hooks run; a worker of the Lead (`retargetWorkers`) has its cwd, hook project and prompt context moved.
     async fn apply_to(&self, session_id: &str, change: WorkspaceChange, lead: bool) -> Result<Undo, ScmFailure> {
         let header = self.header(session_id).ok_or_else(|| plain("session: the session is not loaded"))?;
         let prior_cwd = self.runtime.runtime_cwd(session_id);
@@ -305,6 +312,9 @@ impl SessionWorkspaceHost {
         let mut set = Map::new();
         let mut unset = Vec::new();
         set.insert("cwd".into(), Value::String(change.cwd.clone()));
+        if let Some(project) = &change.hook_project {
+            set.insert("hookProject".into(), json!({ "path": project, "cwd": change.cwd }));
+        }
         if change.workspace.is_null() {
             unset.push("workspace".to_owned());
         } else {

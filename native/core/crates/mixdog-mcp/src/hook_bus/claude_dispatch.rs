@@ -88,7 +88,8 @@ async fn common_fields(data: &Path, event: &str, payload: &mut Value, common: &H
     {
         payload["scratchpad_dir"] = json!(path);
     }
-    if matches!(event, "SubagentStart" | "SubagentStop") {
+    // Claude Code names the agent at each event inside of one, and at none outside.
+    if common.agent.is_some() || matches!(event, "SubagentStart" | "SubagentStop") {
         payload["agent_id"] = payload["session_id"].clone();
     }
     if matches!(event, "Stop" | "SubagentStop") {
@@ -385,7 +386,7 @@ impl HookBus {
     /// Never run ordinary Coy hooks or rules for questions: those calls bypassed them
     /// before plugin compatibility was added.
     pub(crate) async fn before_question(&self, input: &ToolCall<'_>) -> Option<Outcome> {
-        let loaded = match self.load(input.cwd).await {
+        let loaded = match self.load(input.cwd, input.common).await {
             Ok(loaded) => loaded,
             Err(message) => return Some(self.policy_check_failed(input, &message)),
         };
@@ -424,6 +425,20 @@ impl HookBus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A guard for the agents of its own plugin tells them by these fields.
+    #[tokio::test]
+    async fn an_event_inside_of_an_agent_names_it_and_one_outside_names_none() {
+        for agent in [Some("demo:review".to_owned()), None] {
+            let common = HookCommon { agent: agent.clone(), ..Default::default() };
+            let mut payload = Value::Object(base_payload("PreToolUse", "s", Path::new("/w"), &common));
+            common_fields(Path::new("/data"), "PreToolUse", &mut payload, &common).await;
+            assert_eq!(
+                (payload.get("agent_type"), payload.get("agent_id")),
+                (agent.map(|a| json!(a)).as_ref(), common.agent.is_some().then(|| json!("s")).as_ref())
+            );
+        }
+    }
 
     #[tokio::test]
     #[allow(clippy::disallowed_methods, reason = "write a temporary Coy transcript fixture")]

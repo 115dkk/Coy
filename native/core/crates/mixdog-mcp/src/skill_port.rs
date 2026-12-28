@@ -53,7 +53,8 @@ pub trait UserInvocations: Send + Sync {
 pub trait SessionPlugins: Send + Sync {
     /// The ids of the plugins whose skills the model of `thread` does not have.
     async fn withheld(&self, thread: &ThreadId) -> Result<Vec<String>, PortError>;
-    /// The user brings `plugin` into the conversation: from here on its skills and the tools of its servers are there.
+    /// A skill of `plugin` is loaded in the conversation, by its user or because its agent was given the plugin meanwhile: where the
+    /// conversation began without it, its skills, the tools of its servers and its hooks are there from here on.
     async fn open(&self, thread: &ThreadId, plugin: &str) -> Result<(), PortError>;
     /// What the model is told that called the skill `skill` of `plugin`: who has it, and that asking again changes nothing.
     async fn elsewhere(&self, thread: &ThreadId, skill: &str, plugin: &str) -> Result<String, PortError>;
@@ -112,7 +113,7 @@ impl SkillPort for CatalogSkillPort {
                     return Ok(SkillLookup::Refused(SkillRefusal::UserOnly(name.to_owned()).to_string()));
                 }
                 // Before the skill's own tools are looked for: they may be those of its plugin.
-                if let Some(plugin) = resource.skill.plugin.as_ref().filter(|plugin| withheld.contains(plugin)) {
+                if let Some(plugin) = &resource.skill.plugin {
                     self.plugins.open(thread, plugin).await?;
                 }
                 let notice = self.arm.arm(thread, &resource.skill.tool_dependencies).await?;

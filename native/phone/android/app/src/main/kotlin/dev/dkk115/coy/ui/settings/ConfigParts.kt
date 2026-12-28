@@ -407,7 +407,7 @@ internal fun rememberLasting(holds: Boolean, ms: Long): Boolean {
     return holds && lasting
 }
 
-private const val UNDER_WAY_MS = 500L
+internal const val UNDER_WAY_MS = 500L
 
 internal fun Resources.number(value: Long): String = NumberFormat.getIntegerInstance(written).format(value)
 

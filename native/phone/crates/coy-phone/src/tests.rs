@@ -64,6 +64,11 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     "initialized" => continue,
                     "app/subscribe" => json!({ "subscription": subscription }),
                     "model/list" => json!([{"provider":"p","id":"m","display":"Moon"}]),
+                    "hooks/list" => json!({
+                        "allOff":false, "problems":[{"file":"mine","text":"bad"}], "folder":{"path":"/work","answer":"none","hooks":1},
+                        "hooks":[{"name":"key", "source":{"kind":"project","path":"/work"}, "event":"PreToolUse", "matcher":"read|write",
+                        "kind":"command", "runs":"node /work/check.js", "on":true, "silent":"folder", "agents":null, "models":false, "isNew":false}]
+                    }),
                     "sideChat/read" => json!({
                         "threadId":"a", "model":null, "answers":{"provider":"p","model":"m"}, "next":{"tokens":52300,"again":30000},
                         "exchanges":[{"id":"x", "asked":"why?", "askedAt":9, "answer":"half", "state":"failed", "error":"The answer was cut off.",
@@ -621,5 +626,30 @@ async fn the_side_chat_has_its_own_edits_with_names_trouble_and_a_short_cost() {
     });
     phone.unwatch_side_chat("a".into());
     answering.abort();
+    phone.disconnect().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watch_before_connection_brings_the_shared_hook_page_to_the_observer() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, 100);
+    let target = HookTarget::Page { project: Some("/work".into()) };
+    phone.watch_hooks(target.clone());
+    let (_conn, serving) = core(&net, json!([])).await;
+    until(&told, "the page", |update| {
+        let PhoneUpdate::Hooks { target: seen, view } = update else { return false };
+        assert_eq!(seen, &target);
+        let HookView::Page { page } = view.as_ref() else { panic!("{view:?}") };
+        assert_eq!(page.problems[0].text, "bad");
+        assert_eq!(page.folder.as_ref().unwrap().answer, FolderAnswer::None);
+        let row = &page.groups[0].rows[0];
+        assert_eq!(row.quiet, Some(HookQuiet::Unanswered));
+        assert_eq!(row.moment, HookMoment::BeforeTool);
+        assert_eq!(row.matcher.as_deref(), Some("read, write"));
+        assert_eq!(row.runs, HookRuns::Program { line: "node /work/check.js".into(), name: "check.js".into() });
+        true
+    });
+    phone.unwatch_hooks(target);
+    serving.abort();
     phone.disconnect().await.unwrap();
 }

@@ -2,7 +2,8 @@
 //! data, project, plugins) parsed once per file-stamp set, standard events merged, legacy rules
 //! collected, and the parse problems recorded (Node `config-loader.mjs`).
 
-use std::collections::HashSet;
+use super::control::{Catalog, Controls, name};
+use mixdog_protocol::hooks::*;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use std::time::UNIX_EPOCH;
 
 use mixdog_rt::InLane;
 use mixdog_rt::MaintenanceIo;
+use serde_json::Map;
 use serde_json::Value;
 use sha2::Digest;
 use sha2::Sha256;
@@ -24,12 +26,10 @@ use crate::hooks::HookConfigEntry;
 use crate::hooks::HookEvents;
 use crate::hooks::HookSources;
 use crate::hooks::SourceType;
-use crate::hooks::collect_trusted_projects_bytes;
 use crate::hooks::config_entries;
 use crate::hooks::config_report;
 use crate::hooks::merge_events;
 use crate::hooks::parse_standard;
-use crate::hooks::read_trusted_projects;
 use crate::plugins::RegisteredPlugin;
 use crate::plugins::parse_registered_plugins;
 use crate::plugins::read_registry;
@@ -38,6 +38,7 @@ use crate::plugins::read_registry;
 pub struct HookConfig {
     /// The file stamps this was parsed from; empty when it must not be reused.
     pub key: String,
+    project_file: bool,
     pub standard: bool,
     pub disabled: bool,
     pub events: HookEvents,
@@ -47,8 +48,7 @@ pub struct HookConfig {
     /// `(file, problem)` in words that quote nothing of the file, reported once when the configuration is (re)parsed: a
     /// status or a `hook:error` shown outside the hook bus never carries the file's text, a credential in it included.
     pub problems: Vec<(PathBuf, FileProblem)>,
-    /// The rules the rules file itself holds (its `toolBefore` list), used when no hooks file
-    /// supplied legacy rules.
+    /// The unfiltered rule list for the legacy setup tool. Its indices must still address the original file.
     pub fallback_rules: Vec<Value>,
     /// Why every connector tool call is denied: a hooks file reached through a link is in scope while the connector merge
     /// record does not read, so a rule of it naming a merged-away server cannot be judged.
@@ -66,10 +66,7 @@ pub enum FileProblem {
 
 impl HookConfig {
     fn unread(&mut self, path: &Path, unreadable: Unreadable) {
-        let shown = match unreadable {
-            Unreadable::Damaged(damage) => damage.shown,
-            Unreadable::Io(error) => format!("could not be read: {error}"),
-        };
+        let shown = unreadable.message();
         self.problems.push((path.to_path_buf(), FileProblem::Unread(shown)));
     }
 
@@ -95,6 +92,7 @@ pub struct Loaded {
     pub project_exists: bool,
     /// Parsed now rather than served from the previous load.
     pub fresh: bool,
+    pub project_read: bool,
 }
 
 /// Files modified within this window of `SystemTime::now()` (or with a missing/future mtime)
@@ -146,12 +144,6 @@ enum ContentStamp {
     Missing,
     Present([u8; 32]),
     Error,
-}
-
-impl ContentStamp {
-    fn matches(self, other: Self) -> bool {
-        !matches!(self, Self::Error) && self == other
-    }
 }
 
 fn read_content_stamp(path: &Path) -> (ContentStamp, Option<Vec<u8>>) {
@@ -243,10 +235,47 @@ fn read_merges_fast(path: &Path) -> Merges {
 #[derive(Debug)]
 pub(crate) struct NeedsRecovery(PathBuf);
 
-struct CachedTrusted {
-    config_stamp: ContentStamp,
-    settings_stamp: ContentStamp,
-    projects: Arc<HashSet<String>>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Settings {
+    NotYetCreated,
+    Readable,
+    Unreadable,
+}
+
+#[derive(Clone)]
+struct CachedControls {
+    stamps: [ContentStamp; 3],
+    settings: Settings,
+    controls: Arc<Controls>,
+}
+
+impl CachedControls {
+    fn read(data_dir: &Path, previous: Option<&Self>, adopted: &Map<String, Value>) -> Self {
+        // Coy writes the first. The others are the person's, by hand, for the projects they trust.
+        let read = [mixdog_core_files::CONFIG_FILE, "config.json", "settings.json"].map(|name| read_content_stamp(&data_dir.join(name)));
+        let stamps = [read[0].0, read[1].0, read[2].0];
+        if let Some(cached) = previous
+            && cached.stamps == stamps
+        {
+            return cached.clone();
+        }
+        let by_hand = [read[1].1.as_deref(), read[2].1.as_deref()];
+        let parsed = read[0].1.as_deref().and_then(|bytes| mixdog_statefile::parse_json_text(bytes).ok());
+        let (settings, controls) = if let Some(Value::Object(doc)) = parsed {
+            (Settings::Readable, Arc::new(Controls::read(&doc, by_hand)))
+        } else if let Some(cached) = previous.filter(|c| c.settings != Settings::NotYetCreated) {
+            // Keep the whole choice, including a no that overrides a handwritten yes, until an object reads again.
+            (Settings::Unreadable, Arc::clone(&cached.controls))
+        } else if !adopted.is_empty() {
+            (Settings::Unreadable, Arc::new(Controls::read(adopted, by_hand)))
+        } else if stamps[0] == ContentStamp::Missing {
+            (Settings::NotYetCreated, Arc::new(Controls::read(adopted, by_hand)))
+        } else {
+            // No readable settings yet: the broken file could hold a no for any handwritten yes.
+            (Settings::Unreadable, Arc::new(Controls::default()))
+        };
+        Self { stamps, settings, controls }
+    }
 }
 
 struct CachedRegistry {
@@ -254,11 +283,11 @@ struct CachedRegistry {
     entries: Arc<Vec<RegisteredPlugin>>,
 }
 
-/// Content-hashed cache for security-sensitive `config.json` / `settings.json` and racy-safe
+/// Content-hashed cache for the person's settings and the older `config.json` / `settings.json`, and racy-safe
 /// metadata-fingerprinted cache for `plugins/registry.json` so unchanged files skip JSON parsing.
 #[derive(Default)]
 pub(crate) struct SourceCache {
-    trusted: Option<CachedTrusted>,
+    switches: Option<CachedControls>,
     registry: Option<CachedRegistry>,
 }
 
@@ -267,26 +296,9 @@ impl SourceCache {
         self.registry = None;
     }
 
-    fn trusted_projects(&mut self, data_dir: &Path) -> Arc<HashSet<String>> {
-        let (config_stamp, config_bytes) = read_content_stamp(&data_dir.join("config.json"));
-        let (settings_stamp, settings_bytes) = read_content_stamp(&data_dir.join("settings.json"));
-        if let Some(cached) = &self.trusted
-            && cached.config_stamp.matches(config_stamp)
-            && cached.settings_stamp.matches(settings_stamp)
-        {
-            return Arc::clone(&cached.projects);
-        }
-        let mut projects = HashSet::new();
-        for bytes in [config_bytes.as_deref(), settings_bytes.as_deref()].into_iter().flatten() {
-            collect_trusted_projects_bytes(bytes, &mut projects);
-        }
-        let projects = Arc::new(projects);
-        if !matches!(config_stamp, ContentStamp::Error) && !matches!(settings_stamp, ContentStamp::Error) {
-            self.trusted = Some(CachedTrusted { config_stamp, settings_stamp, projects: Arc::clone(&projects) });
-        } else {
-            self.trusted = None;
-        }
-        projects
+    fn controls(&mut self, data_dir: &Path) -> Arc<Controls> {
+        let cached = CachedControls::read(data_dir, self.switches.as_ref(), &Map::new());
+        Arc::clone(&self.switches.insert(cached).controls)
     }
 
     fn plugins(&mut self, data_dir: &Path) -> Result<Vec<RegisteredPlugin>, NeedsRecovery> {
@@ -377,6 +389,15 @@ pub enum Unreadable {
     Io(String),
 }
 
+impl Unreadable {
+    fn message(self) -> String {
+        match self {
+            Self::Damaged(damage) => damage.shown,
+            Self::Io(error) => format!("could not be read: {error}"),
+        }
+    }
+}
+
 /// A damaged hooks file, in words that quote none of its text.
 pub struct Damage {
     pub shown: String,
@@ -463,33 +484,62 @@ fn read_in_place_fast(path: &Path) -> Result<Option<Value>, Unreadable> {
     }
 }
 
+struct Selection<'a> {
+    controls: &'a Controls,
+    project: &'a str,
+}
+
+impl Selection<'_> {
+    /// Filter as written. Even a connector rename for a linked file must not change the name of a switch.
+    fn select(&self, entry: &HookConfigEntry, doc: &mut Value) {
+        if self.controls.section["off"].as_object().is_none_or(|off| off.is_empty()) {
+            return;
+        }
+        if let Some(events) = doc.get_mut("hooks").and_then(Value::as_object_mut) {
+            for (event, groups) in events {
+                for group in groups.as_array_mut().into_iter().flatten() {
+                    let matcher = group.get("matcher").and_then(Value::as_str).map(str::to_owned);
+                    if let Some(handlers) = group.get_mut("hooks").and_then(Value::as_array_mut) {
+                        handlers.retain(|raw| self.controls.on(&name(entry, self.project, event, matcher.as_deref(), raw, false)));
+                    }
+                }
+            }
+        }
+        if let Some(rules) = super::rules::rule_list_mut(doc) {
+            rules.retain(|raw| self.controls.on(&name(entry, self.project, "PreToolUse", None, raw, true)));
+        }
+    }
+}
+
 fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Value) {
-    // Whether hooks run at all is the person's to say, and that of a folder they have said yes to. A plugin or a repository that was just
-    // cloned would take the person's own guards away with it.
-    if let Some(off) = parsed.get("disableAllHooks").filter(|_| !entry.untrusted && entry.source_type != SourceType::Plugin) {
+    // A plugin or an unanswered repository must not take the person's guards away.
+    if let Some(off) = parsed.get("disableAllHooks").filter(|_| entry.source_type != SourceType::Plugin) {
         config.disabled = *off == Value::Bool(true);
     }
     let report = config_report(parsed);
+    let rules = normalize_rules(parsed);
     if report.standard {
         if !report.invalid_events.is_empty() {
             config.partial(&entry.path, format!("{} malformed hook event(s) ignored", report.invalid_events.len()));
         }
         merge_events(&mut config.events, parse_standard(parsed, &entry.path, entry));
+    } else if !report.invalid_events.is_empty() && rules.is_empty() {
+        config.partial(&entry.path, format!("no usable hooks: {} malformed event(s) under \"hooks\"", report.invalid_events.len()));
+    }
+    // The first matching rule decides. A folder's allow must not precede the person's deny.
+    let rules = rules.into_iter().map(|rule| (entry.plugin_id.clone(), rule));
+    if entry.source_type == SourceType::Project { config.folder_rules.extend(rules) } else { config.legacy_rules.extend(rules) }
+}
+
+/// A Claude manifest holds event maps; only hook files have a `hooks` wrapper.
+fn documents(entry: &HookConfigEntry, parsed: Value, mut visit: impl FnMut(Value)) {
+    if entry.claude && entry.path.ends_with(".claude-plugin/plugin.json") {
+        let hooks = &parsed["hooks"];
+        for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice).iter().filter(|v| v.is_object()) {
+            visit(serde_json::json!({"hooks":item}));
+        }
     } else {
-        let rules = normalize_rules(parsed);
-        if rules.is_empty() && !report.invalid_events.is_empty() {
-            config.partial(&entry.path, format!("no usable hooks: {} malformed event(s) under \"hooks\"", report.invalid_events.len()));
-        }
-        // They allow, refuse and change calls. Only a folder that the person has said yes to does that.
-        if entry.untrusted {
-            if !rules.is_empty() {
-                config.partial(&entry.path, format!("{} rule(s) of a folder that is not trusted left out", rules.len()));
-            }
-            return;
-        }
-        // The first rule that fits decides. An "allow" of a folder must not come before a "deny" of the person or of a plugin.
-        let rules = rules.into_iter().map(|rule| (entry.plugin_id.clone(), rule));
-        if entry.source_type == SourceType::Project { config.folder_rules.extend(rules) } else { config.legacy_rules.extend(rules) }
+        visit(parsed);
     }
 }
 
@@ -555,6 +605,7 @@ fn load_entries<R: LoadReads>(
     entries: &[HookConfigEntry],
     data_dir: &Path,
     env_file: Option<&Path>,
+    selection: &Selection<'_>,
     project_exists: bool,
     previous: Option<Arc<HookConfig>>,
 ) -> Result<Loaded, R::Stop> {
@@ -562,17 +613,19 @@ fn load_entries<R: LoadReads>(
     let merges = linked.contains(&true).then(|| data_dir.join(connector_merges::PENDING_FILE));
     let held = previous.as_ref().is_some_and(|previous| previous.connectors_denied.is_some());
     let (mut key, mut cacheable) = cache_key(entries);
+    key.push_str(&selection.controls.stamp);
     if let Some(merges) = &merges {
         match stamp(merges) {
             Ok(found) => key.push_str(&format!("\n{}|{}", merges.display(), found.unwrap_or_default())),
             Err(()) => cacheable = false,
         }
     }
+    let had_project = previous.as_ref().is_some_and(|p| p.project_file);
     if cacheable && let Some(previous) = previous.filter(|p| p.key == key) {
         // A record that did not read is read again each time, until it does.
         let unread = |merges: &PathBuf| reads.merges(merges) == Merges::Unreadable;
         if previous.connectors_denied.is_none() || merges.as_ref().is_some_and(unread) {
-            return Ok(Loaded { config: previous, project_exists, fresh: false });
+            return Ok(Loaded { config: previous, project_exists, fresh: false, project_read: false });
         }
     }
     let mut config = HookConfig::default();
@@ -594,17 +647,12 @@ fn load_entries<R: LoadReads>(
     let rules_path = env_file.map_or_else(|| data_dir.join("hooks.json"), Path::to_path_buf);
     let rules_linked = reads.linked(data_dir, &rules_path);
     let rules_path = std::path::absolute(&rules_path).unwrap_or(rules_path);
-    let mut rules_visited = false;
-    let mut rules_fallback: Option<Vec<Value>> = None;
+
     for (entry, linked) in entries.iter().zip(&linked) {
         let is_rules = entry.path == rules_path;
-        let read = if is_rules {
-            rules_visited = true;
-            reads.rules(&entry.path, rules_linked)?
-        } else {
-            reads.document(&entry.path)
-        };
-        let mut parsed = match read {
+        let read = if is_rules { reads.rules(&entry.path, rules_linked)? } else { reads.document(&entry.path) };
+        config.project_file |= entry.source_type == SourceType::Project && !matches!(read, Ok(None));
+        let parsed = match read {
             Ok(Some(parsed)) => parsed,
             Ok(None) => continue,
             Err(unreadable) => {
@@ -613,108 +661,213 @@ fn load_entries<R: LoadReads>(
                 continue;
             }
         };
-        if *linked {
-            connector_merges::rename_in_hooks(&mut parsed, &renames);
-        }
         if is_rules {
-            rules_fallback = Some(normalize_rules(&parsed));
+            config.fallback_rules = normalize_rules(&parsed);
         }
-        if entry.claude && entry.path.ends_with(".claude-plugin/plugin.json") {
-            // Manifest objects are event maps. Only hook files have a `hooks` wrapper.
-            if let Some(hooks) = parsed.get("hooks") {
-                for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice).iter().filter(|v| v.is_object()) {
-                    fold_document(&mut config, entry, &serde_json::json!({"hooks": item}));
-                }
+        if entry.untrusted || selection.controls.all_off() {
+            continue;
+        }
+        documents(entry, parsed, |mut doc| {
+            selection.select(entry, &mut doc);
+            if *linked {
+                connector_merges::rename_in_hooks(&mut doc, &renames);
             }
-        } else {
-            fold_document(&mut config, entry, &parsed);
-        }
+            fold_document(&mut config, entry, &doc);
+        });
     }
-    let fallback = if rules_visited {
-        rules_fallback
-    } else {
-        reads.rules(&rules_path, rules_linked)?.ok().flatten().map(|mut document| {
-            if env_file.is_none() && rules_linked {
-                connector_merges::rename_in_hooks(&mut document, &renames);
-            }
-            normalize_rules(&document)
-        })
-    };
-    config.fallback_rules = fallback.unwrap_or_default();
+    let project_read = had_project || config.project_file;
+    config.disabled |= selection.controls.all_off();
     let folder = std::mem::take(&mut config.folder_rules);
     config.legacy_rules.extend(folder);
     config.standard = !config.events.is_empty();
     config.key = if cacheable { key } else { String::new() };
-    Ok(Loaded { config: Arc::new(config), project_exists, fresh: true })
+    Ok(Loaded { config: Arc::new(config), project_exists, fresh: true, project_read })
 }
 
-/// Fast, read-only configuration loader for the dedicated hooks I/O pool. Caches `config.json` and
-/// `settings.json` by content hash and `plugins/registry.json` by racy-safe metadata fingerprint,
-/// returning [`FastLoad::NeedsRecovery`] only when a damaged state file actually needs `.bak`
-/// restoration on the maintenance lane.
+fn entries_for(data_dir: &Path, cwd: &Path, env_file: Option<&Path>, plugins: &[RegisteredPlugin], answer: FolderAnswer) -> Vec<HookConfigEntry> {
+    let mut entries = config_entries(&HookSources { env_file, data_dir, project_dir: cwd, trusted_projects: &Default::default(), plugins });
+    for entry in &mut entries {
+        if entry.source_type == SourceType::Project {
+            entry.untrusted = answer != FolderAnswer::Yes;
+        }
+    }
+    entries
+}
+
+/// The bus reads only enabled plugins. Inspection below includes the others without adding them to the bus.
 pub(crate) fn load_config_fast(
     sources: &Mutex<SourceCache>,
     data_dir: &Path,
     cwd: &Path,
+    project: &Path,
     env_file: Option<&Path>,
     previous: Option<Arc<HookConfig>>,
 ) -> FastLoad {
-    let (trusted, plugins) = if env_file.is_some() {
-        (Arc::new(HashSet::new()), Vec::new())
-    } else {
+    let (controls, plugins) = {
         let mut cache = sources.lock().unwrap_or_else(|e| e.into_inner());
-        let trusted = cache.trusted_projects(data_dir);
-        let plugins = match cache.plugins(data_dir) {
-            Ok(plugins) => plugins,
-            Err(NeedsRecovery(path)) => return FastLoad::NeedsRecovery(path),
+        let controls = cache.controls(data_dir);
+        let plugins = if env_file.is_some() {
+            Vec::new()
+        } else {
+            match cache.plugins(data_dir) {
+                Ok(plugins) => plugins,
+                Err(NeedsRecovery(path)) => return FastLoad::NeedsRecovery(path),
+            }
         };
-        (trusted, plugins)
+        (controls, plugins)
     };
-    let entries = config_entries(&HookSources { env_file, data_dir, project_dir: cwd, trusted_projects: &trusted, plugins: &plugins });
-    let project_exists = path_exists(cwd);
-    match load_entries(&PoolReads, &entries, data_dir, env_file, project_exists, previous) {
+    let folder = controls.folder(project);
+    let entries = entries_for(data_dir, cwd, env_file, &plugins, folder.answer);
+    let selection = Selection { controls: &controls, project: &folder.key };
+    match load_entries(&PoolReads, &entries, data_dir, env_file, &selection, path_exists(cwd), previous) {
         Ok(loaded) => FastLoad::Ready(loaded),
         Err(NeedsRecovery(path)) => FastLoad::NeedsRecovery(path),
     }
 }
 
-/// What a load at `cwd` finds, read without writing anything: the hooks files in scope, and the configuration they make, or
-/// the damaged file a load would first restore from its `.bak` (the hook bus does that on its next load), left as it is.
 pub struct Inspection {
     pub entries: Vec<HookConfigEntry>,
     pub loaded: Result<Loaded, PathBuf>,
 }
 
-/// [`Inspection`] of the files at `cwd`, reusing `previous` while no file changed.
+/// The doctor's read-only inspection, with the same cache as dispatch.
 pub fn inspect_config(data_dir: &Path, cwd: &Path, env_file: Option<&Path>, previous: Option<Arc<HookConfig>>) -> Inspection {
     let sources = Mutex::new(SourceCache::default());
-    let loaded = match load_config_fast(&sources, data_dir, cwd, env_file, previous) {
+    let loaded = match load_config_fast(&sources, data_dir, cwd, cwd, env_file, previous) {
         FastLoad::Ready(loaded) => Ok(loaded),
         FastLoad::NeedsRecovery(path) => Err(path),
     };
-    let (trusted, plugins) = if env_file.is_some() {
-        (Arc::new(HashSet::new()), Vec::new())
-    } else {
-        let mut cache = sources.into_inner().unwrap_or_else(|e| e.into_inner());
-        (cache.trusted_projects(data_dir), cache.plugins(data_dir).unwrap_or_default())
-    };
-    let entries = config_entries(&HookSources { env_file, data_dir, project_dir: cwd, trusted_projects: &trusted, plugins: &plugins });
+    let mut cache = sources.into_inner().unwrap_or_else(|e| e.into_inner());
+    let controls = cache.controls(data_dir);
+    let plugins = if env_file.is_none() { cache.plugins(data_dir).unwrap_or_default() } else { Vec::new() };
+    let entries = entries_for(data_dir, cwd, env_file, &plugins, controls.folder(cwd).answer);
     Inspection { entries, loaded }
 }
 
-/// Loads the configuration that applies at `cwd`, reusing `previous` while no file changed. A data-dir hooks file reached
-/// through a link is read through the connector merges recorded for it (`crate::connector_merges`), and every connector
-/// tool call is denied while that record does not read ([`HookConfig::connectors_denied`]); the other files were rewritten
-/// by the migration and the record is not read for them. The rules file is repaired only when it is not reached through a
-/// link; through one, a damaged rules file is read from its backup ([`read_in_place`]).
 pub fn load_config(lane: &InLane<MaintenanceIo>, data_dir: &Path, cwd: &Path, env_file: Option<&Path>, previous: Option<Arc<HookConfig>>) -> Loaded {
-    let (trusted, plugins) =
-        if env_file.is_some() { (HashSet::new(), Vec::new()) } else { (read_trusted_projects(lane, data_dir), read_registry(lane, data_dir)) };
-    let entries = config_entries(&HookSources { env_file, data_dir, project_dir: cwd, trusted_projects: &trusted, plugins: &plugins });
-    #[allow(clippy::disallowed_methods, reason = "runs as a maintenance-lane job (InLane proof)")]
-    let project_exists = cwd.exists();
-    match load_entries(&LaneReads(lane), &entries, data_dir, env_file, project_exists, previous) {
+    load_project(lane, &Mutex::new(SourceCache::default()), data_dir, cwd, cwd, env_file, previous)
+}
+
+pub(super) fn load_project(
+    lane: &InLane<MaintenanceIo>,
+    sources: &Mutex<SourceCache>,
+    data_dir: &Path,
+    cwd: &Path,
+    project: &Path,
+    env_file: Option<&Path>,
+    previous: Option<Arc<HookConfig>>,
+) -> Loaded {
+    let controls = sources.lock().unwrap_or_else(|e| e.into_inner()).controls(data_dir);
+    let folder = controls.folder(project);
+    let plugins = if env_file.is_none() { read_registry(lane, data_dir) } else { Vec::new() };
+    let entries = entries_for(data_dir, cwd, env_file, &plugins, folder.answer);
+    let selection = Selection { controls: &controls, project: &folder.key };
+    match load_entries(&LaneReads(lane), &entries, data_dir, env_file, &selection, path_exists(cwd), previous) {
         Ok(loaded) => loaded,
         Err(never) => match never {},
     }
+}
+
+/// Only the names in the project's checkouts. A plugin update cannot affect what the person has seen in a folder.
+pub fn project_names(lane: &InLane<MaintenanceIo>, data_dir: &Path, project: &Path, checkouts: &[PathBuf]) -> Vec<String> {
+    if std::env::var_os("COY_HOOKS_FILE").is_some() {
+        return Vec::new();
+    }
+    let controls = Controls::default();
+    let agents = crate::agent_plugins::ExtensionAgents::default();
+    let mut catalog = Catalog::new(&controls, Some(project), &agents);
+    for cwd in checkouts {
+        for entry in entries_for(data_dir, cwd, None, &[], FolderAnswer::None) {
+            if entry.source_type == SourceType::Project
+                && let Ok(Some(doc)) = read_document(lane, &entry.path, false)
+            {
+                catalog.document(&entry, &doc, None, false);
+            }
+        }
+    }
+    let mut names = catalog.rows.into_iter().map(|row| row.name).collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+/// A list is a read, not an event: it neither runs a handler nor announces another change.
+pub fn list(lane: &InLane<MaintenanceIo>, data_dir: &Path, location: Option<(&Path, &Path)>, agents: &crate::agent_plugins::ExtensionAgents) -> HooksList {
+    list_with_settings(lane, data_dir, location, agents, &Map::new())
+}
+
+/// Prefer current choices on disk, falling back to the daemon's adopted settings if the file no longer reads.
+pub fn list_with_settings(
+    lane: &InLane<MaintenanceIo>,
+    data_dir: &Path,
+    location: Option<(&Path, &Path)>,
+    agents: &crate::agent_plugins::ExtensionAgents,
+    adopted: &Map<String, Value>,
+) -> HooksList {
+    let env = std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from);
+    let (cwd, project) = location.unwrap_or((data_dir, data_dir));
+    let mut cache = SourceCache::default();
+    let CachedControls { controls, settings, .. } = CachedControls::read(data_dir, None, adopted);
+    let mut catalog = Catalog::new(&controls, location.map(|(_, p)| p), agents);
+    if settings == Settings::Unreadable {
+        let path = data_dir.join(mixdog_core_files::CONFIG_FILE);
+        catalog.problems.push(HookProblem {
+            file: std::path::absolute(&path).unwrap_or(path).display().to_string(),
+            text: "This file cannot be read. The last choices that could be read still count.".into(),
+        });
+    }
+    let mut plugins = if env.is_none() {
+        cache.plugins(data_dir).unwrap_or_else(|NeedsRecovery(path)| {
+            catalog.problems.push(HookProblem { file: path.display().to_string(), text: "The plugin registry could not be read.".into() });
+            Vec::new()
+        })
+    } else {
+        Vec::new()
+    };
+    let mut titles = std::collections::HashMap::new();
+    for plugin in &mut plugins {
+        let manifest = crate::plugins::manifest(lane, &plugin.root).1;
+        let title = ["title", "displayName", "name"].iter().find_map(|key| manifest[*key].as_str()).unwrap_or(&plugin.id);
+        titles.insert(plugin.id.clone(), (title.to_owned(), !plugin.enabled));
+        plugin.enabled = true;
+    }
+    let entries = entries_for(data_dir, cwd, env.as_deref(), &plugins, catalog.folder.answer);
+    let mut disabled = false;
+    for entry in entries {
+        if location.is_none() && entry.source_type == SourceType::Project {
+            continue;
+        }
+        let parsed = match read_document(lane, &entry.path, false) {
+            Ok(Some(parsed)) => parsed,
+            Ok(None) => continue,
+            Err(error) => {
+                catalog.problems.push(HookProblem { file: entry.path.display().to_string(), text: error.message() });
+                continue;
+            }
+        };
+        let info = entry.plugin_id.as_ref().and_then(|id| titles.get(id));
+        documents(&entry, parsed, |doc| {
+            if !entry.untrusted
+                && entry.source_type != SourceType::Plugin
+                && let Some(off) = doc.get("disableAllHooks")
+            {
+                disabled = off == true;
+            }
+            let report = config_report(&doc);
+            if !report.invalid_events.is_empty() && super::rules::normalize_rules(&doc).is_empty() {
+                catalog.problems.push(HookProblem {
+                    file: entry.path.display().to_string(),
+                    text: format!("{} malformed hook event(s) ignored", report.invalid_events.len()),
+                });
+            }
+            catalog.document(&entry, &doc, info.map(|(title, _)| title.as_str()), info.is_some_and(|(_, off)| *off));
+        });
+    }
+    if disabled {
+        for row in catalog.rows.iter_mut().filter(|row| row.on) {
+            row.silent.get_or_insert(HookSilent::Disabled);
+        }
+    }
+    let hooks = catalog.rows.iter().filter(|r| r.source.kind == HookSourceKind::Project).count();
+    let folder = (hooks > 0).then(|| HookFolder { path: project.display().to_string(), answer: catalog.folder.answer, hooks: hooks as u32 });
+    HooksList { all_off: controls.all_off(), hooks: catalog.rows, folder, problems: catalog.problems }
 }

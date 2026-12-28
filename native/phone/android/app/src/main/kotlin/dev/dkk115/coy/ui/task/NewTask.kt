@@ -5,17 +5,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -26,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
@@ -36,6 +35,9 @@ import dev.dkk115.coy.ui.conversation.Composer
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Keys
 import dev.dkk115.coy.ui.conversation.Names
+import dev.dkk115.coy.ui.hooks.HookAsk
+import dev.dkk115.coy.ui.hooks.HookOver
+import dev.dkk115.coy.ui.hooks.rememberHookOver
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Choice
 import dev.dkk115.coy.ui.parts.Choosing
@@ -45,6 +47,7 @@ import dev.dkk115.coy.ui.parts.ModelActions
 import dev.dkk115.coy.ui.parts.ModelChip
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelSheet
+import dev.dkk115.coy.ui.parts.Sheet
 import dev.dkk115.coy.ui.parts.SmallChip
 import dev.dkk115.coy.ui.parts.UltracodeChip
 import dev.dkk115.coy.ui.parts.WorkingMark
@@ -118,6 +121,8 @@ data class TaskField(
     val names: Names = Names(),
     /** Why what is written did not go where it was meant to. */
     val unasked: Unasked? = null,
+    /** The hooks of the folder wait for a yes or a no. One that runs as a task begins does so only if the answer is there by then. */
+    val hooks: HookAsk? = null,
 )
 
 @Immutable
@@ -134,13 +139,19 @@ data class TaskActions(
 
 internal enum class Choosable { Folder, Computer, Model, Start }
 
-/** Text first: the folder and the computer are right for most tasks as they stand, and come with the keyboard. */
+/**
+ * Text first: the folder and the computer are right for most tasks as they stand, and come with the keyboard. [asked]: something else on the
+ * screen waits for the person's decision, and what is asked here takes no more than a line.
+ */
 @Composable
-fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
+fun NewTask(task: TaskField, modifier: Modifier = Modifier, asked: Boolean = false) {
     val actions = task.actions
     var choosing by rememberSaveable { mutableStateOf<Choosable?>(null) }
     val close = { choosing = null }
+    val hooks = rememberHookOver(task.hooks)
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(modifier) {
+        HookOver(hooks, line = typing || asked, Modifier.padding(bottom = 8.dp), named = true)
         if (task.unasked != null) UnaskedLine(task.unasked, Modifier.padding(bottom = 6.dp))
         Composer(
             task.words,
@@ -151,7 +162,7 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
             name = text(R.string.new_task),
             goes = text(R.string.start),
             keys = task.keys,
-            covered = choosing != null,
+            covered = choosing != null || hooks.whole,
             names = task.names.takeIf { task.computer.there },
         ) { oneLine ->
             Chips(task, oneLine) {
@@ -163,7 +174,7 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
     when (choosing) {
         Choosable.Folder -> {
             Sheet(close) {
-                FolderList(task) {
+                FolderList(task.folders, task.folder, actions.folders) {
                     actions.folder(it)
                     close()
                 }
@@ -247,18 +258,6 @@ private fun Chips(task: TaskField, oneLine: Boolean, onChoose: (Choosable) -> Un
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        containerColor = if (Coy.colors.dark) Coy.colors.band else Coy.colors.base,
-        scrimColor = Coy.colors.scrim,
-        dragHandle = null,
-    ) { content() }
-}
-
 @Composable
 internal fun ComputerList(task: TaskField, onChoose: (String) -> Unit) {
     Choosing(text(R.string.computer_choice)) {
@@ -268,15 +267,16 @@ internal fun ComputerList(task: TaskField, onChoose: (String) -> Unit) {
     }
 }
 
+/** The projects of a computer, of which one is [chosen] or none. [onAgain]: they are asked for once more. */
 @Composable
-internal fun FolderList(task: TaskField, onChoose: (String?) -> Unit) {
-    Choosing(text(R.string.folder_choice)) {
-        item { Choice(Icons.Thought, text(R.string.no_project), null, task.folder == null) { onChoose(null) } }
-        folders(task, onChoose)
+internal fun FolderList(folders: Folders, chosen: String?, onAgain: () -> Unit, title: String = text(R.string.folder_choice), onChoose: (String?) -> Unit) {
+    Choosing(title) {
+        item { Choice(Icons.Thought, text(R.string.no_project), null, chosen == null) { onChoose(null) } }
+        folders(folders, chosen, onAgain, onChoose)
     }
 }
 
-private fun LazyListScope.folders(task: TaskField, onChoose: (String?) -> Unit) = when (val folders = task.folders) {
+private fun LazyListScope.folders(folders: Folders, chosen: String?, onAgain: () -> Unit, onChoose: (String?) -> Unit) = when (folders) {
     Folders.Reading -> {
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
@@ -290,7 +290,7 @@ private fun LazyListScope.folders(task: TaskField, onChoose: (String?) -> Unit) 
         item {
             Column(Modifier.fillMaxWidth().padding(12.dp), Arrangement.spacedBy(10.dp)) {
                 Text(text(R.string.folders_failed), color = Coy.colors.muted, style = Type.body)
-                Act(text(R.string.try_again), task.actions.folders)
+                Act(text(R.string.try_again), onAgain)
             }
         }
     }
@@ -298,7 +298,7 @@ private fun LazyListScope.folders(task: TaskField, onChoose: (String?) -> Unit) 
     is Folders.Known -> {
         if (folders.all.isEmpty()) item { Text(text(R.string.folders_none), Modifier.padding(16.dp), color = Coy.colors.muted, style = Type.body) }
         items(folders.all, key = { it.path }) { folder ->
-            Choice(Icons.Folder, folder.name, folder.path, task.folder == folder.path) { onChoose(folder.path) }
+            Choice(Icons.Folder, folder.name, folder.path, chosen == folder.path) { onChoose(folder.path) }
         }
     }
 }

@@ -154,6 +154,16 @@
   "goal_end_what": "Agent sẽ dừng và cuộc trò chuyện này sẽ không còn mục tiêu. Những gì đã làm vẫn được giữ lại.",
   "home_empty": "Chưa có tác vụ nào",
   "home_empty_how": "Nhập việc cần làm bên dưới. Coy sẽ bắt đầu làm việc trên {{computer}}.",
+  "hook_folder_no": "Bạn đã chọn không chạy hook của thư mục này.",
+  "hook_some_models": "Chỉ chạy với một số mô hình",
+  "hook_unanswered": "Bạn chưa chọn có chạy hook của thư mục này hay không.",
+  "hooks_ask_what": {
+    "other": "Thư mục này có {{count}} hook. Hook là chương trình tự động chạy trên máy tính vào những thời điểm nhất định."
+  },
+  "hooks_off": {
+    "other": "{{count}} đang tắt"
+  },
+  "hooks_old": "Phiên bản đang cài không cho phép xem hook trên điện thoại.",
   "hours_ago": {
     "other": "{{count}} giờ trước"
   },

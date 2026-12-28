@@ -7,6 +7,7 @@ mod commands;
 mod contract;
 mod goals;
 mod going_back;
+mod hooks;
 mod settings;
 mod side_chat;
 
@@ -169,6 +170,7 @@ struct App {
     back: Vec<String>,
     ended: Vec<String>,
     state: ConversationState,
+    hooks: Vec<(coy_phone_core::HookTarget, coy_phone_core::HookView)>,
     main_updates: usize,
     side: Option<coy_phone_core::SideInfo>,
     exchanges: Vec<coy_phone_core::SideItem>,
@@ -197,6 +199,7 @@ impl App {
             back: vec![],
             ended: vec![],
             state: ConversationState::default(),
+            hooks: vec![],
             main_updates: 0,
             side: None,
             exchanges: vec![],
@@ -220,6 +223,7 @@ impl App {
                 self.state = state.map_or_else(|| std::mem::take(&mut self.state), |state| *state);
             }
             Some(Update::ConversationEnded { session }) => self.ended.push(session),
+            Some(Update::Hooks { target, view }) => self.hooks.push((target, *view)),
             Some(Update::SideChat { session, reset, edits, info }) => {
                 assert_eq!(session, "a");
                 if reset {

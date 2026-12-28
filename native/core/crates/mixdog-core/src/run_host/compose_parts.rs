@@ -156,21 +156,41 @@ impl RunStamps for LateRunStamps {
     }
 }
 
+/// Whose answer counts for the hooks where a session works. A task in a worktree and an agent in an isolated copy read them in their own
+/// checkout, and the project that these are copies of answers for them. Each statement names the folder it is made for and counts there
+/// only: a session that works anywhere else, also below, goes by the answer for that folder.
+pub fn hook_project(header: &Header) -> Option<PathBuf> {
+    use mixdog_mcp::hooks::path_key;
+
+    let path = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    let cwd = path(header.get("cwd"))?;
+    let here = path_key(&cwd);
+    let stated = [("workspace", "projectPath"), ("hookProject", "path")].into_iter().find_map(|(key, project)| {
+        let stated = header.get(key)?;
+        path(stated.get("cwd")).filter(|folder| path_key(folder) == here).and_then(|_| path(stated.get(project)))
+    });
+    Some(stated.unwrap_or(cwd))
+}
+
 /// `hookCommonPayload`'s permission mode and effort for a session header: the mode is
 /// `session.permissionMode || 'default'`, the effort `{ level }` of the trimmed, lower-cased
-/// `effort`, left out when empty. The header's provider and model are the route the session is on now.
+/// `effort`, left out when empty. The header's provider and model are the route the session is on now. The agent it works as and
+/// the plugins it goes without decide which plugins' hooks run for it.
 pub fn common_of_header(header: &Header) -> HookCommon {
     let text = |key: &str| header.get(key).and_then(|v| v.as_str()).map(mixdog_js::js_trim).unwrap_or_default();
     let named = |key: &str| Some(text(key)).filter(|value| !value.is_empty()).map(str::to_owned);
     let mode = text("permissionMode");
     let effort = text("effort").to_lowercase();
     HookCommon {
+        project: hook_project(header),
+        session_cwd: header.get("cwd").and_then(Value::as_str).filter(|s| !s.is_empty()).map(PathBuf::from),
         transcript_path: None,
         permission_mode: Some(if mode.is_empty() { "default".to_owned() } else { mode.to_owned() }),
         effort: (!effort.is_empty()).then(|| json!({ "level": effort })),
         provider: named("provider"),
         model: named("model"),
-        other_models_plugins: super::session_plugins::other_models(header),
+        agent: super::hooks::worker_agent(header).filter(|agent| !agent.is_empty()),
+        absent_plugins: super::session_plugins::without_hooks(header),
     }
 }
 
@@ -524,6 +544,36 @@ mod tests {
             map.insert((*key).to_owned(), value.clone());
         }
         map
+    }
+
+    #[test]
+    fn a_task_uses_the_named_project_and_reads_from_its_own_folder() {
+        let mut task = header(&[
+            ("workspace", json!({"projectPath":"/main","cwd":"/task/sub"})),
+            ("desktopSession", json!({"projectPath":"/main"})),
+            ("cwd", json!("/task/sub")),
+        ]);
+        let common = common_of_header(&task);
+        assert_eq!(common.project, Some(PathBuf::from("/main")));
+        assert_eq!(common.session_cwd, Some(PathBuf::from("/task/sub")));
+        // Somebody else's checkout in the task's folder: the project has not answered for it.
+        task.insert("cwd".into(), json!("/task/sub/vendor/x"));
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub/vendor/x")));
+        task.shift_remove("workspace");
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub/vendor/x")));
+    }
+
+    #[test]
+    fn hook_project_expires_when_a_fork_changes_folder() {
+        let mut agent = header(&[
+            ("cwd", json!("/copy")),
+            ("hookProject", json!({"path":"/main","cwd":"/copy"})),
+            ("isolatedWorktreeRoot", json!("/copy")),
+            ("isolatedSourceCwd", json!("/main")),
+        ]);
+        assert_eq!(hook_project(&agent), Some(PathBuf::from("/main")));
+        agent.insert("cwd".into(), json!("/copy/sub"));
+        assert_eq!(hook_project(&agent), Some(PathBuf::from("/copy/sub")));
     }
 
     #[test]

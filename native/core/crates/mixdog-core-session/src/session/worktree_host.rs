@@ -77,10 +77,12 @@ pub struct Move {
     pub changes: Option<String>,
 }
 
-/// The new workspace of a Lead.
+/// The new workspace of a Lead or one of its workers.
 #[derive(Clone, Debug)]
 pub struct WorkspaceChange {
     pub cwd: String,
+    /// A worker's hooks use the Lead's Project for trust and the worker's new cwd for files.
+    pub hook_project: Option<String>,
     /// The record to store; `null` on a Project switch of a session that has none.
     pub workspace: Value,
     pub moved: Option<Move>,
@@ -146,9 +148,9 @@ pub trait WorkspaceHost: Send + Sync + 'static {
     /// it changed.
     async fn apply(&self, session_id: &str, change: WorkspaceChange) -> Result<Undo, ScmFailure>;
 
-    /// Move an idle worker of the Lead to `cwd` (its cwd and prompt context; the Lead's own runtime
+    /// Move an idle worker of the Lead to `cwd` (its cwd, hook project and prompt context; the Lead's own runtime
     /// effects do not apply). The undo restores it.
-    async fn retarget_worker(&self, worker_id: &str, cwd: &str, moved: Option<Move>) -> Result<Undo, ScmFailure>;
+    async fn retarget_worker(&self, worker_id: &str, cwd: &str, project: &str, moved: Option<Move>) -> Result<Undo, ScmFailure>;
 
     /// Carry the Project's memory identity into a worktree outside the Project tree.
     async fn copy_project_identity(&self, project_path: &str, worktree_path: &str) -> Result<bool, ScmFailure>;

@@ -348,3 +348,16 @@ async fn who_goes_on_for_a_stopped_answer_is_changed_only_for_the_person_who_ask
     let refused = settings_call(&service, &call).await.unwrap_err();
     assert!(refused.contains("can change who goes on when a safeguard stops an answer"), "{refused}");
 }
+
+#[tokio::test]
+async fn even_the_persons_conversation_cannot_switch_hooks_through_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let world = Arc::new(World::default());
+    let service = gate(dir.path(), &world).await;
+    as_caller(&world, "human");
+    for args in
+        [json!({"action":"set_desktop_settings","desktop":{"hooks":{"allOff":true}}}), json!({"action":"set_auto_mode","autoMode":{},"hooks":{"off":{}}})]
+    {
+        assert!(settings_call(&service, &args).await.unwrap_err().contains("Only a person can change hooks"));
+    }
+}

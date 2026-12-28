@@ -153,7 +153,8 @@ impl PluginsPanel {
         let Some(Allotting { stage: Stage::Shown(offers), link }) = self.allotting(cx) else { return };
         let (offers, link) = (offers.clone(), *link);
         // One that was installed since then is not on the page, and none of these is there any more that was removed.
-        let there = self.lists.read(cx).plugins.iter().flatten().filter(|plugin| plugin.is_offered()).map(|plugin| plugin.id.as_str());
+        let there =
+            self.lists.read(cx).plugins.iter().flatten().filter(|plugin| plugin.is_offered() && plugin.is_coys_to_allot()).map(|plugin| plugin.id.as_str());
         let there: Vec<&str> = there.filter(|id| offers.iter().any(|offer| offer.plugin == *id)).collect();
         let params = json!({ "apply": true, "plugins": there });
         let asked = self.lists.update(cx, |lists, cx| lists.change(ALL, None, "plugins/allotAgents", params, cx));

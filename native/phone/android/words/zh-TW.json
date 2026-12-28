@@ -154,6 +154,16 @@
   "goal_end_what": "代理會停止工作，並移除此對話的目標。已完成的工作會保留。",
   "home_empty": "還沒有任務",
   "home_empty_how": "在下方寫下你想讓 Coy 做的事，任務就會在 {{computer}} 上開始。",
+  "hook_folder_no": "你已選擇不執行此資料夾中的掛鉤。",
+  "hook_some_models": "僅在使用部分模型時執行",
+  "hook_unanswered": "你尚未選擇是否執行此資料夾中的掛鉤。",
+  "hooks_ask_what": {
+    "other": "此資料夾中有 {{count}} 個掛鉤。掛鉤是一種程式，會在特定時刻在電腦上自動執行。"
+  },
+  "hooks_off": {
+    "other": "{{count}} 個已關閉"
+  },
+  "hooks_old": "已安裝的版本不支援在手機上檢視掛鉤。",
   "hours_ago": {
     "other": "{{count}} 小時前"
   },

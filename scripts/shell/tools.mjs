@@ -50,7 +50,10 @@ watch wc whereis which who whoami xargs xxd yes
   .trim()
   .split(/\s+/);
 
-export const FSTAB = 'none /tmp usertemp binary,posix=0,noacl 0 0\n';
+// A file of its own ends what holds without one: that /c is the drive C. So it says that too, as the one of Git for Windows does.
+export const FSTAB = `none / cygdrive binary,posix=0,noacl,user 0 0
+none /tmp usertemp binary,posix=0,noacl 0 0
+`;
 
 /** `text` with the one `from` in it changed. A new version that reads otherwise must be looked at, not built. */
 export function changed(text, from, to) {

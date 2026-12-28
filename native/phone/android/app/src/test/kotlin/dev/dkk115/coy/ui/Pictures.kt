@@ -662,7 +662,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "pair-done" to pairing { Pairing.Done(paired) },
                 "pair-done-notes" to pairing(notes = true) { Pairing.Done(paired) },
                 *PairingEnd.entries.map { "pair-over-${it.name.lowercase()}" to pairing { Pairing.Over(it) } }.toTypedArray(),
-            ) + COMPOSER + CONFIG
+            ) + COMPOSER + CONFIG + HOOKS
 
         /** Each on every phone and tablet, light and dark, in Korean and German, with text of the usual size and of twice that. */
         private val every =
@@ -682,7 +682,8 @@ class Pictures(private val name: String, private val held: Held) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
         fun all(): List<Array<Any>> {
             val phones = if (System.getProperty("coy.pictures") == null) corners else every
-            val all = SCREENS.keys.flatMap { screen -> (if (screen in COMPOSER || screen.startsWith("side-")) phones + side else phones).map { screen to it } }
+            val written = { screen: String -> screen in COMPOSER || screen.startsWith("side-") || screen.startsWith("hooks-ask") }
+            val all = SCREENS.keys.flatMap { screen -> (if (written(screen)) phones + side else phones).map { screen to it } }
             // One that is not wanted costs a whole activity if it is only skipped. Of none at all the runner makes an error.
             val only = Regex(System.getProperty("coy.picture").orEmpty())
             return all

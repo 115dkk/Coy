@@ -6,6 +6,7 @@ pub mod after;
 pub(crate) mod claude;
 mod claude_dispatch;
 pub mod config;
+mod control;
 mod failure;
 pub mod output;
 pub mod platforms;
@@ -75,19 +76,24 @@ pub struct Outcome {
 /// file, permission mode and effort), and the route a tool call is made on.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct HookCommon {
+    /// From the session header, never a path supplied with a tool call.
+    pub project: Option<PathBuf>,
+    pub session_cwd: Option<PathBuf>,
     pub transcript_path: Option<String>,
     pub permission_mode: Option<String>,
     pub effort: Option<Value>,
     /// The session's provider and model now, which `PreToolUse` names: a session changes them between turns.
     pub provider: Option<String>,
     pub model: Option<String>,
-    /// Plugin hooks follow the model, not the agent's allotment or a user's slash command.
-    pub other_models_plugins: Vec<String>,
+    /// The agent the session works as; `None` for a conversation with a person.
+    pub agent: Option<String>,
+    /// The plugins that the session goes without, whose hooks do not run for it: other agents or other models have them.
+    pub absent_plugins: Vec<String>,
 }
 
 impl HookCommon {
     fn has_plugin(&self, plugin: Option<&String>) -> bool {
-        plugin.is_none_or(|id| !self.other_models_plugins.contains(id))
+        plugin.is_none_or(|id| !self.absent_plugins.contains(id))
     }
 
     fn allows(&self, handler: &HookHandler) -> bool {
@@ -149,12 +155,14 @@ const MAX_CACHED_KEYS: usize = 64;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct LoadKey {
+    project: PathBuf,
     cwd: PathBuf,
     env_file: Option<PathBuf>,
 }
 
 #[derive(Clone)]
 struct SharedLoaded {
+    session_cwd: PathBuf,
     config: Arc<HookConfig>,
     project_exists: bool,
     fresh_errors_pending: Arc<AtomicBool>,
@@ -252,6 +260,7 @@ pub struct HookBus {
     hub: Option<Arc<McpHub>>,
     prompt: std::sync::OnceLock<Arc<dyn PromptRunner>>,
     observer: Option<Arc<dyn HookObserver>>,
+    changed: std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>,
     state: Arc<Mutex<CacheState>>,
     /// Bound once by the session service, which owns the transcript (built after the bus).
     transcripts: std::sync::OnceLock<Arc<dyn TranscriptExport>>,
@@ -278,6 +287,9 @@ fn base_payload(event: &str, session_id: &str, cwd: &Path, common: &HookCommon) 
     }
     if let Some(effort) = common.effort.as_ref().filter(|e| !e.is_null()) {
         payload.insert("effort".into(), effort.clone());
+    }
+    if let Some(agent) = &common.agent {
+        payload.insert("agent_type".into(), json!(agent));
     }
     payload
 }
@@ -334,14 +346,17 @@ impl HookBus {
         hub: Option<Arc<McpHub>>,
         prompt: Option<Arc<dyn PromptRunner>>,
         observer: Option<Arc<dyn HookObserver>>,
+        shipped_shell: Option<PathBuf>,
     ) -> Arc<Self> {
+        let shell = shipped_shell.map(|folder| Arc::new(mixdog_tools::exec::own_shell::ShellLayout::new(folder, data_dir.clone())));
         Arc::new(Self {
             data_dir,
             maintenance,
-            commands: CommandRunner::new(processes),
+            commands: CommandRunner::new(processes, shell),
             hub,
             prompt: prompt.map(Into::into).unwrap_or_default(),
             observer,
+            changed: Default::default(),
             state: Arc::new(Mutex::new(CacheState::default())),
             transcripts: std::sync::OnceLock::new(),
             scopes: std::sync::OnceLock::new(),
@@ -385,8 +400,14 @@ impl HookBus {
         }
     }
 
-    async fn load_raw(&self, cwd: &Path) -> Result<SharedLoaded, String> {
-        let key = LoadKey { cwd: cwd.to_path_buf(), env_file: std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from) };
+    pub fn on_project_read(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(changed);
+    }
+
+    async fn load_raw(&self, cwd: &Path, common: &HookCommon) -> Result<SharedLoaded, String> {
+        let cwd = common.session_cwd.as_deref().unwrap_or(cwd);
+        let project = common.project.as_deref().unwrap_or(cwd).to_path_buf();
+        let key = LoadKey { project, cwd: cwd.to_path_buf(), env_file: std::env::var_os("COY_HOOKS_FILE").map(PathBuf::from) };
         loop {
             let action = {
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -411,14 +432,21 @@ impl HookBus {
             let (data_dir, cwd_owned, env_owned) = (self.data_dir.clone(), key.cwd.clone(), key.env_file.clone());
             let sources_for_fast = Arc::clone(&sources);
             let previous_for_fast = previous.clone();
-            let fast = hooks_io::run(move || config::load_config_fast(&sources_for_fast, &data_dir, &cwd_owned, env_owned.as_deref(), previous_for_fast)).await;
+            let project = key.project.clone();
+            let fast =
+                hooks_io::run(move || config::load_config_fast(&sources_for_fast, &data_dir, &cwd_owned, &project, env_owned.as_deref(), previous_for_fast))
+                    .await;
             let loaded = match fast {
                 Ok(FastLoad::Ready(loaded)) => Ok(loaded),
                 Ok(FastLoad::NeedsRecovery(_)) => {
                     let (data_dir, cwd_rec, env_rec) = (self.data_dir.clone(), key.cwd.clone(), key.env_file.clone());
+                    let project = key.project.clone();
+                    let sources_for_recovery = Arc::clone(&sources);
                     let job = self
                         .maintenance
-                        .submit(&CancellationToken::new(), move |lane| config::load_config(lane, &data_dir, &cwd_rec, env_rec.as_deref(), previous))
+                        .submit(&CancellationToken::new(), move |lane| {
+                            config::load_project(lane, &sources_for_recovery, &data_dir, &cwd_rec, &project, env_rec.as_deref(), previous)
+                        })
                         .map_err(|_| "the hooks configuration could not be read: the maintenance lane is full".to_owned());
                     let recovered = match job {
                         Ok(job) => job.await.map_err(|e| format!("the hooks configuration could not be read: {e:?}")),
@@ -431,7 +459,13 @@ impl HookBus {
                 }
                 Err(error) => Err(error),
             };
+            if loaded.as_ref().is_ok_and(|l| l.project_read)
+                && let Some(changed) = self.changed.get()
+            {
+                changed();
+            }
             let shared = loaded.map(|loaded| SharedLoaded {
+                session_cwd: key.cwd.clone(),
                 fresh_errors_pending: Arc::new(AtomicBool::new(loaded.fresh && !loaded.config.problems.is_empty())),
                 config: loaded.config,
                 project_exists: loaded.project_exists,
@@ -452,17 +486,15 @@ impl HookBus {
         }
     }
 
-    async fn load(&self, cwd: &Path) -> Result<SharedLoaded, String> {
-        let loaded = self.load_raw(cwd).await?;
+    async fn load(&self, cwd: &Path, common: &HookCommon) -> Result<SharedLoaded, String> {
+        let loaded = self.load_raw(cwd, common).await?;
         self.emit_load_errors(&loaded);
         Ok(loaded)
     }
 
-    /// The handler's `if` condition, the supported-type check and the trust gate for project
-    /// hooks: its type when it may run. `None`: it does not.
+    /// Switches and folder trust were applied before the groups were built.
     fn admitted<'h>(&self, handler: &'h HookHandler, event: &str, payload: &Value, claude: bool) -> Option<&'h str> {
         let tool_name = payload.get("tool_name").and_then(Value::as_str).unwrap_or_default();
-        let error_name = if tool_name.is_empty() { event } else { tool_name };
         let tool_input = payload.get("tool_input").unwrap_or(&Value::Null);
         let condition = handler.raw.get("if");
         let passes = if claude { claude::condition(condition, event, payload) } else { if_condition_passes(condition, event, tool_name, tool_input) };
@@ -470,15 +502,6 @@ impl HookBus {
             return None;
         }
         let kind = js_trim(handler.raw.get("type").and_then(Value::as_str).unwrap_or_default());
-        // Executable and network handlers from an untrusted project's hooks file are an RCE and
-        // exfiltration vector without a user-level trust opt-in. One that nobody can ask would only refuse every call.
-        if handler.untrusted {
-            self.emit(
-                "hook:error",
-                json!({"name": error_name, "error": format!("blocked {kind} hook from untrusted project (add project to trustedProjects to enable)")}),
-            );
-            return None;
-        }
         Some(kind)
     }
 
@@ -495,7 +518,8 @@ impl HookBus {
             "command" if without("command") => Some(HandlerRun::incomplete("command")),
             "http" if without("url") => Some(HandlerRun::incomplete("url")),
             "command" => {
-                let cwd = Path::new(payload.get("cwd").and_then(Value::as_str).unwrap_or_default());
+                // The payload describes the tool call. A relative hook program belongs to the session checkout.
+                let cwd = loaded.session_cwd.as_path();
                 let plugin_data = handler.plugin_data.clone().unwrap_or_else(|| self.data_dir.clone());
                 let report_detached = self.observer.clone().map(|observer| {
                     let name = error_name.to_owned();
@@ -530,7 +554,7 @@ impl HookBus {
     /// the observer when no handler matches. A configuration that cannot be read is reported and
     /// decides nothing.
     async fn dispatch_lazy(&self, event: &str, cwd: &Path, match_value: Option<&str>, common: &HookCommon, build: impl FnOnce() -> Value) -> Dispatched {
-        let loaded = self.load_raw(cwd).await;
+        let loaded = self.load_raw(cwd, common).await;
         let has_handlers = loaded.as_ref().is_ok_and(|loaded| has_matching_handlers(&loaded.config, common, event, match_value));
         if self.observer.is_none() && !has_handlers {
             return Dispatched::default();
@@ -797,14 +821,9 @@ impl HookBus {
     }
 
     fn legacy_decision(&self, config: &HookConfig, input: &ToolCall<'_>) -> Option<Outcome> {
-        let mut rules = config.legacy_rules.iter().filter(|(id, _)| input.common.has_plugin(id.as_ref())).map(|(_, rule)| rule).peekable();
         let cwd = input.cwd.to_string_lossy();
         let subject = Subject { name: input.name, args: input.args, cwd: &cwd };
-        let rule = if rules.peek().is_none() {
-            config.fallback_rules.iter().find(|rule| rules::rule_matches(rule, &subject))?
-        } else {
-            rules.find(|rule| rules::rule_matches(rule, &subject))?
-        };
+        let (_, rule) = config.legacy_rules.iter().find(|(id, rule)| input.common.has_plugin(id.as_ref()) && rules::rule_matches(rule, &subject))?;
         let decision = rules::decision_from_rule(rule, &subject);
         if matches!(decision.action, "deny" | "modify" | "ask") {
             self.emit_tool(input, &format!("tool:{}", decision.action), decision.reason.as_deref());
@@ -820,7 +839,7 @@ impl HookBus {
             event.insert("args".into(), input.args.clone());
             observer.emit("tool:before", Value::Object(event));
         }
-        let loaded = match self.load(input.cwd).await {
+        let loaded = match self.load(input.cwd, input.common).await {
             Ok(loaded) => loaded,
             Err(message) => return Some(self.policy_check_failed(input, &message)),
         };
@@ -915,7 +934,7 @@ mod payload_tests {
             json!({"name":"p", "hooks":{"PreToolUse":[{"matcher":"Write|Edit", "hooks":[{"type":"prompt", "prompt":"claude", "if":"Edit(**/*.md)"}]}]}});
         std::fs::write(&manifest, plugin.to_string()).unwrap();
         let inspect = Arc::new(Inspect::default());
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, Some(inspect.clone()), None);
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, Some(inspect.clone()), None, None);
         let args = json!({"file_path":"a.md", "edits":[{"before":1,"text":"first"}, {"lines":[1,2],"text":"second"}]});
         let common = HookCommon::default();
         let call = ToolCall { session_id: "s", call_id: "c", name: "edit", args: &args, cwd: dir.path(), common: &common };
@@ -939,7 +958,7 @@ mod payload_tests {
         let dir = tempfile::tempdir().unwrap();
         let hooks_path = dir.path().join("hooks.json");
         std::fs::write(&hooks_path, json!({"toolBefore": [{"tool": "shell", "action": "deny", "reason": "v1"}]}).to_string()).unwrap();
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, None, None);
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, None, None, None);
         let common = HookCommon::default();
         let args = json!({"command": "echo hi"});
         let call = ToolCall { session_id: "s1", call_id: "c1", name: "shell", args: &args, cwd: dir.path(), common: &common };
@@ -959,6 +978,12 @@ mod payload_tests {
         assert_eq!(third.action, "deny");
         assert_eq!(third.reason.as_deref(), Some("v3-updated"));
 
+        let switches = dir.path().join(mixdog_core_files::CONFIG_FILE);
+        std::fs::write(&switches, r#"{"hooks":{"allOff":true }}"#).unwrap();
+        assert!(bus.before_tool(&call).await.is_none());
+        std::fs::write(&switches, r#"{"hooks":{"allOff":false}}"#).unwrap();
+        assert_eq!(bus.before_tool(&call).await.unwrap().action, "deny");
+
         // Revoking a trusted project via a same-length config.json rewrite must take effect immediately.
         let proj_a = dir.path().join("proj_a");
         let proj_b = dir.path().join("proj_b");
@@ -971,11 +996,11 @@ mod payload_tests {
         .unwrap();
         let config_path = dir.path().join("config.json");
         std::fs::write(&config_path, json!({"trustedProjects": [proj_a.to_string_lossy()]}).to_string()).unwrap();
-        let trusted_load = bus.load(&proj_a).await.unwrap();
+        let trusted_load = bus.load(&proj_a, &common).await.unwrap();
         assert!(!trusted_load.config.events["PreToolUse"][0].handlers[0].untrusted);
 
         std::fs::write(&config_path, json!({"trustedProjects": [proj_b.to_string_lossy()]}).to_string()).unwrap();
-        let revoked_load = bus.load(&proj_a).await.unwrap();
-        assert!(revoked_load.config.events["PreToolUse"][0].handlers[0].untrusted);
+        let revoked_load = bus.load(&proj_a, &common).await.unwrap();
+        assert!(!revoked_load.config.events.contains_key("PreToolUse"));
     }
 }

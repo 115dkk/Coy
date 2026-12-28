@@ -154,6 +154,16 @@
   "goal_end_what": "代理会停止工作，此对话的目标会被移除。已完成的工作会保留。",
   "home_empty": "还没有任务",
   "home_empty_how": "在下方写下你想让 Coy 做的事，任务将在 {{computer}} 上开始。",
+  "hook_folder_no": "你已选择不运行此文件夹中的钩子。",
+  "hook_some_models": "仅在使用部分模型时运行",
+  "hook_unanswered": "你尚未选择是否运行此文件夹中的钩子。",
+  "hooks_ask_what": {
+    "other": "此文件夹中有 {{count}} 个钩子。钩子是一种程序，会在特定时刻在电脑上自动运行。"
+  },
+  "hooks_off": {
+    "other": "{{count}} 个已关闭"
+  },
+  "hooks_old": "已安装的版本不支持在手机上查看钩子。",
   "hours_ago": {
     "other": "{{count}} 小时前"
   },

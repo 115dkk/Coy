@@ -262,7 +262,7 @@ internal val COMPOSER: Map<String, Screen> =
         "task-skills-named" to task({ "$" }, FOLDER),
         "task-none-named" to task({ "$line \$xyz" }, FOLDER),
         "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
-        "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
+        "task-folders" to over({ busy() }) { task, _ -> FolderList(task.folders, task.folder, {}) {} },
         "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
         "task-models" to over({ busy() }) { task, _ -> ModelPages(task.model, {}, {}) },
         "task-models-reading" to over({ busy() }) { _, _ -> ModelPages(ModelField(), {}, {}) },

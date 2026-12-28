@@ -82,6 +82,7 @@ pub mod held_home_draft;
 pub mod held_requests;
 #[cfg(test)]
 mod held_run_scenes;
+mod hook_controls;
 pub mod hook_rule_setup;
 pub mod host_runtime_draft;
 pub mod js_runtime;

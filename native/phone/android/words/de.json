@@ -157,6 +157,18 @@
   "goal_end_what": "Der Agent hält an, und diese Unterhaltung hat kein Ziel mehr. Was bisher getan wurde, bleibt.",
   "home_empty": "Noch keine Aufgaben",
   "home_empty_how": "Geben Sie unten eine Aufgabe ein. Coy startet sie auf {{computer}}.",
+  "hook_folder_no": "Sie haben entschieden, die Hooks dieses Ordners nicht auszuführen.",
+  "hook_some_models": "Wird nur mit einigen Modellen ausgeführt",
+  "hook_unanswered": "Sie haben noch nicht entschieden, ob die Hooks dieses Ordners ausgeführt werden.",
+  "hooks_ask_what": {
+    "one": "Dieser Ordner enthält {{count}} Hook. Hooks sind Programme, die zu bestimmten Zeitpunkten automatisch auf dem Computer ausgeführt werden.",
+    "other": "Dieser Ordner enthält {{count}} Hooks. Hooks sind Programme, die zu bestimmten Zeitpunkten automatisch auf dem Computer ausgeführt werden."
+  },
+  "hooks_off": {
+    "one": "{{count}} aus",
+    "other": "{{count}} aus"
+  },
+  "hooks_old": "In der dort installierten Version lassen sich die Hooks nicht auf dem Smartphone anzeigen.",
   "hours_ago": {
     "one": "vor {{count}} Std.",
     "other": "vor {{count}} Std."

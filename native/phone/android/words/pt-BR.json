@@ -160,6 +160,20 @@
   "goal_end_what": "O agente para e esta conversa deixa de ter um objetivo. O que já foi feito permanece.",
   "home_empty": "Nenhuma tarefa ainda",
   "home_empty_how": "Escreva abaixo o que você quer que o Coy faça. A tarefa vai começar em {{computer}}.",
+  "hook_folder_no": "Você escolheu não executar os hooks desta pasta.",
+  "hook_some_models": "Executado apenas com alguns modelos",
+  "hook_unanswered": "Você ainda não escolheu se os hooks desta pasta serão executados.",
+  "hooks_ask_what": {
+    "one": "Esta pasta contém {{count}} hook. Hooks são programas executados automaticamente no computador em determinados momentos.",
+    "many": "Esta pasta contém {{count}} hooks. Hooks são programas executados automaticamente no computador em determinados momentos.",
+    "other": "Esta pasta contém {{count}} hooks. Hooks são programas executados automaticamente no computador em determinados momentos."
+  },
+  "hooks_off": {
+    "one": "{{count}} desativado",
+    "many": "{{count}} desativados",
+    "other": "{{count}} desativados"
+  },
+  "hooks_old": "A versão instalada não permite ver os hooks dela no celular.",
   "hours_ago": {
     "one": "há {{count}} h",
     "many": "há {{count}} de horas",

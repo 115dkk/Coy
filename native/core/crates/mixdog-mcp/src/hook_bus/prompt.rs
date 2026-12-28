@@ -138,7 +138,7 @@ mod tests {
 
     async fn verdict(event: &str, answer: &'static str, keep: bool, tool: &str) -> Result<output::Parsed, Failure> {
         let raw = json!({"type":"prompt", "prompt":"check", "continueOnBlock":keep});
-        let handler = HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler = HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false };
         let payload = json!({"hook_event_name":event,"tool_name":tool});
         let run = run_prompt(Some(&Answer(answer)), &handler, &payload, event, &CancellationToken::new()).await;
         match failure::of(&run, &handler, event, failure::OnFailure::Unsaid) {
@@ -243,8 +243,10 @@ mod tests {
             None,
             Some(Arc::new(Never)),
             Some(errors.clone()),
+            None,
         );
         assert_eq!(bus.stop("s", &cwd, &HookCommon::default(), false, None).await.handlers_run, 0);
+        assert!(errors.0.lock().unwrap().is_empty(), "waiting for the folder is not an error");
         bus.session_start("s", "startup", None, &cwd, &HookCommon::default()).await;
         assert!(errors.0.lock().unwrap().iter().any(|e| e.contains("cannot ask a model on SessionStart")));
         let failed = verdict("SessionStart", r#"{"ok":true}"#, false, "").await.unwrap_err();
