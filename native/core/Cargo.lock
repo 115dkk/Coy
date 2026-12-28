@@ -5077,7 +5077,7 @@ dependencies = [
 
 [[package]]
 name = "mixdog-cli"
-version = "1.5.9"
+version = "1.5.10"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6184,7 +6184,7 @@ dependencies = [
 
 [[package]]
 name = "mixdog-entry"
-version = "1.5.9"
+version = "1.5.10"
 dependencies = [
  "fancy-regex",
  "flate2",
@@ -6382,7 +6382,7 @@ dependencies = [
 
 [[package]]
 name = "mixdog-graph"
-version = "0.1.42"
+version = "0.1.43"
 dependencies = [
  "ast-grep-config",
  "ast-grep-core",
