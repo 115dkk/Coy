@@ -18,7 +18,7 @@ use crate::attachments::{Attachment, Kept, Prompt, pasted};
 use crate::automations::row::{Row, await_next};
 use crate::fonts::FontPrefs;
 use crate::import_gate::{Appearance, DesktopPrefs, Folders};
-use crate::last_window::{LastTab, LastWindow, Stood};
+use crate::last_window::{LastDocument, LastPane, LastTab, LastWindow, Stood};
 use crate::project::Place;
 use crate::standby::WhenClosed;
 use crate::updates::state::{Choice, Kind, Taken, UpdatePrefs};
@@ -73,11 +73,25 @@ fn preferences() -> DesktopPrefs {
             tabs: vec![LastTab::Session { id: "s1".into(), title: "Garden".into() }, LastTab::new_task(Some(&Place::Folder(PROJECT.into())))],
             active: 1,
             stood: Some(stood),
+            panes: vec![
+                LastPane {
+                    folder: PROJECT.into(),
+                    open: true,
+                    tabs: vec![
+                        LastDocument::File { path: "src/gate.rs".into(), kept: true },
+                        LastDocument::Page { address: "http://localhost:3000/gate?open#latch".into() },
+                        LastDocument::Pull { number: 17 },
+                    ],
+                    active: 1,
+                },
+                LastPane { folder: "/work/shed".into(), open: false, tabs: vec![LastDocument::File { path: "notes.txt".into(), kept: false }], active: 0 },
+            ],
         }),
         windows_beside: vec![LastWindow {
             tabs: vec![LastTab::new_task(Some(&Place::NoProject)), LastTab::new_task(None)],
             active: 1,
             stood: Some(stood.moved(32.)),
+            panes: vec![],
         }],
         when_closed: Some(WhenClosed::Wait),
         told_at_quit: vec!["phone".into(), "automation".into()],
@@ -269,6 +283,7 @@ fn what_the_desktop_writes_has_a_record() {
         copy(home.path(), reopened.path());
         let state = says(reopened.path());
         assert_eq!(DesktopPrefs::load(&prefs_path(reopened.path())), preferences());
+        assert_eq!(state["desktop.json"]["lastWindow"]["panes"].as_array().unwrap().len(), 2);
         assert_eq!(state["drafts"].as_object().unwrap().len(), places().len());
         assert_eq!(state["drafts"]["session"]["attached"].as_array().unwrap().len(), 2);
         assert!(state["install/state.json"]["arrived"].is_array());

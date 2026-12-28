@@ -170,10 +170,24 @@ pub fn new(folder: &Folder, window: &mut Window, cx: &mut App) {
 }
 
 fn start(folder: &Folder, url: Option<Url>, window: &mut Window, cx: &mut App) {
+    let key = key(url, cx);
+    super::open(folder, Open::keep(key), window, cx);
+}
+
+fn key(url: Option<Url>, cx: &mut App) -> DocumentKey {
     static MADE: AtomicU64 = AtomicU64::new(1);
     let id = SharedString::from(format!("page-{}", MADE.fetch_add(1, Ordering::Relaxed)));
     cx.default_global::<Known>().at.insert(id.clone(), url);
-    super::open(folder, Open::keep(DocumentKey::Page { id }), window, cx);
+    DocumentKey::Page { id }
+}
+
+pub(super) fn address_of<'a>(id: &SharedString, cx: &'a App) -> Option<&'a Url> {
+    cx.try_global::<Known>()?.at.get(id)?.as_ref()
+}
+
+pub(super) fn back_at(address: &str, cx: &mut App) -> Option<DocumentKey> {
+    let url = Url::parse(address).ok().filter(|url| engine_of(url, web_is_open()).is_some())?;
+    Some(key(Some(url), cx))
 }
 
 /// The address, if a link to it opens in a tab here. One to the web goes to the person's browser, where they are signed in.
@@ -465,6 +479,11 @@ impl PageDocument {
             modifiers: Modifiers::none(),
             _hears,
         }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn begun(&self) -> bool {
+        self.begun
     }
 
     fn is_there(&self) -> bool {
