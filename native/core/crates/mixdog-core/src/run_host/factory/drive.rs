@@ -1271,7 +1271,8 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
     let preloaded_after_input = committed_after_input.clone();
     let agent = mixdog_store::agent_mode::is_agent_owner(&header);
     let input_rows = std::iter::once(&input_body).chain(committed_after_input.iter().map(|(_, row)| row));
-    let notice_turn = mixdog_agent::notice_turn::NoticeTurn::started_by(input_rows, mixdog_agent::notice_turn::owes_report(&header));
+    let owes_report = mixdog_agent::notice_turn::owes_report(&header);
+    let notice_turn = mixdog_agent::notice_turn::NoticeTurn::started_by(input_rows, owes_report);
     let started = starting_messages(&sink, &header, stored_ids.into_iter().zip(prior), (input_item, input, input_body), committed_after_input);
     let messages = match started {
         Ok(messages) => messages,
@@ -1325,6 +1326,7 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
         streaming,
         reasoning: Mutex::new(None),
         output_at: clock.now_ms().into(),
+        thinks_at: Default::default(),
         last_send_tools: Mutex::new(Default::default()),
         chunked: Default::default(),
         thinking_updates: Default::default(),
@@ -1392,7 +1394,7 @@ async fn drive_loop(ctx: &DriveContext, state: LoopState) -> PhaseOutcome {
         Run::new(env, cancel.clone(), provider, tools, tool_env, config, messages, carry)
             .with_compaction_guard(compaction_guard.clone())
             .with_stop_continuations(stop_continuations)
-            .with_notice_turn(notice_turn),
+            .with_notice_turn(notice_turn, owes_report),
     )
     .await;
     progress_pub.model_loop(false);
@@ -1569,7 +1571,7 @@ impl RunEnd {
         if signal.is_aborted() && is_watchdog_abort(&signal.reason()) {
             // The turn has unwound: sweep what it registered while stopping (`reapTurnShellJobs`).
             ctx.parts.reap_turn_shells(&ctx.thread, self.asked_at);
-            close_stalled(&self.end_port, &self.sink, &self.rows, &self.observed).await;
+            close_failed(&self.end_port, &self.sink, &self.rows, &self.observed, mixdog_agent::agent_tool::watchdog::WATCHDOG_STOP_ERROR).await;
             self.progress.error();
             return PhaseOutcome::Done(failed(signal.reason(), Value::Null));
         }
@@ -1614,6 +1616,11 @@ impl RunEnd {
         // (`armTurnTimeoutOnProviderError` then `reapTurnShellJobs`, `ask-session.mjs`).
         if !signal.is_aborted() && matches!(&failure.error, AgentError::Provider(error) if provider_timeout_or_stall(error)) {
             ctx.parts.reap_turn_shells(&ctx.thread, self.asked_at);
+        }
+        // The response failed with calls it streamed already started: the run cancelled those still running.
+        let call_started = !lock(&self.observed).calls.is_empty();
+        if call_started {
+            close_failed(&self.end_port, &self.sink, &self.rows, &self.observed, mixdog_agent::interrupt::INTERRUPTED_TOOL_RESULT).await;
         }
         self.progress.error();
         PhaseOutcome::Done(run_failed(failure))

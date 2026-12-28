@@ -1051,7 +1051,11 @@ impl Run {
         loop {
             self.begin_iteration().await?;
             self.until_saved().await?;
-            let response = match self.send_provider_request_boxed().await {
+            let sent = self.send_provider_request_boxed().await;
+            if sent.is_err() {
+                self.cut_started();
+            }
+            let response = match sent {
                 Ok(crate::send::SendResult::RetryRound) => continue,
                 Ok(crate::send::SendResult::Proceed(response)) => *response,
                 Err(error) => return self.lent_turn_failed(error).await,

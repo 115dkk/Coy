@@ -132,6 +132,8 @@
   --mx-font-body: calc(15px * var(--mx-content-scale, 1));
   /* Reply and prompt text in the transcript (.message-body). */
   --mx-font-reply: calc(15px * var(--mx-content-scale, 1));
+  /* The lines between the parts of a reply: its tools, the working line and the end line. */
+  --mx-font-line: calc(14.5px * var(--mx-content-scale, 1));
   --mx-font-panel-title: calc(16px * var(--mx-content-scale, 1));
   /* Rail panel titles (세션, 에이전트 …): the 16px panel tier — 18 read too
      large — in the title band (--mx-rail-panel-band).
@@ -248,6 +250,9 @@
   --mx-text-muted: #a8a8a8;
   /* Bold in model replies (theme role reply-bold): unset, the reply's own ink. */
   --mx-reply-bold: currentColor;
+  /* Message times: the muted ink tinted toward the accent, so a time never
+     reads as the caption or preview text beside it (follows themes/skins). */
+  --mx-text-time: color-mix(in srgb, var(--mx-text-muted) 70%, var(--mx-accent));
   /* Faint IS muted: AA leaves no room for a lighter third grey, and a one-shade
      step is unreadable. The ladder has two greys, soft (85% of the ink) and
      muted; the name stays so call sites keep saying "this is the quietest

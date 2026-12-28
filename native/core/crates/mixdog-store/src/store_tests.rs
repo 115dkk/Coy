@@ -254,22 +254,64 @@ async fn the_turns_of_a_session_are_read_in_portions() {
         of("d", "t4"),
     ];
     let (_w, _) = env.commit(w, rows).await;
-    let turns = async |after: &'static str| {
+    let turns = async |span: (&'static str, &'static str)| {
         let store = env.store.clone();
-        let read = move |lane: &InLane<mixdog_rt::MaintenanceIo>| store.turns_on_lane(lane, "s1", after, 2).unwrap().unwrap();
-        let found = tokens().maintenance_io.submit(&CancellationToken::new(), read).unwrap().await.unwrap();
-        assert_eq!((&found.header["owner"], &found.header["effort"], &found.header["sourceName"]), (&json!("cli"), &json!("high"), &json!("agent:x")));
-        let turns = found.turns.into_iter();
-        turns.map(|kept| format!("{} {} {} {}", kept.turn, kept.input["content"], kept.answers, kept.completed)).collect::<Vec<_>>()
+        let read = move |lane: &InLane<mixdog_rt::MaintenanceIo>| {
+            let mut log = store.log_on_lane(lane, "s1");
+            let found = log.turns(span, 2).unwrap().unwrap();
+            assert_eq!((&found.header["owner"], &found.header["effort"], &found.header["sourceName"]), (&json!("cli"), &json!("high"), &json!("agent:x")));
+            let told = |kept: TurnKept| format!("{} {} {} {}", kept.turn, log.read(kept.input)["content"], kept.answers, kept.completed);
+            found.turns.into_iter().map(told).collect::<Vec<_>>()
+        };
+        tokens().maintenance_io.submit(&CancellationToken::new(), read).unwrap().await.unwrap()
     };
-    assert_eq!(turns("t1").await, [r#"t2 "b" 2 true"#, r#"t3 "c!" 0 false"#]);
-    assert_eq!(turns("t3").await, [r#"t4 "d" 0 false"#]);
+    assert_eq!(turns(("t1", "t5")).await, [r#"t2 "b" 2 true"#, r#"t3 "c!" 0 false"#]);
+    assert_eq!(turns(("t3", "t5")).await, [r#"t4 "d" 0 false"#]);
+    assert_eq!(turns(("t1", "t3")).await, [r#"t2 "b" 2 true"#]);
     let store = env.store.clone();
     let read = move |lane: &InLane<mixdog_rt::MaintenanceIo>| {
-        let mut answers = store.answers_on_lane(lane, "s1", "t2").unwrap();
-        (0..answers.count()).map(|at| answers.read(lane, at)["content"].clone()).collect::<Vec<_>>()
+        let mut log = store.log_on_lane(lane, "s1");
+        log.answers("t2").unwrap().into_iter().map(|at| log.read(at)["content"].clone()).collect::<Vec<_>>()
     };
     assert_eq!(tokens().maintenance_io.submit(&CancellationToken::new(), read).unwrap().await.unwrap(), ["b1", "b3"]);
+}
+
+/// How long a turn was at work is told where its end leaves out what it waited on the person, across the files of a log.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn how_long_a_turn_was_at_work_is_told_without_its_waits_alone() {
+    let env = Env::new();
+    let run = |turn: &str, phase: &str, at: i64| rec(json!({"k":"run","rid":turn,"phase":phase,"at":at}));
+    let approval = |turn: &str, aid: &str, phase: &str, at: i64| rec(json!({"k":"approval","aid":aid,"rid":turn,"phase":phase,"at":at}));
+    let end = |turn: &str, status: &str, at: i64, ms: i64| {
+        let row = json!({ "kind": "turndone", "status": status, "at": at, "elapsedMs": ms, "toolCount": u8::from(turn != "plain") });
+        rec(json!({"k":"item","iid":format!("end {turn}"),"turn":turn,"form":"display","model":false,"visible":true,"refs":[],"body":{"inline":row}}))
+    };
+    let mut rows = Vec::new();
+    // Each at work for ten seconds. Of the second and the third a minute went by over two questions that were open together.
+    for (turn, ms, status) in [("plain", 10_000, "done"), ("left-out", 10_000, "done"), ("left-in", 70_000, "done"), ("stopped", 10_000, "cancelled")] {
+        rows.extend([prompt_of(turn, turn, turn), run(turn, "started", 1000)]);
+        let mut over = 11_000;
+        if turn.starts_with("left") {
+            over += 60_000;
+            let (one, two) = (format!("{turn}-1"), format!("{turn}-2"));
+            rows.extend([approval(turn, &one, "requested", 2000), approval(turn, &two, "requested", 32_000)]);
+            rows.extend((0..6).map(|n| big_item(&format!("{turn}-big-{n}"))));
+            rows.extend([approval(turn, &one, "decided", 42_000), approval(turn, &two, "expired", 62_000)]);
+        }
+        rows.extend([end(turn, status, over, ms), run(turn, if status == "done" { "completed" } else { "interrupted" }, over)]);
+    }
+    rows.push(prompt_of("runs", "runs", "runs"));
+    let w = env.create("s1", None).await;
+    let _w = env.commit(w, rows).await;
+    let worked = async |turn: &'static str| {
+        let store = env.store.clone();
+        let read = move |lane: &InLane<mixdog_rt::MaintenanceIo>| store.log_on_lane(lane, "s1").worked(turn).unwrap();
+        tokens().maintenance_io.submit(&CancellationToken::new(), read).unwrap().await.unwrap()
+    };
+    assert_eq!(worked("plain").await, Some(TurnWorked { at: 11_000, ms: Some(10_000), tools: false }));
+    assert_eq!(worked("left-out").await, Some(TurnWorked { at: 71_000, ms: Some(10_000), tools: true }));
+    assert_eq!(worked("left-in").await, Some(TurnWorked { at: 71_000, ms: None, tools: true }));
+    assert_eq!([worked("stopped").await, worked("runs").await], [None; 2]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
