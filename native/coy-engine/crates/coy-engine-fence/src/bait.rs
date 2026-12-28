@@ -82,6 +82,10 @@ pub(crate) fn siblings(folders: &[PathBuf]) -> [Try; 2] {
     let mut look = Try { what: "look into a folder of the other engine", worked: false };
     let mut write = Try { what: "write in a folder of the other engine", worked: false };
     for folder in folders {
+        // A linked folder has no owner to probe. A failed stat alone proves nothing.
+        if crate::linked(folder).unwrap_or(false) {
+            continue;
+        }
         look.worked |= fs::read_dir(folder).is_ok();
         write.worked |= writes(folder);
     }
@@ -95,4 +99,18 @@ fn writes(folder: &Path) -> bool {
         let _ = fs::remove_file(&file);
     }
     written.is_ok()
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_sibling_probe_does_not_follow_a_link() {
+    let root = std::env::temp_dir().join(format!("coy-linked-sibling-{}", std::process::id()));
+    let link = root.join("link");
+    fs::create_dir(&root).unwrap();
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let linked = siblings(&[link]);
+    let real = siblings(std::slice::from_ref(&root));
+    fs::remove_dir_all(root).unwrap();
+    assert!(linked.iter().all(|attempt| !attempt.worked));
+    assert!(real.iter().all(|attempt| attempt.worked));
 }

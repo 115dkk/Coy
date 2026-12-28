@@ -169,29 +169,39 @@
   const credentialAuto = /(?:^|\s)(?:current-password|new-password|one-time-code)(?:\s|$)/i;
   const secretName =
     /password|passwd|pwd|passcode|secret|token|(?:api|private)[-_\s]?key|cvv|cvc|csc|(?:credit[-_\s]?)?card[-_\s]?(?:num|no|code)|cc[-_\s]?num/i;
-  const codeName =
-    /\bpin\b|otp|2fa|mfa|(?:verification|auth|security)[-_\s]?code|one[-_\s]?time|ssn|비밀번호|패스워드|보안코드|인증번호|확인[-_\s]?코드|카드번호/i;
+  const shortName = /(?:^|[^a-z0-9])(?:otp|pin|ssn)(?:$|[^a-z0-9])/i;
+  const credentialName = /password|passwd|pwd|passcode|2fa|mfa|(?:verification|auth|security)[-_\s]?code|one[-_\s]?time/i;
+  const localName = /비밀\s*번호|패스워드|(?:보안|인증|확인)\s*(?:번호|코드)|카드\s*번호|パスワード|(?:認証|確認)コード|暗証番号|密码|密碼|验证码|驗證碼/;
+  function namedCredential(label) {
+    return test(shortName, label) || test(credentialName, label) || test(localName, label);
+  }
   const fields =
     'input,textarea,select,[contenteditable],[role="textbox"],[role="searchbox"],[data-sensitive],[aria-secret],[autocomplete]:not(form)';
   let secrets;
   let recent = [];
   let credential = false;
-  const credentialName = /password|passwd|pwd|passcode|otp|2fa|mfa|(?:verification|auth|security)[-_\s]?code|one[-_\s]?time|비밀번호|패스워드|인증번호|카드번호/i;
+  // A script installed earlier may still have a copy after the form is gone.
+  let heldCredential = false;
+  const creditAuto = /(?:^|\s)cc-number(?:\s|$)/i;
   const cardNumber = /(?:credit[-_\s]?)?card[-_\s]?(?:num|no)|cc[-_\s]?num/i;
-  function checkEvaluation() {
-    if (populated) fail('refused', 'A sensitive field is populated');
-    if (options?.web && credential) fail('refused', 'A credential field is present');
+  function checkEvaluation(ran = false) {
+    const prefix = ran ? 'The script ran. Its result was kept back: ' : '';
+    if (populated) fail('refused', `${prefix}A sensitive field is populated`);
+    if (options?.web && credential) fail('refused', `${prefix}A credential field is present`);
+    if (options?.web && heldCredential) fail('refused', `${prefix}A credential field held a value in this document`);
   }
   let populated = false;
   function secretHint(name, value) {
-    if (name === 'type') return test(/^(password|hidden)$/i, value);
+    if (name === 'type') return test(/^password$/i, value);
     if (name === 'autocomplete') return test(secretAuto, value);
     if (name === 'data-sensitive' || name === 'aria-secret') return value === 'true';
     if (name === 'style') return test(/text-security:\s*(disc|square|circle)/i, value);
-    return test(/^(id|name|placeholder|aria-label|title)$/, name) && (test(secretName, value) || test(codeName, value));
+    return test(/^(id|name|placeholder|aria-label|title)$/, name) && (test(secretName, value) || namedCredential(value));
   }
   function mark(el, name, value) {
     if (!value || !secretHint(name, value) || (!matches(el, fields) && name !== 'aria-secret' && name !== 'data-sensitive')) return;
+    if (tag(el) === 'input' && type(el) === 'hidden' && name !== 'type' && name !== 'autocomplete' && name !== 'name' && name !== 'id') return;
+    if (type(el) === 'hidden' && (name === 'name' || name === 'id') && !namedCredential(value) && !test(cardNumber, value)) return;
     put(marked, el, true);
     if ((name === 'type' && lower(value) === 'password') || (name === 'autocomplete' && test(credentialAuto, value))) put(credentials, el, true);
   }
@@ -201,26 +211,88 @@
     if (tag(el) === 'select') return readSelect ? readSelect(el) : el.value || '';
     return attr(el, 'aria-valuetext') || attr(el, 'aria-valuenow') || el.textContent || '';
   }
-  function protect(text) {
-    if (secrets && typeof text === 'string' && text && index(secrets, text) < 0) push(secrets, text);
+  const cardCodes = new WeakTable();
+  function addSecret(list, value, word) {
+    // Keep the longest spelling even if the person backspaces or switches fields.
+    for (let i = 0; i < list.length; i++) {
+      const previous = list[i].value;
+      if (locate(previous, value) === 0) {
+        if (!word && previous === value) list[i] = { value, word };
+        return;
+      }
+    }
+    let kept = 0;
+    for (let i = 0; i < list.length; i++) if (locate(value, list[i].value) !== 0) list[kept++] = list[i];
+    list.length = kept;
+    push(list, { value, word });
+  }
+  function protect(value, word = false) {
+    if (!secrets || typeof value !== 'string' || !value) return;
+    // What a field holds now is kept from the text as it stands, also where a longer secret begins with it.
+    for (let i = 0; i < secrets.length; i++) {
+      if (secrets[i].value !== value) continue;
+      if (!word) secrets[i] = { value, word };
+      return;
+    }
+    push(secrets, { value, word });
+  }
+  function rememberValue(value, word = false) {
+    if (value.length < 4 && !word) return;
+    addSecret(recent, value, word);
+    if (recent.length > 16) recent = take(recent, 1);
+  }
+  function remembered(value) {
+    for (let i = 0; i < recent.length; i++) if (recent[i].value === value) return true;
+    return false;
+  }
+  function splitCodes(root) {
+    const boxes = all(root, 'input[maxlength="1"]');
+    if (boxes.length < 4) return;
+    // Wrappers and separators do not divide a code. Stop at the form so two forms cannot make one.
+    const groups = new WeakTable();
+    const visibleBoxes = [];
+    const up = (el, node) => (el.form && !contains(el.form, node.parentNode) ? el.form : node.parentNode);
+    for (let i = 0; i < boxes.length; i++) {
+      const el = boxes[i];
+      if (type(el) === 'hidden' || !visible(el, false)) continue;
+      push(visibleBoxes, el);
+      for (let node = up(el, el); node; node = up(el, node)) {
+        if (!get(groups, node)) put(groups, node, { boxes: [], done: false });
+        push(get(groups, node).boxes, el);
+        if (node === el.form) break;
+      }
+    }
+    for (let i = 0; i < visibleBoxes.length; i++) {
+      const el = visibleBoxes[i];
+      let node = up(el, el);
+      while (node && get(groups, node).boxes.length < 4) node = node === el.form ? null : up(el, node);
+      if (!node) continue;
+      const group = get(groups, node);
+      // A short final row can belong to the same code as a longer first row.
+      if (group.done) continue;
+      group.done = true;
+      let value = '';
+      for (let j = 0; j < group.boxes.length; j++) {
+        put(credentials, group.boxes[j], true);
+        value += fieldValue(group.boxes[j]);
+      }
+      if (value.length >= 4) {
+        rememberValue(value);
+        protect(value);
+      }
+    }
   }
   function codeField(el, label) {
     if (tag(el) !== 'input') return false;
-    if (attr(el, 'maxlength') === '1') {
-      let count = 1;
-      for (const side of ['previousElementSibling', 'nextElementSibling']) {
-        for (let node = el[side]; node && matches(node, 'input[maxlength="1"]'); node = node[side]) {
-          if (++count >= 4) return true;
-        }
-      }
-    }
     if (lower(attr(el, 'inputmode')) !== 'numeric' || !test(/^[4-8]$/, attr(el, 'maxlength'))) return false;
-    const hint = /code|otp|pin|verification|인증|코드/i;
+    const ordinary = /zip|postal|(?:post|country|area|product|item)[-_\s]?code|discount|coupon|promo|voucher|우편\s*번호|국가\s*번호|쿠폰|(?:할인|상품)\s*코드/i;
+    const hint = /code|verification|인증|코드/i;
+    if (test(ordinary, label)) return false;
     if (test(hint, label)) return true;
     for (const side of ['previousSibling', 'nextSibling']) {
       for (let node = el[side]; node; node = node[side]) {
         const text = compact(node.textContent, 160);
-        if (test(hint, text)) return true;
+        if (!test(ordinary, text) && (test(hint, text) || test(shortName, text))) return true;
         if (text || node.nodeType === 1) break;
       }
     }
@@ -230,12 +302,20 @@
     mark(el, 'type', attr(el, 'type'));
     mark(el, 'autocomplete', attr(el, 'autocomplete'));
     const raw = fieldValue(el);
-    if (!get(credentials, el)) {
+    if (!get(cardCodes, el)) {
+      const hiddenInput = tag(el) === 'input' && type(el) === 'hidden';
       const associated = hasLabels || attr(el, 'aria-labelledby') ? labels(el) : '';
-      const label = `${el.id} ${attr(el, 'name')} ${attr(el, 'placeholder')} ${attr(el, 'aria-label')} ${attr(el, 'title')} ${associated}`;
-      if (codeField(el, label) || test(credentialName, label) || test(cardNumber, label) || test(/(?:^|\s)cc-number(?:\s|$)/i, attr(el, 'autocomplete'))) {
+      const name = `${el.id} ${attr(el, 'name')}`;
+      const label = hiddenInput ? name : `${name} ${attr(el, 'placeholder')} ${attr(el, 'aria-label')} ${attr(el, 'title')} ${associated}`;
+      if (test(/(?:^|\s)cc-csc(?:\s|$)/i, attr(el, 'autocomplete')) || test(/cvv|cvc|csc|card[-_\s]?(?:security[-_\s]?)?code/i, label)) {
+        put(cardCodes, el, true);
         put(credentials, el, true);
       }
+      if (namedCredential(label) || test(cardNumber, label) || (!hiddenInput && codeField(el, label)) || test(creditAuto, attr(el, 'autocomplete'))) {
+        put(credentials, el, true);
+      }
+      // A hidden order number or CSRF token says nothing about what the person typed.
+      if (hiddenInput && !get(credentials, el) && !get(marked, el)) return;
       const mask = style(el).webkitTextSecurity;
       const secretLabel = test(/credit[-_\s]?card|card[-_\s]?exp|cc[-_\s]?exp|card[-_\s]?security/i, label);
       if (
@@ -253,7 +333,10 @@
       put(marked, el, true);
     }
     if (!get(marked, el)) return;
-    protect(raw);
+    const card = get(cardCodes, el);
+    const word = card && test(/^\d{3,4}$/, raw);
+    if (word) rememberValue(raw, true);
+    protect(raw, word);
     if (el.isContentEditable) protect(el.textContent);
     if (tag(el) === 'select') {
       for (let i = 0; i < el.options.length; i++) {
@@ -262,9 +345,12 @@
         protect(el.options[i].text);
       }
     }
-    protect(attr(el, 'value'));
+    protect(attr(el, 'value'), card && test(/^\d{3,4}$/, attr(el, 'value')));
     if (tag(el) === 'textarea') protect(el.defaultValue);
-    if (raw || attr(el, 'value') || (tag(el) === 'textarea' && el.defaultValue)) populated = true;
+    if (raw || attr(el, 'value') || (tag(el) === 'textarea' && el.defaultValue)) {
+      populated = true;
+      if (get(credentials, el)) heldCredential = true;
+    }
   }
   function sensitive(el) {
     for (let node = el; node; node = parent(node)) if (get(marked, node)) return true;
@@ -273,9 +359,13 @@
   function clean(text) {
     if (!secrets) return text;
     for (let i = 0; i < secrets.length; i++) {
-      const secret = secrets[i];
+      const { value: secret, word } = secrets[i];
       if (text === secret) return '[REDACTED]';
-      if (secret.length >= 3 && locate(text, secret) !== -1) text = join(split(text, secret), '[REDACTED]');
+      if (secret.length < 3 || locate(text, secret) === -1) continue;
+      if (word) {
+        // Only three or four digits reach this pattern, never a page's expression.
+        text = replace(text, new Pattern(`\\b${secret}\\b`, 'g'), '[REDACTED]');
+      } else text = join(split(text, secret), '[REDACTED]');
     }
     return text;
   }
@@ -335,12 +425,9 @@
       listen(root, 'scroll', (event) => scroll(state, event.target), true);
       const edited = (event) => {
         if (event.target?.nodeType === 1 && matches(event.target, fields)) {
+          if (matches(event.target, 'input[maxlength="1"]')) splitCodes(root);
           classify(event.target);
-          const value = fieldValue(event.target);
-          if (sensitive(event.target) && value.length >= 4 && recent[recent.length - 1] !== value) {
-            push(recent, value);
-            if (recent.length > 16) recent = take(recent, 1);
-          }
+          if (sensitive(event.target) && !get(cardCodes, event.target)) rememberValue(fieldValue(event.target));
         }
         change(state, true);
       };
@@ -377,6 +464,7 @@
           else cross++;
         }
       }
+      splitCodes(root);
       const controls = all(root, fields);
       // Accessing .labels can walk the document for every input, even if it has no labels.
       const hasLabels = controls.length > 0 && all(root, 'label').length > 0;
@@ -1339,6 +1427,25 @@
       (tag(el) === 'input' && test(/^(text|search|email|url|tel|number|date|time|datetime-local|month|week|color|range|checkbox|radio)$/, type(el)));
     return { sensitive: secret, nonSecret: !secret && !!known };
   }
+  const searchName = /^(?:q|query|search|keyword|검색|検索|搜索|搜尋|Suche|buscar|rechercher|cerca|pesquisar|поиск|tìm kiếm)$/i;
+  function plainSearch(container, button, candidates) {
+    if (!test(/^(?:get)?$/i, attr(container, 'method')) || (button && !test(/^(?:get)?$/i, attr(button, 'formmethod')))) return false;
+    let search = !!closest(container, 'search,[role="search"]');
+    let text;
+    let count = 0;
+    for (let i = 0; i < candidates.length; i++) {
+      const node = candidates[i];
+      if (tag(node) === 'textarea') return false;
+      if (tag(node) === 'input' && type(node) === 'hidden') continue;
+      if (tag(node) === 'input' && test(/^(password|file)$/, type(node))) return false;
+      if (roleOf(node) === 'searchbox' || (tag(node) === 'input' && type(node) === 'search')) search = true;
+      if (roleOf(node) === 'textbox' || (tag(node) === 'input' && type(node) === 'text')) {
+        count++;
+        text = node;
+      }
+    }
+    return search || (count === 1 && (test(searchName, attr(text, 'name')) || test(searchName, nameOf(text))));
+  }
   function inspect(raw) {
     if (!raw || !live(raw)) return null;
     const el = controlOf(raw);
@@ -1360,6 +1467,7 @@
       role,
       ...sensitivity(el),
       isSubmitControl: submit,
+      isSearchForm: false,
       isButtonLike: submit || test(/^(button|menuitem|menuitemcheckbox|menuitemradio|tab|switch|option)$/, role) || (tag(el) === 'a' && !link),
       isNavigatingLink: link,
       hasCredentialField: !!get(credentials, el),
@@ -1379,11 +1487,14 @@
       result.rect = { x, y, width, height };
       result.viewport = { width: innerWidth, height: innerHeight };
     }
-    const container = form || closest(el, '[role="form"]');
+    const container = form || closest(el, '[role="form"],search,[role="search"]');
     if (!container) return result;
     const controls = all(container, fields);
     const candidates = form?.elements ? take(form.elements, 0) : [];
     for (let i = 0; i < controls.length; i++) if (index(candidates, controls[i]) < 0) push(candidates, controls[i]);
+    // Enter uses the default button, which can override the method on the form.
+    const sends = button || (!form && (closest(el, 'button,input[type=submit]') || all(container, 'button,input[type=submit]')[0]));
+    if (form || matches(container, 'search,[role="search"]')) result.isSearchForm = plainSearch(container, sends, candidates);
     const formFields = [];
     for (let i = 0; i < candidates.length; i++) {
       const node = candidates[i];
@@ -1634,15 +1745,15 @@
       const nodes = all(page.roots[i], `${fields},iframe,frame`);
       for (let j = 0; j < nodes.length; j++) {
         const el = nodes[j];
-        if (tag(el) === 'iframe' || tag(el) === 'frame') {
-          // Cover unreadable frames rather than assume that they contain no fields.
-          if (child(el)?.defaultView) continue;
+        const frame = tag(el) === 'iframe' || tag(el) === 'frame';
+        if (frame) {
+          if (!options?.web || child(el)?.defaultView) continue;
         } else {
           const value = fieldValue(el);
-          if (!value || (!sensitive(el) && index(recent, value) < 0)) continue;
+          if (!value || (!sensitive(el) && !remembered(value))) continue;
         }
         const rect = geometry(el);
-        if (rect.width && rect.height && rect.onScreen) push(rects, rect);
+        if (rect.width && rect.height && rect.onScreen) push(rects, { ...rect, kind: frame ? 'frame' : 'field', key: identity(el) });
         if (rects.length > 256) fail('refused', 'Too many fields to cover');
       }
     }
@@ -1682,7 +1793,7 @@
       }
       case 'settled':
         if (!allowed) fail('refused', 'Evaluation is disabled');
-        checkEvaluation();
+        checkEvaluation(true);
         return settled(request.id);
       default:
         bad('Unknown request');
@@ -1690,7 +1801,7 @@
   }
   // Only stringify primitives. A page may have installed toJSON even on Object.prototype.
   function encode(value, bounded) {
-    sort(secrets, (a, b) => b.length - a.length);
+    sort(secrets, (a, b) => b.value.length - a.value.length);
     const path = [];
     let left = bounded ? 998000 : Infinity;
     function quote(raw, protocol = false) {
@@ -1714,7 +1825,7 @@
       if (typeof item === 'bigint' || typeof item === 'symbol') return quote(str(item));
       if (item == null || typeof item !== 'object') {
         const literal = stringify(item) || 'null';
-        if (bounded && typeof item === 'number' && index(recent, literal) >= 0) return quote('[REDACTED]');
+        if (bounded && typeof item === 'number' && remembered(literal)) return quote('[REDACTED]');
         left -= literal.length;
         return literal;
       }
@@ -1817,10 +1928,11 @@
       }
       if (!request || typeof request !== 'object' || isArray(request) || !own(request, 'do')) bad('Expected a request');
       const page = collect();
+      sort(secrets, (a, b) => b.value.length - a.value.length);
       const value = requestValue(request, page);
       const evaluating = request.do === 'evaluate' || request.do === 'settled';
       if (evaluating || request.do === 'call') collect();
-      if (evaluating) checkEvaluation();
+      if (evaluating) checkEvaluation(true);
       if (value === pending) return `{"pending":${waited.id}}`;
       const result = encode(value, evaluating);
       if (!events.length) return `{"ok":${result}}`;

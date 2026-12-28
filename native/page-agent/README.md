@@ -11,8 +11,10 @@ Calls are synchronous. Use `answer.ok` or handle `answer.no` and `answer.why`. `
 The host adds `facts`, wraps script results as `value`, enforces page access and deadlines, and owns all waits and trusted input.
 Do not enable `evaluate` on shared pages or in an extension. The agent refuses it for populated sensitive fields and sensitive refs.
 Servo installs the agent at the head element. In XHTML a script before the head can replace built-ins before installation and intercept calls.
-Pass `web: true` beside `evaluate` for the web. Even empty credential fields then prevent evaluation. Capture listeners remember the last 16
-sensitive values of at least four characters to redact later replies in the same document.
+Pass `web: true` beside `evaluate` for the web. An empty credential field prevents evaluation while present. Once filled, it prevents both
+`evaluate` and `settled` until the next load. A refusal after the script ran says its result was kept back.
+Capture listeners keep the last 16 sensitive values, not each prefix. They remember at least four characters, including joined single boxes.
+Card security codes of three or four digits are redacted as whole words.
 This is not a sandbox: page code can conceal fields, retain copies or transform data. Observers cannot see a secret state that ended before attachment.
 
 - `snapshot` returns `snapshotId`, `documentId`, `revision`, `observation`, `warnings` and `payload`. Keep only the latest generation.
@@ -20,7 +22,9 @@ This is not a sandbox: page code can conceal fields, retain copies or transform 
   Map `staleSnapshot` to -32013 and `gone` to a detached-ref error, not a closed tab.
 - `revision` returns the number and observation without retiring refs. `quiet` returns `quietMs`, `mutations`, `loading`, `pendingFonts` and `pendingImages`.
   Compare samples across host render ticks. Inactivity alone cannot prove that a frame painted.
-- `masks` returns `rects` in top viewport CSS pixels for filled sensitive fields and unreadable frames. Cover both samples around a fresh frame.
+- `masks` returns `rects` in top viewport CSS pixels for filled sensitive fields and, on the web only, unreadable frames.
+  Each has `kind` (`field` or `frame`) and a stable `key`. Cover both samples but count each key once inside the crop for `covered: {fields, frames}`.
+- `approval-inspect` sets `isSearchForm` for plain GET searches, including Enter in the field. Treat a missing flag as false.
 - `mint` returns `count`, `matches` and, for invalid CSS, `invalid`. Above `limit` there are no matches in the reply.
 - `read` returns `{payload, truncated}` for `text`, `documents` or `frames`. `options.selector` selects rows instead of text. Offsets count UTF-16 units.
   Use `options.frame.frameId` or `run.frame.frameId` from `read` to target a document. Only same-origin documents and open shadow roots are readable.

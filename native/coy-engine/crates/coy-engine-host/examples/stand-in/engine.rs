@@ -255,7 +255,11 @@ impl Page for Sheet {
             Some("quiet") if !state.visible => json!({"render":0,"observation":"still"}),
             Some("masks") if state.history[state.at].path() == "/no-masks" => json!(null),
             Some("masks") if state.history[state.at].path() == "/moving" => {
-                json!({"rects":[{"x":if id.is_multiple_of(2) { 10 } else { 20 },"y":10,"width":4,"height":5}]})
+                json!({"rects":[
+                    {"kind":"field","key":"a","x":if id.is_multiple_of(2) { 10 } else { 20 },"y":10,"width":4,"height":5},
+                    {"kind":"frame","key":"b","x":27,"y":10,"width":4,"height":5},
+                    {"kind":"field","key":"c","x":27,"y":40,"width":4,"height":5}
+                ]})
             }
             Some("masks") => json!({"rects":[]}),
             Some("quiet") => json!({"render":id,"observation":"one","quietMs":500,"loading":false,"pendingFonts":0,"pendingImages":0,"mutations":1}),

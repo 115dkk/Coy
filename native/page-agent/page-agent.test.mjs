@@ -225,7 +225,7 @@ test('secret values are absent from whole answers, including names, text, attrib
   const controls = hints.map((hint, i) => `<input ${hint} aria-label="Field ${i}" value="${i === 16 ? '4111111111111111' : `NEVER${i}END`}">`);
   await load(
     `<form>${controls.join('')}<input type=password aria-label=Empty><input id=changed type=password value=NEVERalpha aria-label=Changed>
-    <input type=hidden value=NEVERhidden><textarea autocomplete=one-time-code aria-label=Code>NEVERarea</textarea>
+    <input type=hidden name=password value=NEVERhidden><textarea autocomplete=one-time-code aria-label=Code>NEVERarea</textarea>
     <div contenteditable=true data-sensitive=true aria-label=Editor>NEVEReditor</div><button>Submit</button></form>
     <script>changed.type='text';</script>`,
     true
@@ -333,6 +333,53 @@ test('reads page in UTF-16 parts, with hidden text opt-in and table rows', async
   assert.deepEqual(table.payload.rows, [{ name: '', text: '1 | 2', attributes: { id: 'row' } }]);
 });
 
+test('approval recognises a plain search on the button and on Enter', async () => {
+  const names = [
+    'q',
+    'query',
+    'search',
+    'keyword',
+    '검색',
+    '検索',
+    '搜索',
+    '搜尋',
+    'Suche',
+    'buscar',
+    'rechercher',
+    'cerca',
+    'pesquisar',
+    'поиск',
+    'tìm kiếm',
+  ];
+  const cases = [
+    ...names.map((name) => [`<form method=GET><input type=hidden name=sort><input aria-label="${name}"><button>Go</button></form>`, true]),
+    ['<form><input name=q><button>Go</button></form>', true],
+    ['<form role=search><input><button>Go</button></form>', true],
+    ['<search><input><button>Go</button></search>', true],
+    ['<div role=search><input><button>Go</button></div>', true],
+    ['<form><input type=search><button>Go</button></form>', true],
+    ['<form><input role=searchbox><button>Go</button></form>', true],
+    ['<form method=post><input name=q><button>Go</button></form>', false],
+    ['<form><input type=search><button formmethod=post>Go</button></form>', false],
+    ['<form role=search><input><input type=password><button>Go</button></form>', false],
+    ['<form><input name=q><input type=file><button>Go</button></form>', false],
+    ['<form><input name=q><textarea></textarea><button>Go</button></form>', false],
+    ['<form><input name=q><input name=message><button>Go</button></form>', false],
+    ['<form><input name=request><button>Search</button></form>', false],
+    ['<div><input type=search><button>Go</button></div>', false],
+  ];
+  await load(cases.map(([html], i) => `<section id=c${i}>${html}</section>`).join(''));
+  for (const [i, [html, expected]] of cases.entries()) {
+    await js(`document.querySelector('#c${i} input:not([type=hidden])').focus()`);
+    const results = await run('approval-inspect', [{ selector: `#c${i} button` }, { useActive: true }]);
+    assert.deepEqual(
+      results.map((r) => r.isSearchForm === true),
+      [expected, expected],
+      html
+    );
+  }
+});
+
 test('approval and payment agree on a submitter and keep identities private', async () => {
   await load(
     `<form action=/pay><label>Buyer<input value=Ada></label><input autocomplete=cc-number><button style="background:red">Pay now</button></form>`
@@ -387,6 +434,16 @@ test('evaluation is opt-in, ref-aware, bounded and cycle safe', async () => {
   assert.match(error.why, /test error/);
   assert.ok(error.line > 0 && error.column > 0);
   assert.equal((await answer({ do: 'evaluate', text: `throw {toString(){throw 1}}` })).no, 'threw');
+});
+
+test('a script that opened a sign-in ran, a second one is refused before it runs', async () => {
+  await load('<main></main>', 'web');
+  const attempt = { do: 'evaluate', text: `document.querySelector('main').innerHTML += '<input type=password>'; 42` };
+  const first = await answer(attempt);
+  assert.equal(first.no, 'refused');
+  assert.match(first.why, /script ran.*result.*kept back.*credential field/i);
+  assert.deepEqual(await answer(attempt), { no: 'refused', why: 'A credential field is present' });
+  assert.equal(await js('document.querySelectorAll("input").length'), 1);
 });
 
 test('a script that comes to a promise is asked for its value', async () => {
@@ -482,8 +539,60 @@ test('empty credentials stop web evaluation, not development on this computer', 
   }
 });
 
+async function typeText(selector, text) {
+  await js(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+  for (const letter of text) await chrome.call('Input.insertText', { text: letter });
+}
+
+test('typing, deleting and starting over keep whole secrets, not every prefix', async () => {
+  await load('<form><input id=a type=password><input id=b type=password></form><p>Forgot your password? password2026</p>', 'web');
+  await typeText('#a', 'password2026');
+  assert.equal((await read()).payload.text, 'Forgot your password? [REDACTED]');
+  // What the field holds at this moment is hidden, even if it is a word of the page.
+  await js(`a.value='password'; a.dispatchEvent(new Event('input'))`);
+  assert.equal((await read()).payload.text, 'Forgot your [REDACTED]? [REDACTED]');
+  await js(`a.value=''`);
+  await typeText('#a', 'second-entry');
+  await typeText('#b', 'a-new-and-longer-secret');
+  await js(`document.querySelector('form').remove(); document.querySelector('p').append(' second-entry a-new-and-longer-secret')`);
+  assert.equal((await read()).payload.text, 'Forgot your password? [REDACTED] [REDACTED] [REDACTED]');
+});
+
+test('a secret with which another one begins is hidden as well', async () => {
+  await load('<input type=password value=1234><input type=password value=12345678><p>1234 or 12345678</p>');
+  assert.equal((await read()).payload.text, '[REDACTED] or [REDACTED]');
+});
+
+test('a longer secret wins before text, names or rows are read', async () => {
+  await load('<input type=password value=word><input type=password value=password2026><button>password2026</button>');
+  assert.equal(named(await snapshot(), '[REDACTED]').role, 'button');
+  assert.equal((await read({ selector: 'button' })).payload.rows[0].text, '[REDACTED]');
+});
+
+test('a populated web credential closes evaluation and promise replies until a new document', async () => {
+  for (const field of ['type=password', 'autocomplete=one-time-code']) {
+    await load('<main></main>', 'web');
+    const { pending } = await answer({ do: 'evaluate', text: 'Promise.resolve(42)' });
+    assert.ok(pending);
+    await js(`document.querySelector('main').innerHTML='<input ${field}>'`);
+    await typeText('input', 'x');
+    await js(`document.querySelector('input').remove()`);
+    const replies = [await answer({ do: 'evaluate', text: '42' }), await answer({ do: 'settled', id: pending })];
+    assert.deepEqual(
+      replies.map((r) => r.no),
+      ['refused', 'refused']
+    );
+  }
+  await load('<input type=password value=filled>', 'web');
+  await snapshot();
+  await js(`document.querySelector('input').remove()`);
+  assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused');
+  await load('<p>Next</p>', 'web');
+  assert.equal(await ok({ do: 'evaluate', text: '42' }), 42);
+});
+
 test('input and change protect the last sixteen values after removal', async () => {
-  await load('<input type=password>', 'web');
+  await load('<input type=password>', true);
   await js(`const field = document.querySelector('input');
     for (let i = 10; i <= 26; i++) {
       field.value = 'test' + i;
@@ -494,6 +603,107 @@ test('input and change protect the last sixteen values after removal', async () 
   assert.match(result.ok.payload.text, /test10/);
   assert.doesNotMatch(JSON.stringify(result), /test11|test25|test26/);
   assert.equal(await ok({ do: 'evaluate', text: '"test26"' }), '[REDACTED]');
+});
+
+test('wrapped single boxes remember each visible group even when the page takes it away on input', async () => {
+  const boxes = (digits) => Array.from(digits, (digit) => `<span><input maxlength=1 value="${digit}"></span>`).join('<b>-</b>');
+  await load(
+    `<form><div>${boxes('5382')}</div><div>${boxes('7496')}</div></form>
+    <form>${boxes('983')}<input maxlength=1 hidden></form><p>5382 / 7496 / 983</p>`,
+    'web'
+  );
+  assert.equal((await ok({ do: 'masks' })).rects.length, 8);
+  assert.equal((await snapshot()).payload.elements.filter((item) => item.sensitive).length, 8);
+  await js('document.forms[0].remove()');
+  assert.equal((await read()).payload.text.split('\n').at(-1), '[REDACTED] / [REDACTED] / 983');
+  await load(`<form><div>${boxes('9142')}</div>-<div>${boxes('23')}</div></form><p>914223</p>`, 'web');
+  assert.equal((await ok({ do: 'masks' })).rects.length, 6);
+  assert.equal((await read()).payload.text.split('\n').at(-1), '[REDACTED]');
+  await load(`<form>${boxes('91422')}<input maxlength=1 id=last oninput="this.form.remove()"></form><p>914223</p>`, 'web');
+  await typeText('#last', '3');
+  assert.equal((await read()).payload.text, '[REDACTED]');
+  assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused');
+});
+
+test('card security codes are redacted as whole words only, including three digits', async () => {
+  for (const [hint, digits] of [
+    ['autocomplete=cc-csc', '737'],
+    ['type=password autocomplete=cc-csc', '718'],
+    ['type=password name=cvc', '829'],
+    ['name=cvv', '6842'],
+    ['name=cardSecurityCode', '395'],
+  ]) {
+    await load(`<input ${hint}><p>${digits}, X${digits} ${digits}0</p>`, 'web');
+    await typeText('input', digits);
+    const expected = `[REDACTED], X${digits} ${digits}0`;
+    assert.equal((await read()).payload.text, expected);
+    await js(`document.querySelector('input').remove()`);
+    assert.equal((await read()).payload.text, expected);
+  }
+});
+
+test('numeric labels distinguish ordinary codes from credentials across languages', async () => {
+  const ordinary = [
+    'shopping',
+    'Shipping',
+    'spotPrice',
+    'rootPath',
+    'businessName',
+    'ZIP code',
+    'postal code',
+    'Post code',
+    'country code',
+    'area code',
+    'discount code',
+    'coupon code',
+    'promo code',
+    'voucher code',
+    'product code',
+    'item code',
+    '우편번호',
+    '국가 번호',
+    '쿠폰 코드',
+    '할인 코드',
+    '상품 코드',
+    '郵便番号',
+    'クーポンコード',
+    '邮政编码',
+    '优惠码',
+  ];
+  const secret = [
+    'OTP',
+    'PIN',
+    'SSN',
+    'your_pin',
+    'Verification code',
+    'Security code',
+    'Code',
+    '비밀번호',
+    '인증 번호',
+    '인증코드',
+    '보안 코드',
+    'パスワード',
+    '認証コード',
+    '確認コード',
+    '暗証番号',
+    '密码',
+    '密碼',
+    '验证码',
+    '驗證碼',
+  ];
+  for (const [names, sensitive] of [
+    [ordinary, false],
+    [secret, true],
+  ]) {
+    const fields = names.map((name) => `<label>${name}<input inputmode=numeric maxlength=6></label>`);
+    await load(`${fields.join('')}<div><span>Shipping</span><input inputmode=numeric maxlength=4></div>`, 'web');
+    const entries = (await snapshot()).payload.elements;
+    assert.deepEqual(
+      entries.filter((row) => row.sensitive).map((row) => row.name),
+      sensitive ? names : []
+    );
+    assert.equal((await answer({ do: 'evaluate', text: '42' })).no, sensitive ? 'refused' : undefined);
+  }
 });
 
 test('split digits and short numeric codes are secret, ordinary quantities are not', async () => {
@@ -510,6 +720,21 @@ test('split digits and short numeric codes are secret, ordinary quantities are n
   assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused');
 });
 
+test('only web pictures cover unreadable frames, with a stable identity for each mask', async () => {
+  const html = `<iframe src="${other}/other"></iframe><input type=password value=secret>`;
+  for (const mode of [true, 'web']) {
+    await load(html, mode);
+    const { rects } = await ok({ do: 'masks' });
+    assert.deepEqual(
+      rects.map((r) => r.kind),
+      mode === 'web' ? ['frame', 'field'] : ['field']
+    );
+    await js(`document.querySelector('input').style.marginLeft='10px'`);
+    const next = (await ok({ do: 'masks' })).rects;
+    assert.ok(rects.every((r, i) => r.key && r.key === next[i].key));
+  }
+});
+
 test('picture masks follow filled fields and replacements without returning their values', async () => {
   await load(`<input type=password><input autocomplete=one-time-code style="position:fixed;top:35px;left:24px">`);
   await js(`const code = document.querySelector('[autocomplete]'); code.value='567812'; code.dispatchEvent(new Event('input'));`);
@@ -524,14 +749,29 @@ test('picture masks follow filled fields and replacements without returning thei
 });
 
 test('a remembered numeric code is redacted even when returned as a number', async () => {
-  await load('<input autocomplete=one-time-code>', 'web');
+  await load('<input autocomplete=one-time-code>', true);
   await js(`const field = document.querySelector('input'); field.value = '524631';
     field.dispatchEvent(new Event('change')); field.remove()`);
   assert.equal(await ok({ do: 'evaluate', text: '524631' }), '[REDACTED]');
 });
 
+test('a hidden input needs a credential name, not just a token or a long number', async () => {
+  await load(
+    `<input type=hidden name=csrf_token value=abc123><input type=hidden name=source value=web>
+    <input type=hidden name=order value=1234567890123456><p>abc123 web 1234567890123456</p>`,
+    'web'
+  );
+  assert.equal((await read()).payload.text, 'abc123 web 1234567890123456');
+  assert.equal(await ok({ do: 'evaluate', text: '42' }), 42);
+  for (const name of ['password', 'one-time-code', 'cardNumber']) {
+    await load(`<input type=hidden name=${name} value=abc123><p>abc123</p>`, 'web');
+    assert.equal((await read()).payload.text, '[REDACTED]');
+    assert.equal((await answer({ do: 'evaluate', text: '42' })).no, 'refused');
+  }
+});
+
 test('a label still protects input between requests', async () => {
-  await load('<main></main>', 'web');
+  await load('<main></main>', true);
   await snapshot();
   await js(`document.body.innerHTML = '<label>One time code<input></label>'`);
   await js(`const field = document.querySelector('input'); field.value='438217';

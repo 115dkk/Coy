@@ -46,7 +46,15 @@ struct Crop {
     partial: bool,
 }
 #[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mask {
+    Field,
+    Frame,
+}
+#[derive(serde::Deserialize)]
 struct Rect {
+    kind: Mask,
+    key: String,
     x: f64,
     y: f64,
     width: f64,
@@ -69,19 +77,20 @@ fn masks(response: Value) -> Result<Vec<Rect>, Refusal> {
 }
 
 impl Crop {
-    fn cover(&mut self, rect: Rect, scale: f64) {
+    fn cover(&mut self, rect: &Rect, scale: f64) -> bool {
         let left = ((rect.x * scale).floor() as u32).saturating_sub(self.x);
         let top = ((rect.y * scale).floor() as u32).saturating_sub(self.y);
         let right = (((rect.x + rect.width) * scale).ceil() as u32).saturating_sub(self.x).min(self.image.width());
         let bottom = (((rect.y + rect.height) * scale).ceil() as u32).saturating_sub(self.y).min(self.image.height());
-        if left >= right {
-            return;
+        if left >= right || top >= bottom {
+            return false;
         }
         let stride = self.image.width() as usize * 3;
         for row in top..bottom {
             let at = row as usize * stride;
             self.image.as_mut()[at + left as usize * 3..at + right as usize * 3].fill(0);
         }
+        true
     }
 }
 
@@ -139,10 +148,19 @@ impl Agent {
                 return Err(Refusal::failed("the viewport changed during capture"));
             }
             let mut crop = capture.image.take().ok_or_else(|| Refusal::failed("missing picture"))?;
+            // A moving field needs both rectangles but counts only once.
+            let mut covered = std::collections::HashSet::new();
+            let mut fields = 0;
             for rect in capture.masks.into_iter().chain(masks(after)?) {
-                crop.cover(rect, scale);
+                if crop.cover(&rect, scale) && covered.insert(rect.key) && matches!(rect.kind, Mask::Field) {
+                    fields += 1;
+                }
             }
-            return encode(crop.image, &w.p, crop.partial).map(Some);
+            let mut result = encode(crop.image, &w.p, crop.partial)?;
+            if !covered.is_empty() {
+                result["covered"] = json!({"fields":fields,"frames":covered.len() - fields});
+            }
+            return Ok(Some(result));
         }
         let capture = w.capture.as_mut().expect("capture started");
         if w.sent_in != self.facts["documentId"] || self.size != capture.size || scale != capture.scale {

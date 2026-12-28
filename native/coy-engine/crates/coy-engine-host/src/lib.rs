@@ -44,10 +44,6 @@ pub fn serve<E: Engine>(build: impl FnOnce(&Start, Waker) -> Result<E, EngineErr
     let line = Start::line(io::stdin().lock())?;
     let start = Start::of(&line)?;
     let confined = confine::with_kind(&start.profile, start.fence_kind(), line.as_bytes()).map_err(|error| format!("the engine's folders: {error}"))?;
-    #[cfg(windows)]
-    if let Err(why) = &confined.fence {
-        return Err(format!("the engine could not be fenced: {why}"));
-    }
     eprintln!("{}", said_of(&confined.fence, start.shows)?);
     run(start, confined.folders, build)
 }

@@ -342,9 +342,12 @@ fn picture_covers_both_positions_and_refuses_missing_masks() {
     let (_host, mut core) = stand_in(LIMITS);
     let page = core.attach(json!({"agent":true,"url":"http://localhost/moving"}))["pageId"].clone();
     let picture = ask(&mut core, &page, "screenshot", json!({"format":"png","clip":{"x":9,"y":9,"width":22,"height":10}}));
+    assert_eq!(picture["covered"], json!({"fields":1,"frames":1}));
+    let outside = ask(&mut core, &page, "screenshot", json!({"format":"png","clip":{"x":100,"y":90,"width":22,"height":10}}));
+    assert!(outside.get("covered").is_none());
     let bytes = STANDARD.decode(picture["data"].as_str().unwrap()).unwrap();
     let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
-    for x in [1, 4, 11, 14] {
+    for x in [1, 4, 11, 14, 18] {
         assert_eq!(image.get_pixel(x, 2).0, [0; 3]);
     }
     assert_ne!(image.get_pixel(7, 2).0, [0; 3]);

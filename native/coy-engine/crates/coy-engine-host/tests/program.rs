@@ -138,6 +138,24 @@ fn two_engines_run_side_by_side_and_each_has_its_own_folders() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn only_the_web_stops_when_windows_cannot_fence_the_engine() {
+    for shows in [Shows::Here, Shows::Web] {
+        let data = data("no-fence");
+        let (listener, line) = listen_for(&data, shows);
+        drop(listener);
+        // A directory in place of the lock prevents the fence from setting rights.
+        std::fs::create_dir_all(data.join("engine/engine-rights.lock")).unwrap();
+        let (_, said) = Program::start(&line, data).ends();
+        if shows == Shows::Here {
+            assert!(said.contains("WARN the engine has no fence"), "{said}");
+        } else {
+            assert!(said.contains("without one it does not show the web"), "{said}");
+        }
+    }
+}
+
 #[test]
 fn it_ends_with_a_reason_without_a_core() {
     let data = data("no-core");

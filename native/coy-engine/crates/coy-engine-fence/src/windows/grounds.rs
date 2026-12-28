@@ -78,7 +78,13 @@ pub fn open(own: &Grounds, person: &Person) -> io::Result<()> {
 fn deny(folder: &Path, kind: crate::Kind) -> io::Result<()> {
     let top = match opened(folder, CHANGE_LIST) {
         Ok(Some((thing, true))) => thing,
-        Ok(_) => return Err(leads_elsewhere()),
+        // Its owner takes the link away when it starts next. Nothing of a sibling lies behind it, and other rights on what does
+        // could touch the person's own files.
+        Ok(None) => {
+            eprintln!("WARN skipping linked engine folder: {}", folder.display());
+            return Ok(());
+        }
+        Ok(Some((_, false))) => return Err(leads_elsewhere()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
@@ -357,6 +363,12 @@ mod tests {
         };
         link(r"fonts\link");
         link("whole");
+        let sibling = fonts.0.join("whole");
+        let person = Person::of_this_process().unwrap();
+        let other = Grounds { others: vec![sibling.clone()], ..Grounds::default() };
+        open(&other, &person).unwrap();
+        let owner = Grounds { write: vec![sibling], ..Grounds::default() };
+        assert!(open(&owner, &person).is_err());
         fonts.open();
         let_session_read_all(&fonts.0.join("whole"), &entries::session(NOW).unwrap()).unwrap();
         assert_eq!((fonts.has("theirs"), fonts.has(r"theirs\letter")), before);

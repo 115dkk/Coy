@@ -76,6 +76,19 @@ impl Kind {
     }
 }
 
+/// Windows junctions can point elsewhere without being symbolic links.
+pub fn linked(folder: &std::path::Path) -> std::io::Result<bool> {
+    let about = std::fs::symlink_metadata(folder)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        Ok(about.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+    #[cfg(not(windows))]
+    Ok(about.is_symlink())
+}
+
 /// The folders that this engine may reach beside what every engine needs. Each has to exist.
 #[derive(Clone, Debug, Default)]
 pub struct Grounds {

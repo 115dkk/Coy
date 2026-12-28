@@ -103,7 +103,7 @@ fn holds(fence: &Fenced) -> Result<String, String> {
 /// Makes a folder that other users of the computer cannot read. An engine that was in the hands of a page may have made its own into a way to
 /// another folder, on Windows. That is taken away, and the other folder stays as it is.
 fn make_private(folder: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink()) {
+    if coy_engine_fence::linked(folder).unwrap_or(false) {
         // Windows has a link to a folder for a folder, and Linux for a file.
         fs::remove_dir(folder).or_else(|_| fs::remove_file(folder))?;
     }
