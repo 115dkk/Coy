@@ -70,6 +70,17 @@ async fn alive(pid: u32) -> bool {
 fn process_exists(pid: u32) -> bool {
     const PF_EXITING: u64 = 0x4;
     const SIGKILL_BIT: u64 = 1 << (libc::SIGKILL - 1);
+    // The mask first: somebody who is reaped after the look at their state has no mask any more, and would look alive.
+    let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
+        return false;
+    };
+    let killed = status
+        .lines()
+        .filter_map(|line| line.strip_prefix("SigPnd:").or_else(|| line.strip_prefix("ShdPnd:")))
+        .any(|mask| u64::from_str_radix(mask.trim(), 16).expect("a hex signal mask") & SIGKILL_BIT != 0);
+    if killed {
+        return false;
+    }
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return false;
     };
@@ -77,16 +88,7 @@ fn process_exists(pid: u32) -> bool {
     let mut fields = stat[stat.rfind(')').expect("stat has a comm") + 1..].split_whitespace();
     let state = fields.next().expect("stat has a state");
     let flags: u64 = fields.nth(5).expect("stat has flags").parse().expect("flags are a number");
-    if matches!(state, "Z" | "X" | "x") || flags & PF_EXITING != 0 {
-        return false;
-    }
-    let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) else {
-        return false;
-    };
-    !status
-        .lines()
-        .filter_map(|line| line.strip_prefix("SigPnd:").or_else(|| line.strip_prefix("ShdPnd:")))
-        .any(|mask| u64::from_str_radix(mask.trim(), 16).expect("a hex signal mask") & SIGKILL_BIT != 0)
+    !matches!(state, "Z" | "X" | "x") && flags & PF_EXITING == 0
 }
 
 #[cfg(target_os = "macos")]
