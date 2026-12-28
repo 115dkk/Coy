@@ -156,6 +156,17 @@ impl RunStamps for LateRunStamps {
     }
 }
 
+/// A task and an isolated worker read files in their own checkout, but their project answers for them.
+pub fn hook_project(header: &Header) -> Option<PathBuf> {
+    let path = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    ["workspace", "desktopSession"]
+        .into_iter()
+        .find_map(|key| path(header.get(key)?.get("projectPath")))
+        .or_else(|| path(header.get("hookProjectPath")))
+        .or_else(|| path(header.get("isolatedWorktreeRoot")).and_then(|_| path(header.get(super::prompt_rebuild::ISOLATED_SOURCE_CWD))))
+        .or_else(|| path(header.get("cwd")))
+}
+
 /// `hookCommonPayload`'s permission mode and effort for a session header: the mode is
 /// `session.permissionMode || 'default'`, the effort `{ level }` of the trimmed, lower-cased
 /// `effort`, left out when empty. The header's provider and model are the route the session is on now. The agent it works as and
@@ -166,6 +177,8 @@ pub fn common_of_header(header: &Header) -> HookCommon {
     let mode = text("permissionMode");
     let effort = text("effort").to_lowercase();
     HookCommon {
+        project: hook_project(header),
+        session_cwd: header.get("cwd").and_then(Value::as_str).filter(|s| !s.is_empty()).map(PathBuf::from),
         transcript_path: None,
         permission_mode: Some(if mode.is_empty() { "default".to_owned() } else { mode.to_owned() }),
         effort: (!effort.is_empty()).then(|| json!({ "level": effort })),
@@ -526,6 +539,18 @@ mod tests {
             map.insert((*key).to_owned(), value.clone());
         }
         map
+    }
+
+    #[test]
+    fn a_task_uses_the_named_project_and_reads_from_its_own_folder() {
+        let mut task = header(&[("workspace", json!({"projectPath":"/main"})), ("desktopSession", json!({"projectPath":"/old"})), ("cwd", json!("/task/sub"))]);
+        let common = common_of_header(&task);
+        assert_eq!(common.project, Some(PathBuf::from("/main")));
+        assert_eq!(common.session_cwd, Some(PathBuf::from("/task/sub")));
+        task.shift_remove("workspace");
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/old")));
+        task.shift_remove("desktopSession");
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub")));
     }
 
     #[test]

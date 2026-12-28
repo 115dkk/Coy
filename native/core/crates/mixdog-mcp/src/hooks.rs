@@ -155,9 +155,9 @@ fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
 }
 
 /// Comparison key for a path: Windows paths are case-insensitive.
-fn path_key(path: &Path) -> String {
-    let text = path.to_string_lossy().into_owned();
-    if cfg!(windows) { text.to_lowercase() } else { text }
+pub fn path_key(path: &Path) -> String {
+    let text = path.components().collect::<PathBuf>().to_string_lossy().into_owned();
+    if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text }
 }
 
 fn clean_hook_id(value: &str) -> String {
@@ -191,8 +191,8 @@ pub fn read_trusted_projects(_lane: &InLane<MaintenanceIo>, data_dir: &Path) -> 
 pub(crate) fn collect_trusted_projects_bytes(bytes: &[u8], out: &mut HashSet<String>) {
     let Ok(text) = std::str::from_utf8(bytes) else { return };
     let Ok(parsed) = serde_json::from_str::<Value>(text) else { return };
-    let list = parsed.get("trustedProjects").filter(|v| !v.is_null()).or_else(|| parsed.pointer("/hooks/trustedProjects"));
-    for item in list.and_then(Value::as_array).into_iter().flatten() {
+    let lists = [parsed.get("trustedProjects"), parsed.pointer("/hooks/trustedProjects")];
+    for item in lists.into_iter().flatten().filter_map(Value::as_array).flatten() {
         let raw = js_trim(item.as_str().unwrap_or_default());
         if raw.is_empty() {
             continue;
@@ -424,6 +424,11 @@ impl HookGroup {
 
 pub type HookEvents = BTreeMap<String, Vec<HookGroup>>;
 
+/// The handlers in a group before platform choice or any substitutions.
+pub(crate) fn declarations(group: &Value) -> impl Iterator<Item = &Value> {
+    group.get("hooks").and_then(Value::as_array).into_iter().flatten().filter(|h| h.is_object() && h.get("type").is_some_and(|t| !t.is_null()))
+}
+
 /// Parses a standard hooks document, each handler as it runs on this system ([`platforms::here`]). Groups without any typed
 /// handler are dropped.
 pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -> HookEvents {
@@ -433,12 +438,8 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
         let Some(groups) = groups.as_array() else { continue };
         let mut kept = Vec::new();
         for group in groups.iter().filter(|g| g.is_object()) {
-            let handlers: Vec<HookHandler> = group
-                .get("hooks")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|h| h.is_object() && h.get("type").is_some_and(|t| !t.is_null()))
+            let text = group.get("matcher").and_then(Value::as_str);
+            let handlers: Vec<HookHandler> = declarations(group)
                 .filter_map(platforms::here)
                 .map(|raw| HookHandler {
                     raw,
@@ -453,7 +454,6 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
             if handlers.is_empty() {
                 continue;
             }
-            let text = group.get("matcher").and_then(Value::as_str);
             kept.push(HookGroup {
                 claude: origin.claude,
                 from_other_program: origin.from_other_program,
@@ -499,6 +499,12 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn project_keys_ignore_windows_case_and_separator_spelling() {
+        assert_eq!(path_key(Path::new(r"C:\Work\Project")), path_key(Path::new("c:/work/project/")));
+    }
 
     #[test]
     fn matcher_forms() {

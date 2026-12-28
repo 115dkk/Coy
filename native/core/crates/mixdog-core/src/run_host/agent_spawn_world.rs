@@ -215,6 +215,25 @@ async fn build_child_header(
     let creator_scope = creator.as_ref().and_then(|creator| creator.get("mcpScopeId").cloned());
     header.insert("mcpScopeId".into(), creator_scope.filter(Value::is_string).unwrap_or(Value::Null));
     inherit_isolation(&mut header, creator.as_ref(), spec)?;
+    // A model may choose a subfolder, not the project that answered for its hooks. Do not transfer a yes
+    // to an unrelated checkout. Only the runtime gives an agent an isolated copy.
+    if let Some(project) = creator.as_ref().and_then(super::compose_parts::hook_project)
+        && let Some(cwd) = header.get("cwd").and_then(Value::as_str)
+    {
+        let base = header
+            .get("isolatedWorktreeRoot")
+            .and_then(Value::as_str)
+            .map(std::path::Path::new)
+            .or_else(|| creator.as_ref()?.get("cwd")?.as_str().map(std::path::Path::new));
+        if base.is_some_and(|root| {
+            mixdog_workspace::pathguard::is_within(
+                &mixdog_workspace::pathguard::lexical(root),
+                &mixdog_workspace::pathguard::lexical(std::path::Path::new(cwd)),
+            )
+        }) {
+            header.insert("hookProjectPath".into(), json!(project));
+        }
+    }
     if let Some(mode) = nonempty(text(spec.get("permissionMode"))) {
         header.insert("permissionMode".into(), json!(mode));
     }
@@ -865,6 +884,7 @@ mod tests {
             build_child_header(&config, &providers, None, &CatalogPrimaryWindows, &directory, &NoRuns, &sub_spec, parent_id.as_str(), "lead-1", "sub-1", true)
                 .await
                 .expect("sub-agent header should build");
+        assert_eq!(crate::run_host::compose_parts::hook_project(&sub_header), Some(lead_dir.clone()));
         assert_eq!(sub_header.get("isolatedWorktreeRoot").and_then(Value::as_str), Some(copy_root_str.as_str()));
         assert_eq!(sub_header.get("isolatedBuildDir").and_then(Value::as_str), Some(build_dir_str.as_str()));
         assert!(sub_header.get("isolatedWorkerId").is_none(), "sub-agent must not claim parent's isolatedWorkerId");

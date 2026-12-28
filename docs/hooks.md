@@ -9,14 +9,14 @@ Hooks run with your permissions. Only use those you trust.
 ## Where hooks are read from
 
 - `hooks.json` in Coy's data folder: your own, for all projects.
-- `.coy/hooks.json` in a project. Its programs run only when the project is in `trustedProjects`.
+- `.coy/hooks.json` in a project. Coy asks once before it runs them.
 - The `hooks/hooks.json` of a [plugin](plugins.md), and the `hooks` of its Claude manifest.
 
 A change holds from the next call on.
 
 The hooks of a plugin run for the agents that [have the plugin](plugins.md): for all of them until it is given to some. Whoever does not have it is not checked by them. Which agents have a plugin is settled when a conversation or an agent begins. The hooks in the two files of your own and of the project run for all agents.
 
-`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once it is in `trustedProjects`. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
+`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once you have said yes to it. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
 
 ```json
 {
@@ -34,6 +34,37 @@ The hooks of a plugin run for the agents that [have the plugin](plugins.md): for
 `matcher` is a list of names with `|` or `,` between them, or a regular expression. Without it the hook runs each time.
 
 In your own files the tools have Coy's names: `shell`, `read`, `write`, `edit`, `grep`, `glob`. In a plugin with a Claude manifest they have Claude Code's: `Bash`, `Read`, `Write`, `Edit`, `Grep`, `Glob`. The input goes by the same names.
+
+## Switching hooks off
+
+Your own hooks and the hooks of installed plugins are on to begin with. Switch one off to keep the rest of the plugin, or switch them all off for a time. Switching them all back on leaves the individual switches as you set them. The change holds from the next event on, even in a conversation that is running. A hook that is off runs no program, asks no model and makes no entry in the log.
+
+A repository can bring programs you did not choose. When a folder has hooks, Coy asks whether to run them. Until you say yes, none of them run. A no keeps them off without asking again. Forget the answer to be asked again. A task in a worktree and an agent in an isolated copy go by the answer for their project, but read the files in the folder where they work. A yes covers hooks added later too. They run and are marked new until you mark them seen.
+
+Each switch has a name such as `plugin:guard/PreToolUse/78fcb405a6b1`. The first part is `own`, `env` (when `COY_HOOKS_FILE` names the only file), `plugin:` and the plugin id, or `project:` and the project path. Then come the event and twelve hex digits for the matcher, the type and what runs. Coy takes these from the declaration, including `platforms`, before choosing a program or filling in paths. An older `toolBefore` rule has `PreToolUse` and the digest of the rule. Two copies in one source share a switch. Moving a hook, changing its timeout or updating a plugin without changing the command keeps the name. A different command gets a new one.
+
+Coy keeps your choices in `config.json`. A name stays even when you remove its plugin. The agent's setup tool cannot change these settings.
+
+```json
+{
+  "hooks": {
+    "allOff": false,
+    "off": { "plugin:guard/PreToolUse/78fcb405a6b1": true },
+    "folders": { "/home/me/work": { "run": true, "known": [] } }
+  }
+}
+```
+
+The older way to say yes still works: list the folder in `trustedProjects` in `config.json` or `settings.json`, at the top or inside `hooks`. An explicit answer takes precedence. Forgetting it leaves the older list in effect.
+
+### App Server v2
+
+Clients on this computer, over SSH and on the phone use the same calls:
+
+- `hooks/list { projectPath? }` returns `allOff`, `hooks`, `folder` and `problems`. Leave out the path for just the personal and plugin hooks. Each hook has a switch (`on`) and a separate reason it cannot run (`silent`, otherwise `null`). `agents: null` means everybody. `models` says that a model instruction names the plugin. The list shows no headers or environment values. An HTTP address leaves out login details, the query and the fragment.
+- `hooks/folder { threadId }` returns just the conversation's `folder` and its `hooks`. The folder has `path`, `answer` (`none`, `yes` or `no`) and a count `hooks`. With no hooks the folder is `null`.
+- `hooks/setSwitch { opId, name, on }`, `hooks/setAll { opId, on }`, `hooks/answerFolder { opId, path, run }` and `hooks/markSeen { opId, path }` return `{}`. Use the folder's absolute path. `run` is `true`, `false` or `null` to forget. A missing plugin or an empty folder can be set in advance.
+- On `hooks/changed {}` read again. The app feed sends it at most once a second when the settings change or the bus reads a project's hooks file anew.
 
 ## A hook in Go
 

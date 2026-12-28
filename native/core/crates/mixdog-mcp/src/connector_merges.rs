@@ -220,19 +220,6 @@ fn rename_handler(hook: &mut Value, renames: &Renames) -> bool {
     changed | rename_field(hook, "if", renames, rename_condition)
 }
 
-/// The legacy rule list of a hooks document, as `normalizeRules` finds it.
-fn rules_mut(document: &mut Value) -> Option<&mut Vec<Value>> {
-    if document.is_array() {
-        return document.as_array_mut();
-    }
-    for key in ["toolBefore", "beforeTool"] {
-        if document.get(key).is_some_and(Value::is_array) {
-            return document.get_mut(key).and_then(Value::as_array_mut);
-        }
-    }
-    document.pointer_mut("/hooks/toolBefore").and_then(Value::as_array_mut)
-}
-
 /// Renames the tool identifiers of a hooks document in place; true when any changed
 /// (`renameInHooks`).
 pub fn rename_in_hooks(document: &mut Value, renames: &Renames) -> bool {
@@ -249,7 +236,7 @@ pub fn rename_in_hooks(document: &mut Value, renames: &Renames) -> bool {
             }
         }
     } else {
-        for rule in rules_mut(document).into_iter().flatten() {
+        for rule in crate::hook_bus::rules::rule_list_mut(document).into_iter().flatten() {
             let Some(rule) = rule.as_object_mut() else { continue };
             changed |= rename_field(rule, "tool", renames, rename_tool_pattern);
             changed |= rename_field(rule, "name", renames, rename_tool_pattern);

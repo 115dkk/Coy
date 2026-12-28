@@ -2344,6 +2344,60 @@ crate::client_request_definitions! {
         mutation: op(Config),
         origins: [Local, Ssh, Relay],
     },
+    /// List personal and plugin hooks, and those of the given project if any.
+    HooksList => "hooks/list" {
+        params: HooksListParams,
+        result: mixdog_protocol::hooks::HooksList,
+        scope: shared_read("config"),
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Read just the hooks of the folder this conversation works in.
+    HooksFolder => "hooks/folder" {
+        params: HooksFolderParams,
+        result: mixdog_protocol::hooks::HooksFolder,
+        scope: thread(thread_id),
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Switch one hook by name, even if its plugin is away.
+    HooksSetSwitch => "hooks/setSwitch" {
+        params: HooksSetSwitchParams,
+        result: v2::feed::EmptyResult,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Switch all hooks without changing the individual switches.
+    HooksSetAll => "hooks/setAll" {
+        params: HooksSetAllParams,
+        result: v2::feed::EmptyResult,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Allow or refuse a folder, or forget its answer with null.
+    HooksAnswerFolder => "hooks/answerFolder" {
+        params: HooksAnswerFolderParams,
+        result: v2::feed::EmptyResult,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Mark the current hooks of a folder as seen.
+    HooksMarkSeen => "hooks/markSeen" {
+        params: HooksMarkSeenParams,
+        result: v2::feed::EmptyResult,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
     /// Raw config read (non-subscribed tools).
     ConfigRead => "config/read" {
         params: v2::config::ConfigReadParams,

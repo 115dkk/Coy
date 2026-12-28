@@ -386,7 +386,7 @@ impl HookBus {
     /// Never run ordinary Coy hooks or rules for questions: those calls bypassed them
     /// before plugin compatibility was added.
     pub(crate) async fn before_question(&self, input: &ToolCall<'_>) -> Option<Outcome> {
-        let loaded = match self.load(input.cwd).await {
+        let loaded = match self.load(input.cwd, input.common).await {
             Ok(loaded) => loaded,
             Err(message) => return Some(self.policy_check_failed(input, &message)),
         };

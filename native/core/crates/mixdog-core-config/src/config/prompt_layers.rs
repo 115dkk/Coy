@@ -241,6 +241,10 @@ impl ModelPlugins {
         plugins
     }
 
+    pub fn names(&self, plugin: &str) -> bool {
+        self.0.contains_key(plugin)
+    }
+
     /// A plugin belongs to the union of its layers. A switched-off layer matches no model.
     pub fn withheld(&self, provider: &str, model: &str) -> Vec<String> {
         self.0.iter().filter(|(_, layers)| !layers.iter().any(|keys| keys.apply(provider, model))).map(|(id, _)| id.clone()).collect()

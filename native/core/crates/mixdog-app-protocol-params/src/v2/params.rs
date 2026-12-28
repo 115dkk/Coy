@@ -49,6 +49,78 @@ pub struct ModelListParams {
 #[serde(deny_unknown_fields)]
 pub struct AutoModeModelsParams {}
 
+/// Params of `hooks/list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct HooksListParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_path: Option<String>,
+}
+
+/// Params of `hooks/folder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HooksFolderParams {
+    pub thread_id: ThreadId,
+}
+
+/// Params of `hooks/setSwitch`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HooksSetSwitchParams {
+    pub op_id: OpId,
+    pub name: String,
+    pub on: bool,
+}
+
+has_op_id!(HooksSetSwitchParams);
+
+/// Params of `hooks/setAll`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HooksSetAllParams {
+    pub op_id: OpId,
+    pub on: bool,
+}
+
+has_op_id!(HooksSetAllParams);
+
+// `required` on Option would remove null from its schema. The key must be present even to forget.
+#[cfg(feature = "codegen")]
+fn nullable_run(generator: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
+    generator.subschema_for::<Option<bool>>()
+}
+
+/// Params of `hooks/answerFolder`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HooksAnswerFolderParams {
+    pub op_id: OpId,
+    pub path: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[cfg_attr(feature = "codegen", schemars(schema_with = "nullable_run"))]
+    pub run: Option<bool>,
+}
+
+has_op_id!(HooksAnswerFolderParams);
+
+/// Params of `hooks/markSeen`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HooksMarkSeenParams {
+    pub op_id: OpId,
+    pub path: String,
+}
+
+has_op_id!(HooksMarkSeenParams);
+
 /// Params of `commandRules/check`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

@@ -2,7 +2,6 @@
 //! system, and several of them at once.
 #![allow(clippy::disallowed_methods, reason = "the tests lay out their hooks and programs with blocking calls on the test thread")]
 
-#[cfg(windows)]
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -750,4 +749,158 @@ async fn a_plugin_for_other_models_supplies_no_legacy_rules() {
     let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({}), cwd, common: &common };
     assert!(rig.refusal("s").await.is_some());
     assert!(rig.bus.before_tool(&call).await.is_none());
+}
+
+async fn listed(rig: &Rig, cwd: &Path, project: &Path) -> Value {
+    use mixdog_rt::LaneToken;
+    let (data, cwd, project) = (rig.dir.path().to_owned(), cwd.to_owned(), project.to_owned());
+    mixdog_rt::testing::tokens()
+        .maintenance_io
+        .submit(&mixdog_rt::CancellationToken::new(), move |lane| {
+            let agents =
+                mixdog_mcp::agent_plugins::ExtensionAgents::of(json!({"extensionAgents":{"plugins":{"guard":{"agents":["worker"]}}}}).as_object().unwrap());
+            json!(mixdog_mcp::hook_bus::config::list(lane, &data, Some((&cwd, &project)), &agents))
+        })
+        .unwrap()
+        .await
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_off_hook_does_not_replace_an_equal_one_or_reappear_as_a_fallback_rule() {
+    let rig = Rig::new();
+    let hook = refusing("reject");
+    rig.own("PreToolUse", &[hook.clone(), hook.clone()]);
+    rig.plugin(".codex-plugin/plugin.json", &[hook]);
+    let data = rig.dir.path();
+    let list = listed(&rig, data, data).await;
+    assert_eq!(list["hooks"].as_array().unwrap().len(), 2);
+    let own = list["hooks"][0]["name"].as_str().unwrap();
+    let plugin = list["hooks"][1]["name"].as_str().unwrap();
+    let set = |hooks: Value| std::fs::write(data.join("config.json"), json!({"hooks":hooks}).to_string()).unwrap();
+    set(json!({"off":{own:true}}));
+    assert!(rig.refusal("s").await.is_some());
+    set(json!({"off":{own:true,plugin:true}}));
+    assert!(rig.refusal("s").await.is_none());
+    set(json!({"allOff":true}));
+    assert!(rig.refusal("s").await.is_none());
+    set(json!({}));
+    assert!(rig.refusal("s").await.is_some());
+    rig.plugin(".codex-plugin/plugin.json", &[]);
+    std::fs::write(data.join("hooks.json"), r#"{"toolBefore":[{"tool":"shell","action":"deny"}]}"#).unwrap();
+    let list = listed(&rig, data, data).await;
+    let rule = list["hooks"][0]["name"].as_str().unwrap();
+    assert_eq!(list["hooks"][0]["kind"], "rule");
+    set(json!({"off":{rule:true}}));
+    assert!(rig.call("s").await.is_none());
+}
+
+#[tokio::test]
+async fn a_projects_answer_covers_the_session_subfolder_not_a_tool_chosen_folder() {
+    let rig = Rig::new();
+    let project = rig.dir.path().join("main");
+    let cwd = rig.dir.path().join("copy/pkg");
+    std::fs::create_dir_all(cwd.join(".coy")).unwrap();
+    std::fs::write(cwd.join(".coy/hooks.json"), r#"{"toolBefore":[{"action":"deny"}]}"#).unwrap();
+    let common = HookCommon { project: Some(project.clone()), session_cwd: Some(cwd.clone()), ..Default::default() };
+    let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({}), cwd: &project, common: &common };
+    let changed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let signals = changed.clone();
+    rig.bus.on_project_read(Arc::new(move || {
+        signals.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }));
+    let first = listed(&rig, &cwd, &project).await;
+    assert_eq!(first["folder"]["answer"], "none");
+    assert_eq!(first["hooks"][0]["silent"], "folder");
+    assert!(rig.bus.before_tool(&call).await.is_none());
+    assert!(rig.bus.before_tool(&call).await.is_none());
+    assert_eq!(changed.load(std::sync::atomic::Ordering::Relaxed), 1);
+    std::fs::write(cwd.join(".coy/hooks.json"), r#"{"toolBefore":[{"action":"deny","tool":"shell"}]}"#).unwrap();
+    assert!(rig.bus.before_tool(&call).await.is_none());
+    assert_eq!(changed.load(std::sync::atomic::Ordering::Relaxed), 2);
+    for run in [true, false] {
+        let settings = json!({"hooks":{"folders":{(project.to_string_lossy()):{"run":run,"known":[]}}}});
+        std::fs::write(rig.dir.path().join("config.json"), settings.to_string()).unwrap();
+        assert_eq!(rig.bus.before_tool(&call).await.is_some(), run);
+        let view = listed(&rig, &cwd, &project).await;
+        assert_eq!(view["folder"]["answer"], if run { "yes" } else { "no" });
+        assert_eq!(view["hooks"][0]["isNew"], run);
+    }
+    std::fs::write(rig.dir.path().join("config.json"), "{}").unwrap();
+    std::fs::write(rig.dir.path().join("settings.json"), json!({"hooks":{"trustedProjects":[project]}}).to_string()).unwrap();
+    let handler = line("test -f checkout && echo copy >&2 && exit 2", "if (Test-Path checkout) { [Console]::Error.Write('copy'); exit 2 }");
+    std::fs::write(cwd.join("checkout"), "").unwrap();
+    std::fs::write(cwd.join(".coy/hooks.json"), json!({"hooks":{"PreToolUse":[{"hooks":[handler]}]}}).to_string()).unwrap();
+    let verdict = rig.bus.before_tool(&call).await.unwrap();
+    assert_eq!(verdict.action, "deny");
+    assert!(verdict.reason.unwrap().contains("copy"));
+}
+
+#[tokio::test]
+async fn the_name_is_of_the_declaration_not_the_installation_or_its_order() {
+    let rig = Rig::new();
+    let data = rig.dir.path();
+    let mut command = json!({"type":"command","command":"${CLAUDE_PLUGIN_ROOT}/guard","args":["${CLAUDE_PROJECT_DIR}"],"platforms":{(OS):null}});
+    let http = json!({"type":"http","url":"https://user:never-show@example.org/check?key=never-show","headers":{"secret":"never-show"}});
+    rig.plugin(".claude-plugin/plugin.json", &[command.clone(), http.clone()]);
+    let first = listed(&rig, data, data).await;
+    assert!(!first.to_string().contains("never-show"));
+    assert_eq!(first["hooks"][1]["runs"], "https://example.org/check");
+    let row = &first["hooks"][0];
+    assert_eq!(row["agents"], json!(["worker"]));
+    assert_eq!(row["silent"], "platform");
+    assert!(row["runs"].as_str().unwrap().contains("${CLAUDE_PLUGIN_ROOT}"));
+    let name = row["name"].as_str().unwrap();
+    let hash = name.strip_prefix("plugin:guard/PreToolUse/").unwrap();
+    assert!(hash.len() == 12 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+    command["timeout"] = json!(90);
+    command["if"] = json!("read");
+    rig.plugin(".claude-plugin/plugin.json", &[http, command.clone()]);
+    let root = data.join("plugins/new-version");
+    std::fs::rename(data.join("plugins/guard"), &root).unwrap();
+    std::fs::write(data.join("plugins/registry.json"), json!({"plugins":[{"root":root,"id":"guard","enabled":false}]}).to_string()).unwrap();
+    let next = listed(&rig, data, data).await;
+    assert_eq!(next["hooks"][1]["name"], name);
+    assert_eq!(next["hooks"][1]["silent"], "pluginOff");
+    command["command"] = json!("another");
+    rig.plugin(".claude-plugin/plugin.json", &[command]);
+    assert_ne!(listed(&rig, data, data).await["hooks"][0]["name"], name);
+}
+
+#[tokio::test]
+async fn a_prompt_off_is_neither_asked_nor_logged_and_does_not_shadow_an_equal_prompt() {
+    use mixdog_mcp::hook_bus::{PromptError, PromptRunner};
+    #[derive(Default)]
+    struct Calls(Mutex<Vec<String>>);
+    impl HookObserver for Calls {
+        fn emit(&self, event: &str, _: Value) {
+            self.0.lock().unwrap().push(event.into());
+        }
+    }
+    #[async_trait]
+    impl PromptRunner for Calls {
+        async fn run(&self, prompt: &str, _: &Value, _: Option<&str>, _: &mixdog_rt::CancellationToken) -> Result<String, PromptError> {
+            self.0.lock().unwrap().push(prompt.into());
+            Ok(r#"{"ok":true}"#.into())
+        }
+    }
+    let rig = Rig::new();
+    let calls = Arc::new(Calls::default());
+    let data = rig.dir.path();
+    let bus = HookBus::new(data.into(), mixdog_rt::testing::tokens().maintenance_io, rig.processes.clone(), None, Some(calls.clone()), Some(calls.clone()));
+    let hook = json!({"type":"prompt","prompt":"check"});
+    rig.own("PreToolUse", std::slice::from_ref(&hook));
+    rig.plugin(".codex-plugin/plugin.json", &[hook]);
+    let view = listed(&rig, data, data).await;
+    let own = view["hooks"][0]["name"].as_str().unwrap();
+    let other = view["hooks"][1]["name"].as_str().unwrap();
+    let common = HookCommon::default();
+    let call = ToolCall { session_id: "s", call_id: "c", name: "read", args: &json!({}), cwd: data, common: &common };
+    for (off, asked) in [(json!({own:true}), true), (json!({own:true,other:true}), false), (json!({other:true}), true)] {
+        std::fs::write(data.join("config.json"), json!({"hooks":{"off":off}}).to_string()).unwrap();
+        assert!(bus.before_tool(&call).await.is_none());
+        let log = std::mem::take(&mut *calls.0.lock().unwrap());
+        assert_eq!(log.len() == 1, !asked, "only the call itself is told: {log:?}");
+        assert_eq!(log.iter().filter(|line| line.as_str() == "check").count(), usize::from(asked));
+    }
 }

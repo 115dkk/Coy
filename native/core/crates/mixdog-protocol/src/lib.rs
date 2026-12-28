@@ -9,6 +9,7 @@ pub mod blob;
 pub mod command_rules;
 pub mod config;
 pub mod hangul;
+pub mod hooks;
 pub mod ids;
 pub mod item;
 pub mod json;

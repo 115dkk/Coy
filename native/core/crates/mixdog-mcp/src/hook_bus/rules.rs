@@ -117,6 +117,19 @@ pub fn shell_kind(handler: &HookHandler) -> &str {
     }
 }
 
+/// The same three spellings as `normalize_rules`, for switches and connector renames.
+pub(crate) fn rule_list_mut(document: &mut Value) -> Option<&mut Vec<Value>> {
+    if document.is_array() {
+        return document.as_array_mut();
+    }
+    for key in ["toolBefore", "beforeTool"] {
+        if document.get(key).is_some_and(Value::is_array) {
+            return document.get_mut(key).and_then(Value::as_array_mut);
+        }
+    }
+    document.pointer_mut("/hooks/toolBefore").and_then(Value::as_array_mut)
+}
+
 /// The legacy rule list of a parsed document: an array, or `toolBefore` / `beforeTool` /
 /// `hooks.toolBefore`.
 pub fn normalize_rules(raw: &Value) -> Vec<Value> {
