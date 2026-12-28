@@ -476,6 +476,9 @@ class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
 
     /** Whether what is sent is in the list at once, as with the real one. */
     var lists = true
+
+    /** What happens between that and the word that it has been taken. */
+    var onSend: suspend () -> Unit = {}
     private var items = emptyList<FileItem>()
 
     fun tell(items: List<FileItem>, known: Boolean = true) {
@@ -489,6 +492,7 @@ class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
         if (!lists) return
         val new = files.map { FakeCore.file(it.id, FileState.UNHEARD, comes = false, name = it.name, session = it.session) }
         tell(new.asReversed() + items)
+        onSend()
     }
 
     override fun accept(id: String) {

@@ -261,8 +261,9 @@ class Porter(
             lent.update { it - read }
             keepRead()
         }
-        // How far each is changes all the time. The disk is asked when another one is over.
-        val over = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.filter { it.isOver }.map { it.ref.id } }
+        // How far each is changes all the time. The disk is asked when another one is done with. A small file can be over before it counts as
+        // got ready, and is then still held.
+        val over = files.values.flatMapTo(HashSet()) { parcels -> parcels.all.map { it.ref.id }.filter(gone) }
         if (read.isEmpty() && (copies == 0 || over == tidiedFor)) return
         if (tidies) {
             // The last file may be over by now, and then nobody would ask again.
