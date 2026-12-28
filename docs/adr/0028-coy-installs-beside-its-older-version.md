@@ -104,5 +104,6 @@ Tried on Linux in `/opt/coy` by an ordinary account and by root. Desktop and set
 - What the question of Windows shows to somebody who is no administrator and types another account's password: the second program then speaks the language of that account.
 
 - What Windows' SmartScreen and Defender say about a program that Coy itself downloaded and unpacked.
-- Whether one firewall rule for the port, made with one administrator's prompt when the phone is turned on, spares a person the question of Windows after each update. The rule that Windows itself makes holds the path of `coyd`, which is another one with each version. An entry for "start with Windows" names the small program.
+- An entry for "start with Windows" names the small program.
+- The question of Windows' firewall after each update is answered by [ADR 0051](0051-the-phones-port-has-a-program-that-stays-where-it-is.md): the port has a program whose path stays the same.
 - Whether settings of today can be read after going back one version.

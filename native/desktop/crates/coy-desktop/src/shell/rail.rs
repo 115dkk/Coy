@@ -104,10 +104,7 @@ impl Shell {
             let bench = this.bench.clone();
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, cx| {
-                    bench.update(cx, |bench, cx| {
-                        bench.set_folder(folder, field, window, cx);
-                        bench.set_visible(visible, window, cx);
-                    });
+                    bench.update(cx, |bench, cx| bench.set_folder(folder, field, visible, window, cx));
                 });
             });
         });

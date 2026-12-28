@@ -21,6 +21,8 @@ mod gateway;
 mod identity;
 mod listen;
 mod phones;
+#[cfg(any(windows, test))]
+mod port_program;
 pub mod screen;
 mod settings;
 pub mod state;

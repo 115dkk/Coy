@@ -90,6 +90,10 @@ impl Setup {
             // What is left when a crash comes at the very end of removing is this program itself.
             let is_ours = |name: &std::ffi::OsStr| {
                 let is = |file: &File| file.path.file_name() == Some(name) || beside(&file.path).file_name() == Some(name);
+                #[cfg(any(windows, test))]
+                if crate::port::ours(name) {
+                    return true;
+                }
                 self.places.files().iter().any(is)
             };
             // A file has the name of the folder.
@@ -219,6 +223,10 @@ impl Setup {
 
     fn make(&self, version: &Version, on_desktop: Option<bool>) -> Result<(), Failure> {
         let home = &self.places.home;
+        #[cfg(any(windows, test))]
+        if self.is_for_all() {
+            crate::port::install(home, version).map_err(writing(&home.root().join(coy_home::PORT)))?;
+        }
         let files = self.places.files();
         let there = home.state().unwrap_or_default().setup();
         // An old setup from the downloads folder leaves what a newer one has put there.

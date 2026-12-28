@@ -9,13 +9,15 @@
 //   4. The core stops and starts again, with a file on its way in each direction: the phone finds it, has the conversation, and both files
 //      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
 //      Then the agent sends one with its own tool, and the conversation has a card for it.
+//      With `--installed` (Windows) the core comes back as the next version, from another folder. The firewall was asked once, and nothing
+//      is asked again.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
 //   6. The app renews itself: one press, Android's leave, and a download that breaks off. The newer one has what the older one had.
 //   7. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
 // the way too.
 // Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>]
-//          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])
+//          [--installed] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])
 //   The older and the newer app are debug builds, which take the lab's list of releases, with their versions in their names.
 //   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
 //   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
@@ -44,6 +46,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { stageExecutable, startCore } from '../rust-core/lib/core-session.mjs';
 import { AppPhone } from './lib/app-phone.mjs';
+import { Installed } from './lib/installed.mjs';
 import { pcScreen } from './lib/pc-screen.mjs';
 import { playReleases } from './lib/releases.mjs';
 import { SoftPhone } from './lib/soft-phone.mjs';
@@ -337,13 +340,14 @@ async function lab(options) {
   const model = await playModel();
   const screen = await pcScreen(evidence).open();
   const phone = phoneOf(options, evidence, root);
-  const staged = bundleOf(options, root);
+  const installed = options.installed && Installed.of(realpathSync(options.bundle));
+  const staged = installed ? undefined : bundleOf(options, root);
   let core;
   let failure;
   // The core starts the pairing screen itself, so it has to know the display.
   const start = (home = root) =>
     startCore({
-      staged,
+      staged: installed ? join(installed.core, 'coyd') : staged,
       root: home,
       prepare: askBeforeCommands,
       readyTimeoutMs: HANG_MS,
@@ -366,7 +370,8 @@ async function lab(options) {
 
     say('1. pairing');
     assert.equal((await reach()).listener.state, 'off', 'nobody can reach a core whose owner has not asked for it');
-    await core.call('reach/write', { port: await freePort() });
+    const port = await freePort();
+    await core.call('reach/write', { port });
     await core.call('reach/pairing/start', { look: { theme: 'dark', locale: 'ko', reducedMotion: true } });
     say(`   the pairing screen is up (${await until('the pairing screen', () => screen.covered())})`);
     // The card takes no key in its first moment.
@@ -400,6 +405,11 @@ async function lab(options) {
     });
     assert.deepEqual([state.enabled, state.phones.length, state.phones[0].name], [true, 1, phone.name]);
     say(`   paired as ${state.phones[0].name} with ${onPhone}, typed at the PC`);
+    if (installed) {
+      await installed.allow(core);
+      await installed.listens(core, port);
+      say(`   the person has allowed ${installed.program}`);
+    }
 
     say('2. a task from the phone');
     await phone.start(folder, COUNT, FIRST_HALF);
@@ -421,8 +431,15 @@ async function lab(options) {
     // As the desktop app does it. The app is still connected.
     await core.stop({ reason: 'userStop' });
     await files.whileAway();
+    await installed?.update();
     core = await start();
     await files.goOn(core);
+    if (installed) {
+      await installed.listens(core, port);
+      say(
+        `   the core came back as ${installed.version}, and phones may still come in: ${JSON.stringify(installed.rules())}`
+      );
+    }
     await phone.readsAll();
 
     say('5. the phone is thrown out');
@@ -495,16 +512,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     'evidence',
     'kills',
   ];
-  const { values } = parseArgs({ options: Object.fromEntries(names.map((name) => [name, { type: 'string' }])) });
+  const texts = Object.fromEntries(names.map((name) => [name, { type: 'string' }]));
+  const { values } = parseArgs({ options: { ...texts, installed: { type: 'boolean' } } });
   const all = (...wanted) => wanted.every((name) => values[name]);
   if (
     !all('evidence') ||
     !(all('bundle') || all('coyd', 'desktop')) ||
     !(all('phone') || all('app', 'operator', 'device')) ||
-    Boolean(values.older) !== Boolean(values.newer)
+    Boolean(values.older) !== Boolean(values.newer) ||
+    (values.installed && !values.bundle)
   ) {
     console.error(
-      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])'
+      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>] [--installed] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])'
     );
     process.exit(2);
   }

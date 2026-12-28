@@ -7231,6 +7231,7 @@ dependencies = [
  "mixdog-spawn",
  "mixdog-statefile",
  "mixdog-workspace-hack",
+ "semver",
  "serde",
  "serde_json",
  "socket2",

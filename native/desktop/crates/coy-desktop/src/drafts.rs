@@ -125,10 +125,11 @@ enum Job {
 impl Drafts {
     /// Those of the process's Coy home.
     pub fn load() -> Drafts {
-        Folders::from_process().map(|folders| Drafts::of(folders.coy_home.join(FOLDER))).unwrap_or_default()
+        Folders::from_process().map(|folders| Drafts::in_home(&folders.coy_home)).unwrap_or_default()
     }
 
-    fn of(folder: PathBuf) -> Drafts {
+    fn in_home(home: &Path) -> Drafts {
+        let folder = home.join(FOLDER);
         let (writer, jobs) = mpsc::channel();
         let own = folder.clone();
         let started = std::thread::Builder::new().name("drafts".into()).spawn(move || write(&own, jobs));
@@ -403,6 +404,9 @@ fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(test)]
+mod kept;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::attachments::long_text;
@@ -412,7 +416,7 @@ mod tests {
     }
 
     fn drafts(folder: &tempfile::TempDir) -> Drafts {
-        Drafts::of(folder.path().join(FOLDER))
+        Drafts::in_home(folder.path())
     }
 
     fn in_a(name: &str) -> Owner {

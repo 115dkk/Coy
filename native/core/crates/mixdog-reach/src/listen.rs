@@ -31,6 +31,26 @@ pub(crate) enum BindError {
     System(io::Error),
 }
 
+/// The gateway owns either the listening sockets or the child that holds them.
+pub(crate) enum Source {
+    Here(Vec<TcpListener>),
+    #[cfg(windows)]
+    Program(crate::port_program::Program),
+}
+
+impl Source {
+    pub(crate) async fn accept(self, take: impl Fn(tokio::net::TcpStream, SocketAddr) + Copy) {
+        match self {
+            Self::Here(listeners) => {
+                let accepting = listeners.iter().map(|listener| accept_all(|| listener.accept(), take));
+                futures::future::join_all(accepting).await;
+            }
+            #[cfg(windows)]
+            Self::Program(program) => program.accept(take).await,
+        }
+    }
+}
+
 /// Listens at `port` on each of `addresses`. An address family the system does not have is left out as long as another is there;
 /// a port that is taken in one of them is taken.
 pub(crate) fn bind(addresses: &[IpAddr], port: u16) -> Result<Vec<TcpListener>, BindError> {

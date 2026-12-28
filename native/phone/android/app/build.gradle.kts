@@ -172,6 +172,11 @@ android {
             it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
             it.systemProperty("roborazzi.test.record", "true")
+            it.systemProperty("coy.kept", layout.projectDirectory.dir("src/test/resources/kept").asFile.path)
+            providers.gradleProperty("keptAfter").orNull?.let { version ->
+                it.systemProperty("coy.keptAfter", version)
+                it.outputs.upToDateWhen { false }
+            }
             // `-Ppictures=<folder>` draws every screen into that folder. Without it the pictures are laid out and drawn, and not kept.
             val pictures = providers.gradleProperty("pictures")
             it.inputs.property("pictures", pictures).optional(true)

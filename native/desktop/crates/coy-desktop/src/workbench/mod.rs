@@ -25,6 +25,7 @@ use crate::theme::AppTheme;
 use crate::{standby, windows};
 
 mod became;
+mod came_back;
 pub mod changes_view;
 pub mod diff;
 pub mod document;
@@ -300,7 +301,9 @@ pub struct Workbench {
     here: Option<Folder>,
     /// The message field that is shown.
     field: Option<EntityId>,
-    panes: HashMap<FolderId, Entity<Pane>>,
+    /// The most recently visited folder comes last.
+    panes: indexmap::IndexMap<FolderId, Entity<Pane>>,
+    waiting: came_back::Waiting,
     views: HashMap<(FolderId, Side), AnySideView>,
     /// What the side panel shows, and what it shows over the conversation in a narrow window, where it is closed at first.
     side: Option<Side>,
@@ -392,7 +395,8 @@ impl Workbench {
             core: None,
             here: None,
             field: None,
-            panes: HashMap::new(),
+            panes: indexmap::IndexMap::new(),
+            waiting: Default::default(),
             views: HashMap::new(),
             side: Some(Side::Sessions),
             side_over: None,
@@ -419,6 +423,9 @@ impl Workbench {
         }
         let core = self.core.clone();
         let pane = cx.new(|cx| Pane::new(folder.clone(), core, window, cx));
+        if let Some(last) = self.waiting.take(folder) {
+            pane.update(cx, |pane, cx| pane.bring_back(last, window, cx));
+        }
         let keys = pane.read(cx).keys.clone();
         self._hears.push(cx.on_focus_in(&keys, window, Self::keys_moved));
         self._hears.push(cx.on_focus_out(&keys, window, |this, _, window, cx| this.keys_moved(window, cx)));
@@ -484,10 +491,23 @@ impl Workbench {
     }
 
     /// The folder of the session that is shown now, with that session and its message field.
-    pub fn set_folder(&mut self, folder: Option<Folder>, field: Option<EntityId>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn set_folder(&mut self, folder: Option<Folder>, field: Option<EntityId>, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
         let of = |folder: &Option<Folder>| folder.as_ref().map(|folder| (folder.id(), folder.thread().map(str::to_owned)));
         let (before, now) = (of(&self.here), of(&folder));
         let moved = before.as_ref().map(|(id, _)| id) != now.as_ref().map(|(id, _)| id);
+        let visibility_changed = std::mem::replace(&mut self.visible, visible) != visible;
+        if visible
+            && (moved || visibility_changed)
+            && let Some(folder) = &folder
+        {
+            let id = folder.id();
+            if let Some(index) = self.panes.get_index_of(&id) {
+                self.panes.move_index(index, self.panes.len() - 1);
+            } else if self.waiting.has(&id) {
+                self.pane_of(folder, window, cx);
+                self.comes_back = true;
+            }
+        }
         self.here = folder;
         let other_field = std::mem::replace(&mut self.field, field) != field;
         if moved {
@@ -496,7 +516,7 @@ impl Workbench {
         }
         if std::mem::take(&mut self.comes_back) {
             self.reveal_conversation(window, cx);
-        } else if before != now || other_field {
+        } else if before != now || other_field || visibility_changed {
             self.settle(window, cx);
         }
     }
@@ -505,14 +525,6 @@ impl Workbench {
     pub fn set_window_front(&mut self, front: bool, cx: &mut Context<Self>) {
         if front {
             watch::look_again(cx);
-        }
-    }
-
-    /// Whether the conversation is on the screen, and the workbench with it.
-    pub fn set_visible(&mut self, visible: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.visible != visible {
-            self.visible = visible;
-            self.settle(window, cx);
         }
     }
 

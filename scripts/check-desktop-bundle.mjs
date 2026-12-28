@@ -21,7 +21,8 @@ const bundle = resolve(values.bundle);
 const exe = process.platform === 'win32' ? '.exe' : '';
 const desktop = join(bundle, `coy-desktop${exe}`);
 assert(statSync(desktop).isFile(), `missing ${desktop}`);
-for (const name of ['coyd', 'coy', 'coy-askpass'])
+// On Windows also what listens for phones (docs/adr/0051).
+for (const name of ['coyd', 'coy', 'coy-askpass', ...(exe ? ['coy-port'] : [])])
   assert(statSync(join(bundle, 'core', `${name}${exe}`)).isFile(), `missing core/${name}${exe}`);
 // The licences ask for these beside the program: the crates' notices, and the fonts' licence with their copyright lines.
 for (const name of ['LICENSE', 'NOTICE.md', 'licenses/rust-crates-NOTICE.txt', 'licenses/desktop-fonts-OFL-1.1.txt'])

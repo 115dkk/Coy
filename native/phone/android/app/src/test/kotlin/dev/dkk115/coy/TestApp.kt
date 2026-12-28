@@ -31,7 +31,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
 /** The app as it is, with a book of computers that a test writes. */
-class TestApp : CoyApp() {
+open class TestApp : CoyApp() {
     val book = FakeBook()
 
     override fun onCreate() {
