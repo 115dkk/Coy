@@ -36,7 +36,15 @@ fn starts(file: &std::path::Path) -> usize {
 }
 
 fn hook_handler(raw: Value) -> mixdog_mcp::hooks::HookHandler {
-    mixdog_mcp::hooks::HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false }
+    mixdog_mcp::hooks::HookHandler {
+        raw,
+        source: std::path::PathBuf::new(),
+        plugin_root: None,
+        plugin_id: None,
+        plugin_data: None,
+        claude: false,
+        untrusted: false,
+    }
 }
 
 fn mock_bin() -> String {

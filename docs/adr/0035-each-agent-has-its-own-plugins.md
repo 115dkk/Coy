@@ -19,11 +19,14 @@ Coy decides by names and roles who gets what, and the person can change it.
 2. **No entry means everybody**, as it was. `extensionAgents.plugins`, beside `extensionScopes` in the configuration, names for a plugin the agents
    that have it, who decided it (`coy` or `person`), and what it was decided from. An older Coy passes over it (docs/adr/0032). The project scopes (`extensionScopes`) stay,
    and both have to agree: a plugin is there if it is meant for this folder and for this agent.
-3. **Hooks are not part of it.** They are rules, and a rule that holds for some agents only is a hole. They run for every agent for as long as
-   the plugin is on.
+3. **Its hooks go with it** (2026-12-28). They run for the agents that have the plugin and for no other. Until then they ran for every agent, for
+   a rule that holds for some agents only is a hole. In use it was the other way round: the plugin of a security agent checked each command
+   of all the others, and what was kept apart came back through its hooks. The owner decided that a plugin is with its agents or it is not.
+   A plugin without an entry is everybody's, with its hooks, so a rule that has to hold everywhere stays without one. Coy allots no plugin
+   that has nothing but hooks: only a person takes a rule from anybody. Of one with skills or servers the question names the hooks as well.
 4. **What the person types always works.** `/name` in the message field loads the skill in the conversation, whoever has the plugin. It brings
-   the tools of the plugin's servers along, for the rest of the conversation: a skill without its tools would not work. The list of skills
-   stays as it was.
+   the tools of the plugin's servers along, for the rest of the conversation: a skill without its tools would not work. Its hooks run from
+   then on too, for they may guard what the skill does. The list of skills stays as it was.
 5. **The conductor knows who can do what.** In its list of agents each one is followed by the names of its plugins, as far as the conductor does
    not have them itself. When it calls a skill that is not its own, the answer names the agents that have it, and is no error of the kind that
    is tried again.
@@ -32,7 +35,7 @@ Coy decides by names and roles who gets what, and the person can change it.
    takes to do it. Switched back, it goes without them again. A bot conducts its own conversation: it has what the conductor has, and what is
    given to it by its own name.
 7. **Coy allots by one short question to a model,** from the names and descriptions of the skills and the roles of the agents: when a plugin is
-   installed, when an update changes which skills it has, and when an agent is added, for the plugins that Coy itself has allotted. What a
+   installed, when an update changes which skills, servers or hooks it has, and when an agent is added, for the plugins that Coy itself has allotted. What a
    person has decided is never changed by it. If the question fails, everybody has the plugin, and the page says so. Installing a
    plugin and adding an agent are a person's doing, and so is the button: they are answered by Maintainer's model or Main's, also in a new
    installation, where Maintainer is off. What an automatic update brings is background work, which costs nothing while Maintainer is off: the

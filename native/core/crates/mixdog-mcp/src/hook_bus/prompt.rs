@@ -138,7 +138,7 @@ mod tests {
 
     async fn verdict(event: &str, answer: &'static str, keep: bool, tool: &str) -> Result<output::Parsed, Failure> {
         let raw = json!({"type":"prompt", "prompt":"check", "continueOnBlock":keep});
-        let handler = HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler = HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false };
         let payload = json!({"hook_event_name":event,"tool_name":tool});
         let run = run_prompt(Some(&Answer(answer)), &handler, &payload, event, &CancellationToken::new()).await;
         match failure::of(&run, &handler, event, failure::OnFailure::Unsaid) {

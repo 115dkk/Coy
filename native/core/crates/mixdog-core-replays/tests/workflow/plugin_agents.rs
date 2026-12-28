@@ -235,9 +235,13 @@ async fn a_skill_of_another_agents_plugin_is_answered_with_who_has_it() {
     let held = threads.header(&conductor).await.unwrap();
     assert_eq!((&held[OPENED], &held[WITHHELD]), (&json!(["pdf"]), &json!(["pdf", "office", "chat"])), "its lists stay as they are");
     assert_eq!(port.withheld(&conductor).await.unwrap(), ["office", "chat"]);
-    assert_eq!(refreshed.0.lock().unwrap().len(), 2, "the tools of its servers come with it");
+    assert_eq!(refreshed.0.lock().unwrap().len(), 1, "the tools of its servers come with it, once");
     allot(&world.config, "office", json!(["lead"])).await;
     assert_eq!(port.withheld(&conductor).await.unwrap(), ["chat"]);
+    // Its skills load now, and the first of them brings the rest of the plugin, its hooks among them.
+    port.open(&conductor, "office").await.unwrap();
+    let held = threads.header(&conductor).await.unwrap();
+    assert_eq!((withheld(&held), refreshed.0.lock().unwrap().len()), (vec!["chat".to_owned()], 2));
     directory.shutdown().await;
 }
 

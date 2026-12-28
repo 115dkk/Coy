@@ -80,6 +80,7 @@
   "Preparing a proposal…": "Подготовка предложения…",
   "See the proposal": "Посмотреть предложение",
   "The agents that come with the plugin always have it.": "У агентов из этого плагина он есть всегда.",
+  "Its hooks run only for the agents that have it.": "Хуки плагина тоже срабатывают только у агентов, у которых он есть.",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "Распределение предложено с учётом функций плагинов и ролей агентов. После применения оно будет действовать в новых беседах.",
   "The answer of the model could not be used.": "Ответ модели не удалось использовать.",
   "The model did not answer in time.": "Модель не ответила вовремя.",

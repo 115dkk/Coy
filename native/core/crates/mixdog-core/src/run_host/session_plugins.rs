@@ -3,7 +3,8 @@
 //! What the settings say is stamped on the header when the conversation begins ([`WITHHELD`]) and read from there for as long
 //! as it lasts: its list of skills and its tools stay what they were, and with them the cached start of its requests
 //! (docs/adr/0026). A plugin that the user brings in by typing `/name` is [`OPENED`]: its skills and tools can be used from then
-//! on. Model restrictions follow the answering model, even in Solo. Opening a plugin never opens its hooks.
+//! on, and its hooks run. Model restrictions follow the answering model, even in Solo, and opening a plugin of other models does
+//! not open its hooks: what they judge is those models' work.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -84,7 +85,7 @@ pub(super) fn stamp_model(header: &mut Header, plugins: &ModelPlugins, provider:
     }
 }
 
-pub(super) fn other_models(header: &Header) -> Vec<String> {
+fn other_models(header: &Header) -> Vec<String> {
     ids(header, OTHER_MODELS)
 }
 
@@ -111,6 +112,18 @@ pub fn unlisted(header: &Header) -> Vec<String> {
 pub fn withheld(header: &Header) -> Vec<String> {
     let opened = ids(header, OPENED);
     unlisted(header).into_iter().filter(|plugin| !opened.contains(plugin)).collect()
+}
+
+/// The plugins whose hooks do not run for the session: those it goes without ([`withheld`]), and those of other models also when its
+/// user brought them in.
+pub(super) fn without_hooks(header: &Header) -> Vec<String> {
+    let mut held = withheld(header);
+    for id in other_models(header) {
+        if !held.contains(&id) {
+            held.push(id);
+        }
+    }
+    held
 }
 
 /// Stamps what a conversation that begins with `header` goes without.
@@ -298,6 +311,10 @@ impl SessionPlugins for ThreadPlugins {
     }
 
     async fn open(&self, thread: &ThreadId, plugin: &str) -> Result<(), PortError> {
+        // By what the conversation began with: a plugin that its agent was given since is not there yet, with its tools and hooks.
+        if !withheld(&*self.threads.shared_header(thread).await?).iter().any(|held| held == plugin) {
+            return Ok(());
+        }
         let plugin = plugin.to_owned();
         let update = move |header: &Header| {
             let mut opened = ids(header, OPENED);

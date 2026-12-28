@@ -41,7 +41,7 @@ pub struct HookConfig {
     pub standard: bool,
     pub disabled: bool,
     pub events: HookEvents,
-    /// The last applicable switch wins. A plugin kept for other models cannot switch off this model's hooks.
+    /// The last applicable switch wins. A plugin that the session goes without cannot switch off its hooks.
     switches: Vec<(Option<String>, bool)>,
     pub(super) legacy_rules: Vec<(Option<String>, Value)>,
     /// `(file, problem)` in words that quote nothing of the file, reported once when the configuration is (re)parsed: a
@@ -66,7 +66,7 @@ pub enum FileProblem {
 
 impl HookConfig {
     pub(super) fn disabled_for(&self, common: &super::HookCommon) -> bool {
-        if common.other_models_plugins.is_empty() {
+        if common.absent_plugins.is_empty() {
             return self.disabled;
         }
         self.switches.iter().rev().find(|(id, _)| common.has_plugin(id.as_ref())).is_some_and(|(_, off)| *off)

@@ -95,6 +95,7 @@ pub use outcome::outcome_of;
 pub use shell::ForeignShellTool;
 pub use shell::ShellTool;
 pub use shell::call_background_message;
+pub use shell_choice::windows_git_bash;
 pub use shell_control::ShellControl;
 pub use shell_control::StoppableJob;
 pub use task::AgentLeads;

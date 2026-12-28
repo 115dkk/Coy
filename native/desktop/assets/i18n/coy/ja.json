@@ -80,6 +80,7 @@
   "Preparing a proposal…": "割り当て案を作成中…",
   "See the proposal": "割り当て案を見る",
   "The agents that come with the plugin always have it.": "付属のエージェントは常にこのプラグインを使えます。",
+  "Its hooks run only for the agents that have it.": "このプラグインのフックも、このプラグインを使えるエージェントにだけ適用されます。",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "プラグインの機能とエージェントの役割に合わせた割り当て案です。適用すると、新しい会話から有効になります。",
   "The answer of the model could not be used.": "モデルの回答を使用できませんでした。",
   "The model did not answer in time.": "モデルが時間内に応答しませんでした。",

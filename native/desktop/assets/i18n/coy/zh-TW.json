@@ -80,6 +80,7 @@
   "Preparing a proposal…": "正在準備分配方案…",
   "See the proposal": "查看分配方案",
   "The agents that come with the plugin always have it.": "外掛附帶的代理隨時都能使用該外掛。",
+  "Its hooks run only for the agents that have it.": "外掛的掛鉤也只對可以使用該外掛的代理生效。",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "此方案依據外掛的功能和代理的職責產生。套用後，從新對話開始生效。",
   "The answer of the model could not be used.": "無法使用模型的回答。",
   "The model did not answer in time.": "模型未及時回應。",

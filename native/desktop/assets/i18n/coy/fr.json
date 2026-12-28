@@ -80,6 +80,7 @@
   "Preparing a proposal…": "Préparation d’une proposition…",
   "See the proposal": "Voir la proposition",
   "The agents that come with the plugin always have it.": "Les agents fournis avec le plugin peuvent toujours l’utiliser.",
+  "Its hooks run only for the agents that have it.": "Les hooks du plugin s’exécutent eux aussi uniquement pour les agents qui peuvent l’utiliser.",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "Cette proposition se fonde sur ce que fait chaque plugin et sur le rôle de chaque agent. Une fois appliquée, elle vaut pour les nouvelles conversations.",
   "The answer of the model could not be used.": "La réponse du modèle est inutilisable.",
   "The model did not answer in time.": "Le modèle n’a pas répondu à temps.",

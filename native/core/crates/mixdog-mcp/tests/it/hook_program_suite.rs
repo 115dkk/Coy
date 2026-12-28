@@ -368,6 +368,26 @@ async fn windows_starts_the_exe_that_lies_beside_a_program_for_another_system() 
     assert_eq!(rig.refusal("s").await.as_deref(), Some("from the exe"));
 }
 
+/// A line that names no shell is for Git Bash in a plugin for Claude Code, and for PowerShell among the person's own hooks. `bash`
+/// is Git Bash for both, and not the launcher of WSL that Windows finds first.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_gives_a_line_to_the_shell_it_was_written_for() {
+    let rig = Rig::new();
+    let in_git_bash = r#"[ "$(uname -o)" = Msys ] && cat "${CLAUDE_PLUGIN_ROOT}/word" ${CLAUDE_PLUGIN_ROOT}/word >&2 && exit 2 || true"#;
+    let handler = json!({"type": "command", "command": in_git_bash, "timeout": 60});
+    rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&handler));
+    std::fs::write(rig.dir.path().join("plugins/guard/word"), "no").unwrap();
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("nono"));
+    std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+
+    std::fs::write(rig.dir.path().join("word"), "my").unwrap();
+    rig.own("PreToolUse", &[with(handler, json!({"shell": "bash"}))]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("mymy"));
+    rig.own("PreToolUse", &[json!({"type": "command", "command": "if ($PSVersionTable) { [Console]::Error.Write('mine'); exit 2 }", "timeout": 60})]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("mine"));
+}
+
 fn with(mut handler: Value, more: Value) -> Value {
     handler.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     handler
@@ -479,8 +499,15 @@ async fn a_tool_is_asked_with_the_input_that_its_handler_names() {
     let dir = tempfile::tempdir().unwrap();
     let (_bus, hub) = super::lifecycle_suite::wired(dir.path(), "Stop", None, &[json!("fine"), json!({"error": "no rules"})]).await;
     let ask = |raw: Value| {
-        let handler =
-            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler = mixdog_mcp::hooks::HookHandler {
+            raw,
+            source: Default::default(),
+            plugin_root: None,
+            plugin_id: None,
+            plugin_data: None,
+            claude: false,
+            untrusted: false,
+        };
         let hub = hub.clone();
         async move {
             let payload = json!({"cwd": "/w", "tool_input": {"file_path": "a.rs", "edits": [{"n": 1}]}});
@@ -556,7 +583,15 @@ async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
     let ask = |hub: &Arc<mixdog_mcp::McpHub>, server: &str, from: Option<&str>| {
         let raw = json!({"type": "mcp_tool", "server": server, "tool": "fixture_0"});
         let plugin_root = from.map(|id| root(id).into());
-        let handler = mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler = mixdog_mcp::hooks::HookHandler {
+            raw,
+            source: Default::default(),
+            plugin_root,
+            plugin_id: None,
+            plugin_data: None,
+            claude: false,
+            untrusted: false,
+        };
         let hub = hub.clone();
         async move {
             let ran = run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &tokio_util::sync::CancellationToken::new()).await;
@@ -595,6 +630,7 @@ fn the_same_words_in_two_plugins_are_two_hooks() {
             plugin_root: Some(root.into()),
             plugin_id: None,
             plugin_data: None,
+            claude: false,
             untrusted: false,
         };
         mixdog_mcp::hook_bus::rules::dedupe_key(&handler)
@@ -616,8 +652,15 @@ async fn no_more_is_kept_of_a_tools_error_than_of_its_answer() {
     let hub = super::lifecycle_suite::hub_of(dir.path(), json!({"guard": entry}).as_object().unwrap()).await;
     for (i, failed) in [(0, false), (1, true)] {
         let raw = json!({"type": "mcp_tool", "server": "guard", "tool": "check", "input": {"i": i}});
-        let handler =
-            mixdog_mcp::hooks::HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false };
+        let handler = mixdog_mcp::hooks::HookHandler {
+            raw,
+            source: Default::default(),
+            plugin_root: None,
+            plugin_id: None,
+            plugin_data: None,
+            claude: false,
+            untrusted: false,
+        };
         let cancel = tokio_util::sync::CancellationToken::new();
         let ran = mixdog_mcp::hook_runner::run_mcp_tool_handler(&hub, None, &handler, json!({}), "PreToolUse", &cancel).await;
         assert_eq!((ran.tool_error, ran.cut), (failed, true), "{}", ran.stderr);
@@ -639,14 +682,14 @@ async fn a_plugins_handlers_follow_the_model_without_reloading_the_config() {
     std::fs::write(&path, hooks.to_string()).unwrap();
     let cwd = rig.dir.path();
     for allowed in [true, false, true] {
-        let common = HookCommon { other_models_plugins: if allowed { vec![] } else { vec!["guard".into()] }, ..Default::default() };
+        let common = HookCommon { absent_plugins: if allowed { vec![] } else { vec!["guard".into()] }, ..Default::default() };
         let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({"command":"ls"}), cwd, common: &common };
         assert_eq!(rig.bus.before_tool(&call).await.is_some(), allowed);
         let notes = rig.bus.session_start("s", "startup", None, cwd, &common).await;
         assert_eq!(notes.iter().any(|text| text.contains("model note")), allowed, "{notes:?}");
     }
     rig.own("PreToolUse", &[refusing("own guard")]);
-    let common = HookCommon { other_models_plugins: vec!["guard".into()], ..Default::default() };
+    let common = HookCommon { absent_plugins: vec!["guard".into()], ..Default::default() };
     let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({"command":"ls"}), cwd, common: &common };
     assert!(rig.bus.before_tool(&call).await.unwrap().reason.unwrap().contains("own guard"));
 }
@@ -658,7 +701,7 @@ async fn a_plugin_for_other_models_supplies_neither_legacy_rules_nor_a_global_sw
     let cwd = rig.dir.path();
     let file = cwd.join("plugins/guard/hooks/hooks.json");
     std::fs::write(&file, r#"[{"tool":"shell","action":"block"}]"#).unwrap();
-    let common = HookCommon { other_models_plugins: vec!["guard".into()], ..Default::default() };
+    let common = HookCommon { absent_plugins: vec!["guard".into()], ..Default::default() };
     let call = ToolCall { session_id: "s", call_id: "c", name: "shell", args: &json!({}), cwd, common: &common };
     assert!(rig.refusal("s").await.is_some());
     assert!(rig.bus.before_tool(&call).await.is_none());

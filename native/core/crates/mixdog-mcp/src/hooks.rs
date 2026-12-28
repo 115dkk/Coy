@@ -243,19 +243,34 @@ pub(crate) fn plugin_hook_files(root: &Path) -> Vec<PathBuf> {
     hook_sources(root).1
 }
 
+/// The files in which the plugin at `root` declares its hooks, as far as they can be read.
+fn plugin_hook_documents(root: &Path) -> impl Iterator<Item = Value> {
+    plugin_hook_files(root).into_iter().filter_map(|path| mixdog_statefile::parse_json_text(&mixdog_statefile::read_content(&path).ok()??).ok())
+}
+
+/// The event maps of such a file: it wraps its events in `hooks`; a manifest has there an event map or a list of them.
+fn event_maps(document: &Value) -> &[Value] {
+    document.get("hooks").map_or(&[], |hooks| hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice))
+}
+
 /// The hooks of the plugin at `root` that name no program for this system ([`platforms::elsewhere`]).
 pub(crate) fn plugin_hooks_elsewhere(root: &Path) -> Vec<Value> {
-    let documents =
-        plugin_hook_files(root).into_iter().filter_map(|path| mixdog_statefile::parse_json_text(&mixdog_statefile::read_content(&path).ok()??).ok());
-    let mut out = Vec::new();
-    for document in documents {
-        // A file wraps its events in `hooks`; a manifest has there an event map or a list of them.
-        let hooks = document.get("hooks").unwrap_or(&Value::Null);
-        for events in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice) {
-            out.extend(platforms::elsewhere(events));
+    plugin_hook_documents(root).flat_map(|document| event_maps(&document).iter().flat_map(platforms::elsewhere).collect::<Vec<_>>()).collect()
+}
+
+/// The events that the plugin at `root` has hooks for, each once.
+pub(crate) fn plugin_hook_events(root: &Path) -> Vec<String> {
+    let mut events = std::collections::BTreeSet::new();
+    for document in plugin_hook_documents(root) {
+        // The older lists of rules are asked before a tool runs.
+        if !crate::hook_bus::rules::normalize_rules(&document).is_empty() {
+            events.insert("PreToolUse".to_owned());
         }
+        let has_hooks = |groups: &Value| groups.as_array().is_some_and(|groups| groups.iter().any(|group| group["hooks"].is_array()));
+        let maps = event_maps(&document).iter().filter_map(Value::as_object).flatten();
+        events.extend(maps.filter(|(_, groups)| has_hooks(groups)).map(|(event, _)| event.clone()));
     }
-    out
+    events.into_iter().collect()
 }
 
 pub struct HookSources<'a> {
@@ -385,6 +400,8 @@ pub struct HookHandler {
     pub plugin_id: Option<String>,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
+    /// From a plugin with a Claude manifest, whose lines are for Claude Code's shell.
+    pub claude: bool,
     /// From an untrusted project: executable types must not run.
     pub untrusted: bool,
 }
@@ -429,6 +446,7 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                     plugin_id: origin.plugin_id.clone(),
                     plugin_root: origin.plugin_root.clone(),
                     plugin_data: origin.plugin_data.clone(),
+                    claude: origin.claude,
                     untrusted: origin.untrusted,
                 })
                 .collect();
@@ -529,6 +547,7 @@ mod tests {
         std::fs::write(dir.path().join("hooks/hooks.json"), json!({"hooks": events}).to_string()).unwrap();
         let of = |event: &str, matcher: Value| json!({"event": event, "matcher": matcher, "systems": [elsewhere]});
         assert_eq!(plugin_hooks_elsewhere(dir.path()), [of("PreToolUse", json!("Bash")), of("Stop", Value::Null), of("Stop", Value::Null)]);
+        assert_eq!(plugin_hook_events(dir.path()), ["PreToolUse", "Stop"]);
         let origin = entry(dir.path().join("hooks/hooks.json"), SourceType::Plugin);
         let kept = parse_standard(&json!({"hooks": events}), &origin.path, &origin);
         assert_eq!(kept.keys().collect::<Vec<_>>(), ["PreToolUse"]);

@@ -158,7 +158,8 @@ impl RunStamps for LateRunStamps {
 
 /// `hookCommonPayload`'s permission mode and effort for a session header: the mode is
 /// `session.permissionMode || 'default'`, the effort `{ level }` of the trimmed, lower-cased
-/// `effort`, left out when empty. The header's provider and model are the route the session is on now.
+/// `effort`, left out when empty. The header's provider and model are the route the session is on now. The agent it works as and
+/// the plugins it goes without decide which plugins' hooks run for it.
 pub fn common_of_header(header: &Header) -> HookCommon {
     let text = |key: &str| header.get(key).and_then(|v| v.as_str()).map(mixdog_js::js_trim).unwrap_or_default();
     let named = |key: &str| Some(text(key)).filter(|value| !value.is_empty()).map(str::to_owned);
@@ -170,7 +171,8 @@ pub fn common_of_header(header: &Header) -> HookCommon {
         effort: (!effort.is_empty()).then(|| json!({ "level": effort })),
         provider: named("provider"),
         model: named("model"),
-        other_models_plugins: super::session_plugins::other_models(header),
+        agent: super::hooks::worker_agent(header).filter(|agent| !agent.is_empty()),
+        absent_plugins: super::session_plugins::without_hooks(header),
     }
 }
 

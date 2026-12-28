@@ -24,7 +24,7 @@ pub const PLUGINS_ASKED: usize = 40;
 
 const LEAD_ROLE: &str = "Conducts the conversation with the user: understands, plans, hands work to the other agents, checks it and reports.";
 
-const SYSTEM: &str = r#"You decide which agents of an assistant get which plugins. A plugin brings skills (instructions that are loaded when needed) and servers (tools).
+const SYSTEM: &str = r#"You decide which agents of an assistant get which plugins. A plugin brings skills (instructions that are loaded when needed), servers (tools) and hooks (checks of its own, which run by themselves at the events named under `hooks`). All three are only there for the agents that get the plugin. Whoever does not get it is not checked by its hooks either.
 
 `lead` conducts the conversation, and everything a skill leads to stays in its context for days. Give `lead` only what it needs to conduct: planning, reviews, releases, how to write to the user, and what no other agent fits. Give every other plugin to the agents whose role does that kind of work: usually one or two, more only if their roles all need it. Every plugin gets at least one agent.
 
@@ -48,19 +48,23 @@ pub struct PluginFacts {
     pub skills: Vec<SkillFact>,
     /// The names its servers are declared under.
     pub servers: Vec<String>,
+    /// The events it has hooks for.
+    pub hooks: Vec<String>,
 }
 
 impl PluginFacts {
-    /// Whether it brings anything that is for some agents and not for others; hooks run for everybody.
+    /// Whether Coy may allot it. A plugin of hooks alone is a rule, and has nothing to tell by whose work it is about: only a
+    /// person takes it from anybody.
     pub fn allottable(&self) -> bool {
         !self.skills.is_empty() || !self.servers.is_empty()
     }
 
-    /// Which skills and servers the plugin has, in 16 characters: another digest is a reason to ask again. The wording of a
+    /// Which skills, servers and hooks the plugin has, in 16 characters: another digest is a reason to ask again. The wording of a
     /// description is none.
     pub fn digest(&self) -> String {
         let mut parts: Vec<String> = self.skills.iter().map(|skill| format!("skill\0{}\0", skill.name)).collect();
         parts.extend(self.servers.iter().map(|server| format!("server\0{server}\0")));
+        parts.extend(self.hooks.iter().map(|event| format!("hook\0{event}\0")));
         parts.sort();
         parts.dedup();
         Sha256::digest(parts.concat()).iter().take(8).map(|byte| format!("{byte:02x}")).collect()
@@ -104,8 +108,11 @@ pub fn question(plugins: &[PluginFacts], agents: &[AgentRole], locale: &str) -> 
         if plugin.skills.len() > SKILLS_SHOWN {
             skills.push(json!(format!("and {} more", plugin.skills.len() - SKILLS_SHOWN)));
         }
-        let servers: Vec<String> = plugin.servers.iter().take(SKILLS_SHOWN).map(|server| line(server, 80)).collect();
-        let text = json!({ "name": line(&plugin.title, 80), "description": line(&plugin.description, PLUGIN_TEXT), "skills": skills, "servers": servers });
+        let names = |names: &[String]| names.iter().take(SKILLS_SHOWN).map(|name| line(name, 80)).collect::<Vec<_>>();
+        let mut text = json!({ "name": line(&plugin.title, 80), "description": line(&plugin.description, PLUGIN_TEXT), "skills": skills, "servers": names(&plugin.servers) });
+        if !plugin.hooks.is_empty() {
+            text["hooks"] = json!(names(&plugin.hooks));
+        }
         asked.insert(key(index), text);
     }
     let locale = js_trim(locale);
@@ -142,6 +149,7 @@ mod tests {
             description: String::new(),
             skills: skills.iter().map(|(name, description)| SkillFact { name: (*name).to_owned(), description: (*description).to_owned() }).collect(),
             servers: servers.iter().map(|name| (*name).to_owned()).collect(),
+            hooks: Vec::new(),
         }
     }
 
@@ -167,6 +175,9 @@ mod tests {
         assert_eq!((big.len(), &big[24]), (25, &json!("and 6 more")));
         assert_eq!(utf16_len(big[0][1].as_str().unwrap()), SKILL_TEXT);
         assert!(!question(&[], &[], "").0.contains("locale"));
+        let guard = PluginFacts { hooks: vec!["PreToolUse".into(), "Stop".into()], ..plugin("guard", &[("rules", "")], &[]) };
+        let message: Value = serde_json::from_str(&question(&[guard], &roles(), "").1).unwrap();
+        assert_eq!(message["plugins"]["p1"]["hooks"], json!(["PreToolUse", "Stop"]));
     }
 
     /// What a plugin writes about itself stays inside its own string, and an answer that follows it still names no more than
@@ -201,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_follows_which_skills_and_servers_there_are_and_no_wording() {
+    fn the_digest_follows_which_skills_servers_and_hooks_there_are_and_no_wording() {
         let of = |skills: &[(&str, &str)], servers: &[&str]| plugin("p", skills, servers).digest();
         let base = of(&[("a", "one"), ("b", "two")], &["s"]);
         assert_eq!(base.len(), 16);
@@ -209,6 +220,9 @@ mod tests {
         for other in [of(&[("a", "one")], &["s"]), of(&[("a", ""), ("b", "")], &[]), of(&[("a", ""), ("b", ""), ("s", "")], &[]), of(&[("ab", "")], &["s"])] {
             assert_ne!(base, other);
         }
+        let hooked = PluginFacts { hooks: vec!["Stop".into()], ..plugin("p", &[("a", ""), ("b", "")], &["s"]) };
+        assert_ne!(base, hooked.digest());
         assert!(plugin("p", &[], &["s"]).allottable() && !plugin("p", &[], &[]).allottable());
+        assert!(!PluginFacts { hooks: vec!["Stop".into()], ..plugin("p", &[], &[]) }.allottable(), "a rule is not Coy's to take from anybody");
     }
 }

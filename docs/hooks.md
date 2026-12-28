@@ -14,6 +14,8 @@ Hooks run with your permissions. Only use those you trust.
 
 A change holds from the next call on.
 
+The hooks of a plugin run for the agents that [have the plugin](plugins.md): for all of them until it is given to some. Whoever does not have it is not checked by them. Which agents have a plugin is settled when a conversation or an agent begins. The hooks in the two files of your own and of the project run for all agents.
+
 ```json
 {
   "hooks": {
@@ -166,7 +168,7 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `statusMessage`                                                         | all, in Claude plugins | A line for the log of hook events.                                                         |
 | `command`                                                               | `command`              | The program, or a line for the shell when there is no `args`.                              |
 | `args`                                                                  | `command`              | The program's arguments. With it no shell runs. For a compiled program write `"args": []`. |
-| `shell`                                                                 | `command`              | `bash` or `powershell`, for a `command` without `args`.                                    |
+| `shell`                                                                 | `command`              | `bash` or `powershell`, for a `command` without `args`. See [below](#which-shell).         |
 | `async`                                                                 | `command`              | `true`: Coy does not wait, and the answer does not count.                                  |
 | `platforms`                                                             | `command`              | Which program is for which system. See [below](#one-hook-for-several-systems).             |
 | `url`, `headers`, `allowedEnvVars`, `allowedHosts`, `allowPrivateHosts` | `http`                 | The input is sent there with POST, and the answer is read like what a program prints.      |
@@ -176,6 +178,17 @@ These are medians of one guard that does the same in each language, on a Linux m
 | `continueOnBlock`                                                       | `prompt`               | `true` gives the reason back to the agent on a tool call. The default is `false`.          |
 
 In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGIN_ROOT}` the plugin and `${CLAUDE_PLUGIN_DATA}` a folder in which the plugin may write. A program finds them in its environment under the same names.
+
+### Which shell
+
+A `command` without `args` is a line for a shell. On Linux and macOS that is bash. On Windows it depends on where the hook comes from:
+
+|                                 | Without `shell`                                  | `"bash"` | `"powershell"`         |
+| :------------------------------ | :----------------------------------------------- | :------- | :--------------------- |
+| A plugin with a Claude manifest | Git Bash, or Windows PowerShell where Git is not | Git Bash | Windows PowerShell 5.1 |
+| All others                      | Windows PowerShell 5.1                           | Git Bash | Windows PowerShell 5.1 |
+
+The first row is what Claude Code does. Your own hooks stay with PowerShell, for they may have been written for it. Git Bash comes with [Git for Windows](https://git-scm.com/downloads/win). In a line for it the placeholders above have `/` in place of `\`.
 
 ## A hook that asks a model
 
@@ -215,6 +228,9 @@ It gets one JSON object on standard input. Every event has these fields:
 | `hook_event_name`           | The event.                                     |
 | `transcript_path`           | [The conversation as a file](#the-transcript). |
 | `permission_mode`, `effort` | As they are set.                               |
+| `agent_type`                | The agent, when it happens inside of one.      |
+
+A hook of a Claude plugin gets `agent_id` with `agent_type`, as in Claude Code.
 
 | Event                           | When                              | Also has                                                      | `matcher` is about                       |
 | :------------------------------ | :-------------------------------- | :------------------------------------------------------------ | :--------------------------------------- |

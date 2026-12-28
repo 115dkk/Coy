@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(setting.probes.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
     /// `resolveWindowsGitBash`: a `git.exe` leads to the install root's launcher from `cmd`, `bin` or `mingw64\bin`; the WSL
-    /// launcher under System32 is never taken; a known install root is the last resort.
+    /// launchers under System32 and WindowsApps are never taken; a known install root goes before all that the path has.
     #[test]
     fn git_bash_is_found_beside_git_and_never_as_the_wsl_launcher() {
         let make = |root: &std::path::Path, files: &[&str]| {
@@ -142,13 +142,16 @@ mod tests {
         let other = dir.path().join("Tools");
         make(&other, &["bash.exe"]);
         assert_eq!(git_bash(&[wsl, other.clone()], &[]), Some(other.join("bash.exe")));
+        let store = dir.path().join("Microsoft").join("WindowsApps");
+        make(&store, &["bash.exe"]);
+        assert_eq!(git_bash(&[store], &[]), None);
         let installed = dir.path().join("PF");
         make(&installed.join("Git"), &["bin/bash.exe"]);
         let base = installed.to_string_lossy().into_owned();
         let roots = known_git_roots(&move |name: &str| (name == "ProgramFiles").then(|| base.clone()));
         assert_eq!(roots.first(), Some(&installed.join("Git")));
         assert_eq!(roots.len(), 3, "the machine's root, then the two fixed ones");
-        assert_eq!(git_bash(&[], &roots), Some(installed.join("Git").join("bin").join("bash.exe")));
+        assert_eq!(git_bash(&[other, git.join("cmd")], &roots), Some(installed.join("Git").join("bin").join("bash.exe")));
     }
 
     /// The shell a spawn uses: off Windows always the platform's default; on Windows the setting (stored trimmed, as the
@@ -192,15 +195,16 @@ mod tests {
 
 /// How long a Git Bash lookup that found nothing is kept (`SHELL_RESOLUTION_MISS_TTL_MS`): a later install is found again.
 const BASH_MISS_TTL: std::time::Duration = std::time::Duration::from_secs(30);
-/// The last Git Bash lookup: whether it found one, and when it was made.
-static GIT_BASH: std::sync::Mutex<Option<(bool, std::time::Instant)>> = std::sync::Mutex::new(None);
+/// The last Git Bash lookup: what it found, and when it was made.
+type GitBashLookup = Option<(Option<std::path::PathBuf>, std::time::Instant)>;
+static GIT_BASH: std::sync::Mutex<GitBashLookup> = std::sync::Mutex::new(None);
 /// The runtime boundary of the Git Bash probe: a cache hit never waits on a probing thread's mutex, while a miss probes
 /// on the existing spawn lane with this call's cancellation token. The lane job is awaited, never detached.
 pub(crate) async fn bash_request_is_posix_on(windows: bool, lane: mixdog_rt::SpawnIo, cancel: &tokio_util::sync::CancellationToken) -> Result<bool, String> {
     if !windows {
         return Ok(true);
     }
-    let read = |slot: &Option<(bool, std::time::Instant)>| slot.as_ref().filter(|(found, at)| *found || at.elapsed() < BASH_MISS_TTL).map(|(found, _)| *found);
+    let read = |slot: &GitBashLookup| slot.as_ref().filter(|(found, at)| found.is_some() || at.elapsed() < BASH_MISS_TTL).map(|(found, _)| found.is_some());
     let cached = match GIT_BASH.try_lock() {
         Ok(slot) => read(&slot),
         Err(std::sync::TryLockError::Poisoned(error)) => read(&error.into_inner()),
@@ -212,42 +216,56 @@ pub(crate) async fn bash_request_is_posix_on(windows: bool, lane: mixdog_rt::Spa
     probe_on_lane(lane, cancel, move || bash_request_is_posix(windows)).await
 }
 pub(crate) fn bash_request_is_posix(windows: bool) -> bool {
-    if !windows {
-        return true;
-    }
+    !windows || windows_git_bash().is_some()
+}
+/// The `bash.exe` of Git for Windows, never the launcher of WSL. Looks in the file system, so it belongs on a thread that may block.
+#[allow(clippy::disallowed_methods, reason = "Runs in bash_request_is_posix_on's SpawnIo job or on the hooks' I/O threads.")]
+pub fn windows_git_bash() -> Option<std::path::PathBuf> {
     let mut slot = GIT_BASH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((found, at)) = *slot
-        && (found || at.elapsed() < BASH_MISS_TTL)
-    {
-        return found;
+    match &*slot {
+        // Git may have been moved or removed since.
+        Some((Some(bash), _)) if bash.exists() => return Some(bash.clone()),
+        Some((None, at)) if at.elapsed() < BASH_MISS_TTL => return None,
+        _ => (),
     }
-    let entries = path_entries(std::env::current_dir().ok(), &std::env::var("PATH").unwrap_or_default());
-    let found = git_bash(&entries, &known_git_roots(&|name: &str| std::env::var(name).ok())).is_some();
-    *slot = Some((found, std::time::Instant::now()));
+    let entries = path_entries(&std::env::var("PATH").unwrap_or_default());
+    let found = git_bash(&entries, &known_git_roots(&|name: &str| std::env::var(name).ok()));
+    *slot = Some((found.clone(), std::time::Instant::now()));
     found
 }
-/// The folders a command name is looked up in (`allExistingPathsFromPath`): the working directory, then every `PATH` entry,
-/// trimmed and unquoted.
-fn path_entries(cwd: Option<std::path::PathBuf>, path: &str) -> Vec<std::path::PathBuf> {
-    let listed = std::env::split_paths(path).map(|entry| std::path::PathBuf::from(entry.to_string_lossy().trim().trim_matches('"')));
-    cwd.into_iter().chain(listed).filter(|entry| !entry.as_os_str().is_empty()).collect()
+/// The folders of `PATH`, trimmed and unquoted. What is found there is started, so neither the working directory nor a relative
+/// entry counts: a project could lay a program of that name into them.
+fn path_entries(path: &str) -> Vec<std::path::PathBuf> {
+    std::env::split_paths(path)
+        .map(|entry| std::path::PathBuf::from(entry.to_string_lossy().trim().trim_matches('"')))
+        .filter(|entry| entry.is_absolute())
+        .collect()
 }
 /// Every existing `name` in `entries`, once per path (case-insensitively).
-#[allow(clippy::disallowed_methods, reason = "Production lookup runs in bash_request_is_posix_on's SpawnIo job; tests use owned fixture paths.")]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Production lookup runs in bash_request_is_posix_on's SpawnIo job or on the hooks' I/O threads; tests use owned fixture paths."
+)]
 fn existing_on_path(entries: &[std::path::PathBuf], name: &str) -> Vec<std::path::PathBuf> {
     let mut seen = std::collections::HashSet::new();
     entries.iter().map(|entry| entry.join(name)).filter(|candidate| seen.insert(candidate.to_string_lossy().to_lowercase()) && candidate.exists()).collect()
 }
 /// The Git-for-Windows launcher under an install root: `bin\bash.exe`, then `usr\bin\bash.exe`.
-#[allow(clippy::disallowed_methods, reason = "Production lookup runs in bash_request_is_posix_on's SpawnIo job; tests use owned fixture paths.")]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "Production lookup runs in bash_request_is_posix_on's SpawnIo job or on the hooks' I/O threads; tests use owned fixture paths."
+)]
 fn bash_under(root: &std::path::Path) -> Option<std::path::PathBuf> {
     let launcher = |dirs: &[&str]| dirs.iter().fold(root.to_path_buf(), |path, part| path.join(part)).join("bash.exe");
     [launcher(&["bin"]), launcher(&["usr", "bin"])].into_iter().find(|candidate| candidate.exists())
 }
-/// `resolveWindowsGitBash`: the launcher beside a `git.exe` on the path (up to three folders up from it, so `cmd`, `bin` and
-/// `mingw64\bin` all lead to the install root), else a `bash.exe` on the path that is not the System32 launcher of WSL, else
-/// the well-known install `roots` ([`known_git_roots`]).
+/// The launcher under one of the well-known install `roots` ([`known_git_roots`]), else what `resolveWindowsGitBash` finds on the
+/// path: the launcher beside a `git.exe` (up to three folders up from it, so `cmd`, `bin` and `mingw64\bin` all lead to the
+/// install root), else a `bash.exe` that is not a launcher of WSL (in System32, and in WindowsApps where WSL came from the Store).
 fn git_bash(entries: &[std::path::PathBuf], roots: &[std::path::PathBuf]) -> Option<std::path::PathBuf> {
+    if let Some(bash) = roots.iter().find_map(|root| bash_under(root)) {
+        return Some(bash);
+    }
     for git in existing_on_path(entries, "git.exe") {
         let mut dir = git.parent();
         for _ in 0..3 {
@@ -258,9 +276,9 @@ fn git_bash(entries: &[std::path::PathBuf], roots: &[std::path::PathBuf]) -> Opt
             dir = current.parent();
         }
     }
-    let wsl = |path: &std::path::Path| path.to_string_lossy().to_lowercase().replace('/', "\\").contains(r"\system32\");
-    if let Some(bash) = existing_on_path(entries, "bash.exe").into_iter().find(|candidate| !wsl(candidate)) {
-        return Some(bash);
-    }
-    roots.iter().find_map(|root| bash_under(root))
+    let wsl = |path: &std::path::Path| {
+        let path = path.to_string_lossy().to_lowercase().replace('/', "\\");
+        path.contains(r"\system32\") || path.contains(r"\windowsapps\")
+    };
+    existing_on_path(entries, "bash.exe").into_iter().find(|candidate| !wsl(candidate))
 }

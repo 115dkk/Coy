@@ -545,7 +545,7 @@ impl PluginsPanel {
         if rows.is_empty() {
             rows.push(div().py(px(20.)).child(widgets::muted(t(cx, "No plugins."), app)).into_any_element());
         }
-        let allot = plugins.iter().any(Plugin::is_offered).then(|| self.allot_button(app, cx));
+        let allot = plugins.iter().any(|plugin| plugin.is_offered() && plugin.is_coys_to_allot()).then(|| self.allot_button(app, cx));
         let buttons = h_flex().flex_none().gap(px(8.)).children(allot).child(self.add_button(app, cx));
         // In a narrow window the buttons go below the words.
         let about = widgets::muted(about, app).flex_1().min_w(px(200.));
@@ -693,7 +693,7 @@ impl PluginsPanel {
         // Above the ticks it is always one line: another one that comes or goes would move them from under the pointer.
         let now = [words, asks, told].into_iter().flatten().take(if open { 1 } else { 3 }).map(IntoElement::into_any_element).collect();
         let mut buttons = Vec::new();
-        if plugin.enabled && !asked && (by != Some(By::Coy) || failed.is_some()) {
+        if plugin.enabled && plugin.is_coys_to_allot() && !asked && (by != Some(By::Coy) || failed.is_some()) {
             let id = plugin.id.clone();
             let hand = button("let-coy-allot", t(cx, if failed.is_some() { "Try again" } else { "Allot automatically" }), Look::Plain, true, app);
             buttons.push(hand.on_click(cx.listener(move |this, _, _, cx| this.let_coy_choose(&id, cx))).into_any_element());
@@ -713,6 +713,9 @@ impl PluginsPanel {
         }
         if plugin.brings_agents() {
             notes.push(t(cx, "The agents that come with the plugin always have it."));
+        }
+        if plugin.hooks {
+            notes.push(t(cx, "Its hooks run only for the agents that have it."));
         }
         let fold = Fold { title: t(cx, "Agents that have it"), beside: by.map(|by| t(cx, by.words())), now, buttons, lines, notes };
         Some(fold.draw(last, app, cx))
@@ -1173,13 +1176,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_plugin_with_skills_or_servers_is_given_to_some_agents() {
+    fn a_plugin_with_skills_servers_or_hooks_is_given_to_some_agents() {
         let with = |more: Value| {
-            let mut row = json!({ "id": "x", "title": "X", "enabled": true, "hooks": true, "skillCount": 0, "mcpServers": [] });
+            let mut row = json!({ "id": "x", "title": "X", "enabled": true, "hooks": false, "skillCount": 0, "mcpServers": [] });
             row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             Plugin::read(&row).unwrap()
         };
-        assert!(!with(json!({})).is_offered(), "its hooks run for everybody");
+        assert!(!with(json!({})).is_offered());
+        let hooks = with(json!({ "hooks": true }));
+        assert!(hooks.is_offered() && !hooks.is_coys_to_allot(), "only a person takes a rule from anybody");
+        let asking = |more: Value| with(json!({ "hooks": true, "agentsAsking": true, "skillCount": more })).allotment.asking;
+        assert!(asking(json!(1)) && !asking(json!(0)));
         assert!(!with(json!({ "agentCount": 2 })).is_offered(), "its agents are there for whoever has work for them");
         assert!(with(json!({ "skillCount": 1 })).is_offered() && with(json!({ "commandCount": 1 })).is_offered());
         assert!(with(json!({ "mcpServers": [{ "name": "a", "status": "connected" }] })).is_offered());

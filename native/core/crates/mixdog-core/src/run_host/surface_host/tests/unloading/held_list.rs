@@ -705,7 +705,7 @@ async fn a_fallback_uses_the_destination_layers_before_the_next_turn() {
         core.hop_with(route, facts.clone()).await;
         let header = core.header();
         let has = route == ROUTES[0];
-        assert_eq!(common_of_header(&header).other_models_plugins.is_empty(), has);
+        assert_eq!(common_of_header(&header).absent_plugins.is_empty(), has);
         assert_eq!(header["promptBase"].as_str().unwrap().contains("The skill \"forms\" is loaded."), has);
         assert!(!header["promptBase"].as_str().unwrap().contains("Hidden text."));
         assert_eq!(names(&header, "deferredMcpToolNames").iter().any(|name| name == "mcp__srv__echo"), has);

@@ -96,6 +96,7 @@
   "Stop command": "명령어 중단",
   "Terminal commands": "터미널 명령어",
   "The agents that come with the plugin always have it.": "플러그인에 포함된 에이전트는 항상 사용합니다.",
+  "Its hooks run only for the agents that have it.": "이 플러그인의 훅도 이 플러그인을 사용하는 에이전트에게만 적용됩니다.",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "플러그인의 기능과 에이전트의 역할에 맞춘 배분안입니다. 적용하면 새 대화부터 이대로 사용합니다.",
   "The answer of the model could not be used.": "모델의 답변을 사용할 수 없습니다.",
   "The model did not answer in time.": "모델이 제때 응답하지 않았습니다.",

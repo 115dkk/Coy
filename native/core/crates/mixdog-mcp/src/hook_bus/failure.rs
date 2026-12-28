@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     fn handler(raw: Value) -> HookHandler {
-        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, untrusted: false }
+        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false }
     }
 
     fn ended(exit_code: i32, stdout: &str, stderr: &str) -> HandlerRun {

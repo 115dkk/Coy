@@ -1,6 +1,6 @@
 //! Who has a plugin, decided and stored (docs/adr/0035). A person's choice is `config/setExtensionAgents`. Coy's comes from one
 //! short question to a model ([`crate::allotting`]), asked beside what gave rise to it: a plugin was installed, an update changed
-//! which skills or servers one has, an agent was added. What a person decided is never asked about, and a plugin that was there
+//! which skills, servers or hooks one has, an agent was added. What a person decided is never asked about, and a plugin that was there
 //! before without an entry is asked about only by `plugins/allotAgents`.
 
 use std::collections::BTreeSet;
@@ -99,7 +99,7 @@ pub struct AllotService {
 /// Which plugins a question that Coy asks by itself is about.
 #[derive(Clone)]
 enum Due {
-    /// These, just installed, and those whose skills or servers are no longer what they were allotted for.
+    /// These, just installed, and those whose skills, servers or hooks are no longer what they were allotted for.
     Changed(Vec<String>),
     /// Every one that Coy allotted.
     Allotted,
@@ -174,11 +174,13 @@ impl AllotService {
                 let id = clean(field(row, "id"));
                 let of_it = skills.iter().filter(|skill| skill.plugin.as_deref() == Some(&id));
                 let told = |skill: &crate::skills::Skill| if skill.when_to_use.is_empty() { skill.description.clone() } else { skill.when_to_use.clone() };
+                let root = clean(field(row, "root"));
                 PluginFacts {
                     title: clean(field(row, "title")),
                     description: clean(field(row, "description")),
                     skills: of_it.map(|skill| SkillFact { name: skill.name.clone(), description: told(skill) }).collect(),
-                    servers: declarations.load(lane, Path::new(&clean(field(row, "root")))).servers.into_iter().map(|server| server.key).collect(),
+                    servers: declarations.load(lane, Path::new(&root)).servers.into_iter().map(|server| server.key).collect(),
+                    hooks: crate::hooks::plugin_hook_events(Path::new(&root)),
                     id,
                 }
             });

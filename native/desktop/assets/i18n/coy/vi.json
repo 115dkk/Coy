@@ -81,6 +81,7 @@
   "Preparing a proposal…": "Đang chuẩn bị đề xuất…",
   "See the proposal": "Xem đề xuất",
   "The agents that come with the plugin always have it.": "Các agent đi kèm plugin luôn có plugin này.",
+  "Its hooks run only for the agents that have it.": "Các hook của plugin cũng chỉ chạy với những agent có plugin này.",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "Đề xuất này dựa trên chức năng của từng plugin và vai trò của từng agent. Sau khi áp dụng, đề xuất có hiệu lực với các cuộc trò chuyện mới.",
   "The answer of the model could not be used.": "Không thể dùng câu trả lời của mô hình.",
   "The model did not answer in time.": "Mô hình không phản hồi kịp thời.",

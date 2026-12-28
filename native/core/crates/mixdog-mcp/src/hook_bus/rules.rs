@@ -100,18 +100,21 @@ pub fn shell_count_for(handler: &HookHandler) -> String {
             if raw.get("args").is_some_and(|a| !a.is_null() && a.as_bool() != Some(false)) {
                 return "exec".to_owned();
             }
-            match raw.get("shell").and_then(Value::as_str) {
-                Some(shell @ ("powershell" | "bash")) => shell.to_owned(),
-                _ => default_shell_kind().to_owned(),
-            }
+            shell_kind(handler).to_owned()
         }
         Some(other) => other.to_owned(),
         None => "unknown".to_owned(),
     }
 }
 
-pub fn default_shell_kind() -> &'static str {
-    if cfg!(windows) { "powershell" } else { "bash" }
+/// The shell a handler's line is written for. Claude Code means bash where none is named, on Windows too; a line of the person's
+/// own has always gone to PowerShell there.
+pub fn shell_kind(handler: &HookHandler) -> &str {
+    match handler.raw.get("shell").and_then(Value::as_str) {
+        Some(shell @ ("powershell" | "bash")) => shell,
+        _ if cfg!(windows) && !handler.claude => "powershell",
+        _ => "bash",
+    }
 }
 
 /// The legacy rule list of a parsed document: an array, or `toolBefore` / `beforeTool` /

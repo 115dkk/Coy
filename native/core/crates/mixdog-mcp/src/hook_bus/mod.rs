@@ -81,13 +81,15 @@ pub struct HookCommon {
     /// The session's provider and model now, which `PreToolUse` names: a session changes them between turns.
     pub provider: Option<String>,
     pub model: Option<String>,
-    /// Plugin hooks follow the model, not the agent's allotment or a user's slash command.
-    pub other_models_plugins: Vec<String>,
+    /// The agent the session works as; `None` for a conversation with a person.
+    pub agent: Option<String>,
+    /// The plugins that the session goes without, whose hooks do not run for it: other agents or other models have them.
+    pub absent_plugins: Vec<String>,
 }
 
 impl HookCommon {
     fn has_plugin(&self, plugin: Option<&String>) -> bool {
-        plugin.is_none_or(|id| !self.other_models_plugins.contains(id))
+        plugin.is_none_or(|id| !self.absent_plugins.contains(id))
     }
 
     fn allows(&self, handler: &HookHandler) -> bool {
@@ -278,6 +280,9 @@ fn base_payload(event: &str, session_id: &str, cwd: &Path, common: &HookCommon) 
     }
     if let Some(effort) = common.effort.as_ref().filter(|e| !e.is_null()) {
         payload.insert("effort".into(), effort.clone());
+    }
+    if let Some(agent) = &common.agent {
+        payload.insert("agent_type".into(), json!(agent));
     }
     payload
 }

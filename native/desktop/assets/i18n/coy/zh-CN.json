@@ -80,6 +80,7 @@
   "Preparing a proposal…": "正在准备分配方案…",
   "See the proposal": "查看分配方案",
   "The agents that come with the plugin always have it.": "插件自带的代理始终可以使用该插件。",
+  "Its hooks run only for the agents that have it.": "插件的钩子也只对可以使用该插件的代理生效。",
   "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.": "此方案根据插件的功能和代理的职责生成。应用后，从新对话开始生效。",
   "The answer of the model could not be used.": "无法使用模型的回答。",
   "The model did not answer in time.": "模型未在规定时间内响应。",
