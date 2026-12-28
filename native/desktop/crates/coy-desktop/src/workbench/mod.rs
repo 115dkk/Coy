@@ -105,6 +105,13 @@ pub fn open(folder: &Folder, open: Open, window: &mut Window, cx: &mut App) {
     later(window, cx, move |workbench, window, cx| workbench.open(&folder, open, window, cx));
 }
 
+/// Brings a tab of an agent to the front, with the keys in its page.
+pub fn open_agents_tab(tab: &str, window: &mut Window, cx: &mut App) {
+    if let Some(folder) = here(cx).filter(|_| page::agents::known(tab, cx).is_some()) {
+        open(&folder, Open::keep(page::agents::key(tab)), window, cx);
+    }
+}
+
 /// A file or a folder is called something else now, or lies elsewhere: the documents about it go along.
 pub fn renamed(folder: &Folder, from: &FilePath, to: &FilePath, window: &mut Window, cx: &mut App) {
     let (folder, from, to) = (folder.id(), from.clone(), to.clone());

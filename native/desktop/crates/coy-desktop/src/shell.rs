@@ -20,7 +20,7 @@ use gpui_kit::*;
 use mixdog_app_server_client::{ClientError, engine::Client};
 use mixdog_protocol::{ThreadSummary, ToolApprovalDecision};
 
-use crate::approval::{self, PlateIcon};
+use crate::approval::{self, Act, PlateIcon};
 use crate::attachments::{self, Prompt};
 use crate::auto_mode;
 use crate::automations::AutomationsView;
@@ -1904,7 +1904,7 @@ impl Shell {
         let plate = approval::plate(&strings, approval);
         let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
             let approval = approval.clone();
-            let decision = choice.decision.clone();
+            let act = choice.act.clone();
             div()
                 .id(("approval-choice", index))
                 .h(px(30.))
@@ -1923,14 +1923,17 @@ impl Shell {
                 })
                 .map(|button| {
                     if can_answer {
-                        button.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| this.answer(&approval, decision.clone(), None, window, cx)))
+                        button.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| match &act {
+                            Act::Answer(decision) => this.answer(&approval, decision.clone(), None, window, cx),
+                            Act::Open(tab) => workbench::open_agents_tab(tab, window, cx),
+                        }))
                     } else {
                         button.opacity(0.6)
                     }
                 })
                 .child(choice.label)
         });
-        let preview = approval.target.clone();
+        let preview = approval::preview(approval);
         v_flex()
             .w_full()
             .p(px(16.))
@@ -1964,6 +1967,7 @@ impl Shell {
                                 PlateIcon::Plug => Icon::new(gpui_kit::assets::IconName::Plug),
                                 PlateIcon::Phone => Icon::new(gpui_kit::assets::IconName::Smartphone),
                                 PlateIcon::Setup => Icon::new(gpui_kit::assets::IconName::Wrench),
+                                PlateIcon::Page => Icon::new(IconName::Globe),
                             };
                             frame.child(
                                 h_flex()

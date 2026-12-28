@@ -66,7 +66,7 @@ pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolC
 use sent_files::Deliveries;
 pub use sent_files::{Door, FileAct, FileFailure, SentCard, SentFile, Standing, WaitsFor};
 use sessions::Pending;
-pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, HandedBack, Lane, Question, Queued, Route};
+pub use sessions::{Activity, Approval, ApprovalKind, Choice, ContextUse, FromPage, HandOver, HandedBack, Lane, Question, Queued, Route};
 pub use step_list::{AgentSteps, HowFar, Pace, STANDS_STILL, Step, StepCount, StepList, StepPhase, StepState, Steps, Stillness};
 use ultracode::Runs;
 pub use ultracode::{

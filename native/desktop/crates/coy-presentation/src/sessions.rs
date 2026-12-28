@@ -229,6 +229,57 @@ pub enum ApprovalKind {
 /// The lasting choices in the order in which a card prefers them (`LASTING_ORDER`): it offers the first that the request has.
 const LASTING_ORDER: [ApprovalRemember; 3] = [ApprovalRemember::Always, ApprovalRemember::Agent, ApprovalRemember::Session];
 
+/// A step that the person does themselves, in a page or a window (`handoff_user`). What it is the agent says ([`Approval::reason`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HandOver {
+    /// `browser` or `computer`.
+    pub surface: String,
+    /// The agent's tab that it is in, by the core's name for it.
+    pub tab: Option<String>,
+    /// The agent would have a password or a code typed into a card. Coy has it typed into the page.
+    pub secret: bool,
+}
+
+impl HandOver {
+    fn read(body: &Json) -> Option<HandOver> {
+        let kind = body["kind"].as_str().filter(|kind| ["takeover", "secret"].contains(kind))?;
+        let about = &body[kind];
+        let text = |key: &str| about[key].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        Some(HandOver { surface: text("surface").unwrap_or_default(), tab: text("tab"), secret: kind == "secret" })
+    }
+}
+
+/// What an agent is about to send from a page of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FromPage {
+    pub payment: bool,
+    pub uploads: bool,
+    /// The title of the page, and its address without what follows the path.
+    pub title: Option<String>,
+    pub address: Option<String>,
+    /// The button that is pressed, as the page names it.
+    pub button: Option<String>,
+    /// The fields of the form with what is in them, and the files.
+    pub sends: Vec<(String, String)>,
+}
+
+impl FromPage {
+    fn read(body: &Json) -> FromPage {
+        let text = |key: &str| body[key].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let pair = |item: &Json, [name, value]: [&str; 2]| Some((item[name].as_str()?.to_owned(), item[value].as_str()?.to_owned()));
+        let all = |key: &str, names: [&'static str; 2]| body[key].as_array().into_iter().flatten().filter_map(|item| pair(item, names)).collect::<Vec<_>>();
+        let files = all("files", ["name", "path"]);
+        FromPage {
+            payment: body["payment"] == true,
+            uploads: !files.is_empty(),
+            title: text("pageTitle"),
+            address: text("url"),
+            button: text("target"),
+            sends: all("formFields", ["label", "value"]).into_iter().chain(files).collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Approval {
     pub id: RequestId,
@@ -240,6 +291,8 @@ pub struct Approval {
     pub folder: Option<String>,
     /// The name of the phone that the files of `target` are for.
     pub phone: Option<String>,
+    pub hand_over: Option<HandOver>,
+    pub from_page: Option<FromPage>,
     /// The remember scopes the request offers beyond answering once.
     pub remember: Vec<ApprovalRemember>,
     pub can_answer: bool,
@@ -308,13 +361,20 @@ impl Approval {
             .flatten()
             .filter_map(|scope| ApprovalRemember::deserialize(scope).ok())
             .filter(|scope| *scope != ApprovalRemember::Once)
+            // A page's request has no list of them, and says whether an answer can hold for the conversation.
+            .chain((body["remember"]["session"] == true).then_some(ApprovalRemember::Session))
             .collect();
+        let hand_over = matches!(kind, ApprovalKind::Tool { kind: ToolApprovalKind::HumanGate, .. }).then(|| HandOver::read(body)).flatten();
+        let from_page = matches!(kind, ApprovalKind::Browser { .. }).then(|| FromPage::read(body));
+        let asked = || ["takeover", "secret"].into_iter().find_map(|kind| body[kind]["instructions"].as_str()).map(str::to_owned);
         Some(Self {
             id: request.id().clone(),
             envelope: envelope.clone(),
             kind,
-            reason: text("reason"),
+            reason: text("reason").or_else(asked),
             target: text("target").or_else(|| arg("command")).or_else(|| files(&body["args"])),
+            hand_over,
+            from_page,
             folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),
             phone: arg("phone").filter(|phone| !phone.is_empty()),
             remember,
