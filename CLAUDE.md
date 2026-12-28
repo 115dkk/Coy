@@ -46,6 +46,17 @@ A newer Coy opens the home of every version from 0.1.0 on, and the version befor
 A finding is a loss for somebody who updates: repair it, also when it came with upstream. Only a change that is meant goes into
 `scripts/update-changes.json`, and its pull request has a `!` in the title.
 
+On the phone, repair a loss on opening an old record. When today's writes need a record, use the new store in the
+script and include its answer in `says`. Run the command for the side that changed, replacing `0.14.0` with the last
+published version, not the one being made:
+
+- In `native/phone/android`: `./gradlew :app:testDebugUnitTest --tests '*KeptTest' -PkeptAfter=0.14.0`
+- In `native/phone`: `COY_KEPT_AFTER=0.14.0 cargo test -p coy-phone-core --locked --test kept`
+
+Review `kept/after-<version>` and include it with the change. A second recording between releases replaces the first.
+Leave earlier folders alone and run the tests again without the recording option. `@files@` in a picture's address
+stands for the app's private files folder on the phone that opens it.
+
 ## Before pushing a change to the Rust core
 
 The checks that pull-request CI runs on a core change and that a narrower local run tends to miss:

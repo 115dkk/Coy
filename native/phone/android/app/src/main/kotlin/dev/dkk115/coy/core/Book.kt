@@ -101,7 +101,7 @@ class RustBook(
 
     override fun way(one: Paired): Way = { observer ->
         withContext(disk) {
-            val then = marks.getString(one.association, null)
+            val then = markOf(one.association)
             val now = key.mark()
             // The computer would take a stranger's key for a phone that it has removed, and that is not what happened.
             if (then != null && now != null && then != now) throw ReachFailure.Key(PhoneKey.GONE)
@@ -130,7 +130,7 @@ class RustBook(
                     try {
                         val host = association.host()
                         book.add(association)
-                        marks.edit(commit = true) { putString(host.id, mark) }
+                        remember(host.id, mark)
                         // The name that the person gave it before is still its name.
                         book.list().find { it.id == host.id }?.paired() ?: host.paired()
                     } catch (failure: ReachFailure) {
@@ -142,6 +142,10 @@ class RustBook(
             override fun cancel() = pairing.cancel()
         }
     }
+
+    internal fun markOf(association: String) = marks.getString(association, null)
+
+    internal fun remember(association: String, mark: String) = marks.edit(commit = true) { putString(association, mark) }
 
     private fun Host.paired() = Paired(
         id = digest,

@@ -83,6 +83,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.UUID
 import kotlin.time.Duration.Companion.minutes
 
 /** What lives as long as the app does: the connections, and what the person has typed and sent. */
@@ -91,6 +92,9 @@ open class CoyApp : Application() {
     private val note = { words: String -> Unit.also { Log.w("Coy", words) } }
     val network by lazy { LocalNetwork(this) }
     private val passed by lazy { getSharedPreferences("files", MODE_PRIVATE) }
+    protected open fun now() = System.currentTimeMillis()
+    protected open fun uuid(): UUID = UUID.randomUUID()
+
     val sources by lazy { Sources(this, filesDir.resolve("outgoing")) }
 
     /** Where files land: a folder that the person has chosen, or `Download/Coy`. */
@@ -114,20 +118,22 @@ open class CoyApp : Application() {
         Porter(cores, sources, passed, toComputers, scope, { computers.started() }, onLost = { computer, files -> fileTeller.lost(computer, files) })
     }
     private val connections by lazy { book() }
-    val computers by lazy { Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note) }
+    val computers by lazy {
+        Computers(connections, cores, getSharedPreferences("computers", MODE_PRIVATE), scope, Remembered(filesDir.resolve("known")), note, ::now)
+    }
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
     val putAway by lazy { PutAway(cores, scope) }
     val finder by lazy { Finder(cores, scope) }
     val models by lazy { Models(getSharedPreferences("models", MODE_PRIVATE), cores, scope) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
-    val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
-    private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope) }
+    val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, now = ::now, porter = porter, uuid = ::uuid) }
+    private val attachments by lazy { Attachments(filesDir, contentResolver, cores, porter, outbox, scope, uuid = ::uuid) }
     val attaching: Attaching by lazy { attachments }
 
     /** Pictures as small as they are shown. A test has them read at once. */
     open val shots by lazy { Shots(fetch = { smallPicture(it) }) }
-    val lastTalks by lazy { LastTalks(getSharedPreferences("talks", MODE_PRIVATE)) }
+    val lastTalks by lazy { LastTalks(getSharedPreferences("talks", MODE_PRIVATE), ::now) }
     val looks by lazy { Looks(this) }
     open val updates by lazy {
         Updates(

@@ -17,9 +17,14 @@ A rule in a document does not do that. Most of the core is upstream's, comes in 
 5. **A change that is meant stands in `scripts/update-changes.json`** with the last version before it, the path of the answer and the reason. It holds for homes from before that version alone. Whoever writes a line there has decided that people lose or see changed what the line says, and the pull request says so in its title with a `!`.
 6. **When.** In a pull request that changes the core (`core-entry` in `ci.yml`, on Linux) and in every release on both systems, before anything is published.
 
+## Amendment, 2026-12-28: the phone
+
+The phone can now renew itself (ADR 0050). Android will not replace an APK with one signed by another key, and CI's emulator cannot run the released arm64 APK. So here we keep records. `KeptTest` and the phone library's `tests/kept.rs` use the stores, save what they wrote and ask what they hold. Each recorded home is opened afresh and must say at least what it said before. The tests also compare the files, keys and types written today with the newest record, so it cannot quietly age. Two records made after the same release are one: only the later one can reach a phone.
+
 ## What it does not see
 
-- The desktop's own files (its preferences, drafts and the open tabs) and the phone's. Their formats have tests beside them.
+- The desktop's own files (its preferences, drafts and the open tabs). Their formats have tests beside them.
+- On the phone, what the script never uses, Android's Keystore and grants to read other apps' files, and what a real installation or a return to an older APK would do.
 - A part of the home that no question without parameters tells of, such as memory's database or the media library.
 - That a conversation reads well: the text and the state are compared, not the screen.
 - Losses that take time, for instance what a clearing up after 30 days takes along.

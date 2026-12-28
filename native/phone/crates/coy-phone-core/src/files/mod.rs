@@ -318,8 +318,13 @@ impl Files {
     /// away, nor when it has too much to do, nor when the app ends. The same id again is the same file. The only error is an id that
     /// [`new_file_id`] did not make.
     pub fn send(&self, file: NewFile) -> Result<(), PhoneError> {
+        self.send_at(file, now_ms())
+    }
+
+    /// Like [`Self::send`], with the time of the share in epoch milliseconds.
+    pub fn send_at(&self, file: NewFile, at: u64) -> Result<(), PhoneError> {
         let id: OfferId = file.id.parse().map_err(|error: &str| PhoneError::Refused { code: Some("invalidId".into()), message: error.into() })?;
-        self.shared.with(|table| table.send(id, file, now_ms()));
+        self.shared.with(|table| table.send(id, file, at));
         self.shared.wake.notify_one();
         Ok(())
     }

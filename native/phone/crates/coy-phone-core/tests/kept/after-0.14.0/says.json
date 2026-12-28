@@ -1,0 +1,102 @@
+{
+  "computers": [
+    {
+      "id": "01010101010101010101010101010101",
+      "digest": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
+      "name": "Kitchen",
+      "original": "Computer 1",
+      "paired": 100,
+      "online": null,
+      "ways": [],
+      "addresses": []
+    },
+    {
+      "id": "02020202020202020202020202020202",
+      "digest": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+      "name": "Studio",
+      "original": "Computer 2",
+      "paired": 100,
+      "online": 200,
+      "ways": [
+        {
+          "address": "192.0.2.1:4000",
+          "kind": "home"
+        }
+      ],
+      "addresses": [
+        {
+          "endpoint": "192.0.2.1:4000",
+          "last_worked": 200
+        }
+      ]
+    }
+  ],
+  "transfers": [
+    {
+      "id": "05050505050505050505050505050505",
+      "way": "toComputer",
+      "name": "gone",
+      "size": 0,
+      "from": {
+        "kind": "person"
+      },
+      "note": "Garden",
+      "session": null,
+      "state": "Failed",
+      "why": "unreadable",
+      "told": true,
+      "held": 0,
+      "place": null,
+      "at": 1800000000005,
+      "changed": 1800000000005
+    },
+    {
+      "id": "04040404040404040404040404040404",
+      "way": "toComputer",
+      "name": "names.csv",
+      "size": 24,
+      "from": {
+        "kind": "person"
+      },
+      "note": "Garden",
+      "session": null,
+      "state": "Paused",
+      "why": null,
+      "told": false,
+      "held": 0,
+      "place": null,
+      "at": 1800000000004,
+      "changed": 1800000000004
+    },
+    {
+      "id": "03030303030303030303030303030303",
+      "way": "toComputer",
+      "name": "trees.txt",
+      "size": 24,
+      "from": {
+        "kind": "person"
+      },
+      "note": "Garden",
+      "session": "plants",
+      "state": "Unheard",
+      "why": null,
+      "told": false,
+      "held": 0,
+      "place": null,
+      "at": 1800000000003,
+      "changed": 1800000000003
+    }
+  ],
+  "receiving": {
+    "held": 3,
+    "facts": {
+      "size": 6,
+      "stamp": "1"
+    },
+    "bytes": [
+      97,
+      98,
+      99
+    ]
+  }
+}
