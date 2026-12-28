@@ -1223,3 +1223,108 @@ impl From<core::Change> for Change {
         Self { path: change.path, cut: change.cut, hunks: change.hunks.into_iter().map(hunk).collect() }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Became {
+    Added,
+    Changed,
+    Deleted,
+    Renamed,
+}
+
+/// A file that has changed. `added` and `removed` count its lines.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangedFile {
+    pub path: String,
+    /// What it was called before.
+    pub before: Option<String>,
+    pub became: Became,
+    pub added: u64,
+    pub removed: u64,
+    pub binary: bool,
+    /// The person has taken the change back.
+    pub undone: bool,
+}
+
+/// What a turn changed, at its end. Only with a checkpoint can the core give its patches or take it back.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TurnChanges {
+    pub checkpoint: Option<String>,
+    pub files: Vec<ChangedFile>,
+    pub can_undo: bool,
+    pub can_reapply: bool,
+}
+
+impl From<core::ChangedFile> for ChangedFile {
+    fn from(file: core::ChangedFile) -> Self {
+        let became = match file.became {
+            core::Became::Added => Became::Added,
+            core::Became::Changed => Became::Changed,
+            core::Became::Deleted => Became::Deleted,
+            core::Became::Renamed => Became::Renamed,
+        };
+        Self { path: file.path, before: file.before, became, added: file.added, removed: file.removed, binary: file.binary, undone: file.undone }
+    }
+}
+
+impl From<core::TurnChanges> for TurnChanges {
+    fn from(changes: core::TurnChanges) -> Self {
+        Self {
+            checkpoint: changes.checkpoint,
+            files: changes.files.into_iter().map(Into::into).collect(),
+            can_undo: changes.can_undo,
+            can_reapply: changes.can_reapply,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProjectChanges {
+    pub branch: Option<String>,
+    pub files: Vec<ChangedFile>,
+    pub left_out: u64,
+}
+
+impl From<core::ProjectChanges> for ProjectChanges {
+    fn from(changes: core::ProjectChanges) -> Self {
+        Self { branch: changes.branch, files: changes.files.into_iter().map(Into::into).collect(), left_out: changes.left_out }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ChangesOf {
+    Turn { session: String, checkpoint: String },
+    Project { session: String },
+}
+
+impl From<ChangesOf> for core::ChangesOf {
+    fn from(of: ChangesOf) -> Self {
+        match of {
+            ChangesOf::Turn { session, checkpoint } => Self::Turn { session, checkpoint },
+            ChangesOf::Project { session } => Self::Project { session },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UndoTold {
+    pub done: bool,
+    pub says: Option<crate::Say>,
+    pub why: Option<crate::Say>,
+    pub files: Vec<String>,
+    pub reasons: Vec<crate::Say>,
+    pub note: Option<crate::Say>,
+}
+
+impl From<core::UndoTold> for UndoTold {
+    fn from(told: core::UndoTold) -> Self {
+        Self {
+            done: told.done,
+            says: told.says.map(Into::into),
+            why: told.why.map(Into::into),
+            files: told.files,
+            reasons: told.reasons.into_iter().map(Into::into).collect(),
+            note: told.note.map(Into::into),
+        }
+    }
+}

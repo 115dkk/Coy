@@ -65,6 +65,13 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     "app/subscribe" => json!({ "subscription": subscription }),
                     "ultracode/list" => json!({"runs":[]}),
                     "thread/list" => json!({ "data": [session()] }),
+                    "git/status" => json!({"repository":true, "branch":"main", "files":[{"path":"a.txt", "untracked":true, "additions":1}]}),
+                    "git/diff" => json!("@@ -0,0 +1 @@\n+first\n"),
+                    "review/diff/get" if call["params"]["patch"] == true => json!({"patch":"@@ -7 +7 @@\n-old\n+new\n"}),
+                    "review/diff/get" => json!({"status":"ready", "revision":1, "canReapply":true}),
+                    "thread/reapplyTurnChanges" => json!({"undoResult":{"status":"unchanged", "outcomes":[
+                        {"path":"a.txt", "status":"left_untouched_changed_after_turn"}
+                    ]}}),
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
                     other => panic!("{other}"),
                 };
@@ -140,6 +147,60 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
         phone.send("a".into(), Message { files: vec![], name: mixdog_app_server_client::engine::new_op_id(), text: "late".into() }).await,
         Err(PhoneFailure::Closed)
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_names_its_files_and_offers_both_ways_when_one_was_taken_back() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    let files = json!([
+        { "path": "/w/a", "oldPath": "/w/b", "status": "R", "additions": 2, "deletions": 1, "state": "reverted" },
+        { "path": "/work/c", "status": "D", "additions": 0, "deletions": 0, "binary": true }
+    ]);
+    let items = json!([{
+        "type": "turnEnd", "id": "e", "status": "done", "elapsedMs": 42, "checkpointId": "cp", "changes": { "root": "/w", "files": files }
+    }]);
+    let (_conn, answering) = core(&net, items).await;
+    phone.open_conversation("a".into()).await.unwrap();
+    until(&told, "the turn's files", |update| {
+        let PhoneUpdate::Conversation { edits, .. } = update else { return false };
+        let [RowEdit::Splice { insert, .. }] = &edits[..] else { return false };
+        let RowContent::TurnEnd { changes: Some(changes), .. } = &insert[0].content else { panic!("{insert:?}") };
+        assert_eq!(changes.checkpoint.as_deref(), Some("cp"));
+        assert!(changes.can_undo && changes.can_reapply);
+        let [one, two] = &changes.files[..] else { panic!("{changes:?}") };
+        assert_eq!((one.path.as_str(), one.before.as_deref(), one.became), ("a", Some("b"), Became::Renamed));
+        assert_eq!((one.added, one.removed, one.undone), (2, 1, true));
+        assert_eq!((two.path.as_str(), two.became, two.binary, two.undone), ("/work/c", Became::Deleted, true, false));
+        true
+    });
+    answering.abort();
+    phone.disconnect().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_binding_carries_both_patches_and_why_reapplying_left_a_file_alone() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    let (_conn, answering) = core(&net, json!([])).await;
+    until(&told, "the list", |update| matches!(update, PhoneUpdate::Sessions { known: true, .. }));
+    let project = phone.project_changes("a".into()).await.unwrap().unwrap();
+    assert_eq!(project.branch.as_deref(), Some("main"));
+    assert_eq!(project.files[0].became, Became::Added);
+    let change = phone.change_of(ChangesOf::Project { session: "a".into() }, "a.txt".into()).await.unwrap().unwrap();
+    assert_eq!(change.hunks[0].lines[0].text, "first");
+    let turn = ChangesOf::Turn { session: "a".into(), checkpoint: "cp".into() };
+    let change = phone.change_of(turn, "a.txt".into()).await.unwrap().unwrap();
+    assert_eq!(change.hunks[0].lines[0].old, Some(7));
+    let result = phone.undo_changes("a".into(), "cp".into(), true).await.unwrap();
+    assert!(!result.done);
+    assert_eq!(result.files, ["a.txt"]);
+    assert_eq!(result.reasons[0].text, "changed after the undo");
+    let says = result.says.unwrap();
+    assert_eq!(says.text, "Nothing was reapplied, and {{count}} files were left as they are");
+    assert_eq!(says.given["count"], "1");
+    answering.abort();
+    phone.disconnect().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

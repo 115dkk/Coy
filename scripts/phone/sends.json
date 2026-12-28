@@ -61,6 +61,8 @@
     "files/offer": ["id", "name", "note", "opId", "size", "stamp", "threadId"],
     "files/pause": ["id", "opId"],
     "files/resume": ["id", "opId"],
+    "git/diff": ["cwd", "path", "staged", "untracked", "worktreeOnly"],
+    "git/status": ["cwd"],
     "initialize": [
       "capabilities",
       "capabilities.approvalsInbox",
@@ -116,6 +118,7 @@
     "plugins/setPluginEnabled": ["enabled", "opId", "plugin"],
     "plugins/updatePlugin": ["opId", "plugin"],
     "project/list": [],
+    "review/diff/get": ["checkpointId", "patch", "path", "scope", "threadId"],
     "route/set": [
       "opId",
       "threadId",
@@ -187,6 +190,8 @@
     "thread/quotaResume/cancel": ["opId", "threadId"],
     "thread/quotaResume/schedule": ["opId", "threadId"],
     "thread/read": ["threadId", "window", "window.lastItems"],
+    "thread/reapplyTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
+    "thread/revertTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
     "thread/search": ["query"],
     "thread/resume": [
       "resumeFrom",

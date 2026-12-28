@@ -28,10 +28,11 @@ pub use files::{
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
-    FileRefusal, Found, FoundSession, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork,
-    Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit,
-    Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Asks, Became, Change, ChangeLine, ChangedFile, ChangesOf, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState,
+    CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
+    NoWay, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question,
+    QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart,
+    TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -268,6 +269,24 @@ impl CoreConnection {
         let connection = self.connection.clone();
         let sessions = run(async move { connection.search(&words).await }).await?;
         Ok(sessions.into_iter().map(Into::into).collect())
+    }
+
+    /// What has changed since the last commit in this session's folder.
+    pub async fn project_changes(&self, session: String) -> Result<Option<ProjectChanges>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.project_changes(&session).await }).await?.map(Into::into))
+    }
+
+    /// The lines of a file's change, when there is a patch to show.
+    pub async fn change_of(&self, of: ChangesOf, path: String) -> Result<Option<Change>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.change_of(&of.into(), &path).await }).await?.map(Into::into))
+    }
+
+    /// Takes back the turn's changes to files, or makes them again.
+    pub async fn undo_changes(&self, session: String, checkpoint: String, again: bool) -> Result<UndoTold, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.undo_changes(&session, &checkpoint, again).await }).await?.into())
     }
 
     /// The skills that a message can name here, without the dollar sign.

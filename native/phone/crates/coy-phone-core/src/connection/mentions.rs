@@ -136,7 +136,7 @@ fn works_in(session: &ThreadSummary) -> Option<String> {
 }
 
 impl Place {
-    async fn project(&self, inner: &Inner) -> Result<Option<String>, PhoneError> {
+    pub(super) async fn project(&self, inner: &Inner) -> Result<Option<String>, PhoneError> {
         match self {
             Self::Folder(path) => Ok(path.clone()),
             Self::Session(id) => {

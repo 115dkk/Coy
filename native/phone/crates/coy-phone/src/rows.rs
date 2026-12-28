@@ -53,7 +53,7 @@ pub enum RowContent {
     /// `transfer`. Of the files of another phone the core tells this one nothing more. `phone`: its name, when it is known.
     Sent { here: bool, phone: Option<String>, files: Vec<SentFile> },
     /// The end of a turn, and how long it worked.
-    TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changed_files: u32, failure: Option<Failure> },
+    TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changes: Option<crate::TurnChanges>, failure: Option<Failure> },
     /// The conversation before this was summed up to make room.
     Compacted { running: bool, failed: bool },
     /// The session goes on with another model.
@@ -193,7 +193,7 @@ impl RowContent {
             Row::AgentMessage { text, .. } => Self::Reply { text: text.clone() },
             Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
             Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),
-            Row::TurnEnd { status, elapsed_ms, tool_count, changes, failure, .. } => Self::TurnEnd {
+            Row::TurnEnd { status, elapsed_ms, tool_count, checkpoint_id, changes, failure, .. } => Self::TurnEnd {
                 ending: match status {
                     TurnEndStatus::Done => Ending::Done,
                     TurnEndStatus::Cancelled => Ending::Stopped,
@@ -201,7 +201,7 @@ impl RowContent {
                 },
                 worked_ms: *elapsed_ms,
                 tools: *tool_count,
-                changed_files: changes.as_ref().map_or(0, |changes| u32::try_from(changes.files.len()).unwrap_or(u32::MAX)),
+                changes: changes.as_ref().map(|files| coy_phone_core::TurnChanges::of(files, checkpoint_id.clone()).into()),
                 failure: failure.as_deref().map(|failure| Failure::of(failure, names)),
             },
             Row::ContextCompaction { status, .. } => {

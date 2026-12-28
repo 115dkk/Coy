@@ -32,6 +32,7 @@ use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
+pub(crate) mod changes;
 mod find;
 mod mentions;
 mod ways;
@@ -68,6 +69,7 @@ pub(crate) const METHODS: &[&str] = &[
 // A refusal leaves a new task on the host's default route. See the scripted new-task test. A host that knows no files has none to list,
 // and what is asked of it about one fails alone. One that does not say what is left at a provider has nothing shown of it, and without its
 // settings the person is warned as if it compacted. A way on that it does not have is not offered once it has said so.
+// An older core can still name changed files without supplying their patches or taking them back.
 #[cfg(test)]
 const OPTIONAL_METHODS: &[&str] = &[
     "agent/deleteAgentDefinition",
@@ -94,6 +96,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "config/value/write",
     "feed/subscribe",
     "feed/unsubscribe",
+    "git/diff",
+    "git/status",
     "instructions/deletePromptLayer",
     "instructions/deleteSystemRule",
     "instructions/getHarnessMeta",
@@ -117,6 +121,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/setPluginEnabled",
     "plugins/updatePlugin",
+    "review/diff/get",
     "search/start",
     "search/stop",
     "search/update",
@@ -136,6 +141,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/compact/start",
     "thread/name/set",
     "thread/read",
+    "thread/reapplyTurnChanges",
+    "thread/revertTurnChanges",
     "thread/search",
     "thread/setOutputStyle",
     "thread/startingContext",
@@ -215,6 +222,9 @@ const ERRORS: &[&str] = &[
     "methodNotFound",
     "permissionDenied",
     "threadNotFound",
+    "preconditionFailed",
+    "invalidParams",
+    "itemTooLarge",
 ];
 
 /// How many sessions one call reads. The core ends a page early that would grow too large.
@@ -1482,8 +1492,7 @@ mod tests {
                 let name = row["method"].as_str().unwrap();
                 // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
                 // tones).
-                let desktop =
-                    matches!(name, "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared");
+                let desktop = matches!(name, "search/completed" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared");
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }

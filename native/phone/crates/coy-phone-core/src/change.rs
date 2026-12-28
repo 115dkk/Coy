@@ -83,19 +83,21 @@ fn position(header: &str) -> Option<(u32, u32)> {
     Some((old, new))
 }
 
-fn patch(text: &str, fallback: &str) -> Option<Change> {
+fn patch(text: &str, fallback: &str, single: bool) -> Option<Change> {
     let mut preview = Preview::default();
     let mut lines = text.lines().peekable();
     let mut path = fallback;
     let mut inside = false;
     while let Some(line) = lines.next() {
-        if let Some(file) =
-            line.strip_prefix("*** Update File: ").or_else(|| line.strip_prefix("*** Add File: ")).or_else(|| line.strip_prefix("*** Delete File: "))
+        if !single
+            && let Some(file) =
+                line.strip_prefix("*** Update File: ").or_else(|| line.strip_prefix("*** Add File: ")).or_else(|| line.strip_prefix("*** Delete File: "))
         {
             path = file.trim();
             inside = true;
             preview.begin(None);
-        } else if let Some(old) = line.strip_prefix("--- ")
+        } else if !single
+            && let Some(old) = line.strip_prefix("--- ")
             && let Some(new) = lines.peek().and_then(|s| s.strip_prefix("+++ "))
         {
             let file =
@@ -104,8 +106,9 @@ fn patch(text: &str, fallback: &str) -> Option<Change> {
             lines.next();
             inside = false;
         } else if line.starts_with("@@") {
-            inside = true;
-            preview.begin(position(line));
+            let start = position(line);
+            inside = !single || start.is_some();
+            preview.begin(start);
         } else if inside && !path.is_empty() {
             let kind = match line.as_bytes().first() {
                 Some(b'+') => LineKind::Added,
@@ -122,13 +125,18 @@ fn patch(text: &str, fallback: &str) -> Option<Change> {
 }
 
 impl Change {
+    // We already know the name, even when Git quoted it. A removed and an added line can look like a pair of file headers.
+    pub(crate) fn unified(text: &str, path: &str) -> Option<Self> {
+        patch(text, path, true)
+    }
+
     pub(crate) fn read(tool: &str, body: &Value) -> Option<Self> {
         let args = body.get("args").unwrap_or(body);
         let path = ["file_path", "path", "filePath"].iter().find_map(|key| args[key].as_str()).unwrap_or_default();
         if matches!(tool, "apply_patch" | "edit")
             && let Some(text) = args["patch"].as_str()
         {
-            return patch(text, path);
+            return patch(text, path, false);
         }
         if !tool.eq_ignore_ascii_case("edit") || path.is_empty() {
             return None;
