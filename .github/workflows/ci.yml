@@ -991,12 +991,7 @@ jobs:
       # icon in the tray starts a message bus of its own (dbus).
       - name: Install the libraries GPUI links (Linux)
         if: runner.os == 'Linux'
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev dbus && break
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            sleep $((attempt * 10))
-          done
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev dbus
       - name: Read the desktop's Rust toolchain
         id: rust-pin
         run: echo "version=$(sed -n 's/^channel = "\([^" ]*\)"/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
@@ -1120,12 +1115,7 @@ jobs:
       # Linux the system is asked which font has a letter.
       - name: What servo-fonts is built with (Linux)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends pkg-config libfontconfig1-dev libfreetype6-dev && break
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            sleep $((attempt * 10))
-          done
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" pkg-config libfontconfig1-dev libfreetype6-dev
       - name: Tests of the changed servo-fonts
         if: ${{ !cancelled() }}
         run: cargo test -p servo-fonts --locked
@@ -1141,12 +1131,7 @@ jobs:
           node-version: "22"
       - name: Install the libraries that Gecko needs (Linux)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: |
-          for attempt in 1 2 3; do
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libgtk-3-0 libasound2 libdbus-1-3 && break
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            sleep $((attempt * 10))
-          done
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" libgtk-3-0 libasound2 libdbus-1-3
       - name: Download Gecko
         id: gecko
         if: ${{ !cancelled() }}
