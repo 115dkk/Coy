@@ -29,6 +29,8 @@ mixdog-brand = { workspace = true }
 mixdog-rt = { workspace = true }
 mixdog-protocol = { workspace = true }
 mixdog-core-api = { workspace = true }
+# The name of the settings file.
+mixdog-core-files = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-statefile = { workspace = true }
 mixdog-workspace = { workspace = true }

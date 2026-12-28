@@ -12,7 +12,7 @@ A person installs a plugin for its skills and its tools. One of its hooks may co
 2. **A repository is somebody else's programs.** Coy asks once for the folder. Until the person says yes nothing in its hooks files decides anything, not even a rule that allows a call or a switch that turns other hooks off. A no holds too. Waiting for an answer is not an error.
 3. **The project answers for its copies.** A task in a worktree and an agent in an isolated copy read the files where they work. The session says which project they belong to. A path in a tool call cannot choose whose answer counts.
 4. **A switch belongs to a name, not a file position.** The name says whose hook it is, the event and a short digest of the matcher and what is to run, before a path is filled in or a program chosen for this computer. The older rules have names too. A switch stays when a plugin goes away.
-5. **Only a person changes the switches.** They have a section of their own in `config.json`, outside the agent's setup tool. The next event reads the change, even in a conversation already running. A hook that is off takes no other hook's place when two would run the same program.
+5. **Only a person changes the switches.** They have a section of their own in `mixdog-config.json`, outside the agent's setup tool. The next event reads the change, even in a conversation already running. A hook that is off takes no other hook's place when two would run the same program.
 
 ## Considered
 

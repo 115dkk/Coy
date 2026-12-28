@@ -241,8 +241,7 @@ fn read_merges_fast(path: &Path) -> Merges {
 pub(crate) struct NeedsRecovery(PathBuf);
 
 struct CachedControls {
-    config_stamp: ContentStamp,
-    settings_stamp: ContentStamp,
+    stamps: [ContentStamp; 3],
     controls: Arc<Controls>,
 }
 
@@ -251,7 +250,7 @@ struct CachedRegistry {
     entries: Arc<Vec<RegisteredPlugin>>,
 }
 
-/// Content-hashed cache for security-sensitive `config.json` / `settings.json` and racy-safe
+/// Content-hashed cache for the person's settings and the older `config.json` / `settings.json`, and racy-safe
 /// metadata-fingerprinted cache for `plugins/registry.json` so unchanged files skip JSON parsing.
 #[derive(Default)]
 pub(crate) struct SourceCache {
@@ -265,20 +264,17 @@ impl SourceCache {
     }
 
     fn controls(&mut self, data_dir: &Path) -> Arc<Controls> {
-        let (config_stamp, config_bytes) = read_content_stamp(&data_dir.join("config.json"));
-        let (settings_stamp, settings_bytes) = read_content_stamp(&data_dir.join("settings.json"));
+        // Coy writes the first. The others are the person's, by hand, for the projects they trust.
+        let read = [mixdog_core_files::CONFIG_FILE, "config.json", "settings.json"].map(|name| read_content_stamp(&data_dir.join(name)));
+        let stamps = [read[0].0, read[1].0, read[2].0];
         if let Some(cached) = &self.switches
-            && cached.config_stamp.matches(config_stamp)
-            && cached.settings_stamp.matches(settings_stamp)
+            && cached.stamps.iter().zip(stamps).all(|(then, now)| then.matches(now))
         {
             return Arc::clone(&cached.controls);
         }
-        let controls = Arc::new(Controls::read(config_bytes.as_deref(), settings_bytes.as_deref()));
-        if !matches!(config_stamp, ContentStamp::Error) && !matches!(settings_stamp, ContentStamp::Error) {
-            self.switches = Some(CachedControls { config_stamp, settings_stamp, controls: Arc::clone(&controls) });
-        } else {
-            self.switches = None;
-        }
+        let controls = Arc::new(Controls::read(read[0].1.as_deref(), [read[1].1.as_deref(), read[2].1.as_deref()]));
+        let whole = !stamps.iter().any(|stamp| matches!(stamp, ContentStamp::Error));
+        self.switches = whole.then(|| CachedControls { stamps, controls: Arc::clone(&controls) });
         controls
     }
 

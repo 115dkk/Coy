@@ -185,7 +185,7 @@ mod tests {
         let data = dir.path();
         let tokens = mixdog_rt::testing::tokens();
         let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
-        let (config, _) = Config::open(data.join("config.json"), Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
+        let (config, _) = Config::open(data.join(mixdog_core_config::user_data::CONFIG_FILE), Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
         let (announce, mut news) = tokio::sync::mpsc::unbounded_channel();
         config.announce_to(Arc::new(move |method, params| {
             if method == "hooks/changed" {

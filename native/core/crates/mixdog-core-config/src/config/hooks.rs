@@ -78,7 +78,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let t = mixdog_rt::testing::tokens();
         let lanes = crate::config::ConfigLanes { read: t.interactive_io, write: t.durability_io };
-        let file = dir.path().join("config.json");
+        let file = dir.path().join(crate::user_data::CONFIG_FILE);
         let original = json!({"later":1,"off":{"gone":true},"folders":{"/p":{"later":2}}});
         std::fs::write(&file, json!({"hooks":original}).to_string()).unwrap();
         let (config, _) = Config::open(&file, Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();

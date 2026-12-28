@@ -20,12 +20,13 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    pub fn read(config: Option<&[u8]>, settings: Option<&[u8]>) -> Self {
+    /// `settings` is the file that Coy writes; `by_hand` are those in which a person may have listed trusted projects.
+    pub fn read(settings: Option<&[u8]>, by_hand: [Option<&[u8]>; 2]) -> Self {
         let mut trusted = HashSet::new();
-        for bytes in [config, settings].into_iter().flatten() {
+        for bytes in by_hand.into_iter().chain([settings]).flatten() {
             crate::hooks::collect_trusted_projects_bytes(bytes, &mut trusted);
         }
-        let section = config
+        let section = settings
             .and_then(|bytes| mixdog_statefile::parse_json_text(bytes).ok())
             .and_then(|mut doc| doc.get_mut("hooks").map(Value::take))
             .unwrap_or_default();

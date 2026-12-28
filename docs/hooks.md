@@ -43,7 +43,7 @@ A repository can bring programs you did not choose. When a folder has hooks, Coy
 
 Each switch has a name such as `plugin:guard/PreToolUse/78fcb405a6b1`. The first part is `own`, `env` (when `COY_HOOKS_FILE` names the only file), `plugin:` and the plugin id, or `project:` and the project path. Then come the event and twelve hex digits for the matcher, the type and what runs. Coy takes these from the declaration, including `platforms`, before choosing a program or filling in paths. An older `toolBefore` rule has `PreToolUse` and the digest of the rule. Two copies in one source share a switch. Moving a hook, changing its timeout or updating a plugin without changing the command keeps the name. A different command gets a new one.
 
-Coy keeps your choices in `config.json`. A name stays even when you remove its plugin. The agent's setup tool cannot change these settings.
+Coy keeps your choices in `mixdog-config.json`. A name stays even when you remove its plugin. The agent's setup tool cannot change these settings.
 
 ```json
 {
@@ -55,7 +55,7 @@ Coy keeps your choices in `config.json`. A name stays even when you remove its p
 }
 ```
 
-The older way to say yes still works: list the folder in `trustedProjects` in `config.json` or `settings.json`, at the top or inside `hooks`. An explicit answer takes precedence. Forgetting it leaves the older list in effect.
+The older way to say yes still works: list the folder in `trustedProjects` in a `config.json` or `settings.json` beside it, at the top or inside `hooks`. An explicit answer takes precedence. Forgetting it leaves the older list in effect.
 
 ### App Server v2
 

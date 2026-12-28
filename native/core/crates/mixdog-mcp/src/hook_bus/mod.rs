@@ -973,7 +973,7 @@ mod payload_tests {
         assert_eq!(third.action, "deny");
         assert_eq!(third.reason.as_deref(), Some("v3-updated"));
 
-        let switches = dir.path().join("config.json");
+        let switches = dir.path().join(mixdog_core_files::CONFIG_FILE);
         std::fs::write(&switches, r#"{"hooks":{"allOff":true }}"#).unwrap();
         assert!(bus.before_tool(&call).await.is_none());
         std::fs::write(&switches, r#"{"hooks":{"allOff":false}}"#).unwrap();

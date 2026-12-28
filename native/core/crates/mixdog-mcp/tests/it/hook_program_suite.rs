@@ -777,7 +777,7 @@ async fn an_off_hook_does_not_replace_an_equal_one_or_reappear_as_a_fallback_rul
     assert_eq!(list["hooks"].as_array().unwrap().len(), 2);
     let own = list["hooks"][0]["name"].as_str().unwrap();
     let plugin = list["hooks"][1]["name"].as_str().unwrap();
-    let set = |hooks: Value| std::fs::write(data.join("config.json"), json!({"hooks":hooks}).to_string()).unwrap();
+    let set = |hooks: Value| std::fs::write(data.join(mixdog_core_files::CONFIG_FILE), json!({"hooks":hooks}).to_string()).unwrap();
     set(json!({"off":{own:true}}));
     assert!(rig.refusal("s").await.is_some());
     set(json!({"off":{own:true,plugin:true}}));
@@ -820,13 +820,13 @@ async fn a_projects_answer_covers_the_session_subfolder_not_a_tool_chosen_folder
     assert_eq!(changed.load(std::sync::atomic::Ordering::Relaxed), 2);
     for run in [true, false] {
         let settings = json!({"hooks":{"folders":{(project.to_string_lossy()):{"run":run,"known":[]}}}});
-        std::fs::write(rig.dir.path().join("config.json"), settings.to_string()).unwrap();
+        std::fs::write(rig.dir.path().join(mixdog_core_files::CONFIG_FILE), settings.to_string()).unwrap();
         assert_eq!(rig.bus.before_tool(&call).await.is_some(), run);
         let view = listed(&rig, &cwd, &project).await;
         assert_eq!(view["folder"]["answer"], if run { "yes" } else { "no" });
         assert_eq!(view["hooks"][0]["isNew"], run);
     }
-    std::fs::write(rig.dir.path().join("config.json"), "{}").unwrap();
+    std::fs::write(rig.dir.path().join(mixdog_core_files::CONFIG_FILE), "{}").unwrap();
     std::fs::write(rig.dir.path().join("settings.json"), json!({"hooks":{"trustedProjects":[project]}}).to_string()).unwrap();
     let handler = line("test -f checkout && echo copy >&2 && exit 2", "if (Test-Path checkout) { [Console]::Error.Write('copy'); exit 2 }");
     std::fs::write(cwd.join("checkout"), "").unwrap();
@@ -897,7 +897,7 @@ async fn a_prompt_off_is_neither_asked_nor_logged_and_does_not_shadow_an_equal_p
     let common = HookCommon::default();
     let call = ToolCall { session_id: "s", call_id: "c", name: "read", args: &json!({}), cwd: data, common: &common };
     for (off, asked) in [(json!({own:true}), true), (json!({own:true,other:true}), false), (json!({other:true}), true)] {
-        std::fs::write(data.join("config.json"), json!({"hooks":{"off":off}}).to_string()).unwrap();
+        std::fs::write(data.join(mixdog_core_files::CONFIG_FILE), json!({"hooks":{"off":off}}).to_string()).unwrap();
         assert!(bus.before_tool(&call).await.is_none());
         let log = std::mem::take(&mut *calls.0.lock().unwrap());
         assert_eq!(log.len() == 1, !asked, "only the call itself is told: {log:?}");
