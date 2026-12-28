@@ -468,7 +468,7 @@ pub struct BrowserApprovals {
 }
 
 /// URL carried by a card prompt: scheme + host[:port] + path only, never query parameters, fragments, or userinfo.
-fn card_display_url(raw: &str) -> String {
+pub(super) fn card_display_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -636,9 +636,20 @@ impl ApprovalPort for BrowserApprovals {
         }
         if personal_web {
             // No bot owns a standing grant here. Only this conversation can remember the answer.
-            let sends = has_submit_risk(&prompt) || kinds.iter().any(|k| matches!(k, ActionKind::BrowserPost | ActionKind::BrowserUpload));
-            if !sends || settings.allow_all_actions {
+            let judged = call_approvals().is_some_and(|call| call.auto_approved);
+            if kinds.is_empty() || settings.allow_all_actions || (judged && prompt.submit_risk != SubmitRisk::Delete) {
                 return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
+            }
+            if judged {
+                return self.raise(&thread, &facts, &grants, &prompt, &kinds, vec![ApprovalRemember::Once]).await;
+            }
+            // One answer covers all sends except file uploads.
+            let mut kinds = kinds;
+            if kinds.contains(&ActionKind::BrowserPost) || kinds.contains(&ActionKind::BrowserSubmit) {
+                kinds.retain(|k| *k != ActionKind::BrowserPost);
+                if !kinds.contains(&ActionKind::BrowserSubmit) {
+                    kinds.push(ActionKind::BrowserSubmit);
+                }
             }
             facts.agent_id = thread.as_str().to_owned();
             let mut offer = vec![ApprovalRemember::Once];
@@ -930,7 +941,7 @@ mod tests {
             assert!(!rig.ask(local, decided(false, None, None)).await.0);
             if kind == Submit {
                 web.submit_risk = SubmitRisk::Clear;
-                assert!(!rig.ask(web.clone(), decided(false, None, None)).await.0);
+                assert!(rig.ask(web.clone(), decided(false, None, None)).await.0);
             }
             web.submit_risk = SubmitRisk::Uncertain;
             let (shown, result) = rig.ask(web.clone(), decided(true, Some(ApprovalRemember::Session), None)).await;
@@ -942,6 +953,36 @@ mod tests {
             rig.ctx.allow_all.store(true, Ordering::SeqCst);
             assert!(rig.ask(web, decided(false, None, None)).await.0);
         }
+    }
+
+    #[tokio::test]
+    async fn personal_web_only_accepts_a_judgment_for_this_call_and_never_for_payment_or_deletion() {
+        let rig = rig();
+        let web = BrowserApprovalPrompt { page_id: "p1".into(), ..step("sess_coding", &[Post]) };
+        for (auto_approved, payment, risk, asks) in [
+            (true, false, SubmitRisk::Clear, false),
+            (true, true, SubmitRisk::Clear, true),
+            (true, false, SubmitRisk::Delete, true),
+            (false, false, SubmitRisk::Clear, true),
+        ] {
+            let call = CallApprovals { auto_approved, gate: rig.ctx.gate.clone(), call_id: "one".into() };
+            let prompt = BrowserApprovalPrompt { payment, submit_risk: risk, ..web.clone() };
+            let (shown, outcome) = with_call_approvals(call, rig.ask(prompt, decided(false, None, None))).await;
+            assert_eq!((shown, allowed(&outcome)), (asks, !asks));
+        }
+        assert!(rig.ask(web, decided(false, None, None)).await.0);
+    }
+
+    #[tokio::test]
+    async fn personal_web_remembers_posts_submits_and_scripts_together_but_uploads_apart() {
+        let rig = rig();
+        *rig.ctx.life.lock().unwrap() = Some(LIFE.into());
+        let web = |kind| BrowserApprovalPrompt { page_id: "p1".into(), ..step("sess_coding", &[kind]) };
+        assert!(rig.ask(web(Post), decided(true, Some(ApprovalRemember::Session), None)).await.0);
+        let script = BrowserApprovalPrompt { action: "evaluate".into(), submit_risk: SubmitRisk::Uncertain, ..web(Submit) };
+        assert!(!rig.ask(script, decided(false, None, None)).await.0);
+        assert!(!rig.ask(web(Submit), decided(false, None, None)).await.0);
+        assert!(rig.ask(web(Upload), decided(false, None, None)).await.0);
     }
 
     #[tokio::test]
@@ -1638,8 +1679,11 @@ mod tests {
         let rig = rig();
         let scoped = Arc::new(Gate::default());
         scoped.answer(decided(true, None, None));
-        let outcome =
-            with_call_approvals(CallApprovals { gate: scoped.clone(), call_id: ToolCallId::from("call-9") }, rig.approvals.ask(step(MARKETER, &[Post]))).await;
+        let outcome = with_call_approvals(
+            CallApprovals { auto_approved: false, gate: scoped.clone(), call_id: ToolCallId::from("call-9") },
+            rig.approvals.ask(step(MARKETER, &[Post])),
+        )
+        .await;
         assert!(allowed(&outcome));
         assert_eq!(scoped.asked().len(), 1);
         assert_eq!(scoped.asked()[0].call_id, Some(ToolCallId::from("call-9")));

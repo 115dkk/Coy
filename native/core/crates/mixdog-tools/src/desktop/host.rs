@@ -67,9 +67,17 @@ impl From<JsonValue> for BrowserToolReply {
 /// thread's host claimant and keeps the JSON-RPC error intact.
 #[async_trait]
 pub trait HostCommands: Send + Sync {
+    fn uses_agent_pages(&self) -> bool {
+        false
+    }
+
+    async fn browser_page(&self, _thread: &ThreadId, _tab: &str) -> Option<JsonValue> {
+        None
+    }
+
     /// Keeps a hand-over free of new scripts until the card closes. True if the page was reloaded.
-    async fn prepare_takeover(&self, _thread: &ThreadId, _tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
-        Ok((false, Box::new(())))
+    async fn prepare_takeover(&self, _thread: &ThreadId, _tab: &str) -> Result<(Option<String>, bool, Box<dyn Send>), HostCommandError> {
+        Ok((None, false, Box::new(())))
     }
 
     /// Ends with `HostCommandError::Cancelled` when `cancel` fires first, abandoning the request.

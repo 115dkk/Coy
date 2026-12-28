@@ -223,7 +223,7 @@ async fn set_desktop(
     as_caller(&world, "agent");
     let (service, ..) = settings_service(dir.path(), json!({ "agent": {}, "desktop": stored }), &world, false).await;
     let gate = Arc::new(mixdog_core_api::domain::mock::MockApprovalGate { script: Mutex::new([answer].into()), asks: Mutex::default() });
-    let approvals = CallApprovals { gate: gate.clone(), call_id: mixdog_protocol::ToolCallId::from("call-1") };
+    let approvals = CallApprovals { auto_approved: false, gate: gate.clone(), call_id: mixdog_protocol::ToolCallId::from("call-1") };
     let args = json!({ "action": "set_desktop_settings", "desktop": patch });
     let result = with_call_approvals(approvals, settings_call(&service, &args)).await;
     let asks = std::mem::take(&mut *gate.asks.lock().unwrap());

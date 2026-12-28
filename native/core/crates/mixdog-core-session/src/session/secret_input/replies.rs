@@ -81,7 +81,21 @@ impl RedactingHostCommands {
 
 #[async_trait]
 impl HostCommands for RedactingHostCommands {
-    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
+    fn uses_agent_pages(&self) -> bool {
+        self.inner.uses_agent_pages()
+    }
+
+    async fn browser_page(&self, thread: &ThreadId, tab: &str) -> Option<serde_json::Value> {
+        let mut page = self.inner.browser_page(thread, tab).await?;
+        for key in ["title", "url"] {
+            if let Some(Value::String(text)) = page.get_mut(key) {
+                *text = self.redactor.redact(thread, text);
+            }
+        }
+        Some(page)
+    }
+
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(Option<String>, bool, Box<dyn Send>), HostCommandError> {
         self.inner.prepare_takeover(thread, tab).await
     }
 

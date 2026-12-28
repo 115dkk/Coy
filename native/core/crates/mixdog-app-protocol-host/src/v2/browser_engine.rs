@@ -1396,7 +1396,17 @@ pub struct HostBrowserScreenshotResult {
     /// Set when a full page past the image limits was delivered scaled down; absent for a picture at the page's own size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scaled_from: Option<BrowserScreenshotScale>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covered: Option<BrowserScreenshotCovered>,
     pub facts: PageFacts,
+}
+
+/// Areas the engine blacked out before sending the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct BrowserScreenshotCovered {
+    pub fields: u32,
+    pub frames: u32,
 }
 
 /// The page's own size in image pixels and the scale its picture was delivered at.

@@ -207,7 +207,11 @@ async fn settle(answer: mixdog_protocol::ApprovalResolution) -> CardOutcome {
     use mixdog_tools::orch::service::{CallApprovals, with_call_approvals};
 
     let gate = Arc::new(Gate { asks: Mutex::default(), answer });
-    with_call_approvals(CallApprovals { gate, call_id: ToolCallId::from("call-1") }, GateWidenCards.ask(&ThreadId::from("thread-1"), &widen_card())).await
+    with_call_approvals(
+        CallApprovals { auto_approved: false, gate, call_id: ToolCallId::from("call-1") },
+        GateWidenCards.ask(&ThreadId::from("thread-1"), &widen_card()),
+    )
+    .await
 }
 
 #[tokio::test]
@@ -218,7 +222,11 @@ async fn a_widening_card_is_an_approval_request_on_the_turns_gate_and_its_answer
     let thread = ThreadId::from("thread-1");
     let card = widen_card();
     let gate = Arc::new(Gate { asks: Mutex::default(), answer: decided(true, Some("auto"), HumanGateResponse::Approve) });
-    let outcome = with_call_approvals(CallApprovals { gate: gate.clone(), call_id: ToolCallId::from("call-1") }, GateWidenCards.ask(&thread, &card)).await;
+    let outcome = with_call_approvals(
+        CallApprovals { auto_approved: false, gate: gate.clone(), call_id: ToolCallId::from("call-1") },
+        GateWidenCards.ask(&thread, &card),
+    )
+    .await;
     assert_eq!(
         outcome,
         CardOutcome::Settled(Some(CardAnswer {

@@ -139,14 +139,22 @@ async fn serve(line: Value, clicks: Arc<AtomicBool>) {
 async fn serve_as(name: &str, line: Value, clicks: Arc<AtomicBool>) {
     let mut client = Client::engine(&line).await;
     let claim = json!({"hostId":line["hostId"],"serves":[HOST_ATTACH,"host/browser/page/sync","host/browser/snapshot",
-        "host/browser/page/navigate","host/browser/ref/call","host/browser/page/eval","host/browser/input/batch","host/browser/page/renderCheckpoint","host/browser/pages/close"]});
+        "host/browser/page/navigate","host/browser/page/read","host/browser/ref/call","host/browser/page/eval","host/browser/input/batch","host/browser/page/renderCheckpoint","host/browser/pages/close"]});
     assert_eq!(client.call("host/claim", claim).await["result"], json!({}));
     let mut n = 0;
     let mut scripted = false;
     while let Some(frame) = client.next().await {
         let params = &frame["params"];
         let id = params["pageId"].as_str().unwrap_or("none");
-        let facts = page_facts(id, 1);
+        let mut facts = page_facts(id, 1);
+        if name == "judge" {
+            facts["url"] = json!("https://a.test/inbox?token=private#item");
+            facts["title"] = json!("Your inbox");
+        }
+        if scripted && name == "late" {
+            facts["loadId"] = json!("already-loaded");
+            facts["seq"] = json!(2);
+        }
         let answer = match frame["method"].as_str().unwrap() {
             HOST_ATTACH => {
                 if params["agent"] == true {
@@ -156,17 +164,45 @@ async fn serve_as(name: &str, line: Value, clicks: Arc<AtomicBool>) {
                 }
                 json!({"pageId":format!("{name}{n}"),"address":"127.0.0.1:4000","token":"private"})
             }
+            "host/browser/page/sync" if name == "busy" && clicks.load(Ordering::SeqCst) => {
+                facts["seq"] = json!(4);
+                facts["loadId"] = json!("new-load");
+                facts["loading"] = json!(true);
+                facts["mainFrameLoading"] = json!(true);
+                json!({"facts":facts,"consoleFloor":0})
+            }
+            "host/browser/page/read" if name == "busy" => {
+                assert_eq!(params["kind"], "documents");
+                facts["seq"] = json!(5);
+                facts["loadId"] = json!("new-load");
+                facts["loading"] = json!(true);
+                facts["mainFrameLoading"] = json!(true);
+                json!({"facts":facts,"payload":{"documents":[{"readyState":"interactive"}]}})
+            }
             "host/browser/page/sync" => json!({"facts":facts,"consoleFloor":0}),
             "host/browser/page/navigate" if params["kind"] == "reload" => {
                 assert!(scripted);
                 clicks.store(true, Ordering::SeqCst);
-                let mut next = page_facts(id, 2);
-                next["documentId"] = json!("fresh");
+                if name == "busy" && params["wait"] == true {
+                    client.send(json!({"id":frame["id"],"error":{"code":-32000,"message":"never quiet"}})).await;
+                    continue;
+                }
+                let mut next = page_facts(id, 3);
+                if name != "busy" {
+                    next["documentId"] = json!("fresh");
+                }
+                if name == "late" {
+                    next["loadId"] = json!("fresh");
+                }
                 json!({"facts":next})
             }
             "host/browser/page/navigate" => json!({"facts":facts}),
             "host/browser/page/eval" if params["asset"].is_null() => {
                 scripted = true;
+                if name == "late" {
+                    facts["loadId"] = json!("already-loaded");
+                    facts["seq"] = json!(2);
+                }
                 json!({"value":1,"facts":facts})
             }
             "host/browser/pages/close" if name == "silent" => {
@@ -330,12 +366,14 @@ impl mixdog_tools::state::handoff::HandoffEnv for Allows {
     async fn computer_input(&self, _: &ThreadId, _: &str, _: &str, _: &str) -> String {
         unreachable!()
     }
-    fn discard_secret(&self, _: &str) {
-        unreachable!()
-    }
+    fn discard_secret(&self, _: &str) {}
 }
 
 async fn hand_over(engine: Arc<BrowserEngine>, pages: Arc<AgentPages>, tab: &str) -> (Value, String) {
+    handoff(engine, pages, json!({"kind":"takeover","surface":"browser","instructions":"Sign in","tab":tab})).await
+}
+
+async fn handoff(engine: Arc<BrowserEngine>, pages: Arc<AgentPages>, handoff: Value) -> (Value, String) {
     use mixdog_core_api::domain::approval::ApprovalId;
     use mixdog_core_api::domain::common::AbsPath;
     use mixdog_core_api::domain::mock::{MockApprovalGate, MockFileService, MockProcessManager, MockProgress};
@@ -366,10 +404,10 @@ async fn hand_over(engine: Arc<BrowserEngine>, pages: Arc<AgentPages>, tab: &str
         options: Default::default(),
         review: None,
     };
-    let args = json!({"handoff":{"kind":"takeover","surface":"browser","instructions":"Sign in","tab":tab}});
+    let args = json!({"handoff":handoff});
     let output = tool.call(&ctx, args).await.unwrap();
     let ToolPart::Text(text) = &output.parts[0] else { panic!() };
-    let ask = gate.asks.lock().unwrap().pop().unwrap();
+    let ask = gate.asks.lock().unwrap().pop().unwrap_or_else(|| panic!("no card: {text}"));
     let request = ApprovalBook::request(ApprovalId(1), &ctx.thread_id, &Lineage::top_level(&ctx.thread_id), ask, 0);
     let frame = request_frame(&request, request_params(&request, &ctx.turn_id));
     (serde_json::from_slice(&frame).unwrap(), text.clone())
@@ -583,6 +621,23 @@ async fn a_session_in_takeover_keeps_its_pages_and_input_renews_the_oldest() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_web_attach_does_not_stop_a_local_tab() {
+    let mut run = Browsing::start().await;
+    let opening = run.snapshot("a");
+    let mut web = run.connect().await;
+    assert_eq!(web.next().await.unwrap()["method"], HOST_ATTACH);
+    let engine = run.engine.clone();
+    let local = tokio::spawn(async move { act(&engine, "b", "navigate", json!({"url":"http://localhost:3000/"})).await });
+    let line = mixdog_rt::time::timeout(Duration::from_secs(3), run.harness.line(2)).await.expect("local engine starts independently");
+    let server = tokio::spawn(serve_as("home", line, Arc::default()));
+    local.await.unwrap().unwrap();
+    assert_eq!(run.desktop.call(LIST, json!({})).await["result"]["pages"][0]["engine"], "here");
+    opening.abort();
+    server.abort();
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_close_that_never_answers_does_not_stop_another_thread() {
     let mut run = Browsing::start().await;
     let opening = run.snapshot("a");
@@ -608,5 +663,79 @@ async fn a_sync_that_never_answers_ends_the_engine() {
     assert_eq!(client.next().await.unwrap()["method"], "host/browser/page/sync");
     assert!(mixdog_rt::time::timeout(Duration::from_secs(7), opening).await.unwrap().unwrap().is_err());
     mixdog_rt::time::timeout(Duration::from_secs(2), async { while client.next().await.is_some() {} }).await.expect("sync deadline ended the engine");
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unnamed_handover_opens_the_active_tab() {
+    let run = Browsing::start().await;
+    let opening = run.snapshot("a");
+    let server = tokio::spawn(serve_as("web", run.harness.line(1).await, Arc::default()));
+    opening.await.unwrap().unwrap();
+    act(&run.engine, "a", "open", json!({"tab":"another"})).await.unwrap();
+    let (frame, _) = hand_over(run.engine.clone(), run.pages.clone(), "").await;
+    assert_eq!(frame["params"]["takeover"]["tab"], "p2");
+    server.abort();
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_secret_hands_over_the_tab() {
+    let run = Browsing::start().await;
+    let opening = run.snapshot("a");
+    let server = tokio::spawn(serve_as("web", run.harness.line(1).await, Arc::default()));
+    opening.await.unwrap().unwrap();
+    for instructions in [None, Some("Enter the code")] {
+        let args = json!({"kind":"secret","surface":"browser","instructions":instructions,"tab":"p1"});
+        let (frame, text) = handoff(run.engine.clone(), run.pages.clone(), args).await;
+        let card = &frame["params"]["takeover"];
+        assert_eq!(card["tab"], "p1");
+        assert_eq!(card["instructions"].as_str().unwrap_or_default(), instructions.unwrap_or_default());
+        assert_eq!(text, "expired");
+    }
+    server.abort();
+    run.end().await;
+}
+
+async fn reload_before_card(name: &'static str) {
+    let run = Browsing::start().await;
+    let opening = run.snapshot("a");
+    let reload = Arc::new(AtomicBool::new(false));
+    let server = tokio::spawn(serve_as(name, run.harness.line(1).await, reload.clone()));
+    opening.await.unwrap().unwrap();
+    act(&run.engine, "a", "evaluate", json!({"script":"1"})).await.unwrap();
+    let (_, text) = hand_over(run.engine.clone(), run.pages.clone(), "").await;
+    assert!(reload.load(Ordering::SeqCst) && text.contains("reloaded"), "{text}");
+    server.abort();
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_load_in_a_script_answer_still_needs_reload() {
+    reload_before_card("late").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_page_need_not_be_quiet_for_handover() {
+    reload_before_card("busy").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_browser_judge_gets_the_cached_page_without_its_query() {
+    use mixdog_core_api::domain::tool::Tool;
+    use mixdog_tools::desktop::browser::BrowserTool;
+    use mixdog_tools::desktop::browser_engine::EngineHostCommands;
+    use mixdog_tools::desktop::host::ChannelHostCommands;
+    let run = Browsing::start().await;
+    let opening = run.snapshot("a");
+    let server = tokio::spawn(serve_as("judge", run.harness.line(1).await, Arc::default()));
+    opening.await.unwrap().unwrap();
+    let host = EngineHostCommands::new(ChannelHostCommands::new(run.pages.clone()), run.engine.clone(), run.pages.clone());
+    let tool = BrowserTool::browser(host);
+    for args in [json!({"action":"press","input":{"key":"Enter"}}), json!({"action":"click","input":{"tab":"p1","ref":"p1-s1-e1"}})] {
+        let effect = tool.effect(&ThreadId::from("a"), Path::new("."), &args).await.expect("page known to the core");
+        assert_eq!(effect, json!({"title":"Your inbox","url":"https://a.test/inbox"}));
+    }
+    server.abort();
     run.end().await;
 }

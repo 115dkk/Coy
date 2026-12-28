@@ -517,6 +517,8 @@ pub struct ConnectorAccountBinding {
 pub struct CallOptions {
     /// Trusted approval binding, never part of model arguments or a hook rewrite.
     pub connector_account: Option<ConnectorAccountBinding>,
+    /// A judge allowed this exact call, not a standing grant.
+    pub auto_approved: bool,
     /// Set only in a worker's turn (`AgentTurn.hooks.notify`): background work this call starts
     /// reports its completion here first.
     pub notify: Option<ToolNotify>,
@@ -780,7 +782,7 @@ pub trait Tool: Send + Sync {
 
     /// What the call would do, in the core's own words and facts, where its name and arguments do not show it: a judge that weighs
     /// the call before it runs (auto mode) reads it beside them. It looks and changes nothing, and it asks nobody.
-    async fn effect(&self, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
+    async fn effect(&self, _thread: &ThreadId, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
         None
     }
 

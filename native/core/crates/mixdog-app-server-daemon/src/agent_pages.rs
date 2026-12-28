@@ -64,6 +64,12 @@ fn gone() -> HostError {
     HostError::Rpc { code: -32011, message: "This tab is not open in this conversation.".into(), data: None }
 }
 
+fn document_is_showing(answer: &Value, live: &PageFacts) -> bool {
+    answer["facts"]["documentId"] == live.document_id
+        && answer["facts"]["loadId"].as_str() == live.load_id.as_deref()
+        && matches!(answer["payload"]["documents"][0]["readyState"].as_str(), Some("interactive" | "complete"))
+}
+
 fn kind(url: &str) -> Kind {
     if address_is_here(url) { Kind::Here } else { Kind::Agent }
 }
@@ -85,6 +91,7 @@ struct Page {
     leases: HashSet<String>,
     used: Instant,
     scripted: bool,
+    running_scripts: usize,
     handing_over: bool,
 }
 
@@ -93,7 +100,7 @@ impl Page {
         let old = &self.row.facts;
         // A change of history keeps the same scripts.
         if old.load_id.as_ref().unwrap_or(&old.document_id) != facts.load_id.as_ref().unwrap_or(&facts.document_id) {
-            self.scripted = false;
+            self.scripted = self.running_scripts != 0;
         }
         self.row.facts = facts;
     }
@@ -141,7 +148,7 @@ pub struct AgentPages {
     runner: OnceLock<Weak<BrowserEngine>>,
     leads: OnceLock<Arc<dyn MemoryCallers>>,
     directory: Mutex<Directory>,
-    openings: tokio::sync::Semaphore,
+    openings: [tokio::sync::Semaphore; 2],
     changed: tokio::sync::Notify,
 }
 
@@ -156,7 +163,7 @@ impl AgentPages {
             runner: OnceLock::new(),
             leads: OnceLock::new(),
             directory: Mutex::default(),
-            openings: tokio::sync::Semaphore::new(1),
+            openings: std::array::from_fn(|_| tokio::sync::Semaphore::new(1)),
             changed: Default::default(),
         })
     }
@@ -362,25 +369,24 @@ impl AgentPages {
         self.remove(|p| self.idle(p) && p.used.elapsed() >= IDLE);
     }
 
-    fn room(&self, session: &str) -> Result<(), HostError> {
-        let page = {
-            let mut state = self.state();
-            let full = state.pages.iter().filter(|p| p.row.session_id == session).count() >= 8;
-            if !full && state.pages.len() < 24 {
-                return Ok(());
-            }
-            let (index, _) = state
-                .pages
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| self.idle(p) && (!full || p.row.session_id == session))
-                .min_by_key(|(_, p)| p.used)
-                .ok_or_else(|| failed("All browser tabs are busy. Try again when one is free."))?;
-            state.pages.remove(index)
-        };
-        self.forget(&page.row.page_id);
-        self.retire(page.link);
-        Ok(())
+    fn opening(&self, url: &str) -> &tokio::sync::Semaphore {
+        &self.openings[usize::from(kind(url) == Kind::Here)]
+    }
+
+    // Both engines can finish at once. Make room and insert under the same directory lock.
+    fn room(&self, state: &mut Directory, session: &str) -> Result<Option<Page>, HostError> {
+        let full = state.pages.iter().filter(|p| p.row.session_id == session).count() >= 8;
+        if !full && state.pages.len() < 24 {
+            return Ok(None);
+        }
+        let (index, _) = state
+            .pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| self.idle(p) && (!full || p.row.session_id == session))
+            .min_by_key(|(_, p)| p.used)
+            .ok_or_else(|| failed("All browser tabs are busy. Try again when one is free."))?;
+        Ok(Some(state.pages.remove(index)))
     }
 
     async fn open(&self, url: &str) -> Result<Opening, HostError> {
@@ -423,11 +429,12 @@ impl AgentPages {
             .map(|p| p.row.page_id.clone())
         };
         // A tab that is already open does not wait behind another engine's startup.
+        let url = wanted.open.as_ref().and_then(|open| open.url.as_deref()).unwrap_or("about:blank");
         let mut guard = None;
         let found = if let Some(id) = existing() {
             Some(id)
         } else {
-            guard = Some(self.openings.acquire().await.expect("semaphore is never closed"));
+            guard = Some(self.opening(url).acquire().await.expect("semaphore is never closed"));
             if generation != self.state().generation || !self.available() {
                 return Err(gone());
             }
@@ -442,8 +449,7 @@ impl AgentPages {
             {
                 return Err(gone());
             }
-            self.room(session)?;
-            let url = wanted.open.as_ref().and_then(|open| open.url.as_deref()).unwrap_or("about:blank");
+
             let mut opened = self.open(url).await?;
             let lead = match self.leads.get() {
                 Some(leads) => leads.runtime_owner(&ThreadId::from(session)).await,
@@ -453,6 +459,13 @@ impl AgentPages {
             if generation != state.generation || !self.available() {
                 return Err(gone());
             }
+            if state.pages.iter().any(|p| {
+                tab.as_ref().is_some_and(|t| p.row.page_id == *t || p.link.physical == *t)
+                    || (p.row.session_id == session && tab.as_ref().is_none_or(|t| p.row.tab_id == *t))
+            }) {
+                return Err(failed("Another command opened this tab. Try again."));
+            }
+            let removed = self.room(&mut state, session)?;
             state.next += 1;
             let id = format!("p{}", state.next);
             let link = opened.link.take().ok_or_else(gone)?;
@@ -469,7 +482,22 @@ impl AgentPages {
                 background,
                 facts,
             };
-            state.pages.push(Page { link, row, lead, scripted: false, handing_over: false, active: false, used: Instant::now(), leases: HashSet::new() });
+            state.pages.push(Page {
+                link,
+                row,
+                lead,
+                scripted: false,
+                running_scripts: 0,
+                handing_over: false,
+                active: false,
+                used: Instant::now(),
+                leases: HashSet::new(),
+            });
+            drop(state);
+            if let Some(page) = removed {
+                self.forget(&page.row.page_id);
+                self.retire(page.link);
+            }
             id
         };
         drop(guard);
@@ -490,7 +518,7 @@ impl AgentPages {
     }
 
     async fn move_page(&self, page: &Page, url: &str, params: &Value) -> Result<Value, HostError> {
-        let _guard = self.openings.acquire().await.expect("semaphore is never closed");
+        let _guard = self.opening(url).acquire().await.expect("semaphore is never closed");
         let check = |p: &Page| {
             if params["expect"]["documentId"] != p.row.facts.document_id {
                 return Err(HostError::Rpc {
@@ -515,6 +543,7 @@ impl AgentPages {
             current.facts(&mut facts);
             current.row.facts = facts.clone();
             current.scripted = false;
+            current.running_scripts = 0;
             if let Some(runner) = self.runner.get().and_then(Weak::upgrade) {
                 runner.page_moved(&current.row.page_id);
             }
@@ -540,7 +569,7 @@ impl AgentPages {
                 .filter(|p| p.row.session_id == session && (tab.is_empty() || p.row.page_id == tab || p.row.tab_id == tab))
                 .min_by_key(|p| (!p.active, std::cmp::Reverse(p.used)))
                 .ok_or_else(gone)?;
-            if page.handing_over || !page.leases.is_empty() {
+            if page.handing_over || page.running_scripts != 0 || !page.leases.is_empty() {
                 return Err(failed("The tab is busy."));
             }
             page.handing_over = true;
@@ -558,20 +587,48 @@ impl AgentPages {
         }
         let mut pending = Pending(self, Some(id));
         if page.scripted {
-            let params = json!({"pageId":page.link.physical,"kind":"reload","wait":true,"expect":{"documentId":page.row.facts.document_id}});
-            let answer = timeout(Duration::from_secs(30), self.ask(&page.link, Method("host/browser/page/navigate"), params)).await.map_err(|_| gone())??;
-            let mut facts: PageFacts = serde_json::from_value(answer["facts"].clone()).map_err(|_| gone())?;
-            if !page.facts(&mut facts) || facts.loading || facts.fault.is_some() || facts.crashed || !facts.alive {
-                return Err(gone());
-            }
-            let mut state = self.state();
-            let current = state.pages.iter_mut().find(|p| p.row.page_id == *id && p.link.physical == page.link.physical).ok_or_else(gone)?;
-            if facts.seq >= current.row.facts.seq {
-                current.update(facts);
-            }
-            if current.scripted {
-                return Err(failed("The page did not reload."));
-            }
+            // Waiting for quiet would strand a tab that updates continuously.
+            timeout(Duration::from_secs(30), async {
+                let params = json!({"pageId":page.link.physical,"kind":"reload","wait":false,"expect":{"documentId":page.row.facts.document_id}});
+                let mut answer = self.ask(&page.link, Method("host/browser/page/navigate"), params).await?;
+                loop {
+                    let mut facts: PageFacts = serde_json::from_value(answer["facts"].clone()).map_err(|_| gone())?;
+                    if !page.facts(&mut facts) || facts.fault.is_some() || facts.crashed || !facts.alive {
+                        return Err(gone());
+                    }
+                    let read_document = {
+                        let mut state = self.state();
+                        let current = state.pages.iter_mut().find(|p| p.row.page_id == *id && p.link.physical == page.link.physical).ok_or_else(gone)?;
+                        if facts.seq >= current.row.facts.seq {
+                            current.update(facts);
+                        }
+                        let live = &current.row.facts;
+                        if live.fault.is_some() || live.crashed || !live.alive {
+                            return Err(gone());
+                        }
+                        let old = &page.row.facts;
+                        let fresh = match (&old.load_id, &live.load_id) {
+                            (Some(before), Some(now)) => before != now,
+                            (None, None) => old.document_id != live.document_id,
+                            (None, Some(now)) => now != &old.document_id,
+                            (Some(_), None) => false,
+                        };
+                        let shown = document_is_showing(&answer, live);
+                        if fresh && !current.scripted && (!live.main_frame_loading || shown) {
+                            return Ok(());
+                        }
+                        fresh && live.main_frame_loading
+                    };
+                    sleep(Duration::from_millis(100)).await;
+                    answer = if read_document {
+                        self.ask(&page.link, Method("host/browser/page/read"), json!({"pageId":page.link.physical,"kind":"documents"})).await?
+                    } else {
+                        self.ask(&page.link, SYNC, json!({"pageId":page.link.physical})).await?
+                    };
+                }
+            })
+            .await
+            .map_err(|_| failed("The page did not reload."))??;
             self.changed.notify_one();
         }
         pending.1 = None;
@@ -608,6 +665,7 @@ impl AgentPages {
             "host/browser/signIn" => return Ok(json!({})),
             _ => {}
         }
+        let script = matches!(method.as_str(), "host/browser/page/eval" | "host/browser/ref/call") && !params["asset"].is_string();
         let page = {
             let mut state = self.state();
             let page = state.pages.iter_mut().find(|p| p.row.session_id == session && params["pageId"] == p.row.page_id).ok_or_else(gone)?;
@@ -615,7 +673,8 @@ impl AgentPages {
                 return Err(failed("The person is using this page."));
             }
             // A script can install listeners even when it throws or its caller stops waiting.
-            if matches!(method.as_str(), "host/browser/page/eval" | "host/browser/ref/call") && !params["asset"].is_string() {
+            if script {
+                page.running_scripts += 1;
                 page.scripted = true;
             }
             page.clone()
@@ -637,6 +696,18 @@ impl AgentPages {
             fields.shift_remove("expression");
             fields.shift_remove("functionDeclaration");
         }
+        // A load notification can overtake the answer, including an error or cancellation.
+        struct Script<'a>(&'a AgentPages, &'a Page);
+        impl Drop for Script<'_> {
+            fn drop(&mut self) {
+                if let Some(current) = self.0.state().pages.iter_mut().find(|p| p.row.page_id == self.1.row.page_id && p.link.physical == self.1.link.physical)
+                {
+                    current.running_scripts -= 1;
+                    current.scripted = true;
+                }
+            }
+        }
+        let _script = script.then(|| Script(self, &page));
         let mut result = self.ask(&page.link, method, params).await;
         let body = match &mut result {
             Ok(value) | Err(HostError::Rpc { data: Some(value), .. }) => value,
@@ -669,6 +740,18 @@ impl HostChannel for AgentPages {
         if capability != HostCapability::BrowserEngine {
             return self.other.request(capability, method, params).await;
         }
+        if method.as_str() == "host/browser/page/context" {
+            let session = params["sessionId"].as_str().ok_or_else(gone)?;
+            let tab = params["tab"].as_str().unwrap_or_default();
+            let state = self.state();
+            let page = state
+                .pages
+                .iter()
+                .filter(|p| p.row.session_id == session && (tab.is_empty() || p.row.page_id == tab || p.row.tab_id == tab))
+                .min_by_key(|p| (!p.active, std::cmp::Reverse(p.used)))
+                .ok_or_else(gone)?;
+            return Ok(json!({"title":page.row.facts.title,"url":page.row.facts.url}));
+        }
         if method.as_str() == "host/browser/handover/begin" {
             if !self.available() {
                 return Err(gone());
@@ -679,8 +762,10 @@ impl HostChannel for AgentPages {
             if params["op"] == "forget"
                 && let Some(session) = params["sessionId"].as_str()
             {
-                let _guard = self.openings.acquire().await.expect("semaphore is never closed");
-                self.remove(|p| p.row.session_id == session);
+                for (index, lock) in self.openings.iter().enumerate() {
+                    let _guard = lock.acquire().await.expect("semaphore is never closed");
+                    self.remove(|p| p.row.session_id == session && usize::from(p.link.engine == Kind::Here) == index);
+                }
                 self.state().lost.remove(session);
             }
             return Ok(json!({}));

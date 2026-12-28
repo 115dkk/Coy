@@ -662,6 +662,11 @@ export type BrowserRefusedRequest = { url: string, reason: string, };
 export type BrowserScreenshotClip = BrowserClipRef | BrowserClipRect;
 
 /**
+ * Areas the engine blacked out before sending the picture.
+ */
+export type BrowserScreenshotCovered = { fields: number, frames: number, };
+
+/**
  * The page's own size in image pixels and the scale its picture was delivered at.
  */
 export type BrowserScreenshotScale = { width: number, height: number, scale: number, };
@@ -2942,7 +2947,7 @@ partial?: boolean,
 /**
  * Set when a full page past the image limits was delivered scaled down; absent for a picture at the page's own size.
  */
-scaledFrom?: BrowserScreenshotScale, facts: PageFacts, };
+scaledFrom?: BrowserScreenshotScale, covered?: BrowserScreenshotCovered, facts: PageFacts, };
 
 /**
  * `host/browser/signIn`. `turn` is the session's running turn (what a sign-in remembers is per turn); `action` and `command` (its `ref`,

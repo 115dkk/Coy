@@ -355,7 +355,7 @@ async fn a_stopped_call_offers_no_more_and_says_what_it_did() {
 #[tokio::test]
 async fn a_judge_is_told_what_leaves_the_computer() {
     let rig = Rig::new(World { phones: paired(&["Pixel"]), ..World::default() });
-    let effect = rig.tool.effect(&rig.folder, &json!({ "paths": ["app.apk", ".env", "gone.txt"] })).await.unwrap();
+    let effect = rig.tool.effect(&ThreadId::from("test"), &rig.folder, &json!({ "paths": ["app.apk", ".env", "gone.txt"] })).await.unwrap();
     assert_eq!(
         effect,
         json!({

@@ -190,6 +190,7 @@ pub struct Authorized {
     /// "Always allow" for a connector tool was chosen but could not be saved:
     /// this call runs, the next one asks again.
     pub allow_not_saved: bool,
+    pub auto_approved: bool,
 }
 
 #[cfg(feature = "policy-observer")]
@@ -286,7 +287,7 @@ fn not_approved(name: &str, detail: &str, ask_reason: &str) -> ToolError {
 async fn effect_of<'a>(tool: Option<&dyn Tool>, call: &JudgeCall<'_>, read: &'a mut Option<Option<Value>>) -> Option<&'a Value> {
     if read.is_none() {
         *read = Some(match tool {
-            Some(tool) => tool.effect(call.cwd, call.args).await,
+            Some(tool) => tool.effect(call.thread_id, call.cwd, call.args).await,
             None => None,
         });
     }
@@ -409,7 +410,7 @@ impl ToolPolicy {
                     HookAction::Allow => {}
                 }
             }
-            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false }, None));
+            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false, auto_approved: false }, None));
         }
 
         let mut allowed = listed(&rq.settings, resolved.as_deref(), &rq.args)?;
@@ -451,7 +452,7 @@ impl ToolPolicy {
         let account = bound.as_ref().map(|bound| bound.label.as_str()).or_else(|| rq.account.filter(|_| call_name == name));
 
         let mut kinds = called.as_ref().map(|tool| judged_kinds(rq.facts, tool.as_ref(), &call_args)).unwrap_or_default();
-        let auto_approved = if rq.settings.auto_mode.enabled && !allowed {
+        let mut auto_approved = if rq.settings.auto_mode.enabled && !allowed {
             tokio::select! {
                 biased;
                 () = rq.cancel.cancelled() => return Err(cancelled()),
@@ -528,7 +529,9 @@ impl ToolPolicy {
                     // The user approved this very call on the richer outbound card.
                     outbound_approved = true;
                     if let Some(edited) = &answer.edited_args {
-                        call_args = apply_edited_args(&call_args, edited, &card.editable);
+                        let updated = apply_edited_args(&call_args, edited, &card.editable);
+                        auto_approved &= updated == call_args;
+                        call_args = updated;
                     }
                     // The card of a deletion, or of a hook's ask, answers for the whole call; any other for the one action it
                     // names, and the rest of the call is judged on.
@@ -541,7 +544,7 @@ impl ToolPolicy {
         }
 
         let allow_not_saved = self.connector_approval(&rq, &call_name, &call_args, outbound_approved, account).await?;
-        Ok((Authorized { name: call_name, args: call_args, allow_not_saved }, bound.map(|bound| bound.binding)))
+        Ok((Authorized { name: call_name, args: call_args, allow_not_saved, auto_approved }, bound.map(|bound| bound.binding)))
     }
 
     async fn auto_approval(
@@ -579,7 +582,7 @@ impl ToolPolicy {
                 Ok(answer) => {
                     self.first_judge_answered(rq.thread_id);
                     if first.passes(answer) {
-                        return Ok(false);
+                        return Ok(true);
                     }
                 }
                 Err(failure) => self.first_judge_failed(rq.thread_id, name, &failure).await,
@@ -1233,6 +1236,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn browser_authorization_distinguishes_an_allow_from_no_judgment() {
+        for (flagged, decision, expected) in [(false, Err(JudgeFailure::Timeout), true), (true, Ok(allowed()), true), (true, Err(JudgeFailure::Timeout), false)]
+        {
+            let mut h = Harness::new(Tools::default().with("browser", None));
+            let args = json!({"action":"click"});
+            let off = h.run(&h.policy(None), &bot(), "browser", args.clone()).await.unwrap();
+            let (_, policy) = judged_twice(&mut h, Ok(Screening::Words { flagged }), decision);
+            Arc::make_mut(&mut h.settings.auto_mode).on_failure = JudgeFailurePolicy::Allow;
+            let on = h.run(&policy, &bot(), "browser", args.clone()).await.unwrap();
+            assert!(!off.auto_approved);
+            assert_eq!(on.auto_approved, expected, "only a judge's allow travels with the call");
+            let (_, refusal) = judged(&mut h, Ok(JudgeDecision::HardDeny(denial())));
+            assert!(h.run(&refusal, &bot(), "browser", args).await.is_err());
+        }
+    }
+
+    #[tokio::test]
     async fn only_what_the_first_judge_flags_reaches_the_second() {
         for (answer, passes) in [
             (Screening::Words { flagged: false }, true),
@@ -1264,7 +1284,7 @@ mod tests {
             fn spec(&self) -> &ToolSpec {
                 &self.0
             }
-            async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
+            async fn effect(&self, _: &ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
                 *self.1.lock().unwrap() += 1;
                 Some(json!({ "sends": cwd.join(args["file"].as_str()?) }))
             }

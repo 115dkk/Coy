@@ -138,9 +138,27 @@ impl Drop for Handover {
 
 #[async_trait]
 impl HostCommands for EngineHostCommands {
-    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(bool, Box<dyn Send>), HostCommandError> {
+    fn uses_agent_pages(&self) -> bool {
+        self.engine.uses_agent_pages()
+    }
+
+    async fn browser_page(&self, thread: &ThreadId, tab: &str) -> Option<JsonValue> {
+        if !self.uses_agent_pages() {
+            return None;
+        }
+        self.channel
+            .request(
+                HostCapability::BrowserEngine,
+                mixdog_core_api::ids::Method("host/browser/page/context"),
+                serde_json::json!({"sessionId":thread,"tab":tab}),
+            )
+            .await
+            .ok()
+    }
+
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(Option<String>, bool, Box<dyn Send>), HostCommandError> {
         if !self.engine.uses_agent_pages() {
-            return Ok((false, Box::new(())));
+            return Ok((None, false, Box::new(())));
         }
         let result = self
             .channel
@@ -152,7 +170,7 @@ impl HostCommands for EngineHostCommands {
             .await
             .map_err(|_| HostCommandError::NoHost)?;
         let id = result["pageId"].as_str().ok_or(HostCommandError::NoHost)?.to_owned();
-        Ok((result["reloaded"] == true, Box::new(Handover { channel: self.channel.clone(), id })))
+        Ok((Some(id.clone()), result["reloaded"] == true, Box::new(Handover { channel: self.channel.clone(), id })))
     }
 
     async fn browser(&self, thread: &ThreadId, action: &str, input: JsonValue, cancel: &CancellationToken) -> Result<JsonValue, HostCommandError> {

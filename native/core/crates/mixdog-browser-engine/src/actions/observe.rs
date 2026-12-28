@@ -477,7 +477,7 @@ pub async fn locate(input: LocateInput<'_>) -> Result<ToolReply, ActionError> {
     } else {
         format!("Visual candidates ({} shown of {}):\n{}", lines.len(), payload.total, lines.join("\n"))
     };
-    let text = format!(
+    let mut text = format!(
         "{}\n\nVisual locate query: {}\n{candidates}\n\nVisual screenshot: {} is {}x{} image px; viewport {}x{} CSS px. Use candidate centers with click and this snapshotId.",
         snapshot.text,
         json_string(&query),
@@ -487,6 +487,7 @@ pub async fn locate(input: LocateInput<'_>) -> Result<ToolReply, ActionError> {
         number_to_string(ref_set.viewport_width),
         number_to_string(ref_set.viewport_height)
     );
+    capture.describe_coverage(&mut text);
     Ok(ToolReply {
         text,
         image: Some(ReplyImage { mime_type: capture.mime_type.clone(), bytes: capture.bytes.clone() }),

@@ -27,6 +27,7 @@ use super::util::spec_from_def;
 /// `toolCallId`).
 #[derive(Clone)]
 pub struct CallApprovals {
+    pub auto_approved: bool,
     pub gate: Arc<dyn mixdog_core_api::domain::approval::ApprovalGate>,
     pub call_id: mixdog_protocol::ToolCallId,
 }
@@ -155,7 +156,10 @@ impl Tool for ServiceTool {
             reject_unknown_fields(&args, &self.spec.input_schema, &self.spec.name)?;
         }
         let call = ServiceCall { thread: &ctx.thread_id, surface: ctx.surface, cwd: &ctx.cwd, args: &args, cancel: &ctx.cancel };
-        let work = with_call_approvals(CallApprovals { gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() }, self.service.answer(call, &ctx.options));
+        let work = with_call_approvals(
+            CallApprovals { auto_approved: false, gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() },
+            self.service.answer(call, &ctx.options),
+        );
         let output = if self.service.settles_cancellation(&args) {
             work.await?
         } else {

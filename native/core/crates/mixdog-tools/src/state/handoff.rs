@@ -666,18 +666,22 @@ impl HandoffUserTool {
 
     /// Asks for `takeover` and answers how it ended; `tab` is the page whose address the answer names.
     #[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
-    async fn hand_over(&self, ctx: &ToolContext, takeover: Value, tab: &str, gate: &GateRecord) -> Result<String, ToolError> {
+    async fn hand_over(&self, ctx: &ToolContext, mut takeover: Value, tab: &str, gate: &GateRecord) -> Result<String, ToolError> {
         let thread = &ctx.thread_id;
         let browser = takeover.get("surface").and_then(Value::as_str) == Some("browser");
-        let (reloaded, hold) = if browser {
+        let (selected, reloaded, hold) = if browser {
             let target = takeover["tab"].as_str().unwrap_or(tab);
             self.host
                 .prepare_takeover(thread, target)
                 .await
                 .map_err(|_| action_failed("handoff", "The tab could not be prepared for the person. Take another snapshot.".to_owned()))?
         } else {
-            (false, Box::new(()) as Box<dyn Send>)
+            (None, false, Box::new(()) as Box<dyn Send>)
         };
+        if let Some(id) = &selected {
+            takeover["tab"] = json!(id);
+        }
+        let tab = selected.as_deref().unwrap_or(tab);
         let resolution = ctx.approvals.request(takeover_ask(Some(ctx.call_id.clone()), takeover)).await;
         if matches!(resolution, ApprovalResolution::Cancelled { .. } | ApprovalResolution::Interrupted { .. }) {
             return Err(cancelled());
@@ -711,7 +715,11 @@ impl Tool for HandoffUserTool {
     }
 
     async fn call(&self, ctx: &ToolContext, args: JsonValue) -> ToolOutcome {
-        let h = validate(&args).map_err(|m| invalid("handoff", m))?;
+        let mut h = validate(&args).map_err(|m| invalid("handoff", m))?;
+        // On an agent page the person types in the tab, not into a secret card.
+        if h.secret && h.surface == "browser" && self.host.uses_agent_pages() {
+            h.secret = false;
+        }
         let gate = GateRecord {
             kind: if h.secret { "secret" } else { "takeover" },
             tool: format!("handoff_user:{}", h.surface),

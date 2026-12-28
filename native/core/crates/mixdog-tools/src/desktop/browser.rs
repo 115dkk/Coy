@@ -1222,6 +1222,15 @@ mod tests {
 
 #[async_trait]
 impl Tool for BrowserTool {
+    async fn effect(&self, thread: &mixdog_protocol::ThreadId, _: &std::path::Path, args: &JsonValue) -> Option<JsonValue> {
+        let input = &args["input"];
+        let tab = input["tab"].as_str().unwrap_or_default().js_trim();
+        let page = self.host.browser_page(thread, tab).await?;
+        let url = super::browser_approval::card_display_url(page["url"].as_str()?);
+        let title = mixdog_browser_engine::approval::classify::clean_page_title(page["title"].as_str()?, page["url"].as_str()?).unwrap_or_default();
+        Some(serde_json::json!({"title":title,"url":url}))
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -1246,7 +1255,8 @@ impl Tool for BrowserTool {
             return Err(ToolError::new(ToolErrorCode::Failed { reason: CAPACITY_REFUSAL.to_owned() }, format!("Error: {CAPACITY_REFUSAL}")));
         };
         // A Browser Use card the engine raises for this call asks through the call's own gate (s4-tool-adapter).
-        let approvals = crate::orch::service::CallApprovals { gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() };
+        let approvals =
+            crate::orch::service::CallApprovals { auto_approved: ctx.options.auto_approved, gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() };
         match crate::orch::service::with_call_approvals(approvals, self.host.browser_for_tool(&ctx.thread_id, &call.action, input, &ctx.cancel)).await {
             Ok(reply) => render_browser_output(&reply.value, reply.screenshot),
             // An observation can be asked again; a state-changing action may already have run.

@@ -96,6 +96,8 @@ pub(super) fn step_facts(step: &Value, fallback: &str) -> StepFacts {
     let (value, value_sensitive) = step_value(step);
     let sensitive = value_sensitive || step.get("sensitive") == Some(&Value::Bool(true));
     StepFacts {
+        personal: false,
+        script: text("script"),
         action: mixdog_js::js_to_lowercase(mixdog_js::js_trim(&text("action"))),
         submit: step.get("submit") == Some(&Value::Bool(true)),
         key: mixdog_js::js_trim(&text("key")).to_owned(),
@@ -152,8 +154,12 @@ fn inspect_target_of(value: &Value, action: &str, key: &str) -> Option<InspectTa
     let role = target.and_then(|t| t.get("role")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let nth = target.and_then(|t| t.get("nth")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let exact = target.and_then(|t| t.get("exact")) == Some(&Value::Bool(true));
-    let use_active =
-        action == "press" && (is_enter_key(key) || is_space_key(key)) && ref_id.is_none() && selector.is_none() && name.is_none() && role.is_none();
+    let use_active = ((action == "press" && (is_enter_key(key) || is_space_key(key)))
+        || (action == "type" && (value["submit"] == true || value["text"].as_str().is_some_and(has_newline))))
+        && ref_id.is_none()
+        && selector.is_none()
+        && name.is_none()
+        && role.is_none();
     let point = if action == "click" && ref_id.is_none() && selector.is_none() && name.is_none() && role.is_none() {
         match (value.get("x").and_then(Value::as_f64), value.get("y").and_then(Value::as_f64)) {
             (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some(InspectPoint { x, y }),
@@ -496,7 +502,7 @@ fn should_inspect_dom(command: &Value, approval: &ApprovalCommand, confirmed: bo
         if step.action == "press" && (is_enter_key(&step.key) || is_space_key(&step.key)) {
             return true;
         }
-        if step.action == "type" && step.value.as_deref().is_some_and(has_newline) {
+        if step.action == "type" && (step.submit || step.value.as_deref().is_some_and(has_newline)) {
             return true;
         }
         raw.get("target").is_some_and(|t| !t.is_null())
@@ -757,6 +763,15 @@ impl Inner {
         let identity = page.map_or_else(|| session.to_owned(), |page| page.page_facts().document_id);
         let mut approval = approval_command(thread, command, &identity);
 
+        if self.agent_pages.load(Ordering::Relaxed) && crate::approval::requester::own_bot_of_session(session).is_empty() {
+            for step in std::iter::once(&mut approval.step).chain(&mut approval.steps).chain(&mut approval.fields) {
+                step.personal = true;
+            }
+            if approval.step.action == "evaluate" {
+                approval.step.script = self.ports.secrets.redact(session, &approval.step.script);
+            }
+        }
+
         // Enforce deny/invalid policy before touching the page.
         plan(&self.ports.approval_policy, &approval)?;
 
@@ -765,6 +780,16 @@ impl Inner {
             None => BoundTargets::default(),
         };
 
+        if approval.step.personal
+            && approval.step.submit
+            && !approval.fields.is_empty()
+            && approval
+                .fields
+                .iter()
+                .all(|field| field.dom.as_ref().is_some_and(|d| d.resolved && d.is_search_form && !d.has_credential_field && !d.is_delete_form))
+        {
+            approval.step.dom.clone_from(&approval.fields.last().unwrap().dom);
+        }
         let is_sequence = approval.step.action == "sequence" && !approval.steps.is_empty();
         let Some(asked) = plan(&self.ports.approval_policy, &approval)? else {
             if is_sequence {
