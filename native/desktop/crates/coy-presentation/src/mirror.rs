@@ -31,6 +31,8 @@ pub struct Batch {
     pub approvals: bool,
     /// How a run of ultracode stands.
     pub runs: bool,
+    /// The threads whose side chat has changed.
+    pub side_chats: BTreeSet<String>,
 }
 
 impl Batch {
@@ -53,8 +55,16 @@ pub fn coalesce(changes: impl IntoIterator<Item = ChangeSet>) -> Batch {
             batch.everything = true;
             continue;
         };
+        let structure = change.reset || !change.inserted.is_empty() || !change.removed.is_empty();
+        if change.side_chat_changed {
+            batch.side_chats.insert(thread.clone());
+            // An answer beside the conversation comes in many pieces, and none of them has the conversation drawn anew.
+            if !structure && change.updated.is_empty() {
+                continue;
+            }
+        }
         let delta = batch.threads.entry(thread).or_default();
-        delta.structure |= change.reset || !change.inserted.is_empty() || !change.removed.is_empty();
+        delta.structure |= structure;
         delta.updated.extend(change.updated);
     }
     batch

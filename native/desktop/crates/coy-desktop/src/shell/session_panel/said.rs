@@ -199,6 +199,8 @@ impl Shell {
             Command::Model | Command::Effort | Command::Goal => ready,
             Command::Daybreak => ready && tab.composer.read(cx).picker().read(cx).offers_daybreak(),
             Command::Ultracode => ready && self.ultracode_of(tab).is_some(),
+            // It stands among the shortcuts, with its keys.
+            Command::SideChat => false,
         };
         commands::ALL.iter().filter(|entry| can(entry.command)).collect()
     }

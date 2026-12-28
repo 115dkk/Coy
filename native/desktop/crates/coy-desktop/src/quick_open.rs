@@ -23,7 +23,7 @@ use crate::shell::Shell;
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
 use crate::workbench::keys::{self, Holds};
-use crate::workbench::{self, DocumentKey, FilePath, Folder, Open, Spot};
+use crate::workbench::{self, DocumentKey, FilePath, Folder, Open, Spot, side_chat};
 use crate::working_mark::WorkingMark;
 
 /// The most lines there are. Whoever does not see what they mean types another letter.
@@ -353,7 +353,12 @@ impl QuickOpen {
             if matches!(shortcut.holds, Holds::InTerminal | Holds::InPage) || shortcut.label == COMMANDS {
                 continue;
             }
-            add("Shortcuts", Choice::Shortcut(at), shortcut.label, "", None, shortcut.shown());
+            let beside = shortcut.label == side_chat::OPEN;
+            // There is nothing to ask about before the conversation has begun.
+            if beside && self.folder.as_ref().and_then(Folder::thread).is_none() {
+                continue;
+            }
+            add("Shortcuts", Choice::Shortcut(at), shortcut.label, if beside { "btw side" } else { "" }, None, shortcut.shown());
         }
         self.none(&lines, "No matching command.", cx);
         lines

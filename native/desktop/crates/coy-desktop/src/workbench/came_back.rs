@@ -43,6 +43,7 @@ impl LastDocument {
             DocumentKey::File { path } => Self::File { path: path.as_str().into(), kept },
             DocumentKey::Page { .. } => return Self::page(address?.clone()),
             DocumentKey::Pull { number } => Self::Pull { number: *number },
+            DocumentKey::SideChat { thread } => Self::SideChat { thread: thread.to_string() },
             DocumentKey::Terminal { .. } | DocumentKey::Diff { .. } | DocumentKey::NewPull { .. } => return None,
         })
     }
@@ -52,6 +53,7 @@ impl LastDocument {
             Self::File { path, kept } => (DocumentKey::file(FilePath::new(folder, &path)), kept),
             Self::Page { address } => (page::back_at(&address, cx)?, true),
             Self::Pull { number } => (DocumentKey::Pull { number }, true),
+            Self::SideChat { thread } => (DocumentKey::SideChat { thread: thread.into() }, true),
         })
     }
 }
@@ -94,15 +96,17 @@ mod tests {
             DocumentKey::NewPull { branch: "main".into() },
             DocumentKey::file(FilePath::new(&folder, "/w/src/a.rs")),
             DocumentKey::Page { id: "blank".into() },
+            DocumentKey::SideChat { thread: "s1".into() },
         ];
         let address = Url::parse("http://a:b@localhost:3000/index?q=one#two").unwrap();
         let recent = keys.iter().enumerate().filter_map(|(i, key)| Some((i, LastDocument::of(key, false, (i == 3).then_some(&address))?)));
-        let groups = [vec![5, 2, 6], vec![0, 1, 4, 3]];
+        let groups = [vec![5, 2, 6], vec![0, 1, 4, 3, 7]];
         let pane = snapshot(&folder, false, recent, groups.into_iter().flatten()).unwrap();
         let tabs = vec![
             LastDocument::File { path: "src/a.rs".into(), kept: false },
             LastDocument::Pull { number: 12 },
             LastDocument::Page { address: "http://localhost:3000/index?q=one#two".into() },
+            LastDocument::SideChat { thread: "s1".into() },
         ];
         assert_eq!(pane, LastPane { folder: "/w".into(), open: false, tabs, active: 1 });
         let empty = |open| snapshot(&folder, open, std::iter::empty(), 0..0);

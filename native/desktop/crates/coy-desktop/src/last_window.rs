@@ -69,6 +69,7 @@ pub enum LastDocument {
     File { path: String, kept: bool },
     Page { address: String },
     Pull { number: u64 },
+    SideChat { thread: String },
 }
 
 impl LastDocument {
@@ -82,6 +83,7 @@ impl LastDocument {
         match serde_json::from_value(value).ok()? {
             Self::File { path, .. } if path.is_empty() => None,
             Self::Pull { number: 0 } => None,
+            Self::SideChat { thread } if thread.is_empty() => None,
             // A folder may go straight to the next window without ever being shown.
             Self::Page { address } => Self::page(url::Url::parse(&address).ok()?),
             tab => Some(tab),
@@ -243,12 +245,14 @@ mod tests {
             "tabs": [{"session": {"id": "one", "title": "Garden"}}],
             "panes": [null, {"folder": "/w", "open": true, "active": 3, "tabs": [
                 {"pull": {"number": 2}}, {"later": {}}, {"file": 7},
-                {"page": {"address": "https://user:pass@example.org/a?q=1#b"}}, {"page": {"address": ""}}
+                {"page": {"address": "https://user:pass@example.org/a?q=1#b"}}, {"page": {"address": ""}},
+                {"sideChat": {"thread": ""}}, {"sideChat": {"thread": "one"}}
             ]}, {"tabs": false}]
         });
         let window: LastWindow = serde_json::from_value(value.clone()).unwrap();
         assert_eq!(window.tabs.len(), 1);
-        let tabs = vec![LastDocument::Pull { number: 2 }, LastDocument::Page { address: "https://example.org/a?q=1#b".into() }];
+        let side_chat = LastDocument::SideChat { thread: "one".into() };
+        let tabs = vec![LastDocument::Pull { number: 2 }, LastDocument::Page { address: "https://example.org/a?q=1#b".into() }, side_chat];
         assert_eq!(window.panes, [LastPane { folder: "/w".into(), open: true, tabs, active: 1 }]);
         value["panes"] = serde_json::json!(false);
         assert_eq!(serde_json::from_value::<LastWindow>(value).unwrap(), LastWindow { tabs: window.tabs, ..Default::default() });

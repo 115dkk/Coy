@@ -22,6 +22,8 @@ pub enum Command {
     Archived,
     /// What the session is to work towards until it is reached.
     Goal,
+    /// The chat beside the conversation.
+    SideChat,
     /// The tasks that begin by themselves.
     Automations,
     Settings,
@@ -41,7 +43,7 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 23] = [
+pub const ALL: [Entry; 24] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
@@ -49,6 +51,7 @@ pub const ALL: [Entry; 23] = [
     Entry { command: Command::Daybreak, name: "daybreak", aliases: &[], about: "Broader access for defensive cybersecurity work" },
     Entry { command: Command::Ultracode, name: "ultracode", aliases: &[], about: "Turn ultracode on or off" },
     Entry { command: Command::Goal, name: "goal", aliases: &[], about: "Set a goal that the agent works towards until it is reached" },
+    Entry { command: Command::SideChat, name: "btw", aliases: &["side"], about: "Ask a quick side question without interrupting the current work" },
     Entry { command: Command::Automations, name: "automations", aliases: &["schedule"], about: "Automations" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
     Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
@@ -79,6 +82,16 @@ pub fn goal(text: &str) -> Option<&str> {
     (!words.is_empty()).then_some(words)
 }
 
+/// What was written behind `/btw`, when the text is that: a question for the chat beside the conversation, or nothing. It never goes to the
+/// agent, whatever else stands in the field.
+pub fn beside(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let (word, question) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    let word = word.strip_prefix('/')?;
+    let entry = ALL.iter().find(|entry| entry.command == Command::SideChat)?;
+    entry.aliases.iter().chain([&entry.name]).any(|name| name.eq_ignore_ascii_case(word)).then_some(question.trim())
+}
+
 /// The word while it is typed: a space after it ends it, and the list with it.
 ///
 /// A command of a plugin has the plugin's name before its own, as in `/demo:db:migrate`. The core reads it, so it is a prompt here.
@@ -105,7 +118,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{ALL, Command, being_typed, goal, matching, parse};
+    use super::{ALL, Command, being_typed, beside, goal, matching, parse};
     use crate::settings::Category;
 
     #[test]
@@ -138,6 +151,14 @@ mod tests {
     }
 
     #[test]
+    fn a_side_question_may_be_written_behind_its_command() {
+        assert_eq!(beside("/btw why this file?\nand not that "), Some("why this file?\nand not that"));
+        assert_eq!([beside("/btw"), beside(" /BTW "), beside("/side")], [Some(""); 3]);
+        assert_eq!([beside("/btwx why"), beside("btw why"), beside("so /btw why"), beside("/ btw"), beside("/btw/a")], [None; 5]);
+        assert_eq!(parse("/btw"), Some(Ok(Command::SideChat)));
+    }
+
+    #[test]
     fn the_list_follows_what_is_typed() {
         let names = |text: &str| being_typed(text).map(matching).unwrap_or_default().iter().map(|entry| entry.name).collect::<Vec<_>>();
         assert_eq!(names("/"), ALL.map(|entry| entry.name));
@@ -163,6 +184,9 @@ mod tests {
             "Start the task with a message before running this command.",
             "Daybreak is not available for this model and account.",
             "Ultracode is not available in this session.",
+            "Send a message first, then try /btw.",
+            "The side chat is not available in this session.",
+            "The side chat takes no files. Remove them, then send the question again.",
             "The project is set when a task starts. Start a new task to work in another one.",
         ]) {
             assert_ne!(ko.t(text), text);
