@@ -11,6 +11,7 @@ import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Branch
 import dev.dkk115.coy.model.GoingBack
+import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.Returned
 import dev.dkk115.coy.model.Say
@@ -18,6 +19,7 @@ import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Told
 import dev.dkk115.coy.model.WayBack
 import dev.dkk115.coy.model.WentBack
+import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.store.giveBack
 import dev.dkk115.coy.store.randomId
@@ -109,7 +111,10 @@ internal class Returning(private val app: CoyApp, private val ref: SessionRef, p
         val kept = withContext(Dispatchers.IO) { there.map { it.mime.startsWith("image/") to app.keepReturned(it.name, it.bytes!!) } }
         val slot = Slot.Talk(to)
         kept.filter { it.first }.map { it.second }.takeIf { it.isNotEmpty() }?.let { app.attaching.pictures(slot, it) }
-        kept.filter { !it.first }.map { it.second }.takeIf { it.isNotEmpty() }?.let { app.attaching.files(slot, it, metered = false) }
+        // They are on their way to the computer at once, as any other file of a conversation, and are copied for that.
+        val files = kept.filter { !it.first }.map { it.second }
+        val metered = app.porter.passing.value.net == Net.Metered
+        if (files.isNotEmpty()) app.send(Destination(to.computer, to), files, emptyMap(), "", share = true, metered = metered)
         return gone.map { it.name }
     }
 

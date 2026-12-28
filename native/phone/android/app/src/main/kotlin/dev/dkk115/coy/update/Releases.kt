@@ -3,7 +3,7 @@ package dev.dkk115.coy.update
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The lines under the release's Changes since heading, still in Markdown. */
+/** The lines under the release's Changes since heading, still in Markdown, without the link to all of its commits. */
 data class News(val version: String, val changes: String)
 
 data class Offer(val version: String, val size: Long, val address: String, val sha256: String?, val news: List<News>)
@@ -87,6 +87,7 @@ private fun String.changes() = lineSequence()
     .dropWhile { !it.startsWith("## Changes since") }
     .drop(1)
     .takeWhile { !it.startsWith("## ") && !it.startsWith("# ") }
+    .filterNot { it.startsWith("[Every commit](") }
     .joinToString("\n")
     .trim()
 

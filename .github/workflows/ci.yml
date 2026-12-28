@@ -1358,6 +1358,7 @@ jobs:
           for version in 0.1.1 0.1.2; do
             ./gradlew --no-daemon :app:assembleDebug -PcoyVersion="$version"
             cp app/build/outputs/apk/debug/app-x86_64-debug.apk "$RUNNER_TEMP/lab/renews-$version.apk"
+            unzip -l "$RUNNER_TEMP/lab/renews-$version.apk" lib/x86_64/libcoy_phone.so
           done
       - name: Keep what failed
         if: failure()

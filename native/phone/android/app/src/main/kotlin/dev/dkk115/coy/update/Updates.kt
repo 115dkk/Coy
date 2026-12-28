@@ -63,7 +63,7 @@ class Updates internal constructor(
     private val automatic = MutableStateFlow(kept.getBoolean("looks", true))
     private val arrival = MutableStateFlow(kept.getString("arrived", null)?.takeIf { it == version })
     private var offer = kept.getString("offer", null)?.let { remembered(it, installed, source) }
-    private val current = MutableStateFlow<Update>(offer?.let { Update.Found(it) } ?: Update.Unasked)
+    private val current = MutableStateFlow(before())
     val state: StateFlow<Update> = current
     val asked: StateFlow<Long?> = last
     val looks: StateFlow<Boolean> = automatic
@@ -71,6 +71,13 @@ class Updates internal constructor(
     private var session: Int? = null
     private var download: Job? = null
     private var question: Job? = null
+
+    /** How things stood when the app was last there. The phone may end it while the person gives the leave in the settings. */
+    private fun before(): Update {
+        val one = offer ?: return if (last.value == null) Update.Unasked else Update.Newest
+        val waits = clock.now() - kept.getLong("leave", Long.MIN_VALUE / 2) in 0 until HOUR
+        return if (waits) Update.NeedsLeave(one) else Update.Found(one)
+    }
 
     private fun apk(one: Offer) = folder.resolve("coy-phone-${one.version}.apk")
 
@@ -166,9 +173,11 @@ class Updates internal constructor(
         // A press is for this version, not for a newer one an automatic check may be finding just now.
         question?.cancel()
         if (!packages.allowed()) {
+            kept.edit { putLong("leave", clock.now()) }
             current.value = Update.NeedsLeave(one)
             return
         }
+        kept.edit { remove("leave") }
         val file = apk(one)
         download =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -221,7 +230,10 @@ class Updates internal constructor(
     /** Ends the download, or the wait for the leave to install. */
     fun stop() {
         val now = current.value
-        if (now is Update.NeedsLeave) current.value = Update.Found(now.offer)
+        if (now is Update.NeedsLeave) {
+            kept.edit { remove("leave") }
+            current.value = Update.Found(now.offer)
+        }
         if (now !is Update.Fetching) return
         download?.cancel()
         val interrupt = source.interrupt() ?: return

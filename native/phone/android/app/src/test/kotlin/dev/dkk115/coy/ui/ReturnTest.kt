@@ -37,6 +37,8 @@ import dev.dkk115.coy.core.Undo
 import dev.dkk115.coy.core.WayBack
 import dev.dkk115.coy.core.WentBack
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.store.Inside
+import dev.dkk115.coy.store.Slot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -47,6 +49,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 import dev.dkk115.coy.core.About as Item
 
 /** Going back to a message, on from it in a new conversation, and the goal of one, over a core that a test plays. */
@@ -127,6 +130,25 @@ class ReturnTest {
         assertTrue("a file that cannot be sent again is named", shows("big.zip"))
         press("Close")
         assertFalse(shows("big.zip"))
+    }
+
+    @Test
+    fun `the pictures and files of the message come back with it`() {
+        val picture = checkNotNull(javaClass.getResourceAsStream("/pictures/still.png")).readBytes()
+        val files = listOf(ReturnedFile("still.png", "image/png", picture), ReturnedFile("notes.txt", "text/plain", "Some notes".toByteArray()))
+        core.onOutlook = { GoingBack.Ask(question) }
+        core.onBack = { WentBack(Returned("Write the notes", files, false), null, null, null) }
+        talk()
+        press("Write the notes")
+        press("Edit message")
+        until("the question") { shows("Undo the files too") }
+        press("Undo the files too")
+        val pieces = { app.attaching.all.value[Slot.Talk(a)].orEmpty() }
+        until("both") { pieces().size == 2 && pieces().firstNotNullOfOrNull { it.inside }?.state == Inside.State.Ready }
+        until("the file on its way") { core.files.last().sent.map { it.name } == listOf("notes.txt") }
+        val copy = File(core.files.last().sent.single().source)
+        assertEquals("a copy of the app's own", "Some notes", copy.readText())
+        assertFalse(shows("have to be attached again"))
     }
 
     @Test

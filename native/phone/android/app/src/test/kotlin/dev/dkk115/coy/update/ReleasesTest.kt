@@ -36,14 +36,17 @@ internal fun HttpExchange.send(status: Int, text: String = "") {
     responseBody.write(bytes)
 }
 
+private const val EVERY = "[Every commit](https://github.com/115dkk/Coy/compare/v0.1.0...v0.2.0)"
+
 internal fun release(version: String, address: String = "https://github.com/download", trial: Boolean = false): JSONObject {
     val asset = JSONObject().put("name", "coy-phone-$version.apk").put("size", 6).put("state", "uploaded").put("browser_download_url", address)
+    val words = listOf("Words", "## Changes since the last one", "", "* **$version**", "### More", "Next", "", EVERY, "", "## Files", "Ignored")
     return JSONObject()
         .put("tag_name", "v$version")
         .put("draft", false)
         .put("prerelease", trial)
         .put("assets", JSONArray().put(asset))
-        .put("body", "Words\r\n## Changes since the last one\r\n\r\n* **$version**\r\n### More\r\nNext\r\n\r\n## Files\r\nIgnored")
+        .put("body", words.joinToString("\r\n"))
 }
 
 internal fun version(text: String) = requireNotNull(Version.read(text))

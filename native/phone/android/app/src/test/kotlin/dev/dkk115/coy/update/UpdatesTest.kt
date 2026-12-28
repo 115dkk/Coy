@@ -167,6 +167,41 @@ class UpdatesTest {
     }
 
     @Test
+    fun `an answer outlives the app`() {
+        app().ask()
+        val next = app()
+        assertEquals(Update.Newest, next.state.value)
+        assertEquals(time, next.asked.value)
+    }
+
+    @Test
+    fun `a press goes on although the phone has ended the app while the leave was given`() {
+        packages.leave = false
+        found().take()
+        val next = app()
+        val offer = (next.state.value as Update.NeedsLeave).offer
+        next.returned()
+        assertEquals("without it nothing happens", 0, downloads)
+        packages.leave = true
+        next.returned()
+        assertEquals(1, downloads)
+        assertEquals(Update.Installing(offer), next.state.value)
+        assertTrue("the press is spent", app().state.value !is Update.NeedsLeave)
+    }
+
+    @Test
+    fun `a press of long ago is none any more`() {
+        packages.leave = false
+        found().take()
+        time += 3_600_000
+        packages.leave = true
+        val next = app()
+        next.returned()
+        assertTrue(next.state.value is Update.Found)
+        assertEquals(0, downloads)
+    }
+
+    @Test
     fun `a person hears of a failure unless there is an offer already`() {
         val one = app()
         for (status in listOf(403, 429, 404, 500, 200)) {
@@ -335,7 +370,7 @@ class UpdatesTest {
         val next = app("0.2.0")
         assertEquals("0.2.0", next.replaced())
         assertFalse(file.exists())
-        assertEquals(Update.Unasked, next.state.value)
+        assertEquals("the answer that offered it still holds", Update.Newest, next.state.value)
         val later = app("0.2.0")
         assertEquals("0.2.0", later.arrived.value)
         later.arrivalSeen()
