@@ -29,6 +29,53 @@ data class ContextSize(
     val tight: Boolean = false,
 )
 
+/** What the computer last said of the prompt cache. Moments are epoch milliseconds. */
+data class Cache(
+    val endsAt: Long? = null,
+    /** The route declares the lifetime; no usage proved it. */
+    val about: Boolean = false,
+    val gone: Gone? = null,
+    val open: Boolean = false,
+    val keeps: Keeps? = null,
+    /** Once the cache is gone. Null until the settings are known. */
+    val next: Next? = null,
+    /** Tokens sent anew on a miss, as written. */
+    val again: String? = null,
+) {
+    enum class Gone { Expired, Rewritten, Provider, Model, Account }
+
+    sealed interface Keeps {
+        data class Refresh(val at: Long) : Keeps
+        data class Summary(val at: Long) : Keeps
+        data object Ready : Keeps
+        data class Stopped(val why: Stop, val done: Int) : Keeps
+    }
+
+    enum class Stop { Off, Provider, Most, Quota, Late, Missed, Failed }
+
+    enum class Next { HeadEdits, Summary, Held, Whole, AsIs }
+}
+
+sealed interface CacheNow {
+    data class Live(val minutes: Long, val seconds: Int, val about: Boolean) : CacheNow
+    data class Ended(val at: Long?) : CacheNow
+    data class Lost(val why: Cache.Gone) : CacheNow
+    data object Open : CacheNow
+}
+
+/** Whole minutes, then seconds rounded up through the last one (`coy_presentation::cache::shown_ms`). */
+fun cacheNow(cache: Cache, nowMs: Long): CacheNow {
+    val end = cache.endsAt
+    val gone = cache.gone
+    if (gone == Cache.Gone.Expired) return CacheNow.Ended(end)
+    if (gone != null) return CacheNow.Lost(gone)
+    if (cache.open || end == null) return CacheNow.Open
+    if (end <= nowMs) return CacheNow.Ended(end)
+    val left = end - nowMs
+    val seconds = if (left <= 120_000) (left + 999) / 1_000 else left / 60_000 * 60
+    return CacheNow.Live(seconds / 60, (seconds % 60).toInt(), cache.about)
+}
+
 /** What is left at the provider for whoever goes on with a conversation. Nothing is known of a model that runs on the computer. */
 data class Plan(
     /** Those that a message to the model counts for. */

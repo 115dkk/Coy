@@ -4,6 +4,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
+use coy_presentation::cache::{CacheStatus, PromptCacheSettings};
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
 use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row, Steps, Stillness, WayOn};
 use tokio::sync::watch;
@@ -67,6 +68,9 @@ pub struct ConversationState {
     pub route: Option<Route>,
     /// `None` before the first reply.
     pub context: Option<Context>,
+    /// As the core last said it, even after the time it names.
+    pub cache: Option<CacheStatus>,
+    pub cache_settings: Option<PromptCacheSettings>,
     /// What is left at the provider of the route.
     pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.

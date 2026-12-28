@@ -5,46 +5,17 @@
 use std::time::Duration;
 
 use coy_i18n::{Arg, Strings};
+#[cfg(test)]
+use coy_presentation::cache::WORTH_TOKENS;
+use coy_presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, CacheStatus, Keeps, Next, PromptCacheSettings, Stand, changes_in, shown_ms};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
-use mixdog_app_protocol::v2::cache::{CacheGoneWhy, CacheKeep, CacheKeepAction, CacheKeepStopped, CacheProof, CacheState};
-use mixdog_app_protocol::v2::cache::{CacheStatus, CacheWhenGone, PromptCacheSettings};
 
 use crate::connection::Core;
 use crate::fonts;
 use crate::strings::{I18n, elapsed, moment, now_ms, t};
 use crate::theme::AppTheme;
 use crate::widgets;
-
-/// From here on the seconds are counted, before it the minutes.
-const SECONDS: i64 = 120_000;
-/// A conversation of fewer tokens is sent as it is, whatever was chosen for one whose cache is gone (`cache_keep::choose::WORTH_TOKENS`).
-const WORTH_TOKENS: i64 = 20_000;
-
-/// How it stands now. The core's last word of it may be older than the end it names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stand {
-    /// For so many milliseconds more.
-    Live(i64),
-    /// Its time ran out, then.
-    Ended(Option<i64>),
-    /// The next message goes elsewhere, or what it would read was changed.
-    Lost(CacheGoneWhy),
-    /// Nobody says until when.
-    Open,
-}
-
-impl Stand {
-    fn of(cache: &CacheStatus, now: i64) -> Stand {
-        match (cache.state, cache.expires_at, cache.gone_why) {
-            (CacheState::Live, Some(end), _) if end > now => Stand::Live(end - now),
-            (CacheState::Live, Some(end), _) => Stand::Ended(Some(end)),
-            (CacheState::Gone, end, None | Some(CacheGoneWhy::Expired)) => Stand::Ended(end),
-            (CacheState::Gone, _, Some(why)) => Stand::Lost(why),
-            (CacheState::Live | CacheState::Unknown | CacheState::None, ..) => Stand::Open,
-        }
-    }
-}
 
 /// What the popover says: beside the word, and in the sentences below it.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -56,32 +27,30 @@ struct Said {
 /// `used`: the tokens of the context. `settings`: as far as they are known.
 fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSettings>, used: i64, now: i64) -> Said {
     let words = |key: &str| strings.t(key).into_owned();
-    let keep = cache.keep.as_ref();
-    match Stand::of(cache, now) {
-        Stand::Live(left) => {
-            // The seconds are counted up to the last one, the minutes that are left are whole ones.
-            let shown = if left <= SECONDS { (left + 999) / 1_000 * 1_000 } else { left / 60_000 * 60_000 };
-            let time = elapsed(strings, shown.unsigned_abs());
-            let key = if cache.proof == CacheProof::Declared { "about {{time}} left" } else { "{{time}} left" };
+    let cache = Cache::of(cache);
+    let after = || cache.next(settings, used).map(next_words).map(words);
+    match cache.stand(now) {
+        Stand::Live { left_ms, about } => {
+            let time = elapsed(strings, shown_ms(left_ms).unsigned_abs());
+            let key = if about { "about {{time}} left" } else { "{{time}} left" };
             Said {
                 beside: Some(strings.t_with(key, &[("time", Arg::Str(&time))])),
-                below: keep.and_then(|keep| kept(strings, keep, now)).into_iter().collect(),
+                below: cache.keeps.and_then(|keep| kept(strings, keep, now)).into_iter().collect(),
             }
         }
-        Stand::Ended(end) => {
-            let ended = end.and_then(|end| moment(strings, end, now)).map(|time| strings.t_with("ended at {{time}}", &[("time", Arg::Str(&time))]));
-            let next = if is_held(keep) { Some(HELD) } else { settings.map(|settings| next(settings, used)) };
-            Said { beside: Some(ended.unwrap_or_else(|| words(GONE))), below: next.map(words).into_iter().collect() }
+        Stand::Ended { at } => {
+            let ended = at.and_then(|end| moment(strings, end, now)).map(|time| strings.t_with("ended at {{time}}", &[("time", Arg::Str(&time))]));
+            Said { beside: Some(ended.unwrap_or_else(|| words(GONE))), below: after().into_iter().collect() }
         }
-        Stand::Lost(why) => {
-            let (what, next) = match why {
-                CacheGoneWhy::Rewritten => ("The context was changed since the last answer.", Some("Your next message sends it as it is now.")),
-                CacheGoneWhy::Provider => ("The conversation goes on with another provider.", settings.map(|settings| next(settings, used))),
-                CacheGoneWhy::Model => ("The conversation goes on with another model.", settings.map(|settings| next(settings, used))),
-                CacheGoneWhy::Account => ("The conversation goes on with another account.", settings.map(|settings| next(settings, used))),
+        Stand::Lost { why } => {
+            let what = match why {
+                CacheGoneWhy::Rewritten => "The context was changed since the last answer.",
+                CacheGoneWhy::Provider => "The conversation goes on with another provider.",
+                CacheGoneWhy::Model => "The conversation goes on with another model.",
+                CacheGoneWhy::Account => "The conversation goes on with another account.",
                 CacheGoneWhy::Expired => return Said::default(),
             };
-            Said { beside: Some(words(GONE)), below: [what].into_iter().chain(next).map(words).collect() }
+            Said { beside: Some(words(GONE)), below: [words(what)].into_iter().chain(after()).collect() }
         }
         Stand::Open => Said { beside: None, below: vec![words("This provider does not say how long it holds the cache.")] },
     }
@@ -90,29 +59,28 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
 const GONE: &str = "gone";
 const HELD: &str = "Your next message goes on from the summary that was written before the end.";
 
-/// A summary was written, and nothing more is done until somebody comes back.
-fn is_held(keep: Option<&CacheKeep>) -> bool {
-    keep.is_some_and(|keep| keep.action == CacheKeepAction::Summary && keep.acts_at.is_none() && keep.stopped.is_none())
-}
-
-/// What Coy does before the end, or why it does nothing more.
-fn kept(strings: &Strings, keep: &CacheKeep, now: i64) -> Option<String> {
+fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
     let words = |key: &str| Some(strings.t(key).into_owned());
-    match keep.stopped {
-        Some(CacheKeepStopped::Off) => return None,
-        Some(CacheKeepStopped::Provider) => return words("This provider's cache cannot be refreshed."),
-        Some(CacheKeepStopped::Most) => {
-            // Without a noun beside it, the number needs no other form in any language.
-            return Some(strings.t_with("Refreshes so far: {{done}}. Another one would cost more than it saves.", &[("done", Arg::Int(keep.done.into()))]));
+    let (at, summary) = match keep {
+        Keeps::Refresh { at } => (at, false),
+        Keeps::Summary { at } => (at, true),
+        Keeps::Ready => return words("A summary is ready. It is used only if you come back after the end."),
+        Keeps::Stopped { why, done } => {
+            return match why {
+                CacheKeepStopped::Off => None,
+                CacheKeepStopped::Provider => words("This provider's cache cannot be refreshed."),
+                // Without a noun beside it, the number needs no other form in any language.
+                CacheKeepStopped::Most => {
+                    let key = "Refreshes so far: {{done}}. Another one would cost more than it saves.";
+                    Some(strings.t_with(key, &[("done", Arg::Int(done.into()))]))
+                }
+                CacheKeepStopped::Quota => words("Coy does not refresh it: the usage limit is near, or not known."),
+                CacheKeepStopped::Late => words("There is not enough time left to refresh it."),
+                CacheKeepStopped::Missed => words("The provider had dropped it when Coy went to refresh it."),
+                CacheKeepStopped::Failed => words("Coy could not refresh it."),
+            };
         }
-        Some(CacheKeepStopped::Quota) => return words("Coy does not refresh it: the usage limit is near, or not known."),
-        Some(CacheKeepStopped::Late) => return words("There is not enough time left to refresh it."),
-        Some(CacheKeepStopped::Missed) => return words("The provider had dropped it when Coy went to refresh it."),
-        Some(CacheKeepStopped::Failed) => return words("Coy could not refresh it."),
-        None => {}
-    }
-    let summary = keep.action == CacheKeepAction::Summary;
-    let Some(at) = keep.acts_at else { return if summary { words("A summary is ready. It is used only if you come back after the end.") } else { None } };
+    };
     if at <= now {
         return words(if summary { "Coy is writing a summary." } else { "Coy is refreshing it." });
     }
@@ -120,28 +88,19 @@ fn kept(strings: &Strings, keep: &CacheKeep, now: i64) -> Option<String> {
     Some(strings.t_with(if summary { "Coy writes a summary at {{time}}." } else { "Coy refreshes it at {{time}}." }, &[("time", Arg::Str(&time))]))
 }
 
-/// What becomes of the conversation with the next message, now that its cache is gone.
-fn next(settings: &PromptCacheSettings, used: i64) -> &'static str {
-    match settings.when_gone {
-        CacheWhenGone::HeadEdits if used >= WORTH_TOKENS => "With your next message, the head first looks for what it can take out of its context.",
-        CacheWhenGone::Summarise if used >= WORTH_TOKENS && settings.when_gone_applies => "Your next message goes on from a summary of the conversation.",
-        CacheWhenGone::HeadEdits | CacheWhenGone::Summarise | CacheWhenGone::Leave => "Your next message sends the whole conversation again.",
+fn next_words(next: Next) -> &'static str {
+    match next {
+        Next::HeadEdits => "With your next message, the head first looks for what it can take out of its context.",
+        Next::Summary => "Your next message goes on from a summary of the conversation.",
+        Next::Held => HELD,
+        Next::Whole => "Your next message sends the whole conversation again.",
+        Next::AsIs => "Your next message sends it as it is now.",
     }
 }
 
-/// In how many milliseconds the line says something else; `None` when time alone changes nothing any more.
-fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
-    let Stand::Live(left) = Stand::of(cache, now) else { return None };
-    let step = if left <= SECONDS {
-        (left - 1) % 1_000 + 1
-    } else if left < SECONDS + 60_000 {
-        // Two minutes say the same as so many seconds.
-        left - SECONDS + 1_000
-    } else {
-        left % 60_000 + 1
-    };
-    let acts = cache.keep.as_ref().and_then(|keep| keep.acts_at).map(|at| at - now).filter(|wait| *wait > 0);
-    Some(acts.map_or(step, |acts| acts.min(step)).unsigned_abs())
+#[cfg(test)]
+fn next(settings: &PromptCacheSettings, used: i64) -> &'static str {
+    next_words(Next::by(settings, used))
 }
 
 #[derive(Default)]
