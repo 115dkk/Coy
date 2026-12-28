@@ -362,7 +362,7 @@ internal val SETTINGS: Map<String, Int> =
         "Turn on {{name}}" to R.string.core_turn_on_name,
         "Two judges" to R.string.core_two_judges,
         "Ultracode" to R.string.ultracode,
-        "Unavailable" to R.string.core_unavailable,
+        "Unavailable" to R.string.unavailable,
         "Up to {{size}}" to R.string.core_up_to_size,
         "Up to {{size}} (default)" to R.string.core_up_to_size_default,
         "Update" to R.string.update_now,

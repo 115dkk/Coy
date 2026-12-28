@@ -997,7 +997,6 @@
     <string name="core_turn_on_with_the_word">用关键词开启</string>
     <string name="core_two_judges">两位评判</string>
     <string name="core_unarchive_session">取消归档会话</string>
-    <string name="core_unavailable">不可用</string>
     <string name="core_uncommitted">未提交</string>
     <string name="core_uncommitted_files">未提交的文件</string>
     <string name="core_undo_cancelled">已取消撤销</string>
@@ -1099,6 +1098,7 @@
     <string name="discard_what">你输入的内容尚未保存，放弃后将会丢失。</string>
     <string name="dismiss">不回答，直接关闭</string>
     <string name="dismissed">已关闭，未回答</string>
+    <string name="done">完成</string>
     <string name="edit_files">编辑文件</string>
     <string name="edit_message">编辑消息</string>
     <string name="effort">推理强度</string>
@@ -1106,6 +1106,7 @@
     <string name="enter_code">输入验证码</string>
     <string name="enter_password">输入密码</string>
     <string name="enter_secret">输入机密值</string>
+    <string name="expired">已过期</string>
     <string name="failed">失败</string>
     <string name="file">文件</string>
     <string name="file_added">已添加</string>
@@ -1393,6 +1394,7 @@
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
     <string name="page_pay">在浏览器中付款</string>
+    <string name="page_script">在浏览器中运行脚本</string>
     <string name="page_send">在浏览器中发送</string>
     <string name="page_upload">在浏览器中上传文件</string>
     <string name="pair_camera">请允许使用摄像头</string>
@@ -1564,6 +1566,7 @@
     <string name="side_who">%1$s 会根据本次对话的记录回答问题。</string>
     <string name="skills_loading">正在加载技能…</string>
     <string name="skills_unavailable">技能不可用。</string>
+    <string name="skipped">已跳过</string>
     <string name="start">开始</string>
     <string name="start_about">每次请求都会将这些内容与对话记录一并发送。</string>
     <string name="start_again">重新开始</string>
@@ -1628,6 +1631,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
     <string name="unarchive">取消归档</string>
+    <string name="unavailable">不可用</string>
     <string name="undo">撤销</string>
     <string name="undo_changes">撤销</string>
     <string name="undo_checking">检查中…</string>

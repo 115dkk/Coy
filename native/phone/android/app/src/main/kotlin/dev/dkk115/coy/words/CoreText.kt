@@ -139,6 +139,7 @@ class CoreText(private val resources: Resources) {
     fun outcome(tool: Content.Tool): List<String> {
         val text = tool.outcome ?: return emptyList()
         val name = plain(tool.name)
+        if (name == "handoff_user") HANDED.entries.find { text.startsWith(it.key) }?.let { return listOf(word(it.value)) }
         val printed = isShell(name) || tool.name.startsWith("mcp__")
         val parts = text.split(DOT)
         val stopped = parts[0] in STATES
@@ -344,6 +345,17 @@ class CoreText(private val resources: Resources) {
     }
 }
 
+/** What became of a step that the person was to do, by how the core begins to tell the agent (`takeover_outcome` in handoff.rs). */
+private val HANDED: Map<String, Int> =
+    mapOf(
+        "User pressed Done" to R.string.done,
+        "User chose a saved login" to R.string.done,
+        "entered" to R.string.done,
+        "user_skipped" to R.string.skipped,
+        "expired" to R.string.expired,
+        "blocked" to R.string.unavailable,
+    )
+
 /** What a request for leave is about, by the tool: the desktop's `toolActionNoun` in approval.rs. */
 enum class Action(val tools: Set<String>, val noun: Int) {
     Command(setOf("shell", "bash", "powershell", "exec", "run_command"), R.string.run_command),
@@ -356,6 +368,7 @@ enum class Action(val tools: Set<String>, val noun: Int) {
     PageSend(setOf("browser:send"), R.string.page_send),
     PageUpload(setOf("browser:upload"), R.string.page_upload),
     PagePay(setOf("browser:pay"), R.string.page_pay),
+    PageScript(setOf("browser:script"), R.string.page_script),
     ;
 
     companion object {

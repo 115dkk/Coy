@@ -1065,7 +1065,6 @@
     <string name="core_turn_on_with_the_word">Activar con una palabra clave</string>
     <string name="core_two_judges">Dos jueces</string>
     <string name="core_unarchive_session">Desarchivar sesión</string>
-    <string name="core_unavailable">No disponible</string>
     <string name="core_uncommitted">Sin confirmar</string>
     <string name="core_uncommitted_files">Archivos sin confirmar</string>
     <string name="core_undo_cancelled">Deshacer cancelado</string>
@@ -1167,6 +1166,7 @@
     <string name="discard_what">Lo que has escrito no se ha guardado y se perderá.</string>
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
+    <string name="done">Listo</string>
     <string name="edit_files">Editar archivos</string>
     <string name="edit_message">Editar mensaje</string>
     <string name="effort">Esfuerzo</string>
@@ -1174,6 +1174,7 @@
     <string name="enter_code">Introduce el código de verificación</string>
     <string name="enter_password">Introduce la contraseña</string>
     <string name="enter_secret">Introducir un valor secreto</string>
+    <string name="expired">Caducada</string>
     <string name="failed">Falló</string>
     <string name="file">Archivo</string>
     <string name="file_added">Añadido</string>
@@ -1477,6 +1478,7 @@
     <string name="other_version_why">El equipo usa la versión %1$s y la app, la %2$s. Las versiones deben coincidir para poder conectarse.</string>
     <string name="own_answer">Escribe tu propia respuesta</string>
     <string name="page_pay">Pagar en el navegador</string>
+    <string name="page_script">Ejecutar un script en el navegador</string>
     <string name="page_send">Enviar en el navegador</string>
     <string name="page_upload">Subir archivos en el navegador</string>
     <string name="pair_camera">Permitir el acceso a la cámara</string>
@@ -1654,6 +1656,7 @@
     <string name="side_who">%1$s responde basándose en el historial de esta conversación.</string>
     <string name="skills_loading">Cargando habilidades…</string>
     <string name="skills_unavailable">Habilidades no disponibles.</string>
+    <string name="skipped">Omitida</string>
     <string name="start">Iniciar</string>
     <string name="start_about">Este contenido se envía con cada solicitud junto con la conversación.</string>
     <string name="start_again">Volver a iniciar</string>
@@ -1726,6 +1729,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">El modelo puede repartir una tarea grande entre muchos agentes que trabajan a la vez. Esto consume muchos más tokens.</string>
     <string name="unarchive">Desarchivar</string>
+    <string name="unavailable">No disponible</string>
     <string name="undo">Deshacer</string>
     <string name="undo_changes">Deshacer</string>
     <string name="undo_checking">Comprobando…</string>

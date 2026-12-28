@@ -128,6 +128,7 @@ pub(crate) const COMMAND: &str = "command:";
 pub const PAGE_SENDS: &str = "browser:send";
 pub const PAGE_UPLOADS: &str = "browser:upload";
 pub const PAGE_PAYS: &str = "browser:pay";
+pub const PAGE_SCRIPT: &str = "browser:script";
 
 struct Command {
     prompt: Arc<ShellPrompt>,
@@ -185,7 +186,9 @@ impl Request {
             ApprovalKind::Permissions { scopes } => RequestKind::AtTheCore { what: CoreOnly::Other { word: scopes.join(", ") } },
             ApprovalKind::Browser { .. } => {
                 let page = approval.from_page.clone().unwrap_or_default();
-                let tool = if page.payment {
+                let tool = if page.script.is_some() {
+                    PAGE_SCRIPT
+                } else if page.payment {
                     PAGE_PAYS
                 } else if page.uploads {
                     PAGE_UPLOADS
@@ -193,8 +196,8 @@ impl Request {
                     PAGE_SENDS
                 };
                 // Where it goes stands first, and then every field, or the button where there are none.
-                let sends = page.sends.iter().map(|(name, value)| format!("{name}: {value}")).collect::<Vec<_>>();
-                let button = page.button.filter(|_| sends.is_empty());
+                let sends = page.sent_lines();
+                let button = page.script.or(page.button).filter(|_| sends.is_empty());
                 let target = page.address.or(page.title).into_iter().chain(sends).chain(button).collect::<Vec<_>>().join("\n");
                 RequestKind::Tool {
                     tool: tool.into(),

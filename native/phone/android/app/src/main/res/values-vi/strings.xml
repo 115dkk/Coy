@@ -997,7 +997,6 @@
     <string name="core_turn_on_with_the_word">Bật bằng từ khóa</string>
     <string name="core_two_judges">Hai bộ phán xét</string>
     <string name="core_unarchive_session">Bỏ lưu trữ phiên</string>
-    <string name="core_unavailable">Không khả dụng</string>
     <string name="core_uncommitted">Chưa commit</string>
     <string name="core_uncommitted_files">Tệp chưa commit</string>
     <string name="core_undo_cancelled">Đã hủy hoàn tác</string>
@@ -1099,6 +1098,7 @@
     <string name="discard_what">Nội dung bạn vừa nhập chưa được lưu và sẽ bị mất.</string>
     <string name="dismiss">Đóng mà không trả lời</string>
     <string name="dismissed">Đã đóng mà không trả lời</string>
+    <string name="done">Xong</string>
     <string name="edit_files">Chỉnh sửa tệp</string>
     <string name="edit_message">Sửa tin nhắn</string>
     <string name="effort">Mức suy luận</string>
@@ -1106,6 +1106,7 @@
     <string name="enter_code">Nhập mã xác minh</string>
     <string name="enter_password">Nhập mật khẩu</string>
     <string name="enter_secret">Nhập giá trị bí mật</string>
+    <string name="expired">Đã hết hạn</string>
     <string name="failed">Thất bại</string>
     <string name="file">Tệp</string>
     <string name="file_added">Đã thêm</string>
@@ -1393,6 +1394,7 @@
     <string name="other_version_why">Máy tính dùng phiên bản %1$s, còn ứng dụng dùng phiên bản %2$s. Hai phiên bản phải giống nhau thì mới kết nối được.</string>
     <string name="own_answer">Nhập câu trả lời của bạn</string>
     <string name="page_pay">Thanh toán trong trình duyệt</string>
+    <string name="page_script">Chạy tập lệnh trong trình duyệt</string>
     <string name="page_send">Gửi trong trình duyệt</string>
     <string name="page_upload">Tải tệp lên trong trình duyệt</string>
     <string name="pair_camera">Cho phép dùng camera</string>
@@ -1564,6 +1566,7 @@
     <string name="side_who">%1$s dựa vào lịch sử cuộc trò chuyện này để trả lời.</string>
     <string name="skills_loading">Đang tải kỹ năng…</string>
     <string name="skills_unavailable">Không có kỹ năng khả dụng.</string>
+    <string name="skipped">Đã bỏ qua</string>
     <string name="start">Bắt đầu</string>
     <string name="start_about">Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.</string>
     <string name="start_again">Bắt đầu lại</string>
@@ -1628,6 +1631,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Mô hình có thể chia một tác vụ lớn cho nhiều agent cùng xử lý. Cách này tốn nhiều token hơn hẳn.</string>
     <string name="unarchive">Bỏ lưu trữ</string>
+    <string name="unavailable">Không khả dụng</string>
     <string name="undo">Hoàn tác</string>
     <string name="undo_changes">Hoàn tác</string>
     <string name="undo_checking">Đang kiểm tra…</string>

@@ -1891,7 +1891,10 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
     let upload = json!({ "url": "https://a.test/up", "files": [{ "name": "b.pdf", "path": "/w/b.pdf", "size": 3, "outside": false }] });
     core.conn.server_send(&asks("2", 2, upload));
     core.conn.server_send(&asks("3", 3, json!({ "url": "https://a.test/pay", "target": "Pay", "payment": true })));
-    app.until("the requests", |app| app.requests.len() == 3).await;
+    let mut script = asks("4", 4, json!({ "url": "https://a.test/", "target": "fetch('/x')" }));
+    script["params"]["action"] = json!("evaluate");
+    core.conn.server_send(&script);
+    app.until("the requests", |app| app.requests.len() == 4).await;
     let about = app.requests.iter().map(|request| match &request.kind {
         RequestKind::Tool { tool, target, lasting, .. } => (tool.as_str(), target.as_deref().unwrap_or_default(), *lasting),
         other => panic!("{other:?}"),
@@ -1902,6 +1905,7 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
             ("browser:send", "https://a.test/new\nText: Hello\nTag: news", Some(ApprovalRemember::Session)),
             ("browser:upload", "https://a.test/up\nb.pdf: /w/b.pdf", None),
             ("browser:pay", "https://a.test/pay\nPay", None),
+            ("browser:script", "https://a.test/\nfetch('/x')", None),
         ]
     );
     assert_eq!(phone.answer("3", Answer::AllowAlways).await, Err(PhoneError::WrongAnswer), "a payment is allowed one at a time");

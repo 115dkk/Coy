@@ -1099,7 +1099,6 @@
     <string name="core_turn_on_with_the_word">Включать по ключевому слову</string>
     <string name="core_two_judges">Двое судей</string>
     <string name="core_unarchive_session">Разархивировать сессию</string>
-    <string name="core_unavailable">Недоступно</string>
     <string name="core_uncommitted">Незафиксированные</string>
     <string name="core_uncommitted_files">Незафиксированные файлы</string>
     <string name="core_undo_cancelled">Отмена прервана</string>
@@ -1201,6 +1200,7 @@
     <string name="discard_what">Введённые данные не сохранены и будут потеряны.</string>
     <string name="dismiss">Закрыть без ответа</string>
     <string name="dismissed">Закрыто без ответа</string>
+    <string name="done">Готово</string>
     <string name="edit_files">Редактирование файлов</string>
     <string name="edit_message">Изменить сообщение</string>
     <string name="effort">Уровень рассуждений</string>
@@ -1208,6 +1208,7 @@
     <string name="enter_code">Введите код подтверждения</string>
     <string name="enter_password">Введите пароль</string>
     <string name="enter_secret">Ввести секретное значение</string>
+    <string name="expired">Истекло</string>
     <string name="failed">Сбой</string>
     <string name="file">Файл</string>
     <string name="file_added">Добавлено</string>
@@ -1519,6 +1520,7 @@
     <string name="other_version_why">На компьютере установлена версия %1$s, в приложении — %2$s. Для подключения версии должны совпадать.</string>
     <string name="own_answer">Введите свой ответ</string>
     <string name="page_pay">Оплата в браузере</string>
+    <string name="page_script">Запуск скрипта в браузере</string>
     <string name="page_send">Отправка в браузере</string>
     <string name="page_upload">Загрузить файлы в браузере</string>
     <string name="pair_camera">Разрешите доступ к камере</string>
@@ -1699,6 +1701,7 @@
     <string name="side_who">Модель %1$s отвечает на основе истории этой беседы.</string>
     <string name="skills_loading">Загрузка навыков…</string>
     <string name="skills_unavailable">Навыки недоступны.</string>
+    <string name="skipped">Пропущено</string>
     <string name="start">Начать</string>
     <string name="start_about">Эти данные отправляются с каждым запросом вместе с историей диалога.</string>
     <string name="start_again">Начать заново</string>
@@ -1775,6 +1778,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Модель может распределить большую задачу между многими агентами, которые работают одновременно. На это уходит гораздо больше токенов.</string>
     <string name="unarchive">Разархивировать</string>
+    <string name="unavailable">Недоступно</string>
     <string name="undo">Отменить</string>
     <string name="undo_changes">Отменить</string>
     <string name="undo_checking">Проверка…</string>

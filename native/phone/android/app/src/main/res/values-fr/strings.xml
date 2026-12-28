@@ -1065,7 +1065,6 @@
     <string name="core_turn_on_with_the_word">Activer par mot-clé</string>
     <string name="core_two_judges">Deux juges</string>
     <string name="core_unarchive_session">Désarchiver la session</string>
-    <string name="core_unavailable">Indisponible</string>
     <string name="core_uncommitted">Non validées</string>
     <string name="core_uncommitted_files">Fichiers non validés</string>
     <string name="core_undo_cancelled">Annulation abandonnée</string>
@@ -1167,6 +1166,7 @@
     <string name="discard_what">Votre saisie n’est pas enregistrée et sera perdue.</string>
     <string name="dismiss">Fermer sans répondre</string>
     <string name="dismissed">Fermé sans répondre</string>
+    <string name="done">Terminé</string>
     <string name="edit_files">Modifier des fichiers</string>
     <string name="edit_message">Modifier le message</string>
     <string name="effort">Effort</string>
@@ -1174,6 +1174,7 @@
     <string name="enter_code">Saisissez le code de vérification</string>
     <string name="enter_password">Saisissez le mot de passe</string>
     <string name="enter_secret">Saisir une valeur secrète</string>
+    <string name="expired">Expirée</string>
     <string name="failed">Échec</string>
     <string name="file">Fichier</string>
     <string name="file_added">Ajouté</string>
@@ -1477,6 +1478,7 @@
     <string name="other_version_why">L’ordinateur utilise la version %1$s et l’application, la version %2$s. Les versions doivent être identiques pour se connecter.</string>
     <string name="own_answer">Saisissez votre propre réponse</string>
     <string name="page_pay">Payer dans le navigateur</string>
+    <string name="page_script">Exécuter un script dans le navigateur</string>
     <string name="page_send">Envoyer dans le navigateur</string>
     <string name="page_upload">Téléverser des fichiers dans le navigateur</string>
     <string name="pair_camera">Autoriser l’accès à l’appareil photo</string>
@@ -1654,6 +1656,7 @@
     <string name="side_who">%1$s s’appuie sur l’historique de cette conversation pour répondre.</string>
     <string name="skills_loading">Chargement des compétences…</string>
     <string name="skills_unavailable">Compétences indisponibles.</string>
+    <string name="skipped">Ignorée</string>
     <string name="start">Démarrer</string>
     <string name="start_about">Ce contenu est envoyé avec la conversation à chaque requête.</string>
     <string name="start_again">Relancer</string>
@@ -1726,6 +1729,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Le modèle peut répartir une tâche de grande ampleur entre de nombreux agents qui travaillent en parallèle. Cela consomme beaucoup plus de jetons.</string>
     <string name="unarchive">Désarchiver</string>
+    <string name="unavailable">Indisponible</string>
     <string name="undo">Annuler</string>
     <string name="undo_changes">Annuler</string>
     <string name="undo_checking">Vérification…</string>

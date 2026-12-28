@@ -107,7 +107,7 @@ val Asks.icon: ImageVector
                 when (Action.of(tool)) {
                     Action.Command -> Icons.Terminal
                     Action.Edit -> Icons.Pencil
-                    Action.Network, Action.PageSend, Action.PageUpload, Action.PagePay -> Icons.Globe
+                    Action.Network, Action.PageSend, Action.PageUpload, Action.PagePay, Action.PageScript -> Icons.Globe
                     Action.Phone -> Icons.Phone
                     Action.Setup -> Icons.Sliders
                     null -> Icons.Plug
