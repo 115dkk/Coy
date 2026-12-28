@@ -36,6 +36,7 @@ pub(crate) mod changes;
 mod find;
 pub(crate) mod goals;
 pub(crate) mod going_back;
+pub(crate) mod hooks;
 mod mentions;
 pub(crate) mod side_chat;
 mod ways;
@@ -101,6 +102,12 @@ const OPTIONAL_METHODS: &[&str] = &[
     "feed/unsubscribe",
     "git/diff",
     "git/status",
+    "hooks/answerFolder",
+    "hooks/folder",
+    "hooks/list",
+    "hooks/markSeen",
+    "hooks/setAll",
+    "hooks/setSwitch",
     "instructions/deletePromptLayer",
     "instructions/deleteSystemRule",
     "instructions/getHarnessMeta",
@@ -186,6 +193,7 @@ const NOTIFICATIONS: &[&str] = &[
     "ui/settings/changed",
     "search/updated",
     "sideChat/updated",
+    "hooks/changed",
     "config/updated",
     "app/snapshot",
     "serverRequest/resolved",
@@ -289,6 +297,8 @@ pub(crate) struct Inner {
     pub link: watch::Sender<LinkState>,
     /// Something has changed that the model does not tell of.
     pub touched: Notify,
+    pub hook_changed: Notify,
+    hooks: Mutex<hooks::Watches>,
     pub side_changed: Notify,
     side_mail: Mutex<side_chat::Mail>,
     client: watch::Sender<Option<Arc<Client>>>,
@@ -424,6 +434,8 @@ impl Connection {
             model,
             link: watch::Sender::new(LinkState::Connecting { attempt: 0, problem: None }),
             touched: Notify::new(),
+            hook_changed: Notify::new(),
+            hooks: Mutex::default(),
             side_changed: Notify::new(),
             side_mail: Mutex::default(),
             client: watch::Sender::new(None),
@@ -1384,6 +1396,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
     if !inner.serve(&client) {
         return client.close().await;
     }
+    inner.hook_link();
     // A command may have asked before anybody listened as well.
     inner.read_commands(&client);
     let read = || {
@@ -1432,6 +1445,10 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
             }
         };
         let changed = match event {
+            Ok(ClientEvent::Notification(news)) if news.method == coy_presentation::hooks::CHANGED => {
+                inner.refresh_hooks();
+                false
+            }
             Ok(ClientEvent::Notification(news)) if news.method == "reach/ways/updated" => {
                 if let Some(pinned) = &pinned
                     && let Some(answer) = news.params.and_then(|p| ReachWays::deserialize(p).ok())
@@ -1474,6 +1491,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                     }
                 }
                 inner.move_to(LinkState::of(&status, &client.server(), options.connector.failure(), from()));
+                inner.hook_link();
                 false
             }
             Err(RecvError::Lagged(_)) => {
@@ -1488,6 +1506,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                     }
                 }
                 inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure(), from()));
+                inner.hook_link();
                 abandon(reading.replace(read()));
                 false
             }

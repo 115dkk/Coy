@@ -51,11 +51,27 @@ import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.Goal as ModelGoal
 import dev.dkk115.coy.model.GoalAct as ModelGoalAct
 import dev.dkk115.coy.model.GoalState as ModelGoalState
 import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.HookCard as ModelHookCard
+import dev.dkk115.coy.model.HookFailure as ModelHookFailure
+import dev.dkk115.coy.model.HookFolder as ModelHookFolder
+import dev.dkk115.coy.model.HookGroup as ModelHookGroup
+import dev.dkk115.coy.model.HookMoment as ModelHookMoment
+import dev.dkk115.coy.model.HookOwner as ModelHookOwner
+import dev.dkk115.coy.model.HookPage as ModelHookPage
+import dev.dkk115.coy.model.HookProblem as ModelHookProblem
+import dev.dkk115.coy.model.HookQuiet as ModelHookQuiet
+import dev.dkk115.coy.model.HookRow as ModelHookRow
+import dev.dkk115.coy.model.HookRule as ModelHookRule
+import dev.dkk115.coy.model.HookRuns as ModelHookRuns
+import dev.dkk115.coy.model.HookSwitch as ModelHookSwitch
+import dev.dkk115.coy.model.HookTarget as ModelHookTarget
+import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
@@ -93,6 +109,111 @@ import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
+
+internal fun ModelHookTarget.toCore(): HookTarget = when (this) {
+    is ModelHookTarget.Page -> HookTarget.Page(project)
+    is ModelHookTarget.Card -> HookTarget.Card(here.toCore())
+}
+
+internal fun HookFailure.toModel(): ModelHookFailure = when (this) {
+    HookFailure.OldComputer -> ModelHookFailure.OldComputer
+    HookFailure.Busy -> ModelHookFailure.Busy
+    is HookFailure.Refused -> ModelHookFailure.Refused(reason)
+    HookFailure.Away -> ModelHookFailure.Away
+    HookFailure.Unknown -> ModelHookFailure.Unknown
+    HookFailure.Failed -> ModelHookFailure.Failed
+}
+
+internal fun HookView.toModel(): ModelHookView = when (this) {
+    is HookView.Failed -> ModelHookView.Failed(why.toModel())
+    is HookView.Card -> ModelHookView.Card(card?.let { ModelHookCard(it.path, it.rows.map { row -> row.toModel() }, it.isChanging, it.refused) })
+    is HookView.Page -> ModelHookView.Page(page.toModel())
+}
+
+private fun HookPage.toModel() = ModelHookPage(
+    all.toModel(),
+    groups.map { group -> ModelHookGroup(group.owner.toModel(), group.rows.map { it.toModel() }) },
+    folder?.let { ModelHookFolder(it.path, it.answer.toModel(), it.isChanging, it.refused) },
+    problems.map { ModelHookProblem(it.file, it.text) },
+)
+
+private fun HookSwitch.toModel() = ModelHookSwitch(on, isChanging, refused)
+
+private fun HookOwner.toModel(): ModelHookOwner = when (this) {
+    HookOwner.Own -> ModelHookOwner.Own
+    HookOwner.Env -> ModelHookOwner.Env
+    is HookOwner.Plugin -> ModelHookOwner.Plugin(id, title)
+    is HookOwner.Project -> ModelHookOwner.Project(path)
+}
+
+private fun HookRow.toModel() = ModelHookRow(
+    name,
+    moment.toModel(),
+    event,
+    matcher,
+    runs.toModel(),
+    switch.toModel(),
+    quiet?.toModel(),
+    agents,
+    byModel,
+    isNew,
+)
+
+private fun HookRuns.toModel(): ModelHookRuns = when (this) {
+    is HookRuns.Program -> ModelHookRuns.Program(line, name)
+    is HookRuns.Address -> ModelHookRuns.Address(line)
+    is HookRuns.Tool -> ModelHookRuns.Tool(line)
+    is HookRuns.Question -> ModelHookRuns.Question(line)
+    is HookRuns.Rule -> ModelHookRuns.Rule(action.toModel())
+}
+
+internal fun ModelFolderAnswer.toCore(): FolderAnswer = when (this) {
+    ModelFolderAnswer.None -> FolderAnswer.NONE
+    ModelFolderAnswer.Yes -> FolderAnswer.YES
+    ModelFolderAnswer.No -> FolderAnswer.NO
+}
+
+private fun FolderAnswer.toModel(): ModelFolderAnswer = when (this) {
+    FolderAnswer.NONE -> ModelFolderAnswer.None
+    FolderAnswer.YES -> ModelFolderAnswer.Yes
+    FolderAnswer.NO -> ModelFolderAnswer.No
+}
+
+private fun HookRule.toModel(): ModelHookRule = when (this) {
+    HookRule.ALLOW -> ModelHookRule.Allow
+    HookRule.ASK -> ModelHookRule.Ask
+    HookRule.REFUSE -> ModelHookRule.Refuse
+    HookRule.CHANGE -> ModelHookRule.Change
+}
+
+private fun HookQuiet.toModel(): ModelHookQuiet = when (this) {
+    HookQuiet.ALL_OFF -> ModelHookQuiet.AllOff
+    HookQuiet.UNANSWERED -> ModelHookQuiet.Unanswered
+    HookQuiet.REFUSED -> ModelHookQuiet.Refused
+    HookQuiet.PLUGIN_OFF -> ModelHookQuiet.PluginOff
+    HookQuiet.OTHER_SYSTEM -> ModelHookQuiet.OtherSystem
+    HookQuiet.OFF_IN_FILE -> ModelHookQuiet.OffInFile
+    HookQuiet.UNKNOWN_MOMENT -> ModelHookQuiet.UnknownMoment
+    HookQuiet.NOBODY -> ModelHookQuiet.Nobody
+}
+
+private fun HookMoment.toModel(): ModelHookMoment = when (this) {
+    HookMoment.BEFORE_TOOL -> ModelHookMoment.BeforeTool
+    HookMoment.AFTER_TOOL -> ModelHookMoment.AfterTool
+    HookMoment.TOOL_FAILED -> ModelHookMoment.ToolFailed
+    HookMoment.AFTER_TOOLS -> ModelHookMoment.AfterTools
+    HookMoment.MESSAGE_SENT -> ModelHookMoment.MessageSent
+    HookMoment.TURN_ENDS -> ModelHookMoment.TurnEnds
+    HookMoment.TURN_FAILS -> ModelHookMoment.TurnFails
+    HookMoment.AGENT_STARTS -> ModelHookMoment.AgentStarts
+    HookMoment.AGENT_ENDS -> ModelHookMoment.AgentEnds
+    HookMoment.CONVERSATION_OPENS -> ModelHookMoment.ConversationOpens
+    HookMoment.CONVERSATION_CLOSES -> ModelHookMoment.ConversationCloses
+    HookMoment.BEFORE_COMPACTION -> ModelHookMoment.BeforeCompaction
+    HookMoment.AFTER_COMPACTION -> ModelHookMoment.AfterCompaction
+    HookMoment.FOLDER_CHANGES -> ModelHookMoment.FolderChanges
+    HookMoment.UNKNOWN -> ModelHookMoment.Unknown
+}
 
 internal fun SideTrouble.toModel() = ModelSideTrouble(
     when (why) {

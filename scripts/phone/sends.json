@@ -63,6 +63,12 @@
     "files/resume": ["id", "opId"],
     "git/diff": ["cwd", "path", "staged", "untracked", "worktreeOnly"],
     "git/status": ["cwd"],
+    "hooks/answerFolder": ["opId", "path", "run"],
+    "hooks/folder": ["threadId"],
+    "hooks/list": ["projectPath"],
+    "hooks/markSeen": ["opId", "path"],
+    "hooks/setAll": ["on", "opId"],
+    "hooks/setSwitch": ["name", "on", "opId"],
     "initialize": [
       "capabilities",
       "capabilities.approvalsInbox",

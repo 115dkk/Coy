@@ -192,6 +192,10 @@ try {
   const work = join(root, 'work');
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', '설계 문서.md'), '# 설계');
+  // A harmless project hook, separate from the person's approval hook above.
+  mkdirSync(join(work, '.coy'));
+  const project = { hooks: { PreToolUse: [{ matcher: 'read', hooks: [{ type: 'command', command: 'true' }] }] } };
+  writeFileSync(join(work, '.coy', 'hooks.json'), JSON.stringify(project));
   const git = (...args) =>
     execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args]);
   git('init', '-q', '-b', 'main');

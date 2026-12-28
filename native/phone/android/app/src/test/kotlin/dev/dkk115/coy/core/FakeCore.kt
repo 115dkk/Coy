@@ -63,6 +63,9 @@ class FakeCore {
     var onCompact: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
 
+    var onHookChange: suspend (String) -> HookFailure? = { null }
+    var onHookWatch: (HookTarget) -> Unit = {}
+
     /** The computer's settings: a page as it is asked for, and what becomes of a change. */
     var onSettings: suspend (String) -> SettingsPage = { SettingsPage(it, Say("Settings", emptyMap(), false), emptyList(), false) }
     var onSetting: suspend (String, String, SettingChange) -> SettingsPage = { page, _, _ -> onSettings(page) }
@@ -171,6 +174,28 @@ class FakeCore {
         override suspend fun allSessions(after: String?): Found {
             asked += "every $after"
             return onEvery(after)
+        }
+
+        override fun watchHooks(target: HookTarget) {
+            asked += "watch hooks $target"
+            onHookWatch(target)
+        }
+
+        override fun unwatchHooks(target: HookTarget) {
+            asked += "unwatch hooks $target"
+        }
+
+        override suspend fun setHook(name: String, on: Boolean) = hookChange("switch $name $on")
+
+        override suspend fun setAllHooks(on: Boolean) = hookChange("all $on")
+
+        override suspend fun answerHookFolder(path: String, answer: FolderAnswer) = hookChange("answer $path $answer")
+
+        override suspend fun markHooksSeen(path: String) = hookChange("seen $path")
+
+        private suspend fun hookChange(change: String): HookFailure? {
+            asked += change
+            return onHookChange(change)
         }
 
         override fun watchSideChat(session: String) {

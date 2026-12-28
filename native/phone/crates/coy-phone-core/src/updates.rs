@@ -41,6 +41,10 @@ pub enum Update {
         edits: Vec<Edit<Arc<Row>>>,
         state: Option<Box<ConversationState>>,
     },
+    Hooks {
+        target: crate::HookTarget,
+        view: Box<crate::HookView>,
+    },
     /// Only the changed exchanges cross the language boundary. The first update of a watch starts from an empty list.
     SideChat {
         session: String,
@@ -208,6 +212,10 @@ impl Updates {
                     coalesce(queued)
                 }
                 _ = self.link.changed() => Batch { lanes: true, ..Batch::default() },
+                () = self.inner.hook_changed.notified() => {
+                    self.ready.extend(self.inner.take_hooks());
+                    continue;
+                }
                 () = self.inner.side_changed.notified() => {
                     self.look_at_side_chats(None);
                     self.look_at_link();
