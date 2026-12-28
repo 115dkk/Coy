@@ -47,6 +47,7 @@ pub mod side;
 pub mod side_chat;
 pub mod terminal;
 pub mod watch;
+mod with_agents;
 
 pub use document::{AnyDocument, Closing, DiffOf, Document, DocumentEvent, DocumentKey, Mark, Open, Spot};
 pub use folder::{FilePath, Folder, FolderId};
@@ -291,8 +292,20 @@ pub fn ask_to_go(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut Windo
 
 /// Tells the documents of this window that they go. What they tell the core then takes a moment to get there ([`LEAVE`]).
 pub fn end(window: &mut Window, cx: &mut App) {
+    cx.default_global::<Going>().0.insert(window.window_handle().window_id());
     let pages = workbench(cx).map(|workbench| workbench.read(cx).pages(cx)).unwrap_or_default();
     pages.iter().for_each(|page| pane::ended(page, window, cx));
+}
+
+/// The windows that are on their way out, with their documents.
+#[derive(Default)]
+struct Going(HashSet<WindowId>);
+
+impl Global for Going {}
+
+/// Whether the window goes. Nobody has closed one of its documents then.
+fn goes(window: &Window, cx: &App) -> bool {
+    cx.try_global::<Going>().is_some_and(|going| going.0.contains(&window.window_handle().window_id()))
 }
 
 fn workbench(cx: &App) -> Option<Entity<Workbench>> {
@@ -401,17 +414,23 @@ impl Workbench {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workbench {
         let (id, bench) = (window.window_handle().window_id(), cx.weak_entity());
         cx.default_global::<Benches>().0.insert(id, (bench, Here::default()));
-        cx.on_release(move |_, cx| drop(cx.default_global::<Benches>().0.remove(&id))).detach();
+        cx.on_release(move |_, cx| {
+            cx.default_global::<Benches>().0.remove(&id);
+            cx.default_global::<Going>().0.remove(&id);
+        })
+        .detach();
         keys::bind(cx);
         window.on_window_should_close(cx, may_close);
         let prefs = BenchPrefs::get(cx).clone();
         let side_keys = cx.focus_handle();
+        let agents = page::agents::Agents::shared(cx);
         let hears = vec![
             cx.on_focus_lost(window, Self::keys_lost),
             cx.on_focus_in(&side_keys, window, Self::keys_moved),
             cx.on_focus_out(&side_keys, window, |this, _, window, cx| this.keys_moved(window, cx)),
             // Whoever gives the panel the keys means the view in it.
             cx.on_focus(&side_keys, window, |this, window, cx| this.focus_side(window, cx)),
+            cx.observe_in(&agents, window, |this, _, window, cx| this.follow_agents(window, cx)),
         ];
         Workbench {
             window: id,
@@ -541,6 +560,9 @@ impl Workbench {
             self.reveal_conversation(window, cx);
         } else if before != now || other_field || visibility_changed {
             self.settle(window, cx);
+        }
+        if before != now {
+            self.follow_agents(window, cx);
         }
     }
 

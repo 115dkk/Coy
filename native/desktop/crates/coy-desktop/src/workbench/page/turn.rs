@@ -88,6 +88,9 @@ pub fn bar(stands: &Stands, width: Pixels, app: &AppTheme, cx: &App) -> Option<D
 impl PageDocument {
     /// Whether there is another engine for what the tab is to show.
     pub(super) fn can_turn(&self, cx: &App) -> bool {
+        if self.agents.is_some() {
+            return false;
+        }
         let of_the_web = self.url.as_ref().is_some_and(|url| engine_of(url, web_is_open()) == Some(Shows::Web));
         of_the_web && Gecko::stands(cx) != Stands::Never
     }

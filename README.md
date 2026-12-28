@@ -14,8 +14,8 @@ What a pre-release holds:
 
 - **A native desktop app** on GPUI and GPUI Kit ([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): the session list, the transcript, the composer, approval cards, settings for providers and appearance, and a first-run setup. It replaces Mixdog's Electron app.
 - **The core and the terminal program**: `coyd`, the core the desktop and the terminal both connect to, and `coy`, the terminal program. `coyd` carries the files it reads and needs no JavaScript runtime ([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
-- **A page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)) that shows the site you are working on, or any website, beside the conversation. Servo shows it, in a fenced process of its own, and the Gecko engine opens what Servo cannot show. Coy downloads that one from Mozilla when you first want it. Coy uses no WebKit or Blink.
-- **An Android app** ([docs/phone.md](docs/phone.md)) that goes on with your conversations over the same network and passes files both ways.
+- **A page tab** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)) that shows the site you are working on, or any website, beside the conversation. Servo shows it, in a fenced process of its own, and the Gecko engine opens what Servo cannot show. Coy downloads that one from Mozilla when you first want it. Coy uses no WebKit or Blink. Agents open pages in tabs of their own there, with their own sign-ins ([ADR 0055](docs/adr/0055-agents-browse-in-tabs-of-their-own.md)).
+- **An Android app** ([docs/phone.md](docs/phone.md)) that goes on with your conversations at home, over a USB cable or [from another network](docs/phone.md#from-another-network), and passes files both ways.
 - **Installing and updating** ([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)) without an administrator, or for all accounts of a computer with one, and a way back to the version before.
 - **Its own identity** ([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy keeps its data in `~/.coy` and never reads or changes an installed Mixdog's data. When Coy first starts and finds a Mixdog folder, it offers to copy that folder's settings, sessions and keys into its own ([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **Prompt layers** per model family and per model ([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
@@ -23,8 +23,8 @@ What a pre-release holds:
 
 What is not there yet:
 
-- **A browser for agents** ([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). The engine of the page tab is for people only so far, so `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
-- **The phone away from home.** The app connects only while it is in the same network as the computer.
+- **Your own tabs and your own browser for agents.** Agents work in tabs of their own. Sharing one of yours, and extensions for Chrome, Edge and Firefox, come next.
+- **Pages rendered for the other tools.** `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
 - **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
 

@@ -116,6 +116,10 @@ const ROOMY: Pixels = px(560.);
 impl PageDocument {
     /// The size that the site has in this tab.
     fn percent(&self) -> u16 {
+        // Where things are on its page an agent reckons in the page's own measure.
+        if self.agents.is_some() {
+            return USUAL;
+        }
         self.sizes.of(self.url.as_ref())
     }
 
@@ -141,6 +145,9 @@ impl PageDocument {
     pub(super) fn zoom(&mut self, larger: Option<bool>, cx: &mut Context<Self>) {
         if !self.is_there() {
             return cx.propagate();
+        }
+        if self.agents.is_some() {
+            return;
         }
         self.fitting.give_up();
         self.show_at(larger.map_or(USUAL, |larger| step(self.percent(), larger)), cx);
@@ -170,7 +177,7 @@ impl PageDocument {
 
     /// The size, when it is not the usual one, and the way to the right half of a page that is wider than its tab.
     pub(super) fn size_buttons(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if !self.is_there() {
+        if !self.is_there() || self.agents.is_some() {
             return Vec::new();
         }
         let percent = self.percent();

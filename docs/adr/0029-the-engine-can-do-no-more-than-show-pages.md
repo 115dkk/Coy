@@ -69,3 +69,7 @@ To be solved before the web is opened:
 - **To the core it is no client.** It is not reported as one. Until its claim it used to keep the core running, and it stood among the connected clients.
 - **The token is spent by the first who shows it**, let in or not, and goes with the engine, however that ends. Whoever came in with it is out then too, should something that the engine left behind still hold the connection.
 - **The token is worth something only behind the fence.** The one of all clients lies in a file (`daemon.json`) that every program of the person's can read. On Linux the fence keeps the engine from it, which was tried once by hand. On Windows the file's rights should, and nobody has tried. The self test tries another file, not this one.
+
+## Amended: pages of agents (2026-12-28)
+
+The engine answers more than it did, and can still ask for nothing. Its list in decision 1 grows by the notifications about a page that the core opened for an agent: where the page is, that the person has touched it, that a script of it asks something ([ADR 0055](0055-agents-browse-in-tabs-of-their-own.md)). One about any other page is dropped. The agents' pages of the web are in a process and a profile of their own, so a page that takes that engine over sees none of the person's.

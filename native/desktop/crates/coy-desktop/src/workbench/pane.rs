@@ -27,7 +27,7 @@ use super::document::{AnyDocument, Closing, DocumentEvent, DocumentKey, Mark, Op
 use super::folder::{FilePath, Folder};
 use super::fs::{Disk, Entry};
 use super::side::{BAND, band_button, reachable};
-use super::{Workbench, keys, makers, page, terminal};
+use super::{Workbench, keys, makers, page, terminal, with_agents};
 use crate::confirm;
 use crate::connection::Core;
 use crate::fonts;
@@ -227,6 +227,30 @@ impl Pane {
         self.settle(window, cx);
         if focus {
             keys_of(&page, cx).focus(window, cx);
+        }
+    }
+
+    /// An agent has opened it, and nobody here has asked for it. It lies behind what the person has before them, unless that gives way to it.
+    pub(super) fn comes(&mut self, key: DocumentKey, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.pages.first().cloned();
+        let shown = before.as_ref().map(|page| page.read(cx).key.clone());
+        let gives_way = with_agents::gives_way(shown.as_ref(), self.has_focus(window, cx));
+        let document = makers::document(&key, None, &self.folder, self.core.clone(), window, cx);
+        let page = self.make_page(key, document, true, window, cx);
+        self.place(&page, false, window, cx);
+        if let Some(before) = before.filter(|_| !gives_way) {
+            self.area.update(cx, |area, cx| area.select_panel(id_of(&before), window, cx));
+            self.used(&before);
+        }
+        self.settle(window, cx);
+    }
+
+    /// Takes away the documents that are gone by themselves. Nobody is asked: there is nothing left to keep.
+    pub(super) fn without(&mut self, gone: impl Fn(&DocumentKey, &App) -> bool, window: &mut Window, cx: &mut Context<Self>) {
+        for page in self.pages.clone() {
+            if gone(&page.read(cx).key, cx) {
+                self.remove(&page, window, cx);
+            }
         }
     }
 

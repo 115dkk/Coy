@@ -9,6 +9,7 @@ pub const APP_ID: &str = "io.github._115dkk.coy.desktop";
 pub mod about_you;
 pub mod account;
 pub mod agents;
+pub mod agents_browser;
 pub mod allotment;
 pub mod approval;
 pub mod assets;
