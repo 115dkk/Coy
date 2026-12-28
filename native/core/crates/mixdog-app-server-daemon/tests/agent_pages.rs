@@ -16,6 +16,7 @@ use mixdog_browser_policy::url_policy::UrlPolicy;
 use mixdog_core_api::domain::tool::ToolError;
 use mixdog_protocol::ThreadId;
 use mixdog_rt::CancellationToken;
+use mixdog_services::memory::tool::MemoryCallers;
 use mixdog_tools::desktop::browser_engine::BrowserSwitch;
 
 struct Allows;
@@ -57,6 +58,20 @@ impl FilePort for NoFiles {
     }
 }
 
+/// `a` has an agent that works for it.
+struct Leads;
+
+#[async_trait]
+impl MemoryCallers for Leads {
+    async fn memory_caller(&self, _: &ThreadId) -> Value {
+        Value::Null
+    }
+
+    async fn runtime_owner(&self, thread: &ThreadId) -> String {
+        if thread.as_str() == "agent-of-a" { "a".into() } else { thread.as_str().to_owned() }
+    }
+}
+
 struct Switch(watch::Sender<bool>);
 
 #[async_trait]
@@ -93,7 +108,7 @@ fn runner(harness: &Harness, pages: &Arc<AgentPages>, stop: CancellationToken) -
             frame_dir: PathBuf::from("frames"),
         },
     ));
-    pages.bind(harness.engine.clone(), &engine, stop);
+    pages.bind(harness.engine.clone(), &engine, Arc::new(Leads), stop);
     let sink = engine.sink(Arc::new(EngineSinkImpl::new(lane.mirror().clone(), lane.hold().clone())));
     let service = BrowserEngineService::new(sink, Arc::new(OutgoingClaimants(harness.outgoing.clone()))).with_pages(pages.clone());
     assert!(harness.notifications.set(service).is_ok());
@@ -111,9 +126,14 @@ async fn act(engine: &BrowserEngine, thread: &str, action: &str, input: Value) -
 const LIST: &str = "browser/agentPages/list";
 
 async fn serve(line: Value, clicks: Arc<AtomicBool>) {
+    serve_as("p", line, clicks).await;
+}
+
+/// `name`: what the pages of this engine are called, each with its number.
+async fn serve_as(name: &str, line: Value, clicks: Arc<AtomicBool>) {
     let mut client = Client::engine(&line).await;
     let claim = json!({"hostId":line["hostId"],"serves":[HOST_ATTACH,"host/browser/page/sync","host/browser/snapshot",
-        "host/browser/ref/call","host/browser/page/eval","host/browser/input/batch","host/browser/page/renderCheckpoint","host/browser/pages/close"]});
+        "host/browser/page/navigate","host/browser/ref/call","host/browser/page/eval","host/browser/input/batch","host/browser/page/renderCheckpoint","host/browser/pages/close"]});
     assert_eq!(client.call("host/claim", claim).await["result"], json!({}));
     let mut n = 0;
     while let Some(frame) = client.next().await {
@@ -125,11 +145,12 @@ async fn serve(line: Value, clicks: Arc<AtomicBool>) {
                 if params["agent"] == true {
                     n += 1;
                 } else {
-                    assert_eq!(id, format!("p{n}"));
+                    assert_eq!(id, format!("{name}{n}"));
                 }
-                json!({"pageId":format!("p{n}"),"address":"127.0.0.1:4000","token":"private"})
+                json!({"pageId":format!("{name}{n}"),"address":"127.0.0.1:4000","token":"private"})
             }
             "host/browser/page/sync" => json!({"facts":facts,"consoleFloor":0}),
+            "host/browser/page/navigate" => json!({"facts":facts}),
             "host/browser/snapshot" => {
                 client.send(json!({"method":"host/browser/page/facts","params":{"pageId":"person","seq":2,"facts":page_facts("person",2)}})).await;
                 json!({"snapshotId":"p1-s1","documentId":facts["documentId"],"revision":1,"warnings":[],"facts":facts,
@@ -215,5 +236,40 @@ async fn agent_pages_belong_to_one_thread_and_end_with_the_engine_or_the_switch(
     assert!(!pages.available());
     stop.cancel();
     server.abort();
+    harness.engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_keeps_its_tab_when_another_engine_takes_it() {
+    let harness = Harness::start().await;
+    harness.engines.handed_over.store(true, Ordering::SeqCst);
+    let stop = CancellationToken::new();
+    let on = Arc::new(Switch(watch::channel(true).0));
+    let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), on);
+    let engine = runner(&harness, &pages, stop.clone());
+    let (mut desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
+    let goes_to = |url: &'static str| {
+        let engine = engine.clone();
+        tokio::spawn(async move { act(&engine, "agent-of-a", "navigate", json!({ "url": url })).await })
+    };
+    let mut servers = Vec::new();
+    let mut tabs = Vec::new();
+    for (run, url, shows, name) in [(1, "https://a.test/", "agent", "web"), (2, "http://localhost:3000/", "here", "home")] {
+        let going = goes_to(url);
+        let line = harness.line(run).await;
+        assert_eq!(line["shows"], shows);
+        servers.push(tokio::spawn(serve_as(name, line, Arc::default())));
+        going.await.unwrap().unwrap();
+        let listed = desktop.call(LIST, json!({})).await["result"]["pages"].clone();
+        assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!((&listed[0]["engine"], &listed[0]["pageId"]), (&json!(shows), &json!(format!("{name}1"))));
+        assert_eq!((&listed[0]["threadId"], &listed[0]["leadThreadId"]), (&json!("agent-of-a"), &json!("a")), "the person sees it beside their conversation");
+        tabs.push(listed[0]["tabId"].clone());
+    }
+    assert!(tabs[0].is_string() && tabs[0] == tabs[1], "{tabs:?}");
+    // The conversation that the agent works for does not work in its pages.
+    assert!(act(&engine, "a", "snapshot", json!({ "tab": tabs[0] })).await.is_err());
+    stop.cancel();
+    servers.iter().for_each(tokio::task::JoinHandle::abort);
     harness.engine.stop().await;
 }

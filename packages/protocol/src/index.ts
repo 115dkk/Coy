@@ -392,7 +392,19 @@ export type BlobRef = { blob: BlobDescriptor, };
  */
 export type BotOrder = { order: Array<string>, };
 
-export type BrowserAgentPage = { pageId: string, engine: BrowserSurfaceEngine, threadId: string, url: string, title: string, active: boolean, working: boolean, };
+export type BrowserAgentPage = {
+/**
+ * The tab, which stays the same when its page goes from one engine to another.
+ */
+tabId: string,
+/**
+ * The page as its engine knows it. A desktop attaches to it, and closes it by this name.
+ */
+pageId: string, engine: BrowserSurfaceEngine, threadId: string,
+/**
+ * The conversation of the person that `threadId` works for, or is.
+ */
+leadThreadId: string, url: string, title: string, active: boolean, working: boolean, };
 
 export type BrowserAgentPages = { pages: Array<BrowserAgentPage>, };
 

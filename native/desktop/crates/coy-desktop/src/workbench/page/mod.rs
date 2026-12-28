@@ -189,7 +189,7 @@ fn key(url: Option<Url>, cx: &mut App) -> DocumentKey {
 
 /// Where a tab is, to come back to it when Coy starts again. A page of an agent comes back by its agent or not at all.
 pub(super) fn address_of<'a>(id: &SharedString, cx: &'a App) -> Option<&'a Url> {
-    if agents::page_of(id).is_some() {
+    if agents::tab_of(id).is_some() {
         return None;
     }
     cx.try_global::<Known>()?.at.get(id)?.as_ref()
@@ -321,7 +321,7 @@ struct Linked {
 
 pub struct PageDocument {
     id: SharedString,
-    /// The page of an agent that this tab has, by the engine's name for it. The tab has no other, before or after.
+    /// The tab is an agent's, by the core's name for it. The page in it is the agent's own, whichever engine has it.
     agents: Option<String>,
     folder: Folder,
     core: Option<Core>,
@@ -406,9 +406,9 @@ pub struct PageDocument {
 
 impl PageDocument {
     fn new(folder: Folder, id: SharedString, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> PageDocument {
-        let agents = agents::page_of(&id).map(str::to_owned);
-        let theirs = agents.as_deref().and_then(|page| agents::known(page, cx));
-        let (begins_at, engine) = theirs.map(|page| (Url::parse(&page.url).ok(), page.engine)).unwrap_or_default();
+        let agents = agents::tab_of(&id).map(str::to_owned);
+        let theirs = agents.as_deref().and_then(|tab| agents::known(tab, cx));
+        let (begins_at, engine, page) = theirs.map(|page| (Url::parse(&page.url).ok(), page.engine, Some(page.page_id.clone()))).unwrap_or_default();
         let url = cx.default_global::<Known>().at.entry(id.clone()).or_insert(begins_at).clone();
         let text = url.as_ref().map(|url| address::shown(url.as_str())).unwrap_or_default();
         let label = t(cx, "Address");
@@ -446,7 +446,7 @@ impl PageDocument {
         let mut hand = Hand::default();
         url.iter().for_each(|url| hand.leads_to(url));
         PageDocument {
-            page: agents.clone(),
+            page,
             id,
             agents,
             folder,
@@ -579,7 +579,7 @@ impl PageDocument {
         self.line = None;
         if self.link.is_none() {
             // The page that the engine may have still is at another address.
-            self.page = self.agents.clone();
+            self.page = self.of_agent(cx).map(|page| page.page_id.clone());
         }
         self.is_at(url, window, cx);
         self.load_from(passing, window, cx);
@@ -1102,6 +1102,8 @@ impl PageDocument {
         let cleared = cx.default_global::<Known>().clears.is_some_and(|at| at.elapsed() < CLEARS);
         match end {
             End::WithTheCore => self.load(window, cx),
+            // If the agent has closed its page, the core says so in a moment, and the tab goes. Else the page is there still.
+            End::Alone if self.agents.is_some() => self.load(window, cx),
             // With Gecko go its pages, and none of them has crashed.
             End::Alone if cleared || self.engine == Engine::Gecko && !Gecko::stands(cx).may_be_ready() => {
                 // The one it had is gone with the engine.
@@ -1564,7 +1566,7 @@ impl Document for PageDocument {
 
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.agents.clone() {
-            Some(page) => self.agents_tab_goes(&page, window, cx),
+            Some(tab) => self.agents_tab_goes(&tab, window, cx),
             None => self.say(ToEngine::Close),
         }
         (self.coming, self.checking, self.link) = (None, None, None);

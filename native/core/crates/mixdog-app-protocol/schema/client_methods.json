@@ -1474,7 +1474,16 @@
         "engine": {
           "$ref": "#/definitions/BrowserSurfaceEngine"
         },
+        "leadThreadId": {
+          "description": "The conversation of the person that `threadId` works for, or is.",
+          "type": "string"
+        },
         "pageId": {
+          "description": "The page as its engine knows it. A desktop attaches to it, and closes it by this name.",
+          "type": "string"
+        },
+        "tabId": {
+          "description": "The tab, which stays the same when its page goes from one engine to another.",
           "type": "string"
         },
         "threadId": {
@@ -1493,7 +1502,9 @@
       "required": [
         "active",
         "engine",
+        "leadThreadId",
         "pageId",
+        "tabId",
         "threadId",
         "title",
         "url",

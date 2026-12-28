@@ -2,7 +2,8 @@
 //! page belongs to which conversation, what it shows, and whether the agent is using it now. All windows see the same, so it is held once.
 //!
 //! **A page of an agent has one tab**, in whichever window shows its conversation first. The engine lets one desktop look at a page at a time, and
-//! two tabs would take it from each other without an end.
+//! two tabs would take it from each other without an end. The tab stays when the page goes from this computer to the web or back, for which
+//! another engine takes it over: the core has a name for the tab, and one for the page that is in it now.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,18 +26,18 @@ const CLOSE: &str = "browser/agentPages/close";
 /// What the id of a tab begins with that has a page of an agent. Those of a person's tabs begin with `page-`.
 const MARK: &str = "agent:";
 
-/// The key of the tab for a page of an agent.
-pub fn key(page: &str) -> DocumentKey {
-    DocumentKey::Page { id: format!("{MARK}{page}").into() }
+/// The key of the document for a tab of an agent.
+pub fn key(tab: &str) -> DocumentKey {
+    DocumentKey::Page { id: format!("{MARK}{tab}").into() }
 }
 
-/// The page of an agent that the tab with this id has.
-pub fn page_of(id: &str) -> Option<&str> {
+/// The agent's tab that the document with this id is.
+pub fn tab_of(id: &str) -> Option<&str> {
     id.strip_prefix(MARK)
 }
 
 pub fn is_agents(key: &DocumentKey) -> bool {
-    matches!(key, DocumentKey::Page { id } if page_of(id).is_some())
+    matches!(key, DocumentKey::Page { id } if tab_of(id).is_some())
 }
 
 #[derive(Default)]
@@ -46,7 +47,7 @@ pub struct Agents {
     pages: Option<Vec<AgentPage>>,
     /// How often the core has told of them. An answer to a question from before that may be older.
     told: u64,
-    /// The window that has the tab of a page.
+    /// The window that shows a tab.
     tabs: HashMap<String, WindowId>,
 }
 
@@ -105,38 +106,40 @@ impl Agents {
         .detach();
     }
 
-    pub fn page(&self, page: &str) -> Option<&AgentPage> {
-        self.pages.as_ref()?.iter().find(|known| known.page_id == page)
+    /// The page that is in this tab now.
+    pub fn page_in(&self, tab: &str) -> Option<&AgentPage> {
+        self.pages.as_ref()?.iter().find(|known| known.tab_id == tab)
     }
 
-    /// Whether the core has said that there is no such page any more.
-    pub fn is_gone(&self, page: &str) -> bool {
-        self.pages.is_some() && self.page(page).is_none()
+    /// Whether the core has said that there is no such tab any more.
+    pub fn is_gone(&self, tab: &str) -> bool {
+        self.pages.is_some() && self.page_in(tab).is_none()
     }
 
-    /// The pages of this conversation and of the agents that work for it which no window has a tab of.
-    pub fn without_a_tab(&self, thread: &str) -> Vec<String> {
-        without_a_tab(self.pages.as_deref().unwrap_or_default(), thread, &self.tabs)
+    /// The tabs of this conversation and of the agents that work for it which no window shows.
+    pub fn nowhere_shown(&self, thread: &str) -> Vec<String> {
+        nowhere_shown(self.pages.as_deref().unwrap_or_default(), thread, &self.tabs)
     }
 
-    pub fn has_tab(&mut self, page: &str, window: WindowId) {
-        self.tabs.insert(page.to_owned(), window);
+    pub fn is_shown(&mut self, tab: &str, window: WindowId) {
+        self.tabs.insert(tab.to_owned(), window);
     }
 
-    /// The tab is gone. Of a page that still is there another window may have one now.
-    pub fn has_no_tab(&mut self, page: &str, cx: &mut Context<Self>) {
-        self.tabs.remove(page);
+    /// Another window may show it now, if there still is something to show.
+    pub fn is_shown_no_more(&mut self, tab: &str, cx: &mut Context<Self>) {
+        self.tabs.remove(tab);
         cx.notify();
     }
 
     /// The person has closed the tab, and the page with it. The agent hears of that at its next step.
-    pub fn close(&mut self, page: &str, cx: &mut Context<Self>) {
-        let Some(at) = self.pages.as_ref().and_then(|pages| pages.iter().position(|known| known.page_id == page)) else { return };
+    pub fn close(&mut self, tab: &str, cx: &mut Context<Self>) {
+        let Some(pages) = &mut self.pages else { return };
+        let Some(at) = pages.iter().position(|known| known.tab_id == tab) else { return };
         // Until the core has said so, nobody is to open a tab for it again.
-        self.pages.iter_mut().for_each(|pages| drop(pages.remove(at)));
+        let page_id = pages.remove(at).page_id;
         cx.notify();
         let Some(core) = &self.core else { return };
-        let (client, params) = (core.client.clone(), BrowserSurfaceCloseParams { page_id: page.to_owned() });
+        let (client, params) = (core.client.clone(), BrowserSurfaceCloseParams { page_id });
         drop(core.spawn(async move {
             if let Err(error) = client.call_typed::<_, Value>(CLOSE, &params, CallOptions::default()).await {
                 log::warn!("{CLOSE}: {error}");
@@ -145,14 +148,15 @@ impl Agents {
     }
 }
 
-fn without_a_tab(pages: &[AgentPage], thread: &str, tabs: &HashMap<String, WindowId>) -> Vec<String> {
-    let belongs = |page: &&AgentPage| page.thread_id == thread;
-    pages.iter().filter(belongs).map(|page| page.page_id.clone()).filter(|id| !tabs.contains_key(id)).collect()
+fn nowhere_shown(pages: &[AgentPage], thread: &str, tabs: &HashMap<String, WindowId>) -> Vec<String> {
+    // The conversation of an agent itself can be looked at, too.
+    let belongs = |page: &&AgentPage| page.lead_thread_id == thread || page.thread_id == thread;
+    pages.iter().filter(belongs).map(|page| page.tab_id.clone()).filter(|tab| !tabs.contains_key(tab)).collect()
 }
 
-/// What is known of a page of an agent, for whoever only looks.
-pub fn known<'a>(page: &str, cx: &'a App) -> Option<&'a AgentPage> {
-    cx.try_global::<Shared>()?.0.as_ref()?.read(cx).page(page)
+/// The page that is in a tab of an agent, for whoever only looks.
+pub fn known<'a>(tab: &str, cx: &'a App) -> Option<&'a AgentPage> {
+    cx.try_global::<Shared>()?.0.as_ref()?.read(cx).page_in(tab)
 }
 
 pub fn title(page: &AgentPage) -> SharedString {
@@ -167,21 +171,25 @@ mod tests {
 
     #[test]
     fn a_page_has_a_tab_once_and_with_the_conversation_that_it_belongs_to() {
-        let page = |page: &str, thread: &str| -> AgentPage {
-            let told = json!({ "pageId": page, "engine": "here", "threadId": thread, "url": "", "title": "", "active": false, "working": false });
+        let page = |tab: &str, thread: &str, lead: &str| -> AgentPage {
+            let told = json!({
+                "tabId": tab, "pageId": "1", "engine": "here", "threadId": thread, "leadThreadId": lead,
+                "url": "", "title": "", "active": false, "working": false,
+            });
             serde_json::from_value(told).unwrap()
         };
-        let pages = [page("a", "t"), page("b", "t"), page("c", "u")];
+        let pages = [page("a", "t", "t"), page("b", "helper", "t"), page("c", "u", "u")];
         let tabs = HashMap::from([("a".to_owned(), WindowId::from(1))]);
-        assert_eq!(without_a_tab(&pages, "t", &tabs), ["b"]);
-        assert_eq!(without_a_tab(&pages, "u", &HashMap::new()), ["c"]);
-        assert!(without_a_tab(&pages, "v", &HashMap::new()).is_empty());
+        assert_eq!(nowhere_shown(&pages, "t", &tabs), ["b"], "the helper works for the conversation");
+        assert_eq!(nowhere_shown(&pages, "helper", &HashMap::new()), ["b"]);
+        assert_eq!(nowhere_shown(&pages, "u", &HashMap::new()), ["c"]);
+        assert!(nowhere_shown(&pages, "v", &HashMap::new()).is_empty());
     }
 
     #[test]
     fn a_tab_is_known_by_its_key_for_an_agents() {
         let DocumentKey::Page { id } = key("p7") else { panic!("a page") };
-        assert_eq!(page_of(&id), Some("p7"));
+        assert_eq!(tab_of(&id), Some("p7"));
         assert!(is_agents(&key("p7")) && !is_agents(&DocumentKey::Page { id: "page-7".into() }));
     }
 }

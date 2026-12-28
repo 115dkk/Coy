@@ -149,9 +149,14 @@ pub struct GeckoStatus {
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserAgentPage {
+    /// The tab, which stays the same when its page goes from one engine to another.
+    pub tab_id: String,
+    /// The page as its engine knows it. A desktop attaches to it, and closes it by this name.
     pub page_id: String,
     pub engine: BrowserSurfaceEngine,
     pub thread_id: String,
+    /// The conversation of the person that `threadId` works for, or is.
+    pub lead_thread_id: String,
     pub url: String,
     pub title: String,
     pub active: bool,

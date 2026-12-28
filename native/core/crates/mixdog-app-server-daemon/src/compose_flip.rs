@@ -3995,11 +3995,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // After `tools(..)` (the pool holds `explore`, which holds the host) and after the last read-only tool is registered: `bind` keeps one snapshot, and Node's
     // `readOnlyFilesystemTools()` (`tool-resolution.mjs:96`) is `code_graph, find, glob, list, grep, read`.
     explorer_host.bind(&tool_pool);
-    tool_pool.extend(memory.tools(Arc::new(crate::memory_callers::ThreadMemoryCallers::new(
+    let thread_callers = Arc::new(crate::memory_callers::ThreadMemoryCallers::new(
         Arc::new(crate::late_session::LateCallerSessions(late.clone())),
         mcp.callers.clone(),
         held_home.clone(),
-    ))));
+    ));
+    tool_pool.extend(memory.tools(thread_callers.clone()));
     tool_pool.push(Arc::new(mixdog_tools::orch::ultracode::UltracodeTool::new(Arc::new(mixdog_core::run_host::ultracode::tool::RunPort(late_runs.clone())))));
     #[cfg(test)]
     let kept_tool_pool = tool_pool.clone();
@@ -6920,7 +6921,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         &close_requested,
     )
     .await;
-    agent_pages.bind(page_engine.supervisor.clone(), &bridge_engine, close_requested.clone());
+    agent_pages.bind(page_engine.supervisor.clone(), &bridge_engine, thread_callers, close_requested.clone());
     builder.register(page_engine.supervisor.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(

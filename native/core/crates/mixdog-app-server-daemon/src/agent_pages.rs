@@ -42,8 +42,10 @@ use mixdog_app_server::Outgoing;
 use mixdog_browser_engine::runner::runner::{BrowserEngine, address_is_here, command_thread};
 use mixdog_core_api::ids::{ConnectionId, Method};
 use mixdog_core_api::{CoreError, HostCapability, HostChannel, HostError};
+use mixdog_protocol::ThreadId;
 use mixdog_rt::time::{Instant, sleep};
 use mixdog_rt::{CancellationToken, TaskClass};
+use mixdog_services::memory::tool::MemoryCallers;
 use mixdog_tools::desktop::browser_engine::BrowserSwitch;
 use serde_json::{Value, json};
 
@@ -78,6 +80,7 @@ struct Link {
 struct Page {
     link: Link,
     row: PageDescriptor,
+    lead: String,
     active: bool,
     leases: HashSet<String>,
     used: Instant,
@@ -107,6 +110,7 @@ pub struct AgentPages {
     switch: Arc<dyn BrowserSwitch>,
     supervisor: OnceLock<Arc<EngineSupervisor>>,
     runner: OnceLock<Weak<BrowserEngine>>,
+    leads: OnceLock<Arc<dyn MemoryCallers>>,
     directory: Mutex<Directory>,
     openings: tokio::sync::Semaphore,
     changed: tokio::sync::Notify,
@@ -120,13 +124,16 @@ impl AgentPages {
             switch,
             supervisor: OnceLock::new(),
             runner: OnceLock::new(),
+            leads: OnceLock::new(),
             directory: Mutex::default(),
             openings: tokio::sync::Semaphore::new(1),
             changed: Default::default(),
         })
     }
 
-    pub fn bind(self: &Arc<Self>, supervisor: Arc<EngineSupervisor>, runner: &Arc<BrowserEngine>, stop: CancellationToken) {
+    /// `leads` knows which conversation an agent works for.
+    pub fn bind(self: &Arc<Self>, supervisor: Arc<EngineSupervisor>, runner: &Arc<BrowserEngine>, leads: Arc<dyn MemoryCallers>, stop: CancellationToken) {
+        let _ = self.leads.set(leads);
         runner.use_agent_pages();
         let _ = self.runner.set(Arc::downgrade(runner));
         let _ = supervisor.directory.set(Arc::downgrade(self));
@@ -165,9 +172,11 @@ impl AgentPages {
             .pages
             .iter()
             .map(|page| BrowserAgentPage {
+                tab_id: page.row.page_id.clone(),
                 page_id: page.link.physical.clone(),
                 engine: page.link.engine,
                 thread_id: page.row.session_id.clone(),
+                lead_thread_id: page.lead.clone(),
                 url: page.row.facts.url.clone(),
                 title: page.row.facts.title.clone(),
                 active: page.active,
@@ -330,6 +339,10 @@ impl AgentPages {
             self.room(session).await?;
             let url = wanted.open.as_ref().and_then(|open| open.url.as_deref()).unwrap_or("about:blank");
             let (link, mut facts) = self.open(url, kind(url), 0).await?;
+            let lead = match self.leads.get() {
+                Some(leads) => leads.runtime_owner(&ThreadId::from(session)).await,
+                None => session.to_owned(),
+            };
             let id = format!("tab-{:032x}", rand::random::<u128>());
             facts.page_id.clone_from(&id);
             let background = wanted.background.unwrap_or(tab.is_some());
@@ -343,7 +356,7 @@ impl AgentPages {
                 background,
                 facts,
             };
-            self.state().pages.push(Page { link, row, active: false, used: Instant::now(), leases: HashSet::new() });
+            self.state().pages.push(Page { link, row, lead, active: false, used: Instant::now(), leases: HashSet::new() });
             id
         };
         let mut state = self.state();

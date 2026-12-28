@@ -1,7 +1,8 @@
 //! A tab that has a page of an agent (docs/adr/0055). It is a tab like the others in what a person can do in it: read, scroll, press, type, sign in.
 //! What is different:
 //!
-//! - It has that one page and no other. An address that the page's engine does not show opens in a tab of the person's own.
+//! - It has the agent's page and no other. An address that the page's engine does not show opens in a tab of the person's own. When the agent goes
+//!   from the web to this computer or back, another engine takes the page over, and the tab goes along.
 //! - It shows whose it is, and when the agent is using the page. The core holds the agent back for a moment when the person touches it.
 //! - It goes when the agent closes the page, and when the person closes the tab the page goes too.
 
@@ -32,10 +33,21 @@ impl PageDocument {
     }
 
     pub(super) fn agent_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Until the tab is shown it has no link, and the core alone knows where the page is.
-        let at = self.of_agent(cx).filter(|_| self.link.is_none()).and_then(|page| Url::parse(&page.url).ok());
-        if let Some(url) = at {
-            self.is_at(url, window, cx);
+        let Some((page, engine, url)) = self.of_agent(cx).map(|page| (page.page_id.clone(), page.engine, Url::parse(&page.url).ok())) else { return };
+        if self.page.as_ref() != Some(&page) {
+            // The engine that had it closes it, and that is no crash.
+            self.forget_picture();
+            self.forget_page(window, cx);
+            self.leave_core();
+            (self.page, self.engine) = (Some(page), engine);
+            url.into_iter().for_each(|url| self.is_at(url, window, cx));
+            if self.begun {
+                self.comes(cx);
+                self.load(window, cx);
+            }
+        } else if self.link.is_none() {
+            // Until the tab is shown the core alone knows where the page is.
+            url.into_iter().for_each(|url| self.is_at(url, window, cx));
         }
         cx.emit(DocumentEvent::Changed);
         cx.notify();
@@ -43,14 +55,14 @@ impl PageDocument {
 
     /// The person has closed the tab, or the page is gone, or the window goes. Only the first ends the page: with a window that is closed the
     /// agent goes on.
-    pub(super) fn agents_tab_goes(&mut self, page: &str, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn agents_tab_goes(&mut self, tab: &str, window: &Window, cx: &mut Context<Self>) {
         self.say(ToEngine::Visible { on: false });
         let ends = !crate::workbench::goes(window, cx);
         Agents::shared(cx).update(cx, |agents, cx| {
             if ends {
-                agents.close(page, cx);
+                agents.close(tab, cx);
             }
-            agents.has_no_tab(page, cx);
+            agents.is_shown_no_more(tab, cx);
         });
     }
 

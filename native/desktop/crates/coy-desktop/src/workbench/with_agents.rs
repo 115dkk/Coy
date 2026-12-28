@@ -5,7 +5,7 @@
 
 use gpui_kit::{Context, Entity, Window};
 
-use super::page::agents::{Agents, is_agents, key, page_of};
+use super::page::agents::{Agents, is_agents, key, tab_of};
 use super::pane::Pane;
 use super::{DocumentKey, Folder, Workbench};
 
@@ -18,16 +18,16 @@ impl Workbench {
         let agents = Agents::shared(cx);
         for pane in self.panes.values().cloned().collect::<Vec<_>>() {
             let gone = |key: &DocumentKey, cx: &gpui_kit::App| match key {
-                DocumentKey::Page { id } => page_of(id).is_some_and(|page| agents.read(cx).is_gone(page)),
+                DocumentKey::Page { id } => tab_of(id).is_some_and(|tab| agents.read(cx).is_gone(tab)),
                 _ => false,
             };
             pane.update(cx, |pane, cx| pane.without(|key, cx| gone(key, cx), window, cx));
         }
         let Some(folder) = self.here.clone() else { return };
         let Some(thread) = folder.thread() else { return };
-        for page in agents.read(cx).without_a_tab(thread) {
-            agents.update(cx, |agents, _| agents.has_tab(&page, self.window));
-            self.lay_behind(&folder, key(&page), window, cx);
+        for tab in agents.read(cx).nowhere_shown(thread) {
+            agents.update(cx, |agents, _| agents.is_shown(&tab, self.window));
+            self.lay_behind(&folder, key(&tab), window, cx);
         }
     }
 
@@ -99,7 +99,10 @@ mod tests {
             // The pages as the core tells them: the name of each and the conversation that it belongs to.
             let told = |pages: &[(&str, &str)], cx: &mut App| {
                 let pages = pages.iter().map(|(page, thread)| {
-                    json!({ "pageId": page, "engine": "agent", "threadId": thread, "url": "https://example.org/", "title": page, "active": false, "working": false })
+                    json!({
+                        "tabId": page, "pageId": format!("{page}-1"), "engine": "agent", "threadId": thread, "leadThreadId": thread,
+                        "url": "https://example.org/", "title": page, "active": false, "working": false,
+                    })
                 });
                 let told = serde_json::from_value(json!({ "pages": pages.collect::<Vec<_>>() })).unwrap();
                 Agents::shared(cx).update(cx, |agents, cx| agents.takes(told, cx));
@@ -117,7 +120,9 @@ mod tests {
                 assert_eq!(at(cx), (true, Some(key("one")), 1), "the pane was empty, and the other page is of another conversation");
                 window.update(cx, |_, window, _| assert!(field.is_focused(window))).unwrap();
 
-                window.update(cx, |_, window, cx| bench.update(cx, |bench, cx| bench.open(&bench.here.clone().unwrap(), Open::glance(file.clone()), window, cx))).unwrap();
+                window
+                    .update(cx, |_, window, cx| bench.update(cx, |bench, cx| bench.open(&bench.here.clone().unwrap(), Open::glance(file.clone()), window, cx)))
+                    .unwrap();
                 cx.update(|cx| told(&[("one", "t"), ("two", "t")], cx));
                 assert_eq!(at(cx), (true, Some(file.clone()), 3), "the file is being read");
 
