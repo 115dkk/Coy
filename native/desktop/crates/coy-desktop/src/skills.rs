@@ -895,6 +895,7 @@ mod tests {
     }
 
     /// Upstream adds skills. One without words would stand in the lists in English, as it is described to the model.
+    #[allow(clippy::disallowed_methods, reason = "a test may read files")]
     #[test]
     fn every_skill_that_coy_brings_has_words() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/defaults/skills");
