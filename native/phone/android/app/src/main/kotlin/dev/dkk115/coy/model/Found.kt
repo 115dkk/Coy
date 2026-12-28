@@ -15,5 +15,5 @@ data class FoundTask(
 /** Where it was said, in one line. */
 data class Passage(val text: String, val byPerson: Boolean)
 
-/** Archived tasks of a computer. [next] leads to those before them. */
+/** A part of the tasks of a computer. [next] leads to those before them. */
 data class Shelf(val tasks: List<FoundTask>, val next: String?)

@@ -726,6 +726,9 @@ class Cores(
 
     suspend fun unarchive(ref: SessionRef) = asking { connection(ref.computer).unarchive(ref.session) }
 
+    /** All tasks of a computer, archived ones among them, the newest first; those after [after]. */
+    suspend fun every(computer: String, after: String?): Shelf = asking { connection(computer).allSessions(after).toModel(computer) }
+
     /** Archived tasks of a computer, the newest first; those after [after]. */
     suspend fun archived(computer: String, after: String?): Shelf = asking { connection(computer).archivedSessions(after).toModel(computer) }
 

@@ -14,7 +14,29 @@ use super::{Connection, PAGE, READ, lock};
 use crate::sessions::{SessionList, is_persons};
 use crate::{Found, FoundSession, Passage, PhoneError};
 
+/// How many sessions a call reads for whoever needs them all. The core ends a page early that would grow too large.
+const MANY: usize = 200;
+
 impl Connection {
+    /// The person's sessions as they come from the core, the newest first, archived ones among them: to be read to the end by whoever looks
+    /// for one of them by its title, of which the ordinary list holds only the first.
+    pub async fn all_sessions(&self, after: Option<&str>) -> Result<Found, PhoneError> {
+        let client = self.inner.client().await?;
+        let mut next = after.map(str::to_owned);
+        loop {
+            let mut params = json!({ "limit": MANY });
+            if let Some(cursor) = &next {
+                params["cursor"] = json!(cursor);
+            }
+            let page: ThreadListResponse = read(&client, "thread/list", params).await?;
+            next = page.next_cursor.filter(|cursor| !cursor.is_empty() && next.as_ref() != Some(cursor));
+            let sessions: Vec<_> = page.data.iter().filter(|summary| is_persons(summary)).map(FoundSession::of).collect();
+            if next.is_none() || !sessions.is_empty() {
+                return Ok(Found { sessions, next });
+            }
+        }
+    }
+
     /// Archived sessions, the newest first.
     pub async fn archived_sessions(&self, after: Option<&str>) -> Result<Found, PhoneError> {
         let client = self.inner.client().await?;

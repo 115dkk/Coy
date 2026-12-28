@@ -44,6 +44,7 @@ class FakeCore {
     var onArchive: suspend () -> Unit = {}
     var onUnarchive: suspend () -> Unit = {}
     var onArchived: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onEvery: suspend (String?) -> Found = { Found(emptyList(), null) }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
     var onCompact: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
@@ -151,6 +152,11 @@ class FakeCore {
         override suspend fun unarchive(session: String) {
             asked += "unarchive $session"
             onUnarchive()
+        }
+
+        override suspend fun allSessions(after: String?): Found {
+            asked += "every $after"
+            return onEvery(after)
         }
 
         override suspend fun archivedSessions(after: String?): Found {

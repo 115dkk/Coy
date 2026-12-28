@@ -31,6 +31,9 @@ data class Findings(
     val next: Map<String, String> = emptyMap(),
     /** Those that did not say which tasks are archived. */
     val shut: Set<String> = emptySet(),
+    /** The tasks whose titles are known, archived ones among them; more come while [listing]. */
+    val every: List<FoundTask> = emptyList(),
+    val listing: Boolean = false,
     /** One that did not come back from the archive. */
     val kept: SessionRef? = null,
 )
@@ -41,6 +44,7 @@ class Finder(private val cores: Cores, private val scope: CoroutineScope) {
     val all: StateFlow<Findings> = found.asStateFlow()
     private var asking: Job? = null
     private var reading: Job? = null
+    private var listing: Job? = null
     private var visit: String? = null
 
     /** The page is opened for the [visit] of this name: what is archived is read anew. Whoever comes back to it finds it as it was. */
@@ -49,8 +53,31 @@ class Finder(private val cores: Cores, private val scope: CoroutineScope) {
         this.visit = visit
         asking?.cancel()
         reading?.cancel()
+        listing?.cancel()
+        listing = null
         found.value = Findings()
         read(cores.computers.value.filter { it.there }.associate { it.id to null })
+    }
+
+    /**
+     * Somebody types: the lists of the computers hold only the first of their tasks, and the titles of all the others are read now, once for
+     * a visit and part by part.
+     */
+    fun list() {
+        if (listing != null) return
+        found.update { it.copy(listing = true) }
+        listing =
+            scope.launch {
+                each(cores.computers.value.filter { it.there }.map { it.id }) { id ->
+                    var next: String? = null
+                    do {
+                        val part = cores.every(id, next)
+                        found.update { now -> now.copy(every = now.every + part.tasks) }
+                        next = part.next
+                    } while (next != null)
+                }
+                found.update { it.copy(listing = false) }
+            }
     }
 
     /** Archived tasks from before those that are shown. */
@@ -101,19 +128,8 @@ class Finder(private val cores: Cores, private val scope: CoroutineScope) {
             try {
                 cores.unarchive(ref)
                 found.update { now ->
-                    now.copy(
-                        archived = now.archived.filter { it.ref != ref },
-                        said =
-                            now.said.map {
-                                if (it.ref ==
-                                    ref
-                                ) {
-                                    it.copy(archived = false)
-                                } else {
-                                    it
-                                }
-                            },
-                    )
+                    fun List<FoundTask>.back() = map { if (it.ref == ref) it.copy(archived = false) else it }
+                    now.copy(archived = now.archived.filter { it.ref != ref }, said = now.said.back(), every = now.every.back())
                 }
                 then()
             } catch (_: RefusedException) {

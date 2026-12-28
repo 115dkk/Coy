@@ -28,6 +28,7 @@ import dev.dkk115.coy.core.FoundSession
 import dev.dkk115.coy.core.Passage
 import dev.dkk115.coy.core.PhoneFailure
 import dev.dkk115.coy.store.turnByTurn
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -101,6 +102,28 @@ class FindTest {
         assertTrue("nobody was asked for that", core.asked.none { it.startsWith("search") })
         press("Caf\u00e9 menu")
         until("the conversation") { "open b" in core.asked }
+    }
+
+    @Test
+    fun `titles beyond the list are found as well, part by part, and the list says how one is called now`() {
+        val second = CompletableDeferred<Found>()
+        core.onEvery = { after ->
+            if (after == null) Found(listOf(found("a", "Release plan"), found("o", "Old release", archived = true)), "p2") else second.await()
+        }
+        find()
+        type("release")
+        until("the first part") { shows("Old release") }
+        assertTrue("its name in the list is newer", shows("Release notes") && !shows("Release plan"))
+        assertTrue("more is on its way", shows("Loading"))
+        second.complete(Found(listOf(found("p", "Release of 2025")), null))
+        until("the second") { shows("Release of 2025") }
+        type("releas")
+        settle()
+        assertFalse(shows("Loading"))
+        assertEquals("they are read once", 2, core.asked.count { it.startsWith("every") })
+        press("Old release")
+        until("it comes back") { "unarchive o" in core.asked }
+        until("the conversation") { "open o" in core.asked }
     }
 
     @Test

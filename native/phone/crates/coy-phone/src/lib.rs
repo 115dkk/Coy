@@ -251,6 +251,12 @@ impl CoreConnection {
         run(async move { connection.more_sessions().await }).await
     }
 
+    /// The person's sessions, the newest first, archived ones among them. `next` of what comes leads to those after it.
+    pub async fn all_sessions(&self, after: Option<String>) -> Result<Found, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.all_sessions(after.as_deref()).await }).await?.into())
+    }
+
     /// Archived sessions, the newest first.
     pub async fn archived_sessions(&self, after: Option<String>) -> Result<Found, PhoneFailure> {
         let connection = self.connection.clone();

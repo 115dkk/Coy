@@ -339,8 +339,11 @@ class RealCoreTest {
         rule.onNodeWithContentDescription("대화 검색").performClick()
         until("the archived one") { shows("보관한 대화") && shows("계획 검토") }
         picture("archive")
-        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("살펴봐")
-        settle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("검토 계")
+        until("it by its title") { shows("계획 검토") && shows("보관됨") }
+        picture("title")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("살펴봐")
+        until("no title with that") { !shows("계획 검토") }
         rule.onNodeWithText("대화 내용에서 검색").performClick()
         until("what was said") { app.finder.all.value.run { words != null && !asking } }
         picture("said")

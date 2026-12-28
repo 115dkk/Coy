@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.FoundTask
-import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Findings
@@ -59,6 +58,8 @@ import dev.dkk115.coy.ui.parts.Column as ReadingColumn
 @Immutable
 data class FindActions(
     val back: () -> Unit = {},
+    /** Somebody has begun to type. */
+    val list: () -> Unit = {},
     /** Looks for the words in what was said. */
     val ask: (String) -> Unit = {},
     /** Other words are typed than those that were asked for. */
@@ -73,11 +74,18 @@ data class FindActions(
 /** Letters are the same letters whatever their case, and however a keyboard has put them together. */
 private fun folded(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC).lowercase()
 
-/** The tasks of the [computers] that have all of the words [typed] in their titles, the most recent first. */
-internal fun byTitle(computers: List<Computer>, typed: String): List<Session> {
+/**
+ * The tasks that have all of the words [typed] in their titles, the most recent first: of those that the lists of the [computers] hold, and of
+ * [every] other that was read. The lists know better how a task is called now.
+ */
+internal fun byTitle(computers: List<Computer>, every: List<FoundTask>, typed: String): List<FoundTask> {
     val words = folded(typed).split(' ', '\n').filter { it.isNotEmpty() }
     if (words.isEmpty()) return emptyList()
-    return computers.flatMap { it.sessions }.filter { one -> folded(one.title).let { title -> words.all(title::contains) } }.sortedByDescending { it.activeAt }
+    val listed = computers.flatMap { it.sessions }.map { FoundTask(it.ref, it.title, it.begins, it.folder, it.activeAt, archived = false) }
+    return (listed + every)
+        .distinctBy { it.ref }
+        .filter { one -> folded(one.title).let { title -> words.all(title::contains) } }
+        .sortedByDescending { it.activeAt }
 }
 
 /**
@@ -89,7 +97,10 @@ fun FindScreen(field: TextFieldState, computers: List<Computer>, found: Findings
     val focus = LocalFocusManager.current
     val list = rememberLazyListState()
     val typed = field.text.toString().trim()
-    LaunchedEffect(typed) { if (found.words != null && found.words != typed) actions.forget() }
+    LaunchedEffect(typed) {
+        if (typed.isNotEmpty()) actions.list()
+        if (found.words != null && found.words != typed) actions.forget()
+    }
     val ask = {
         focus.clearFocus()
         actions.ask(typed)
@@ -110,7 +121,7 @@ fun FindScreen(field: TextFieldState, computers: List<Computer>, found: Findings
         )
         Hairline()
         val several = computers.size > 1
-        val titles = remember(computers, typed) { byTitle(computers, typed) }
+        val titles = remember(computers, found.every, typed) { byTitle(computers, found.every, typed) }
         LazyColumn(Modifier.fillMaxSize(), list, PaddingValues(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             val name = { id: String -> computers.find { it.id == id }?.name?.takeIf { several } }
             if (typed.isEmpty()) archived(found, name, actions) else said(found, titles, name, ask, actions)
@@ -132,21 +143,11 @@ private fun LazyListScope.archived(found: Findings, name: (String) -> String?, a
     }
 }
 
-private fun LazyListScope.said(found: Findings, titles: List<Session>, name: (String) -> String?, onAsk: () -> Unit, actions: FindActions) {
-    if (titles.isNotEmpty()) {
+private fun LazyListScope.said(found: Findings, titles: List<FoundTask>, name: (String) -> String?, onAsk: () -> Unit, actions: FindActions) {
+    if (titles.isNotEmpty() || found.listing) {
         item("titles") { GroupName(text(R.string.tasks), wide()) }
-        items(titles, key = { "title/${it.ref.key()}" }) { one ->
-            val resources = LocalResources.current
-            val now = rememberNow(everyMs = 30_000)
-            Entry(
-                one.title.lineSequence().first(),
-                facts(name(one.ref.computer), one.folder?.let(::folderName)).map { it.copy(givesWay = true) },
-                { actions.open(one.ref) },
-                Modifier,
-                time = resources.moment(one.activeAt, now),
-                said = one.begins,
-            )
-        }
+        items(titles, key = { "title/${it.ref.key()}" }) { FoundEntry(it, name(it.ref.computer), found.kept == it.ref, actions) }
+        if (found.listing) item("listing") { Waiting() }
     }
     if (found.words == null) {
         item("ask") { Act(text(R.string.find_said), onAsk, wide().padding(horizontal = Edge).padding(top = 14.dp)) }

@@ -474,6 +474,27 @@ async fn the_archive_reads_past_children_and_leaves_the_list_alone() {
 }
 
 #[tokio::test]
+async fn all_sessions_come_in_parts_with_the_archived_and_without_those_of_agents() {
+    let (_net, phone, _app, mut core) = online().await;
+    let before = phone.sessions();
+    let reading = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.all_sessions(None).await }
+    });
+    let first = core.page().await;
+    assert_eq!(first["params"], json!({ "limit": 200 }));
+    // A part of agents alone is none: whoever asks gets the next.
+    core.answer(&first, json!({ "data": [summary("agent", 9, json!({ "agentSession": true }))], "nextCursor": "next" }));
+    let second = core.page().await;
+    assert_eq!(second["params"], json!({ "limit": 200, "cursor": "next" }));
+    core.answer(&second, json!({ "data": [summary("old", 2, json!({ "archived": true })), summary("older", 1, json!({}))], "nextCursor": "more" }));
+    let found = soon("the sessions", reading).await.unwrap().unwrap();
+    assert_eq!(found.next.as_deref(), Some("more"));
+    assert_eq!(found.sessions.iter().map(|s| (s.id.as_str(), s.archived)).collect::<Vec<_>>(), [("old", true), ("older", false)]);
+    assert_eq!(phone.sessions(), before);
+}
+
+#[tokio::test]
 async fn search_keeps_the_order_and_reads_only_the_missing_session() {
     let (_net, phone, _app, mut core) = online().await;
     let finding = tokio::spawn(async move { phone.search("  cafe\u{301}\n").await });

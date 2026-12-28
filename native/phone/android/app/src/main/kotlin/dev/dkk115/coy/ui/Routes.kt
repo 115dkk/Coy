@@ -358,6 +358,7 @@ internal fun FindRoute(app: CoyApp, places: Places) {
         remember(app, places) {
             FindActions(
                 back = places::back,
+                list = app.finder::list,
                 ask = app.finder::ask,
                 forget = app.finder::forget,
                 more = app.finder::more,
