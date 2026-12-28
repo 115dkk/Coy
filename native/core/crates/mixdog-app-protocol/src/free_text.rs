@@ -77,6 +77,8 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     (Kind::Request, "mcp/addMcpServer", &["/input/args/*", "/input/env/*"]),
     (Kind::Request, "mcp/saveMcpServer", &["/input/args/*", "/input/env/*"]),
     (Kind::Request, "thread/askSide", &["/question"]),
+    // The question becomes `asked`. It, `answer` and `error` are free text on the way out, not client-supplied fields.
+    (Kind::Request, "sideChat/send", &["/text"]),
     (Kind::Request, "connections/ssh/rename", &["/name"]),
     (Kind::Request, "connections/ssh/openEphemeral", &["/name"]),
     (Kind::Request, "connections/ssh/askpassReply", &["/secret"]),
@@ -715,6 +717,9 @@ mod tests {
     #[test]
     fn a_frame_is_refused_unless_every_lone_place_is_free_text() {
         let text = |pointer: &str| LoneAt::Value(pointer.into());
+        assert_eq!(refused(Kind::Request, "sideChat/send", &[text("/text")]), None);
+        assert_eq!(refused(Kind::Request, "sideChat/send", &[text("/text"), text("/threadId")]), Some("/threadId"));
+        assert_eq!(refused(Kind::Request, "sideChat/setModel", &[text("/model/model")]), Some("/model/model"));
         assert_eq!(refused(Kind::Request, "turn/start", &[text("/input/prompt/2/text")]), None);
         assert_eq!(refused(Kind::Request, "turn/start", &[text("/input/prompt/2/text"), text("/threadId")]), Some("/threadId"));
         assert_eq!(refused(Kind::Request, "turn/start", &[LoneAt::Key("/input/prompt/2/text".into())]), Some("/input/prompt/2/text"));

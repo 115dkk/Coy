@@ -520,6 +520,41 @@ async fn a_terminal_unary_refusal_replaces_the_cut_stream_error_without_losing_u
 }
 
 #[tokio::test]
+async fn a_one_shot_draft_streams_only_answer_text_and_retracts_before_replay() {
+    use mixdog_agent::one_shot::{CallShape, OneShot, PromptCache};
+
+    let h = Harness::new(vec![
+        turn(vec![text("draft"), Step::Fail(truncated())]),
+        turn(vec![Step::Event(StreamEvent::ReasoningDelta("private".into())), text("new"), text(" answer"), done(StopReason::EndTurn)]),
+    ]);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    let one = OneShot::new(&h.run_env(), h.tool_env(), h.provider.clone(), h.cancel.clone()).with_text(Arc::new(move |delta| {
+        seen.lock().unwrap().push(delta.map(str::to_owned));
+    }));
+    let shape = CallShape { request_kind: Some("side-chat".into()), prompt_cache: PromptCache::Route, ..CallShape::compaction() };
+    let out = one.call_prompt(&shaped("m", shape), "sys", "prompt").await.unwrap();
+    assert_eq!(*events.lock().unwrap(), [Some("draft".to_owned()), None, Some("new".to_owned()), Some(" answer".to_owned())]);
+    assert_eq!(out.text, "new answer");
+    assert!(h.observer.events().is_empty(), "the surrounding run sees nothing");
+}
+
+#[tokio::test]
+async fn a_one_shot_stop_keeps_the_draft_without_waiting_for_a_finished_answer() {
+    use mixdog_agent::one_shot::{CallShape, OneShot};
+
+    let h = Harness::new(vec![turn(vec![text("partial"), Step::Hang])]);
+    let cancel = h.cancel.clone();
+    let one = OneShot::new(&h.run_env(), h.tool_env(), h.provider.clone(), h.cancel.clone()).with_text(Arc::new(move |delta| {
+        assert_eq!(delta, Some("partial"));
+        cancel.cancel();
+    }));
+    let call = shaped("m", CallShape::room_supervisor(None));
+    let result = tokio::time::timeout(Duration::from_secs(5), one.call_prompt(&call, "sys", "prompt")).await.unwrap();
+    assert!(matches!(result, Err(AgentError::Aborted)));
+}
+
+#[tokio::test]
 async fn a_summary_cut_by_a_broken_stream_is_not_an_answer_and_a_later_attempt_is() {
     use mixdog_agent::compact::summary_run::SummaryCall;
     use mixdog_agent::compact::summary_run::SummaryFailure;

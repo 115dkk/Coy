@@ -10,6 +10,7 @@ pub mod op;
 pub mod params;
 pub mod reach;
 pub mod shell_prompt;
+pub mod side_chat;
 pub mod stats;
 pub mod statusline;
 pub mod stopped;

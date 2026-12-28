@@ -19958,6 +19958,280 @@
       ],
       "type": "object"
     },
+    "SideChat": {
+      "description": "Result of `sideChat/read`.",
+      "properties": {
+        "answers": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who would answer now, or null if no model is available."
+        },
+        "exchanges": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/definitions/SideExchange"
+          },
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The person's choice for all side chats, or null when Coy chooses."
+        },
+        "next": {
+          "$ref": "#/definitions/SideNext"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "answers",
+        "exchanges",
+        "model",
+        "next",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatClearParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatSendParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "text",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatSendResponse": {
+      "properties": {
+        "exchangeId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exchangeId"
+      ],
+      "type": "object"
+    },
+    "SideChatSetModelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only an explicit null asks Coy to choose again."
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "SideChatStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideExchange": {
+      "properties": {
+        "answer": {
+          "description": "The whole answer so far, not a delta.",
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "askedAt": {
+          "description": "Unix time in milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/SideState"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "answer",
+        "asked",
+        "askedAt",
+        "error",
+        "id",
+        "model",
+        "provider",
+        "state",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "SideModel": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "SideNext": {
+      "properties": {
+        "again": {
+          "description": "How much of that input was sent to the same model in the same form.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Estimated input for the next question.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "again",
+        "tokens"
+      ],
+      "type": "object"
+    },
+    "SideState": {
+      "enum": [
+        "running",
+        "done",
+        "stopped",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "SideUsage": {
+      "properties": {
+        "cached": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "input": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "output": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cached",
+        "input",
+        "output"
+      ],
+      "type": "object"
+    },
     "SkillsAddSkillParams": {
       "description": "Params of `skills/addSkill`.",
       "properties": {
@@ -34627,6 +34901,46 @@
       },
       "result": {
         "$ref": "#/definitions/ShellPromptReplyResponse"
+      }
+    },
+    "sideChat/clear": {
+      "params": {
+        "$ref": "#/definitions/SideChatClearParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "sideChat/read": {
+      "params": {
+        "$ref": "#/definitions/SideChatReadParams"
+      },
+      "result": {
+        "$ref": "#/definitions/SideChat"
+      }
+    },
+    "sideChat/send": {
+      "params": {
+        "$ref": "#/definitions/SideChatSendParams"
+      },
+      "result": {
+        "$ref": "#/definitions/SideChatSendResponse"
+      }
+    },
+    "sideChat/setModel": {
+      "params": {
+        "$ref": "#/definitions/SideChatSetModelParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "sideChat/stop": {
+      "params": {
+        "$ref": "#/definitions/SideChatStopParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
       }
     },
     "skills/addSkill": {

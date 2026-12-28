@@ -1049,6 +1049,107 @@ fn a_phone_may_turn_ultracode_and_read_and_stop_its_runs() {
     }
 }
 
+#[test]
+fn side_chat_is_for_desktop_and_phone_and_only_its_model_choice_is_global() {
+    use mixdog_app_protocol::common::OpDomain;
+    use mixdog_app_protocol::common::OpScope;
+    use mixdog_app_protocol::common::Origin;
+    use mixdog_app_protocol::common::SerializationScope;
+
+    let decode = |method: &str, params| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    for (method, mut params) in [
+        ("sideChat/read", json!({"threadId":"t"})),
+        ("sideChat/send", json!({"threadId":"t", "text":"  무엇을 했나요?\n"})),
+        ("sideChat/stop", json!({"threadId":"t"})),
+        ("sideChat/clear", json!({"threadId":"t"})),
+        ("sideChat/setModel", json!({"model":{"provider":"p", "model":"m"}})),
+        ("sideChat/setModel", json!({"model":null})),
+    ] {
+        if method != "sideChat/read" {
+            assert!(decode(method, params.clone()).is_err(), "{method} needs opId");
+            params["opId"] = json!("op");
+        }
+        let request = decode(method, params.clone()).unwrap();
+        assert_eq!(request.spec().origins, [Origin::Local, Origin::Ssh, Origin::Relay], "{method}");
+        assert_eq!(serde_json::to_value(&request).unwrap()["params"], params);
+        if method == "sideChat/setModel" {
+            assert_eq!(request.serialization_scope(), Some(SerializationScope::Global("config")));
+            assert_eq!(request.op().unwrap().0, OpScope::Domain(OpDomain::Config));
+        } else {
+            assert_eq!(request.serialization_scope(), Some(SerializationScope::Thread { thread_id: "t".into() }));
+            if method == "sideChat/read" {
+                assert!(request.op().is_none());
+            } else {
+                assert_eq!(request.op().unwrap().0, OpScope::Thread("t".into()));
+            }
+        }
+    }
+    for text in ["", " \n\t"] {
+        assert!(decode("sideChat/send", json!({"threadId":"t", "opId":"o", "text":text})).is_err());
+    }
+    for invalid in [json!({"opId":"o"}), json!({"opId":"o", "model":{"model":"m"}}), json!({"opId":"o", "threadId":"t", "model":null})] {
+        assert!(decode("sideChat/setModel", invalid).is_err());
+    }
+}
+
+#[test]
+fn side_chat_model_is_required_but_nullable_in_the_schema_too() {
+    use mixdog_app_protocol::v2::side_chat::SideChatSetModelParams;
+
+    let schema = serde_json::to_value(schemars::schema_for!(SideChatSetModelParams)).unwrap();
+    assert!(schema["required"].as_array().unwrap().contains(&json!("model")));
+    let choices = schema["properties"]["model"]["anyOf"].as_array().unwrap();
+    assert!(choices.contains(&json!({"type":"null"})));
+    assert!(choices.contains(&json!({"$ref":"#/definitions/SideModel"})));
+}
+
+#[test]
+fn side_chat_read_and_thread_updates_carry_whole_exchanges_or_an_explicit_clear() {
+    use mixdog_app_protocol::Delivery;
+    use mixdog_app_protocol::SERVER_NOTIFICATIONS;
+    use mixdog_app_protocol::ServerNotification;
+    use mixdog_app_protocol::v2::side_chat::SideChat;
+    use mixdog_app_protocol::v2::side_chat::SideChatSendResponse;
+
+    let sent = SideChatSendResponse { exchange_id: "e".into() };
+    assert_eq!(serde_json::to_value(sent).unwrap(), json!({"exchangeId":"e"}));
+    let method = "sideChat/updated";
+    let row = SERVER_NOTIFICATIONS.iter().find(|row| row.method == method).unwrap();
+    assert_eq!(row.delivery, Some(Delivery::Thread));
+    let update = |params| serde_json::from_value::<ServerNotification>(json!({"method":method, "params":params}));
+    for state in ["running", "done", "stopped", "failed"] {
+        let mut exchange = json!({
+            "id":"e", "asked":"어디까지 했나요?", "askedAt":1_800_000_000_000_i64, "answer":"First line\nsecond line.",
+            "state":state, "error":null, "provider":"p", "model":"m", "usage":null
+        });
+        if state == "failed" {
+            exchange["error"] = json!("Could not finish.\nTry again.");
+        } else if state == "done" {
+            exchange["usage"] = json!({"input":100, "cached":80, "output":4});
+        }
+        let read = json!({
+            "threadId":"t", "exchanges":[exchange], "model":null, "answers":{"provider":"p", "model":"m"}, "next":{"tokens":120,"again":100}
+        });
+        let chat: SideChat = serde_json::from_value(read.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&chat).unwrap(), read);
+        let news = update(json!({"threadId":"t", "exchange":exchange})).unwrap();
+        let ServerNotification::SideChatUpdated(params) = news else { panic!("expected a side chat update") };
+        assert_eq!(params.thread_id, chat.thread_id);
+        assert_eq!(params.exchange.as_ref(), chat.exchanges.first());
+    }
+    let clear = json!({"threadId":"t", "exchange":null});
+    assert_eq!(serde_json::to_value(update(clear.clone()).unwrap()).unwrap()["params"], clear);
+    assert!(update(json!({"threadId":"t"})).is_err());
+}
+
 /// §14.1: the generated JSON Schema and TS equal the checked-in goldens.
 /// Run `npm run protocol:codegen` from the repo root to rewrite them.
 #[test]

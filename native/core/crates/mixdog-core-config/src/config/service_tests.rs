@@ -336,6 +336,29 @@ async fn session_auto_delete_checkpoints_writes_through_desktop_settings_path() 
     assert!(config.session_auto_delete_checkpoints());
 }
 
+#[tokio::test]
+async fn settings_show_the_side_chat_choice_but_cannot_bypass_its_model_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mixdog-config.json");
+    let stored = json!({ "sideChat": { "model": { "provider": "openai-api", "model": "m", "later": true }, "other": 1 } });
+    #[allow(clippy::disallowed_methods, reason = "seed the test configuration before opening it")]
+    std::fs::write(&file, stored.to_string()).unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let (config, _) = Config::open(file, Arc::new(MockStatePublisher::default()), lanes).await.unwrap();
+    let model = json!({ "provider": "openai", "model": "m" });
+    assert_eq!(read(&config, &json!({})).unwrap()["config"]["sideChat"], json!({ "model": model }));
+    let keys = json!({ "keys": ["sideChat.model", "sideChat.other", "sideChat.model.later"] });
+    assert_eq!(read(&config, &keys).unwrap()["config"], json!({ "sideChat.model": model }));
+    for relay in [true, false] {
+        for path in ["sideChat", "sideChat.model"] {
+            let edit = json!({ "path": path, "value": { "model": null } });
+            assert!(value_write(&config, &edit, relay).await.is_err());
+        }
+    }
+    assert_eq!(config.full().get("sideChat"), stored.get("sideChat"));
+}
+
 /// What `config/read` and a settings write answer (the write also to a phone) is the published view: no MCP credential.
 #[tokio::test]
 async fn a_read_or_a_write_of_the_settings_answers_no_mcp_credential() {

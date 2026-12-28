@@ -123,7 +123,7 @@ impl SummaryDeps {
 }
 
 pub struct SummaryServices {
-    deps: Arc<SummaryDeps>,
+    pub(super) deps: Arc<SummaryDeps>,
 }
 
 impl SummaryServices {

@@ -12806,6 +12806,110 @@
       ],
       "type": "object"
     },
+    "SideChatClearParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatReadParams": {
+      "additionalProperties": false,
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatSendParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "text",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideChatSetModelParams": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideModel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only an explicit null asks Coy to choose again."
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "SideChatStopParams": {
+      "additionalProperties": false,
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideModel": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "provider"
+      ],
+      "type": "object"
+    },
     "SkillsAddSkillParams": {
       "description": "Params of `skills/addSkill`.",
       "properties": {
@@ -18250,6 +18354,121 @@
         },
         "params": {
           "$ref": "#/definitions/FilesTransferParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The exchanges beside this thread and an estimate for the next question.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "sideChat/read"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatReadParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Starts an exchange without starting a turn. The answer comes on `sideChat/updated`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "sideChat/send"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatSendParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Stops an answer if one is on its way, keeping what has arrived.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "sideChat/stop"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatStopParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Stops any answer and removes the exchanges beside this thread.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "sideChat/clear"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatClearParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Chooses who answers in all side chats. Null leaves the choice to Coy.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "sideChat/setModel"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatSetModelParams"
         }
       },
       "required": [

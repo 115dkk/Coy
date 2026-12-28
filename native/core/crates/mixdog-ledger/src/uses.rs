@@ -58,7 +58,7 @@ impl Purpose {
 fn purpose_of(source: &str) -> Purpose {
     match mixdog_js::js_trim(source).to_lowercase().as_str() {
         "cli" | "agent" | "explore" => Purpose::Agent,
-        "native-web-search" | "cache-warm" | "compaction" => Purpose::Errand,
+        "native-web-search" | "cache-warm" | "compaction" | "side-chat" => Purpose::Errand,
         "" => Purpose::Unnamed,
         "memory-cycle" | "schedule" | "webhook" | "session-title" | "effort-judge" | "exec" | "heartbeat" => Purpose::Background,
         _ => Purpose::Conversation,

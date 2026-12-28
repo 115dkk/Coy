@@ -31,7 +31,11 @@ mod when_stopped;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mixdog_ai::catalog::is_known_provider;
+use mixdog_ai::service::admin_route::ensure_provider_enabled;
+use mixdog_ai::service::admin_route::provider_switched_off;
 use mixdog_ai::service::when_stopped::WhenStopped;
+use mixdog_app_protocol::v2::side_chat::SideChatSetModelParams;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::CoreRequest;
 use mixdog_core_api::DomainService;
@@ -58,6 +62,7 @@ use crate::config::AgentRoutes;
 use crate::config::Config;
 use crate::config::ConfigError;
 use crate::config::save_and_adopt;
+use crate::config::side_chat;
 use mixdog_core_base::support::OpScopes;
 use mixdog_core_base::support::decode;
 use mixdog_core_base::support::failed;
@@ -171,6 +176,19 @@ fn config_failure(error: ConfigError) -> CoreError {
 
 fn thrown(message: String) -> CoreError {
     failed(DOMAIN, message)
+}
+
+/// Check a hosted route against the live provider registry. A model that nobody lists comes back from the catalog with its name alone.
+/// `None`: nothing could be asked, as without a network, and that says nothing against the model.
+async fn reachable_model(agent: &Doc, provider: &str, model: &str, host: &dyn WorkflowHost) -> Result<Option<Value>, String> {
+    if !host.proxy_provider_registered(provider) && !is_known_provider(provider, &Value::Object(agent.clone()), &|id| host.provider_available(id)) {
+        return Err(format!("unknown provider \"{provider}\""));
+    }
+    host.ensure_providers_ready(ensure_provider_enabled(agent, provider)).await?;
+    let meta = host.lookup_model_meta(provider, model).await;
+    // As `config/setWhenStopped` has it.
+    let listed = meta.as_ref().is_none_or(|meta| meta.as_object().is_none_or(|row| row.keys().any(|key| !matches!(key.as_str(), "id" | "provider"))));
+    if listed { Ok(meta) } else { Err(format!("provider \"{provider}\" has no model \"{model}\", or needs a sign-in first")) }
 }
 
 fn payload_of(req: &CoreRequest) -> Value {
@@ -363,6 +381,45 @@ impl WorkflowConfig {
                     Ok(view())
                 },
                 || async { Ok(view()) },
+            )
+            .await
+    }
+
+    /// Called by the side chat service with the original `sideChat/setModel` request. The receipt belongs to the config scope,
+    /// but the method is not another `config/*` endpoint. Check before the write, then change only this field of the latest document.
+    pub async fn set_side_chat_model(&self, req: &CoreRequest) -> Result<Reply, CoreError> {
+        let SideChatSetModelParams { model, .. } = decode(req)?;
+        self.ops
+            .run(
+                req,
+                None,
+                || async {
+                    let choice = if let Some(pick) = model {
+                        let route =
+                            side_chat::model(&pick.provider, &pick.model).ok_or_else(|| thrown("pick a provider and a model for the side chat".into()))?;
+                        let provider = route.provider.as_str();
+                        let agent = self.config.agent();
+                        if provider.starts_with("acp-") || self.host.agent_provider(provider) {
+                            return Err(thrown(format!("{provider} runs its models in a program of its own: pick another model for the side chat")));
+                        }
+                        if provider_switched_off(&agent, provider) {
+                            return Err(thrown(format!("provider \"{provider}\" is switched off")));
+                        }
+                        reachable_model(&agent, provider, &route.model, &*self.host).await.map_err(thrown)?;
+                        Some(route)
+                    } else {
+                        None
+                    };
+                    self.config
+                        .update(move |doc| {
+                            side_chat::store(doc, choice);
+                            Ok(())
+                        })
+                        .await
+                        .map_err(config_failure)?;
+                    Ok(json!({}))
+                },
+                || async { Ok(json!({})) },
             )
             .await
     }

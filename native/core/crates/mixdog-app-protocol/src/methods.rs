@@ -11,6 +11,7 @@ use crate::v2::desktop_residual::*;
 use crate::v2::files::*;
 use crate::v2::params::*;
 use crate::v2::reach::*;
+use crate::v2::side_chat::*;
 use crate::v2::ultracode::*;
 
 crate::client_request_definitions! {
@@ -235,6 +236,51 @@ crate::client_request_definitions! {
         class: C2,
         mutation: op(Files),
         origins: [Local, Relay],
+    },
+    /// The exchanges beside this thread and an estimate for the next question.
+    SideChatRead => "sideChat/read" {
+        params: SideChatReadParams,
+        result: SideChat,
+        scope: thread(thread_id),
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Starts an exchange without starting a turn. The answer comes on `sideChat/updated`.
+    SideChatSend => "sideChat/send" {
+        params: SideChatSendParams,
+        result: SideChatSendResponse,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Stops an answer if one is on its way, keeping what has arrived.
+    SideChatStop => "sideChat/stop" {
+        params: SideChatStopParams,
+        result: v2::feed::EmptyResult,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Stops any answer and removes the exchanges beside this thread.
+    SideChatClear => "sideChat/clear" {
+        params: SideChatClearParams,
+        result: v2::feed::EmptyResult,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
+    /// Chooses who answers in all side chats. Null leaves the choice to Coy.
+    SideChatSetModel => "sideChat/setModel" {
+        params: SideChatSetModelParams,
+        result: v2::feed::EmptyResult,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
     },
     /// The ultracode runs of a session, those that ended included.
     UltracodeList => "ultracode/list" {

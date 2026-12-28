@@ -54,11 +54,18 @@ impl WorkflowHost for Host {
         Ok(entry.clone())
     }
     async fn after_credential_change(&self) {}
-    async fn ensure_providers_ready(&self, _providers: Doc) -> Result<(), String> {
+    async fn ensure_providers_ready(&self, providers: Doc) -> Result<(), String> {
+        if providers.contains_key("anthropic") {
+            return Err("sign in first".into());
+        }
         Ok(())
     }
-    async fn lookup_model_meta(&self, _provider: &str, _model: &str) -> Option<Value> {
-        None
+    async fn lookup_model_meta(&self, provider: &str, model: &str) -> Option<Value> {
+        match model {
+            "absent" => None,
+            "withdrawn" => Some(json!({ "id": model, "provider": provider })),
+            _ => Some(json!({ "id": model, "provider": provider, "name": model })),
+        }
     }
     fn web_search_capable(&self, _provider: &str, _meta: Option<&Value>) -> bool {
         self.capable
@@ -302,6 +309,74 @@ async fn a_model_that_goes_on_is_picked_only_when_somebody_can_ask_it() {
     let held = json!({ "whenStopped": pick(gone) });
     assert_eq!(plan(held.clone(), json!({ "by": "nobody" })).await.unwrap(), json!({ "by": "nobody", "route": { "provider": gone, "model": "m" } }));
     assert!(plan(held, json!({ "by": "model" })).await.is_err(), "picked again, it has to be there");
+}
+
+#[tokio::test]
+async fn the_phone_picks_a_reachable_side_chat_model_for_every_conversation_or_leaves_it_to_coy() {
+    use mixdog_core_api::Reply;
+    use mixdog_core_api::call::CallContext;
+    use mixdog_core_api::ids::ConnectionId;
+    use mixdog_core_api::state::SectionChange;
+    use mixdog_core_base::support::testing::{op, request};
+    use mixdog_protocol::{Origin, SectionName};
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mixdog-config.json");
+    let agent = json!({ "default": "main", "providers": { "gemini": { "enabled": false } } });
+    std::fs::write(&file, json!({ "agent": agent, "sideChat": { "later": 1 } }).to_string()).unwrap();
+    let tokens = mixdog_rt::testing::tokens();
+    let lanes = ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let publisher = Arc::new(MockStatePublisher::default());
+    let config = Config::open(file.clone(), publisher.clone(), lanes).await.unwrap().0;
+    let paths = WorkflowPaths { root: dir.path().to_owned(), data: dir.path().to_owned() };
+    let service = WorkflowConfig::new(config.clone(), paths, Arc::new(host()), scopes(dir.path(), "config").await, &tokens);
+    let choose = |n, model: Value| {
+        let mut req = request("sideChat/setModel", json!({ "opId": op(n), "model": model }), Some(n));
+        req.ctx = CallContext::connection(ConnectionId(1), Origin::Relay, mixdog_rt::CancellationToken::new());
+        req
+    };
+    let picked = || json!(crate::config::side_chat::picked(&config.full()));
+    let saved = || serde_json::from_slice::<Value>(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(picked(), Value::Null);
+    let first = choose(1, json!({ "provider": "openai-api", "model": " m " }));
+    let Reply::Value(result) = service.set_side_chat_model(&first).await.unwrap() else { panic!("a value") };
+    assert_eq!(result, json!({}));
+    let model = json!({ "provider": "openai", "model": "m" });
+    assert_eq!(picked(), model);
+    let held = saved();
+    assert_eq!(held["sideChat"], json!({ "model": model, "later": 1 }));
+    assert_eq!(held["agent"], agent);
+    for (n, (provider, id)) in
+        [("nowhere", "m"), ("acp-antigravity", "m"), ("anthropic", "m"), ("gemini", "m"), ("openai", "withdrawn"), ("openai", " "), ("openai", "not a model")]
+            .into_iter()
+            .enumerate()
+    {
+        let req = choose(10 + n as u64, json!({ "provider": provider, "model": id }));
+        assert!(service.set_side_chat_model(&req).await.is_err(), "{provider}/{id}");
+    }
+    // Nobody could be asked about it: that is no reason to refuse it. Who answers is settled anew with each question.
+    service.set_side_chat_model(&choose(30, json!({ "provider": "openai", "model": "absent" }))).await.unwrap();
+    assert_eq!(picked()["model"], "absent");
+    service.set_side_chat_model(&choose(31, model.clone())).await.unwrap();
+    let missing = request("sideChat/setModel", json!({ "opId": op(3) }), Some(3));
+    assert!(service.set_side_chat_model(&missing).await.is_err());
+    assert_eq!(saved(), held);
+    assert_eq!(picked(), model);
+    service.set_side_chat_model(&choose(2, Value::Null)).await.unwrap();
+    service.set_side_chat_model(&first).await.unwrap(); // A duplicate cannot undo the later reset.
+    assert_eq!(picked(), Value::Null);
+    assert_eq!(saved()["sideChat"], json!({ "model": null, "later": 1 }));
+    let told: Vec<Value> = publisher
+        .published()
+        .into_iter()
+        .filter(|(section, key, _)| *section == SectionName::Config && key.as_deref() == Some("sideChat"))
+        .map(|(_, _, change)| {
+            let SectionChange::Set(bytes) = change else { panic!("a section") };
+            serde_json::from_slice(&bytes).unwrap()
+        })
+        .collect();
+    let absent = json!({ "provider": "openai", "model": "absent" });
+    assert_eq!(told, [&Value::Null, &model, &absent, &model, &Value::Null].map(|model| json!({ "model": model })));
 }
 
 #[tokio::test]

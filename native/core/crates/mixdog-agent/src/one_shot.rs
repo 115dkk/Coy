@@ -72,16 +72,26 @@ impl TranscriptSink for DiscardSink {
     async fn durable(&self, _ticket: Ticket) {}
 }
 
-/// Nothing a one-shot call streams is shown anywhere, so a cut stream's text is withdrawn for free: the cut is
-/// replayed by the transport rules like any other, never kept as a partial answer.
-struct DiscardObserver;
+type TextSink = Arc<dyn Fn(Option<&str>) + Send + Sync>;
 
-impl RunObserver for DiscardObserver {
-    fn event(&self, _event: RunEvent) {}
+/// A one-shot call can always withdraw a cut attempt: its text is either discarded or shown as a draft.
+struct OneShotObserver(Option<TextSink>);
+
+impl RunObserver for OneShotObserver {
+    fn event(&self, event: RunEvent) {
+        if let (Some(sink), RunEvent::TextDelta(delta)) = (&self.0, event) {
+            sink(Some(&delta));
+        }
+    }
     fn can_retract(&self) -> bool {
         true
     }
-    fn retract_text(&self, _retraction: TextRetraction) -> Retracted {
+    fn retract_text(&self, retraction: TextRetraction) -> Retracted {
+        if retraction.chars > 0
+            && let Some(sink) = &self.0
+        {
+            sink(None);
+        }
         Retracted::Withdrawn
     }
 }
@@ -109,7 +119,7 @@ pub(crate) fn isolated(clock: Arc<dyn Clock>, jitter: Arc<dyn JitterSource>, wai
         waiter,
         decider,
         steer: Arc::new(NoSteer),
-        observer: Arc::new(DiscardObserver),
+        observer: Arc::new(OneShotObserver(None)),
         sink: Arc::new(DiscardSink),
         gate: Arc::new(AllowAll),
         guards: Arc::new(NoGuards),
@@ -244,6 +254,13 @@ impl OneShot {
     /// call.
     pub fn with_options(mut self, options: RequestOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Shows a draft as the provider streams it. Append `Some(delta)` and clear the draft on `None` before a replay.
+    /// The sink must not block. The returned [`OneShotOutput::text`] is authoritative, including for a non-streamed answer.
+    pub fn with_text(mut self, sink: TextSink) -> Self {
+        self.env.observer = Arc::new(OneShotObserver(Some(sink)));
         self
     }
 

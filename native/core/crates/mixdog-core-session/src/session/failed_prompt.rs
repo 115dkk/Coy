@@ -31,7 +31,7 @@ fn content_text(content: &Value) -> String {
 
 /// `stripRuntimeUserContext(message).content`: the producer's own prefix and suffix come off; a
 /// stale boundary leaves the content as stored.
-fn stripped_content(message: &Value) -> Value {
+pub fn stripped_content(message: &Value) -> Value {
     let content = message.get("content").cloned().unwrap_or(Value::Null);
     let context = message.pointer("/meta/runtimeUserContext").filter(|_| is_role(message, "user"));
     let (Some(prefix), Some(suffix)) =

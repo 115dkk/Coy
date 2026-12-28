@@ -91,7 +91,7 @@ pub fn json_or_zero(value: Option<&Value>) -> f64 {
 
 pub use mixdog_js::json_number as js_number;
 
-const BACKGROUND_SOURCES: [&str; 5] = ["memory-cycle", "schedule", "webhook", "native-web-search", "cache-warm"];
+const BACKGROUND_SOURCES: [&str; 6] = ["memory-cycle", "schedule", "webhook", "native-web-search", "cache-warm", "side-chat"];
 
 /// A turn belongs to the user's conversation unless it came from a background runner. An
 /// unknown source counts as conversation on purpose.

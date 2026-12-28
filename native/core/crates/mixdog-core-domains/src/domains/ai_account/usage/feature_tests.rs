@@ -10,6 +10,14 @@ fn route(value: Value) -> Route {
 }
 
 #[test]
+fn a_side_chat_has_its_own_kind_even_on_an_openable_conversation() {
+    let own = json!({ "sourceType": "lead", "title": "Task" });
+    assert!(super::is_openable(&own, ""));
+    assert_eq!(super::internal_kind("lead"), "");
+    assert_eq!(super::internal_kind(" Side-Chat "), "side-chat");
+}
+
+#[test]
 fn only_a_registered_oauth_provider_refreshes_the_reading() {
     let registered = |name: &str| name == "openai-oauth";
     assert_eq!(

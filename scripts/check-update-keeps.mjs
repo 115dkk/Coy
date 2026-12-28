@@ -266,6 +266,17 @@ async function live({ ask, call, open, say, version }, workspace) {
     if (archived) await call('thread/archive', { threadId: thread.id });
     threads.push(thread.id);
   }
+  // A release before side chats has no such method. Put an exchange beside the second thread so it is checked on downgrade too.
+  const threadId = threads[1];
+  if (!(await ask('sideChat/read', { threadId })).error) {
+    await call('sideChat/send', { threadId, text: 'What happened here?' });
+    for (let n = 0; ; n++) {
+      const { exchanges } = await call('sideChat/read', { threadId });
+      if (exchanges.at(-1)?.state === 'done') break;
+      assert(n < 200 && exchanges.at(-1)?.state === 'running', JSON.stringify(exchanges));
+      await delay(50);
+    }
+  }
   const intoThreadId = `sess_${randomUUID()}`;
   await call('thread/fork', { threadId: threads[0], intoThreadId });
   threads.push(intoThreadId);
@@ -285,6 +296,9 @@ async function look({ ask, open }, threads) {
   for (const [index, id] of threads.entries()) {
     const { thread, items, state } = await open(id);
     seen[`conversation ${index}`] = { thread, items, state };
+    const { result } = await ask('sideChat/read', { threadId: id });
+    // Who would answer and the estimate depend on the current catalog and on how the current version renders the record.
+    if (result?.exchanges?.length) seen[`side chat ${id}`] = { exchanges: result.exchanges, model: result.model };
   }
   return seen;
 }

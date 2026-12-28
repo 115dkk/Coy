@@ -1093,3 +1093,31 @@ async fn a_history_read_again_has_the_message_the_turn_answers() {
     let order = [at("prompt op-1"), at("hello"), at("prompt op-2"), at("I look."), at("a match")];
     assert!(order.is_sorted(), "{order:?} in {body}");
 }
+
+/// A side answer on a conversation that has spent its cache lifetime must not trigger the cold-cache path of the older fork.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn side_chat_leaves_the_main_request_and_its_cache_keeper_alone() {
+    let data = tempfile::tempdir().unwrap();
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![]);
+    let (p, keeper) = process_with(&provider, &store, data.path(), None, Some(json!({ "compaction": { "auto": false } }))).await;
+    let keeper = keeper.unwrap();
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&p.world, header).await;
+    p.turn(&mut heard, &id, &handle, "op-1").await;
+    for now in [SENT + MINUTE, SENT + 3.0 * HOUR] {
+        *lock(&p.mocked.now) = now;
+        let before = p.world.next.request_snapshot(&id, Some("next")).await.unwrap();
+        assert!(!before.is_null());
+        let shown = keeper.shown(&id, &handle.header_snapshot());
+        let size = keeper.last_size(&id);
+        let rows = p.world.directory.model_context(&id).read().await.unwrap();
+        crate::run_host::side_chat::tests::ask_beside(p.world.directory.clone(), &id).await;
+        assert_eq!(p.world.next.request_snapshot(&id, Some("next")).await.unwrap(), before);
+        assert_eq!(p.world.directory.model_context(&id).read().await.unwrap(), rows);
+        assert_eq!(keeper.shown(&id, &handle.header_snapshot()), shown);
+        assert_eq!(keeper.last_size(&id), size);
+        assert!(heard.try_recv().is_err());
+    }
+}
