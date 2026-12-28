@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="theme">Dark</string>
+    <float name="text" value="1.25" />
+</map>

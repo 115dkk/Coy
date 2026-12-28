@@ -112,6 +112,22 @@ async fn without_access_there_is_no_port() {
     assert!(TcpStream::connect(bench.address()).await.is_err());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listener_that_ends_at_once_is_reopened_after_the_retry_pause() {
+    let phone = Known::new("a");
+    let mut given = Given::knowing(&[&phone]);
+    given.options.end_first_listener = true;
+    given.options.retry = std::time::Duration::from_millis(250);
+    let retry = given.options.retry;
+    let started = mixdog_rt::time::Instant::now();
+    let bench = Bench::new(given).await;
+    let failed = bench.state(|state| state.listener.state == Listening::Failed).await;
+    assert_eq!(failed.listener.reason, Some(ListenerFailure::System));
+    bench.listening().await;
+    assert!(started.elapsed() >= retry);
+    assert!(connect(&bench, &phone).await.works().await);
+}
+
 /// Another program has the port: that is a state, with a reason, and it ends by itself when the port is free.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_port_that_is_taken_is_tried_again() {

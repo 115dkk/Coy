@@ -25,6 +25,7 @@ futures = { workspace = true, features = ["std"] }
 mixdog-app-protocol = { workspace = true }
 mixdog-app-server-transport = { workspace = true }
 mixdog-core-api = { workspace = true }
+mixdog-fsio = { workspace = true }
 mixdog-reach-way = { workspace = true }
 mixdog-reach-wire = { workspace = true }
 mixdog-rt = { workspace = true }
@@ -46,10 +47,8 @@ mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
-[target.'cfg(target_os = "linux")'.dependencies]
-mixdog-fsio = { workspace = true }
-
 [target.'cfg(windows)'.dependencies]
+semver = { workspace = true }
 windows-sys = { workspace = true, features = [
     "Win32_Graphics_Gdi",
     "Win32_NetworkManagement_IpHelper",
@@ -70,6 +69,7 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+semver = { workspace = true }
 # The real server behind the gateway, over the mock core.
 mixdog-app-server = { workspace = true, features = ["replay-controls"] }
 mixdog-core-api = { workspace = true, features = ["mock"] }

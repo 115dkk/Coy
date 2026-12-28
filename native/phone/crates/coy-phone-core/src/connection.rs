@@ -177,6 +177,7 @@ const OPTIONAL_METHODS: &[&str] = &[
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
     "reach/ways/updated",
+    "ui/settings/changed",
     "search/updated",
     "app/snapshot",
     "serverRequest/resolved",
@@ -663,6 +664,12 @@ impl Connection {
         told_of_agents(&client, page).await;
         let seen = lock(&self.inner.pages).get(page).cloned();
         let now = settings::change(client.as_ref(), page, setting, change, seen.as_ref()).await?;
+        if now.id == "general" {
+            let mut known = lock(&self.inner.known);
+            known.cache_read += 1;
+            known.cache_settings.clone_from(&now.prompt_cache);
+            self.inner.touched.notify_one();
+        }
         lock(&self.inner.pages).insert(now.id.clone(), now.clone());
         Ok(now)
     }
@@ -1095,6 +1102,8 @@ impl Inner {
             working: lane.working && waits.is_none(),
             activity: self.model.activity(session),
             queued: self.model.queued(session),
+            cache: self.model.cache(session),
+            cache_settings: known.cache_settings.clone(),
             context: self.model.context(session).map(|used| known.context(route.as_ref(), used, chosen)),
             plan: route.as_ref().and_then(|route| known.plan(route)),
             route,
@@ -1113,7 +1122,7 @@ impl Inner {
         gates.entry(session.to_owned()).or_default().clone()
     }
 
-    async fn open(&self, session: &str) -> Result<(), PhoneError> {
+    async fn open(self: &Arc<Self>, session: &str) -> Result<(), PhoneError> {
         let gate = self.gate(session);
         let (count, _turn) = loop {
             // It is on the list from here on, so that closing it finds it, however long opening takes.
@@ -1144,6 +1153,7 @@ impl Inner {
         if opened.is_ok() && !left {
             // A missing list must not keep the conversation from opening. Its feed also tells of each step.
             self.list_runs(session);
+            self.read_cache_settings();
         }
         if left {
             // It was closed while it was being opened.
@@ -1151,6 +1161,30 @@ impl Inner {
         }
         self.touched.notify_one();
         opened
+    }
+
+    /// Optional on older cores. Never hold up opening a conversation or taking in its updates for this answer.
+    fn read_cache_settings(self: &Arc<Self>) {
+        if !lock(&self.open).list.iter().any(|open| open.there) {
+            return;
+        }
+        let Some(client) = self.client.borrow().clone() else { return };
+        let read = {
+            let mut known = lock(&self.known);
+            known.cache_read += 1;
+            known.cache_settings = None;
+            known.cache_read
+        };
+        self.touched.notify_one();
+        let inner = self.clone();
+        self.runtime.spawn(async move {
+            let answer = client.call_typed("config/getPromptCacheSettings", &json!({}), CallOptions::default()).await;
+            let mut known = lock(&inner.known);
+            if known.cache_read == read {
+                known.cache_settings = answer.ok();
+                inner.touched.notify_one();
+            }
+        });
     }
 
     fn list_runs(&self, session: &str) {
@@ -1391,6 +1425,13 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                 }
                 false
             }
+            // The agent section omits promptCache. Its scope announcement also covers changes to Auto-compact.
+            Ok(ClientEvent::Notification(news)) if news.method == "ui/settings/changed" => {
+                if news.params.as_ref().is_some_and(|params| params["scope"] == "agent") {
+                    inner.read_cache_settings();
+                }
+                false
+            }
             Ok(ClientEvent::Notification(notification)) => lock(&inner.list).follow(&notification),
             Ok(ClientEvent::ServerRequest(request, _)) => lock(&inner.asked).ask(&request),
             Ok(ClientEvent::ServerRequestResolved(done)) => lock(&inner.asked).resolve(&done.request_id),
@@ -1401,6 +1442,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                         abandon(reading.replace(read()));
                         // It may be another version of the core.
                         lock(&inner.lacks).clear();
+                        inner.read_cache_settings();
                         for open in &lock(&inner.open).list {
                             if open.there {
                                 inner.list_runs(&open.session);
@@ -1419,6 +1461,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
             Err(RecvError::Lagged(_)) => {
                 ways = pinned.as_ref().map(|_| ask());
                 // Some of it is lost, so all of it is taken anew.
+                inner.read_cache_settings();
                 {
                     let mut asked = lock(&inner.asked);
                     asked.anew();

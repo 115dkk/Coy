@@ -1,0 +1,240 @@
+{
+  "drafts": {
+    "task": "Count the trees",
+    "home": "More on garden\nplease",
+    "work": "More on type\nplease",
+    "answer": "Blue"
+  },
+  "outbox": [
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "computer": "home",
+      "session": "garden",
+      "folder": null,
+      "task": false,
+      "text": "Try this",
+      "at": 1800000000000,
+      "state": "Refused",
+      "name": "00000000-0000-0000-0000-000000000003",
+      "opening": null,
+      "model": null,
+      "ultracode": null,
+      "files": [
+        {
+          "id": "lost",
+          "name": "lost.jpg",
+          "landed": true,
+          "source": null,
+          "metered": false,
+          "picture": null
+        }
+      ],
+      "refused": {
+        "name": "lost.jpg",
+        "why": "MISSING"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "computer": "home",
+      "session": "garden",
+      "folder": null,
+      "task": false,
+      "text": "Did this arrive?",
+      "at": 1800000000000,
+      "state": "Unsure",
+      "name": "00000000-0000-0000-0000-000000000005",
+      "opening": null,
+      "model": null,
+      "ultracode": null,
+      "files": [],
+      "refused": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000006",
+      "computer": "work",
+      "session": "type",
+      "folder": null,
+      "task": false,
+      "text": "On the way",
+      "at": 1800000000000,
+      "state": "Unsure",
+      "name": "00000000-0000-0000-0000-000000000007",
+      "opening": null,
+      "model": null,
+      "ultracode": null,
+      "files": [],
+      "refused": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000008",
+      "computer": "home",
+      "session": "garden",
+      "folder": null,
+      "task": false,
+      "text": "Later",
+      "at": 1800000000000,
+      "state": "Waiting",
+      "name": "00000000-0000-0000-0000-000000000009",
+      "opening": null,
+      "model": null,
+      "ultracode": null,
+      "files": [
+        {
+          "id": "large",
+          "name": "large.mp4",
+          "landed": false,
+          "source": null,
+          "metered": false,
+          "picture": null
+        }
+      ],
+      "refused": null
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000000d",
+      "computer": "home",
+      "session": null,
+      "folder": "papers",
+      "task": true,
+      "text": "Read this",
+      "at": 1800000000000,
+      "state": "Waiting",
+      "name": "00000000-0000-0000-0000-00000000000e",
+      "opening": "01a3185c-5000-7000-0000-00000000000f",
+      "model": {
+        "provider": "anthropic",
+        "model": "opus",
+        "effort": "high"
+      },
+      "ultracode": true,
+      "files": [
+        {
+          "id": "paper",
+          "name": "paper.pdf",
+          "landed": false,
+          "source": "content:\/\/other.app\/paper.pdf",
+          "metered": true,
+          "picture": null
+        }
+      ],
+      "refused": null
+    }
+  ],
+  "attachments": {
+    "home\/garden": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "name": "seed.png",
+        "landed": false,
+        "source": null,
+        "metered": false,
+        "picture": {
+          "mime": "image\/png",
+          "bytes": 89,
+          "state": "Ready",
+          "digest": "4ef276cfb61d13ac4256c3457206178013dcebf14a3ae1276e7c5a9e57d4b196"
+        }
+      }
+    ],
+    "task": [
+      {
+        "id": "notes",
+        "name": "notes.txt",
+        "landed": false,
+        "source": "content:\/\/other.app\/notes.txt",
+        "metered": true,
+        "picture": null
+      }
+    ]
+  },
+  "settings": {
+    "theme": "Dark",
+    "textScale": 1.25,
+    "lock": true,
+    "stay": true,
+    "models": {
+      "work": {
+        "provider": "anthropic",
+        "model": "opus",
+        "effort": "high"
+      }
+    },
+    "landing": "content:\/\/documents\/tree\/books",
+    "mobile": "Always",
+    "words": {
+      "large": "WifiOnly",
+      "small": "Anywhere"
+    },
+    "hidden": [
+      "old"
+    ],
+    "borrows": true,
+    "copies": {
+      "copy": 89
+    }
+  },
+  "computers": {
+    "home": {
+      "name": "Kitchen",
+      "lastThere": 1800000000000,
+      "sessions": [
+        {
+          "id": "garden",
+          "title": "Plants",
+          "begins": "",
+          "folder": "garden",
+          "at": 601,
+          "working": true,
+          "said": null
+        }
+      ]
+    },
+    "work": {
+      "name": "Studio",
+      "lastThere": 1800000000000,
+      "sessions": [
+        {
+          "id": "type",
+          "title": "Fonts",
+          "begins": "",
+          "folder": "letters",
+          "at": 602,
+          "working": false,
+          "said": "Use the smaller one"
+        }
+      ]
+    }
+  },
+  "trouble": "Damaged",
+  "marks": {
+    "pair1": "abababababababababababababababababababababababababababababababab",
+    "pair2": "abababababababababababababababababababababababababababababababab"
+  },
+  "last": {
+    "home": {
+      "session": "garden",
+      "at": 1800000000000
+    },
+    "work": {
+      "session": "type",
+      "at": 1800000000000
+    }
+  },
+  "updates": {
+    "automatic": false,
+    "asked": 1800000000000,
+    "offer": {
+      "version": "0.15.0",
+      "size": 6,
+      "address": "https:\/\/github.com\/download",
+      "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "news": [
+        {
+          "version": "0.15.0",
+          "changes": "* **0.15.0**\n### More\nNext"
+        }
+      ]
+    }
+  }
+}

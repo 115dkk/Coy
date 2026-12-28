@@ -4,6 +4,7 @@ import dev.dkk115.coy.model.About
 import dev.dkk115.coy.model.AgentProgress
 import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Blocked
+import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.ChangedLine
 import dev.dkk115.coy.model.ChangedPart
 import dev.dkk115.coy.model.Content
@@ -316,6 +317,7 @@ internal fun ConversationState.toModel(): About = About(
     waiting = waiting.map { Waiting(it.name, it.text) },
     model = provider?.let { from -> model?.let { ModelModelChoice(from, it, effort) } },
     use = context?.toModel(),
+    cache = cache?.toModel(),
     plan = plan?.toModel(),
     progress = steps?.toModel(),
     ways = waysOn?.toModel(),
@@ -435,6 +437,49 @@ internal fun NoWay.toModel(): ModelNoWay = when (this) {
 internal fun Provider.toModel(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name) })
 
 internal fun Provider.withEfforts(): ModelGroup = ModelGroup(id, name, models.map { ModelName(it.id, it.name, it.efforts) })
+
+private fun CacheView.toModel() = Cache(
+    endsAt = endsAt,
+    about = about,
+    gone =
+        when (gone) {
+            CacheGone.EXPIRED -> Cache.Gone.Expired
+            CacheGone.REWRITTEN -> Cache.Gone.Rewritten
+            CacheGone.PROVIDER -> Cache.Gone.Provider
+            CacheGone.MODEL -> Cache.Gone.Model
+            CacheGone.ACCOUNT -> Cache.Gone.Account
+            null -> null
+        },
+    open = open,
+    keeps =
+        when (val keep = keeps) {
+            is CacheKeeps.Refresh -> Cache.Keeps.Refresh(keep.at)
+            is CacheKeeps.Summary -> Cache.Keeps.Summary(keep.at)
+            CacheKeeps.Ready -> Cache.Keeps.Ready
+            is CacheKeeps.Stopped -> Cache.Keeps.Stopped(keep.why.toModel(), keep.done.place())
+            null -> null
+        },
+    next =
+        when (next) {
+            CacheNext.HEAD_EDITS -> Cache.Next.HeadEdits
+            CacheNext.SUMMARY -> Cache.Next.Summary
+            CacheNext.HELD -> Cache.Next.Held
+            CacheNext.WHOLE -> Cache.Next.Whole
+            CacheNext.AS_IS -> Cache.Next.AsIs
+            null -> null
+        },
+    again = again,
+)
+
+private fun CacheStopped.toModel() = when (this) {
+    CacheStopped.OFF -> Cache.Stop.Off
+    CacheStopped.PROVIDER -> Cache.Stop.Provider
+    CacheStopped.MOST -> Cache.Stop.Most
+    CacheStopped.QUOTA -> Cache.Stop.Quota
+    CacheStopped.LATE -> Cache.Stop.Late
+    CacheStopped.MISSED -> Cache.Stop.Missed
+    CacheStopped.FAILED -> Cache.Stop.Failed
+}
 
 private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
     used = used,

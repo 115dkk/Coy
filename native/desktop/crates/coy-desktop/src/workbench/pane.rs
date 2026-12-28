@@ -22,6 +22,7 @@ use gpui_kit::component::{Icon, IconName, Placement, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::came_back;
 use super::document::{AnyDocument, Closing, DocumentEvent, DocumentKey, Mark, Open};
 use super::folder::{FilePath, Folder};
 use super::fs::{Disk, Entry};
@@ -30,6 +31,7 @@ use super::{Workbench, keys, makers, page, terminal};
 use crate::confirm;
 use crate::connection::Core;
 use crate::fonts;
+use crate::last_window::{LastDocument, LastPane};
 use crate::strings::t;
 use crate::theme::AppTheme;
 
@@ -140,6 +142,41 @@ impl Pane {
             keys,
             _hears,
         }
+    }
+
+    pub(super) fn as_it_is(&self, cx: &App) -> Option<LastPane> {
+        let recent = self.pages.iter().filter_map(|entity| {
+            let page = entity.read(cx);
+            let address = match &page.key {
+                DocumentKey::Page { id } => page::address_of(id, cx),
+                _ => None,
+            };
+            Some((id_of(entity), LastDocument::of(&page.key, page.kept, address)?))
+        });
+        came_back::snapshot(&self.folder, self.open, recent, self.groups(cx).into_iter().flat_map(|group| group.panels))
+    }
+
+    pub(super) fn bring_back(&mut self, last: LastPane, window: &mut Window, cx: &mut Context<Self>) {
+        // Fill the dock off screen. Only after the selection is final may settle tell a document it is shown.
+        let mut active = 0;
+        for (index, tab) in last.tabs.into_iter().enumerate() {
+            let Some((key, kept)) = tab.document(&self.folder, cx) else { continue };
+            if self.page(&key, cx).is_some() {
+                continue;
+            }
+            if index == last.active {
+                active = self.pages.len();
+            }
+            let document = makers::document(&key, None, &self.folder, self.core.clone(), window, cx);
+            let page = self.make_page(key, document, kept, window, cx);
+            self.area.update(cx, |area, cx| area.add_panel(page.clone(), DockPlacement::Center, None, window, cx));
+            self.pages.push(page);
+        }
+        if !self.pages.is_empty() {
+            self.pages.swap(0, active);
+            self.area.update(cx, |area, cx| area.select_panel(id_of(&self.pages[0]), window, cx));
+        }
+        self.open = last.open;
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -1071,6 +1108,73 @@ mod tests {
     use std::prelude::v1::test;
 
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_comes_back_once_and_a_page_waits_until_it_is_shown() {
+        use crate::{prefs::Prefs, strings};
+
+        Application::with_platform(platform::current_platform(true)).run(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(Prefs::for_this_run(Default::default()));
+            strings::install(coy_i18n::Locale::negotiate(["en"]), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(1280.), px(800.))))),
+                ..Default::default()
+            };
+            let opening = cx.open_window(options, |window, cx| {
+                let bench = cx.new(|cx| Workbench::new(window, cx));
+                let field = cx.focus_handle();
+                field.focus(window, cx);
+                let last = LastPane {
+                    folder: "/w/demo".into(),
+                    open: true,
+                    tabs: vec![
+                        LastDocument::File { path: "a.rs".into(), kept: false },
+                        LastDocument::Pull { number: 3 },
+                        LastDocument::Page { address: "https://example.org/".into() },
+                    ],
+                    active: 1,
+                };
+                bench.update(cx, |bench, cx| {
+                    bench.bring_back(vec![last.clone()]);
+                    let visit = |bench: &mut Workbench, path, window: &mut Window, cx: &mut Context<Workbench>| {
+                        bench.set_folder(Some(Folder::new(path, None)), None, true, window, cx);
+                    };
+                    visit(bench, "/w/other", window, cx);
+                    assert!(bench.panes.is_empty());
+                    assert_eq!(bench.as_they_are(cx), std::slice::from_ref(&last));
+                    visit(bench, "/w/demo", window, cx);
+                    let pane = bench.pane_here().unwrap();
+                    assert_eq!(bench.as_they_are(cx), std::slice::from_ref(&last));
+                    assert!(field.is_focused(window));
+                    let web = pane.read(cx).pages.iter().find(|p| matches!(p.read(cx).key, DocumentKey::Page { .. })).unwrap().clone();
+                    let document = web.read(cx).document.view().downcast::<page::PageDocument>().ok().unwrap();
+                    assert!(!document.read(cx).begun());
+                    visit(bench, "/w/other", window, cx);
+                    visit(bench, "/w/demo/", window, cx);
+                    assert_eq!(bench.pane_here(), Some(pane.clone()));
+                    assert_eq!(bench.as_they_are(cx), [last]);
+                    assert!(!document.read(cx).begun());
+                    pane.update(cx, |pane, cx| {
+                        pane.show(&web, window, cx);
+                        assert!(document.read(cx).begun());
+                        pane.remove(&web, window, cx);
+                    });
+                    visit(bench, "/w/other", window, cx);
+                    visit(bench, "/w/demo", window, cx);
+                    assert_eq!(bench.as_they_are(cx)[0].tabs.len(), 2);
+                    assert!(pane.read(cx).pages.iter().all(|p| !matches!(p.read(cx).key, DocumentKey::Page { .. })));
+                });
+                cx.new(|_| Empty)
+            });
+            cx.spawn(async move |cx| {
+                opening.await.unwrap();
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        });
+    }
 
     #[test]
     fn a_file_that_is_opened_beside_goes_to_the_other_half() {

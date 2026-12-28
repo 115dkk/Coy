@@ -118,6 +118,8 @@ The ring at the top of a conversation shows how full the model's context is. Tap
 
 You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
+The same place says how long the provider still holds the conversation in its prompt cache, and what your next message does once the cache is gone. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
+
 ## If a phone is lost
 
 On the PC, open **Settings → Phone**, find the phone and remove it. If you cannot tell which phone it is, turn off access first. Removing a phone disconnects it and rejects its key. It cannot reconnect unless you pair it again. Coy drops requests that are still waiting. Removal does not erase what the phone has already seen or undo work it started.
@@ -130,7 +132,7 @@ If Coy cannot save a removal, it tries to move the old list aside. In that case 
 
 - Check that the PC is awake and access is on. Try the same home network first. If none of the addresses the phone remembers still works, pair again.
 - Coy listens on **TCP 22690** unless you change the port in **Settings → Phone**. If another program uses it, choose a free port from 1024 through 65535. The listener opens for pairing even when access is off. You do not need a router port forward at home.
-- On Windows, **Settings → Phone** says when the firewall keeps phones out, and has buttons that open the right settings. Allow `core\coyd.exe` from the folder you actually use on your private network, then try again. Windows can ask again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
+- On Windows, **Settings → Phone** says when the firewall keeps phones out, and has buttons that open the right settings. An installed Coy listens with `coy-port.exe` in the folder that Coy is installed in. Allow it on your private network once, and later versions keep that ([ADR 0051](adr/0051-the-phones-port-has-a-program-that-stays-where-it-is.md)). If you unpacked Coy by hand, allow `core\coyd.exe` from the folder you actually use. Windows asks again when you unpack a new version in a different folder. An allowed port does not guarantee a route from your phone. On Linux, check the firewall for the same TCP port on your home network.
 - If Coy cannot open its secret store, unlock it. If the PC's key is missing or has changed, restore the original key or remove all the old pairings and pair again.
 
 ## What stays on the PC

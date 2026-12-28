@@ -102,6 +102,7 @@ class Outbox(
     private val now: () -> Long = System::currentTimeMillis,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val porter: Porter? = null,
+    private val uuid: () -> UUID = UUID::randomUUID,
 ) {
     private var written: List<Outgoing>? = null
     private val retiring = ConcurrentHashMap<String, Outgoing>()
@@ -161,7 +162,7 @@ class Outbox(
         return one.id
     }
 
-    private fun newName() = UUID.randomUUID().toString()
+    private fun newName() = uuid().toString()
 
     /**
      * Sends once more, at once. What was refused has not run and is another message now: the computer would answer the old name as it did
@@ -290,7 +291,7 @@ class Outbox(
     }
 
     private fun openingName(): String {
-        val random = UUID.randomUUID()
+        val random = uuid()
         val high = (now() shl 16) or 0x7000L or (random.mostSignificantBits and 0xfffL)
         return UUID(high, random.leastSignificantBits).toString()
     }

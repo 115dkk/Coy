@@ -19,6 +19,8 @@ mod linux;
 mod log;
 mod pages;
 mod plan;
+#[cfg(any(windows, test))]
+mod port;
 mod remove;
 mod system;
 #[cfg(not(windows))]

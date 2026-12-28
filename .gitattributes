@@ -23,6 +23,11 @@
 # must check out as LF on every platform. text=auto keeps binary fixtures untouched.
 native/core/** text=auto eol=lf
 
+# Keep the phone and desktop records exactly as the stores wrote them.
+native/phone/android/app/src/test/resources/kept/** -text
+native/phone/crates/coy-phone-core/tests/kept/** -text
+native/desktop/crates/coy-desktop/tests/kept/** -text
+
 # Binary
 *.png binary
 *.jpg binary

@@ -272,6 +272,10 @@ fun ConversationScreen(
         following.follows = true
         actions.send()
     }
+    val look = {
+        uses = true
+        actions.usage.look()
+    }
     Column(
         modifier
             .fillMaxSize()
@@ -293,10 +297,6 @@ fun ConversationScreen(
                     }
                 },
                 end = {
-                    val look = {
-                        uses = true
-                        actions.usage.look()
-                    }
                     UsageRing(about?.use, about?.plan, look)
                     val further =
                         listOfNotNull(
@@ -338,7 +338,7 @@ fun ConversationScreen(
             ToEnd(following, Modifier.align(Alignment.BottomCenter))
         }
         if (field != null && (talk.conversation?.state != Reading.Gone || talk.cells.isEmpty())) {
-            Foot(talk, field, actions, send, onProgress = { plans = true }, onGoal = { goal = true })
+            Foot(talk, field, actions, send, onProgress = { plans = true }, onGoal = { goal = true }, onUsage = look)
         } else if (field != null) {
             Text(
                 text(R.string.conversation_gone),
@@ -354,7 +354,7 @@ fun ConversationScreen(
         val now = remember(talk.cells, opened) { talk.cells.firstRow(opened.id) ?: opened }
         StepSheet(now, onClose = { step = null })
     }
-    if (uses) UsageSheet(about?.use, about?.plan, talk.usage, actions.usage) { uses = false }
+    if (uses) UsageSheet(about?.use, about?.cache, about?.plan, talk.usage, actions.usage) { uses = false }
     val progress = about?.progress
     if (plans && progress != null) ProgressSheet(progress, talk.computer?.there == true) { plans = false }
     goesOnIn?.let { turn ->
@@ -503,9 +503,20 @@ private fun ToEnd(following: Following, modifier: Modifier) {
 /** As much wider than the text on a tablet as on a phone. */
 private val FOOT = ReadingColumn - 24.dp
 
+/** What the keyboard has to leave of the screen for the bar at the top, one line and a message as long as the field shows. */
+private val ROOM_TO_TELL = 460.dp
+
 /** What stands below the conversation and never scrolls away: a request, what waits, and the field. */
 @Composable
-private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend: () -> Unit, onProgress: () -> Unit, onGoal: () -> Unit) {
+private fun Foot(
+    talk: Talk,
+    field: TextFieldState,
+    actions: TalkActions,
+    onSend: () -> Unit,
+    onProgress: () -> Unit,
+    onGoal: () -> Unit,
+    onUsage: () -> Unit,
+) {
     val colors = Coy.colors
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
@@ -534,6 +545,15 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         val waiting = if (room && !(typing && largeText)) talk.conversation?.about?.waiting.orEmpty() else emptyList()
         // At a computer that is away nobody knows what still goes on.
         val runs = talk.conversation?.about?.runs.orEmpty().takeIf { there && room && !(typing && largeText) }.orEmpty()
+        // What it works towards, over how far it is with that.
+        val goal = talk.conversation?.about?.goal?.takeIf { room && (ask == null || !largeText) && !(typing && progress != null) }
+        // Over all that stands still between two turns, where the line of a turn is too: when it comes, neither the field nor anything else
+        // that can be touched moves. It has room over one other line at most. Over the keyboard and at a large text it stands alone or not at
+        // all, and only where the longest message loses nothing by it.
+        val others = runs.size + listOfNotNull(goal, progress).size
+        val place = roomOverKeyboard(ROOM_TO_TELL) && !(typing && largeText) && others < (if (typing || largeText) 1 else 2)
+        val gone = rememberCacheGone(talk.cacheToTell.takeIf { place })
+        if (gone != null) CacheLine(gone, onUsage, Modifier.widthIn(max = FOOT))
         if (runs.isNotEmpty()) RunLines(runs, talk.runs, actions.stopRun, Modifier.widthIn(max = FOOT))
         if (waiting.isNotEmpty()) Later(waiting)
         if (ask != null) {
@@ -541,8 +561,6 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
         }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         ReturnCard(talk.undo, talk.returns, there, actions.returns, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
-        // What it works towards, over how far it is with that.
-        val goal = talk.conversation?.about?.goal?.takeIf { room && (ask == null || !largeText) && !(typing && progress != null) }
         if (goal != null) GoalLine(goal, GoalAround(there, talk.rests && runs.isEmpty()), onGoal, Modifier.widthIn(max = FOOT))
         if (progress != null) ProgressLine(progress, there, typing, onProgress, Modifier.widthIn(max = FOOT))
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.

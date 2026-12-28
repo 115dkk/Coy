@@ -63,6 +63,81 @@ impl Stood {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LastDocument {
+    File { path: String, kept: bool },
+    Page { address: String },
+    Pull { number: u64 },
+}
+
+impl LastDocument {
+    pub fn page(mut url: url::Url) -> Option<Self> {
+        url.set_password(None).ok()?;
+        url.set_username("").ok()?;
+        Some(Self::Page { address: url.into() })
+    }
+
+    fn read(value: serde_json::Value) -> Option<Self> {
+        match serde_json::from_value(value).ok()? {
+            Self::File { path, .. } if path.is_empty() => None,
+            Self::Pull { number: 0 } => None,
+            // A folder may go straight to the next window without ever being shown.
+            Self::Page { address } => Self::page(url::Url::parse(&address).ok()?),
+            tab => Some(tab),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LastPane {
+    pub folder: String,
+    pub open: bool,
+    pub tabs: Vec<LastDocument>,
+    pub active: usize,
+}
+
+pub const MOST_PANES: usize = 40;
+pub const MOST_TABS: usize = 40;
+
+fn panes<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<LastPane>, D::Error> {
+    #[derive(Deserialize)]
+    struct Pane {
+        folder: String,
+        open: bool,
+        tabs: Vec<serde_json::Value>,
+        #[serde(default)]
+        active: usize,
+    }
+
+    let mut panes = Vec::new();
+    if let serde_json::Value::Array(values) = serde_json::Value::deserialize(from)? {
+        for value in values {
+            let Ok(pane) = serde_json::from_value::<Pane>(value) else { continue };
+            let mut tabs = Vec::new();
+            let mut active = 0;
+            for (index, value) in pane.tabs.into_iter().enumerate() {
+                let Some(tab) = LastDocument::read(value) else { continue };
+                // A tab we do not know may stand before the one that was shown.
+                if index == pane.active {
+                    active = tabs.len();
+                }
+                tabs.push(tab);
+                if tabs.len() == MOST_TABS {
+                    break;
+                }
+            }
+            if !pane.folder.is_empty() && (pane.open || !tabs.is_empty()) {
+                panes.push(LastPane { folder: pane.folder, open: pane.open, tabs, active });
+                if panes.len() == MOST_PANES {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(panes)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LastWindow {
@@ -70,6 +145,9 @@ pub struct LastWindow {
     /// Which of them was shown.
     pub active: usize,
     pub stood: Option<Stood>,
+    /// The last folder used comes first. Split groups come back as one, from left to right.
+    #[serde(default, deserialize_with = "panes", skip_serializing_if = "Vec::is_empty")]
+    pub panes: Vec<LastPane>,
 }
 
 impl LastWindow {
@@ -157,6 +235,23 @@ mod tests {
         let maximized = LastWindow { stood: Some(Stood { maximized: true, ..at(10., 10., 800., 600.).stood.unwrap() }), ..LastWindow::default() };
         assert_eq!(maximized.bounds(&[left]), Some(WindowBounds::Maximized(monitor(10., 10., 800., 600.))));
         assert_eq!(Stood::from(maximized.bounds(&[left]).unwrap()), maximized.stood.unwrap(), "and it is written down as it was");
+    }
+
+    #[test]
+    fn a_tab_that_does_not_read_costs_neither_its_neighbours_nor_the_session() {
+        let mut value = serde_json::json!({
+            "tabs": [{"session": {"id": "one", "title": "Garden"}}],
+            "panes": [null, {"folder": "/w", "open": true, "active": 3, "tabs": [
+                {"pull": {"number": 2}}, {"later": {}}, {"file": 7},
+                {"page": {"address": "https://user:pass@example.org/a?q=1#b"}}, {"page": {"address": ""}}
+            ]}, {"tabs": false}]
+        });
+        let window: LastWindow = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(window.tabs.len(), 1);
+        let tabs = vec![LastDocument::Pull { number: 2 }, LastDocument::Page { address: "https://example.org/a?q=1#b".into() }];
+        assert_eq!(window.panes, [LastPane { folder: "/w".into(), open: true, tabs, active: 1 }]);
+        value["panes"] = serde_json::json!(false);
+        assert_eq!(serde_json::from_value::<LastWindow>(value).unwrap(), LastWindow { tabs: window.tabs, ..Default::default() });
     }
 
     #[test]

@@ -169,11 +169,15 @@ private fun ToldText(told: Told) {
     }
 }
 
+/** Whether there is something to say of an undo: one that waits for the person, or the last one. */
+internal fun returnsTell(undo: PendingUndo?, asked: ReturnAsked): Boolean =
+    undo?.told != null || asked.told != null || asked.without.isNotEmpty() || undo?.waits == true
+
 /** Over the field: an undo that waits for the person, or what there is to say of the last one. */
 @Composable
 internal fun ReturnCard(undo: PendingUndo?, asked: ReturnAsked, there: Boolean, actions: ReturnActions, modifier: Modifier = Modifier) {
+    if (!returnsTell(undo, asked)) return
     val told = undo?.told ?: asked.told
-    if (told == null && asked.without.isEmpty() && undo?.waits != true) return
     Card(modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             told?.let { ToldText(it) }

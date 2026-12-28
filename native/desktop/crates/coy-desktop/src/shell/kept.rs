@@ -102,7 +102,7 @@ impl Shell {
         }
         let window = self.window;
         self.program.update(cx, |program, cx| program.looks_no_more(window, cx));
-        windows::closed(window, self.as_it_is(), cx);
+        windows::closed(window, self.as_it_is(cx), cx);
     }
 
     /// The tab goes, and the prompt stays for whoever opens the session again.

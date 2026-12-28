@@ -1,0 +1,21 @@
+[package]
+name = "coy-port"
+description = "The stable Windows listener for phones connecting to Coy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_System_Threading",
+] }
+
+[build-dependencies]
+winresource.workspace = true

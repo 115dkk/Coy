@@ -59,6 +59,7 @@ internal class Attachments(
     private val scope: CoroutineScope,
     private val disk: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val photos: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val uuid: () -> UUID = UUID::randomUUID,
 ) : Attaching {
     private val file = folder.resolve("pieces.json")
     private val copies = folder.resolve("attached")
@@ -102,7 +103,7 @@ internal class Attachments(
     override fun pictures(slot: Slot, at: List<Uri>, brief: Boolean) {
         val next =
             at.map {
-                val id = UUID.randomUUID().toString()
+                val id = uuid().toString()
                 Piece(id, "", inside = Inside(copies.resolve(id).path, ""))
             }
         giveBack(slot, next)

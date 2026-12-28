@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="offer">{&quot;version&quot;:&quot;0.15.0&quot;,&quot;size&quot;:6,&quot;address&quot;:&quot;https:\/\/github.com\/download&quot;,&quot;sha256&quot;:&quot;cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd&quot;,&quot;news&quot;:[{&quot;version&quot;:&quot;0.15.0&quot;,&quot;changes&quot;:&quot;* **0.15.0**\n### More\nNext&quot;}]}</string>
+    <boolean name="looks" value="false" />
+    <long name="asked" value="1800000000000" />
+</map>

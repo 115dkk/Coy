@@ -204,6 +204,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "coy-port"
+version = "0.0.0"
+dependencies = [
+ "windows-sys 0.101.0",
+ "winresource",
+]
+
+[[package]]
 name = "coy-release"
 version = "0.0.0"
 dependencies = [

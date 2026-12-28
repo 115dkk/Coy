@@ -297,7 +297,7 @@ impl HookBus {
     pub(super) async fn run_event(&self, event: &str, payload: &Value, loaded: &SharedLoaded, common: &HookCommon, question: bool) -> Aggregate {
         let mut agg = Aggregate::default();
         let config = &loaded.config;
-        if config.disabled_for(common) || !config.standard {
+        if config.disabled || !config.standard {
             return agg;
         }
         let Some(groups) = config.events.get(event) else { return agg };

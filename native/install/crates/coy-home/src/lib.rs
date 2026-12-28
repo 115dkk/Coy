@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! Coy                   the starter, the one program that a shortcut names
+//! coy-port.exe          the Windows program that listens for phones, at the same path for every version
 //! state.json            which version is to be started, which was before it, and how the last starts went
 //! versions/<version>/   what the archive of that version holds
 //! downloads/            what is on its way
@@ -38,6 +39,8 @@ pub use state::{Arrival, Held, Start, State};
 
 /// The desktop in the folder of a version. A starter that is years old looks for this name in versions that are new, so it stays.
 pub const PROGRAM: &str = if cfg!(windows) { "coy-desktop.exe" } else { "coy-desktop" };
+/// The Windows program that listens for phones.
+pub const PORT: &str = "coy-port.exe";
 /// The starter, as it is called where it lies.
 pub const STARTER: &str = if cfg!(windows) { "Coy.exe" } else { "Coy" };
 /// The setup: in the home, for removing Coy, and beside the desktop in the folder of each version. A shared home takes no version without it.

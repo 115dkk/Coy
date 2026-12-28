@@ -16,6 +16,8 @@ A change holds from the next call on.
 
 The hooks of a plugin run for the agents that [have the plugin](plugins.md): for all of them until it is given to some. Whoever does not have it is not checked by them. Which agents have a plugin is settled when a conversation or an agent begins. The hooks in the two files of your own and of the project run for all agents.
 
+`"disableAllHooks": true` at the top of a hooks file of your own switches all hooks off. A project can do so too once it is in `trustedProjects`. Before that nothing in its files counts, neither this switch nor its older `toolBefore` rules. A plugin cannot switch off your hooks. Where several `toolBefore` rules fit a call the first decides: yours come first, then those of plugins, then the project's.
+
 ```json
 {
   "hooks": {

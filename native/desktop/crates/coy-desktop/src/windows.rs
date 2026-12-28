@@ -294,7 +294,7 @@ pub fn keep_all(cx: &mut App) {
     if std::mem::replace(&mut cx.default_global::<Windows>().kept, true) {
         return;
     }
-    let were: Vec<_> = all(cx).into_iter().map(|(_, shell)| shell.read(cx).as_it_is()).collect();
+    let were: Vec<_> = all(cx).into_iter().map(|(_, shell)| shell.read(cx).as_it_is(cx)).collect();
     if !were.is_empty() {
         LastWindow::keep(were, cx);
     }

@@ -774,8 +774,6 @@ impl IdAllocator {
 
     fn refill(&self, b: &mut Blocks) {
         b.refilling = true;
-        // An earlier reservation's failure says nothing about this one: ids left over at
-        // the time hid it from the callers, and none of them may get it from now on.
         b.failed = None;
         let (state, name, block, shared) = (self.state.clone(), self.name.clone(), self.block, self.shared.clone());
         tokio::spawn(async move {
