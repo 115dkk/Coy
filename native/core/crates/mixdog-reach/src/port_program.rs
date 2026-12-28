@@ -12,10 +12,10 @@ pub(crate) use windows::{Program, open};
 /// How often in a row the program may fail before the core listens by itself.
 const TRIES: u32 = 5;
 
-/// Whether the program is tried again after `error`. A home that this person cannot write to has none, and gets none by waiting.
-fn tries_again(error: &io::Error, failures: &mut u32) -> bool {
+/// Whether the program is tried again after one more failure.
+fn tries_again(failures: &mut u32) -> bool {
     *failures += 1;
-    error.kind() != io::ErrorKind::PermissionDenied && *failures < TRIES
+    *failures < TRIES
 }
 
 fn frame(input: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
@@ -78,6 +78,12 @@ impl<P: fs::WriteProof> Files<'_, P> {
             return None;
         }
         fs::is_file(self.0, home.join("state.json")).then(|| home.to_owned())
+    }
+
+    /// Whether the home is for all accounts of the computer. Then only the setup writes there (docs/adr/0028).
+    fn is_shared(&self, home: &Path) -> bool {
+        let state = fs::read(self.0, home.join("state.json")).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        state.is_some_and(|state| state["shared"] == true)
     }
 
     fn put_in_place(&self, from: &Path, to: &Path) -> io::Result<()> {
@@ -164,10 +170,19 @@ mod tests {
 
     #[test]
     fn a_program_that_fails_is_tried_again_before_the_core_listens_itself() {
-        let (mut failures, busy) = (0, io::Error::from(io::ErrorKind::TimedOut));
-        let tried = std::iter::from_fn(|| tries_again(&busy, &mut failures).then_some(())).count();
+        let mut failures = 0;
+        let tried = std::iter::from_fn(|| tries_again(&mut failures).then_some(())).count();
         assert_eq!(tried as u32, TRIES - 1);
-        assert!(!tries_again(&io::ErrorKind::PermissionDenied.into(), &mut 0), "a shared home without the program");
+    }
+
+    #[test]
+    fn a_home_for_all_accounts_says_so() {
+        let folder = tempfile::tempdir().unwrap();
+        let files = Files(&fs::Unlaned);
+        for (state, shared) in [("{\"current\":\"1.0.0\",\"shared\":true}", true), ("{\"shared\":false}", false), ("{}", false), ("half a fi", false)] {
+            fs::write(files.0, folder.path().join("state.json"), state).unwrap();
+            assert_eq!(files.is_shared(folder.path()), shared, "{state}");
+        }
     }
 
     #[test]

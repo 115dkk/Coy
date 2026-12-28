@@ -1,0 +1,223 @@
+{
+  "cases/01_heredoc": {
+    "status": 0,
+    "stdout": "Hello World 3 sub\n\ttab\nraw $name `x`\nstripped\n",
+    "stderr": ""
+  },
+  "cases/02_herestring": {
+    "status": 0,
+    "stdout": "one|two three\ntwo\nthree\n",
+    "stderr": ""
+  },
+  "cases/03_arrays": {
+    "status": 0,
+    "stdout": "4 y z v\n0=x\n1=y z\n2=w\n3=v\ny z w\n<y z><w><v>\n",
+    "stderr": ""
+  },
+  "cases/04_assoc": {
+    "status": 0,
+    "stdout": "v1 c 3\na b=c\nk1=v1\nz=9\nhas\ngone\n",
+    "stderr": ""
+  },
+  "cases/05_regex": {
+    "status": 0,
+    "stdout": "5 feat core add x 123\nblocked: rm  -rf\n",
+    "stderr": ""
+  },
+  "cases/06_param": {
+    "status": 0,
+    "stdout": "file.tar.gz /a/b /a/b/file tar.gz /_/b/file.t_r.gz X/b/file.tar.gz /a/b/file.tar.Z\nhello HELLO Hello ell lo 5 def set set alt\nHello\n",
+    "stderr": ""
+  },
+  "cases/07_printf_q": {
+    "status": 0,
+    "stdout": "a\\ b it\\'s \\$x '' a\\* \n\n'q'\\''w'\n00042 ff 3.14 ab   | a\tb\n007\n",
+    "stderr": ""
+  },
+  "cases/08_read_d": {
+    "status": 0,
+    "stdout": "20\n{\"a\": 1,\n \"b\": \"x\"}\n[a]\n[b c]\n",
+    "stderr": ""
+  },
+  "cases/09_mapfile": {
+    "status": 0,
+    "stdout": "3 two x\np q\n",
+    "stderr": ""
+  },
+  "cases/10_set_e": {
+    "status": 1,
+    "stdout": "ok1\nok2\nok3\nok4\n",
+    "stderr": ""
+  },
+  "cases/11_pipefail": {
+    "status": 0,
+    "stdout": "a 1\nb 1\nc 1\ny\n0 0 0\n3 4 0\n",
+    "stderr": ""
+  },
+  "cases/12_nounset": {
+    "status": 1,
+    "stdout": "ok\nn=0 \n",
+    "stderr": ""
+  },
+  "cases/13_trap_exit": {
+    "status": 7,
+    "stdout": "work\nclean rc=7\n",
+    "stderr": ""
+  },
+  "cases/14_trap_err": {
+    "status": 1,
+    "stdout": "a\nerr line 4: false\n",
+    "stderr": ""
+  },
+  "cases/15_functions": {
+    "status": 0,
+    "stdout": "1 hi 3 2\n5 out\ng<h\nchanged\n",
+    "stderr": ""
+  },
+  "cases/16_subshell": {
+    "status": 0,
+    "stdout": "in 2 sub\nout 1\ngrp\n3\n3 9\n4\n",
+    "stderr": ""
+  },
+  "cases/17_procsub": {
+    "status": 0,
+    "stdout": "2c2\n< b\n---\n> c\nrc 1\n3\nHi\n1\t2\n",
+    "stderr": ""
+  },
+  "cases/18_redirs": {
+    "status": 0,
+    "stdout": "err\nout\no\n1\na\nb\nc\nthree\n",
+    "stderr": "toerr\n"
+  },
+  "cases/19_case": {
+    "status": 0,
+    "stdout": "git\ndanger\ntxt\nnum\n1\n2\n3\n",
+    "stderr": ""
+  },
+  "cases/20_arith": {
+    "status": 0,
+    "stdout": "4 21 10 255 8\n8\n0 1 2 \n16\nzero\n1\n",
+    "stderr": ""
+  },
+  "cases/21_globstar": {
+    "status": 0,
+    "stdout": "d/a.ts\nd/e/b.ts\nd/e/f/c.ts\nd/sp ace/x y.ts\n\n*.none\nd/a.ts d/b.ts 1 3 5\nd/e d/sp ace\nd/.hid.ts d/a.ts d/e d/sp ace\n",
+    "stderr": ""
+  },
+  "cases/22_getopts": {
+    "status": 0,
+    "stdout": "a\nb=val\nv\nbad x\nrest rest1 rest2\nneed b\nrest \n",
+    "stderr": ""
+  },
+  "cases/23_exec": {
+    "status": 9,
+    "stdout": "logged\nerror\n",
+    "stderr": ""
+  },
+  "cases/24_exec_replace": {
+    "status": 9,
+    "stdout": "before\nreplaced\n",
+    "stderr": ""
+  },
+  "cases/25_bg_wait": {
+    "status": 0,
+    "stdout": "one\ntwo\nrc 3\nj1\nj2\nj3\nkilled 143\n",
+    "stderr": ""
+  },
+  "cases/26_wait_n": {
+    "status": 0,
+    "stdout": "first 4\ndone\n",
+    "stderr": ""
+  },
+  "cases/27_timeout": {
+    "status": 0,
+    "stdout": "rc 124\nfast\nrc 0\n",
+    "stderr": ""
+  },
+  "cases/28_signal_trap": {
+    "status": 42,
+    "stdout": "a\ngot term\n",
+    "stderr": ""
+  },
+  "cases/29_read_pipe": {
+    "status": 0,
+    "stdout": "init\nval2\ncba\n",
+    "stderr": ""
+  },
+  "cases/30_hook_json": {
+    "status": 2,
+    "stdout": "{\n  \"hookSpecificOutput\": {\n    \"permissionDecision\": \"deny\",\n    \"permissionDecisionReason\": \"blocked in C:\\\\a b\"\n  }\n}\n",
+    "stderr": "Blocked: cd x && rm -rf /tmp/zz\n"
+  },
+  "cases/31_agent_pipe": {
+    "status": 0,
+    "stdout": "./s/f1.txt:line 1 foo\n./s/f2.txt:line 2 foo\n./s/f3.txt:line 3 foo\n 30 total\nline 1 foo\n465\nline 1 bar\n",
+    "stderr": ""
+  },
+  "cases/32_errexit_arith": {
+    "status": 1,
+    "stdout": "1\n2\n",
+    "stderr": ""
+  },
+  "cases/33_ifs_split": {
+    "status": 0,
+    "stdout": "4|b c|\n3 y\nx-y-z\na b a   b\n",
+    "stderr": ""
+  },
+  "cases/34_quoting": {
+    "status": 0,
+    "stdout": "a\tbéA nested \"q\" in single ' q\nback\\slash $x `\n*\n한글 1\n4 한글\n한글파일 .txt\n",
+    "stderr": ""
+  },
+  "cases/35_source_dir": {
+    "status": 0,
+    "stdout": "hi me from libd\nmain.sh\nmain\n",
+    "stderr": ""
+  },
+  "cases/36_shebang": {
+    "status": 0,
+    "stdout": "script a b 2\n6\nnoshebang z\nscript q 1\n6\nnf\n127\n",
+    "stderr": ""
+  },
+  "cases/37_env": {
+    "status": 0,
+    "stdout": "A=1\nB=2\n0\nunset\nmine\nfile\nbuiltin\nkeyword\n0\ny\n",
+    "stderr": ""
+  },
+  "cases/38_test_ops": {
+    "status": 0,
+    "stdout": "files\nglob\nnum\nlt\nzn\nnox\nlink\nstat\n",
+    "stderr": "",
+    "linuxOnly": "Windows has no Unix execute bit and creating symbolic links can require a privilege."
+  },
+  "cases/39_coproc": {
+    "status": 0,
+    "stdout": "echo:hi\n",
+    "stderr": ""
+  },
+  "cases/40_xtrace": {
+    "status": 0,
+    "stdout": "traced 5\nuntraced\n1\n",
+    "stderr": ""
+  },
+  "cases/41_node_like": {
+    "status": 0,
+    "stdout": "a -> 1\nb -> 2\ntotal=3\nit a\nit b\n",
+    "stderr": ""
+  },
+  "cases/42_big_pipe": {
+    "status": 0,
+    "stdout": "last 20000\n108893\n1\ny\ny\n20000\n",
+    "stderr": ""
+  },
+  "cases/43_select_disown": {
+    "status": 0,
+    "stdout": "b\n",
+    "stderr": ""
+  },
+  "cases/44_git_msg": {
+    "status": 0,
+    "stdout": "Title: it's \"quoted\" (x)\n\nBody `code` $HOME\n\n0\n0\n",
+    "stderr": ""
+  }
+}

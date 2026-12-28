@@ -107,6 +107,7 @@ impl Core {
                 Some(name) if name == method => return frame,
                 None if method.is_empty() => return frame,
                 Some("initialized") => {}
+                Some("config/getPromptCacheSettings") => self.answer(&frame, Value::Null),
                 Some("ultracode/list") => self.answer(&frame, json!({"runs":[]})),
                 Some("app/subscribe") => self.answer(&frame, json!({ "subscription": subscription("snapshot", 1) })),
                 Some("thread/list") => self.answer(&frame, json!({ "data": self.threads })),
@@ -1974,6 +1975,42 @@ async fn what_is_left_at_the_provider_is_asked_for_seldom_and_told_with_the_conv
     core.tell("a", 4, "thread/name/updated", json!({"title":"later"}));
     app.until("the news after that", |app| app.state.title == "later").await;
     assert_eq!(app.state.plan.as_ref().unwrap().limits[0].left, 60);
+}
+
+#[tokio::test]
+async fn the_cache_follows_the_feed_but_its_settings_do_not_need_a_read_per_update() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let opening = tokio::spawn(async move { phone.open("a").await.map(|()| phone) });
+    let call = core.asked("thread/resume").await;
+    let thread = summary("a", 1, json!({}));
+    core.answer(&call, json!({"thread":thread,"subscription":subscription("snapshot",1)}));
+    let initial = json!({"state":"live","expiresAt":900,"proof":"usage"});
+    core.tell("a", 1, "thread/snapshot", json!({"thread":thread,"items":[],"state":{"context":{"cache":initial}}}));
+    let phone = soon("opening without settings", opening).await.unwrap().unwrap();
+    let read = core.asked("config/getPromptCacheSettings").await;
+    app.until("the cache before the settings", |a| a.state.cache.as_ref().and_then(|c| c.expires_at) == Some(900)).await;
+    assert!(app.state.cache_settings.is_none());
+    phone.open("a").await.unwrap();
+    let update = |seq, cache| core.tell("a", seq, "thread/context/updated", json!({"threadId":"a","value":{"cache":cache}}));
+    update(2, json!({"state":"gone","proof":"usage","goneWhy":"account"}));
+    app.until("the loss alone", |a| a.state.cache.as_ref().and_then(|c| c.gone_why).is_some()).await;
+    update(3, json!({"state":"none","proof":"declared"}));
+    app.until("nothing sent", |a| a.state.cache.is_none()).await;
+    core.tell("app", 1, "ui/settings/changed", json!({"scope":"desktop"}));
+    core.tell("app", 2, "ui/settings/changed", json!({"scope":"agent"}));
+    let later = core.asked("config/getPromptCacheSettings").await;
+    let settings = json!({"keep":true,"share":10,"before":"refresh","whenGone":"summarise","rule":"share","beforeApplies":true,"whenGoneApplies":false});
+    core.answer(&later, settings);
+    app.until("Auto-compact off", |a| a.state.cache_settings.as_ref().is_some_and(|s| !s.when_gone_applies)).await;
+    core.answer(&read, Value::Null);
+    core.tell("a", 4, "thread/context/updated", json!({"threadId":"a","value":{"cache":initial}}));
+    app.until("another entry", |a| a.state.cache.is_some()).await;
+    assert!(app.state.cache_settings.is_some(), "the earlier answer must not replace the later one");
+    core.tell("app", 3, "ui/settings/changed", json!({"scope":"agent"}));
+    let retry = core.asked("config/getPromptCacheSettings").await;
+    core.refuse(&retry, json!({"reason":"methodNotFound"}));
+    app.until("no prediction", |a| a.state.cache_settings.is_none()).await;
+    assert!(app.state.cache.is_some());
 }
 
 #[tokio::test]

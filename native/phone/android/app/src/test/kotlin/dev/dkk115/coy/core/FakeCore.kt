@@ -493,6 +493,7 @@ class FakeCore {
             model: ModelChoice? = null,
             ultracode: Boolean? = null,
             runs: List<Run> = emptyList(),
+            cache: CacheView? = null,
         ) = ConversationState(
             null,
             null,
@@ -510,6 +511,7 @@ class FakeCore {
             steps,
             ways,
             goesOnAt,
+            cache,
         )
 
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */

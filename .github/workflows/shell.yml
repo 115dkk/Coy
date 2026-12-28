@@ -1,0 +1,119 @@
+name: shell
+
+# Which shell can stand in for bash on Windows, for hooks and commands (scripts/shell/README.md). Git Bash is there to compare with; Coy
+# does not ship it. The others are what Coy could bring along. All of them carry a question mark, so none can fail this run: it is there to
+# choose one. What was fetched is held to its hash, for nobody has looked at another file.
+on:
+  pull_request:
+    paths:
+      - "scripts/shell/**"
+      - ".github/workflows/shell.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: suite (linux)
+    # Bash 5.2 and jq 1.7, whose answers are recorded.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Test the suite with the system's Bash
+        run: |
+          node scripts/shell/suite.mjs --shell bash=/bin/bash
+          node --test scripts/shell/suite.test.mjs
+
+  windows:
+    name: shells (windows)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    # Nothing of this is in a release. A site that does not answer must not hold up a pull request.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+      - name: Fetch the shells and their tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $root = 'C:\shells'
+          New-Item -ItemType Directory -Force $root, "$root\unabashed", "$root\jq" | Out-Null
+          function Get-Checked($url, $hash, $file) {
+            curl.exe -sSfL --retry 3 -o $file $url
+            $got = (Get-FileHash -Algorithm SHA256 $file).Hash
+            if ($got -ne $hash) { throw "$url has the hash $got" }
+          }
+          Get-Checked 'https://github.com/unixwin/niubash/releases/download/v1.5.9/niubash-v1.5.9-win-x64.zip' '9a978204d6baf4918c67fdfc8e59d417d10d2f02a9e65b42782969133f4969e3' "$root\niubash.zip"
+          Get-Checked 'https://github.com/unixwin/WinuxCmd/releases/download/v1.2.9/WinuxCmd-1.2.9-win-x64.zip' 'adb1d1eda024ef6bc2ff5e580eb8ea560b386de7acd6067862dff358816cf945' "$root\tools.zip"
+          Get-Checked 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe' 'a6fc67fedaf9128a3309a1e2ebb8b986aeccf70122ee46d2cb4849e423f0c627' "$root\jq\jq.exe"
+          Expand-Archive "$root\niubash.zip" $root
+          Expand-Archive "$root\tools.zip" $root
+          Rename-Item "$root\niubash-v1.5.9-win-x64" niubash
+          # It brings gawk and a Git under the GPL. Coy would ship it without them, and the others have the runner's Git as well.
+          Remove-Item -Recurse "$root\niubash\winuxcmd\opt", "$root\niubash\winuxcmd\bin\git.exe"
+          Rename-Item "$root\WinuxCmd-1.2.9-win-x64" tools
+          Push-Location "$root\tools\usr\bin"
+          .\create_links.ps1 -Force
+          # It knows awk, and makes no link for it.
+          if (-not (Test-Path awk.exe)) { Copy-Item winuxcmd.exe awk.exe }
+          (Get-ChildItem *.exe).BaseName -join ' '
+          Pop-Location
+      - name: Build unabashed
+        # The others can be compared without it.
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git init -q C:\unabashed
+          Set-Location C:\unabashed
+          # The tag v0.10.1
+          git fetch -q --depth 1 https://github.com/skeeto/unabashed b8f9c563fe8e4f3ed7e7f4f6af7b38e64797e743
+          git checkout -q FETCH_HEAD
+          g++ --version
+          g++ -std=c++20 -nostartfiles -fno-exceptions -O2 -s -o C:\shells\unabashed\bash.exe main_win32.cpp
+          Copy-Item C:\shells\unabashed\bash.exe C:\shells\unabashed\sh.exe
+          C:\shells\unabashed\bash.exe -c 'echo $BASH_VERSION $OSTYPE'
+      - name: Compare them
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          node scripts/shell/suite.mjs `
+            --shell '?git=C:\Program Files\Git\bin\bash.exe,C:\Program Files\Git\usr\bin,C:\shells\jq' `
+            --shell '?unabashed=C:\shells\unabashed\bash.exe,C:\shells\tools\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
+            --shell '?niubash=C:\shells\niubash\winuxcmd\bin\bash.exe,C:\shells\niubash\winuxcmd\usr\bin,C:\shells\jq,C:\Program Files\Git\cmd' `
+            --reference git --json shells.json | Tee-Object table.txt
+          exit $LASTEXITCODE
+      - name: What Defender says of them
+        if: always()
+        shell: pwsh
+        run: |
+          Get-MpComputerStatus | Select-Object AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureLastUpdated | Format-List
+          Get-MpThreatDetection | Select-Object ThreatID, Resources | Format-List
+          exit 0
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: shells
+          path: |
+            shells.json
+            table.txt
+          if-no-files-found: ignore
+          retention-days: 14

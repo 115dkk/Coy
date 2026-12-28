@@ -86,6 +86,17 @@ class StoresTest {
     }
 
     @Test
+    fun `what was written last is not undone by a moment that passes late`() = runTest {
+        val before = drafts()
+        type(before, a, "Fix the")
+        // Typed on, and nobody has heard of it yet when the app leaves the screen.
+        before.message(a).setTextAndPlaceCursorAtEnd("Fix the tests")
+        before.keep()
+        advanceTimeBy(300)
+        assertEquals("Fix the tests", drafts().message(a).text.toString())
+    }
+
+    @Test
     fun `leaving the screen writes at once, and a message that was sent leaves nothing`() = runTest {
         val before = drafts()
         type(before, a, "now")

@@ -47,7 +47,7 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
     /** Writes at once what is not on disk yet: the app leaves the screen. */
     fun keep(): Boolean {
         var saved = true
-        fields.forEach { (key, field) -> if (!write(key, field.text.toString())) saved = false }
+        fields.keys.forEach { if (!write(it)) saved = false }
         return saved
     }
 
@@ -72,7 +72,7 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
         TextFieldState(before).also { field ->
             snapshotFlow { field.text.toString() }
                 .debounce(PAUSE)
-                .onEach { write(key, it) }
+                .onEach { write(key) }
                 .flowOn(disk)
                 .launchIn(scope)
         }
@@ -89,10 +89,12 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
         ""
     }
 
+    /** Writes what is in the field now. What a caller has read there before may be older than what is on disk already. */
     @Synchronized
-    private fun write(key: Key, text: String): Boolean {
+    private fun write(key: Key): Boolean {
         // The field of a computer that is gone still has its last word to say.
-        if (written[key] == text || !fields.containsKey(key)) return true
+        val text = fields[key]?.text?.toString() ?: return true
+        if (written[key] == text) return true
         val file = file(key)
         return try {
             if (text.isEmpty()) {

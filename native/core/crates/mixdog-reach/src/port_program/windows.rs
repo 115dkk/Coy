@@ -30,7 +30,7 @@ pub(crate) async fn open(io: DurabilityIo, addresses: &[IpAddr], port: u16, fail
         Ok(None) => (),
         Err(error @ BindError::Taken(_)) => return (Err(error), None),
         Err(BindError::System(error)) => {
-            if super::tries_again(&error, failures) {
+            if super::tries_again(failures) {
                 return (Err(BindError::System(error)), None);
             }
             tracing::warn!(%error, "coy-port could not listen; the core will listen itself");
@@ -44,9 +44,13 @@ async fn installed(io: DurabilityIo, image: &mut Option<PathBuf>, addresses: &[I
         .submit_wait(&CancellationToken::new(), |lane| {
             let files = Files(lane);
             let core = std::env::current_exe()?;
-            let program = files.home_of(&core).map(|home| {
+            // In a shared home the setup writes the file. Without one there is nothing to wait for, and the core listens by itself.
+            let program = files.home_of(&core).filter(|home| !files.is_shared(home) || mixdog_fsio::is_file(lane, home.join(PORT))).map(|home| {
                 let to = home.join(PORT);
-                // In a shared home the setup writes the file. Try it even if this version could not update it.
+                if files.is_shared(&home) {
+                    return Ok(to);
+                }
+                // One that could not be renewed still listens.
                 if let Err(error) = files.put_in_place(&core.with_file_name(PORT), &to)
                     && !mixdog_fsio::is_file(lane, &to)
                 {

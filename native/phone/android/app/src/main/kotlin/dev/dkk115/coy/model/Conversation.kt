@@ -40,6 +40,7 @@ data class About(
     /** What it works towards, turn after turn. */
     val goal: Goal? = null,
     val undo: PendingUndo? = null,
+    val cache: Cache? = null,
 )
 
 /** A script of the model's that has many agents work at the same time. */

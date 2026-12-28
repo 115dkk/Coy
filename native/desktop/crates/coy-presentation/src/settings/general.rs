@@ -63,9 +63,8 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     if let Some(s) = &stored {
         groups.push(group(words::CONVERSATION, vec![switch(resume::KEY, resume::TITLE, resume::is_on(&json!({"config":s}))).help(resume::HELP)]));
     }
-    if let Some(answer) = optional(get(c, "config/getPromptCacheSettings").await)?
-        && let Ok(held) = serde_json::from_value(answer)
-    {
+    let prompt_cache = optional(get(c, "config/getPromptCacheSettings").await)?.and_then(|answer| serde_json::from_value(answer).ok());
+    if let Some(held) = &prompt_cache {
         groups.push(cache_group(held));
     }
     if let Some(s) = &stored {
@@ -98,7 +97,7 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     if groups.is_empty() {
         return Err(Refused::OldComputer);
     }
-    Ok(sheet("general", words::GENERAL, groups))
+    Ok(SettingsPage { prompt_cache, ..sheet("general", words::GENERAL, groups) })
 }
 fn sessions(held: retention::Kept) -> SettingsGroup {
     let days = |id, title, chosen: Option<i64>, values: &[i64]| {
@@ -131,11 +130,11 @@ fn context_group(held: context::Common) -> SettingsGroup {
     });
     group(words::CONTEXT_SIZE, vec![one(SECTION, TITLE, id(held), options).help(held.does())]).help(COST)
 }
-fn cache_group(held: PromptCacheSettings) -> SettingsGroup {
+fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
     use cache::*;
     let on = held.rule != CacheRule::Off;
     let time = |ttl| {
-        let seconds = lead(&held, held.share, ttl) / 1000;
+        let seconds = lead(held, held.share, ttl) / 1000;
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
     let when = say(words::HOUR_BEFORE_THE_END_OF_AN_HOUR).with("hour", time(HOUR_MS)).with("five", time(FIVE_MINUTES_MS));
