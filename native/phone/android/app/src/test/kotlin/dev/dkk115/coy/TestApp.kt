@@ -1,6 +1,7 @@
 package dev.dkk115.coy
 
 import android.app.Activity
+import androidx.core.content.FileProvider
 import com.sun.jna.Library
 import com.sun.jna.Native
 import dev.dkk115.coy.core.Book
@@ -32,6 +33,13 @@ import kotlinx.coroutines.Dispatchers
 /** The app as it is, with a book of computers that a test writes. */
 class TestApp : CoyApp() {
     val book = FakeBook()
+
+    override fun onCreate() {
+        // Each test has a data folder of its own, and the provider of the first one's files would be asked for those of the next.
+        val roots = FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+        roots.clear()
+        super.onCreate()
+    }
 
     // Older screen fixtures still refer to the conversation-only store.
     val pieces = Fixtures()
