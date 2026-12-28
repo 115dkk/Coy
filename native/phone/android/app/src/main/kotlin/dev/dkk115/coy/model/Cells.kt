@@ -108,7 +108,7 @@ class Cells {
                 }
 
                 is Content.TurnEnd -> {
-                    val worked = used || (content.tools ?: 0) > 0 || content.changedFiles > 0
+                    val worked = used || (content.tools ?: 0) > 0 || content.changes?.files.orEmpty().isNotEmpty()
                     cells += Cell.End(row.id, content, reply.toString(), worked, row.at)
                     reply.clear()
                     used = false

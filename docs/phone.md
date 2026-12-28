@@ -70,6 +70,12 @@ The glass at the top of the list leads to the search. It finds titles with every
 
 Press long on a conversation in the list, or open the menu at its top, to give it another name or to archive it. You can archive one in which nothing goes on. **Undo** brings it back while the line for it is there.
 
+## See what has changed in files
+
+At the end of a turn that changed files a line says how many. Tap it to see them, and tap a file to see its lines. **Undo** takes back what the turn did to files on the PC, and **Reapply** does it again. A file that has changed since then is left as it is, and the page says so. While a turn is at work, neither can be pressed.
+
+**Changes** in the menu at the top of a conversation shows everything that has changed in its project since the last commit, whoever changed it.
+
 ## Files from an agent
 
 Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.

@@ -52,7 +52,14 @@
     <string name="camera">Camera</string>
     <string name="camera_settings">Trong phần cài đặt của điện thoại, hãy cho phép Coy dùng camera</string>
     <string name="cancel">Hủy</string>
+    <string name="change_binary">Đây là tệp nhị phân. Không thể hiển thị các thay đổi.</string>
     <string name="change_cut">Thay đổi quá dài nên chỉ hiển thị một phần. Xem phần còn lại trên máy tính.</string>
+    <string name="change_too_large">Thay đổi này quá lớn nên không thể hiển thị ở đây.</string>
+    <plurals name="changed_files">
+        <item quantity="other">%1$d tệp đã thay đổi</item>
+    </plurals>
+    <string name="changes">Thay đổi</string>
+    <string name="changes_unread">Không thể đọc các thay đổi.</string>
     <string name="channel_came">Tệp đã nhận</string>
     <string name="channel_ended">Tác vụ đã hoàn tất</string>
     <string name="channel_failed">Tác vụ không thành công</string>
@@ -469,7 +476,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">Tư vấn khi bạn khó đưa ra quyết định hoặc gặp lỗi không ai giải thích được. Không chỉnh sửa tệp.</string>
     <string name="core_go_on_as_usual">Tiếp tục như bình thường</string>
-    <string name="core_goal">Mục tiêu</string>
     <string name="core_guide">Hướng dẫn viết tập lệnh</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">Hướng dẫn thiết lập ban đầu và giải thích các khái niệm của Coy.</string>
     <string name="core_hand_off">Chuyển cho người dùng</string>
@@ -968,6 +974,7 @@
     <string name="enter_secret">Nhập giá trị bí mật</string>
     <string name="failed">Thất bại</string>
     <string name="file">Tệp</string>
+    <string name="file_added">Đã thêm</string>
     <string name="file_amount">%1$s / %2$s</string>
     <string name="file_ask">Nhận từ máy tính?</string>
     <string name="file_ask_mobile">Nhận bằng dữ liệu di động?</string>
@@ -979,6 +986,7 @@
     <string name="file_changed_here">Tệp đã thay đổi sau khi bạn gửi. Hãy gửi lại.</string>
     <string name="file_changed_there">Tệp đã thay đổi trên máy tính. Hãy gửi lại từ đó.</string>
     <string name="file_choices">Thao tác khác với tệp</string>
+    <string name="file_deleted">Đã xóa</string>
     <string name="file_folder">Mở thư mục</string>
     <string name="file_from">Gửi từ %1$s</string>
     <string name="file_from_agent">Do một agent trên máy tính gửi</string>
@@ -1007,6 +1015,7 @@
     <string name="file_protocol">Không thể hoàn tất việc truyền tệp. Hãy kiểm tra ứng dụng này và Coy trên máy tính đã được cập nhật rồi thử lại.</string>
     <string name="file_refused">Đã từ chối</string>
     <string name="file_refused_there">Máy tính không nhận tệp. Hãy kiểm tra Coy trên máy tính rồi gửi lại.</string>
+    <string name="file_renamed">Đã đổi tên</string>
     <string name="file_send_now">Gửi ngay bằng dữ liệu di động</string>
     <string name="file_send_wifi">Khi có Wi-Fi</string>
     <string name="file_sends_wifi">Sẽ gửi khi có Wi-Fi</string>
@@ -1031,11 +1040,9 @@
     <plurals name="files_came">
         <item quantity="other">Đã nhận %1$d tệp</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="other">Đã thay đổi %1$d tệp</item>
-    </plurals>
     <string name="files_coming">Đang nhận</string>
     <string name="files_going">Đang gửi</string>
+    <string name="files_left_out">Còn %1$d tệp không được hiển thị.</string>
     <string name="files_none">Chưa có tệp nào</string>
     <string name="files_none_how">Tệp do máy tính gửi và tệp bạn chia sẻ với Coy sẽ hiện ở đây.</string>
     <string name="files_of_computer">Đã nhận và đã gửi</string>
@@ -1062,6 +1069,33 @@
     <string name="go_on_again">Thử lại</string>
     <string name="go_on_other">Tiếp tục bằng mô hình khác</string>
     <string name="go_on_reset">Tiếp tục khi giới hạn được đặt lại</string>
+    <string name="goal">Mục tiêu</string>
+    <string name="goal_active">Đang tiến hành</string>
+    <string name="goal_asks">Đang chờ trả lời</string>
+    <string name="goal_blocked">Đã bỏ dở</string>
+    <string name="goal_edit">Chỉnh sửa mục tiêu</string>
+    <string name="goal_end">Kết thúc mục tiêu</string>
+    <string name="goal_end_what">Agent sẽ dừng và phiên sẽ không còn mục tiêu. Những gì đã làm vẫn được giữ lại.</string>
+    <string name="goal_example">Ví dụ: mọi kiểm thử đều đạt và trang tải trong chưa đến một giây.</string>
+    <string name="goal_go_on">Tiếp tục</string>
+    <string name="goal_keep_on">Hãy tiếp tục làm việc hướng tới mục tiêu.</string>
+    <string name="goal_limit">Tối đa</string>
+    <string name="goal_more_time">Tăng thời gian để tiếp tục công việc.</string>
+    <string name="goal_no_limit">Không giới hạn</string>
+    <string name="goal_out_of_time">Đã hết thời gian</string>
+    <string name="goal_out_of_usage">Đã đạt giới hạn sử dụng của nhà cung cấp</string>
+    <string name="goal_pause">Tạm dừng</string>
+    <string name="goal_paused">Đã tạm dừng</string>
+    <string name="goal_put_away">Đóng mục tiêu</string>
+    <string name="goal_reached">Đã đạt</string>
+    <string name="goal_refused">Không thể cập nhật mục tiêu.</string>
+    <string name="goal_resume">Tiếp tục</string>
+    <string name="goal_set">Đặt mục tiêu</string>
+    <string name="goal_start">Bắt đầu mục tiêu</string>
+    <string name="goal_still">Tạm dừng đến khi bạn gửi tin nhắn</string>
+    <string name="goal_too_long">Mục tiêu dài hơn %1$s ký tự.</string>
+    <string name="goal_turns">Lượt: %1$s</string>
+    <string name="goal_what">Agent tiếp tục từng lượt cho đến khi đạt mục tiêu, bỏ cuộc hoặc hết thời gian. Càng lâu càng tốn nhiều token.</string>
     <string name="goes_on_at">Tiếp tục lúc %1$s</string>
     <string name="goes_on_day">Tiếp tục lúc %2$s, %1$s</string>
     <string name="goes_on_tomorrow">Tiếp tục lúc %1$s ngày mai</string>
@@ -1131,9 +1165,12 @@
     <string name="network_request">Yêu cầu mạng</string>
     <string name="new_task">Tác vụ mới</string>
     <string name="no">Không</string>
+    <string name="no_changes">Không có thay đổi</string>
     <string name="no_longer_there">Mục này không còn tồn tại.</string>
     <string name="no_network">Điện thoại chưa kết nối mạng</string>
     <string name="no_project">Không có dự án</string>
+    <string name="no_project_changes">Không có thay đổi nào trong dự án này.</string>
+    <string name="no_repository">không phải kho Git</string>
     <string name="no_skills">Chưa bật kỹ năng nào.</string>
     <string name="no_such_file">Không có tệp phù hợp.</string>
     <string name="no_such_skill">Không có kỹ năng phù hợp.</string>
@@ -1231,6 +1268,7 @@
     <plurals name="questions_left">
         <item quantity="other">Còn %1$d câu hỏi bạn chưa trả lời. Agent sẽ tự quyết định.</item>
     </plurals>
+    <string name="reapply">Áp dụng lại</string>
     <string name="reason_hint">Giải thích cho agent lý do bạn từ chối</string>
     <string name="receive_always">Luôn luôn</string>
     <string name="receive_always_why">Không nhận tệp nào khi bạn chưa đồng ý.</string>
@@ -1356,6 +1394,7 @@
     <string name="try_again">Thử lại</string>
     <string name="turn_cancelled">Đã hủy</string>
     <string name="turn_cancelled_after">Đã hủy sau %1$s</string>
+    <string name="turn_changes_gone">Các thay đổi trong lượt này không còn được lưu giữ.</string>
     <string name="turn_complete">Hoàn tất</string>
     <string name="turn_worked">Đã làm việc trong %1$s</string>
     <string name="typed_answer">Câu trả lời</string>
@@ -1363,6 +1402,8 @@
     <string name="ultracode_does">Mô hình có thể chia một tác vụ lớn cho nhiều agent cùng xử lý. Cách này tốn nhiều token hơn hẳn.</string>
     <string name="unarchive">Bỏ lưu trữ</string>
     <string name="undo">Hoàn tác</string>
+    <string name="undo_changes">Hoàn tác</string>
+    <string name="undone">Đã hoàn tác</string>
     <string name="unlock">Mở khóa</string>
     <string name="unreachable_why">Kiểm tra xem máy tính có đang bật không. Để kết nối từ mạng khác, hãy mở Cài đặt › Điện thoại trong Coy trên máy tính rồi bật “Kết nối từ mạng khác”. Sau đó, mở ứng dụng này một lần khi điện thoại và máy tính dùng chung mạng Wi-Fi.</string>
     <string name="use_of_computer">Sử dụng màn hình, chuột và bàn phím</string>

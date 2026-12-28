@@ -52,7 +52,16 @@
     <string name="camera">Appareil photo</string>
     <string name="camera_settings">Dans les paramètres du téléphone, autorisez Coy à utiliser l’appareil photo</string>
     <string name="cancel">Annuler</string>
+    <string name="change_binary">Fichier binaire. Impossible d’afficher les modifications.</string>
     <string name="change_cut">La modification est trop longue pour être affichée en entier. Consultez la suite sur l’ordinateur.</string>
+    <string name="change_too_large">Cette modification est trop volumineuse pour être affichée ici.</string>
+    <plurals name="changed_files">
+        <item quantity="one">%1$d fichier modifié</item>
+        <item quantity="many">%1$d fichiers modifiés</item>
+        <item quantity="other">%1$d fichiers modifiés</item>
+    </plurals>
+    <string name="changes">Modifications</string>
+    <string name="changes_unread">Impossible de lire les modifications.</string>
     <string name="channel_came">Fichiers reçus</string>
     <string name="channel_ended">Tâches terminées</string>
     <string name="channel_failed">Tâches en échec</string>
@@ -525,7 +534,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">Vous conseille sur les décisions difficiles et les bugs que personne n’arrive à expliquer. Ne modifie aucun fichier.</string>
     <string name="core_go_on_as_usual">Continuer comme d’habitude</string>
-    <string name="core_goal">Objectif</string>
     <string name="core_guide">Guide de rédaction</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">Guide la première configuration et explique les concepts de Coy.</string>
     <string name="core_hand_off">Confier à l\'utilisateur</string>
@@ -1026,6 +1034,7 @@
     <string name="enter_secret">Saisir une valeur secrète</string>
     <string name="failed">Échec</string>
     <string name="file">Fichier</string>
+    <string name="file_added">Ajouté</string>
     <string name="file_amount">%1$s sur %2$s</string>
     <string name="file_ask">Recevoir depuis l’ordinateur ?</string>
     <string name="file_ask_mobile">Recevoir avec les données mobiles ?</string>
@@ -1037,6 +1046,7 @@
     <string name="file_changed_here">Le fichier a été modifié après l’envoi. Renvoyez-le.</string>
     <string name="file_changed_there">Le fichier a été modifié sur l’ordinateur. Renvoyez-le depuis celui-ci.</string>
     <string name="file_choices">Autres actions pour ce fichier</string>
+    <string name="file_deleted">Supprimé</string>
     <string name="file_folder">Ouvrir le dossier</string>
     <string name="file_from">Envoyé depuis %1$s</string>
     <string name="file_from_agent">Envoyé par un agent sur l’ordinateur</string>
@@ -1065,6 +1075,7 @@
     <string name="file_protocol">Le transfert n’a pas pu être terminé. Vérifiez que cette application et Coy sur l’ordinateur sont à jour, puis réessayez.</string>
     <string name="file_refused">Refusé</string>
     <string name="file_refused_there">L’ordinateur n’a pas accepté le fichier. Vérifiez Coy sur l’ordinateur, puis renvoyez-le.</string>
+    <string name="file_renamed">Renommé</string>
     <string name="file_send_now">Envoyer maintenant avec les données mobiles</string>
     <string name="file_send_wifi">En Wi-Fi</string>
     <string name="file_sends_wifi">Sera envoyé en Wi-Fi</string>
@@ -1093,13 +1104,9 @@
         <item quantity="many">%1$d de fichiers reçus</item>
         <item quantity="other">%1$d fichiers reçus</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="one">%1$d fichier modifié</item>
-        <item quantity="many">%1$d fichiers modifiés</item>
-        <item quantity="other">%1$d fichiers modifiés</item>
-    </plurals>
     <string name="files_coming">Réception</string>
     <string name="files_going">Envoi</string>
+    <string name="files_left_out">%1$d autres fichiers ne sont pas affichés.</string>
     <string name="files_none">Aucun fichier pour l’instant</string>
     <string name="files_none_how">Les fichiers envoyés par l’ordinateur et ceux que vous partagez avec Coy apparaissent ici.</string>
     <string name="files_of_computer">Reçus et envoyés</string>
@@ -1126,6 +1133,33 @@
     <string name="go_on_again">Réessayer</string>
     <string name="go_on_other">Continuer avec un autre modèle</string>
     <string name="go_on_reset">Reprendre quand la limite est réinitialisée</string>
+    <string name="goal">Objectif</string>
+    <string name="goal_active">En cours</string>
+    <string name="goal_asks">En attente de votre réponse</string>
+    <string name="goal_blocked">Abandonné</string>
+    <string name="goal_edit">Modifier l’objectif</string>
+    <string name="goal_end">Terminer l’objectif</string>
+    <string name="goal_end_what">L’agent s’arrête et la session n’a plus d’objectif. Ce qui a été fait est conservé.</string>
+    <string name="goal_example">Par exemple : tous les tests passent et la page se charge en moins d’une seconde.</string>
+    <string name="goal_go_on">Continuer</string>
+    <string name="goal_keep_on">Continue à travailler pour atteindre l’objectif.</string>
+    <string name="goal_limit">Durée maximale</string>
+    <string name="goal_more_time">Prolongez le délai pour reprendre.</string>
+    <string name="goal_no_limit">Sans limite</string>
+    <string name="goal_out_of_time">Temps écoulé</string>
+    <string name="goal_out_of_usage">Limite d\'utilisation du fournisseur atteinte</string>
+    <string name="goal_pause">Pause</string>
+    <string name="goal_paused">En pause</string>
+    <string name="goal_put_away">Fermer l’objectif</string>
+    <string name="goal_reached">Atteint</string>
+    <string name="goal_refused">L’objectif n’a pas pu être mis à jour.</string>
+    <string name="goal_resume">Reprendre</string>
+    <string name="goal_set">Fixer un objectif</string>
+    <string name="goal_start">Démarrer l’objectif</string>
+    <string name="goal_still">En attente de votre message</string>
+    <string name="goal_too_long">L’objectif dépasse %1$s caractères.</string>
+    <string name="goal_turns">Tours : %1$s</string>
+    <string name="goal_what">L’agent enchaîne les tours jusqu’à ce qu’il atteigne l’objectif, abandonne ou arrive à court de temps. Plus il travaille longtemps, plus il consomme de jetons.</string>
     <string name="goes_on_at">Reprise à %1$s</string>
     <string name="goes_on_day">Reprise : %1$s à %2$s</string>
     <string name="goes_on_tomorrow">Reprise demain à %1$s</string>
@@ -1199,9 +1233,12 @@
     <string name="network_request">Requête réseau</string>
     <string name="new_task">Nouvelle tâche</string>
     <string name="no">Non</string>
+    <string name="no_changes">Aucune modification</string>
     <string name="no_longer_there">L’élément n’existe plus.</string>
     <string name="no_network">Ce téléphone n’est pas connecté au réseau</string>
     <string name="no_project">Aucun projet</string>
+    <string name="no_project_changes">Aucun changement dans ce projet.</string>
+    <string name="no_repository">pas un dépôt Git</string>
     <string name="no_skills">Aucune compétence activée.</string>
     <string name="no_such_file">Aucun fichier correspondant.</string>
     <string name="no_such_skill">Aucune compétence correspondante.</string>
@@ -1303,6 +1340,7 @@
         <item quantity="many">Il reste %1$d de questions sans réponse. L’agent décidera pour vous.</item>
         <item quantity="other">Il reste %1$d questions sans réponse. L’agent décidera pour vous.</item>
     </plurals>
+    <string name="reapply">Réappliquer</string>
     <string name="reason_hint">Expliquez le refus à l’agent</string>
     <string name="receive_always">Toujours</string>
     <string name="receive_always_why">Aucun fichier n’est reçu sans votre accord.</string>
@@ -1438,6 +1476,7 @@
     <string name="try_again">Réessayer</string>
     <string name="turn_cancelled">Annulé</string>
     <string name="turn_cancelled_after">Annulé après %1$s</string>
+    <string name="turn_changes_gone">Les modifications de ce tour ne sont plus conservées.</string>
     <string name="turn_complete">Terminer</string>
     <string name="turn_worked">A travaillé pendant %1$s</string>
     <string name="typed_answer">Réponse</string>
@@ -1445,6 +1484,8 @@
     <string name="ultracode_does">Le modèle peut répartir une tâche de grande ampleur entre de nombreux agents qui travaillent en parallèle. Cela consomme beaucoup plus de jetons.</string>
     <string name="unarchive">Désarchiver</string>
     <string name="undo">Annuler</string>
+    <string name="undo_changes">Annuler</string>
+    <string name="undone">Annulé</string>
     <string name="unlock">Déverrouiller</string>
     <string name="unreachable_why">Vérifiez que l’ordinateur est allumé. Pour vous connecter depuis un autre réseau, ouvrez Réglages › Téléphone dans Coy sur l’ordinateur et activez « Connexion depuis d’autres réseaux ». Ouvrez ensuite cette application une fois sur le même réseau Wi-Fi que l’ordinateur.</string>
     <string name="use_of_computer">Utilisation de l’écran, de la souris et du clavier</string>

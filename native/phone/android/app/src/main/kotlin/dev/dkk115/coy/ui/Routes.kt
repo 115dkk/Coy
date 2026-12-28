@@ -22,6 +22,7 @@ import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
+import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
@@ -640,6 +641,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     app.putAway.archive(ref, it)
                 },
                 rename = { app.asking { app.cores.rename(ref, it) } },
+                changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
             )
         }
     ConversationScreen(talk, field, actions)

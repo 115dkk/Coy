@@ -45,6 +45,9 @@ class FakeCore {
     var onUnarchive: suspend () -> Unit = {}
     var onArchived: suspend (String?) -> Found = { Found(emptyList(), null) }
     var onEvery: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onProject: suspend () -> ProjectChanges? = { null }
+    var onChange: suspend (String) -> Change? = { null }
+    var onUndo: suspend (again: Boolean) -> UndoTold = { UndoTold(true, null, null, emptyList(), emptyList(), null) }
     var onSkills: suspend (Here) -> List<SkillName> = { emptyList() }
     var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
@@ -159,6 +162,21 @@ class FakeCore {
         override suspend fun allSessions(after: String?): Found {
             asked += "every $after"
             return onEvery(after)
+        }
+
+        override suspend fun projectChanges(session: String): ProjectChanges? {
+            asked += "project $session"
+            return onProject()
+        }
+
+        override suspend fun changeOf(of: ChangesOf, path: String): Change? {
+            asked += "change $of $path"
+            return onChange(path)
+        }
+
+        override suspend fun undoChanges(session: String, checkpoint: String, again: Boolean): UndoTold {
+            asked += (if (again) "reapply" else "undo") + " $session $checkpoint"
+            return onUndo(again)
         }
 
         override suspend fun skillsHere(place: Here): List<SkillName> {
@@ -427,7 +445,7 @@ class FakeCore {
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */
         fun stopped(id: String, until: Long? = null, provider: String? = "Claude"): RowItem {
             val why = if (until == null) "The provider is busy right now." else "You reached the provider usage limit."
-            return RowItem(id, null, RowContent.TurnEnd(Ending.FAILED, 5_000u, null, 0u, Failure(why, null, null, until?.let { UsedUp(provider, it) })))
+            return RowItem(id, null, RowContent.TurnEnd(Ending.FAILED, 5_000u, null, null, Failure(why, null, null, until?.let { UsedUp(provider, it) })))
         }
 
         fun ways(row: String, vararg ways: WayOn) = WaysOn(row, "attempt:$row", ways.toList())

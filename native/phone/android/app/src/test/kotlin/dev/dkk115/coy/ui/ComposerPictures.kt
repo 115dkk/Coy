@@ -32,26 +32,44 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
+import dev.dkk115.coy.model.Became
+import dev.dkk115.coy.model.Change
+import dev.dkk115.coy.model.ChangedFile
+import dev.dkk115.coy.model.ChangedLine
+import dev.dkk115.coy.model.ChangedPart
+import dev.dkk115.coy.model.Goal
+import dev.dkk115.coy.model.GoalState
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.LineKind
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.model.Say
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
+import dev.dkk115.coy.model.UndoTold
 import dev.dkk115.coy.store.Archived
 import dev.dkk115.coy.store.Findings
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.ui.changes.ChangesActions
+import dev.dkk115.coy.ui.changes.ChangesScreen
+import dev.dkk115.coy.ui.changes.ChangesShown
+import dev.dkk115.coy.ui.changes.Lines
+import dev.dkk115.coy.ui.changes.Undoing
 import dev.dkk115.coy.ui.conversation.AddDetail
 import dev.dkk115.coy.ui.conversation.Adding
 import dev.dkk115.coy.ui.conversation.Bubble
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.GoalActions
+import dev.dkk115.coy.ui.conversation.GoalAround
+import dev.dkk115.coy.ui.conversation.GoalDetail
 import dev.dkk115.coy.ui.conversation.Keys
 import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.ShownPiece
@@ -75,8 +93,8 @@ import dev.dkk115.coy.ui.task.StartDetail
 import dev.dkk115.coy.ui.task.TaskField
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.words.text
-import java.io.File
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import androidx.compose.ui.graphics.Color as Ink
 
 /** A keyboard is a plate of the usual height: the phone tells the app no more of it either. On a phone that lies on its side it is lower. */
@@ -273,6 +291,20 @@ internal val COMPOSER: Map<String, Screen> =
             Renaming(shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"), {}, {})
         },
         "talk-done" to talk { talkDone().copy(listed = true) },
+        "goal-active" to goal { goalNow() },
+        "goal-blocked" to
+            goal {
+                goalNow().copy(
+                    state = GoalState.Blocked(say("테스트 서버에 접속할 수 없습니다. 주소를 알려 주세요.", "Der Testserver ist nicht erreichbar.")),
+                    runsSince = null,
+                )
+            },
+        "goal-reached" to goal { goalNow().copy(state = GoalState.Reached, runsSince = null) },
+        "goal-form" to goal { null },
+        "changes-turn" to { shown, _ -> ChangesScreen(shown.turnShown(), ChangesActions()) },
+        "changes-told" to { shown, _ -> ChangesScreen(shown.turnTold(), ChangesActions()) },
+        "changes-project" to { shown, _ -> ChangesScreen(shown.projectShown(), ChangesActions()) },
+        "changes-none" to { _, _ -> ChangesScreen(ChangesShown("main", emptyList(), text(R.string.no_project_changes)), ChangesActions()) },
         "home-archived" to { shown, wide ->
             val home = remember { shown.calm() }
             val archived = Archived(SessionRef("pc", "notes"), shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"))
@@ -299,6 +331,80 @@ internal val COMPOSER: Map<String, Screen> =
         },
         "talk-photo-sent" to talk { talkDone().copy(outgoing = listOf(sent("", photos(READY), Outgoing.State.Waiting))) },
     )
+
+private fun Shown.goalNow() = Goal(
+    say("모든 테스트가 통과하고, 릴리스 노트가 한국어와 영어로 준비된다", "Alle Tests laufen durch, und die Release Notes sind auf Deutsch und Englisch fertig"),
+    GoalState.Active,
+    turns = 3,
+    limitMs = 3 * 3_600_000L,
+    usedMs = 725_000,
+    runsSince = Shown.NOW,
+)
+
+/** The sheet of a goal over the first page. */
+private fun goal(state: Shown.() -> Goal?): Screen = over({ busy() }) { _, shown ->
+    GoalDetail(remember { shown.state() }, GoalAround(there = true, rests = false), GoalActions(), {})
+}
+
+private val CHANGED =
+    listOf(
+        ChangedFile("scripts/release-notes.mjs", null, Became.Changed, 34, 6),
+        ChangedFile("docs/releases/2026/v1.4.0-pre.3.ko.md", null, Became.Added, 58, 0),
+        ChangedFile("docs/guide/설치와 업데이트.md", "docs/install.md", Became.Renamed, 2, 2),
+        ChangedFile("assets/logo.png", null, Became.Changed, 0, 0, binary = true),
+        ChangedFile("scripts/old-notes.mjs", null, Became.Deleted, 0, 121),
+    )
+
+private val LINES =
+    Change(
+        CHANGED[0].path,
+        listOf(
+            ChangedPart(
+                CHANGED[0].path,
+                true,
+                listOf(
+                    ChangedLine(LineKind.Same, 17, "const since = await lastTag();"),
+                    ChangedLine(LineKind.Removed, 18, "const commits = await log(since);"),
+                    ChangedLine(LineKind.Added, 18, "const commits = (await log(since)).filter((commit) => !commit.subject.startsWith('chore'));"),
+                    ChangedLine(LineKind.Added, 19, "for (const language of ['ko', 'en']) {"),
+                    ChangedLine(LineKind.Added, 20, "  await write(language, commits);"),
+                    ChangedLine(LineKind.Added, 21, "}"),
+                    ChangedLine(LineKind.Same, 22, ""),
+                ),
+            ),
+        ),
+        cut = false,
+    )
+
+private fun Shown.turnShown() = ChangesShown(
+    say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"),
+    CHANGED.take(2),
+    "",
+    open = mapOf(CHANGED[0].path to Lines.Known(LINES)),
+    undoing = Undoing(back = true, again = false, now = true),
+)
+
+private fun Shown.turnTold() = turnShown().copy(
+    files = CHANGED.take(2).mapIndexed { at, file -> file.copy(undone = at == 0) },
+    open = emptyMap(),
+    undoing =
+        Undoing(
+            back = true,
+            again = true,
+            now = true,
+            told =
+                UndoTold(
+                    true,
+                    Say(
+                        "Partly undone, and {{count}} files were left as they are",
+                        mapOf("count" to "1"),
+                    ),
+                    files = listOf(CHANGED[1].path to Say("changed after this turn")),
+                ),
+        ),
+)
+
+private fun Shown.projectShown() = ChangesShown("local/release-notes", CHANGED, "", leftOut = 12, open = mapOf(CHANGED[3].path to Lines.Known(null)))
 
 private fun sent(text: String, files: List<Piece>, state: Outgoing.State) = Outgoing("o1", "pc", "notes", null, false, text, Shown.NOW, state, "o1", files)
 

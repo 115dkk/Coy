@@ -52,7 +52,17 @@
     <string name="camera">Камера</string>
     <string name="camera_settings">В настройках телефона разрешите Coy доступ к камере</string>
     <string name="cancel">Отмена</string>
+    <string name="change_binary">Это двоичный файл. Показать изменения нельзя.</string>
     <string name="change_cut">Изменение слишком большое, поэтому показана только часть. Остальное смотрите на компьютере.</string>
+    <string name="change_too_large">Изменение слишком большое, чтобы показать его здесь.</string>
+    <plurals name="changed_files">
+        <item quantity="one">Изменён %1$d файл</item>
+        <item quantity="few">Изменено %1$d файла</item>
+        <item quantity="many">Изменено %1$d файлов</item>
+        <item quantity="other">Изменено %1$d файлов</item>
+    </plurals>
+    <string name="changes">Изменения</string>
+    <string name="changes_unread">Не удалось прочитать изменения.</string>
     <string name="channel_came">Полученные файлы</string>
     <string name="channel_ended">Завершённые задачи</string>
     <string name="channel_failed">Задачи с ошибками</string>
@@ -553,7 +563,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">Помогает советом, когда трудно принять решение или никто не может объяснить причину ошибки. Не изменяет файлы.</string>
     <string name="core_go_on_as_usual">Продолжить как обычно</string>
-    <string name="core_goal">Цель</string>
     <string name="core_guide">Руководство</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">Поможет с первой настройкой и объяснит основные понятия.</string>
     <string name="core_hand_off">Передать пользователю</string>
@@ -1055,6 +1064,7 @@
     <string name="enter_secret">Ввести секретное значение</string>
     <string name="failed">Сбой</string>
     <string name="file">Файл</string>
+    <string name="file_added">Добавлено</string>
     <string name="file_amount">%1$s из %2$s</string>
     <string name="file_ask">Получить с компьютера?</string>
     <string name="file_ask_mobile">Получить по мобильной сети?</string>
@@ -1066,6 +1076,7 @@
     <string name="file_changed_here">Файл изменился после отправки. Отправьте его снова.</string>
     <string name="file_changed_there">Файл изменился на компьютере. Отправьте его оттуда снова.</string>
     <string name="file_choices">Другие действия с файлом</string>
+    <string name="file_deleted">Удалено</string>
     <string name="file_folder">Открыть папку</string>
     <string name="file_from">Отправлено с «%1$s»</string>
     <string name="file_from_agent">Отправлено агентом на компьютере</string>
@@ -1094,6 +1105,7 @@
     <string name="file_protocol">Не удалось завершить передачу. Проверьте, что приложение и Coy на компьютере обновлены, и попробуйте снова.</string>
     <string name="file_refused">Отклонён</string>
     <string name="file_refused_there">Компьютер не принял файл. Проверьте Coy на компьютере и отправьте файл снова.</string>
+    <string name="file_renamed">Переименован</string>
     <string name="file_send_now">Отправить сейчас по мобильной сети</string>
     <string name="file_send_wifi">По Wi-Fi</string>
     <string name="file_sends_wifi">Будет отправлен по Wi-Fi</string>
@@ -1124,14 +1136,9 @@
         <item quantity="many">Получено %1$d файлов</item>
         <item quantity="other">Получено %1$d файла</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="one">Изменён %1$d файл</item>
-        <item quantity="few">Изменено %1$d файла</item>
-        <item quantity="many">Изменено %1$d файлов</item>
-        <item quantity="other">Изменено %1$d файла</item>
-    </plurals>
     <string name="files_coming">Получение</string>
     <string name="files_going">Отправка</string>
+    <string name="files_left_out">Не показаны остальные файлы (%1$d).</string>
     <string name="files_none">Файлов пока нет</string>
     <string name="files_none_how">Здесь появятся файлы с компьютера и файлы, которыми вы поделились с Coy.</string>
     <string name="files_of_computer">Полученные и отправленные</string>
@@ -1158,6 +1165,33 @@
     <string name="go_on_again">Повторить</string>
     <string name="go_on_other">Продолжить в другой модели</string>
     <string name="go_on_reset">Продолжить после сброса лимита</string>
+    <string name="goal">Цель</string>
+    <string name="goal_active">В процессе</string>
+    <string name="goal_asks">Ожидание вашего ответа</string>
+    <string name="goal_blocked">Агент сдался</string>
+    <string name="goal_edit">Изменить цель</string>
+    <string name="goal_end">Завершить цель</string>
+    <string name="goal_end_what">Агент остановится, а цель сессии будет удалена. Результаты работы сохранятся.</string>
+    <string name="goal_example">Например: все тесты проходят, а страница загружается меньше чем за секунду.</string>
+    <string name="goal_go_on">Продолжить</string>
+    <string name="goal_keep_on">Продолжай работать над целью.</string>
+    <string name="goal_limit">Не дольше</string>
+    <string name="goal_more_time">Увеличьте лимит времени, чтобы продолжить работу.</string>
+    <string name="goal_no_limit">Без ограничений</string>
+    <string name="goal_out_of_time">Время вышло</string>
+    <string name="goal_out_of_usage">Достигнут лимит использования провайдера</string>
+    <string name="goal_pause">Пауза</string>
+    <string name="goal_paused">Приостановлено</string>
+    <string name="goal_put_away">Закрыть цель</string>
+    <string name="goal_reached">Достигнута</string>
+    <string name="goal_refused">Не удалось обновить цель.</string>
+    <string name="goal_resume">Продолжить</string>
+    <string name="goal_set">Поставьте цель</string>
+    <string name="goal_start">Начать выполнение цели</string>
+    <string name="goal_still">Пауза до вашего сообщения</string>
+    <string name="goal_too_long">Цель слишком длинная. Максимум символов: %1$s.</string>
+    <string name="goal_turns">Ходов: %1$s</string>
+    <string name="goal_what">Агент делает ход за ходом, пока не достигнет цели, не сдастся или не истечёт время. Чем дольше он работает, тем больше тратит токенов.</string>
     <string name="goes_on_at">Продолжится в %1$s</string>
     <string name="goes_on_day">Продолжится: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Продолжится завтра в %1$s</string>
@@ -1233,9 +1267,12 @@
     <string name="network_request">Сетевой запрос</string>
     <string name="new_task">Новая задача</string>
     <string name="no">Нет</string>
+    <string name="no_changes">Нет изменений</string>
     <string name="no_longer_there">Больше не существует.</string>
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
+    <string name="no_project_changes">В этом проекте нет изменений.</string>
+    <string name="no_repository">не репозиторий Git</string>
     <string name="no_skills">Нет включённых навыков.</string>
     <string name="no_such_file">Нет подходящих файлов.</string>
     <string name="no_such_skill">Нет подходящих навыков.</string>
@@ -1339,6 +1376,7 @@
         <item quantity="many">Без ответа осталось %1$d вопросов. Агент решит сам.</item>
         <item quantity="other">Без ответа осталось %1$d вопроса. Агент решит сам.</item>
     </plurals>
+    <string name="reapply">Применить повторно</string>
     <string name="reason_hint">Объясните агенту причину отказа</string>
     <string name="receive_always">Всегда</string>
     <string name="receive_always_why">Файлы не загружаются без вашего согласия.</string>
@@ -1479,6 +1517,7 @@
     <string name="try_again">Попробовать ещё раз</string>
     <string name="turn_cancelled">Отменено</string>
     <string name="turn_cancelled_after">Отменено через %1$s</string>
+    <string name="turn_changes_gone">Изменения за этот ход больше не хранятся.</string>
     <string name="turn_complete">Завершить</string>
     <string name="turn_worked">Работа заняла %1$s</string>
     <string name="typed_answer">Ответ</string>
@@ -1486,6 +1525,8 @@
     <string name="ultracode_does">Модель может распределить большую задачу между многими агентами, которые работают одновременно. На это уходит гораздо больше токенов.</string>
     <string name="unarchive">Разархивировать</string>
     <string name="undo">Отменить</string>
+    <string name="undo_changes">Отменить</string>
+    <string name="undone">Отменено</string>
     <string name="unlock">Разблокировать</string>
     <string name="unreachable_why">Убедитесь, что компьютер включён. Чтобы подключаться из другой сети, откройте в Coy на компьютере «Настройки» › «Телефон» и включите «Подключение из других сетей». Затем один раз откройте это приложение, когда телефон и компьютер подключены к одной сети Wi-Fi.</string>
     <string name="use_of_computer">Использование экрана, мыши и клавиатуры</string>

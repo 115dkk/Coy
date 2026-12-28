@@ -52,7 +52,14 @@
     <string name="camera">カメラ</string>
     <string name="camera_settings">スマートフォンの設定で、Coy にカメラの使用を許可してください</string>
     <string name="cancel">キャンセル</string>
+    <string name="change_binary">バイナリファイルのため、変更内容を表示できません。</string>
     <string name="change_cut">変更が長いため、一部だけを表示しています。残りはコンピューターで確認してください。</string>
+    <string name="change_too_large">変更が大きすぎるため、ここには表示できません。</string>
+    <plurals name="changed_files">
+        <item quantity="other">%1$dファイルが変更されました</item>
+    </plurals>
+    <string name="changes">変更内容</string>
+    <string name="changes_unread">変更内容を読み込めませんでした。</string>
     <string name="channel_came">受信したファイル</string>
     <string name="channel_ended">完了したタスク</string>
     <string name="channel_failed">失敗したタスク</string>
@@ -469,7 +476,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">難しい判断や、誰にも原因がわからないバグについて助言します。ファイルは編集しません。</string>
     <string name="core_go_on_as_usual">通常どおり続行</string>
-    <string name="core_goal">目標</string>
     <string name="core_guide">ガイド</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">初期設定を案内し、Coyの概念を説明します。</string>
     <string name="core_hand_off">ユーザーに引き継ぐ</string>
@@ -968,6 +974,7 @@
     <string name="enter_secret">シークレットの値を入力</string>
     <string name="failed">失敗</string>
     <string name="file">ファイル</string>
+    <string name="file_added">追加済み</string>
     <string name="file_amount">%1$s / %2$s</string>
     <string name="file_ask">コンピューターから受信しますか？</string>
     <string name="file_ask_mobile">モバイルデータで受信しますか？</string>
@@ -979,6 +986,7 @@
     <string name="file_changed_here">送信後にファイルが変更されました。もう一度送信してください。</string>
     <string name="file_changed_there">コンピューターでファイルが変更されました。コンピューターからもう一度送信してください。</string>
     <string name="file_choices">このファイルのその他の操作</string>
+    <string name="file_deleted">削除されました</string>
     <string name="file_folder">フォルダーを開く</string>
     <string name="file_from">%1$s から送信</string>
     <string name="file_from_agent">コンピューターのエージェントが送信</string>
@@ -1007,6 +1015,7 @@
     <string name="file_protocol">転送を完了できませんでした。このアプリとコンピューターのCoyが最新であることを確認してから、もう一度お試しください。</string>
     <string name="file_refused">拒否しました</string>
     <string name="file_refused_there">コンピューターがファイルを受け付けませんでした。コンピューターのCoyを確認してから、もう一度送信してください。</string>
+    <string name="file_renamed">名前変更</string>
     <string name="file_send_now">今すぐモバイルデータで送信</string>
     <string name="file_send_wifi">Wi-Fiで送信</string>
     <string name="file_sends_wifi">Wi-Fi接続時に送信します</string>
@@ -1031,11 +1040,9 @@
     <plurals name="files_came">
         <item quantity="other">ファイルを%1$d個受信しました</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="other">%1$d 件のファイルを変更</item>
-    </plurals>
     <string name="files_coming">受信中</string>
     <string name="files_going">送信中</string>
+    <string name="files_left_out">ほかに %1$d 個のファイルが表示されていません。</string>
     <string name="files_none">まだファイルはありません</string>
     <string name="files_none_how">コンピューターから送られたファイルと、Coyに共有したファイルがここに表示されます。</string>
     <string name="files_of_computer">受信と送信</string>
@@ -1062,6 +1069,33 @@
     <string name="go_on_again">再試行</string>
     <string name="go_on_other">別のモデルで続行</string>
     <string name="go_on_reset">上限がリセットされたら続行</string>
+    <string name="goal">目標</string>
+    <string name="goal_active">進行中</string>
+    <string name="goal_asks">回答を待っています</string>
+    <string name="goal_blocked">達成できず停止</string>
+    <string name="goal_edit">目標を編集</string>
+    <string name="goal_end">目標を終了</string>
+    <string name="goal_end_what">エージェントが停止し、このセッションの目標は削除されます。これまでの作業は残ります。</string>
+    <string name="goal_example">例: 全テストが通り、ページの読み込みが 1 秒未満</string>
+    <string name="goal_go_on">続行</string>
+    <string name="goal_keep_on">目標に向けて作業を続けてください。</string>
+    <string name="goal_limit">制限時間</string>
+    <string name="goal_more_time">制限時間を延ばすと作業が続きます。</string>
+    <string name="goal_no_limit">制限なし</string>
+    <string name="goal_out_of_time">時間切れ</string>
+    <string name="goal_out_of_usage">プロバイダーの使用上限に達しました</string>
+    <string name="goal_pause">一時停止</string>
+    <string name="goal_paused">一時停止中</string>
+    <string name="goal_put_away">目標を閉じる</string>
+    <string name="goal_reached">達成</string>
+    <string name="goal_refused">目標を更新できませんでした。</string>
+    <string name="goal_resume">再開</string>
+    <string name="goal_set">目標を設定</string>
+    <string name="goal_start">目標を開始</string>
+    <string name="goal_still">メッセージの送信待ち</string>
+    <string name="goal_too_long">目標が %1$s 文字を超えています。</string>
+    <string name="goal_turns">ターン数: %1$s</string>
+    <string name="goal_what">エージェントは目標を達成するか、断念するか、時間切れになるまでターンを重ねます。時間がかかるほど多くのトークンを使います。</string>
     <string name="goes_on_at">%1$sに続行します</string>
     <string name="goes_on_day">%1$s %2$sに続行します</string>
     <string name="goes_on_tomorrow">明日 %1$sに続行します</string>
@@ -1131,9 +1165,12 @@
     <string name="network_request">ネットワークリクエスト</string>
     <string name="new_task">新規タスク</string>
     <string name="no">いいえ</string>
+    <string name="no_changes">変更なし</string>
     <string name="no_longer_there">もう存在しません。</string>
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
+    <string name="no_project_changes">このプロジェクトには変更はありません。</string>
+    <string name="no_repository">Git リポジトリではありません</string>
     <string name="no_skills">オンのスキルはありません。</string>
     <string name="no_such_file">一致するファイルがありません。</string>
     <string name="no_such_skill">一致するスキルがありません。</string>
@@ -1231,6 +1268,7 @@
     <plurals name="questions_left">
         <item quantity="other">回答のない%1$d件については、エージェントが判断します。</item>
     </plurals>
+    <string name="reapply">再適用</string>
     <string name="reason_hint">エージェントに伝える理由</string>
     <string name="receive_always">常に確認</string>
     <string name="receive_always_why">確認するまでファイルを受信しません。</string>
@@ -1356,6 +1394,7 @@
     <string name="try_again">もう一度試す</string>
     <string name="turn_cancelled">キャンセル</string>
     <string name="turn_cancelled_after">%1$s 後にキャンセル</string>
+    <string name="turn_changes_gone">このターンの変更内容はもう保存されていません。</string>
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
     <string name="typed_answer">回答</string>
@@ -1363,6 +1402,8 @@
     <string name="ultracode_does">モデルが大きなタスクを多くのエージェントに振り分けて、同時に進められます。トークンの消費量が大幅に増えます。</string>
     <string name="unarchive">アーカイブを解除</string>
     <string name="undo">元に戻す</string>
+    <string name="undo_changes">元に戻す</string>
+    <string name="undone">元に戻しました</string>
     <string name="unlock">ロックを解除</string>
     <string name="unreachable_why">コンピューターの電源が入っているか確認してください。別のネットワークから接続するには、コンピューターの Coy で「設定」›「スマートフォン」を開き、「ほかのネットワークからも接続」をオンにしてください。その後、コンピューターと同じ Wi-Fi に接続して、このアプリを一度開いてください。</string>
     <string name="use_of_computer">画面、マウス、キーボードの使用</string>

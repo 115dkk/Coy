@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.ui.settings.Licence
@@ -19,6 +20,9 @@ sealed interface Place {
     data class Starting(val id: String) : Place
 
     data class Asked(val ref: RequestRef) : Place
+
+    /** What has changed in files. */
+    data class Changes(val of: ChangesOf) : Place
 
     /** Where tasks are looked for, and what is archived. */
     data object Find : Place
@@ -115,24 +119,72 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             is Place.License -> listOf("licence", place.which.name)
             is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
             is Place.Starting -> listOf("starting", place.id)
+            is Place.Changes -> listOfNotNull("changes", place.of.ref.computer, place.of.ref.session, (place.of as? ChangesOf.ATurn)?.checkpoint)
             is Place.Asked -> listOf("asked", place.ref.computer, place.ref.id)
         }
 
         fun place(words: List<String>): Place? = when (words.firstOrNull()) {
-            "home" -> Place.Home
-            "find" -> Place.Find
-            "settings" -> Place.Settings
-            "pairing" -> Place.Pairing
-            "computer" -> Place.AComputer(words[1])
-            "config" -> Place.Config(words[1], words[2])
-            "about" -> Place.About
-            "files" -> Place.Files(words[1])
-            "receiving" -> Place.Receiving
-            "licence" -> Licence.entries.find { it.name == words[1] }?.let(Place::License)
-            "talk" -> Place.Talk(SessionRef(words[1], words[2]))
-            "starting" -> Place.Starting(words[1])
-            "asked" -> Place.Asked(RequestRef(words[1], words[2]))
-            else -> null
+            "home" -> {
+                Place.Home
+            }
+
+            "find" -> {
+                Place.Find
+            }
+
+            "settings" -> {
+                Place.Settings
+            }
+
+            "pairing" -> {
+                Place.Pairing
+            }
+
+            "computer" -> {
+                Place.AComputer(words[1])
+            }
+
+            "config" -> {
+                Place.Config(words[1], words[2])
+            }
+
+            "about" -> {
+                Place.About
+            }
+
+            "files" -> {
+                Place.Files(words[1])
+            }
+
+            "receiving" -> {
+                Place.Receiving
+            }
+
+            "licence" -> {
+                Licence.entries.find { it.name == words[1] }?.let(Place::License)
+            }
+
+            "talk" -> {
+                Place.Talk(SessionRef(words[1], words[2]))
+            }
+
+            "starting" -> {
+                Place.Starting(words[1])
+            }
+
+            "changes" -> {
+                SessionRef(words[1], words[2]).let { ref ->
+                    Place.Changes(words.getOrNull(3)?.let { ChangesOf.ATurn(ref, it) } ?: ChangesOf.AProject(ref))
+                }
+            }
+
+            "asked" -> {
+                Place.Asked(RequestRef(words[1], words[2]))
+            }
+
+            else -> {
+                null
+            }
         }
     }
 }

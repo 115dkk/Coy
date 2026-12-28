@@ -36,7 +36,10 @@ import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.model.Agent as ModelAgent
+import dev.dkk115.coy.model.Became as ModelBecame
 import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangedFile as ModelChangedFile
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.ContextSize as ModelContextSize
 import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
@@ -52,6 +55,7 @@ import dev.dkk115.coy.model.Passage as ModelPassage
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
+import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.Run as ModelRun
@@ -61,12 +65,43 @@ import dev.dkk115.coy.model.StartItem as ModelStartItem
 import dev.dkk115.coy.model.StartPart as ModelStartPart
 import dev.dkk115.coy.model.StepGroup as ModelStepGroup
 import dev.dkk115.coy.model.ToolState as ModelToolState
+import dev.dkk115.coy.model.TurnChanges as ModelTurnChanges
+import dev.dkk115.coy.model.UndoTold as ModelUndoTold
 import dev.dkk115.coy.model.UsedUp as ModelUsedUp
 import dev.dkk115.coy.model.WayOn as ModelWayOn
 import dev.dkk115.coy.model.WaysOn as ModelWaysOn
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
+
+internal fun TurnChanges.toModel() = ModelTurnChanges(checkpoint, files.map { it.toModel() }, canUndo, canReapply)
+
+internal fun ProjectChanges.toModel() = ModelProjectChanges(branch, files.map { it.toModel() }, leftOut.count())
+
+private fun ChangedFile.toModel() = ModelChangedFile(
+    path,
+    before,
+    when (became) {
+        Became.ADDED -> ModelBecame.Added
+        Became.CHANGED -> ModelBecame.Changed
+        Became.DELETED -> ModelBecame.Deleted
+        Became.RENAMED -> ModelBecame.Renamed
+    },
+    added.count(),
+    removed.count(),
+    binary,
+    undone,
+)
+
+private fun ULong.count() = coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+
+internal fun ModelChangesOf.toCore(): ChangesOf = when (this) {
+    is ModelChangesOf.ATurn -> ChangesOf.Turn(ref.session, checkpoint)
+    is ModelChangesOf.AProject -> ChangesOf.Project(ref.session)
+}
+
+internal fun UndoTold.toModel() =
+    ModelUndoTold(done, says?.toModel(), why?.toModel(), files.mapIndexed { at, file -> file to reasons.getOrNull(at)?.toModel() }, note?.toModel())
 
 internal fun ModelHere.toCore(): Here = when (this) {
     is ModelHere.InSession -> Here.Session(id)
@@ -222,7 +257,7 @@ private fun CommandAsks.toModel(): Prompt = when (this) {
     CommandAsks.KEY -> Prompt.Key
 }
 
-private fun Change.toModel(): ModelChange = ModelChange(
+internal fun Change.toModel(): ModelChange = ModelChange(
     path = path,
     parts = hunks.filter { it.lines.isNotEmpty() }.map { hunk -> ChangedPart(hunk.path, !hunk.relative, hunk.lines.map { it.toModel() }) },
     cut = cut,
@@ -450,7 +485,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
                 },
             workedMs = workedMs.toLong(),
             tools = tools?.toInt(),
-            changedFiles = changedFiles.place(),
+            changes = changes?.toModel(),
             failure = failure?.let { ModelFailure(it.summary, it.recovery, it.details, it.limit?.let { limit -> ModelUsedUp(limit.provider, limit.until) }) },
         )
     }

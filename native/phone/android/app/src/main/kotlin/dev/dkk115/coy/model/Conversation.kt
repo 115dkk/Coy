@@ -83,7 +83,7 @@ sealed interface Content {
     /** Files that an agent has sent to a phone, or meant to. [here]: to this one. [phone]: what the phone is called, when that is known. */
     data class Sent(val here: Boolean, val phone: String?, val files: List<SentFile>) : Content
 
-    data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changedFiles: Int, val failure: Failure?) : Content
+    data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changes: TurnChanges?, val failure: Failure?) : Content
 
     /** What came before was summed up to make room. */
     data class Compacted(val running: Boolean, val failed: Boolean) : Content

@@ -52,7 +52,16 @@
     <string name="camera">Fotocamera</string>
     <string name="camera_settings">Nelle impostazioni del telefono, consenti a Coy di usare la fotocamera</string>
     <string name="cancel">Annulla</string>
+    <string name="change_binary">File binario. Non è possibile mostrare le modifiche.</string>
     <string name="change_cut">La modifica è troppo lunga per essere mostrata per intero. Vedi il resto sul computer.</string>
+    <string name="change_too_large">Questa modifica è troppo grande per essere mostrata qui.</string>
+    <plurals name="changed_files">
+        <item quantity="one">%1$d file modificato</item>
+        <item quantity="many">%1$d file modificati</item>
+        <item quantity="other">%1$d file modificati</item>
+    </plurals>
+    <string name="changes">Modifiche</string>
+    <string name="changes_unread">Impossibile leggere le modifiche.</string>
     <string name="channel_came">File ricevuti</string>
     <string name="channel_ended">Attività completate</string>
     <string name="channel_failed">Attività non riuscite</string>
@@ -525,7 +534,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">Ti consiglia sulle decisioni difficili e sui bug che nessuno riesce a spiegare. Non modifica i file.</string>
     <string name="core_go_on_as_usual">Continua come al solito</string>
-    <string name="core_goal">Obiettivo</string>
     <string name="core_guide">Guida</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">Guida la prima configurazione e spiega i concetti di Coy.</string>
     <string name="core_hand_off">Passa all’utente</string>
@@ -1026,6 +1034,7 @@
     <string name="enter_secret">Inserisci un valore segreto</string>
     <string name="failed">Non riuscito</string>
     <string name="file">File</string>
+    <string name="file_added">Aggiunto</string>
     <string name="file_amount">%1$s di %2$s</string>
     <string name="file_ask">Ricevere dal computer?</string>
     <string name="file_ask_mobile">Ricevere con i dati mobili?</string>
@@ -1037,6 +1046,7 @@
     <string name="file_changed_here">Il file è stato modificato dopo l’invio. Invialo di nuovo.</string>
     <string name="file_changed_there">Il file è stato modificato sul computer. Invialo di nuovo da lì.</string>
     <string name="file_choices">Altre azioni per il file</string>
+    <string name="file_deleted">Eliminato</string>
     <string name="file_folder">Apri cartella</string>
     <string name="file_from">Inviato da %1$s</string>
     <string name="file_from_agent">Inviato da un agente sul computer</string>
@@ -1065,6 +1075,7 @@
     <string name="file_protocol">Impossibile completare il trasferimento. Controlla che questa app e Coy sul computer siano aggiornati, poi riprova.</string>
     <string name="file_refused">Rifiutato</string>
     <string name="file_refused_there">Il computer non ha accettato il file. Controlla Coy sul computer, poi invialo di nuovo.</string>
+    <string name="file_renamed">Rinominato</string>
     <string name="file_send_now">Invia ora con i dati mobili</string>
     <string name="file_send_wifi">Con il Wi-Fi</string>
     <string name="file_sends_wifi">Verrà inviato con il Wi-Fi</string>
@@ -1093,13 +1104,9 @@
         <item quantity="many">%1$d di file ricevuti</item>
         <item quantity="other">%1$d file ricevuti</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="one">%1$d file modificato</item>
-        <item quantity="many">%1$d file modificati</item>
-        <item quantity="other">%1$d file modificati</item>
-    </plurals>
     <string name="files_coming">Ricezione</string>
     <string name="files_going">Invio</string>
+    <string name="files_left_out">Altri %1$d file non vengono mostrati.</string>
     <string name="files_none">Ancora nessun file</string>
     <string name="files_none_how">Qui compaiono i file inviati dal computer e quelli che condividi con Coy.</string>
     <string name="files_of_computer">Ricevuti e inviati</string>
@@ -1126,6 +1133,33 @@
     <string name="go_on_again">Riprova</string>
     <string name="go_on_other">Continua con un altro modello</string>
     <string name="go_on_reset">Continua quando il limite si azzera</string>
+    <string name="goal">Obiettivo</string>
+    <string name="goal_active">In corso</string>
+    <string name="goal_asks">In attesa della tua risposta</string>
+    <string name="goal_blocked">Abbandonato</string>
+    <string name="goal_edit">Modifica obiettivo</string>
+    <string name="goal_end">Termina obiettivo</string>
+    <string name="goal_end_what">L’agente si ferma e la sessione non ha più un obiettivo. Ciò che è stato fatto resta.</string>
+    <string name="goal_example">Per esempio: tutti i test passano e la pagina si carica in meno di un secondo.</string>
+    <string name="goal_go_on">Continua</string>
+    <string name="goal_keep_on">Continua a lavorare per raggiungere l’obiettivo.</string>
+    <string name="goal_limit">Tempo massimo</string>
+    <string name="goal_more_time">Aumenta il tempo per riprendere.</string>
+    <string name="goal_no_limit">Nessun limite</string>
+    <string name="goal_out_of_time">Tempo scaduto</string>
+    <string name="goal_out_of_usage">Limite di utilizzo del provider raggiunto</string>
+    <string name="goal_pause">Pausa</string>
+    <string name="goal_paused">In pausa</string>
+    <string name="goal_put_away">Chiudi obiettivo</string>
+    <string name="goal_reached">Raggiunto</string>
+    <string name="goal_refused">Impossibile aggiornare l’obiettivo.</string>
+    <string name="goal_resume">Riprendi</string>
+    <string name="goal_set">Imposta un obiettivo</string>
+    <string name="goal_start">Avvia obiettivo</string>
+    <string name="goal_still">In attesa del tuo messaggio</string>
+    <string name="goal_too_long">L’obiettivo supera il limite di %1$s caratteri.</string>
+    <string name="goal_turns">Turni: %1$s</string>
+    <string name="goal_what">L’agente continua un turno dopo l’altro finché non raggiunge l’obiettivo, si arrende o scade il tempo. Più tempo impiega, più token consuma.</string>
     <string name="goes_on_at">Ripresa: %1$s</string>
     <string name="goes_on_day">Ripresa: %1$s, %2$s</string>
     <string name="goes_on_tomorrow">Ripresa domani: %1$s</string>
@@ -1199,9 +1233,12 @@
     <string name="network_request">Richiesta di rete</string>
     <string name="new_task">Nuova attività</string>
     <string name="no">No</string>
+    <string name="no_changes">Nessuna modifica</string>
     <string name="no_longer_there">Non esiste più.</string>
     <string name="no_network">Il telefono non è connesso alla rete</string>
     <string name="no_project">Nessun progetto</string>
+    <string name="no_project_changes">Nessuna modifica in questo progetto.</string>
+    <string name="no_repository">non è un repository Git</string>
     <string name="no_skills">Nessuna skill attiva.</string>
     <string name="no_such_file">Nessun file corrispondente.</string>
     <string name="no_such_skill">Nessuna skill corrispondente.</string>
@@ -1303,6 +1340,7 @@
         <item quantity="many">Restano %1$d di domande senza risposta. Deciderà l’agente.</item>
         <item quantity="other">Restano %1$d domande senza risposta. Deciderà l’agente.</item>
     </plurals>
+    <string name="reapply">Riapplica</string>
     <string name="reason_hint">Motivo da comunicare all’agente</string>
     <string name="receive_always">Sempre</string>
     <string name="receive_always_why">Nessun file viene ricevuto senza il tuo consenso.</string>
@@ -1438,6 +1476,7 @@
     <string name="try_again">Riprova</string>
     <string name="turn_cancelled">Annullato</string>
     <string name="turn_cancelled_after">Annullato dopo %1$s</string>
+    <string name="turn_changes_gone">Le modifiche di questo turno non sono più disponibili.</string>
     <string name="turn_complete">Completa</string>
     <string name="turn_worked">Ha lavorato per %1$s</string>
     <string name="typed_answer">Risposta</string>
@@ -1445,6 +1484,8 @@
     <string name="ultracode_does">Il modello può suddividere un’attività impegnativa tra molti agenti che lavorano in parallelo. Questo richiede molti più token.</string>
     <string name="unarchive">Disarchivia</string>
     <string name="undo">Annulla</string>
+    <string name="undo_changes">Annulla</string>
+    <string name="undone">Annullato</string>
     <string name="unlock">Sblocca</string>
     <string name="unreachable_why">Verifica che il computer sia acceso. Per connetterti da un’altra rete, apri Impostazioni › Telefono in Coy sul computer e attiva «Connessione da altre reti». Poi apri questa app una volta sulla stessa rete Wi-Fi del computer.</string>
     <string name="use_of_computer">Uso di schermo, mouse e tastiera</string>

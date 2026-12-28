@@ -45,9 +45,13 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SkillName as ModelSkillName
+import dev.dkk115.coy.model.UndoTold as ModelUndoTold
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -736,6 +740,16 @@ class Cores(
 
     /** Tasks of a computer in which [words] were said, the best first. */
     suspend fun search(computer: String, words: String): List<FoundTask> = asking { connection(computer).search(words).map { it.toModel(computer) } }
+
+    /** What has changed in the project of [ref] since its last commit; null without a project, and where it is no repository. */
+    suspend fun projectChanges(ref: SessionRef): ModelProjectChanges? = asking { connection(ref.computer).projectChanges(ref.session)?.toModel() }
+
+    /** The lines that have changed in the file at [path]; null where they cannot be shown. */
+    suspend fun changeOf(of: ModelChangesOf, path: String): ModelChange? = asking { connection(of.ref.computer).changeOf(of.toCore(), path)?.toModel() }
+
+    /** Takes back what a turn did to files, or does it [again]. */
+    suspend fun undoChanges(ref: SessionRef, checkpoint: String, again: Boolean): ModelUndoTold =
+        asking { connection(ref.computer).undoChanges(ref.session, checkpoint, again).toModel() }
 
     /** The skills that a message can name [here]. */
     suspend fun skills(computer: String, here: ModelHere): List<ModelSkillName> = asking {

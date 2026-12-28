@@ -97,6 +97,8 @@ class RealCoreTest {
             }
             Thread.sleep(20)
             ShadowSystemClock.advanceBy(Duration.ofMillis(20))
+            // What waits for a moment on the screen has a clock of its own.
+            rule.mainClock.advanceTimeBy(20)
             settle()
         }
     }
@@ -143,6 +145,10 @@ class RealCoreTest {
         receive(shared)
         fromTheAgent(shared)
         send()
+        // From the files of the computer to the first page.
+        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
+        until("the first page") { offers("새 작업") }
+        change()
         begin()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
@@ -292,8 +298,6 @@ class RealCoreTest {
             app.attaching.files(Slot.Task, listOf(FakeSource.of(plan)), metered = true)
             app.attaching.pictures(Slot.Task, listOf(FakeSource.of(photo)))
         }
-        // From the files of the computer to the first page.
-        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         until("both in the field") { rule.onAllNodesWithText("plan.txt").fetchSemanticsNodes().isNotEmpty() && picked()?.state == Inside.State.Ready }
         name()
         rule.onNodeWithContentDescription("새 작업").performTextInput("살펴봐 주세요")
@@ -356,15 +360,8 @@ class RealCoreTest {
 
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()
 
-    /** The other model of the provider, and ultracode. */
     /** A file of the project and a skill are named in the text, and another folder has other files. */
     private fun name() {
-        val folder = { name: String ->
-            rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).onFirst().performClick()
-            until("the folders") { rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
-            rule.onAllNodesWithText(name).onLast().performClick()
-            settle()
-        }
         val text = { app.drafts.task().text.toString() }
         rule.onNodeWithContentDescription("새 작업").performClick()
         folder("work")
@@ -384,6 +381,61 @@ class RealCoreTest {
         folder("프로젝트 없음")
     }
 
+    private fun folder(name: String) {
+        until("the choice of a folder") { rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).onFirst().performClick()
+        until("the folders") { rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText(name).onLast().performClick()
+        settle()
+    }
+
+    /** The agent changes a file of the project. The person sees which lines, in the turn and in the project, and takes the turn's back. */
+    private fun change() {
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Write it 고쳐 주세요")
+        settle()
+        rule.onNodeWithContentDescription("시작").performClick()
+        until("the request") { shows("허용") }
+        picture("change-asked")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("허용").performTouchInput { click() }
+        until("the end of the turn") { shows("1개 파일 변경됨") }
+        rule.onNodeWithText("1개 파일 변경됨").performScrollTo().performClick()
+        until("the file") { shows("설계 문서.md") }
+        rule.onNodeWithText("설계 문서.md").performClick()
+        until("its lines") { shows("# 새 설계") }
+        picture("changes-turn")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        until("the conversation") { offers("더 보기") }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("변경 사항").performClick()
+        until("the project") { shows("main") && shows("설계 문서.md") }
+        rule.onNodeWithText("설계 문서.md").performClick()
+        until("its lines there") { shows("# 새 설계") }
+        picture("changes-project")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        rule.onNodeWithText("1개 파일 변경됨").performScrollTo().performClick()
+        settle()
+        rule.onNodeWithText("되돌리기").performClick()
+        until("the way there again") { shows("다시 적용") }
+        picture("changes-undone")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("변경 사항").performClick()
+        until("nothing that is left of it") { shows("변경 사항 없음") }
+        repeat(2) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
+    }
+
+    /** The other model of the provider, and ultracode. */
     private fun choose() {
         until("the model") { offers("사용할 모델") }
         rule.onAllNodesWithContentDescription("사용할 모델", substring = true).onFirst().performClick()

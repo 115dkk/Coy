@@ -52,7 +52,14 @@
     <string name="camera">相机</string>
     <string name="camera_settings">请在手机设置中允许 Coy 使用相机</string>
     <string name="cancel">取消</string>
+    <string name="change_binary">这是二进制文件，无法显示更改。</string>
     <string name="change_cut">更改内容过长，仅显示一部分。其余内容请在电脑上查看。</string>
+    <string name="change_too_large">这项更改太大，无法在这里显示。</string>
+    <plurals name="changed_files">
+        <item quantity="other">%1$d 个文件已更改</item>
+    </plurals>
+    <string name="changes">更改</string>
+    <string name="changes_unread">无法读取更改内容。</string>
     <string name="channel_came">已接收的文件</string>
     <string name="channel_ended">已完成的任务</string>
     <string name="channel_failed">失败的任务</string>
@@ -469,7 +476,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">在你难以做决定或遇到没人能解释的错误时提供建议。不会修改文件。</string>
     <string name="core_go_on_as_usual">照常继续</string>
-    <string name="core_goal">目标</string>
     <string name="core_guide">脚本编写指南</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">引导完成首次设置并讲解 Coy 的概念。</string>
     <string name="core_hand_off">交给用户</string>
@@ -968,6 +974,7 @@
     <string name="enter_secret">输入机密值</string>
     <string name="failed">失败</string>
     <string name="file">文件</string>
+    <string name="file_added">已添加</string>
     <string name="file_amount">%1$s / %2$s</string>
     <string name="file_ask">要从电脑接收吗？</string>
     <string name="file_ask_mobile">要使用移动数据接收吗？</string>
@@ -979,6 +986,7 @@
     <string name="file_changed_here">文件在发送后被修改。请重新发送。</string>
     <string name="file_changed_there">文件在电脑上被修改。请从电脑重新发送。</string>
     <string name="file_choices">此文件的更多操作</string>
+    <string name="file_deleted">已删除</string>
     <string name="file_folder">打开文件夹</string>
     <string name="file_from">来自 %1$s</string>
     <string name="file_from_agent">由电脑上的代理发送</string>
@@ -1007,6 +1015,7 @@
     <string name="file_protocol">传输未能完成。请确认此应用和电脑上的 Coy 均为最新版本，然后重试。</string>
     <string name="file_refused">已拒绝</string>
     <string name="file_refused_there">电脑未接受该文件。请检查电脑上的 Coy，然后重新发送。</string>
+    <string name="file_renamed">已重命名</string>
     <string name="file_send_now">立即使用移动数据发送</string>
     <string name="file_send_wifi">通过 Wi-Fi 发送</string>
     <string name="file_sends_wifi">连接 Wi-Fi 后发送</string>
@@ -1031,11 +1040,9 @@
     <plurals name="files_came">
         <item quantity="other">已接收 %1$d 个文件</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="other">已更改 %1$d 个文件</item>
-    </plurals>
     <string name="files_coming">正在接收</string>
     <string name="files_going">正在发送</string>
+    <string name="files_left_out">还有 %1$d 个文件未显示。</string>
     <string name="files_none">暂无文件</string>
     <string name="files_none_how">电脑发来的文件和你分享给 Coy 的文件会显示在这里。</string>
     <string name="files_of_computer">已接收和已发送</string>
@@ -1062,6 +1069,33 @@
     <string name="go_on_again">重试</string>
     <string name="go_on_other">使用其他模型继续</string>
     <string name="go_on_reset">额度重置后继续</string>
+    <string name="goal">目标</string>
+    <string name="goal_active">进行中</string>
+    <string name="goal_asks">等待回答</string>
+    <string name="goal_blocked">未能达成，已停止</string>
+    <string name="goal_edit">编辑目标</string>
+    <string name="goal_end">结束目标</string>
+    <string name="goal_end_what">代理会停止工作，此会话的目标会被移除。已完成的工作会保留。</string>
+    <string name="goal_example">例如：所有测试均通过，页面加载时间不到 1 秒。</string>
+    <string name="goal_go_on">继续</string>
+    <string name="goal_keep_on">请继续朝目标推进。</string>
+    <string name="goal_limit">时限</string>
+    <string name="goal_more_time">延长时限后，代理会继续工作。</string>
+    <string name="goal_no_limit">不限</string>
+    <string name="goal_out_of_time">已超时</string>
+    <string name="goal_out_of_usage">已达到提供商用量上限</string>
+    <string name="goal_pause">暂停</string>
+    <string name="goal_paused">已暂停</string>
+    <string name="goal_put_away">关闭目标</string>
+    <string name="goal_reached">已达成</string>
+    <string name="goal_refused">无法更新目标。</string>
+    <string name="goal_resume">继续</string>
+    <string name="goal_set">设定目标</string>
+    <string name="goal_start">开始执行目标</string>
+    <string name="goal_still">已暂停，等待你发送消息</string>
+    <string name="goal_too_long">目标超过 %1$s 个字符。</string>
+    <string name="goal_turns">轮次：%1$s</string>
+    <string name="goal_what">代理会一轮轮地工作，直到达成目标、放弃或超时。用时越长，消耗的 Token 越多。</string>
     <string name="goes_on_at">将于 %1$s 继续</string>
     <string name="goes_on_day">将于 %1$s %2$s 继续</string>
     <string name="goes_on_tomorrow">将于明天 %1$s 继续</string>
@@ -1131,9 +1165,12 @@
     <string name="network_request">网络请求</string>
     <string name="new_task">新建任务</string>
     <string name="no">否</string>
+    <string name="no_changes">无更改</string>
     <string name="no_longer_there">该项目已不存在。</string>
     <string name="no_network">手机未连接到网络</string>
     <string name="no_project">无项目</string>
+    <string name="no_project_changes">此项目没有更改。</string>
+    <string name="no_repository">不是 Git 仓库</string>
     <string name="no_skills">没有已开启的技能。</string>
     <string name="no_such_file">没有匹配的文件。</string>
     <string name="no_such_skill">没有匹配的技能。</string>
@@ -1231,6 +1268,7 @@
     <plurals name="questions_left">
         <item quantity="other">还有 %1$d 个问题未回答，代理会自行决定。</item>
     </plurals>
+    <string name="reapply">重新应用</string>
     <string name="reason_hint">告诉代理拒绝的原因</string>
     <string name="receive_always">始终</string>
     <string name="receive_always_why">未经你确认，不会接收任何文件。</string>
@@ -1356,6 +1394,7 @@
     <string name="try_again">再试一次</string>
     <string name="turn_cancelled">已取消</string>
     <string name="turn_cancelled_after">%1$s 后取消</string>
+    <string name="turn_changes_gone">本轮对话的更改记录已不再保留。</string>
     <string name="turn_complete">完成</string>
     <string name="turn_worked">工作了 %1$s</string>
     <string name="typed_answer">回答</string>
@@ -1363,6 +1402,8 @@
     <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
     <string name="unarchive">取消归档</string>
     <string name="undo">撤销</string>
+    <string name="undo_changes">撤销</string>
+    <string name="undone">已撤销</string>
     <string name="unlock">解锁</string>
     <string name="unreachable_why">请确认电脑已开机。要从其他网络连接，请在电脑上的 Coy 中打开“设置” › “手机”，然后开启“允许从其他网络连接”。然后让手机和电脑连上同一个 Wi-Fi 网络，再打开一次此应用。</string>
     <string name="use_of_computer">使用屏幕、鼠标和键盘</string>

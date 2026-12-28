@@ -52,7 +52,15 @@
     <string name="camera">Camera</string>
     <string name="camera_settings">Allow the camera for Coy in your phone’s settings</string>
     <string name="cancel">Cancel</string>
+    <string name="change_binary">Binary file. Its changes cannot be shown.</string>
     <string name="change_cut">The change is too long to be shown whole. See the rest on the computer.</string>
+    <string name="change_too_large">This change is too large to display here.</string>
+    <plurals name="changed_files">
+        <item quantity="one">%1$d file changed</item>
+        <item quantity="other">%1$d files changed</item>
+    </plurals>
+    <string name="changes">Changes</string>
+    <string name="changes_unread">The Changes read failed.</string>
     <string name="channel_came">Received files</string>
     <string name="channel_ended">Finished tasks</string>
     <string name="channel_failed">Failed tasks</string>
@@ -497,7 +505,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">Gives advice on hard decisions and on bugs nobody can explain. It does not edit files.</string>
     <string name="core_go_on_as_usual">Go on as usual</string>
-    <string name="core_goal">Goal</string>
     <string name="core_guide">Guide</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">Guide first setup and explain Coy concepts.</string>
     <string name="core_hand_off">Hand off to user</string>
@@ -997,6 +1004,7 @@
     <string name="enter_secret">Enter a secret</string>
     <string name="failed">Failed</string>
     <string name="file">File</string>
+    <string name="file_added">Added</string>
     <string name="file_amount">%1$s of %2$s</string>
     <string name="file_ask">Receive from the computer?</string>
     <string name="file_ask_mobile">Receive over mobile data?</string>
@@ -1008,6 +1016,7 @@
     <string name="file_changed_here">The file was changed after you sent it. Send it again.</string>
     <string name="file_changed_there">The file was changed on the computer. Send it again from there.</string>
     <string name="file_choices">More for this file</string>
+    <string name="file_deleted">Deleted</string>
     <string name="file_folder">Open folder</string>
     <string name="file_from">Sent from %1$s</string>
     <string name="file_from_agent">Sent by an agent on the computer</string>
@@ -1036,6 +1045,7 @@
     <string name="file_protocol">The transfer couldn’t be finished. Check that this app and Coy on the computer are up to date, then try again.</string>
     <string name="file_refused">Declined</string>
     <string name="file_refused_there">The computer didn’t accept the file. Check Coy on the computer, then send it again.</string>
+    <string name="file_renamed">Renamed</string>
     <string name="file_send_now">Send now over mobile data</string>
     <string name="file_send_wifi">On Wi-Fi</string>
     <string name="file_sends_wifi">Will be sent on Wi-Fi</string>
@@ -1062,12 +1072,9 @@
         <item quantity="one">%1$d file received</item>
         <item quantity="other">%1$d files received</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="one">%1$d file changed</item>
-        <item quantity="other">%1$d files changed</item>
-    </plurals>
     <string name="files_coming">Receiving</string>
     <string name="files_going">Sending</string>
+    <string name="files_left_out">%1$d more files are not shown.</string>
     <string name="files_none">No files yet</string>
     <string name="files_none_how">Files that the computer sends and files that you share with Coy appear here.</string>
     <string name="files_of_computer">Received and sent</string>
@@ -1094,6 +1101,33 @@
     <string name="go_on_again">Retry</string>
     <string name="go_on_other">Continue in another model</string>
     <string name="go_on_reset">Continue when the limit resets</string>
+    <string name="goal">Goal</string>
+    <string name="goal_active">In progress</string>
+    <string name="goal_asks">Waiting for your answer</string>
+    <string name="goal_blocked">Given up</string>
+    <string name="goal_edit">Edit goal</string>
+    <string name="goal_end">End goal</string>
+    <string name="goal_end_what">The agent stops, and the session has no goal any more. What was done so far stays.</string>
+    <string name="goal_example">For example: all tests pass and the page loads in under a second.</string>
+    <string name="goal_go_on">Continue</string>
+    <string name="goal_keep_on">Keep working towards the goal.</string>
+    <string name="goal_limit">At most</string>
+    <string name="goal_more_time">Give it more time and it goes on.</string>
+    <string name="goal_no_limit">No limit</string>
+    <string name="goal_out_of_time">Its time is used up</string>
+    <string name="goal_out_of_usage">Provider usage limit reached</string>
+    <string name="goal_pause">Pause</string>
+    <string name="goal_paused">Paused</string>
+    <string name="goal_put_away">Dismiss goal</string>
+    <string name="goal_reached">Reached</string>
+    <string name="goal_refused">Goal could not be updated.</string>
+    <string name="goal_resume">Resume</string>
+    <string name="goal_set">Set a goal</string>
+    <string name="goal_start">Start goal</string>
+    <string name="goal_still">Stands still until you write</string>
+    <string name="goal_too_long">The goal is longer than %1$s characters.</string>
+    <string name="goal_turns">Turns: %1$s</string>
+    <string name="goal_what">The agent goes on turn after turn until this is true, it gives up, or the time is used up. It uses more tokens the longer it takes.</string>
     <string name="goes_on_at">Continues at %1$s</string>
     <string name="goes_on_day">Continues %1$s at %2$s</string>
     <string name="goes_on_tomorrow">Continues tomorrow at %1$s</string>
@@ -1165,9 +1199,12 @@
     <string name="network_request">Network request</string>
     <string name="new_task">New task</string>
     <string name="no">No</string>
+    <string name="no_changes">No changes</string>
     <string name="no_longer_there">It is not there any more.</string>
     <string name="no_network">This phone has no network connection</string>
     <string name="no_project">No project</string>
+    <string name="no_project_changes">No changes in this project.</string>
+    <string name="no_repository">not a Git repository</string>
     <string name="no_skills">No skills are on.</string>
     <string name="no_such_file">No matching files.</string>
     <string name="no_such_skill">No matching skills.</string>
@@ -1267,6 +1304,7 @@
         <item quantity="one">The agent decides the question you leave open.</item>
         <item quantity="other">The agent decides the %1$d questions you leave open.</item>
     </plurals>
+    <string name="reapply">Reapply</string>
     <string name="reason_hint">What the agent should know</string>
     <string name="receive_always">Always</string>
     <string name="receive_always_why">No file is received before you agree.</string>
@@ -1397,6 +1435,7 @@
     <string name="try_again">Try again</string>
     <string name="turn_cancelled">Cancelled</string>
     <string name="turn_cancelled_after">Cancelled after %1$s</string>
+    <string name="turn_changes_gone">What this turn changed is no longer kept.</string>
     <string name="turn_complete">Complete</string>
     <string name="turn_worked">Worked for %1$s</string>
     <string name="typed_answer">Answer</string>
@@ -1404,6 +1443,8 @@
     <string name="ultracode_does">The model can hand a large task to many agents that work at the same time. This uses many more tokens.</string>
     <string name="unarchive">Unarchive</string>
     <string name="undo">Undo</string>
+    <string name="undo_changes">Undo</string>
+    <string name="undone">Undone</string>
     <string name="unlock">Unlock</string>
     <string name="unreachable_why">Check that the computer is on. To connect from another network, open Settings › Phone in Coy on the computer and turn on “Connect from other networks”. Then open this app once in the same Wi-Fi.</string>
     <string name="use_of_computer">Use of the screen, mouse and keyboard</string>

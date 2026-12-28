@@ -3,8 +3,10 @@ package dev.dkk115.coy.ui
 import dev.dkk115.coy.core.AgentSteps
 import dev.dkk115.coy.core.AmountKind
 import dev.dkk115.coy.core.Attachment
+import dev.dkk115.coy.core.Became
 import dev.dkk115.coy.core.Change
 import dev.dkk115.coy.core.ChangeLine
+import dev.dkk115.coy.core.ChangedFile
 import dev.dkk115.coy.core.Closing
 import dev.dkk115.coy.core.ContextSize
 import dev.dkk115.coy.core.ContextUse
@@ -52,6 +54,7 @@ import dev.dkk115.coy.core.StepState
 import dev.dkk115.coy.core.Steps
 import dev.dkk115.coy.core.StepsPace
 import dev.dkk115.coy.core.ToolState
+import dev.dkk115.coy.core.TurnChanges
 import dev.dkk115.coy.core.UsedUp
 import dev.dkk115.coy.core.Verdict
 import dev.dkk115.coy.core.WaitingMessage
@@ -607,7 +610,18 @@ class Shown(internal val korean: Boolean) {
     )
 
     private fun end(id: String, ending: Ending = Ending.DONE, ms: Long = 134_000, files: Int = 0, failure: Failure? = null) =
-        RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, files.toUInt(), failure))
+        RowItem(id, NOW - 2 * MINUTE, RowContent.TurnEnd(ending, ms.toULong(), null, turnChanges.takeIf { files > 0 }, failure))
+
+    private val turnChanges =
+        TurnChanges(
+            "c1",
+            listOf(
+                ChangedFile("scripts/release-notes.mjs", null, Became.CHANGED, 34u, 6u, false, false),
+                ChangedFile("docs/releases/2026/v1.4.0-pre.3.ko.md", null, Became.ADDED, 58u, 0u, false, false),
+            ),
+            canUndo = true,
+            canReapply = false,
+        )
 
     private fun state(working: Boolean = false, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList(), runs: List<Run> = emptyList()) =
         ConversationState(sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, runs)

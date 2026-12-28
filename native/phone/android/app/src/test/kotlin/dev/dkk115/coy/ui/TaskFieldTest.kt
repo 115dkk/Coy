@@ -137,6 +137,21 @@ class TaskFieldTest {
     }
 
     @Test
+    fun `whoever comes back and types at once has what is chosen for a task`() {
+        for (wait in listOf(0L, 50L, 150L, 250L, 400L)) {
+            rule.onNodeWithText("Session 2").performTouchInput { click() }
+            until("the conversation") { offers("Message") }
+            settle()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.mainClock.advanceTimeBy(wait)
+            until("the field") { offers("New task") }
+            write()
+            assertTrue("after $wait ms", offers("Folder to work in"))
+            keyboard(0)
+        }
+    }
+
+    @Test
     fun `a folder is chosen from a list, for which the keyboard goes and comes back`() {
         write("Build it")
         press("Folder to work in, No project")

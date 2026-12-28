@@ -199,6 +199,8 @@ data class TalkActions(
     val stopRun: (String) -> Unit = {},
     /** Puts the conversation away, under its title, and leaves it. */
     val archive: (String) -> Unit = {},
+    /** Shows what a turn changed, by its checkpoint; null: what has changed in the project. */
+    val changes: (String?) -> Unit = {},
     val rename: (String) -> Unit = {},
 )
 
@@ -282,6 +284,7 @@ fun ConversationScreen(
                     UsageRing(about?.use, about?.plan, look)
                     val further =
                         listOfNotNull(
+                            Further(text(R.string.changes), Icons.Changes) { actions.changes(null) }.takeIf { talk.folder != null && there },
                             Further(text(R.string.rename_task), Icons.Pen) { renames = true }.takeIf { talk.listed && there },
                             Further(text(R.string.archive), Icons.Archive) { actions.archive(talk.title) }.takeIf { talk.done },
                         )
@@ -396,7 +399,15 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             if (cell is Cell.Sent) {
                 SentCard(cell.sent, talk.sent, talk.computer?.there == true, actions.sent, place.calmTaps(list))
             } else {
-                CellView(cell, talk.computer?.id.orEmpty(), onStep, actions.open, place, ways.takeIf { cell.key == on?.row })
+                CellView(
+                    cell,
+                    talk.computer?.id.orEmpty(),
+                    onStep,
+                    actions.open,
+                    place,
+                    ways.takeIf { cell.key == on?.row },
+                    actions.changes,
+                )
             }
         }
         itemsIndexed(talk.outgoing, key = { _, one -> "outgoing/${one.id}" }) { place, one ->

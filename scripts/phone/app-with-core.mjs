@@ -6,7 +6,7 @@
 //   each way and one comes from the agent, and at the end the core throws the phone out. The script plays the pairing screen, as the program
 //   that the core starts for it.
 //   The library: cargo build -p coy-phone --lib in native/phone. ANDROID_HOME as for every build of the app.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
@@ -30,7 +30,7 @@ const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'native
 
 /**
  * A model that sets itself steps and runs a command when it is asked to build, and leaves two of the steps undone. When it is asked to send, it
- * sends the phone two files, one of them not there.
+ * sends the phone two files, one of them not there. When it is asked to write, it changes a file of the project.
  */
 async function model(request, response) {
   let body = '';
@@ -63,6 +63,10 @@ async function model(request, response) {
     use('todo', { op: 'set', items: ['명령 실행하기', '결과 알리기', '정리하기'] });
   else if (tools?.length && made === 1 && asked.includes('Build')) use('shell', { command: 'echo made' });
   else if (tools?.length && made === 2 && asked.includes('Build')) use('todo', { op: 'advance' });
+  else if (begins && asked.includes('Write'))
+    use('apply_patch', {
+      patch: '*** Begin Patch\n*** Update File: docs/설계 문서.md\n@@\n-# 설계\n+# 새 설계\n+새 줄\n*** End Patch',
+    });
   else if (begins && asked.includes('Send'))
     use('send_to_phone', { paths: ['report.pdf', 'gone.txt'].map((name) => join(meeting, name)) });
   else {
@@ -178,10 +182,14 @@ try {
   const { id } = await core.call('account/saveCustomProvider', { input: { ...provider, baseURL } });
   await core.call('config/completeOnboarding', { payload: {} });
   await core.call('route/set', { route: { provider: id, model: 'm', keepMainModel: false } });
-  // A project with a file that a message can name.
+  // A project with a file that a message can name, and a commit to tell changes from.
   const work = join(root, 'work');
   mkdirSync(join(work, 'docs'), { recursive: true });
   writeFileSync(join(work, 'docs', '설계 문서.md'), '# 설계');
+  const git = (...args) => execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args]);
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-q', '-m', 'Begin');
   await core.call('project/create', { path: work });
   let leaving;
   if (values.pair) {

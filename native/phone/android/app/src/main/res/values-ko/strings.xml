@@ -52,7 +52,14 @@
     <string name="camera">카메라</string>
     <string name="camera_settings">휴대폰 설정에서 Coy의 카메라 권한을 허용하세요</string>
     <string name="cancel">취소</string>
+    <string name="change_binary">바이너리 파일이라 변경 내용을 표시할 수 없습니다.</string>
     <string name="change_cut">변경 내용이 길어서 일부만 표시합니다. 나머지는 컴퓨터에서 확인하세요.</string>
+    <string name="change_too_large">변경 내용이 너무 커서 여기에 표시할 수 없습니다.</string>
+    <plurals name="changed_files">
+        <item quantity="other">%1$d개 파일 변경됨</item>
+    </plurals>
+    <string name="changes">변경 사항</string>
+    <string name="changes_unread">변경 사항을 읽지 못했습니다.</string>
     <string name="channel_came">받은 파일</string>
     <string name="channel_ended">끝난 작업</string>
     <string name="channel_failed">실패한 작업</string>
@@ -469,7 +476,6 @@
     <string name="core_github">GitHub</string>
     <string name="core_gives_advice_on_hard_decisions_and_on_bugs_nobody">결정하기 어려운 문제나 원인을 알 수 없는 버그에 대해 조언합니다. 파일은 수정하지 않습니다.</string>
     <string name="core_go_on_as_usual">평소대로 진행</string>
-    <string name="core_goal">목표</string>
     <string name="core_guide">안내서</string>
     <string name="core_guide_first_setup_and_explain_coy_concepts">첫 설정을 안내하고 Coy 개념을 설명합니다.</string>
     <string name="core_hand_off">사용자에게 넘기기</string>
@@ -968,6 +974,7 @@
     <string name="enter_secret">비밀 값 입력</string>
     <string name="failed">실패</string>
     <string name="file">파일</string>
+    <string name="file_added">추가됨</string>
     <string name="file_amount">%2$s 중 %1$s</string>
     <string name="file_ask">컴퓨터에서 보낸 파일을 받을까요?</string>
     <string name="file_ask_mobile">모바일 데이터로 받을까요?</string>
@@ -979,6 +986,7 @@
     <string name="file_changed_here">보낸 뒤에 파일이 바뀌었습니다. 다시 보내세요.</string>
     <string name="file_changed_there">컴퓨터에서 파일이 바뀌었습니다. 컴퓨터에서 다시 보내세요.</string>
     <string name="file_choices">이 파일의 다른 작업</string>
+    <string name="file_deleted">삭제됨</string>
     <string name="file_folder">폴더 열기</string>
     <string name="file_from">%1$s에서 보냈습니다</string>
     <string name="file_from_agent">컴퓨터의 에이전트가 보냈습니다</string>
@@ -1007,6 +1015,7 @@
     <string name="file_protocol">전송을 마치지 못했습니다. 이 앱과 컴퓨터의 Coy가 최신 버전인지 확인한 뒤 다시 시도하세요.</string>
     <string name="file_refused">거부함</string>
     <string name="file_refused_there">컴퓨터에서 파일을 받지 않았습니다. 컴퓨터의 Coy를 확인한 뒤 다시 보내세요.</string>
+    <string name="file_renamed">이름이 변경됨</string>
     <string name="file_send_now">모바일 데이터로 지금 보내기</string>
     <string name="file_send_wifi">Wi-Fi에서 보내기</string>
     <string name="file_sends_wifi">Wi-Fi에 연결되면 보냅니다</string>
@@ -1031,11 +1040,9 @@
     <plurals name="files_came">
         <item quantity="other">파일 %1$d개를 받았습니다</item>
     </plurals>
-    <plurals name="files_changed">
-        <item quantity="other">파일 %1$d개 변경됨</item>
-    </plurals>
     <string name="files_coming">받는 중</string>
     <string name="files_going">보내는 중</string>
+    <string name="files_left_out">파일 %1$d개는 표시하지 않았습니다.</string>
     <string name="files_none">주고받은 파일이 없습니다</string>
     <string name="files_none_how">컴퓨터에서 보낸 파일과 Coy로 공유한 파일이 여기에 표시됩니다.</string>
     <string name="files_of_computer">주고받은 파일 보기</string>
@@ -1062,6 +1069,33 @@
     <string name="go_on_again">다시 시도</string>
     <string name="go_on_other">다른 모델로 계속</string>
     <string name="go_on_reset">한도가 풀리면 계속</string>
+    <string name="goal">목표</string>
+    <string name="goal_active">진행 중</string>
+    <string name="goal_asks">답변 대기 중</string>
+    <string name="goal_blocked">이루지 못하고 멈춤</string>
+    <string name="goal_edit">목표 수정</string>
+    <string name="goal_end">목표 끝내기</string>
+    <string name="goal_end_what">에이전트가 멈추고 이 세션의 목표가 사라집니다. 지금까지 한 일은 그대로 남습니다.</string>
+    <string name="goal_example">예: 모든 테스트가 통과하고 페이지가 1초 안에 열린다</string>
+    <string name="goal_go_on">계속</string>
+    <string name="goal_keep_on">목표를 향해 계속 진행해 주세요.</string>
+    <string name="goal_limit">제한 시간</string>
+    <string name="goal_more_time">제한 시간을 늘리면 작업이 이어집니다.</string>
+    <string name="goal_no_limit">제한 없음</string>
+    <string name="goal_out_of_time">제한 시간이 끝남</string>
+    <string name="goal_out_of_usage">프로바이더 사용 한도에 도달했습니다</string>
+    <string name="goal_pause">일시 중지</string>
+    <string name="goal_paused">일시 중지됨</string>
+    <string name="goal_put_away">목표 닫기</string>
+    <string name="goal_reached">목표를 이룸</string>
+    <string name="goal_refused">목표를 변경하지 못했습니다.</string>
+    <string name="goal_resume">재개</string>
+    <string name="goal_set">목표 설정</string>
+    <string name="goal_start">목표 시작</string>
+    <string name="goal_still">메시지를 보낼 때까지 멈춤</string>
+    <string name="goal_too_long">목표가 %1$s자를 넘습니다.</string>
+    <string name="goal_turns">%1$s턴</string>
+    <string name="goal_what">목표를 이루거나, 에이전트가 포기하거나, 제한 시간이 끝날 때까지 작업이 이어집니다. 오래 걸릴수록 토큰을 더 씁니다.</string>
     <string name="goes_on_at">%1$s에 계속 예정</string>
     <string name="goes_on_day">%1$s %2$s에 계속 예정</string>
     <string name="goes_on_tomorrow">내일 %1$s에 계속 예정</string>
@@ -1131,9 +1165,12 @@
     <string name="network_request">네트워크 요청</string>
     <string name="new_task">새 작업</string>
     <string name="no">아니요</string>
+    <string name="no_changes">변경 없음</string>
     <string name="no_longer_there">이미 삭제되었거나 다른 곳으로 옮겨졌습니다.</string>
     <string name="no_network">휴대폰이 네트워크에 연결되어 있지 않습니다</string>
     <string name="no_project">프로젝트 없음</string>
+    <string name="no_project_changes">변경 사항 없음</string>
+    <string name="no_repository">Git 저장소가 아님</string>
     <string name="no_skills">켜진 스킬 없음</string>
     <string name="no_such_file">일치하는 파일 없음</string>
     <string name="no_such_skill">일치하는 스킬 없음</string>
@@ -1231,6 +1268,7 @@
     <plurals name="questions_left">
         <item quantity="other">답하지 않은 질문 %1$d개는 에이전트가 알아서 정합니다.</item>
     </plurals>
+    <string name="reapply">다시 적용</string>
     <string name="reason_hint">에이전트에게 전할 이유</string>
     <string name="receive_always">항상 묻기</string>
     <string name="receive_always_why">확인하기 전에는 파일을 받지 않습니다.</string>
@@ -1356,6 +1394,7 @@
     <string name="try_again">다시 시도</string>
     <string name="turn_cancelled">취소됨</string>
     <string name="turn_cancelled_after">%1$s 작업 후 취소됨</string>
+    <string name="turn_changes_gone">이 턴의 변경 기록이 삭제되어 표시할 수 없습니다.</string>
     <string name="turn_complete">완료</string>
     <string name="turn_worked">%1$s 동안 작업함</string>
     <string name="typed_answer">답변</string>
@@ -1363,6 +1402,8 @@
     <string name="ultracode_does">모델이 큰 작업을 여러 에이전트에 나눠 맡겨 동시에 처리할 수 있습니다. 대신 토큰을 훨씬 많이 사용합니다.</string>
     <string name="unarchive">보관 해제</string>
     <string name="undo">실행 취소</string>
+    <string name="undo_changes">되돌리기</string>
+    <string name="undone">되돌림</string>
     <string name="unlock">잠금 해제</string>
     <string name="unreachable_why">컴퓨터가 켜져 있는지 확인하세요. 다른 네트워크에서 연결하려면 컴퓨터의 Coy에서 설정 › 휴대폰을 열고 ‘다른 네트워크에서도 연결’을 켠 뒤, 같은 Wi-Fi에서 이 앱을 한 번 열어야 합니다.</string>
     <string name="use_of_computer">화면, 마우스, 키보드 사용</string>
