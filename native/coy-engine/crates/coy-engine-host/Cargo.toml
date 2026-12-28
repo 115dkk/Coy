@@ -20,8 +20,8 @@ coy-engine-fence = { path = "../coy-engine-fence" }
 coy-frame-channel.workspace = true
 coy-page-link.workspace = true
 getrandom = "0.4"
-# Its PNG encoder alone, for a page's icon and the self test's first frame.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Icons, screenshots and the self test’s first frame.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 # The core speaks WebSocket. Servo brings this release along for its pages.

@@ -225,12 +225,20 @@ impl Engine for ServoEngine {
 
     fn open(&mut self, url: &Url, tell: Tell) -> Result<ServoPage, EngineError> {
         let seen = Rc::new(Seen { shows: self.shows, tell, ..Seen::default() });
-        let (view, context) = view(&self.servo, &self.scripts, &seen, FIRST, url)?;
+        let scripts = if let Some(install) = seen.tell.installation() {
+            let scripts = Rc::new(UserContentManager::new(&self.servo));
+            scripts.add_script(Rc::new(UserScript::from(MENDS)));
+            scripts.add_script(Rc::new(UserScript::from(install)));
+            scripts
+        } else {
+            self.scripts.clone()
+        };
+        let (view, context) = view(&self.servo, &scripts, &seen, FIRST, url)?;
         view.hide();
         view.set_focused(false);
         self.pages.retain(|page| page.strong_count() > 0);
         self.pages.push(Rc::downgrade(&seen));
-        let (servo, scripts, to) = (self.servo.clone(), self.scripts.clone(), url.clone());
+        let (servo, to) = (self.servo.clone(), url.clone());
         Ok(ServoPage { servo, scripts, view, context, seen, to, percent: 100, shown: false, focused: false, marked: None, times: Timings::default() })
     }
 
@@ -362,6 +370,22 @@ impl ServoPage {
 }
 
 impl Page for ServoPage {
+    fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
+        let seen = Rc::downgrade(&self.seen);
+        self.view.evaluate_javascript(script.servo, move |result| {
+            if let Some(page) = seen.upgrade() {
+                page.tell.told(
+                    id,
+                    match result {
+                        Ok(JSValue::String(text)) => Ok(text),
+                        Ok(_) => Err("the page agent did not return text".into()),
+                        Err(_) => Err("Servo could not evaluate the page script".into()),
+                    },
+                );
+            }
+        });
+    }
+
     fn navigate(&mut self, url: &Url) {
         if self.sets_out(url.clone()) {
             self.view.load(url.clone());
@@ -540,7 +564,8 @@ impl Page for ServoPage {
             self.renew(&empty);
         }
         // What Servo says of a page that is missing is not shown: the desktop has its own words for it.
-        if self.seen.missing.get() || !self.seen.ready.replace(false) {
+        // A still document needs another picture only when the host asks for one.
+        if self.seen.missing.get() || (!self.seen.ready.replace(false) && !self.seen.tell.alone()) {
             self.asks_where();
             return Ok(Painted::Nothing);
         }
@@ -561,8 +586,10 @@ impl Page for ServoPage {
         pixels::swizzle(rgba.as_raw(), bgra);
         self.times.swizzle.add(start.elapsed());
         frames.publish(Damage::default()).map_err(|error| failed("publish")(&error))?;
-        self.seen.scroll.borrow_mut().painted();
-        self.asks_where();
+        if !self.seen.tell.alone() {
+            self.seen.scroll.borrow_mut().painted();
+            self.asks_where();
+        }
         Ok(Painted::Frame)
     }
 
@@ -570,7 +597,13 @@ impl Page for ServoPage {
         // To see whether a load has begun.
         let asked = self.seen.asked.borrow().as_ref().map(|(_, since)| HELD_UP.saturating_sub(since.elapsed()).max(FRAME));
         let asks = self.seen.scroll.borrow().due(Instant::now()).map(|wait| wait.max(FRAME));
-        if self.seen.moves.get() { Some(FRAME) } else { asked.into_iter().chain(asks).min() }
+        if self.seen.moves.get() {
+            Some(FRAME)
+        } else if self.seen.tell.alone() {
+            None
+        } else {
+            asked.into_iter().chain(asks).min()
+        }
     }
 }
 
@@ -826,6 +859,7 @@ impl WebViewDelegate for Seen {
 
     fn notify_history_changed(&self, view: WebView, entries: Vec<Url>, current: usize) {
         let loaded = self.begun.take().is_some();
+        self.tell.document(loaded);
         let missing = self.gaps.borrow_mut().at(current, entries.len(), loaded, failure_of(view.id()));
         if self.missing.replace(missing.is_some()) {
             // What was painted meanwhile was passed over.

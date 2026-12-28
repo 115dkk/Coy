@@ -12,7 +12,10 @@ use sha2::{Digest, Sha256};
 use crate::link::Link;
 
 macro_rules! app {
-    ($($file:literal),+ $(,)?) => { &[$(($file, include_bytes!(concat!("../app/", $file)) as &[u8])),+] };
+    ($($file:literal),+ $(,)?) => { &[
+        ("actors/page-agent.js", include_bytes!("../../../../page-agent/page-agent.js") as &[u8]),
+        $(($file, include_bytes!(concat!("../app/", $file)) as &[u8])),+
+    ] };
 }
 const APP: &[(&str, &[u8])] = app![
     "application.ini",

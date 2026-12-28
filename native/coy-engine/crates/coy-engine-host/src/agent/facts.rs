@@ -1,0 +1,233 @@
+//! State visible to the runner, without the desktop's history or the contents of a picker.
+use super::*;
+use coy_frame_channel::InputEvent;
+use coy_page_link::{Dialog, Facts, ToDesktop, ToEngine};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn millis() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+impl Agent {
+    pub fn new(id: &str, facts: &Facts) -> Self {
+        let mut state = Self {
+            facts: json!({"pageId":id,"seq":0,"documentId":format!("{id}:0"),"loadId":format!("{id}:0"),
+                "url":facts.url,"title":facts.title,"loading":facts.loading,"mainFrameLoading":facts.loading,
+                "alive":true,"crashed":false,"background":false,"visible":true,"zoom":1.0,"actor":"agent","childSessions":[],"openedPopups":[]}),
+            size: SIZE,
+            ..Default::default()
+        };
+        state.changed();
+        state
+    }
+    fn next(&mut self) -> u64 {
+        self.seq += 1;
+        self.facts["seq"] = json!(self.seq);
+        self.seq
+    }
+    pub(super) fn changed(&mut self) {
+        let seq = self.next();
+        self.out.push(json!({"method":"host/browser/page/facts","params":{"pageId":self.facts["pageId"],"seq":seq,"facts":self.facts}}));
+    }
+    pub(super) fn event(&mut self, method: &str, params: Value) {
+        let seq = self.next();
+        self.out.push(json!({"method":"host/browser/events","params":{"pageId":self.facts["pageId"],"seq":seq,
+            "events":[{"method":method,"params":params,"t":millis()}]}}));
+    }
+    pub fn flush(&mut self, core: &mut Core) {
+        for frame in self.out.drain(..) {
+            core.notify(frame);
+        }
+    }
+    pub fn update(&mut self, facts: &Facts, generation: (u64, u64)) {
+        let before = self.facts.clone();
+        if self.generation != generation || before["url"] != facts.url {
+            self.snapshot = Value::Null;
+            self.facts["documentId"] = json!(format!("{}:{}", before["pageId"].as_str().unwrap_or_default(), self.seq + 1));
+            if self.generation.1 != generation.1 {
+                self.facts["loadId"] = self.facts["documentId"].clone();
+                self.facts["refusedRequests"] = json!([]);
+                self.facts["dismissedDialog"] = Value::Null;
+                self.facts["crashed"] = json!(false);
+                self.last_frame = self.published;
+            }
+            self.generation = generation;
+        }
+        self.facts["url"] = json!(facts.url);
+        self.facts["title"] = json!(facts.title);
+        self.facts["favicon"] = json!(facts.icon);
+        self.facts["loading"] = json!(facts.loading);
+        self.facts["mainFrameLoading"] = json!(facts.loading);
+        self.facts["fault"] = json!(facts.missing.as_ref().map(|missing| format!("could not load {}: {:?}", missing.at, missing.why)));
+        if before != self.facts {
+            self.changed();
+        }
+    }
+    pub fn desktop(&mut self, attached: bool) {
+        self.attached = attached;
+        if !attached {
+            self.visibility(true);
+        }
+        self.dismiss = (!attached && !self.dialogs.is_empty()).then(|| Instant::now() + Duration::from_secs(30));
+    }
+    fn visibility(&mut self, on: bool) {
+        if self.facts["visible"] != on {
+            self.facts["visible"] = json!(on);
+            self.facts["background"] = json!(!on);
+            self.changed();
+        }
+    }
+    pub(super) fn refused(&mut self, url: &str, reason: &str) {
+        let url = &url[..url.floor_char_boundary(65536)];
+        let refusal = json!({"url":url,"reason":reason});
+        let mut list = self.facts["refusedRequests"].take().as_array().cloned().unwrap_or_default();
+        if list.len() >= 16 {
+            list.remove(0);
+        }
+        list.push(refusal);
+        self.facts["refusedRequests"] = Value::Array(list);
+        self.changed();
+    }
+    pub fn message(&mut self, message: &ToDesktop) {
+        match message {
+            ToDesktop::Failed { why, .. } => {
+                self.facts["fault"] = json!(why);
+                self.facts["crashed"] = json!(true);
+                self.changed();
+            }
+            ToDesktop::Dialog(dialog) => self.open_dialog(dialog),
+            ToDesktop::DialogGone { id } => self.closed_dialog(*id, false, false),
+            ToDesktop::Open { url } if !self.attached => self.refused(url, "a popup needs a desktop"),
+            ToDesktop::Elsewhere { url } => self.refused(url, "the address is outside this engine"),
+            // The wire permits only dialogs and runtime events. Report native requests as host diagnostics, not new event methods.
+            ToDesktop::Open { url } => self.notice("popup", Some(url)),
+            ToDesktop::Files(_) => self.notice("file chooser", None),
+            ToDesktop::Choice(_) => self.notice("select list", None),
+            _ => {}
+        }
+    }
+    fn notice(&mut self, kind: &str, url: Option<&str>) {
+        let message = format!("Page requested a {kind}");
+        self.event("Runtime.consoleAPICalled", json!({"type":"info","args":[{"type":"string","value":message}],"url":url}));
+        self.console += 1;
+    }
+    fn open_dialog(&mut self, dialog: &Dialog) {
+        let item = json!({"type":dialog.kind,"message":dialog.message,"defaultPrompt":dialog.value,"bridge":false,"openedAt":millis()});
+        self.dialogs.push((dialog.id, item.clone()));
+        if self.dialogs.len() == 1 {
+            self.facts["pendingDialog"] = item.clone();
+            self.desktop(self.attached);
+            self.changed();
+        }
+        self.event("Page.javascriptDialogOpening", item);
+    }
+    pub(super) fn closed_dialog(&mut self, id: u64, accept: bool, expired: bool) {
+        let Some(at) = self.dialogs.iter().position(|(number, _)| *number == id) else { return };
+        let (_, item) = self.dialogs.remove(at);
+        if expired {
+            self.facts["dismissedDialog"] = json!({"type":item["type"],"message":item["message"],"at":millis(),"reason":"timeout"});
+        }
+        self.facts["pendingDialog"] = self.dialogs.first().map(|(_, d)| d.clone()).unwrap_or_default();
+        self.desktop(self.attached);
+        self.changed();
+        self.event("Page.javascriptDialogClosed", json!({"result":accept}));
+    }
+    pub fn person(&mut self, message: &ToEngine) {
+        match message {
+            ToEngine::Visible { on } => self.visibility(*on),
+            ToEngine::Zoom { percent } => {
+                self.facts["zoom"] = json!(f64::from((*percent).clamp(25, 500)) / 100.);
+                self.changed();
+            }
+            ToEngine::Answer { id, accept, .. } => {
+                self.user("dialog");
+                self.closed_dialog(*id, *accept, false);
+            }
+            ToEngine::Picked { .. } => self.user("filePicker"),
+            ToEngine::Paste { .. } | ToEngine::Edit { .. } => self.user("key"),
+            ToEngine::ScrollTo { .. } | ToEngine::Choose { .. } => self.user("pointer"),
+            ToEngine::Navigate { .. } | ToEngine::Back | ToEngine::Forward | ToEngine::Reload | ToEngine::Stop => self.user("takeover"),
+            _ => {}
+        }
+    }
+    pub fn touch(&mut self, event: &InputEvent) {
+        use InputEvent::*;
+        self.user(match event {
+            PointerDown { .. } | PointerUp { .. } | PointerMove { .. } | Scroll { .. } => "pointer",
+            _ => "key",
+        });
+    }
+    fn user(&mut self, reason: &'static str) {
+        let now = millis();
+        let repeat = self.hold.is_some_and(|(_, last)| last == reason) && self.facts["userInputAt"].as_u64().is_some_and(|at| now.saturating_sub(at) < 16);
+        self.hold = Some((Instant::now() + Duration::from_secs(1), reason));
+        if let Some(work) = &mut self.work {
+            work.interrupted = true;
+        }
+        if repeat {
+            return;
+        }
+        self.facts["actor"] = json!("person");
+        self.facts["userInputAt"] = json!(now);
+        self.changed();
+        self.notify_user(reason, true, Some(now + 1000));
+    }
+    pub(super) fn notify_user(&mut self, reason: &str, held: bool, until: Option<u64>) {
+        // The hold and the facts describe one change. Only facts and events advance the ledger cursor.
+        self.out.push(json!({"method":"host/browser/userInput","params":{"pageId":self.facts["pageId"],"seq":self.seq,
+            "held":held,"reason":reason,"until":until}}));
+    }
+    pub(super) fn check(&self, p: &Value, required: bool) -> Result<(), Refusal> {
+        let e = &p["expect"];
+        if e.is_null() && !required {
+            return Ok(());
+        }
+        let origin = Url::parse(self.facts["url"].as_str().unwrap_or_default()).ok().map(|url| url.origin().ascii_serialization());
+        let reason = if e["documentId"] != self.facts["documentId"] {
+            "document"
+        } else if !e["origin"].is_null() && e["origin"] != json!(origin) {
+            "origin"
+        } else if !e["url"].is_null() && e["url"] != self.facts["url"] {
+            "url"
+        } else if !e["childSessions"].is_null() && e["childSessions"] != json!([]) {
+            "childSession"
+        } else if !e["receiverKey"].is_null() {
+            "receiver"
+        } else if !e["snapshotId"].is_null() && e["snapshotId"] != self.snapshot {
+            "snapshot"
+        } else {
+            return Ok(());
+        };
+        Err(Refusal { code: -32010, message: format!("the page changed: {reason}"), data: json!({"reason":reason,"facts":self.facts}) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_same_address_push_retires_refs_but_keeps_the_load() {
+        let facts = Facts { url: "http://localhost/".into(), ..Facts::default() };
+        let mut agent = Agent::new("page", &facts);
+        assert_eq!(agent.facts["seq"], 1);
+        agent.update(&facts, (1, 1));
+        let before = agent.facts.clone();
+        agent.snapshot = json!("s1");
+        agent.update(&facts, (2, 1));
+        assert_eq!(before["loadId"], agent.facts["loadId"]);
+        assert_ne!(before["documentId"], agent.facts["documentId"]);
+        assert!(agent.snapshot.is_null());
+        let document = &agent.facts["documentId"];
+        for (key, value, reason) in [
+            ("origin", json!("https://example.com"), "origin"),
+            ("url", json!("about:blank"), "url"),
+            ("childSessions", json!(["child"]), "childSession"),
+            ("receiverKey", json!("file"), "receiver"),
+            ("snapshotId", json!("s1"), "snapshot"),
+        ] {
+            let p = json!({"expect":{"documentId":document,key:value}});
+            let error = agent.check(&p, true).unwrap_err();
+            assert_eq!(error.data["reason"], reason);
+        }
+    }
+}

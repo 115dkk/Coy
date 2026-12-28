@@ -142,11 +142,13 @@ impl List {
 pub struct StandIn {
     shows: Shows,
     pages: Vec<Weak<RefCell<State>>>,
+    #[cfg(test)]
+    pub input: Option<std::sync::mpsc::Sender<InputEvent>>,
 }
 
 impl StandIn {
     pub fn new(shows: Shows) -> Self {
-        Self { shows, pages: Vec::new() }
+        Self { shows, ..Self::default() }
     }
 }
 
@@ -156,6 +158,8 @@ impl Engine for StandIn {
     fn open(&mut self, url: &Url, tell: Tell) -> Result<Sheet, EngineError> {
         let mut state = State {
             shows: self.shows,
+            #[cfg(test)]
+            input: self.input.clone(),
             tell,
             history: Vec::new(),
             at: 0,
@@ -201,6 +205,8 @@ impl Engine for StandIn {
 pub struct Sheet(Rc<RefCell<State>>);
 
 struct State {
+    #[cfg(test)]
+    input: Option<std::sync::mpsc::Sender<InputEvent>>,
     shows: Shows,
     tell: Tell,
     history: Vec<Url>,
@@ -233,6 +239,33 @@ struct State {
 }
 
 impl Page for Sheet {
+    fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
+        use serde_json::{Value, json};
+        let state = self.0.borrow();
+        let req: Value = serde_json::from_str(&script.text).unwrap_or_default();
+        if req["text"] == "never" {
+            return;
+        }
+        let value = match req["do"].as_str() {
+            Some("snapshot") => json!({"snapshotId":"s1","payload":{"elements":[{"ref":"e1"}]},"revision":1,"warnings":[]}),
+            Some("mint") => json!({"count":1,"matches":[{"ref":"e1","role":"button","name":"Next"}]}),
+            Some("revision") => json!({"revision":1,"observation":"one"}),
+            Some("quiet") => json!({"render":id,"observation":"one","quietMs":500,"loading":false,"pendingFonts":0,"pendingImages":0,"mutations":1}),
+            Some("read") => json!({"payload":{"text":"a page"},"truncated":false}),
+            Some("evaluate") if req["text"] == "popup" => {
+                state.tell.open(&state.history[state.at]);
+                json!(null)
+            }
+            Some("evaluate") if req["text"] == "dialog" => {
+                state.tell.dialog(DialogKind::Confirm, "sure?".into(), None);
+                json!(null)
+            }
+            Some("evaluate") if req["text"] == "error" => return state.tell.told(id, Err("script failed".into())),
+            _ => req,
+        };
+        state.tell.told(id, Ok(json!({"ok":value}).to_string()));
+    }
+
     fn navigate(&mut self, url: &Url) {
         self.0.borrow_mut().commit(url.clone());
     }
@@ -265,6 +298,10 @@ impl Page for Sheet {
         state.tell.extent(state.told);
     }
     fn input(&mut self, event: InputEvent) {
+        #[cfg(test)]
+        if let Some(sink) = &self.0.borrow().input {
+            let _ = sink.send(event.clone());
+        }
         self.0.borrow_mut().input(event);
     }
     fn visible(&mut self, on: bool) {
@@ -367,6 +404,7 @@ impl State {
     }
 
     fn load(&mut self) {
+        self.tell.document(true);
         self.loads_until = Some(Instant::now() + LOAD);
         self.place = [0.; 2];
         self.stands();
@@ -633,7 +671,7 @@ impl State {
     }
 
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
-        if !std::mem::take(&mut self.dirty) {
+        if !std::mem::take(&mut self.dirty) && !self.tell.alone() {
             return Ok(Painted::Nothing);
         }
         let Size { width, height, scale } = self.size;

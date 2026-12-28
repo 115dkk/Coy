@@ -1,7 +1,8 @@
-//! The engine host without its engine (docs/adr/0009): it joins the core as a client that serves one request, gives every page a link and a
+//! The engine host without its engine (docs/adr/0009): it joins the core as a client that serves pages, gives each desktop a link and a
 //! frame channel, and decides which addresses a page may go to. The core runs it twice, for pages of this computer and for the web
 //! (docs/adr/0030), and tells each which one it is. The engine stands behind [`Engine`] and [`Page`]: Servo in `coy-engine`, and
 //! one that draws by itself in `examples/stand-in`, with which the desktop and the core are built.
+mod agent;
 mod confine;
 mod core;
 mod engine;
@@ -25,6 +26,7 @@ extern crate self as coy_engine_host;
 use std::io;
 use std::time::Duration;
 
+pub use agent::script::Ask;
 pub use confine::{Confined, confine, for_child};
 pub use coy_page_link::{Choice, DialogKind, Edit, Extent, Facts, Files, Menu, Missing, Row, Shows, ToDesktop, Why};
 pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
@@ -72,7 +74,7 @@ fn run<E: Engine>(start: Start, folders: coy_page_link::Folders, build: impl FnO
         eprintln!("the engine did not close in time");
         std::process::exit(1);
     })?;
-    match host::Host::new(start.shows, engine, core, waker, queue, folders.frames(), host::LIMITS).run() {
+    match host::Host::new(start.kind, engine, core, waker, queue, folders.frames(), host::LIMITS).run() {
         core::End::Closed => Ok(()),
         core::End::Refused(why) => Err(why),
     }

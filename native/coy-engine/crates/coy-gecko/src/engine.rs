@@ -167,7 +167,7 @@ impl Engine for Gecko {
         }
         let id = self.link.next_page();
         let picture = Picture::new(&self.child.frames, id)?;
-        self.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,
+        self.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,"agent":tell.alone(),
             "width":INITIAL.width,"height":INITIAL.height,"scale":INITIAL.scale}))?;
         let view = Rc::new(View {
             tell,
@@ -339,6 +339,8 @@ impl View {
                 }
                 *script != id
             }),
+            Body::Document { loaded } => tell.document(loaded),
+            Body::Told { id, text, error } => tell.told(id, text.ok_or_else(|| error.unwrap_or_else(|| "Gecko did not answer".into()))),
             Body::Failed { why } => tell.failed(&why),
         }
         Ok(())
@@ -365,6 +367,14 @@ impl Drop for Tab {
 }
 
 impl Page for Tab {
+    fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
+        let message = json!({"type":"ask","id":id,"page":self.view.id,"text":script.text});
+        let result = self.view.link.upgrade().ok_or_else(|| failed("Gecko is gone")).and_then(|link| link.say(message));
+        if let Err(error) = result {
+            self.view.tell.told(id, Err(error.0));
+        }
+    }
+
     fn navigate(&mut self, url: &Url) {
         self.view.elsewhere.set(false);
         self.view.say(json!({"type":"navigate","url":url.as_str()}));
@@ -395,7 +405,7 @@ impl Page for Tab {
     }
     fn visible(&mut self, on: bool) {
         self.view.visible.set(on);
-        self.view.say(json!({"type":"visible","on":on}));
+        self.view.say(json!({"type":"visible","on":on,"alone":self.view.tell.alone()}));
         if !on {
             self.view.discard();
         }
@@ -428,7 +438,12 @@ impl Page for Tab {
         None
     }
     fn paint(&mut self, writer: &mut FrameWriter) -> Result<Painted, EngineError> {
-        let Some(damage) = self.view.pending.take() else { return Ok(Painted::Nothing) };
+        let Some(damage) = self.view.pending.take() else {
+            if self.view.tell.alone() {
+                self.view.say(json!({"type":"picture"}));
+            }
+            return Ok(Painted::Nothing);
+        };
         let size = self.view.size.get();
         let copied = self.view.picture.copy(writer, size.width, size.height, damage);
         self.view.seen();
@@ -441,7 +456,7 @@ impl Page for Tab {
             json!({"type":"pointer","kind":kind,"x":x,"y":y,
             "button":button,"clicks":clicks,"modifiers":bits})
         };
-        self.view.say(match event {
+        let mut message = match event {
             PointerMove { x, y } => pointer("move", x, y, 0, 0),
             PointerDown { x, y, button, clicks } => {
                 self.clicks = clicks;
@@ -466,7 +481,9 @@ impl Page for Tab {
             ImeCommit { text } => json!({"type":"commit","text":text}),
             ImeDismissed => json!({"type":"commit","text":""}),
             Resize { .. } | Ping { .. } => return,
-        });
+        };
+        message["agent"] = json!(self.view.tell.agent_input());
+        self.view.say(message);
     }
 }
 #[cfg(test)]

@@ -347,7 +347,17 @@
     }
     return { revision, observation: join(parts, '|') };
   }
+  let render = 0;
+  let scheduled = false;
+  const frame = window.requestAnimationFrame?.bind(window);
   function quiet(page) {
+    if (options?.events && !scheduled && frame) {
+      scheduled = true;
+      frame(() => {
+        render++;
+        scheduled = false;
+      });
+    }
     let pendingFonts = 0;
     let pendingImages = 0;
     let loading = false;
@@ -368,7 +378,8 @@
       const images = all(page.roots[i], 'img');
       for (let j = 0; j < images.length; j++) if (!images[j].complete) pendingImages++;
     }
-    return { quietMs: max(0, floor(now() - changedAt)), mutations, loading, pendingFonts, pendingImages };
+    const checkpoint = options?.events ? { render, observation: observePage(page).observation } : {};
+    return { ...checkpoint, quietMs: max(0, floor(now() - changedAt)), mutations, loading, pendingFonts, pendingImages };
   }
 
   function hidden(el, semantic = true) {
@@ -1663,6 +1674,33 @@
       if (doc?.defaultView) watch(doc);
     }
   }
+  // Keep only bounded primitive messages. Redact them against the fields found on the next request.
+  let events = [];
+  if (options?.events) {
+    const log = (kind, text) => {
+      if (events.length < 32 && typeof text === 'string') push(events, { kind, text: cut(text, 1024) });
+    };
+    listen(window, 'error', (event) => log('exception', event.message));
+    listen(window, 'unhandledrejection', (event) => log('exception', typeof event.reason === 'string' ? event.reason : 'Unhandled rejection'));
+    const console = window.console;
+    for (const kind of ['log', 'info', 'debug', 'warn', 'error']) {
+      const original = console?.[kind];
+      if (typeof original !== 'function') continue;
+      try {
+        console[kind] = (...args) => {
+          const words = [];
+          for (let i = 0; i < min(10, args.length); i++) {
+            const item = args[i];
+            push(words, typeof item === 'string' ? cut(item, 1024) : item == null || typeof item !== 'object' ? str(item) : '[object]');
+          }
+          log(kind === 'warn' ? 'warning' : kind, join(words, ' '));
+          return invoke(original, console, args);
+        };
+      } catch {
+        // A page may have frozen its console.
+      }
+    }
+  }
   collect();
   secrets = [];
   return function agent(text) {
@@ -1681,7 +1719,11 @@
       const evaluating = request.do === 'evaluate';
       if (evaluating || request.do === 'call') collect();
       if (evaluating && populated) fail('refused', 'A sensitive field is populated');
-      return `{"ok":${encode(value, evaluating)}}`;
+      const result = encode(value, evaluating);
+      if (!events.length) return `{"ok":${result}}`;
+      const messages = encode(events, false);
+      events = [];
+      return `{"ok":${result},"events":${messages}}`;
     } catch (error) {
       try {
         collect();

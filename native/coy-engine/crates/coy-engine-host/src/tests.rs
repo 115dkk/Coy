@@ -47,14 +47,22 @@ fn host<E: Engine>(limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'sta
 }
 
 fn host_that<E: Engine>(shows: Shows, limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
+    host_kind(shows, None, limits, engine)
+}
+
+fn host_kind<E: Engine>(shows: Shows, kind: Option<&str>, limits: Limits, engine: impl FnOnce(Waker) -> E + Send + 'static) -> (Running, FakeCore) {
     let (listener, start) = listen_for(&support::data("none"), shows);
-    let start = Start::read(start.as_bytes()).unwrap();
+    let mut line: Value = serde_json::from_str(&start).unwrap();
+    if let Some(kind) = kind {
+        line["shows"] = json!(kind);
+    }
+    let start = Start::read(line.to_string().as_bytes()).unwrap();
     let host = thread::spawn(move || {
         let queue = queue();
         let waker = Waker::new(queue.0.clone());
         let engine = engine(waker.clone());
         let core = Core::connect(&start, queue.0.clone(), SOON, || {}).unwrap();
-        Host::new(start.shows, engine, core, waker, queue, std::env::temp_dir(), limits).run()
+        Host::new(start.kind, engine, core, waker, queue, std::env::temp_dir(), limits).run()
     });
     let mut core = accept(&listener);
     core.take_on();
@@ -745,3 +753,16 @@ fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
     assert!(why.contains("client is outdated"), "{why}");
     too_late.recv_timeout(SOON).expect("the last resort does not come");
 }
+
+#[test]
+fn a_persons_page_is_gone_to_each_agent_request() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = core.attach(json!({"url":HERE}));
+    for method in &crate::agent::SERVES[1..] {
+        let reply = core.ask(method, json!({"pageId":page["pageId"],"expect":false}));
+        assert_eq!(reply["error"]["code"], -32011, "{method}: {reply}");
+    }
+}
+
+#[path = "agent/tests.rs"]
+mod pages;

@@ -3,6 +3,7 @@
 //! channel. README.md says what the evidence means.
 #![allow(clippy::print_stdout, reason = "it says how each step went, and its guest reports over a pipe")]
 
+pub mod agent;
 mod child;
 mod fixture;
 pub mod metrics;
@@ -24,7 +25,7 @@ use pixels::{LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 14] = [
+const STEPS: [(&str, bool, u64); 15] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
@@ -43,6 +44,7 @@ const STEPS: [(&str, bool, u64); 14] = [
     ("profile", true, 180),
     // A second guest, which shows the web, and a server of this computer that nobody may come to.
     ("reach", true, 60),
+    ("agent", true, 90),
     ("memory", false, 1),
 ];
 
@@ -292,6 +294,19 @@ fn step(name: &str, s: &mut Session, dir: &Path, ratio: fn(u32) -> f64) -> (bool
         }
         "profile" => profile(s),
         "reach" => reach::reach(s.data, s.deadline),
+        "agent" => match agent::run(&s.server.origin, s.deadline) {
+            Err(error) => (false, json!({"error":error})),
+            Ok(results) => {
+                let mut all = true;
+                for (index, name) in agent::STEPS.iter().enumerate() {
+                    let step = &results.get(index);
+                    let ok = step.is_some_and(|s| s["agent"] == *name && s["ok"] == true);
+                    all &= ok;
+                    println!("{name}: {}", step.map_or_else(|| "not reached".into(), |s| s["detail"].to_string()));
+                }
+                (all, json!({"steps":results}))
+            }
+        },
         "memory" => (s.peak > 0, json!({"peak_resident_bytes":s.peak})),
         _ => unreachable!(),
     }

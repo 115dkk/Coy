@@ -142,6 +142,7 @@ class Page {
   constructor(owner, open) {
     this.owner = owner;
     this.id = open.page;
+    this.agent = open.agent === true;
     this.facts.url = open.url;
     this.win = Services.ww.openWindow(owner.win, 'chrome://coy/content/page.xhtml', '_blank', 'chrome,dialog=no,resizable', null);
     this.win.addEventListener('load', () => {
@@ -243,7 +244,7 @@ class Page {
     url = address(url);
     // Each announced window needs its own principal, even two for the same address.
     if (this.closed || this.dead || !url || !asker) return;
-    if (!askers.add(this.id, url, asker)) return;
+    if (!this.alone && !askers.add(this.id, url, asker)) return;
     this.send('opens', { url });
   }
 
@@ -268,6 +269,20 @@ class Page {
     });
   }
 
+  async ask({ id, text }) {
+    try {
+      const global = this.browser.browsingContext.currentWindowGlobal;
+      if (!this.agent || this.dead || !global) throw new Error();
+      const answer = await global.getActor('CoyPage').sendQuery('ask', text);
+      if (!global.isCurrentGlobal || typeof answer !== 'string') throw new Error();
+      const bytes = new TextEncoder().encode(JSON.stringify(answer)).length;
+      if (bytes > 1024 * 1024 - 256) return this.send('told', { id, error: 'The result is too large for Gecko.' });
+      this.send('told', { id, text: answer });
+    } catch {
+      this.send('told', { id, error: 'Gecko could not run the page agent in this document.' });
+    }
+  }
+
   handle(message) {
     if (!this.frames) return this.pending?.push(message);
     if (this.emptying && ['navigate', 'reload', 'back', 'forward'].includes(message.type)) {
@@ -275,6 +290,13 @@ class Page {
       return this.update({ loading: true });
     }
     switch (message.type) {
+      case 'ask': return this.ask(message);
+      case 'picture':
+        if (this.alone && !this.frames.waiting) {
+          this.frames.showing = true;
+          this.frames.whole();
+        }
+        return;
       case 'navigate': return this.navigate(message.url);
       case 'reload': return this.dead || this.facts.missing ? this.navigate(this.facts.url) : this.browser.reload();
       case 'resize': return this.resize(message);
@@ -282,7 +304,8 @@ class Page {
         this.visible = message.on;
         if (!this.visible) this.input?.stopCopy();
         this.browser.docShellIsActive = this.visible;
-        return this.frames.visible(this.visible);
+        this.alone = this.agent && message.alone;
+        return this.frames.visible(this.visible && !this.alone);
       case 'seen': return this.frames.seen(message.number);
     }
     if (this.dead) return;
@@ -361,6 +384,7 @@ class Page {
       this.browser.stop();
       return;
     }
+    if (this.agent) this.send('document', { loaded: !(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT) });
     this.frames.blank(false);
     this.update({ url: uri.spec, missing: null, ...(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT ? {} : { icon: null }) });
   }

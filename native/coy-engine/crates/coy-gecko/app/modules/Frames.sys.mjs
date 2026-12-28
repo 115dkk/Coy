@@ -395,6 +395,7 @@ export class Frames {
     }
     this.force = false;
     this.waiting = true;
+    if (this.page.alone) this.visible(false);
     this.page.send('frame', { number: ++this.number, width, height, ...dirty });
   }
 

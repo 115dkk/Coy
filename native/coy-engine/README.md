@@ -13,9 +13,19 @@ The desktop's side is `native/desktop/crates/coy-page-link` (messages) and `coy-
 
 ## How the core starts it
 
-`coy-engine --serve` reads one line of JSON from its standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), `token`, which lets in one connection of this engine's, `hostId`, `profile` (a folder), `version`, the core's own, because the core takes no client of another version, and `shows`, which is `here` for pages of this computer (as it is without the field) or `web`. It claims `host/browser/surface/attach` with that `hostId`, tells how many pages are open with `host/browser/pages`, and ends when the connection does. A page without a desktop goes after ten seconds.
+`coy-engine --serve` reads one JSON line from standard input: `endpoint` (`ws://127.0.0.1:<port>/rpc`), a one-use `token`, `hostId`,
+`profile`, the core's `version` and `shows`. The last is `here` by default. The web profiles (`web`, `gecko`, `agent`, `agentGecko`) share
+one address rule. The core may also name the Gecko program's folder. Each engine ends with its connection and reports its count with
+`host/browser/pages`. The core checks the initialization and claim against its own list in `mixdog-app-server/src/server/engine.rs`.
 
-The core takes nothing else from it, and compares its `initialize` and its claim word for word with those it knows (`native/core/crates/mixdog-app-server/src/server/engine.rs`). Whoever changes what the engine says to the core changes that list as well.
+`surface/attach` opens a person's page or gives a desktop a fresh link to an existing page. An ordinary page goes ten seconds after its desktop
+leaves. Only an attach with `agent: true` opens a page for the other requests in `coy-engine-host/src/agent/mod.rs` (ADR 0055). It starts at
+1280 by 800 without a listener. Its empty `address` and `token` are unusable: the core discards them. A later desktop asks by `pageId` and
+gets a real link. When it leaves, the page keeps its last size and lives until `pages/close` or the end of the engine.
+
+The host checks expectations before acting. Each script answer, delayed input and wait gets a turn of the main loop. A picture uses the
+painted viewport, not another reader of the desktop channel. The `agent` self-test guest checks the snapshot, fill, trusted click, choice,
+page text and a pixel changed by the choice.
 
 Before all of that it goes behind its fence, and says in one line of the core's log whether that worked. The engine of this computer goes on without one. The engine of the web does not: it says why and ends.
 
@@ -28,7 +38,8 @@ Before all of that it goes behind its fence, and says in one line of the core's 
 | neither: a device in the house, a name like `nas.local`, an address with a name before the host | tells the desktop | tells the desktop |
 | no page at all: a file, a script, another program's scheme                                      | nothing           | nothing           |
 
-`side` in `coy-page-link` says whose an address is, for the desktop as well. A page that is asked for with `host/browser/surface/attach` has the field `engine` (`here` or `web`, and `here` without it), and an engine refuses one that is meant for the other.
+`side` in `coy-page-link` says whose an address is, for the desktop as well.
+An attach names the `engine` (the profile kind, `here` without it), and an engine refuses one that is meant for the other.
 
 The table is about the page itself. What a page loads, such as pictures, frames and what its scripts ask for, the engine of this computer loads from everywhere. The engine of the web loads nothing from this computer or from the house: Servo asks `coy-engine-reach` for each address before it connects, for those that a name led to as well. Before it claims, the engine tries to reach servers of its own on this computer, and ends if one lets it in.
 

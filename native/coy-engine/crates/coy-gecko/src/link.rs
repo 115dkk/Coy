@@ -46,6 +46,8 @@ pub enum Body {
     Menu { id: u64, x: f32, y: f32, link: Option<String>, picture: Option<String>, writes: bool, edits: Vec<Edit> },
     Gone { id: u64 },
     Failed { why: String },
+    Document { loaded: bool },
+    Told { id: u64, text: Option<String>, error: Option<String> },
     Closed,
 }
 
@@ -79,7 +81,8 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
         return Ok(None);
     }
     let valid = match &message.body {
-        Closed => true,
+        Closed | Document { .. } => true,
+        Told { id, text, error } => number(id) && (text.is_some() != error.is_some()),
         Ready { gecko } => !gecko.is_empty() && gecko.len() <= 128 && gecko.bytes().all(|b| b.is_ascii_graphic()),
         Connected { id, .. } | Gone { id } | Dialog { id, .. } => number(id),
         Facts { url, icon, missing, .. } => {
@@ -321,6 +324,9 @@ impl Link {
         let mut line = serde_json::to_vec(&message).map_err(|_| failed())?;
         line.push(b'\n');
         if line.len() > LIMIT {
+            if message["type"] == "ask" {
+                return Err(EngineError("the page script is too long".into()));
+            }
             if message["type"] == "open" {
                 return Err(EngineError("the address is too long to open in Gecko".into()));
             }

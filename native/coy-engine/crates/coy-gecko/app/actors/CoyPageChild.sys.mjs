@@ -180,6 +180,19 @@ export class CoyPageChild extends JSWindowActorChild {
   }
 
   receiveMessage({ name, data }) {
+    if (name === 'ask' && this.top) {
+      if (!this.agent) {
+        // Use the window's principal, never the actor's. The page has no reference to the sandbox.
+        const win = this.contentWindow;
+        if (this.document.nodePrincipal.isSystemPrincipal) throw new Error('Not a content document');
+        const sandbox = Cu.Sandbox(win, { sandboxPrototype: win, wantXrays: false, wantComponents: false });
+        const make = Services.scriptloader.loadSubScriptWithOptions('resource://coy/actors/page-agent.js', {
+          target: sandbox, wantReturnValue: true,
+        });
+        this.agent = make(Cu.cloneInto({ evaluate: true, events: true }, sandbox));
+      }
+      return this.agent(data);
+    }
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;
     const win = this.contentWindow;
