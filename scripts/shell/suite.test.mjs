@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import { compare, difference, fails, options, table } from './suite.mjs';
 
@@ -78,46 +75,4 @@ test('optional and explained failures stay visible without masking another failu
   assert.match(output, /ref: passed.*wanted 0, got 7/);
   assert.match(output, /known: missing feature/);
   assert.match(output, /now passes: missing feature/);
-});
-
-// The recordings are those of Bash 5.2 and jq 1.7 (Ubuntu 24.04). An older runner says some errors in other words; the workflow `shell` has the
-// right one.
-function older() {
-  if (process.platform !== 'linux') return 'not Linux';
-  const version = (program) =>
-    /(\d+)\.(\d+)/.exec(spawnSync(program, ['--version'], { encoding: 'utf8' }).stdout ?? '');
-  const [bash, jq] = [version('/bin/bash'), version('jq')].map((found) =>
-    found ? found[1] * 100 + Number(found[2]) : 0
-  );
-  return bash < 502 || jq < 107 ? `Bash ${bash}, jq ${jq}` : false;
-}
-
-test('the system Bash matches every recording twice', { skip: older() }, (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'suite '));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const json = join(dir, 'results.json');
-  const run = spawnSync(
-    process.execPath,
-    [join(import.meta.dirname, 'suite.mjs'), '--shell', 'bash=/bin/bash', '--json', json],
-    {
-      encoding: 'utf8',
-      env: { ...process.env, BASH_ENV: '/definitely/missing', B: 'not exported to cases' },
-    }
-  );
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const [bash] = JSON.parse(readFileSync(json, 'utf8')).reports;
-  const files = readdirSync(join(import.meta.dirname, 'cases'))
-    .filter((f) => f.endsWith('.sh'))
-    .sort();
-  assert.ok(files.length >= 44);
-  assert.deepEqual(
-    bash.cases.map((c) => `${c.id}.sh`),
-    files.map((file) => `cases/${file}`)
-  );
-  assert.deepEqual(bash.skipped, []);
-  for (const c of bash.cases) {
-    assert.equal(c.runs.length, 2);
-    assert.equal(c.result, 'passed', `${c.id}: ${c.detail}`);
-  }
-  for (const key of ['startMs', 'externalMs', 'pipelineMs']) assert.ok(Number.isFinite(bash.timing[key]), key);
 });

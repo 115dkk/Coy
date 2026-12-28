@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use crate::connection::Inner;
 use crate::usage::now;
-use crate::{Context, LinkState, Plan, Request, Session, WaysOn};
+use crate::{Context, LinkState, Plan, Request, Session, SideInfo, SideItem, WaysOn};
 use coy_presentation::{Progress, RunState};
 
 /// One edit of a list, to be made in the order they come.
@@ -40,6 +40,18 @@ pub enum Update {
         session: String,
         edits: Vec<Edit<Arc<Row>>>,
         state: Option<Box<ConversationState>>,
+    },
+    /// Only the changed exchanges cross the language boundary. The first update of a watch starts from an empty list.
+    SideChat {
+        session: String,
+        reset: bool,
+        edits: Vec<Edit<SideItem>>,
+        info: Box<SideInfo>,
+    },
+    /// This belongs back in its own field even if the person has left the conversation.
+    SideRefused {
+        session: String,
+        refused: coy_presentation::side_chat::Refused,
     },
     /// The conversation is not open any more, and nobody closed it here: the session was deleted or archived.
     ConversationEnded {
@@ -130,6 +142,7 @@ struct Told {
     opening: u64,
     mirror: Mirror,
     state: Option<ConversationState>,
+    side: Option<(Vec<SideItem>, SideInfo)>,
     still: Stillness,
     /// When the limit starts anew that it waits for a press to go on after: then it offers something else.
     resets: Option<Instant>,
@@ -194,7 +207,12 @@ impl Updates {
                     }
                     coalesce(queued)
                 }
-                _ = self.link.changed() => Batch::default(),
+                _ = self.link.changed() => Batch { lanes: true, ..Batch::default() },
+                () = self.inner.side_changed.notified() => {
+                    self.look_at_side_chats(None);
+                    self.look_at_link();
+                    continue;
+                }
                 () = self.inner.touched.notified() => Batch { lanes: true, approvals: true, ..Batch::default() },
                 // Nothing comes from the core when nobody is at the steps, nor when a limit starts anew.
                 () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => Batch { lanes: true, ..Batch::default() },
@@ -217,13 +235,46 @@ impl Updates {
 
     fn look(&mut self, batch: &Batch) {
         self.look_at_conversations(batch);
+        let all = batch.everything || batch.lanes;
+        if all || !batch.side_chats.is_empty() {
+            self.look_at_side_chats((!all).then_some(batch));
+        }
         if batch.lanes || batch.approvals || batch.everything {
             self.look_at_lists();
         }
+        self.look_at_link();
+    }
+
+    fn look_at_link(&mut self) {
         let link = self.link.borrow_and_update().clone();
+        // The last send may still be handing its words back. Its completion wakes this reader even on a closed link.
+        if matches!(link, LinkState::Closed(_)) && !self.inner.side_settled() {
+            return;
+        }
         if self.link_told.as_ref() != Some(&link) {
             self.link_told = Some(link.clone());
             self.ready.push_back(Update::Link(link));
+        }
+    }
+
+    fn look_at_side_chats(&mut self, batch: Option<&Batch>) {
+        for (session, told) in &mut self.conversations {
+            if batch.is_some_and(|batch| !batch.side_chats.contains(session)) {
+                continue;
+            }
+            let Some((fresh, items, info)) = self.inner.side(session) else {
+                told.side = None;
+                continue;
+            };
+            let before = told.side.as_ref().filter(|_| !fresh);
+            let edits = edits_of(before.map_or(&[], |(items, _)| items.as_slice()), &items, |a, b| a.exchange.id == b.exchange.id);
+            if !edits.is_empty() || before.is_none_or(|(_, old)| old != &info) {
+                self.ready.push_back(Update::SideChat { session: session.clone(), reset: before.is_none(), edits, info: Box::new(info.clone()) });
+                told.side = Some((items, info));
+            }
+        }
+        for (session, refused) in self.inner.take_side_refused() {
+            self.ready.push_back(Update::SideRefused { session, refused });
         }
     }
 

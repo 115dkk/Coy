@@ -32,6 +32,7 @@ import dev.dkk115.coy.core.Lasting
 import dev.dkk115.coy.core.LineKind
 import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.LinkState
+import dev.dkk115.coy.core.ModelChoice
 import dev.dkk115.coy.core.NoticeTone
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PhoneKey
@@ -49,6 +50,13 @@ import dev.dkk115.coy.core.Run
 import dev.dkk115.coy.core.RunState
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.SessionItem
+import dev.dkk115.coy.core.SideAnswerer
+import dev.dkk115.coy.core.SideEdit
+import dev.dkk115.coy.core.SideExchange
+import dev.dkk115.coy.core.SideInfo
+import dev.dkk115.coy.core.SideState
+import dev.dkk115.coy.core.SideTrouble
+import dev.dkk115.coy.core.SideWhy
 import dev.dkk115.coy.core.StepItem
 import dev.dkk115.coy.core.StepState
 import dev.dkk115.coy.core.Steps
@@ -78,6 +86,7 @@ import dev.dkk115.coy.model.Parcels
 import dev.dkk115.coy.model.Passage
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SideCells
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.Word
 import dev.dkk115.coy.model.homeOf
@@ -96,6 +105,8 @@ import dev.dkk115.coy.ui.files.Share
 import dev.dkk115.coy.ui.files.filesShown
 import dev.dkk115.coy.ui.parts.SECRET_QUESTION
 import dev.dkk115.coy.ui.settings.ComputerLine
+import dev.dkk115.coy.ui.side.SideShown
+import dev.dkk115.coy.ui.side.taskNow
 import dev.dkk115.coy.words.listed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1059,6 +1070,118 @@ class Shown(internal val korean: Boolean) {
             }
         return talkSteps(steps(null to all), working = true)
     }
+
+    // The side chat of the same conversation.
+
+    private val luna = SideAnswerer(ModelChoice("openai-oauth", "gpt-6-luna", null), "GPT-6 Luna")
+
+    private fun exchange(id: String, question: String, answer: String, state: SideState = SideState.DONE, trouble: SideTrouble? = null) =
+        SideExchange(id, question, NOW - MINUTE, answer, state, trouble, luna.name)
+
+    private val whyThis =
+        exchange(
+            "x1",
+            say("왜 changelog 폴더를 봤어?", "Warum hast du in den Ordner changelog geschaut?"),
+            say(
+                "이전 노트의 **순서와 말투**를 맞추기 위해서입니다. `changelog/ko/1.3.2.md`를 본보기로 삼았습니다.",
+                "Um **Reihenfolge und Ton** der alten Notizen zu treffen. Vorbild war `changelog/ko/1.3.2.md`.",
+            ),
+        )
+
+    private val howFar =
+        exchange(
+            "x2",
+            say("얼마나 됐어?", "Wie weit ist es?"),
+            say(
+                """
+                일곱 단계 가운데 두 단계가 끝났습니다.
+
+                | 단계 | 상태 |
+                | --- | --- |
+                | 변경 모으기 | 끝남 |
+                | 노트 쓰기 | 진행 중 |
+                | 게시 | 아직 |
+                """,
+                """
+                Zwei von sieben Schritten sind fertig.
+
+                | Schritt | Stand |
+                | --- | --- |
+                | Änderungen sammeln | fertig |
+                | Notizen schreiben | läuft |
+                | Veröffentlichen | offen |
+                """,
+            ).trimIndent(),
+        )
+
+    private val noDate =
+        exchange(
+            "x3",
+            say("커밋은 했어?", "Ist schon etwas committet?"),
+            say(
+                "기록에는 그 내용이 없습니다. 에이전트에게 이렇게 말해 보세요: \"초안을 커밋해 주세요.\"",
+                "Davon steht nichts im Verlauf. Sagen Sie dem Agenten: „Committe bitte den Entwurf.“",
+            ),
+        )
+
+    private val info = SideInfo(null, isRead = true, supported = true, null, luna, null, null, cached = false)
+
+    /** [task]: what the agent is at meanwhile. */
+    private fun side(vararg exchanges: SideExchange, info: SideInfo = this.info, refused: String? = null, task: () -> Talk = ::talkSteps): SideShown {
+        val talk = task()
+        cores.watchSideChat(home)
+        pc.tell(PhoneUpdate.SideChat("notes", true, listOf(SideEdit.Splice(0u, 0u, exchanges.toList())), info))
+        if (refused != null) pc.tell(PhoneUpdate.SideRefused("notes", refused, SideTrouble(SideWhy.TOO_LONG, null)))
+        val chat = cores.sideChat(home).value
+        return SideShown(
+            talk.title,
+            talk.computer,
+            chat,
+            SideCells().of(chat),
+            taskNow(checkNotNull(talk.conversation), talk.computer?.sessions?.find { it.ref == home }, talk.asks),
+        )
+    }
+
+    fun sideEmpty() = side()
+
+    fun sideThree() = side(whyThis, howFar, noDate, info = info.copy(tokens = "37.5k", cached = true))
+
+    fun sideStreaming(): SideShown {
+        val begun = say("일곱 단계 가운데 두 단계가 끝났고, 지금은 한국어판 초안을", "Zwei von sieben Schritten sind fertig, gerade entsteht der")
+        return side(whyThis, howFar.copy(answer = begun, state = SideState.RUNNING))
+    }
+
+    fun sideSending() = side(whyThis, info = info.copy(sending = howFar.question))
+
+    fun sideFailed(): SideShown {
+        val said = "401 Incorrect API key provided: sk-...9f2a. You can find your API key in the settings of the provider."
+        return side(
+            howFar.copy(answer = say("일곱 단계 가운데", "Zwei von sieben"), state = SideState.STOPPED),
+            noDate.copy(answer = "", state = SideState.FAILED, trouble = SideTrouble(SideWhy.OTHER, said)),
+            info = info.copy(tokens = "37.5k"),
+            task = ::talkDone,
+        )
+    }
+
+    fun sideAsked() = side(whyThis, howFar, task = { talkSteps(asks = true) })
+
+    fun sideQuestion() = side(whyThis, howFar, task = ::talkAsking)
+
+    /** The question that came back, for the field. */
+    val sideTooLong get() = say("이 기록을 처음부터 끝까지 옮겨 적고 문장마다 이유를 달아 줘.", "Schreib den Verlauf ganz ab und begründe jeden Satz.")
+
+    fun sideRefused() = side(whyThis, refused = sideTooLong, task = ::talkWorking)
+
+    fun sideNobody() = side(info = info.copy(answers = null))
+
+    fun sideAway() = side(whyThis, info = info.copy(tokens = "37.5k"), task = ::talkStepsAway)
+
+    fun sideOld() = side(info = info.copy(isRead = false, supported = false, answers = null))
+
+    fun sideUnread() = side(info = info.copy(isRead = false, answers = null, trouble = SideTrouble(SideWhy.OTHER, "disk I/O error")), task = ::talkDone)
+
+    /** The one that was chosen has no sign-in any more. */
+    fun sideChosen() = side(whyThis, info = info.copy(chosen = SideAnswerer(ModelChoice("anthropic", "Claude Haiku 5.5", null), "Claude Haiku 5.5")))
 
     fun talkAsked(request: Request = approval()): Talk {
         online()

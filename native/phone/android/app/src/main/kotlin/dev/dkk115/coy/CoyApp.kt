@@ -47,6 +47,7 @@ import dev.dkk115.coy.store.PhoneGate
 import dev.dkk115.coy.store.Porter
 import dev.dkk115.coy.store.PutAway
 import dev.dkk115.coy.store.Remembered
+import dev.dkk115.coy.store.giveBack
 import dev.dkk115.coy.telling.Awake
 import dev.dkk115.coy.telling.FileTeller
 import dev.dkk115.coy.telling.GIVE_UP_MS
@@ -104,6 +105,9 @@ open class CoyApp : Application() {
 
     /** Where files are looked for that the library has to read first. A test has it read them at once. */
     protected open val disk: CoroutineDispatcher get() = Dispatchers.IO
+
+    /** Where the answers of a side chat are made ready to be drawn. A test has it done at once. */
+    open val making: CoroutineDispatcher get() = Dispatchers.Default
     private val net by lazy { MutableStateFlow(netNow()) }
     val ownNetworks by lazy { OwnNetworks(this, scope) }
 
@@ -288,6 +292,7 @@ open class CoyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         in24Hours = { DateFormat.is24HourFormat(this) }
+        cores.onSideRefused = { ref, question -> scope.launch { drafts.sideChat(ref).giveBack(question) } }
         cores.onGivenBack = { ref, text -> scope.launch { drafts.giveBack(ref, text) } }
         notifications.open()
         computers.start()

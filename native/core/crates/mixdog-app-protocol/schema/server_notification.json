@@ -5561,6 +5561,119 @@
       ],
       "type": "object"
     },
+    "SideChatUpdatedNotification": {
+      "description": "`sideChat/updated` on the thread feed. Replace the exchange by id, or clear all exchanges on null.",
+      "properties": {
+        "exchange": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideExchange"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exchange",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "SideExchange": {
+      "properties": {
+        "answer": {
+          "description": "The whole answer so far, not a delta.",
+          "type": "string"
+        },
+        "asked": {
+          "type": "string"
+        },
+        "askedAt": {
+          "description": "Unix time in milliseconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/SideState"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SideUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "answer",
+        "asked",
+        "askedAt",
+        "error",
+        "id",
+        "model",
+        "provider",
+        "state",
+        "usage"
+      ],
+      "type": "object"
+    },
+    "SideState": {
+      "enum": [
+        "running",
+        "done",
+        "stopped",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "SideUsage": {
+      "properties": {
+        "cached": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "input": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "output": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cached",
+        "input",
+        "output"
+      ],
+      "type": "object"
+    },
     "SkippedFallback": {
       "description": "One fallback route skipped before a turn failed.",
       "properties": {
@@ -11349,6 +11462,25 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSectionParams_for_Boolean"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "A whole exchange beside the thread, or null after a clear. `sideChat/read` holds the history.",
+      "properties": {
+        "method": {
+          "enum": [
+            "sideChat/updated"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/SideChatUpdatedNotification"
         }
       },
       "required": [

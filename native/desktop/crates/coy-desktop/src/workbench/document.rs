@@ -37,6 +37,10 @@ pub enum DocumentKey {
     NewPull {
         branch: SharedString,
     },
+    /// The chat beside a conversation. The pane is the folder's, and this is of one of its sessions.
+    SideChat {
+        thread: SharedString,
+    },
 }
 
 /// What a diff compares.

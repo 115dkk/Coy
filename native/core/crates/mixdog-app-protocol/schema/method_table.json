@@ -502,6 +502,119 @@
     },
     {
       "class": "C1",
+      "method": "sideChat/read",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "SideChatReadParams",
+      "result": "SideChat",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "sideChat/send",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "SideChatSendParams",
+      "result": "SideChatSendResponse",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "sideChat/stop",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "SideChatStopParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "sideChat/clear",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "SideChatClearParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "sideChat/setModel",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "SideChatSetModelParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C1",
       "method": "ultracode/list",
       "mutation": {
         "kind": "none"
@@ -14867,6 +14980,11 @@
       "delivery": "thread",
       "method": "thread/ultracode/updated",
       "params": "ThreadSectionParams<bool>"
+    },
+    {
+      "delivery": "thread",
+      "method": "sideChat/updated",
+      "params": "SideChatUpdatedNotification"
     },
     {
       "delivery": "thread",

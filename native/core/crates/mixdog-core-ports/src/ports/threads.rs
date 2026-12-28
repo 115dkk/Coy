@@ -271,4 +271,6 @@ pub enum Section {
     RoomView(Option<mixdog_app_protocol_params::v2::thread::ThreadRoomView>),
     /// How an ultracode run of the thread stands (`ultracode/run/updated`): told and not kept, since `ultracode/list` holds the runs.
     UltracodeRun(Box<mixdog_app_protocol_params::v2::ultracode::UltracodeRun>),
+    /// A live change only. The side chat has its own snapshot and never enters the thread's context.
+    SideChat(Option<Box<mixdog_app_protocol_params::v2::side_chat::SideExchange>>),
 }

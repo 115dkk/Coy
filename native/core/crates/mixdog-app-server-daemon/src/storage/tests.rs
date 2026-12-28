@@ -397,6 +397,18 @@ fn named<'a>(items: &'a [StorageItem], name: &str) -> &'a StorageItem {
     items.iter().find(|item| item.name == name).unwrap_or_else(|| panic!("{name}: {items:?}"))
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_side_chat_counts_with_its_own_conversation() {
+    let rig = Rig::new();
+    rig.conversation("sess_a", &[]);
+    rig.conversation("sess_b", &[]);
+    write(&rig.data.join("side-chats/sess_a.json"), 100_000);
+    let house = rig.measured().await;
+    let items = listed(&house, StorageKind::Conversations).await;
+    assert!(named(&items, "About sess_a").bytes >= 100_000);
+    assert!(named(&items, "About sess_b").bytes < 100_000);
+}
+
 /// A conversation's size leaves out the blob another one holds, and its deletion leaves that blob: what it freed is what went.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_blob_is_not_promised_and_stays() {

@@ -3349,6 +3349,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let run_agent_board = mixdog_agent::agent_tool::board::JobBoard::of_run_agents(clock_agent.clone());
     run_agent_board.set_provenance(work_provenance.clone());
     run_agent_board.set_error_text(Arc::new(mixdog_agent::agent_tool::error_text::PresentedErrorText));
+    let side_chats = mixdog_core::run_host::side_chat::Store::new(b.data_dir.join("side-chats"), b.tokens.durability_io);
     let late_runs = Arc::new(mixdog_core::run_host::ultracode::LateRuns::default());
     // An agent stopping its own turn cancels the agent jobs it started (`abortSession`, `session-turns.mjs`).
     {
@@ -4634,6 +4635,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let thread_deletions = thread_deletions.clone();
             let transcript_files = transcript_files.clone();
             let task_workspace: Arc<dyn mixdog_core_session::session::TaskWorkspace> = agents.clone();
+            let deleted_chats = side_chats.clone();
             let (ultracode_config, late_runs) = (config.clone(), late_runs.clone());
             let agent_names = agent_names.clone();
             let new_place = late_new_place.clone();
@@ -4797,6 +4799,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                                         runs.forget(id);
                                     }
                                 }),
+                                Arc::new(move |id: &str| deleted_chats.forget(id)),
                                 deleted_shell_strip,
                             ],
                         }
@@ -6153,6 +6156,9 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             check: recipient_media.clone(),
         }))
         .map_err(|_| ComposeError::AlreadyBound("agent port"))?;
+    let chats =
+        mixdog_core::run_host::side_chat::Chats { store: side_chats, directory: directory.clone(), services: summaries.clone(), config: config.clone() };
+    builder.register(Arc::new(mixdog_core::run_host::side_chat::service::SideChatService(chats.clone(), workflow_config.clone())))?;
     let runs = mixdog_core::run_host::ultracode::Runs::new(mixdog_core::run_host::ultracode::RunsParts {
         engine: ultracode::script_engine(&b.core_program),
         root: b.data_dir.join("ultracode"),
@@ -6434,7 +6440,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         directory.clone(),
         Arc::new(catalog_index.clone()),
         b.sections.clone(),
-        Arc::new(mixdog_core::run_host::ultracode::ArchivedRuns { runs: runs.clone(), worktrees: worktree_maintenance.clone() }),
+        Arc::new(mixdog_core::run_host::side_chat::ArchivedChats {
+            chats,
+            others: Arc::new(mixdog_core::run_host::ultracode::ArchivedRuns { runs: runs.clone(), worktrees: worktree_maintenance.clone() }),
+        }),
         archive_stamps.clone(),
     ));
     let settings_service =

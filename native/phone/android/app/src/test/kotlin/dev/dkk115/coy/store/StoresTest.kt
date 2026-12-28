@@ -64,6 +64,28 @@ class StoresTest {
     }
 
     @Test
+    fun `questions beside a task live in their own draft and return before newer words`() = runTest {
+        val drafts = drafts()
+        type(drafts, a, "main")
+        drafts.sideChat(a).setTextAndPlaceCursorAtEnd("why?")
+        Snapshot.sendApplyNotifications()
+        advanceTimeBy(300)
+        val again = drafts()
+        assertEquals("", again.sideChat(b).text.toString())
+        assertEquals("", again.sideChat(SessionRef("work", "a")).text.toString())
+        val question = again.sideChat(a).take()
+        assertEquals("why?", question)
+        again.sideChat(a).setTextAndPlaceCursorAtEnd("more")
+        again.sideChat(a).giveBack(question)
+        again.keep()
+        assertEquals("why?\n\nmore", drafts().sideChat(a).text.toString())
+        assertEquals("main", drafts().message(a).text.toString())
+        again.forget("home")
+        runCurrent()
+        assertEquals("", drafts().sideChat(a).text.toString())
+    }
+
+    @Test
     fun `what was written last is not undone by a moment that passes late`() = runTest {
         val before = drafts()
         type(before, a, "Fix the")

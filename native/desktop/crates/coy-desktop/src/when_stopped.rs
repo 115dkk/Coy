@@ -385,9 +385,12 @@ mod tests {
         assert!(words("unknown provider \"nowhere\"").contains("not connected"));
         assert!(words("provider \"openai\" has no model \"gpt\", or needs a sign-in first").contains("sign-in"));
         assert_eq!(reason("atomic lock contended"), None);
-        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-core-config/src/workflow/when_stopped.rs");
+        // What is wrong with a model is said in one place for all that let a person pick one.
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-core-config/src/workflow");
+        let sources = ["when_stopped.rs", "mod.rs"].map(|file| std::fs::read_to_string(std::path::Path::new(folder).join(file)));
         // An archive of the desktop alone is without the core's sources.
-        let Ok(source) = std::fs::read_to_string(source) else { return };
+        let [Ok(one), Ok(other)] = sources else { return };
+        let source = one + &other;
         let gone: Vec<_> = REASONS.iter().filter(|(part, _)| !source.contains(part)).collect();
         assert!(gone.is_empty(), "{gone:?}");
     }

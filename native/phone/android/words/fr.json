@@ -317,6 +317,12 @@
     "many": "Afficher les {{count}} de lignes",
     "other": "Afficher les {{count}} lignes"
   },
+  "side_answer": "Réponse : {{answer}}",
+  "side_asked": "Question : {{question}}",
+  "side_chat_old": "Coy sur l’ordinateur est trop ancien pour la discussion parallèle. Mettez-le à jour sur l’ordinateur.",
+  "side_newer": "Cette discussion parallèle a été créée avec une version plus récente de Coy. Mettez Coy à jour sur l’ordinateur pour la lire.",
+  "side_no_model": "Aucun modèle ne peut répondre pour le moment. Connectez-vous à un fournisseur depuis l’ordinateur ou choisissez un autre modèle.",
+  "side_put": "Insérer dans le message",
   "start": "Démarrer",
   "start_again": "Relancer",
   "start_refused": "La tâche n’a pas démarré",

@@ -81,6 +81,7 @@ fn preferences() -> DesktopPrefs {
                         LastDocument::File { path: "src/gate.rs".into(), kept: true },
                         LastDocument::Page { address: "http://localhost:3000/gate?open#latch".into() },
                         LastDocument::Pull { number: 17 },
+                        LastDocument::SideChat { thread: "s1".into() },
                     ],
                     active: 1,
                 },

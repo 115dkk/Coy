@@ -134,6 +134,7 @@ pub mod session_reactions;
 pub mod settings;
 pub mod settings_changes;
 pub mod shell_jobs;
+pub mod side_chat;
 pub mod side_question_store;
 mod side_request;
 pub mod side_requests;

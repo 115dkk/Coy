@@ -214,6 +214,10 @@ impl SessionActor {
             Section::Remote(v) => note("thread/remote/updated", t, v),
             Section::SetupUiRequest(v) => note("thread/setupUiRequest/updated", t, v),
             Section::RoomView(v) => note("thread/roomView/updated", t, v),
+            Section::SideChat(exchange) => Note::new(
+                "sideChat/updated",
+                &mixdog_app_protocol::v2::side_chat::SideChatUpdatedNotification { thread_id: t.clone(), exchange: exchange.as_deref().cloned() },
+            ),
             Section::UltracodeRun(run) => Note::new("ultracode/run/updated", &UltracodeRunUpdatedParams { thread_id: t.clone(), run: (**run).clone() }),
         }
     }

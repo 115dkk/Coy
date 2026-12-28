@@ -1028,7 +1028,7 @@ impl SessionState {
             Section::Remote(value) => s.remote_enabled = Some(value),
             Section::SetupUiRequest(value) => s.setup_ui_request = value,
             Section::RoomView(value) => s.room_view = value,
-            Section::UltracodeRun(_) => {}
+            Section::UltracodeRun(_) | Section::SideChat(_) => {}
         }
     }
 

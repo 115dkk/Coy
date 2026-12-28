@@ -459,7 +459,7 @@ impl Screen {
             Update::ConversationEnded { .. } => return Err(PhoneError::Protocol("the session was deleted or archived".into())),
             Update::GivenBack { text, .. } => eprintln!("another device stopped it, and the message comes back: {text}"),
             Update::Requests(requests) => self.questions(session, requests),
-            Update::Conversation { .. } | Update::Sessions { .. } => {}
+            Update::Conversation { .. } | Update::Sessions { .. } | Update::SideChat { .. } | Update::SideRefused { .. } => {}
         }
         Ok(())
     }

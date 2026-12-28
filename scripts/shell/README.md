@@ -1,6 +1,6 @@
 # Can this shell run Coy's hooks and commands?
 
-Run from the repository root with Node 22. Nothing is installed. On Linux, use Bash 5, GNU tools, Git and jq 1.7 or newer:
+Run from the repository root with Node 22. Nothing is installed. On Linux, use Bash 5.2, GNU tools, Git and jq 1.7 or newer, whose answers are recorded:
 
 ```sh
 node scripts/shell/suite.mjs --shell bash=/bin/bash

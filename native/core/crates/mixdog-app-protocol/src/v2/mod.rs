@@ -28,6 +28,7 @@ pub use mixdog_app_protocol_params::v2::op;
 pub use mixdog_app_protocol_params::v2::params;
 pub use mixdog_app_protocol_params::v2::reach;
 pub use mixdog_app_protocol_params::v2::shell_prompt;
+pub use mixdog_app_protocol_params::v2::side_chat;
 pub use mixdog_app_protocol_params::v2::stats;
 pub use mixdog_app_protocol_params::v2::statusline;
 pub use mixdog_app_protocol_params::v2::stopped;

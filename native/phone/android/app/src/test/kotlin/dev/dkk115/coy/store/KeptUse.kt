@@ -128,6 +128,7 @@ internal fun KeptApp.usePhone() {
         drafts.message(it).setTextAndPlaceCursorAtEnd("More on ${it.session}\nplease")
         lastTalks.seen(it)
     }
+    drafts.sideChat(work).setTextAndPlaceCursorAtEnd("Why this letter?")
     check(drafts.keep())
     models.choose("work", choice)
     looks.set(Look(Look.Theme.Dark, 1.25f))

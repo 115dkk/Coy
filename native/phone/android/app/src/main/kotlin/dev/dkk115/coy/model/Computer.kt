@@ -19,6 +19,8 @@ data class Computer(
     val more: Boolean = false,
     /** What waits for the person, the oldest first. */
     val requests: List<Request> = emptyList(),
+    /** It has side chats, as far as is known: one that is too old says so when the first is to be read. */
+    val sideChat: Boolean = true,
 ) {
     val there: Boolean get() = link is Link.Online
 

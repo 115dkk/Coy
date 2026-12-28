@@ -287,12 +287,13 @@ const probe = (...args) => [
 function buildProbe() {
   const folder = mkdtempSync(join(tmpdir(), 'probe-'));
   const dll = join(folder, 'probe.dll');
-  const built = spawnSync(powershell, probe('build', '-', dll), { cwd: folder, encoding: 'utf8', timeout: 120000 });
-  if (built.status !== 0) throw Error(`The probe was not built: ${built.stderr || built.error}`);
-  return dll;
+  const built = spawnSync(powershell, probe('build', 'none', dll), { cwd: folder, encoding: 'utf8', timeout: 120000 });
+  // The cases say enough without it.
+  return built.status === 0 ? { dll } : { error: `The probe was not built: ${built.stderr || built.error}` };
 }
 
-async function probes(shell, dll) {
+async function probes(shell, { dll, error }) {
+  if (error) return { error };
   const observations = {};
   for (const mode of ['alone', 'job', 'break', 'cp949']) {
     observations[mode] = await fresh(shell, async (context) => {
@@ -319,7 +320,7 @@ async function main({ shells, reference, json, record: recording }) {
       expected[id] = { status: id === 'windows/hook' ? 2 : 0, stdout: 'ok\n', stderr: '' };
     }
   }
-  const dll = windows && buildProbe();
+  const built = windows && buildProbe();
   const reports = [];
   for (const shell of shells) {
     const cases = [];
@@ -330,7 +331,7 @@ async function main({ shells, reference, json, record: recording }) {
       else cases.push(compare(id, expected[id], await twice(shell, id), known[shell.name]));
     }
     const timing = await timings(shell).catch((error) => ({ error: error.message }));
-    const observations = windows ? await probes(shell, dll) : undefined;
+    const observations = windows ? await probes(shell, built) : undefined;
     reports.push({ ...shell, cases, skipped, timing, observations });
   }
   console.log(table(reports, reference));

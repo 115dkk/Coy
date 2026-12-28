@@ -80,10 +80,10 @@ internal fun HowFar.figure(ink: Color = Color.Unspecified) =
 /**
  * Which step is in hand and how far the work is. It keeps its height while the steps change, so that nothing round it moves: at a large text
  * it has two lines for the step whether that needs them or not, and one while the person is [typing]. [there]: the computer is, else nobody
- * knows whether somebody is at them.
+ * knows whether somebody is at them. [above]: it stands over the field, and what it opens comes up from there.
  */
 @Composable
-internal fun ProgressLine(progress: Progress, there: Boolean, typing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ProgressLine(progress: Progress, there: Boolean, typing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, above: Boolean = true) {
     val colors = Coy.colors
     val large = largeText
     val stopped = progress.pace == Progress.Pace.Stopped
@@ -118,7 +118,7 @@ internal fun ProgressLine(progress: Progress, there: Boolean, typing: Boolean, o
                 )
             }
             if (rests != null && !large) Text(rests.words, color = rests.ink, style = Type.label)
-            Glyph(Icons.Unfold, Modifier.rotate(180f), 17.dp, colors.muted)
+            Glyph(Icons.Unfold, Modifier.rotate(if (above) 180f else 0f), 17.dp, colors.muted)
         }
     }
 }

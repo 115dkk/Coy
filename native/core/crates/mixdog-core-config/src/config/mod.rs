@@ -69,6 +69,7 @@ pub mod seams;
 pub mod secret_changes;
 mod service;
 pub(crate) mod settings;
+pub mod side_chat;
 mod storage;
 pub mod ultracode;
 mod watch;
@@ -171,6 +172,8 @@ pub const PUBLISHED_SUBTREES: &[&str] = &[
     command_rules::SECTION,
     // Coy: ultracode's defaults, bounds, guide and directives (ADR 0022), for the app's Settings page.
     ultracode::SECTION,
+    // Both the desktop and a paired phone see the choice, but change it only through sideChat/setModel.
+    side_chat::SECTION,
     // Coy: the size of the context for all models, for the app's Settings page.
     mixdog_ai::service::common_context::SECTION,
 ];
@@ -191,6 +194,9 @@ const PUBLISHED_AGENT_KEYS: [&str; 8] = [
 
 /// `value` of the top-level `subtree` as clients are told it.
 fn client_view(subtree: &str, value: &Value) -> Value {
+    if subtree == side_chat::SECTION {
+        return side_chat::view(value);
+    }
     let Some(agent) = value.as_object().filter(|_| subtree == AGENT_SECTION) else { return value.clone() };
     Value::Object(agent.iter().filter(|(key, _)| PUBLISHED_AGENT_KEYS.contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())).collect())
 }

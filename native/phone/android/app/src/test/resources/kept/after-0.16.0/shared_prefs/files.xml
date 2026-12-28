@@ -1,0 +1,20 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <set name="wifi">
+        <string>large</string>
+    </set>
+    <set name="read">
+        <string>loan content://other.app/notes.txt</string>
+    </set>
+    <string name="folder">content://documents/tree/books</string>
+    <set name="hidden">
+        <string>old</string>
+    </set>
+    <string name="asking">Always</string>
+    <set name="anywhere">
+        <string>small</string>
+    </set>
+    <set name="lent">
+        <string>loan</string>
+    </set>
+</map>

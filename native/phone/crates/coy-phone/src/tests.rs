@@ -63,6 +63,12 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                     }
                     "initialized" => continue,
                     "app/subscribe" => json!({ "subscription": subscription }),
+                    "model/list" => json!([{"provider":"p","id":"m","display":"Moon"}]),
+                    "sideChat/read" => json!({
+                        "threadId":"a", "model":null, "answers":{"provider":"p","model":"m"}, "next":{"tokens":52300,"again":30000},
+                        "exchanges":[{"id":"x", "asked":"why?", "askedAt":9, "answer":"half", "state":"failed", "error":"The answer was cut off.",
+                            "provider":"p", "model":"m", "usage":null}]
+                    }),
                     "config/getPromptCacheSettings" => Value::Null,
                     "ultracode/list" => json!({"runs":[]}),
                     "thread/list" => json!({ "data": [session()] }),
@@ -585,6 +591,35 @@ async fn the_binding_carries_the_choice_back_and_the_goal_and_undo_to_the_observ
         assert!(matches!(undo.kept, Some(Left::Stuck { .. })) && undo.operation == "op");
         true
     });
+    answering.abort();
+    phone.disconnect().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_side_chat_has_its_own_edits_with_names_trouble_and_a_short_cost() {
+    let net = Arc::new(MockNetwork::default());
+    let (phone, told) = phone(&net, usize::MAX);
+    let (_conn, answering) = core(&net, json!([])).await;
+    phone.open_conversation("a".into()).await.unwrap();
+    phone.watch_side_chat("a".into());
+    until(&told, "the side chat", |update| {
+        let PhoneUpdate::SideChat { session, edits, info, .. } = update else { return false };
+        if info.answers.as_ref().is_none_or(|who| who.name != "Moon") {
+            return false;
+        }
+        assert_eq!(session, "a");
+        assert!(info.is_read && info.supported && info.cached);
+        assert_eq!(info.tokens.as_deref(), Some("52.3k"));
+        let item = match &edits[0] {
+            SideEdit::Splice { insert, .. } => &insert[0],
+            SideEdit::Replace { item, .. } => item,
+        };
+        assert_eq!((item.model.as_str(), item.question.as_str(), item.asked_at), ("Moon", "why?", 9));
+        assert_eq!(item.state, SideState::Failed);
+        assert_eq!(item.trouble, Some(SideTrouble { why: SideWhy::CutOff, detail: None }));
+        true
+    });
+    phone.unwatch_side_chat("a".into());
     answering.abort();
     phone.disconnect().await.unwrap();
 }

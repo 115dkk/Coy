@@ -317,6 +317,12 @@
     "many": "Mostrar os {{count}} de linhas",
     "other": "Mostrar as {{count}} linhas"
   },
+  "side_answer": "Resposta: {{answer}}",
+  "side_asked": "Pergunta: {{question}}",
+  "side_chat_old": "O Coy no computador é antigo demais para o chat paralelo. Atualize-o no computador.",
+  "side_newer": "Este chat paralelo foi criado em uma versão mais recente do Coy. Atualize o Coy no computador para ler as mensagens.",
+  "side_no_model": "Nenhum modelo pode responder no momento. Faça login em um provedor pelo computador ou escolha outro modelo.",
+  "side_put": "Inserir na mensagem",
   "start": "Iniciar",
   "start_again": "Iniciar de novo",
   "start_refused": "A tarefa não foi iniciada",

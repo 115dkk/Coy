@@ -223,7 +223,7 @@ internal val SETTINGS: Map<String, Int> =
         "No proxy" to R.string.core_no_proxy,
         "Nobody" to R.string.core_nobody,
         "None of your business" to R.string.core_none_of_your_business,
-        "Not connected" to R.string.core_not_connected,
+        "Not connected" to R.string.not_connected,
         "Not saved. Write the time like 23:00 or 08:30." to R.string.core_not_saved_write_the_time_like_23_00_or,
         "Nothing about it goes into the prompt." to R.string.core_nothing_about_it_goes_into_the_prompt,
         "Notification scope" to R.string.core_notification_scope,

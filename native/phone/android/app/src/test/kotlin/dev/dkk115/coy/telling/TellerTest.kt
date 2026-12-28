@@ -123,6 +123,19 @@ class TellerTest {
     }
 
     @Test
+    fun `beside a task a request is told all the same, and that its work has ended stands there`() = runTest {
+        val shelf = PlainShelf()
+        teller(shelf)
+        looking.value = Looking(Place.Side(a), list = false)
+        told(works(true, first = true), asks("r"))
+        assertEquals(setOf("ask/pc/r"), shelf.notes.keys)
+        told(asks(), works(false))
+        core.rows("a", rowsAt(0, 0, end(Ending.DONE)), state = state())
+        runCurrent()
+        assertEquals(emptySet<String>(), shelf.notes.keys)
+    }
+
+    @Test
     fun `a task that ends is told by how it ended`() = runTest {
         val shelf = PlainShelf()
         teller(shelf)

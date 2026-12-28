@@ -1869,7 +1869,12 @@ impl AnthropicAdapter {
             };
             // Diagnostic: per-block prefix hashes of exactly what is sent (`recordAnthropicPrefix(anthropicPrefixSessionId(opts), …)`).
             let options = &request.options;
-            let session = options.usage_session_id.as_deref().filter(|s| !s.is_empty()).or(options.session_id.as_deref());
+            // A side chat is billed to the conversation but never replaces its diagnostic prefix.
+            let session = if options.request_kind.as_deref() == Some("side-chat") {
+                options.session_id.as_deref()
+            } else {
+                options.usage_session_id.as_deref().filter(|s| !s.is_empty()).or(options.session_id.as_deref())
+            };
             self.drop_refused_speed(&request.model, &mut plain, &secret);
             let mut plan = self.plan(&request, &mut plain, &secret, directive);
             plain.write(plan.as_ref());
