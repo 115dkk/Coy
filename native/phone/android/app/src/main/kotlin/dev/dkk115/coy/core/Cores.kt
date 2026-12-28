@@ -45,7 +45,9 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.Here as ModelHere
 import dev.dkk115.coy.model.SettingChange as Change
+import dev.dkk115.coy.model.SkillName as ModelSkillName
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -734,6 +736,14 @@ class Cores(
 
     /** Tasks of a computer in which [words] were said, the best first. */
     suspend fun search(computer: String, words: String): List<FoundTask> = asking { connection(computer).search(words).map { it.toModel(computer) } }
+
+    /** The skills that a message can name [here]. */
+    suspend fun skills(computer: String, here: ModelHere): List<ModelSkillName> = asking {
+        connection(computer).skillsHere(here.toCore()).map { ModelSkillName(it.name, it.about, it.plugin) }
+    }
+
+    /** Files and folders of the project [here] whose names answer [words], the best first. */
+    suspend fun projectFiles(computer: String, here: ModelHere, words: String): List<String> = asking { connection(computer).filesHere(here.toCore(), words) }
 
     suspend fun rename(ref: SessionRef, title: String) = asking { connection(ref.computer).renameConversation(ref.session, title) }
 

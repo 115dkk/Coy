@@ -255,6 +255,7 @@ internal val SETTINGS: Map<String, Int> =
         "Quiet hours end" to R.string.core_quiet_hours_end,
         "Quiet hours start" to R.string.core_quiet_hours_start,
         "Read, create, and edit PDF documents." to R.string.core_read_create_and_edit_pdf_documents,
+        "Read, fill, and edit Hangul documents (HWP, HWPX)." to R.string.core_read_fill_and_edit_hangul_documents_hwp_hwpx,
         "Reading the project" to R.string.core_reading_the_project,
         "Reads code and changes, and reports what is wrong. It does not edit files." to R.string.core_reads_code_and_changes_and_reports_what_is_wrong,
         "Reconnect" to R.string.core_reconnect,

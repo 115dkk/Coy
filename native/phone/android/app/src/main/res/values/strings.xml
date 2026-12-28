@@ -663,6 +663,7 @@
     <string name="core_read_count_files">Read %1$d files</string>
     <string name="core_read_create_and_edit_pdf_documents">Read, create, and edit PDF documents.</string>
     <string name="core_read_file">Read file</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Read, fill, and edit Hangul documents (HWP, HWPX).</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">Read from the project\'s folders and from .claude in your home folder.</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">Read from the project\'s folders and from .codex in your home folder.</string>
     <string name="core_reading_the_project">Reading the project</string>
@@ -1077,6 +1078,7 @@
     <string name="files_paused">Paused</string>
     <string name="files_preparing">Preparing files</string>
     <string name="files_resume">Resume</string>
+    <string name="files_searching">Searching project files…</string>
     <string name="files_title">Files</string>
     <string name="find_nothing">No matching conversations</string>
     <string name="find_said">Search in what was said</string>
@@ -1166,6 +1168,9 @@
     <string name="no_longer_there">It is not there any more.</string>
     <string name="no_network">This phone has no network connection</string>
     <string name="no_project">No project</string>
+    <string name="no_skills">No skills are on.</string>
+    <string name="no_such_file">No matching files.</string>
+    <string name="no_such_skill">No matching skills.</string>
     <string name="no_way_model">The conversation cannot continue in this model. Choose another one.</string>
     <string name="no_way_nothing">Unable to resume this turn. Check its status or send a new message.</string>
     <string name="no_way_planned">This turn cannot be resumed automatically. Send a new message to continue.</string>
@@ -1252,6 +1257,7 @@
     <string name="plan_warning">Nearly used up: %1$s</string>
     <string name="preparing">Preparing</string>
     <string name="private_answer">Private</string>
+    <string name="project_files">Project files</string>
     <string name="providers">Providers</string>
     <plurals name="questions">
         <item quantity="one">%1$d question</item>
@@ -1297,6 +1303,7 @@
     <string name="run_stop_what">“%1$s” and all of its agents stop. The answers that are already there are kept.</string>
     <string name="run_stopping">Stopping…</string>
     <string name="save">Save</string>
+    <string name="search_failed">Search failed.</string>
     <string name="search_models">Search models</string>
     <string name="seconds_short">%1$ss</string>
     <string name="send">Send</string>
@@ -1328,6 +1335,8 @@
     </plurals>
     <string name="show_more">Show more</string>
     <string name="show_password">Show password</string>
+    <string name="skills_loading">Loading skills…</string>
+    <string name="skills_unavailable">Skills unavailable.</string>
     <string name="start">Start</string>
     <string name="start_about">This goes with every request, together with the conversation.</string>
     <string name="start_again">Start again</string>

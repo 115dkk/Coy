@@ -635,6 +635,7 @@
     <string name="core_read_count_files">讀取 %1$d 個檔案</string>
     <string name="core_read_create_and_edit_pdf_documents">閱讀、建立和編輯 PDF 文件。</string>
     <string name="core_read_file">讀取檔案</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">閱讀、填寫和編輯 Hangul 文件（HWP、HWPX）。</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">從專案的各個資料夾和家目錄下的 .claude 讀取檔案。</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">從專案的各個資料夾和家目錄下的 .codex 讀取檔案。</string>
     <string name="core_reading_the_project">了解專案</string>
@@ -1045,6 +1046,7 @@
     <string name="files_paused">已暫停</string>
     <string name="files_preparing">正在準備檔案</string>
     <string name="files_resume">繼續</string>
+    <string name="files_searching">正在搜尋專案檔案…</string>
     <string name="files_title">檔案</string>
     <string name="find_nothing">沒有符合的對話</string>
     <string name="find_said">搜尋所有對話的內容</string>
@@ -1132,6 +1134,9 @@
     <string name="no_longer_there">該項目已不存在。</string>
     <string name="no_network">手機未連上網路</string>
     <string name="no_project">無專案</string>
+    <string name="no_skills">沒有已開啟的技能。</string>
+    <string name="no_such_file">沒有相符的檔案。</string>
+    <string name="no_such_skill">沒有相符的技能。</string>
     <string name="no_way_model">無法用此模型繼續對話。請選擇其他模型。</string>
     <string name="no_way_nothing">無法繼續此回應。請檢查狀態或傳送新訊息。</string>
     <string name="no_way_planned">無法自動恢復此回合。請傳送新訊息以繼續。</string>
@@ -1218,6 +1223,7 @@
     <string name="plan_warning">即將用盡：%1$s</string>
     <string name="preparing">準備中</string>
     <string name="private_answer">私人</string>
+    <string name="project_files">專案檔案</string>
     <string name="providers">提供者</string>
     <plurals name="questions">
         <item quantity="other">%1$d 個問題</item>
@@ -1261,6 +1267,7 @@
     <string name="run_stop_what">「%1$s」及其所有代理都會停止。已收到的回覆會保留。</string>
     <string name="run_stopping">正在停止…</string>
     <string name="save">儲存</string>
+    <string name="search_failed">搜尋失敗。</string>
     <string name="search_models">搜尋模型</string>
     <string name="seconds_short">%1$s 秒</string>
     <string name="send">傳送</string>
@@ -1291,6 +1298,8 @@
     </plurals>
     <string name="show_more">顯示更多</string>
     <string name="show_password">顯示密碼</string>
+    <string name="skills_loading">正在載入技能…</string>
+    <string name="skills_unavailable">技能無法使用。</string>
     <string name="start">開始</string>
     <string name="start_about">每次請求都會將這些內容與對話紀錄一併傳送。</string>
     <string name="start_again">重新開始</string>

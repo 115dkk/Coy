@@ -719,6 +719,7 @@
     <string name="core_read_count_files">Чтение файлов: %1$d</string>
     <string name="core_read_create_and_edit_pdf_documents">Читайте, создавайте и редактируйте PDF-документы.</string>
     <string name="core_read_file">Чтение файла</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Читайте, заполняйте и редактируйте документы Hangul (HWP, HWPX).</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">Читать файлы из папок проекта и из .claude в домашней папке.</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">Читать файлы из папок проекта и из .codex в домашней папке.</string>
     <string name="core_reading_the_project">Изучение проекта</string>
@@ -1141,6 +1142,7 @@
     <string name="files_paused">Приостановлено</string>
     <string name="files_preparing">Подготовка файлов</string>
     <string name="files_resume">Продолжить</string>
+    <string name="files_searching">Поиск в файлах проекта…</string>
     <string name="files_title">Файлы</string>
     <string name="find_nothing">Нет подходящих бесед</string>
     <string name="find_said">Искать в тексте всех бесед</string>
@@ -1234,6 +1236,9 @@
     <string name="no_longer_there">Больше не существует.</string>
     <string name="no_network">Телефон не подключён к сети</string>
     <string name="no_project">Без проекта</string>
+    <string name="no_skills">Нет включённых навыков.</string>
+    <string name="no_such_file">Нет подходящих файлов.</string>
+    <string name="no_such_skill">Нет подходящих навыков.</string>
     <string name="no_way_model">С этой моделью продолжить беседу нельзя. Выберите другую.</string>
     <string name="no_way_nothing">Не удалось продолжить этот ответ. Проверьте статус или отправьте новое сообщение.</string>
     <string name="no_way_planned">Этот ход нельзя возобновить автоматически. Отправьте новое сообщение, чтобы продолжить.</string>
@@ -1320,6 +1325,7 @@
     <string name="plan_warning">Лимиты почти исчерпаны: %1$s</string>
     <string name="preparing">Подготовка</string>
     <string name="private_answer">Приватный</string>
+    <string name="project_files">Файлы проекта</string>
     <string name="providers">Провайдеры</string>
     <plurals name="questions">
         <item quantity="one">%1$d вопрос</item>
@@ -1369,6 +1375,7 @@
     <string name="run_stop_what">Запуск «%1$s» и все его агенты остановятся. Уже полученные ответы сохранятся.</string>
     <string name="run_stopping">Остановка…</string>
     <string name="save">Сохранить</string>
+    <string name="search_failed">Поиск не удался.</string>
     <string name="search_models">Искать модели</string>
     <string name="seconds_short">%1$s с</string>
     <string name="send">Отправить</string>
@@ -1402,6 +1409,8 @@
     </plurals>
     <string name="show_more">Показать больше</string>
     <string name="show_password">Показать пароль</string>
+    <string name="skills_loading">Загрузка навыков…</string>
+    <string name="skills_unavailable">Навыки недоступны.</string>
     <string name="start">Начать</string>
     <string name="start_about">Эти данные отправляются с каждым запросом вместе с историей диалога.</string>
     <string name="start_again">Начать заново</string>

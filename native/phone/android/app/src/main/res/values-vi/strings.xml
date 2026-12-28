@@ -635,6 +635,7 @@
     <string name="core_read_count_files">Đọc %1$d tệp</string>
     <string name="core_read_create_and_edit_pdf_documents">Đọc, tạo và chỉnh sửa tài liệu PDF.</string>
     <string name="core_read_file">Đọc tệp</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Đọc, điền và chỉnh sửa tài liệu Hangul (HWP, HWPX).</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">Đọc tệp từ các thư mục của dự án và từ .claude trong thư mục cá nhân của bạn.</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">Đọc tệp từ các thư mục của dự án và từ .codex trong thư mục cá nhân của bạn.</string>
     <string name="core_reading_the_project">Tìm hiểu dự án</string>
@@ -1045,6 +1046,7 @@
     <string name="files_paused">Đã tạm dừng</string>
     <string name="files_preparing">Đang chuẩn bị tệp</string>
     <string name="files_resume">Tiếp tục</string>
+    <string name="files_searching">Đang tìm trong tệp dự án…</string>
     <string name="files_title">Tệp</string>
     <string name="find_nothing">Không có cuộc trò chuyện phù hợp</string>
     <string name="find_said">Tìm trong nội dung các cuộc trò chuyện</string>
@@ -1132,6 +1134,9 @@
     <string name="no_longer_there">Mục này không còn tồn tại.</string>
     <string name="no_network">Điện thoại chưa kết nối mạng</string>
     <string name="no_project">Không có dự án</string>
+    <string name="no_skills">Chưa bật kỹ năng nào.</string>
+    <string name="no_such_file">Không có tệp phù hợp.</string>
+    <string name="no_such_skill">Không có kỹ năng phù hợp.</string>
     <string name="no_way_model">Không thể tiếp tục cuộc trò chuyện với mô hình này. Hãy chọn mô hình khác.</string>
     <string name="no_way_nothing">Không thể tiếp tục phản hồi này. Kiểm tra trạng thái hoặc gửi tin nhắn mới.</string>
     <string name="no_way_planned">Không thể tự động tiếp tục lượt này. Hãy gửi tin nhắn mới để tiếp tục.</string>
@@ -1218,6 +1223,7 @@
     <string name="plan_warning">Giới hạn sắp hết: %1$s</string>
     <string name="preparing">Đang chuẩn bị</string>
     <string name="private_answer">Riêng tư</string>
+    <string name="project_files">Tệp dự án</string>
     <string name="providers">Nhà cung cấp</string>
     <plurals name="questions">
         <item quantity="other">%1$d câu hỏi</item>
@@ -1261,6 +1267,7 @@
     <string name="run_stop_what">Lượt chạy “%1$s” và tất cả các agent trong lượt chạy này sẽ dừng. Các phản hồi đã nhận sẽ được giữ lại.</string>
     <string name="run_stopping">Đang dừng…</string>
     <string name="save">Lưu</string>
+    <string name="search_failed">Tìm kiếm không thành công.</string>
     <string name="search_models">Tìm mô hình</string>
     <string name="seconds_short">%1$s giây</string>
     <string name="send">Gửi</string>
@@ -1291,6 +1298,8 @@
     </plurals>
     <string name="show_more">Xem thêm</string>
     <string name="show_password">Hiện mật khẩu</string>
+    <string name="skills_loading">Đang tải kỹ năng…</string>
+    <string name="skills_unavailable">Không có kỹ năng khả dụng.</string>
     <string name="start">Bắt đầu</string>
     <string name="start_about">Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.</string>
     <string name="start_again">Bắt đầu lại</string>

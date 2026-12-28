@@ -775,7 +775,8 @@ async fn files_wait_five_seconds_and_the_search_ends_thirty_seconds_after_the_la
     let asked = tokio::time::Instant::now();
     let second = files(&phone, place, "two");
     core.query(&id, "two").await;
-    assert!(second.await.unwrap().unwrap().is_empty());
+    let late = second.await.unwrap();
+    assert!(matches!(late, Err(PhoneError::Refused { code: Some(code), .. }) if code == "searchUnavailable"), "nobody knows that there is none");
     assert_eq!(asked.elapsed(), Duration::from_secs(5));
     tokio::time::advance(Duration::from_secs(24)).await;
     assert_eq!(core.conn.queued(), 0);

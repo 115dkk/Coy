@@ -663,6 +663,7 @@
     <string name="core_read_count_files">%1$d Dateien lesen</string>
     <string name="core_read_create_and_edit_pdf_documents">PDF-Dokumente lesen, erstellen und bearbeiten.</string>
     <string name="core_read_file">Datei lesen</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Hangul-Dokumente (HWP, HWPX) lesen, ausfüllen und bearbeiten.</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">Aus den Projektordnern und aus .claude im persönlichen Ordner lesen.</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">Aus den Projektordnern und aus .codex im persönlichen Ordner lesen.</string>
     <string name="core_reading_the_project">Projekt erkunden</string>
@@ -1077,6 +1078,7 @@
     <string name="files_paused">Pausiert</string>
     <string name="files_preparing">Dateien werden vorbereitet</string>
     <string name="files_resume">Fortsetzen</string>
+    <string name="files_searching">Projektdateien werden durchsucht…</string>
     <string name="files_title">Dateien</string>
     <string name="find_nothing">Keine passenden Unterhaltungen</string>
     <string name="find_said">Text aller Unterhaltungen durchsuchen</string>
@@ -1166,6 +1168,9 @@
     <string name="no_longer_there">Es ist nicht mehr vorhanden.</string>
     <string name="no_network">Dieses Smartphone hat keine Netzwerkverbindung</string>
     <string name="no_project">Kein Projekt</string>
+    <string name="no_skills">Keine Skills aktiviert.</string>
+    <string name="no_such_file">Keine passenden Dateien.</string>
+    <string name="no_such_skill">Keine passenden Skills.</string>
     <string name="no_way_model">Die Unterhaltung kann mit diesem Modell nicht fortgesetzt werden. Wählen Sie ein anderes.</string>
     <string name="no_way_nothing">Diese Antwort kann nicht fortgesetzt werden. Prüfen Sie den Status oder senden Sie eine neue Nachricht.</string>
     <string name="no_way_planned">Dieser Zug kann nicht automatisch fortgesetzt werden. Senden Sie eine neue Nachricht, um fortzufahren.</string>
@@ -1252,6 +1257,7 @@
     <string name="plan_warning">Fast aufgebraucht: %1$s</string>
     <string name="preparing">Wird vorbereitet</string>
     <string name="private_answer">Privat</string>
+    <string name="project_files">Projektdateien</string>
     <string name="providers">Anbieter</string>
     <plurals name="questions">
         <item quantity="one">%1$d Frage</item>
@@ -1297,6 +1303,7 @@
     <string name="run_stop_what">„%1$s“ und alle zugehörigen Agenten werden gestoppt. Bereits vorliegende Antworten bleiben erhalten.</string>
     <string name="run_stopping">Wird gestoppt…</string>
     <string name="save">Speichern</string>
+    <string name="search_failed">Die Suche ist fehlgeschlagen.</string>
     <string name="search_models">Modelle suchen</string>
     <string name="seconds_short">%1$s s</string>
     <string name="send">Senden</string>
@@ -1328,6 +1335,8 @@
     </plurals>
     <string name="show_more">Mehr anzeigen</string>
     <string name="show_password">Passwort anzeigen</string>
+    <string name="skills_loading">Skills werden geladen…</string>
+    <string name="skills_unavailable">Skills nicht verfügbar.</string>
     <string name="start">Starten</string>
     <string name="start_about">Diese Inhalte werden bei jeder Anfrage zusammen mit dem Chatverlauf gesendet.</string>
     <string name="start_again">Erneut starten</string>

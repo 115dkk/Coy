@@ -25,6 +25,7 @@ import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.Here
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
@@ -50,6 +51,7 @@ import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.RunsAsked
 import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.ShownPiece
@@ -228,7 +230,13 @@ private fun rememberTask(
         next.keys,
         rememberStart(app, computer, next.folder, model.chosen, next.ultracode),
         model,
+        rememberNames(app, computer.id, Here.NewTask(next.folder), project = next.folder != null),
     )
+}
+
+@Composable
+private fun rememberNames(app: CoyApp, computer: String, here: Here, project: Boolean): Names = remember(app, computer, here, project) {
+    Names({ app.cores.skills(computer, here) }, if (project) ({ app.cores.projectFiles(computer, here, it) }) else null)
 }
 
 /** The model of a new task. One that the computer has no more is forgotten: a task on it would not start. */
@@ -591,8 +599,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val field = remember(ref) { app.drafts.message(ref) }
     val slot = remember(ref) { Slot.Talk(ref) }
     val adding = rememberAdding(app, slot, spoken.metered)
+    val names = rememberNames(app, ref.computer, Here.InSession(ref.session), project = session?.folder != null)
     val actions =
-        remember(app, places, ref, back, openings, look, going, change, ends, adding) {
+        remember(app, places, ref, back, openings, look, going, change, ends, adding, names) {
             TalkActions(
                 back = places::back.takeIf { back },
                 send = { app.outbox.send(ref, field.take().trim(), app.attaching.take(slot)) },
@@ -604,6 +613,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.attaching.giveBack(slot, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
                 add = adding,
+                names = names,
                 dropPiece = { app.attaching.drop(slot, it) },
                 files = { places.go(Place.Files(ref.computer)) },
                 withoutFiles = { id ->

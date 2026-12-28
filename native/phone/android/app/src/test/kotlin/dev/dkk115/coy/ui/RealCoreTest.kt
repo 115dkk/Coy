@@ -295,6 +295,7 @@ class RealCoreTest {
         // From the files of the computer to the first page.
         repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         until("both in the field") { rule.onAllNodesWithText("plan.txt").fetchSemanticsNodes().isNotEmpty() && picked()?.state == Inside.State.Ready }
+        name()
         rule.onNodeWithContentDescription("새 작업").performTextInput("살펴봐 주세요")
         settle()
         choose()
@@ -356,6 +357,33 @@ class RealCoreTest {
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** The other model of the provider, and ultracode. */
+    /** A file of the project and a skill are named in the text, and another folder has other files. */
+    private fun name() {
+        val folder = { name: String ->
+            rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).onFirst().performClick()
+            until("the folders") { rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodesWithText(name).onLast().performClick()
+            settle()
+        }
+        val text = { app.drafts.task().text.toString() }
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        rule.onNodeWithContentDescription("새 작업").performTextInput("@설")
+        until("the file") { shows("설계 문서.md") }
+        picture("names-file")
+        rule.onNodeWithText("설계 문서.md").performClick()
+        settle()
+        assertEquals("@\"docs/설계 문서.md\" ", text())
+        rule.onNodeWithContentDescription("새 작업").performTextInput("\$pd")
+        until("the skills") { shows("pdf") }
+        picture("names-skill")
+        rule.onNodeWithText("pdf").performClick()
+        settle()
+        assertEquals("@\"docs/설계 문서.md\" \$pdf ", text())
+        rule.onNodeWithContentDescription("새 작업").performTextReplacement("")
+        folder("프로젝트 없음")
+    }
+
     private fun choose() {
         until("the model") { offers("사용할 모델") }
         rule.onAllNodesWithContentDescription("사용할 모델", substring = true).onFirst().performClick()

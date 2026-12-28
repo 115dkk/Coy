@@ -67,9 +67,7 @@ impl Connection {
         }
         let client = self.inner.client().await?;
         let answer: Json = read(&client, "thread/search", json!({ "query": query })).await?;
-        let hits = answer
-            .as_array()
-            .ok_or_else(|| PhoneError::Refused { code: Some("searchUnavailable".into()), message: "The core cannot search right now.".into() })?;
+        let hits = answer.as_array().ok_or_else(cannot_search)?;
         let mut matches = Matches::of(hits, &lock(&self.inner.list));
         matches.complete(&client).await?;
         Ok(matches.in_order(hits))
@@ -145,6 +143,10 @@ impl<'a> Matches<'a> {
             })
             .collect()
     }
+}
+
+pub(super) fn cannot_search() -> PhoneError {
+    PhoneError::Refused { code: Some("searchUnavailable".into()), message: "The core cannot search right now.".into() }
 }
 
 pub(super) async fn read_session(client: &Client, id: &str) -> Result<ThreadSummary, PhoneError> {

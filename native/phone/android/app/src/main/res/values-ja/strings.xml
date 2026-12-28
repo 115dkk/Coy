@@ -635,6 +635,7 @@
     <string name="core_read_count_files">%1$d 件のファイルを読み込み</string>
     <string name="core_read_create_and_edit_pdf_documents">PDF文書を閲覧・作成・編集します。</string>
     <string name="core_read_file">ファイル読み込み</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Hangul文書（HWP、HWPX）を閲覧・入力・編集します。</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">プロジェクト内のフォルダーとホームフォルダー内の .claude から読み込む。</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">プロジェクト内のフォルダーとホームフォルダー内の .codex から読み込む。</string>
     <string name="core_reading_the_project">プロジェクトの調査</string>
@@ -1045,6 +1046,7 @@
     <string name="files_paused">一時停止中</string>
     <string name="files_preparing">ファイルを準備中</string>
     <string name="files_resume">再開</string>
+    <string name="files_searching">プロジェクトファイルを検索中…</string>
     <string name="files_title">ファイル</string>
     <string name="find_nothing">一致する会話がありません</string>
     <string name="find_said">すべての会話の本文を検索</string>
@@ -1132,6 +1134,9 @@
     <string name="no_longer_there">もう存在しません。</string>
     <string name="no_network">スマートフォンがネットワークに接続されていません</string>
     <string name="no_project">プロジェクトなし</string>
+    <string name="no_skills">オンのスキルはありません。</string>
+    <string name="no_such_file">一致するファイルがありません。</string>
+    <string name="no_such_skill">一致するスキルがありません。</string>
     <string name="no_way_model">このモデルでは会話を続行できません。別のモデルを選択してください。</string>
     <string name="no_way_nothing">この応答を再開できません。状態を確認するか、新しいメッセージを送信してください。</string>
     <string name="no_way_planned">このターンは自動で再開できません。続けるには新しいメッセージを送信してください。</string>
@@ -1218,6 +1223,7 @@
     <string name="plan_warning">上限まであとわずか: %1$s</string>
     <string name="preparing">準備中</string>
     <string name="private_answer">非公開</string>
+    <string name="project_files">プロジェクトファイル</string>
     <string name="providers">プロバイダー</string>
     <plurals name="questions">
         <item quantity="other">質問%1$d件</item>
@@ -1261,6 +1267,7 @@
     <string name="run_stop_what">「%1$s」の実行と、そのすべてのエージェントを停止します。受信済みの応答は残ります。</string>
     <string name="run_stopping">停止中…</string>
     <string name="save">保存</string>
+    <string name="search_failed">検索に失敗しました。</string>
     <string name="search_models">モデルを検索</string>
     <string name="seconds_short">%1$s秒</string>
     <string name="send">送信</string>
@@ -1291,6 +1298,8 @@
     </plurals>
     <string name="show_more">もっと見る</string>
     <string name="show_password">パスワードを表示</string>
+    <string name="skills_loading">スキルを読み込み中…</string>
+    <string name="skills_unavailable">スキルを利用できません。</string>
     <string name="start">開始</string>
     <string name="start_about">リクエストごとに会話履歴と一緒に送信されます。</string>
     <string name="start_again">もう一度開始</string>

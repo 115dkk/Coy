@@ -38,6 +38,7 @@ import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
@@ -52,6 +53,7 @@ import dev.dkk115.coy.ui.conversation.Bubble
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Keys
+import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
@@ -73,8 +75,8 @@ import dev.dkk115.coy.ui.task.StartDetail
 import dev.dkk115.coy.ui.task.TaskField
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.words.text
-import kotlinx.coroutines.Dispatchers
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.graphics.Color as Ink
 
 /** A keyboard is a plate of the usual height: the phone tells the app no more of it either. On a phone that lies on its side it is lower. */
@@ -121,8 +123,31 @@ internal fun taskOf(
         keys = held,
         start = begins,
         model = modelNow,
+        names = NAMES,
     )
 }
+
+/** What a computer answers with where much has a name. */
+private val NAMES =
+    Names(
+        {
+            listOf(
+                SkillName("release-notes", "Schreibt die Notizen zu einer Version aus den Commits seit dem letzten Tag.", null),
+                SkillName("pdf", "Read, create, and edit PDF documents.", null),
+                SkillName("xlsx", "Create and analyze spreadsheets and CSV data.", null),
+                SkillName("good-korean-claude:chegyejeog-chulonja-v4-style", "", "good-korean-claude"),
+                SkillName("browser-use", "Browse websites and complete tasks using signed-in sessions.", null),
+                SkillName("code-tidy", "Format, lint, and tidy code, and clear out useless tests.", null),
+            )
+        },
+        { words ->
+            when (words) {
+                "" -> listOf("docs/", "native/", "scripts/", "AGENTS.md", "Cargo.toml", "README.md")
+                "bericht" -> listOf("docs/bericht.md", "docs/reports/2026/Quartalsbericht.xlsx", "scripts/bericht/")
+                else -> listOf("docs/설계.md", "docs/adr/0040 겍코 엔진 설계 문서.md", "native/설계/")
+            }
+        },
+    )
 
 private val manyShown by lazy { ConfigShown(korean = false) }
 
@@ -204,7 +229,10 @@ internal val COMPOSER: Map<String, Screen> =
         "task-photos-many" to task({ line }, null, { photos(*Array(8) { READY }, Inside.State.TooLarge) }),
         "task-photos-files" to task({ line }, FOLDER, { photos(READY, READY) + FILES }),
         "task-photos-kept" to task({ "" }, FOLDER, { photos(READY, READY) }, keys = false),
-        "task-add" to over({ busy() }) { task, _ -> AddDetail(Adding(), task.files.where) },
+        "task-add" to over({ busy() }) { task, _ -> AddDetail(Adding(), task.files.where, NAMES) },
+        "task-files-named" to task({ say("@설계", "@bericht") }, FOLDER),
+        "task-skills-named" to task({ "$" }, FOLDER),
+        "task-none-named" to task({ "$line \$xyz" }, FOLDER),
         "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
         "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
         "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
@@ -302,7 +330,7 @@ private fun talk(typed: Shown.() -> String = { "" }, keys: Boolean = false, stat
     val talk = remember { shown.state() }
     val field = remember { TextFieldState(shown.typed()) }
     val home = remember { shown.homeNow() }
-    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
+    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide }, names = NAMES)) }
     val whole = @Composable { if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions(), chosen = shown.home) }, screen) else screen() }
     if (keys) OverKeyboard(whole) else whole()
 }

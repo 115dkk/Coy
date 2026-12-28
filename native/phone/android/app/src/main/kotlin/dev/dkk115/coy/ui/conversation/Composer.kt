@@ -76,7 +76,8 @@ private val AROUND = 13.dp
  *
  * [name] is what a screen reader calls the field, and [goes] what it calls the arrow. [covered]: something else is over the screen, for which
  * the keyboard goes; it comes back after that. [under]: what can be chosen for the message, on one line of any length where it is told so. It
- * stands under the text while the field has the [keys] or something is written, and takes no room before.
+ * stands under the text while the field has the [keys] or something is written, and takes no room before. [names]: what the message can name;
+ * null while the computer is away.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -91,6 +92,7 @@ fun Composer(
     onStop: (() -> Unit)? = null,
     keys: Keys = remember { Keys() },
     covered: Boolean = false,
+    names: Names? = null,
     under: (@Composable (oneLine: Boolean) -> Unit)? = null,
 ) {
     val colors = Coy.colors
@@ -109,6 +111,7 @@ fun Composer(
         // Beside the pictures there is no room for a second row then.
         val short = !roomOverKeyboard()
         val beside = under.takeIf { short && files.pieces.isNotEmpty() }
+        if (names != null) NameList(field, names, keys, short, Modifier.weight(2f, fill = false))
         Pieces(files, short, beside)
         // Of a long text less is seen where the room is short: it can be scrolled, and what stands above and under it cannot.
         Row(Modifier.weight(1f, fill = false).fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) {
@@ -125,7 +128,13 @@ fun Composer(
             }
         }
     }
-    if (files.add.open) AddSheet(files.add, files.where)
+    if (files.add.open) {
+        AddSheet(files.add, files.where, names) { sign ->
+            field.begin(sign)
+            files.add.open = false
+            keys.want()
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

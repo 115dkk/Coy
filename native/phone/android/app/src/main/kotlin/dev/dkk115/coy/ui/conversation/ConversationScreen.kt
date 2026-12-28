@@ -183,6 +183,8 @@ data class TalkActions(
     val openAgain: () -> Unit = {},
     /** How pictures and files come to the message. */
     val add: Adding = Adding(),
+    /** What the message can name. */
+    val names: Names = Names(),
     val dropPiece: (String) -> Unit = {},
     /** The page of the files. */
     val files: () -> Unit = {},
@@ -529,6 +531,7 @@ private fun Foot(talk: Talk, field: TextFieldState, actions: TalkActions, onSend
             Modifier.padding(top = if (progress == null && plan == null) 6.dp else 0.dp).widthIn(max = FOOT),
             onStop = actions.stop.takeIf { talk.working && there },
             covered = picks,
+            names = actions.names.takeIf { there },
             under = model.takeIf { there && talk.model.chosen != null },
         )
         if (picks) ModelSheet(talk.model, actions.model) { picks = false }

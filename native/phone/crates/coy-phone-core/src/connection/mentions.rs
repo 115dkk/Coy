@@ -105,7 +105,8 @@ impl Searches {
 }
 
 impl Connection {
-    /// Files and folders of the project here whose names answer `words`, the best first. A folder ends in a slash. Nothing without a project.
+    /// Files and folders of the project here whose names answer `words`, the best first. A folder ends in a slash. Nothing without a project,
+    /// and for a question that a newer one replaces. No answer in time is an error: it does not say that there is no such file.
     pub async fn files_here(&self, place: &Place, words: &str) -> Result<Vec<String>, PhoneError> {
         let (answer, mut result) = mpsc::channel(1);
         let asked = Instant::now();
@@ -116,7 +117,7 @@ impl Connection {
         if let Some(previous) = self.searches.0.send_replace(question) {
             let _ = previous.answer.try_send(Ok(Vec::new()));
         }
-        timeout_at(asked + WAIT, result.recv()).await.ok().flatten().unwrap_or_else(|| Ok(Vec::new()))
+        timeout_at(asked + WAIT, result.recv()).await.map_err(|_| find::cannot_search())?.unwrap_or_else(|| Ok(Vec::new()))
     }
 }
 
@@ -225,30 +226,27 @@ async fn respond(inner: &Inner, held: &mut Option<Held>, questions: &Questions, 
     let mut place = questions.clone();
     let elsewhere = |next: &Option<Question>| next.as_ref().is_none_or(|next| next.place != question.place);
     let work = answer(inner, held, question, questions.clone());
-    let files = tokio::select! {
+    let (files, broken) = tokio::select! {
         biased;
         // Leave the change unread for the loop to distinguish reconnecting from closing.
-        _ = link.changed() => Ok(Vec::new()),
+        _ = link.changed() => (Err(PhoneError::Lost), false),
         () = async { drop(place.wait_for(elsewhere).await) } => {
             stop(held).await;
             return;
         }
         result = timeout_at(question.asked + WAIT, work) => match result {
-            Ok(result) => result,
-            Err(_) => {
-                // A search that timed out before its subscription was confirmed cannot take the next question.
-                if held.as_ref().is_some_and(|s| s.search.asked().is_none()) {
-                    stop(held).await;
-                }
-                Ok(Vec::new())
+            Ok(result) => {
+                let broken = result.is_err();
+                (result, broken)
             }
+            // The core may still read a large project. Only a search whose subscription was not confirmed cannot take the next question.
+            Err(_) => (Err(find::cannot_search()), held.as_ref().is_some_and(|s| s.search.asked().is_none())),
         },
     };
-    let failed = files.is_err();
     if !questions.borrow().has_changed() {
         let _ = question.answer.try_send(files);
     }
-    if failed {
+    if broken {
         stop(held).await;
     }
 }

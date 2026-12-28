@@ -178,6 +178,11 @@ try {
   const { id } = await core.call('account/saveCustomProvider', { input: { ...provider, baseURL } });
   await core.call('config/completeOnboarding', { payload: {} });
   await core.call('route/set', { route: { provider: id, model: 'm', keepMainModel: false } });
+  // A project with a file that a message can name.
+  const work = join(root, 'work');
+  mkdirSync(join(work, 'docs'), { recursive: true });
+  writeFileSync(join(work, 'docs', '설계 문서.md'), '# 설계');
+  await core.call('project/create', { path: work });
   let leaving;
   if (values.pair) {
     // The access stays on after the pairing: without it the core listens for the pairing alone.

@@ -60,10 +60,13 @@ class Adding(
     fun by(way: Way) = go(way)
 }
 
-/** [where]: what is said of the files, which go another way than the pictures. */
+/**
+ * [where]: what is said of the files, which go another way than the pictures. [names]: what else the message can speak of, and [begin] starts
+ * with such a name.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AddSheet(add: Adding, where: String) {
+internal fun AddSheet(add: Adding, where: String, names: Names? = null, begin: (Char) -> Unit = {}) {
     val colors = Coy.colors
     ModalBottomSheet(
         onDismissRequest = { add.open = false },
@@ -71,11 +74,11 @@ internal fun AddSheet(add: Adding, where: String) {
         containerColor = if (colors.dark) colors.band else colors.base,
         scrimColor = colors.scrim,
         dragHandle = null,
-    ) { AddDetail(add, where) }
+    ) { AddDetail(add, where, names, begin) }
 }
 
 @Composable
-internal fun AddDetail(add: Adding, where: String) {
+internal fun AddDetail(add: Adding, where: String, names: Names? = null, begin: (Char) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
         Text(
             text(R.string.add_to_message),
@@ -89,6 +92,8 @@ internal fun AddDetail(add: Adding, where: String) {
             Line(text(R.string.camera), line, under = how, icon = Icons.Camera, leads = add.cameraRefused) { add.by(Adding.Way.Camera) }
         }
         Line(text(R.string.file), line, under = where, icon = Icons.File, leads = false) { add.by(Adding.Way.Files) }
+        if (names?.files != null) Line(text(R.string.project_files), line, icon = Icons.Folder, leads = false) { begin(FILE_SIGN) }
+        if (names != null) Line(text(R.string.start_skills), line, icon = Icons.Skill, leads = false) { begin(SKILL_SIGN) }
     }
 }
 

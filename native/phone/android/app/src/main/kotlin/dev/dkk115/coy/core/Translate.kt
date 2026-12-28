@@ -42,6 +42,7 @@ import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
+import dev.dkk115.coy.model.Here as ModelHere
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
@@ -66,6 +67,11 @@ import dev.dkk115.coy.model.WaysOn as ModelWaysOn
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
+
+internal fun ModelHere.toCore(): Here = when (this) {
+    is ModelHere.InSession -> Here.Session(id)
+    is ModelHere.NewTask -> Here.Folder(folder)
+}
 
 internal fun LinkState.toModel(): Link = when (this) {
     is LinkState.Connecting -> if (problem.isKeyGone()) Link.Ended(End.KeyGone) else Link.Connecting(attempt.place(), problem?.toModel())

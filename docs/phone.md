@@ -60,6 +60,10 @@ The switch for ultracode is in the same place. For a new task it holds for that 
 
 A run of ultracode has a line over the field, with how many of its agents are done and a button that stops it.
 
+## Name a file or a skill
+
+Type **@** and a part of a name to pick a file of the project on the PC, or **$** to pick a skill. Both are also under **+**, for keyboards that have these signs on another page. The files are those of the folder you work in; without a project there are none.
+
 ## Find, rename and archive a conversation
 
 The glass at the top of the list leads to the search. It finds titles with every letter you type, on all PCs that are connected. **Search in what was said** looks through the conversations themselves and shows the best passage of each. While nothing is typed, the page lists what is archived. Tap an archived conversation to bring it back and open it.

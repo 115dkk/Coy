@@ -691,6 +691,7 @@
     <string name="core_read_count_files">Leggi %1$d file</string>
     <string name="core_read_create_and_edit_pdf_documents">Leggi, crea e modifica documenti PDF.</string>
     <string name="core_read_file">Leggi file</string>
+    <string name="core_read_fill_and_edit_hangul_documents_hwp_hwpx">Leggi, compila e modifica documenti Hangul (HWP, HWPX).</string>
     <string name="core_read_from_the_project_s_folders_and_from_claude">Leggi i file dalle cartelle del progetto e da .claude nella tua cartella personale.</string>
     <string name="core_read_from_the_project_s_folders_and_from_codex">Leggi i file dalle cartelle del progetto e da .codex nella tua cartella personale.</string>
     <string name="core_reading_the_project">Esplorazione del progetto</string>
@@ -1109,6 +1110,7 @@
     <string name="files_paused">In pausa</string>
     <string name="files_preparing">Preparazione dei file</string>
     <string name="files_resume">Riprendi</string>
+    <string name="files_searching">Ricerca nei file di progetto…</string>
     <string name="files_title">File</string>
     <string name="find_nothing">Nessuna conversazione corrispondente</string>
     <string name="find_said">Cerca nel testo delle conversazioni</string>
@@ -1200,6 +1202,9 @@
     <string name="no_longer_there">Non esiste più.</string>
     <string name="no_network">Il telefono non è connesso alla rete</string>
     <string name="no_project">Nessun progetto</string>
+    <string name="no_skills">Nessuna skill attiva.</string>
+    <string name="no_such_file">Nessun file corrispondente.</string>
+    <string name="no_such_skill">Nessuna skill corrispondente.</string>
     <string name="no_way_model">La conversazione non può continuare con questo modello. Scegline un altro.</string>
     <string name="no_way_nothing">Impossibile riprendere questa risposta. Controlla lo stato o invia un nuovo messaggio.</string>
     <string name="no_way_planned">Questo turno non può essere ripreso automaticamente. Invia un nuovo messaggio per continuare.</string>
@@ -1286,6 +1291,7 @@
     <string name="plan_warning">Limiti quasi raggiunti: %1$s</string>
     <string name="preparing">Preparazione</string>
     <string name="private_answer">Privato</string>
+    <string name="project_files">File di progetto</string>
     <string name="providers">Provider</string>
     <plurals name="questions">
         <item quantity="one">%1$d domanda</item>
@@ -1333,6 +1339,7 @@
     <string name="run_stop_what">«%1$s» e tutti i suoi agenti si fermeranno. Le risposte già ricevute verranno conservate.</string>
     <string name="run_stopping">Interruzione…</string>
     <string name="save">Salva</string>
+    <string name="search_failed">Ricerca non riuscita.</string>
     <string name="search_models">Cerca modelli</string>
     <string name="seconds_short">%1$s s</string>
     <string name="send">Invia</string>
@@ -1365,6 +1372,8 @@
     </plurals>
     <string name="show_more">Mostra di più</string>
     <string name="show_password">Mostra password</string>
+    <string name="skills_loading">Caricamento skill…</string>
+    <string name="skills_unavailable">Skill non disponibili.</string>
     <string name="start">Avvia</string>
     <string name="start_about">Questo contenuto viene inviato insieme alla conversazione a ogni richiesta.</string>
     <string name="start_again">Avvia di nuovo</string>

@@ -45,6 +45,8 @@ class FakeCore {
     var onUnarchive: suspend () -> Unit = {}
     var onArchived: suspend (String?) -> Found = { Found(emptyList(), null) }
     var onEvery: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onSkills: suspend (Here) -> List<SkillName> = { emptyList() }
+    var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
     var onCompact: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
@@ -157,6 +159,16 @@ class FakeCore {
         override suspend fun allSessions(after: String?): Found {
             asked += "every $after"
             return onEvery(after)
+        }
+
+        override suspend fun skillsHere(place: Here): List<SkillName> {
+            asked += "skills $place"
+            return onSkills(place)
+        }
+
+        override suspend fun filesHere(place: Here, words: String): List<String> {
+            asked += "files $place $words"
+            return onFilesHere(place, words)
         }
 
         override suspend fun archivedSessions(after: String?): Found {
