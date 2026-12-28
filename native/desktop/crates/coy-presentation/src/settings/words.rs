@@ -265,6 +265,7 @@ keys! {
     QUIET_HOURS_END => "Quiet hours end",
     QUIET_HOURS_START => "Quiet hours start",
     READ_CREATE_AND_EDIT_PDF_DOCUMENTS => "Read, create, and edit PDF documents.",
+    READ_FILL_AND_EDIT_HANGUL_DOCUMENTS => "Read, fill, and edit Hangul documents (HWP, HWPX).",
     READING_THE_PROJECT => "Reading the project",
     READS_CODE_AND_CHANGES_AND_REPORTS_WHAT => "Reads code and changes, and reports what is wrong. It does not edit files.",
     RECONNECT => "Reconnect",
