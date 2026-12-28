@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,7 +54,7 @@ internal fun Chip(icon: ImageVector, name: String, says: String, onClick: () -> 
     Pressable(onClick, Modifier.border(1.dp, colors.border, shape).semantics { contentDescription = "$says, $name" }, shape) {
         Row(Modifier.heightIn(min = TouchSize).padding(start = 12.dp, end = 8.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
             Glyph(icon, size = 18.dp, tint = colors.muted)
-            Text(name, Modifier.widthIn(max = 200.dp).weight(1f, fill = false), style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, Modifier.widthIn(max = 200.dp.withText()).weight(1f, fill = false), style = Type.button, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Glyph(Icons.Unfold, size = 16.dp, tint = colors.muted)
         }
     }
@@ -194,5 +196,36 @@ internal fun Option(title: String, why: String?, chosen: Boolean, modifier: Modi
             if (why != null) Text(why, color = Coy.colors.muted, style = Type.body.breaking)
         }
         Glyph(Icons.Check, Modifier.alpha(if (chosen) 1f else 0f), tint = Coy.colors.accent)
+    }
+}
+
+/** One of a few of which each is a word or two, beside each other on one plate. [chosen]: its place; null, or less than 0, where none is yet. */
+@Composable
+internal fun FewChoices(names: List<String>, chosen: Int?, modifier: Modifier = Modifier, enabled: Boolean = true, onChoose: (Int) -> Unit) {
+    val colors = Coy.colors
+    val seen = modifier.fillMaxWidth().alpha(if (enabled) 1f else NOT_NOW)
+    Box(seen.clip(RoundedCornerShape(14.dp)).background(colors.plate).padding(4.dp)) {
+        Choices(gap = 4.dp, ranked = false) {
+            names.forEachIndexed { place, name ->
+                val holds = place == chosen
+                val plate =
+                    if (!holds) {
+                        Color.Transparent
+                    } else if (colors.dark) {
+                        colors.layer3
+                    } else {
+                        colors.base
+                    }
+                Box(
+                    Modifier
+                        .clip(InnerShape)
+                        .background(plate)
+                        .selectable(holds, enabled, role = Role.RadioButton) { onChoose(place) }
+                        .heightIn(min = TouchSize - 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    Alignment.Center,
+                ) { Text(name, color = if (holds) colors.text else colors.muted, style = Type.button, textAlign = TextAlign.Center) }
+            }
+        }
     }
 }

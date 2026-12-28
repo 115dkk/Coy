@@ -160,6 +160,20 @@
   "goal_end_what": "L’agente si ferma e questa conversazione non ha più un obiettivo. Ciò che è stato fatto resta.",
   "home_empty": "Ancora nessuna attività",
   "home_empty_how": "Scrivi qui sotto cosa vuoi che faccia Coy. L’attività partirà su {{computer}}.",
+  "hook_folder_no": "Hai scelto di non eseguire gli hook di questa cartella.",
+  "hook_some_models": "Viene eseguito solo con alcuni modelli",
+  "hook_unanswered": "Non hai ancora scelto se eseguire gli hook di questa cartella.",
+  "hooks_ask_what": {
+    "one": "Questa cartella contiene {{count}} hook. Gli hook sono programmi che vengono eseguiti automaticamente sul computer in determinati momenti.",
+    "many": "Questa cartella contiene {{count}} hook. Gli hook sono programmi che vengono eseguiti automaticamente sul computer in determinati momenti.",
+    "other": "Questa cartella contiene {{count}} hook. Gli hook sono programmi che vengono eseguiti automaticamente sul computer in determinati momenti."
+  },
+  "hooks_off": {
+    "one": "{{count}} disattivato",
+    "many": "{{count}} disattivati",
+    "other": "{{count}} disattivati"
+  },
+  "hooks_old": "La versione installata non permette di vedere i suoi hook sul telefono.",
   "hours_ago": {
     "one": "{{count}} ora fa",
     "many": "{{count}} di ore fa",

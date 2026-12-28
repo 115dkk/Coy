@@ -5,6 +5,7 @@
     <string name="add">Thêm</string>
     <string name="add_computer">Thêm máy tính</string>
     <string name="add_to_message">Thêm vào tin nhắn</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">Agent</string>
     <string name="allow">Cho phép</string>
     <string name="allow_agent">Cho phép cho agent này</string>
@@ -687,7 +688,6 @@
         <item quantity="other">Không có thay đổi nào được hoàn tác. Đã giữ nguyên %1$d tệp</item>
     </plurals>
     <string name="core_notification_scope">Phạm vi thông báo</string>
-    <string name="core_off">Tắt</string>
     <string name="core_office_action">Thao tác tài liệu</string>
     <string name="core_office_count_actions">%1$d thao tác tài liệu</string>
     <string name="core_on">Bật</string>
@@ -726,7 +726,6 @@
     <string name="core_prepare_a_summary">Chuẩn bị bản tóm tắt</string>
     <string name="core_probability">Xác suất</string>
     <string name="core_profile_title">Xưng hô</string>
-    <string name="core_project">Dự án</string>
     <string name="core_project_check">Kiểm tra dự án</string>
     <string name="core_project_listing">Liệt kê dự án</string>
     <string name="core_project_selection">Chọn dự án</string>
@@ -942,7 +941,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">Phiên không có thư mục làm việc để khởi chạy tác nhân.</string>
     <string name="core_the_session_is_no_longer_available">Phiên không còn khả dụng.</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">Phiên đã bị đóng trong khi %1$s đang khởi động.</string>
-    <string name="core_the_setting_could_not_be_saved">Không thể lưu cài đặt.</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">Công cụ mà các mô hình GPT dùng để ghi tệp.</string>
     <string name="core_the_tool_by_which_most_models_write_files">Công cụ mà hầu hết mô hình dùng để ghi tệp.</string>
     <string name="core_the_turn_is_still_running">lượt vẫn đang chạy</string>
@@ -1239,6 +1237,58 @@
     <string name="hide_password">Ẩn mật khẩu</string>
     <string name="home_empty">Chưa có tác vụ nào</string>
     <string name="home_empty_how">Nhập việc cần làm bên dưới. Coy sẽ bắt đầu làm việc trên %1$s.</string>
+    <string name="hook_address">Địa chỉ web</string>
+    <string name="hook_agents">Chỉ chạy với %1$s</string>
+    <string name="hook_allows">Cho phép lần gọi</string>
+    <string name="hook_asks">Yêu cầu phê duyệt lần gọi</string>
+    <string name="hook_changes">Thay đổi nội dung lần gọi</string>
+    <string name="hook_event">Sự kiện</string>
+    <string name="hook_folder_no">Bạn đã chọn không chạy hook của thư mục này.</string>
+    <string name="hook_for">Chỉ áp dụng cho</string>
+    <string name="hook_model">Hỏi mô hình mỗi lần chạy</string>
+    <string name="hook_new">Hook mới</string>
+    <string name="hook_nobody">Không có agent nào dùng plugin này</string>
+    <string name="hook_off_in_file">Đã tắt trong tệp cấu hình hook</string>
+    <string name="hook_other_system">Không dành cho hệ điều hành của máy này</string>
+    <string name="hook_refuses">Chặn lần gọi</string>
+    <string name="hook_some_models">Chỉ chạy với một số mô hình</string>
+    <string name="hook_tool">Công cụ của dịch vụ đã kết nối</string>
+    <string name="hook_unanswered">Bạn chưa chọn có chạy hook của thư mục này hay không.</string>
+    <string name="hook_unknown_event">Không bao giờ chạy vì Coy không hỗ trợ sự kiện này</string>
+    <string name="hooks">Hook</string>
+    <string name="hooks_about">Hook tự động chạy vào những thời điểm nhất định trong cuộc trò chuyện, chẳng hạn như trước khi chạy một công cụ. Hook có thể chặn thao tác của agent.</string>
+    <string name="hooks_ask">Chạy hook của thư mục này</string>
+    <string name="hooks_ask_again">Hỏi lại</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="other">Thư mục này có %1$d hook. Hook là chương trình tự động chạy trên máy tính vào những thời điểm nhất định.</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="other">%1$d hook</item>
+    </plurals>
+    <string name="hooks_do_not_run">Không chạy</string>
+    <string name="hooks_do_run">Chạy</string>
+    <string name="hooks_env">Hook từ COY_HOOKS_FILE</string>
+    <string name="hooks_from">Coy tải hook từ tệp hooks.json của bạn, từ các plugin và từ thư mục dự án.</string>
+    <string name="hooks_more">Hiện thêm %1$d</string>
+    <plurals name="hooks_new_count">
+        <item quantity="other">%1$d hook mới</item>
+    </plurals>
+    <string name="hooks_none">Không có hook</string>
+    <string name="hooks_none_runs">Không có hook nào chạy.</string>
+    <plurals name="hooks_off">
+        <item quantity="other">%1$d đang tắt</item>
+    </plurals>
+    <string name="hooks_old">Phiên bản đang cài không cho phép xem hook trên điện thoại.</string>
+    <string name="hooks_own">Hook bạn đã thêm</string>
+    <string name="hooks_plugin">Plugin</string>
+    <string name="hooks_plugin_off">Plugin đang tắt</string>
+    <string name="hooks_problems">Vấn đề trong các tệp cấu hình hook</string>
+    <string name="hooks_project">Dự án</string>
+    <string name="hooks_project_none">Không có hook trong dự án này</string>
+    <string name="hooks_project_pick">Chọn dự án</string>
+    <string name="hooks_run">Chạy hook</string>
+    <string name="hooks_unanswered">Chưa chọn</string>
+    <string name="hooks_unread">Không thể tải hook.</string>
     <plurals name="hours_ago">
         <item quantity="other">%1$d giờ trước</item>
     </plurals>
@@ -1299,6 +1349,7 @@
     <string name="models_none">Không có mô hình khả dụng.</string>
     <string name="must_connect_anew">Cần kết nối lại</string>
     <string name="name">Tên</string>
+    <string name="names_more">%1$s và %2$d mục khác</string>
     <string name="network_request">Yêu cầu mạng</string>
     <string name="new_task">Tác vụ mới</string>
     <string name="no">Không</string>
@@ -1458,6 +1509,7 @@
     <string name="sends_later">Sẽ gửi khi kết nối lại</string>
     <string name="sent_elsewhere">Hãy xem tiến độ gửi tệp trên điện thoại (%1$s) hoặc trên máy tính.</string>
     <string name="sent_forgotten">Không còn thông tin về kết quả gửi.</string>
+    <string name="setting_not_saved">Không thể lưu cài đặt.</string>
     <string name="settings">Cài đặt</string>
     <string name="settings_failed">Không thể tải cài đặt.</string>
     <string name="share_computer">Máy tính nhận</string>
@@ -1568,6 +1620,7 @@
     <string name="turn_changes_gone">Các thay đổi trong lượt này không còn được lưu giữ.</string>
     <string name="turn_complete">Hoàn tất</string>
     <string name="turn_worked">Đã làm việc trong %1$s</string>
+    <string name="turned_off">Tắt</string>
     <string name="typed_answer">Câu trả lời</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Mô hình có thể chia một tác vụ lớn cho nhiều agent cùng xử lý. Cách này tốn nhiều token hơn hẳn.</string>
@@ -1618,6 +1671,20 @@
     <string name="welcome">Dùng Coy trên máy tính từ điện thoại</string>
     <string name="welcome_what">Coy là agent lập trình chạy trên máy tính của bạn. Tại đây, bạn có thể tiếp tục trò chuyện, giao tác vụ mới và trả lời các yêu cầu của agent.</string>
     <string name="what_to_do">Bạn muốn Coy làm gì?</string>
+    <string name="when_after_compaction">Sau khi nén ngữ cảnh</string>
+    <string name="when_after_tool">Sau khi chạy công cụ</string>
+    <string name="when_after_tools">Sau khi chạy tất cả công cụ của một bước</string>
+    <string name="when_agent_ends">Khi agent phụ dừng</string>
+    <string name="when_agent_starts">Khi agent phụ bắt đầu</string>
+    <string name="when_before_compaction">Trước khi nén ngữ cảnh</string>
+    <string name="when_before_tool">Trước khi chạy công cụ</string>
+    <string name="when_conversation_closes">Khi đóng cuộc trò chuyện</string>
+    <string name="when_conversation_opens">Khi mở cuộc trò chuyện</string>
+    <string name="when_folder_changes">Khi thư mục làm việc thay đổi</string>
+    <string name="when_message_sent">Khi gửi tin nhắn</string>
+    <string name="when_tool_failed">Sau khi công cụ gặp lỗi</string>
+    <string name="when_turn_ends">Khi agent dừng</string>
+    <string name="when_turn_fails">Khi một lượt kết thúc do lỗi</string>
     <string name="why">Lý do</string>
     <string name="work_no_answer">Chưa có phản hồi từ nhà cung cấp…</string>
     <string name="work_overloaded">Nhà cung cấp quá tải…</string>

@@ -12,11 +12,6 @@ const APP = join(ROOT, 'native', 'phone', 'android', 'app', 'src', 'main', 'kotl
 
 /** The functions that the app does without, and why. */
 export const WITHOUT = {
-  unwatch_hooks: 'the screen of the hooks follows',
-  set_hook: 'the screen of the hooks follows',
-  set_all_hooks: 'the screen of the hooks follows',
-  answer_hook_folder: 'the screen of the hooks follows',
-  mark_hooks_seen: 'the screen of the hooks follows',
   add_hint: 'the app finds the computer in its network by itself and has no field for an address',
   core: 'the app keeps the name and the id of each computer itself, next to its key',
   new_file_id: 'the app names its files itself',

@@ -20,11 +20,7 @@ import androidx.compose.foundation.text.input.byValue
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +59,7 @@ import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Option
+import dev.dkk115.coy.ui.parts.Sheet
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.withText
@@ -114,19 +111,6 @@ internal fun ChangeSheet(
 
         is SettingKind.Switch, is SettingKind.Further, is SettingKind.Shown, is SettingKind.Press -> {}
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Sheet(onClose: () -> Unit, content: @Composable () -> Unit) {
-    val colors = Coy.colors
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        containerColor = if (colors.dark) colors.band else colors.base,
-        scrimColor = colors.scrim,
-        dragHandle = null,
-    ) { content() }
 }
 
 /** A sheet in which something is typed: put away with something in it that is not saved, it asks, and comes back as it was. */

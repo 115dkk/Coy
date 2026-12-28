@@ -5,6 +5,7 @@
     <string name="add">Hinzufügen</string>
     <string name="add_computer">Computer hinzufügen</string>
     <string name="add_to_message">Zur Nachricht hinzufügen</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">Agenten</string>
     <string name="allow">Zulassen</string>
     <string name="allow_agent">Für diesen Agenten erlauben</string>
@@ -718,7 +719,6 @@
         <item quantity="other">Nichts rückgängig gemacht. Unveränderte Dateien: %1$d</item>
     </plurals>
     <string name="core_notification_scope">Benachrichtigungsumfang</string>
-    <string name="core_off">Aus</string>
     <string name="core_office_action">Dokument-Aktion</string>
     <string name="core_office_count_actions">%1$d Dokument-Aktionen</string>
     <string name="core_on">Ein</string>
@@ -759,7 +759,6 @@
     <string name="core_prepare_a_summary">Zusammenfassung vorbereiten</string>
     <string name="core_probability">Wahrscheinlichkeit</string>
     <string name="core_profile_title">Anrede</string>
-    <string name="core_project">Projekt</string>
     <string name="core_project_check">Projektprüfung</string>
     <string name="core_project_listing">Projekte auflisten</string>
     <string name="core_project_selection">Projektauswahl</string>
@@ -976,7 +975,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">Die Sitzung hat keinen Arbeitsordner, in dem der Agent gestartet werden kann.</string>
     <string name="core_the_session_is_no_longer_available">Die Sitzung ist nicht mehr verfügbar.</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">Die Sitzung wurde geschlossen, während %1$s gestartet wurde.</string>
-    <string name="core_the_setting_could_not_be_saved">Die Einstellung konnte nicht gespeichert werden.</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">Das Tool, mit dem GPT-Modelle Dateien schreiben.</string>
     <string name="core_the_tool_by_which_most_models_write_files">Das Tool, mit dem die meisten Modelle Dateien schreiben.</string>
     <string name="core_the_turn_is_still_running">die Runde läuft noch</string>
@@ -1275,6 +1273,62 @@
     <string name="hide_password">Passwort verbergen</string>
     <string name="home_empty">Noch keine Aufgaben</string>
     <string name="home_empty_how">Geben Sie unten eine Aufgabe ein. Coy startet sie auf %1$s.</string>
+    <string name="hook_address">Webadresse</string>
+    <string name="hook_agents">Wird nur für %1$s ausgeführt</string>
+    <string name="hook_allows">Erlaubt den Aufruf</string>
+    <string name="hook_asks">Bittet um Genehmigung für den Aufruf</string>
+    <string name="hook_changes">Ändert den Aufruf</string>
+    <string name="hook_event">Ereignis</string>
+    <string name="hook_folder_no">Sie haben entschieden, die Hooks dieses Ordners nicht auszuführen.</string>
+    <string name="hook_for">Nur für</string>
+    <string name="hook_model">Befragt jedes Mal ein Modell</string>
+    <string name="hook_new">Neuer Hook</string>
+    <string name="hook_nobody">Kein Agent nutzt dieses Plugin</string>
+    <string name="hook_off_in_file">In einer Hook-Datei deaktiviert</string>
+    <string name="hook_other_system">Nicht für das Betriebssystem dieses Computers geeignet</string>
+    <string name="hook_refuses">Blockiert den Aufruf</string>
+    <string name="hook_some_models">Wird nur mit einigen Modellen ausgeführt</string>
+    <string name="hook_tool">Tool eines verbundenen Dienstes</string>
+    <string name="hook_unanswered">Sie haben noch nicht entschieden, ob die Hooks dieses Ordners ausgeführt werden.</string>
+    <string name="hook_unknown_event">Wird nie ausgeführt, da Coy dieses Ereignis nicht kennt</string>
+    <string name="hooks">Hooks</string>
+    <string name="hooks_about">Ein Hook wird zu bestimmten Zeitpunkten in einer Unterhaltung automatisch ausgeführt, zum Beispiel bevor ein Tool ausgeführt wird. Er kann Aktionen des Agenten blockieren.</string>
+    <string name="hooks_ask">Hooks dieses Ordners ausführen</string>
+    <string name="hooks_ask_again">Erneut fragen</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="one">Dieser Ordner enthält %1$d Hook. Hooks sind Programme, die zu bestimmten Zeitpunkten automatisch auf dem Computer ausgeführt werden.</item>
+        <item quantity="other">Dieser Ordner enthält %1$d Hooks. Hooks sind Programme, die zu bestimmten Zeitpunkten automatisch auf dem Computer ausgeführt werden.</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="one">%1$d Hook</item>
+        <item quantity="other">%1$d Hooks</item>
+    </plurals>
+    <string name="hooks_do_not_run">Nicht ausführen</string>
+    <string name="hooks_do_run">Ausführen</string>
+    <string name="hooks_env">Hooks aus COY_HOOKS_FILE</string>
+    <string name="hooks_from">Coy lädt Hooks aus Ihrer eigenen Datei hooks.json, aus Plugins und aus dem Projektordner.</string>
+    <string name="hooks_more">%1$d weitere anzeigen</string>
+    <plurals name="hooks_new_count">
+        <item quantity="one">%1$d neuer Hook</item>
+        <item quantity="other">%1$d neue Hooks</item>
+    </plurals>
+    <string name="hooks_none">Keine Hooks</string>
+    <string name="hooks_none_runs">Kein Hook wird ausgeführt.</string>
+    <plurals name="hooks_off">
+        <item quantity="one">%1$d aus</item>
+        <item quantity="other">%1$d aus</item>
+    </plurals>
+    <string name="hooks_old">In der dort installierten Version lassen sich die Hooks nicht auf dem Smartphone anzeigen.</string>
+    <string name="hooks_own">Ihre Hooks</string>
+    <string name="hooks_plugin">Plugin</string>
+    <string name="hooks_plugin_off">Plugin deaktiviert</string>
+    <string name="hooks_problems">Probleme in Hook-Dateien</string>
+    <string name="hooks_project">Projekt</string>
+    <string name="hooks_project_none">Keine Hooks in diesem Projekt</string>
+    <string name="hooks_project_pick">Projekt auswählen</string>
+    <string name="hooks_run">Hooks ausführen</string>
+    <string name="hooks_unanswered">Noch nicht entschieden</string>
+    <string name="hooks_unread">Die Hooks konnten nicht geladen werden.</string>
     <plurals name="hours_ago">
         <item quantity="one">vor %1$d Std.</item>
         <item quantity="other">vor %1$d Std.</item>
@@ -1337,6 +1391,7 @@
     <string name="models_none">Keine Modelle verfügbar.</string>
     <string name="must_connect_anew">Erneute Verbindung nötig</string>
     <string name="name">Name</string>
+    <string name="names_more">%1$s und %2$d weitere</string>
     <string name="network_request">Netzwerkanfrage</string>
     <string name="new_task">Neue Aufgabe</string>
     <string name="no">Nein</string>
@@ -1498,6 +1553,7 @@
     <string name="sends_later">Wird gesendet, sobald die Verbindung steht</string>
     <string name="sent_elsewhere">Wie weit die Dateien sind, sehen Sie auf dem Smartphone (%1$s) oder auf dem Computer.</string>
     <string name="sent_forgotten">Das Übertragungsergebnis ist nicht mehr gespeichert.</string>
+    <string name="setting_not_saved">Die Einstellung konnte nicht gespeichert werden.</string>
     <string name="settings">Einstellungen</string>
     <string name="settings_failed">Einstellungen konnten nicht geladen werden.</string>
     <string name="share_computer">Zielcomputer</string>
@@ -1613,6 +1669,7 @@
     <string name="turn_changes_gone">Die Änderungen aus diesem Durchgang sind nicht mehr gespeichert.</string>
     <string name="turn_complete">Abschließen</string>
     <string name="turn_worked">Gearbeitet für %1$s</string>
+    <string name="turned_off">Aus</string>
     <string name="typed_answer">Antwort</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">Das Modell kann eine große Aufgabe auf viele Agenten verteilen, die gleichzeitig daran arbeiten. Das verbraucht deutlich mehr Token.</string>
@@ -1663,6 +1720,20 @@
     <string name="welcome">Coy auf dem Computer per Smartphone steuern</string>
     <string name="welcome_what">Coy ist ein Coding-Agent, der auf Ihrem Computer arbeitet. Hier können Sie Unterhaltungen fortsetzen, neue Aufgaben stellen und Anfragen beantworten.</string>
     <string name="what_to_do">Was soll Coy tun?</string>
+    <string name="when_after_compaction">Nach der Komprimierung des Kontexts</string>
+    <string name="when_after_tool">Nach der Ausführung eines Tools</string>
+    <string name="when_after_tools">Nach Ausführung aller Tools eines Schritts</string>
+    <string name="when_agent_ends">Wenn ein Sub-Agent anhält</string>
+    <string name="when_agent_starts">Wenn ein Sub-Agent startet</string>
+    <string name="when_before_compaction">Vor der Komprimierung des Kontexts</string>
+    <string name="when_before_tool">Vor der Ausführung eines Tools</string>
+    <string name="when_conversation_closes">Beim Schließen einer Unterhaltung</string>
+    <string name="when_conversation_opens">Beim Öffnen einer Unterhaltung</string>
+    <string name="when_folder_changes">Beim Wechsel des Arbeitsordners</string>
+    <string name="when_message_sent">Beim Senden einer Nachricht</string>
+    <string name="when_tool_failed">Nach einem Fehler bei der Ausführung eines Tools</string>
+    <string name="when_turn_ends">Wenn der Agent anhält</string>
+    <string name="when_turn_fails">Wenn ein Durchgang mit einem Fehler endet</string>
     <string name="why">Grund</string>
     <string name="work_no_answer">Noch keine Antwort vom Anbieter…</string>
     <string name="work_overloaded">Anbieter überlastet…</string>

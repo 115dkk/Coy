@@ -53,6 +53,9 @@ have changed. `-PcoyCore=<folder>` takes one that is built already: a folder wit
   `ui/conversation/WaysOn` is how a conversation goes on that a limit or an error has stopped: the buttons under the words that say why, the
   models to go on in, and the line over the field while the computer waits for the limit. Which ways there are is decided in Rust as well
   (`coy_presentation::ways_on`), and `Routes` knows what has become of the one that was pressed.
+  `ui/hooks` has the hooks of a computer, a page among its settings that the app draws itself (`HooksScreen`), and the question about those
+  of a folder over a field (`HookAsk`). `HookWatching` asks for them only while the app is in front. What runs, why it does not and whether
+  there is anything to ask is decided in Rust (`coy_presentation::hooks`).
   `ui/side` is the chat beside a conversation, a page of its own: `SideRoute` watches it only while it is on the screen and the app in front,
   `Exchanges` draws the cells of `model/SideCells`, and `TaskLine` says what the agent does meanwhile. `Command` reads `/btw` in a field for a
   message.

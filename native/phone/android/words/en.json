@@ -157,6 +157,18 @@
   "goal_end_what": "The agent stops, and this conversation has no goal any more. What was done so far stays.",
   "home_empty": "No tasks yet",
   "home_empty_how": "Write below what you want done. It starts on {{computer}}.",
+  "hook_folder_no": "You chose not to run this folder’s hooks.",
+  "hook_some_models": "Runs only with some models",
+  "hook_unanswered": "You have not chosen yet whether this folder’s hooks run.",
+  "hooks_ask_what": {
+    "one": "This folder has {{count}} hook. Hooks are programs that run on the computer by themselves at certain moments.",
+    "other": "This folder has {{count}} hooks. Hooks are programs that run on the computer by themselves at certain moments."
+  },
+  "hooks_off": {
+    "one": "{{count}} off",
+    "other": "{{count}} off"
+  },
+  "hooks_old": "The version it has cannot show its hooks on the phone.",
   "hours_ago": {
     "one": "{{count}} hr ago",
     "other": "{{count}} hr ago"

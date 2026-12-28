@@ -131,7 +131,7 @@ private const val LONGEST = 24_000
  * says, where that is several things. It is copied as it was written.
  */
 @Composable
-private fun Piece(text: String, modifier: Modifier, facts: List<String> = listOf(text)) {
+internal fun Piece(text: String, modifier: Modifier = Modifier, facts: List<String> = listOf(text)) {
     val shown = remember(facts) { facts.map { fact -> Fact(fact.trimEnd().let { if (it.length > LONGEST) it.take(LONGEST) + "\n…" else it }) } }
     Box(modifier.fillMaxWidth().clip(InnerShape).background(Coy.colors.layer1)) {
         SelectionContainer { Facts(shown, Modifier.fillMaxWidth().padding(start = 12.dp, top = 13.dp, bottom = 13.dp, end = 44.dp), style = Type.code) }

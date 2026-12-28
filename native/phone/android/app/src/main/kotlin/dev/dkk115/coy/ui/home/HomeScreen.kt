@@ -220,6 +220,7 @@ fun HomeScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     .widthIn(max = LIST)
                     .padding(horizontal = 12.dp, vertical = if (roomOverKeyboard()) 10.dp else 4.dp),
+                asked = home.waiting.isNotEmpty(),
             )
         }
     }

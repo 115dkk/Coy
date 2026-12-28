@@ -87,13 +87,14 @@ fun ConfigScreen(
 private fun Unread(why: Say?, onAgain: () -> Unit) =
     Notice(text(R.string.settings_failed), why?.let { text(it) }, button = text(R.string.try_again), onClick = onAgain)
 
+/** The computer does not answer: how that stands, and what can be done about it. */
 @Composable
-private fun Unreached(link: LinkWords, onAgain: () -> Unit) =
+internal fun Unreached(link: LinkWords, onAgain: () -> Unit) =
     Notice(link.what, link.how, button = text(R.string.connect_again).takeIf { link.again }, onClick = onAgain, last = link.last)
 
 /** Most pages are there before anybody could read this, and then it does not come at all. */
 @Composable
-private fun Reading() {
+internal fun Reading() {
     if (!rememberLasting(true, READING_MS)) return
     Row(
         Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },

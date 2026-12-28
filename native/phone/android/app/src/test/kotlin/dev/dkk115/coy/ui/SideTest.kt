@@ -172,18 +172,18 @@ class SideTest {
 
     @Test
     fun `it is watched only while it is on the screen and the app in front`() {
-        assertFalse(core.asked.any { it.startsWith("watch") })
+        assertFalse(core.asked.any { it == "watch a" })
         beside()
         until("who answers") { shows("Moon answers from the record of this conversation.") }
-        assertEquals("watch a", core.asked.last { "watch" in it })
+        assertEquals("watch a", core.asked.last { it.endsWith("watch a") })
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         settle()
-        assertEquals("unwatch a", core.asked.last { "watch" in it })
+        assertEquals("unwatch a", core.asked.last { it.endsWith("watch a") })
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         settle()
-        assertEquals("watch a", core.asked.last { "watch" in it })
+        assertEquals("watch a", core.asked.last { it.endsWith("watch a") })
         back()
-        assertEquals("unwatch a", core.asked.last { "watch" in it })
+        assertEquals("unwatch a", core.asked.last { it.endsWith("watch a") })
         assertTrue("it lies over the conversation", shows("Hello there"))
     }
 
@@ -314,13 +314,13 @@ class SideTest {
         until("the request") { shows("Waiting for approval") }
         press("Waiting for approval")
         until("its page") { shows("Approval: Run a command") }
-        assertEquals("nobody sees the chat now", "unwatch a", core.asked.last { "watch" in it })
+        assertEquals("nobody sees the chat now", "unwatch a", core.asked.last { it.endsWith("watch a") })
         ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
         settle()
         press("Allow just once".takeIf(::shows) ?: "Allow")
         assertEquals(listOf("r" to Answer.Allow), core.answers)
         until("the side chat again") { shows("So.") && !shows("Waiting for approval") }
-        assertEquals("watch a", core.asked.last { "watch" in it })
+        assertEquals("watch a", core.asked.last { it.endsWith("watch a") })
         val end = RowItem("e", null, RowContent.TurnEnd(Ending.DONE, 5_000u, null, null, null))
         core.rows("a", rowsAt(1, 0, end), state = state())
         until("the end") { shows("Task finished") }

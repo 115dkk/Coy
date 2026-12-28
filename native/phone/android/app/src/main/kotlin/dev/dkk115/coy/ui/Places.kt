@@ -38,6 +38,9 @@ sealed interface Place {
     /** A page of what is set on a computer itself: "" is the first one. */
     data class Config(val computer: String, val page: String) : Place
 
+    /** The hooks of a computer, among its settings. */
+    data class Hooks(val computer: String) : Place
+
     data object About : Place
 
     data class License(val which: Licence) : Place
@@ -121,6 +124,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.Pairing -> listOf("pairing")
             is Place.AComputer -> listOf("computer", place.id)
             is Place.Config -> listOf("config", place.computer, place.page)
+            is Place.Hooks -> listOf("hooks", place.computer)
             Place.About -> listOf("about")
             is Place.Files -> listOf("files", place.computer)
             Place.Receiving -> listOf("receiving")
@@ -155,6 +159,10 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
             "config" -> {
                 Place.Config(words[1], words[2])
+            }
+
+            "hooks" -> {
+                Place.Hooks(words[1])
             }
 
             "about" -> {

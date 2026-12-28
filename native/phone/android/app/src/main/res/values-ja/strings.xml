@@ -5,6 +5,7 @@
     <string name="add">追加</string>
     <string name="add_computer">コンピューターを追加</string>
     <string name="add_to_message">メッセージに追加</string>
+    <string name="agent_head">Lead</string>
     <string name="agents">エージェント</string>
     <string name="allow">許可</string>
     <string name="allow_agent">このエージェントに許可</string>
@@ -687,7 +688,6 @@
         <item quantity="other">元に戻した変更はありません。%1$d 個のファイルはそのままです</item>
     </plurals>
     <string name="core_notification_scope">通知範囲</string>
-    <string name="core_off">オフ</string>
     <string name="core_office_action">ドキュメント操作</string>
     <string name="core_office_count_actions">ドキュメント操作 %1$d 回</string>
     <string name="core_on">オン</string>
@@ -726,7 +726,6 @@
     <string name="core_prepare_a_summary">要約を用意</string>
     <string name="core_probability">確率</string>
     <string name="core_profile_title">呼称</string>
-    <string name="core_project">プロジェクト</string>
     <string name="core_project_check">作業プロジェクトの確認</string>
     <string name="core_project_listing">プロジェクト一覧</string>
     <string name="core_project_selection">作業プロジェクトの指定</string>
@@ -942,7 +941,6 @@
     <string name="core_the_session_has_no_working_folder_to_start_the">エージェントを起動するための作業フォルダーがセッションに設定されていません。</string>
     <string name="core_the_session_is_no_longer_available">このセッションは利用できなくなりました。</string>
     <string name="core_the_session_was_closed_while_agent_was_starting">%1$s の起動中にセッションが閉じられました。</string>
-    <string name="core_the_setting_could_not_be_saved">設定を保存できませんでした。</string>
     <string name="core_the_tool_by_which_gpt_models_write_files">GPT モデルがファイルの書き込みに使うツールです。</string>
     <string name="core_the_tool_by_which_most_models_write_files">ほとんどのモデルがファイルの書き込みに使うツールです。</string>
     <string name="core_the_turn_is_still_running">ターンがまだ実行中です</string>
@@ -1239,6 +1237,58 @@
     <string name="hide_password">パスワードを隠す</string>
     <string name="home_empty">タスクはまだありません</string>
     <string name="home_empty_how">下に依頼内容を入力すると、%1$s で作業が始まります。</string>
+    <string name="hook_address">ウェブアドレス</string>
+    <string name="hook_agents">%1$s の場合のみ実行</string>
+    <string name="hook_allows">呼び出しを許可</string>
+    <string name="hook_asks">呼び出しの承認を要求</string>
+    <string name="hook_changes">呼び出し内容を変更</string>
+    <string name="hook_event">イベント</string>
+    <string name="hook_folder_no">このフォルダーのフックは実行しないように選択されています。</string>
+    <string name="hook_for">適用対象</string>
+    <string name="hook_model">実行のたびにモデルに問い合わせる</string>
+    <string name="hook_new">新しいフック</string>
+    <string name="hook_nobody">このプラグインを使うエージェントはありません</string>
+    <string name="hook_off_in_file">フックの設定ファイルで無効</string>
+    <string name="hook_other_system">このコンピューターの OS には非対応</string>
+    <string name="hook_refuses">呼び出しをブロック</string>
+    <string name="hook_some_models">一部のモデルでのみ実行</string>
+    <string name="hook_tool">接続先サービスのツール</string>
+    <string name="hook_unanswered">このフォルダーのフックを実行するかどうか、まだ選択していません。</string>
+    <string name="hook_unknown_event">Coy がこのイベントに対応していないため実行されません</string>
+    <string name="hooks">フック</string>
+    <string name="hooks_about">フックは、ツールの実行前など、会話中の決まったタイミングで自動的に実行されます。エージェントの操作をブロックすることもできます。</string>
+    <string name="hooks_ask">このフォルダーのフックを実行</string>
+    <string name="hooks_ask_again">もう一度質問</string>
+    <plurals name="hooks_ask_what">
+        <item quantity="other">このフォルダーにはフックが%1$d件あります。フックは、決まったタイミングでコンピューター上で自動的に実行されるプログラムです。</item>
+    </plurals>
+    <plurals name="hooks_count">
+        <item quantity="other">フック%1$d件</item>
+    </plurals>
+    <string name="hooks_do_not_run">実行しない</string>
+    <string name="hooks_do_run">実行</string>
+    <string name="hooks_env">COY_HOOKS_FILE のフック</string>
+    <string name="hooks_from">自分で作成した hooks.json、プラグイン、プロジェクトフォルダーからフックを読み込みます。</string>
+    <string name="hooks_more">さらに %1$d 件表示</string>
+    <plurals name="hooks_new_count">
+        <item quantity="other">新しいフック%1$d件</item>
+    </plurals>
+    <string name="hooks_none">フックなし</string>
+    <string name="hooks_none_runs">どのフックも実行されません。</string>
+    <plurals name="hooks_off">
+        <item quantity="other">%1$d件オフ</item>
+    </plurals>
+    <string name="hooks_old">インストールされているバージョンでは、スマートフォンにフックを表示できません。</string>
+    <string name="hooks_own">自分で追加したフック</string>
+    <string name="hooks_plugin">プラグイン</string>
+    <string name="hooks_plugin_off">プラグインがオフです</string>
+    <string name="hooks_problems">フックの設定ファイルの問題</string>
+    <string name="hooks_project">プロジェクト</string>
+    <string name="hooks_project_none">このプロジェクトにフックなし</string>
+    <string name="hooks_project_pick">プロジェクトを選択</string>
+    <string name="hooks_run">フックを実行</string>
+    <string name="hooks_unanswered">未選択</string>
+    <string name="hooks_unread">フックを読み込めませんでした。</string>
     <plurals name="hours_ago">
         <item quantity="other">%1$d時間前</item>
     </plurals>
@@ -1299,6 +1349,7 @@
     <string name="models_none">利用可能なモデルがありません。</string>
     <string name="must_connect_anew">再接続が必要です</string>
     <string name="name">名前</string>
+    <string name="names_more">%1$s ほか %2$d 件</string>
     <string name="network_request">ネットワークリクエスト</string>
     <string name="new_task">新規タスク</string>
     <string name="no">いいえ</string>
@@ -1458,6 +1509,7 @@
     <string name="sends_later">接続時に送信します</string>
     <string name="sent_elsewhere">ファイルの進み具合は、スマートフォン（%1$s）かコンピューターで確認してください。</string>
     <string name="sent_forgotten">転送結果の記録は残っていません。</string>
+    <string name="setting_not_saved">設定を保存できませんでした。</string>
     <string name="settings">設定</string>
     <string name="settings_failed">設定を読み込めませんでした。</string>
     <string name="share_computer">送信先のコンピューター</string>
@@ -1568,6 +1620,7 @@
     <string name="turn_changes_gone">このターンの変更内容はもう保存されていません。</string>
     <string name="turn_complete">完了</string>
     <string name="turn_worked">%1$s 作業しました</string>
+    <string name="turned_off">オフ</string>
     <string name="typed_answer">回答</string>
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">モデルが大きなタスクを多くのエージェントに振り分けて、同時に進められます。トークンの消費量が大幅に増えます。</string>
@@ -1618,6 +1671,20 @@
     <string name="welcome">コンピューターの Coy をスマートフォンから</string>
     <string name="welcome_what">Coy はコンピューターで作業するコーディングエージェントです。このアプリから会話を続けたり、新しいタスクを依頼したり、リクエストに答えたりできます。</string>
     <string name="what_to_do">何を依頼しますか？</string>
+    <string name="when_after_compaction">コンテキストの圧縮後</string>
+    <string name="when_after_tool">ツールの実行後</string>
+    <string name="when_after_tools">ステップ内のすべてのツールを実行した後</string>
+    <string name="when_agent_ends">サブエージェントが停止したとき</string>
+    <string name="when_agent_starts">サブエージェントが起動したとき</string>
+    <string name="when_before_compaction">コンテキストの圧縮前</string>
+    <string name="when_before_tool">ツールの実行前</string>
+    <string name="when_conversation_closes">会話を閉じたとき</string>
+    <string name="when_conversation_opens">会話を開いたとき</string>
+    <string name="when_folder_changes">作業フォルダーが変わったとき</string>
+    <string name="when_message_sent">メッセージを送信したとき</string>
+    <string name="when_tool_failed">ツールの実行に失敗した後</string>
+    <string name="when_turn_ends">エージェントが停止したとき</string>
+    <string name="when_turn_fails">ターンがエラーで終了したとき</string>
     <string name="why">理由</string>
     <string name="work_no_answer">プロバイダーからの応答待ち…</string>
     <string name="work_overloaded">プロバイダー過負荷…</string>

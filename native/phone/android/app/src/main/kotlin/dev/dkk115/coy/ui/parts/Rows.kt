@@ -114,21 +114,32 @@ fun SwitchLine(
             below?.invoke()
             if (under != null) Text(under, color = colors.muted, style = Type.body.breaking)
         }
-        Switch(
-            on,
-            onCheckedChange = null,
-            // Within the switch, where it moves nothing that is read.
-            thumbContent = if (busy) ({ WorkingMark(size = 12.dp, color = if (on) colors.fill else colors.sheet) }) else null,
-            colors =
-                SwitchDefaults.colors(
-                    checkedThumbColor = colors.onFill,
-                    checkedTrackColor = colors.fill,
-                    uncheckedThumbColor = colors.muted,
-                    uncheckedTrackColor = colors.plate,
-                    uncheckedBorderColor = colors.border,
-                ),
-        )
+        OnOff(on, busy)
     }
+}
+
+/**
+ * The switch itself, for a line that is pressed as a whole or in parts. [acts]: what is on also happens. Something that only stands on has none
+ * of the colour of what runs.
+ */
+@Composable
+internal fun OnOff(on: Boolean, busy: Boolean = false, acts: Boolean = true) {
+    val colors = Coy.colors
+    val track = if (acts) colors.fill else colors.muted.copy(alpha = 0.45f)
+    Switch(
+        on,
+        onCheckedChange = null,
+        // Within the switch, where it moves nothing that is read.
+        thumbContent = if (busy) ({ WorkingMark(size = 12.dp, color = if (on) colors.fill else colors.sheet) }) else null,
+        colors =
+            SwitchDefaults.colors(
+                checkedThumbColor = colors.onFill,
+                checkedTrackColor = track,
+                uncheckedThumbColor = colors.muted,
+                uncheckedTrackColor = colors.plate,
+                uncheckedBorderColor = colors.border,
+            ),
+    )
 }
 
 /** Lines in one card, with a hair between them. */

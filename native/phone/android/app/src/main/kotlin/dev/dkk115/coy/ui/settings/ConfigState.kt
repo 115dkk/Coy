@@ -66,6 +66,25 @@ data class ConfigActions(
     val again: () -> Unit = {},
 )
 
+/** The page of the hooks among those of the computer's settings. The computer describes the others, and the app has this one itself. */
+internal const val HOOKS = "hooks"
+
+/** The first page with the way to the hooks behind that to the plugins, which bring most of them. [says]: how they stand, once that is known. */
+internal fun ConfigState.withHooks(title: String, says: String?): ConfigState {
+    if (this !is ConfigState.There || page.settings.any { it.id == HOOKS }) return this
+    val hooks = Setting(HOOKS, Say(title, own = true), SettingKind.Further(HOOKS, says?.let { Say(it, own = true) }))
+    val at = page.groups.indexOfFirst { group -> group.items.any { it.id == PLUGINS } }.takeIf { it >= 0 } ?: page.groups.lastIndex
+    val groups =
+        page.groups.mapIndexed { place, group ->
+            if (place != at) return@mapIndexed group
+            val behind = group.items.indexOfFirst { it.id == PLUGINS } + 1
+            group.copy(items = group.items.toMutableList().apply { add(if (behind > 0) behind else size, hooks) })
+        }
+    return copy(page = page.copy(groups = groups))
+}
+
+private const val PLUGINS = "plugins"
+
 internal val SettingsPage.settings: List<Setting> get() = groups.flatMap { it.items }
 
 /** The setting as it is once [change] is made. */

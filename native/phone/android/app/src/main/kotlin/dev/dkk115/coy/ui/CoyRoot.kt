@@ -41,6 +41,7 @@ import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.telling.Looking
 import dev.dkk115.coy.ui.changes.ChangesRoute
 import dev.dkk115.coy.ui.files.FilesRoute
+import dev.dkk115.coy.ui.hooks.HooksRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.LocalShots
@@ -222,6 +223,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.Config -> {
                         ConfigRoute(app, places, place)
+                    }
+
+                    is Place.Hooks -> {
+                        HooksRoute(app, places, place)
                     }
 
                     is Place.Files -> {

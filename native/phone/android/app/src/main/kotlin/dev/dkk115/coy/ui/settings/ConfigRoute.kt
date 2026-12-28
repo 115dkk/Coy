@@ -9,14 +9,19 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.CoyApp
+import dev.dkk115.coy.R
 import dev.dkk115.coy.core.RefusedException
+import dev.dkk115.coy.model.HookTarget
+import dev.dkk115.coy.model.HookView
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.SettingKind
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
+import dev.dkk115.coy.ui.hooks.rememberHooks
 import dev.dkk115.coy.ui.parts.linkWords
 import dev.dkk115.coy.ui.parts.rememberNow
+import dev.dkk115.coy.words.standing
 import dev.dkk115.coy.words.text
 
 /** A page of what is set on a computer itself (docs/adr/0042). */
@@ -50,16 +55,27 @@ internal fun ConfigRoute(app: CoyApp, places: Places, place: Place.Config) {
                 }
         }
     }
+    // The first page leads to the hooks too, and says how they stand.
+    val hooks = rememberHooks(app, id, HookTarget.Page().takeIf { page.isEmpty() && computer.hooks })
+    val stand = (hooks as? HookView.Page)?.page
+    val shown =
+        remember(state, page, computer.hooks, stand, resources) {
+            if (page.isEmpty() && computer.hooks) state.withHooks(resources.text(R.string.hooks), stand?.let(resources::standing)) else state
+        }
     ConfigScreen(
-        state,
+        shown,
         remember(place, resources) { configs.title(id, page)?.let(resources::text) },
         computer.name,
         models,
         ConfigActions(
             back = places::back,
             open = { further ->
-                configs.opens(id, further)
-                places.go(Place.Config(id, further))
+                if (page.isEmpty() && further == HOOKS) {
+                    places.go(Place.Hooks(id))
+                } else {
+                    configs.opens(id, further)
+                    places.go(Place.Config(id, further))
+                }
             },
             change = { setting, change -> configs.change(id, page, setting, change) { places.moved(place, Place.Config(id, it)) } },
             again = { if (online) configs.read(id, page) else app.cores.again(id) },

@@ -80,6 +80,8 @@ import dev.dkk115.coy.ui.find.FindScreen
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.home.title
+import dev.dkk115.coy.ui.hooks.rememberHookAsk
+import dev.dkk115.coy.ui.hooks.rememberProjectChoice
 import dev.dkk115.coy.ui.parts.ModelActions
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.rememberLeave
@@ -89,7 +91,6 @@ import dev.dkk115.coy.ui.request.RequestScreen
 import dev.dkk115.coy.ui.settings.offer
 import dev.dkk115.coy.ui.side.Unasked
 import dev.dkk115.coy.ui.side.besideIn
-import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.TaskActions
 import dev.dkk115.coy.ui.task.TaskField
@@ -191,8 +192,7 @@ private fun rememberTask(
     onStarted: (String) -> Unit,
 ): TaskField? {
     val computer = open.find { it.id == next.computer } ?: open.find { it.there } ?: open.firstOrNull() ?: return null
-    var folders by remember(computer.id) { mutableStateOf<Folders>(Folders.Reading) }
-    val scope = rememberCoroutineScope()
+    val projects = rememberProjectChoice(app, computer.id)
     val words = remember(app) { app.drafts.task() }
     val pieces by app.attaching.all.collectAsStateWithLifecycle()
     val model = rememberModel(app, computer, next.ultracode)
@@ -202,19 +202,7 @@ private fun rememberTask(
             // The folders of one computer are not those of another.
             computer = { next.starts(it, next.folder.takeIf { _ -> it == computer.id }) },
             folder = { next.starts(computer.id, it) },
-            folders = {
-                if (folders !is Folders.Known) {
-                    folders = Folders.Reading
-                    scope.launch {
-                        folders =
-                            try {
-                                Folders.Known(app.cores.folders(computer.id))
-                            } catch (_: RefusedException) {
-                                Folders.Failed
-                            }
-                    }
-                }
-            },
+            folders = projects::ask,
             start = start@{
                 unasked = Unasked.NoTask.takeIf { besideIn(words.text) != null }
                 if (unasked != null) return@start
@@ -248,7 +236,7 @@ private fun rememberTask(
         computer,
         next.folder,
         open,
-        folders,
+        projects.folders,
         files,
         actions,
         next.keys,
@@ -256,6 +244,7 @@ private fun rememberTask(
         model,
         rememberNames(app, computer.id, Here.NewTask(next.folder), project = next.folder != null),
         unasked,
+        rememberHookAsk(app, computer, Here.NewTask(next.folder)),
     )
 }
 
@@ -661,6 +650,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             goalRefused = aims.refused,
             side = computer?.sideChat == true && conversation?.state != Reading.Gone,
             unasked = unasked.takeUnless { it == Unasked.Files && spoken.pieces.isEmpty() },
+            hooks = rememberHookAsk(app, computer, remember(ref) { Here.InSession(ref.session) }),
             asks = remember(computer?.answerable, fates) { computer.asksOf(ref, session, fates) },
         )
     val slot = remember(ref) { Slot.Talk(ref) }
