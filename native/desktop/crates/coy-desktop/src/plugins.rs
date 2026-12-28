@@ -32,6 +32,7 @@ use crate::allotment::{ASKING, By, Fold, HEAD, Line, Members, NOBODY_FITS, Who, 
 use crate::confirm::{Question, ask};
 use crate::extensions::{Answer, Extensions, Phase, Words, at_hand, button, fact, head, is_escape, line, opener, section, text, title};
 use crate::fonts::CodeText;
+use crate::hooks_panel::Hooks;
 use crate::mcp::{State, reason_lines};
 use crate::provider_model::Tone;
 use crate::settings::Place;
@@ -131,8 +132,14 @@ enum View {
     Allotting,
 }
 
+/// The person wants to see the hooks of this plugin.
+pub struct ToHooks(pub String);
+
+impl EventEmitter<ToHooks> for PluginsPanel {}
+
 pub struct PluginsPanel {
     lists: Entity<Extensions>,
+    hooks: Entity<Hooks>,
     scroll: ScrollHandle,
     place: Place,
     /// The same for a marketplace that a plugin is opened from, and the marketplace meanwhile.
@@ -167,10 +174,11 @@ pub struct PluginsPanel {
 
 impl PluginsPanel {
     /// `scroll` moves the page.
-    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
+    pub fn new(lists: Entity<Extensions>, hooks: Entity<Hooks>, scroll: ScrollHandle, cx: &mut Context<Self>) -> Self {
         PluginsPanel {
             _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
             lists,
+            hooks,
             place: Place::new(scroll.clone()),
             within: Place::new(scroll.clone()),
             scroll,
@@ -218,6 +226,18 @@ impl PluginsPanel {
         self.looked = false;
         self.failed.clear();
         cx.notify();
+    }
+
+    /// Shows the plugin `id`, for whoever comes from its hooks. Its switch stands at the top.
+    pub fn show(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.turn(View::Opened(id.to_owned()), cx);
+    }
+
+    /// The way to the hooks of `plugin`, where there is a list of them.
+    fn hooks_link(&self, plugin: &Plugin, app: &AppTheme, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let id = Some(plugin.id.clone()).filter(|id| self.hooks.read(cx).come_with(id))?;
+        let link = widgets::text_link(SharedString::from(format!("hooks-of-{id}")), t(cx, "Show hooks"), app);
+        Some(link.on_click(cx.listener(move |_, _, _, cx| cx.emit(ToHooks(id.clone())))))
     }
 
     /// The view changes to `view`, and takes the keys.
@@ -805,7 +825,12 @@ impl PluginsPanel {
         let name = title(&plugin.title, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
         let version = Some(&plugin.version).filter(|version| !version.is_empty()).map(|version| widgets::muted(version, app).flex_none());
         let about = (!plugin.description.is_empty()).then(|| widgets::muted(&plugin.description, app).min_w_0().truncate());
-        let (brings, members) = (self.brings(plugin, skills, cx), members.filter(|_| on && plugin.is_offered()));
+        let hooks = self.hooks_link(plugin, app, cx);
+        let (mut brings, members) = (self.brings(plugin, skills, cx), members.filter(|_| on && plugin.is_offered()));
+        if hooks.is_some() {
+            let named = t(cx, "Hooks");
+            brings.retain(|brought| *brought != named);
+        }
         let not_allotted = members.and_then(|_| self.not_allotted(plugin, cx)).map(|failed| widgets::muted(failed, app).text_color(app.warning));
         // Why it was not allotted says as well that everybody has it.
         let named = members.filter(|_| not_allotted.is_none() || plugin.allotment.who != Who::Everybody);
@@ -836,7 +861,7 @@ impl PluginsPanel {
             button(SharedString::from(format!("update-{id}")), t(cx, updating(phase, settings_words::UPDATE)), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.update(&id, cx))))
         });
-        let controls = h_flex().gap(px(12.)).children(update).child(self.on_switch(plugin, cx));
+        let controls = h_flex().gap(px(12.)).children(hooks).children(update).child(self.on_switch(plugin, cx));
         v_flex()
             .w_full()
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
@@ -908,7 +933,8 @@ impl PluginsPanel {
         if plugin.hooks {
             let words = t(cx, "Its hooks run programs on this computer when something happens in a session, such as before a tool runs.");
             let row = div().w_full().py(px(12.)).child(widgets::muted(words, app)).into_any_element();
-            page = page.child(widgets::group(t(cx, "Hooks"), None, vec![row], app).gap(px(10.)));
+            let link = self.hooks_link(plugin, app, cx).map(IntoElement::into_any_element);
+            page = page.child(widgets::group(t(cx, "Hooks"), link, vec![row], app).gap(px(10.)));
         }
         page.into_any_element()
     }

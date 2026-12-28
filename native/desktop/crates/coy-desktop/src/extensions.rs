@@ -1,11 +1,13 @@
-//! Settings, Skills and plugins (ExtensionsView.tsx, extension-panels.tsx): the page with its two lists, and what both stand on. The
-//! core reads the skills and plugins from their folders; the page asks for them again and again while it is on the screen, and
-//! after every change, for a change of one often moves others: a plugin takes its skills along, and of two skills with one name
-//! only one is in use.
+//! Settings, Skills and plugins (ExtensionsView.tsx, extension-panels.tsx): the page with its lists, and what those of the skills and the
+//! plugins stand on. That of the hooks is in `hooks_panel.rs`. The core reads the skills and plugins from their folders; the page asks for
+//! them again and again while it is on the screen, and after every change, for a change of one often moves others: a plugin takes its
+//! skills along, and of two skills with one name only one is in use.
 
 use coy_presentation::settings::layers::Layer;
 use coy_presentation::settings::words as settings_words;
+use coy_presentation::turns::Turns;
 use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,9 +24,10 @@ use crate::account::error_text;
 use crate::allotment::Who;
 use crate::connection::Core;
 use crate::fonts;
+use crate::hooks_panel::{Hooks, HooksPanel, ToPlugin};
 use crate::model_scope::ScopeWords;
 use crate::plugins::marketplaces::Marketplaces;
-use crate::plugins::{self, Plugin, PluginsPanel};
+use crate::plugins::{self, Plugin, PluginsPanel, ToHooks};
 use crate::settings::Place;
 use crate::skills::{Skill, SkillsPanel};
 use crate::strings::{I18n, t};
@@ -64,60 +67,6 @@ async fn read(client: Arc<Client>) -> Result<Lists, ClientError> {
     let plugins = call(client.clone(), "plugins/pluginsStatus", json!({})).await?;
     let layers = call(client.clone(), "instructions/listPromptLayers", json!({})).await.ok();
     Ok(Lists { skills, plugins, layers, marketplaces: call(client, "plugins/listMarketplaces", json!({})).await })
-}
-
-/// A change on its way.
-#[derive(Debug, PartialEq)]
-struct Change {
-    /// How its switch will stand.
-    on: Option<bool>,
-    /// The first read that shows it, once the core has made it.
-    shown_by: Option<usize>,
-}
-
-/// The reads and the changes on their way. Answers come in any order: a read counts unless a later one was answered before it, and
-/// a switch stays as the person put it until a read that began after the change is there.
-#[derive(Default)]
-struct Turns {
-    reads: usize,
-    /// The last read that counted.
-    shown: usize,
-    changing: BTreeMap<String, Change>,
-}
-
-impl Turns {
-    /// The number of a read that begins.
-    fn read(&mut self) -> usize {
-        self.reads += 1;
-        self.reads
-    }
-
-    fn begin(&mut self, key: &str, on: Option<bool>) {
-        self.changing.insert(key.to_owned(), Change { on, shown_by: None });
-    }
-
-    /// The core has made the change, or refused it. The next read shows which.
-    fn made(&mut self, key: &str) {
-        if let Some(change) = self.changing.get_mut(key) {
-            change.shown_by = Some(self.reads + 1);
-        }
-    }
-
-    /// `read` is answered; `false` when the answer to a later one is there already.
-    fn answered(&mut self, read: usize) -> bool {
-        if read <= self.shown {
-            return false;
-        }
-        self.shown = read;
-        self.changing.retain(|_, change| change.shown_by.is_none_or(|shown_by| shown_by > read));
-        true
-    }
-
-    /// Drops the changes, and what the reads so far still answer.
-    fn forget(&mut self) {
-        self.changing.clear();
-        self.shown = self.reads;
-    }
 }
 
 /// Where a change stands.
@@ -179,7 +128,8 @@ pub struct Extensions {
     pub plugins: Option<Vec<Plugin>>,
     pub marketplaces: Option<Marketplaces>,
     layers: Vec<Layer>,
-    turns: Turns,
+    /// Each change with how its switch will stand.
+    turns: Turns<Option<bool>>,
     /// By the id of the plugin, until the lists show it.
     wishes: BTreeMap<String, Wish>,
     line: Line,
@@ -230,7 +180,7 @@ impl Extensions {
 
     /// The number of the read that is shown; another number is another list.
     pub fn shown(&self) -> usize {
-        self.turns.shown
+        self.turns.shown()
     }
 
     /// Another number is another core, or another link to it.
@@ -249,7 +199,7 @@ impl Extensions {
 
     /// Whether `key` waits for a change.
     pub fn changing(&self, key: &str) -> bool {
-        self.turns.changing.contains_key(key)
+        self.turns.is_changing(key)
     }
 
     pub fn phase(&self, key: &str) -> Phase {
@@ -262,7 +212,7 @@ impl Extensions {
 
     /// How the switch of `key` stands: as the person put it while that is on its way, else as it `holds`.
     pub fn on(&self, key: &str, holds: bool) -> bool {
-        self.turns.changing.get(key).and_then(|change| change.on).unwrap_or(holds)
+        self.turns.wish(key).copied().flatten().unwrap_or(holds)
     }
 
     /// Reads the lists again and again while the page is on the screen: other programs change these folders, and the core does not
@@ -460,57 +410,114 @@ impl Extensions {
     }
 }
 
+/// The lists of the page, in the order of its tabs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum List {
+    Skills,
+    Plugins,
+    Hooks,
+}
+
 /// The page: a tab for each list.
 pub struct ExtensionsPage {
     lists: Entity<Extensions>,
+    hooks: Entity<Hooks>,
     skills: Entity<SkillsPanel>,
     plugins: Entity<PluginsPanel>,
-    on_plugins: bool,
+    hooks_panel: Entity<HooksPanel>,
+    on: List,
     scroll: ScrollHandle,
-    _subscription: Subscription,
+    _subscriptions: [Subscription; 4],
 }
 
 impl ExtensionsPage {
     /// `scroll` moves the page: a long list and what is opened from it share it.
-    pub fn new(lists: Entity<Extensions>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(lists: Entity<Extensions>, hooks: Entity<Hooks>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let plugins = cx.new(|cx| PluginsPanel::new(lists.clone(), hooks.clone(), scroll.clone(), cx));
+        let hooks_panel = cx.new(|cx| HooksPanel::new(hooks.clone(), lists.clone(), scroll.clone(), window, cx));
         ExtensionsPage {
             skills: cx.new(|cx| SkillsPanel::new(lists.clone(), Place::new(scroll.clone()), window, cx)),
-            plugins: cx.new(|cx| PluginsPanel::new(lists.clone(), scroll.clone(), cx)),
-            _subscription: cx.observe(&lists, |_, _, cx| cx.notify()),
+            _subscriptions: [
+                cx.observe(&lists, |_, _, cx| cx.notify()),
+                cx.observe(&hooks, |_, _, cx| cx.notify()),
+                cx.subscribe_in(&plugins, window, |this, _, ToHooks(plugin), window, cx| {
+                    this.turn(List::Hooks, cx);
+                    this.hooks_panel.update(cx, |panel, cx| panel.show_plugin(plugin, window, cx));
+                }),
+                cx.subscribe(&hooks_panel, |this, _, ToPlugin(plugin), cx| {
+                    this.turn(List::Plugins, cx);
+                    this.plugins.update(cx, |panel, cx| panel.show(plugin, cx));
+                }),
+            ],
+            plugins,
+            hooks_panel,
             lists,
-            on_plugins: false,
+            hooks,
+            on: List::Skills,
             scroll,
         }
     }
 
     /// The page, or another of its lists, comes on the screen.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
-        match self.on_plugins {
-            true => self.plugins.update(cx, |panel, cx| panel.shown(cx)),
-            false => self.skills.update(cx, |panel, cx| panel.shown(cx)),
+        match self.on {
+            List::Skills => self.skills.update(cx, |panel, cx| panel.shown(cx)),
+            List::Plugins => self.plugins.update(cx, |panel, cx| panel.shown(cx)),
+            List::Hooks => {}
         }
+    }
+
+    /// The page goes off the screen, or another of its lists comes.
+    pub fn left(&mut self, cx: &mut Context<Self>) {
+        if self.on == List::Hooks {
+            self.hooks_panel.update(cx, |panel, cx| panel.left(cx));
+        }
+    }
+
+    pub fn turn(&mut self, to: List, cx: &mut Context<Self>) {
+        if self.on != to {
+            self.left(cx);
+        }
+        self.on = to;
+        self.scroll.set_offset(Point::default());
+        self.lists.update(cx, |lists, cx| lists.clear_error(cx));
+        self.shown(cx);
+        cx.notify();
+    }
+
+    /// The project of the conversation that the window shows, and all that there are, for the list of the hooks.
+    pub fn set_work(&mut self, project: Option<String>, projects: Rc<Vec<String>>, cx: &mut Context<Self>) {
+        self.hooks_panel.update(cx, |panel, cx| panel.set_work(project, projects, cx));
     }
 }
 
 impl Render for ExtensionsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.lists.update(cx, |lists, cx| lists.follow(cx));
+        self.hooks.update(cx, |hooks, cx| hooks.follow(cx));
+        let has_hooks = !self.hooks.read(cx).is_missing();
+        if !has_hooks && self.on == List::Hooks {
+            self.on = List::Plugins;
+        }
         let tabs = TabBar::new("extensions")
             .segmented()
-            .selected_index(self.on_plugins.into())
+            .selected_index(self.on as usize)
             .on_click(cx.listener(|this, index: &usize, _, cx| {
-                this.on_plugins = *index == 1;
-                this.scroll.set_offset(Point::default());
-                this.lists.update(cx, |lists, cx| lists.clear_error(cx));
-                this.shown(cx);
+                let list = [List::Skills, List::Plugins, List::Hooks].into_iter().find(|list| *list as usize == *index);
+                this.turn(list.unwrap_or(List::Skills), cx);
             }))
-            .children([Tab::new().label(t(cx, settings_words::SKILLS)), Tab::new().label(t(cx, settings_words::PLUGINS))]);
-        let shown = if self.on_plugins { self.plugins.clone().into_any_element() } else { self.skills.clone().into_any_element() };
+            .children([Tab::new().label(t(cx, settings_words::SKILLS)), Tab::new().label(t(cx, settings_words::PLUGINS))])
+            .children(has_hooks.then(|| Tab::new().label(t(cx, "Hooks"))));
+        let shown = match self.on {
+            List::Skills => self.skills.clone().into_any_element(),
+            List::Plugins => self.plugins.clone().into_any_element(),
+            List::Hooks => self.hooks_panel.clone().into_any_element(),
+        };
         v_flex().w_full().gap(px(20.)).child(h_flex().child(tabs)).child(shown)
     }
 }
 
-// ── what the two panels are drawn from ──
+// ── what the panels are drawn from ──
 
 /// A button that Tab reaches, and Enter or Space presses.
 pub fn button(id: impl Into<ElementId>, label: SharedString, look: Look, enabled: bool, app: &AppTheme) -> Stateful<Div> {
@@ -615,7 +622,7 @@ pub use coy_presentation::settings::extensions::*;
 mod tests {
     use serde_json::json;
 
-    use super::{Line, Turns, folder_name, projects};
+    use super::{Line, folder_name, projects};
 
     #[test]
     fn what_needs_the_list_of_marketplaces_goes_one_after_another() {
@@ -640,47 +647,6 @@ mod tests {
         line = Line::default();
         assert!(matches!(b.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Closed)), "it does not wait for ever");
         assert!(line.enter("c").try_recv().is_ok());
-    }
-
-    #[test]
-    fn a_switch_waits_for_the_read_that_shows_it_in_whatever_order_the_answers_come() {
-        // Change a is made and its read is asked for, then the same for b, while a read from before both is still on its way.
-        let begun = || {
-            let mut turns = Turns::default();
-            let early = turns.read();
-            turns.begin("a", Some(false));
-            turns.begin("b", Some(true));
-            turns.made("a");
-            let after_a = turns.read();
-            turns.made("b");
-            let after_b = turns.read();
-            (turns, early, after_a, after_b)
-        };
-        let waits = |turns: &Turns| turns.changing.keys().cloned().collect::<Vec<_>>();
-
-        let (mut turns, early, after_a, after_b) = begun();
-        assert!(turns.answered(early), "it is still newer than what is shown");
-        assert_eq!(waits(&turns), ["a", "b"], "but it began before the changes, and cannot show them");
-        assert!(turns.answered(after_a));
-        assert_eq!(waits(&turns), ["b"]);
-        assert!(turns.answered(after_b) && turns.changing.is_empty());
-
-        let (mut turns, early, after_a, after_b) = begun();
-        assert!(turns.answered(after_b) && turns.changing.is_empty(), "the later read shows both");
-        assert!(!turns.answered(after_a) && !turns.answered(early), "the earlier ones are no news any more");
-    }
-
-    #[test]
-    fn a_change_that_is_not_made_yet_outlasts_the_reads_of_another() {
-        let mut turns = Turns::default();
-        turns.begin("a", Some(false));
-        turns.begin("b", Some(true));
-        turns.made("a");
-        let after_a = turns.read();
-        assert!(turns.answered(after_a));
-        assert_eq!(turns.changing.keys().collect::<Vec<_>>(), ["b"]);
-        turns.forget();
-        assert!(turns.changing.is_empty() && !turns.answered(after_a), "another core: nothing of the old one is waited for");
     }
 
     #[test]

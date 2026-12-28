@@ -188,6 +188,27 @@ pub fn wrapping_setting(title: SharedString, help: SharedString, control: impl I
         .into_any_element()
 }
 
+/// Moves the page that `scroll` moves so that the element is seen in which this is drawn.
+pub fn shows_itself(scroll: ScrollHandle) -> impl IntoElement + use<> {
+    let look = move |place: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+        let (page, around, mut offset) = (scroll.bounds(), px(24.), scroll.offset());
+        let (above, below) = (page.top() + around - place.top(), place.bottom() + around - page.bottom());
+        if above > px(0.) {
+            offset.y += above;
+        } else if below > px(0.) {
+            // Of something higher than the page its beginning is seen.
+            offset.y -= below.min(-above);
+        }
+        let least = (-scroll.max_offset().y.abs()).min(px(0.));
+        offset.y = offset.y.max(least).min(px(0.));
+        if offset != scroll.offset() {
+            scroll.set_offset(offset);
+            window.refresh();
+        }
+    };
+    canvas(look, |_, _, _, _| {}).absolute().size_full()
+}
+
 /// A bar as wide as its place, of which `percent` is filled.
 pub fn bar(percent: f64, height: Pixels, ink: Hsla, ground: Hsla) -> Div {
     let filled = relative(percent.clamp(0., 100.) as f32 / 100.);
@@ -344,10 +365,15 @@ pub fn notice(id: impl Into<ElementId>, weight: Weight, text: SharedString, belo
     plate.child(icon).child(v_flex().flex_1().min_w_0().gap(px(10.)).child(words).children(below))
 }
 
-/// Words that lead to a page on the web. Tab reaches them, and Enter opens the page.
-pub fn link(id: impl Into<ElementId>, words: SharedString, page: String, app: &AppTheme) -> Stateful<Div> {
+/// Words that lead somewhere. Tab reaches them, and Enter goes there.
+pub fn text_link(id: impl Into<ElementId>, words: SharedString, app: &AppTheme) -> Stateful<Div> {
     let link = div().id(id).flex_none().text_size(app.font_meta).line_height(app.line_meta).text_color(app.accent_ink).cursor_pointer().child(words);
-    link.tab_index(0).focus_visible(|link| link.underline()).hover(|link| link.underline()).on_click(move |_, _, cx| cx.open_url(&page))
+    link.tab_index(0).focus_visible(|link| link.underline()).hover(|link| link.underline())
+}
+
+/// The same to a page on the web.
+pub fn link(id: impl Into<ElementId>, words: SharedString, page: String, app: &AppTheme) -> Stateful<Div> {
+    text_link(id, words, app).on_click(move |_, _, cx| cx.open_url(&page))
 }
 
 /// A success line (`.settings-success`).

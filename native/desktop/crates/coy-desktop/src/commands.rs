@@ -29,6 +29,8 @@ pub enum Command {
     Settings,
     /// A page of the settings.
     Page(Category),
+    /// The list of the hooks, which stands on the page of the skills and plugins.
+    Hooks,
 }
 
 pub struct Entry {
@@ -43,7 +45,7 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 24] = [
+pub const ALL: [Entry; 25] = [
     Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
@@ -66,6 +68,7 @@ pub const ALL: [Entry; 24] = [
     page(Category::Mcp, "mcp", &[], "Manage MCP servers and tools"),
     page(Category::Agents, "agents", &[], "Sub-agents"),
     page(Category::Extensions, "skills", &["plugins"], "Skills and plugins"),
+    Entry { command: Command::Hooks, name: "hooks", aliases: &[], about: "Hooks" },
     page(Category::Notifications, "notifications", &[], "Notifications"),
     page(Category::Appearance, "theme", &["appearance", "fonts"], "Change the app color theme"),
 ];
