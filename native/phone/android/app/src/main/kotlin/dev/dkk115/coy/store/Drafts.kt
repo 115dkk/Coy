@@ -120,6 +120,12 @@ fun TextFieldState.giveBack(text: String) {
     setTextAndPlaceCursorAtEnd(if (typed.isBlank()) text else "$text\n\n$typed")
 }
 
+/** Puts [text] behind what was typed. */
+fun TextFieldState.add(text: String) {
+    val typed = this.text.toString()
+    setTextAndPlaceCursorAtEnd(if (typed.isBlank()) text else "${typed.trimEnd()}\n\n$text")
+}
+
 /** What is in the field, which is empty afterwards. */
 fun TextFieldState.take(): String = text.toString().also { clearText() }
 

@@ -309,6 +309,12 @@
     "one": "Show {{count}} line",
     "other": "Show all {{count}} lines"
   },
+  "side_answer": "Answer: {{answer}}",
+  "side_asked": "Question: {{question}}",
+  "side_chat_old": "Coy on the computer is too old for the side chat. Update it there.",
+  "side_newer": "This side chat was written by a newer version of Coy. Update Coy on the computer to read it.",
+  "side_no_model": "No model can answer at the moment. Sign in to a provider on the computer, or choose another model.",
+  "side_put": "Put into the message",
   "start": "Start",
   "start_again": "Start again",
   "start_refused": "The task did not start",

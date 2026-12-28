@@ -1,9 +1,13 @@
 package dev.dkk115.coy.ui
 
+import android.content.res.Resources
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
@@ -25,6 +30,7 @@ import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.GoalAct
 import dev.dkk115.coy.model.Here
@@ -34,7 +40,9 @@ import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Turn
@@ -79,6 +87,8 @@ import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
 import dev.dkk115.coy.ui.settings.offer
+import dev.dkk115.coy.ui.side.Unasked
+import dev.dkk115.coy.ui.side.besideIn
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.TaskActions
@@ -89,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -185,6 +196,7 @@ private fun rememberTask(
     val words = remember(app) { app.drafts.task() }
     val pieces by app.attaching.all.collectAsStateWithLifecycle()
     val model = rememberModel(app, computer, next.ultracode)
+    var unasked by rememberUnasked(words)
     val actions =
         TaskActions(
             // The folders of one computer are not those of another.
@@ -203,7 +215,9 @@ private fun rememberTask(
                     }
                 }
             },
-            start = {
+            start = start@{
+                unasked = Unasked.NoTask.takeIf { besideIn(words.text) != null }
+                if (unasked != null) return@start
                 val id = app.outbox.start(computer.id, next.folder, words.take().trim(), app.attaching.take(Slot.Task), model.chosen, next.ultracode)
                 next.anew()
                 onStarted(id)
@@ -241,7 +255,16 @@ private fun rememberTask(
         rememberStart(app, computer, next.folder, model.chosen, next.ultracode),
         model,
         rememberNames(app, computer.id, Here.NewTask(next.folder), project = next.folder != null),
+        unasked,
     )
+}
+
+/** Why what stands in [field] did not go to the side chat, until something else stands there. */
+@Composable
+private fun rememberUnasked(field: TextFieldState): MutableState<Unasked?> {
+    val why = remember(field) { mutableStateOf<Unasked?>(null) }
+    LaunchedEffect(field) { snapshotFlow { field.text.toString() }.drop(1).collect { why.value = null } }
+    return why
 }
 
 @Composable
@@ -548,6 +571,14 @@ private class GoingOn(private val app: CoyApp, private val ref: SessionRef) {
     }
 }
 
+/** What a conversation is called. */
+internal fun Resources.titleOf(conversation: Conversation?, session: Session?): String =
+    conversation?.about?.title?.ifEmpty { null } ?: session?.title?.ifEmpty { null }?.lineSequence()?.first() ?: text(R.string.new_task)
+
+/** What waits for the person in the conversation [ref], the oldest first. */
+internal fun Computer?.asksOf(ref: SessionRef, session: Session?, fates: Map<RequestRef, Fate>): List<Ask> =
+    this?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) }
+
 @Composable
 internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boolean) {
     DisposableEffect(ref) {
@@ -597,10 +628,11 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     // How far each file is changes a few times a second. A conversation is drawn anew only for those that it speaks of.
     val spoken by remember(ref) { app.spokenOf(ref) }.collectAsStateWithLifecycle(SpokenFiles())
     val resources = LocalResources.current
+    val field = remember(ref) { app.drafts.message(ref) }
+    var unasked by rememberUnasked(field)
     val talk =
         Talk(
-            title =
-                conversation?.about?.title?.ifEmpty { null } ?: session?.title?.ifEmpty { null }?.lineSequence()?.first() ?: resources.text(R.string.new_task),
+            title = resources.titleOf(conversation, session),
             computer = computer,
             folder = session?.folder,
             several = computers.size > 1,
@@ -627,13 +659,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             returns = returning.asked,
             undo = returning.pending(conversation?.about?.undo),
             goalRefused = aims.refused,
-            asks =
-                remember(
-                    computer?.answerable,
-                    fates,
-                ) { computer?.answerable.orEmpty().filter { it.session == ref }.map { Ask(it, session, fates[it.ref]) } },
+            side = computer?.sideChat == true && conversation?.state != Reading.Gone,
+            unasked = unasked.takeUnless { it == Unasked.Files && spoken.pieces.isEmpty() },
+            asks = remember(computer?.answerable, fates) { computer.asksOf(ref, session, fates) },
         )
-    val field = remember(ref) { app.drafts.message(ref) }
     val slot = remember(ref) { Slot.Talk(ref) }
     val adding = rememberAdding(app, slot, spoken.metered)
     val names = rememberNames(app, ref.computer, Here.InSession(ref.session), project = session?.folder != null)
@@ -641,7 +670,26 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
         remember(app, places, ref, back, openings, look, going, change, ends, adding, names) {
             TalkActions(
                 back = places::back.takeIf { back },
-                send = { app.outbox.send(ref, field.take().trim(), app.attaching.take(slot)) },
+                send = {
+                    val question = besideIn(field.text)
+                    if (question == null) {
+                        app.outbox.send(ref, field.take().trim(), app.attaching.take(slot))
+                    } else {
+                        // What cannot go there stays in the field.
+                        unasked =
+                            when {
+                                app.cores.computers.value.any { it.id == ref.computer && !it.sideChat } -> Unasked.OldComputer
+                                question.isNotEmpty() && !app.attaching.all.value[slot].isNullOrEmpty() -> Unasked.Files
+                                else -> null
+                            }
+                        if (unasked == null) {
+                            field.clearText()
+                            // It is on its way then, whatever becomes of the page.
+                            if (question.isNotEmpty()) app.cores.askBeside(ref, question)
+                            places.go(Place.Side(ref))
+                        }
+                    }
+                },
                 stop = { app.asking { app.cores.stop(ref)?.let(field::giveBack) } },
                 decide = { request, decision -> app.cores.decide(request, decision) },
                 request = { places.go(Place.Asked(it)) },
@@ -679,6 +727,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 rename = { app.asking { app.cores.rename(ref, it) } },
                 goal = GoalActions(aims::act, aims::set, goOn = { app.outbox.send(ref, it, emptyList()) }),
                 returns = returning.actions,
+                side = { places.go(Place.Side(ref)) },
                 changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
             )
         }
@@ -758,10 +807,8 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
             RequestActions(
                 back = places::back,
                 decide = { app.cores.decide(ref, it) },
-                open = { session ->
-                    // The conversation is where most requests are opened from: then it lies right below.
-                    if (places.stack.getOrNull(places.stack.lastIndex - 1) == Place.Talk(session)) places.back() else places.go(Place.Talk(session))
-                },
+                // The conversation is where most requests are opened from: then it lies below.
+                open = { places.backTo(Place.Talk(it)) },
                 words = { app.drafts.answer(ref, it) },
             )
         }

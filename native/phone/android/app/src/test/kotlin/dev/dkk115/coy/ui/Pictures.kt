@@ -79,6 +79,7 @@ import dev.dkk115.coy.ui.pairing.Sight
 import dev.dkk115.coy.ui.parts.LinkWords
 import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.parts.LocalShots
+import dev.dkk115.coy.ui.parts.ModelPages
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
@@ -95,6 +96,11 @@ import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
 import dev.dkk115.coy.ui.settings.Updating
 import dev.dkk115.coy.ui.settings.read
+import dev.dkk115.coy.ui.side.SideActions
+import dev.dkk115.coy.ui.side.SideScreen
+import dev.dkk115.coy.ui.side.SideShown
+import dev.dkk115.coy.ui.side.Unasked
+import dev.dkk115.coy.ui.side.whoAnswers
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.LocalMotion
@@ -296,6 +302,21 @@ class Pictures(private val name: String, private val held: Held) {
         /** The same while the person types. */
         private fun typing(typed: String = "", state: Shown.() -> Talk): Screen = { shown, wide -> OverKeyboard { talk(typed, state)(shown, wide) } }
 
+        /** The chat beside the conversation. */
+        private fun side(typed: Shown.() -> String = { "" }, state: Shown.() -> SideShown): Screen = { shown, wide ->
+            val field = remember { TextFieldState(shown.typed()) }
+            val beside = remember { shown.state() }
+            Open(shown, wide) { SideScreen(beside, field, SideActions()) }
+        }
+
+        /** Who answers there, over the chat. */
+        private fun sideModels(models: Shown.() -> ModelsRead, state: Shown.() -> SideShown): Screen = { shown, wide ->
+            val beside = remember { shown.state() }
+            val resources = LocalResources.current
+            Open(shown, wide) { SideScreen(beside, remember { TextFieldState() }, SideActions()) }
+            Sheet { ModelPages(resources.whoAnswers(beside.chat, shown.models()), {}, {}) }
+        }
+
         /** The sheet of the steps, over the conversation. */
         private fun steps(unfolded: Boolean = false, state: Shown.() -> Talk): Screen = { shown, wide ->
             val talk = remember { shown.state() }
@@ -435,6 +456,27 @@ class Pictures(private val name: String, private val held: Held) {
                 "steps-sheet-long" to steps { talkStepsLong() },
                 "steps-sheet-finished" to steps { talkStepsDone() },
                 "steps-sheet-stopped" to steps { talkSteps(StepsPace.STOPPED) },
+                "side-empty" to side { sideEmpty() },
+                "side-empty-typing" to { shown, wide -> OverKeyboard { side { sideEmpty() }(shown, wide) } },
+                "side-three" to side { sideThree() },
+                "side-sending" to side { sideSending() },
+                "side-streaming" to side { sideStreaming() },
+                "side-streaming-typing" to { shown, wide -> OverKeyboard { side({ sideTooLong }) { sideStreaming() }(shown, wide) } },
+                "side-failed" to side { sideFailed() },
+                "side-asked" to side { sideAsked() },
+                "side-question" to side { sideQuestion() },
+                "side-asked-typing" to { shown, wide -> OverKeyboard { side { sideAsked() }(shown, wide) } },
+                "side-refused" to side({ sideTooLong }) { sideRefused() },
+                "side-refused-typing" to { shown, wide -> OverKeyboard { side({ sideTooLong }) { sideRefused() }(shown, wide) } },
+                "side-nobody" to side { sideNobody() },
+                "side-away" to side({ sideTooLong }) { sideAway() },
+                "side-old" to side { sideOld() },
+                "side-unread" to side { sideUnread() },
+                "side-models" to sideModels({ ModelsRead.Known(models) }) { sideThree() },
+                "side-models-chosen" to sideModels({ ModelsRead.Known(models) }) { sideChosen() },
+                "side-models-failed" to sideModels({ ModelsRead.Failed }) { sideThree() },
+                "side-unasked" to talk("/btw") { talkPieces().copy(unasked = Unasked.Files) },
+                "side-way-in" to talk { talkDone().copy(side = true) },
                 "limit" to talk { talkLimit() },
                 "limit-late" to talk { talkLimit(late = true) },
                 "limit-refused" to talk { talkLimit(refused = NoWay.NotPlanned) },
@@ -640,7 +682,7 @@ class Pictures(private val name: String, private val held: Held) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}-{1}")
         fun all(): List<Array<Any>> {
             val phones = if (System.getProperty("coy.pictures") == null) corners else every
-            val all = SCREENS.keys.flatMap { screen -> (if (screen in COMPOSER) phones + side else phones).map { screen to it } }
+            val all = SCREENS.keys.flatMap { screen -> (if (screen in COMPOSER || screen.startsWith("side-")) phones + side else phones).map { screen to it } }
             // One that is not wanted costs a whole activity if it is only skipped. Of none at all the runner makes an error.
             val only = Regex(System.getProperty("coy.picture").orEmpty())
             return all

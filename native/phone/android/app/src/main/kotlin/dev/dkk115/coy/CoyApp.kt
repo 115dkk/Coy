@@ -105,6 +105,9 @@ open class CoyApp : Application() {
 
     /** Where files are looked for that the library has to read first. A test has it read them at once. */
     protected open val disk: CoroutineDispatcher get() = Dispatchers.IO
+
+    /** Where the answers of a side chat are made ready to be drawn. A test has it done at once. */
+    open val making: CoroutineDispatcher get() = Dispatchers.Default
     private val net by lazy { MutableStateFlow(netNow()) }
     val ownNetworks by lazy { OwnNetworks(this, scope) }
 

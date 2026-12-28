@@ -52,6 +52,7 @@ import dev.dkk115.coy.ui.settings.ConfigRoute
 import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
+import dev.dkk115.coy.ui.side.SideRoute
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.rememberNextTask
 import dev.dkk115.coy.ui.theme.Coy
@@ -189,6 +190,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.Talk -> {
                         TalkRoute(app, places, place.ref, back = !wide || places.stack.indexOf(place) > 1)
+                    }
+
+                    is Place.Side -> {
+                        SideRoute(app, places, place.ref)
                     }
 
                     is Place.Starting -> {

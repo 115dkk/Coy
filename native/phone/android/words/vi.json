@@ -301,6 +301,12 @@
   "show_lines": {
     "other": "Xem tất cả {{count}} dòng"
   },
+  "side_answer": "Câu trả lời: {{answer}}",
+  "side_asked": "Câu hỏi: {{question}}",
+  "side_chat_old": "Coy trên máy tính quá cũ nên chưa hỗ trợ trò chuyện phụ. Hãy cập nhật Coy trên máy tính.",
+  "side_newer": "Cuộc trò chuyện phụ này được tạo bằng phiên bản Coy mới hơn. Hãy cập nhật Coy trên máy tính để đọc nội dung.",
+  "side_no_model": "Hiện chưa có mô hình nào trả lời được. Hãy đăng nhập vào tài khoản của nhà cung cấp trên máy tính hoặc chọn mô hình khác.",
+  "side_put": "Chèn vào tin nhắn",
   "start": "Bắt đầu",
   "start_again": "Bắt đầu lại",
   "start_refused": "Không thể bắt đầu tác vụ",

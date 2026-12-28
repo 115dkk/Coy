@@ -86,6 +86,18 @@ Tap a message of your own to see what can be done with it. **Edit message** take
 
 **Set a goal** in the menu at the top of a conversation has the agent work turn after turn until it says that the goal is reached, or cannot be. You can set a time limit. The goal stands over the field with how far it is. Tap it to pause it, change it or end it.
 
+## Ask about a task while it goes on
+
+The two bubbles at the top of a conversation open its **side chat**. Where the screen has no room for them, **Side chat** is the first entry of the menu. A small model that has read the record of the task answers there: why the agent looked at a file, or how far it is. The agent does not see it, and its work goes on. You can also write `/btw` or `/side` in the message field, with your question behind it. The side chat takes no files.
+
+The line under the title says what the agent does meanwhile. When it waits for you, the line says so. Tap it to see the request.
+
+**Put into the message** adds an answer to the message you are writing to the agent and takes you there. Nothing is sent until you send it.
+
+In the menu you choose the model that answers. The choice holds for every side chat on that PC. Coy chooses one if you do not. **Clear** deletes all questions and answers of this side chat. When the next question sends a lot, a line over the field says about how many tokens.
+
+The side chat is the same one that the PC shows beside the conversation. If the PC's version of Coy does not have it yet, the app says so when you first open it.
+
 ## Files from an agent
 
 Ask for a file in a conversation, for example "send me the APK when it is built". The agent offers it to your phone with the tool `send_to_phone`, and the phone fetches it as it fetches a file you send from the PC. If the phone is off, the file waits. If you paired several phones, say which one you mean.

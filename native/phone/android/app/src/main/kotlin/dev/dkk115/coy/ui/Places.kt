@@ -21,6 +21,9 @@ sealed interface Place {
 
     data class Asked(val ref: RequestRef) : Place
 
+    /** The chat beside a conversation, about it. */
+    data class Side(val ref: SessionRef) : Place
+
     /** What has changed in files. */
     data class Changes(val of: ChangesOf) : Place
 
@@ -61,6 +64,11 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
     fun home() {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** To [place], and back to it where the person has come from there. */
+    fun backTo(place: Place) {
+        if (place in stack) while (stack.last() != place) stack.removeAt(stack.lastIndex) else go(place)
     }
 
     /** From the list on a tablet: what was open beside it is left. */
@@ -118,6 +126,7 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
             Place.Receiving -> listOf("receiving")
             is Place.License -> listOf("licence", place.which.name)
             is Place.Talk -> listOf("talk", place.ref.computer, place.ref.session)
+            is Place.Side -> listOf("side", place.ref.computer, place.ref.session)
             is Place.Starting -> listOf("starting", place.id)
             is Place.Changes -> listOfNotNull("changes", place.of.ref.computer, place.of.ref.session, (place.of as? ChangesOf.ATurn)?.checkpoint)
             is Place.Asked -> listOf("asked", place.ref.computer, place.ref.id)
@@ -166,6 +175,10 @@ class Places(val stack: SnapshotStateList<Place> = mutableStateListOf(Place.Home
 
             "talk" -> {
                 Place.Talk(SessionRef(words[1], words[2]))
+            }
+
+            "side" -> {
+                Place.Side(SessionRef(words[1], words[2]))
             }
 
             "starting" -> {

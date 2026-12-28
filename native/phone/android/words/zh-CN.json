@@ -301,6 +301,12 @@
   "show_lines": {
     "other": "查看全部 {{count}} 行"
   },
+  "side_answer": "回答：{{answer}}",
+  "side_asked": "问题：{{question}}",
+  "side_chat_old": "电脑上的 Coy 版本过旧，不支持侧边聊天。请在电脑上更新 Coy。",
+  "side_newer": "此侧边聊天由较新版本的 Coy 创建。请更新电脑上的 Coy 后再查看。",
+  "side_no_model": "目前没有模型可以回答。请在电脑上登录提供商账号，或选择其他模型。",
+  "side_put": "插入到消息中",
   "start": "开始",
   "start_again": "重新开始",
   "start_refused": "任务未能启动",

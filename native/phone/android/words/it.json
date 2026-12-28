@@ -317,6 +317,12 @@
     "many": "Mostra tutti i {{count}} di righe",
     "other": "Mostra tutte le {{count}} righe"
   },
+  "side_answer": "Risposta: {{answer}}",
+  "side_asked": "Domanda: {{question}}",
+  "side_chat_old": "Coy sul computer è troppo vecchio per la chat a margine. Aggiornalo sul computer.",
+  "side_newer": "Questa chat a margine è stata creata con una versione più recente di Coy. Aggiorna Coy sul computer per leggerla.",
+  "side_no_model": "Al momento nessun modello può rispondere. Accedi a un provider dal computer o scegli un altro modello.",
+  "side_put": "Inserisci nel messaggio",
   "start": "Avvia",
   "start_again": "Avvia di nuovo",
   "start_refused": "L’attività non è partita",

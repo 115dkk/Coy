@@ -301,6 +301,12 @@
   "show_lines": {
     "other": "{{count}}줄 모두 보기"
   },
+  "side_answer": "답변: {{answer}}",
+  "side_asked": "질문: {{question}}",
+  "side_chat_old": "컴퓨터의 Coy가 사이드 채팅을 지원하지 않는 버전입니다. 컴퓨터에서 Coy를 업데이트하세요.",
+  "side_newer": "더 새로운 버전의 Coy에서 작성한 사이드 채팅입니다. 보려면 컴퓨터의 Coy를 업데이트하세요.",
+  "side_no_model": "지금 답변할 수 있는 모델이 없습니다. 컴퓨터에서 프로바이더에 로그인하거나 다른 모델을 선택하세요.",
+  "side_put": "메시지에 넣기",
   "start": "시작",
   "start_again": "다시 시작",
   "start_refused": "작업을 시작하지 못했습니다",

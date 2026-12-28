@@ -309,6 +309,12 @@
     "one": "{{count}} Zeile anzeigen",
     "other": "Alle {{count}} Zeilen anzeigen"
   },
+  "side_answer": "Antwort: {{answer}}",
+  "side_asked": "Frage: {{question}}",
+  "side_chat_old": "Coy auf dem Computer ist zu alt für den Nebenchat. Aktualisieren Sie es dort.",
+  "side_newer": "Dieser Nebenchat wurde mit einer neueren Version von Coy erstellt. Aktualisieren Sie Coy auf dem Computer, um ihn zu lesen.",
+  "side_no_model": "Derzeit kann kein Modell antworten. Melden Sie sich am Computer bei einem Anbieter an oder wählen Sie ein anderes Modell.",
+  "side_put": "In die Nachricht einfügen",
   "start": "Starten",
   "start_again": "Erneut starten",
   "start_refused": "Aufgabe nicht gestartet",

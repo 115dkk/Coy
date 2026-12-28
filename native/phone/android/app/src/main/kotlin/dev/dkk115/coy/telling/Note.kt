@@ -9,9 +9,11 @@ import dev.dkk115.coy.ui.Place
 
 /** What the person is looking at. [list]: the sessions of all computers with everything that waits are in sight, on a tablet beside the place. */
 data class Looking(val place: Place, val list: Boolean) {
-    fun sees(request: Request): Boolean = list || place == Place.Asked(request.ref) || sees(request.session)
+    /** Beside a conversation there is only a line for it: whoever leaves with it unanswered has to hear of it still. */
+    fun sees(request: Request): Boolean = list || place == Place.Asked(request.ref) || place == Place.Talk(request.session)
 
-    fun sees(session: SessionRef): Boolean = list || place == Place.Talk(session)
+    /** What becomes of the work of a session. The side chat says that too. */
+    fun sees(session: SessionRef): Boolean = list || place == Place.Talk(session) || place == Place.Side(session)
 }
 
 /** Something that the phone tells while nobody looks. There is one for each [tag] at most. */

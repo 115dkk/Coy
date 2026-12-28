@@ -180,11 +180,8 @@ private fun RowScope.Writing(
     files: FieldFiles,
     keys: Keys,
 ) {
-    val colors = Coy.colors
-    // As high as a field of one line: the buttons stand beside the last line, in the middle of it.
-    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + AROUND * 2
-    val place = Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
-    IconAct(Icons.Plus, text(R.string.add_to_message), { files.add.open = true }, place.padding(start = 2.dp), tint = colors.muted)
+    val place = besideLastLine()
+    IconAct(Icons.Plus, text(R.string.add_to_message), { files.add.open = true }, place.padding(start = 2.dp), tint = Coy.colors.muted)
     InterceptPlatformTextInput(TellsKinds) {
         Field(
             field,
@@ -195,20 +192,72 @@ private fun RowScope.Writing(
             around = PaddingValues(start = 2.dp, top = AROUND, bottom = AROUND, end = 4.dp),
         )
     }
-    if (onStop != null) {
-        IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = colors.plate, iconSize = 24.dp)
-    }
-    if (onStop == null || filled) {
-        IconAct(
-            Icons.Up,
-            goes,
-            onSend,
-            place,
-            enabled = filled,
-            tint = if (filled) colors.onFill else colors.muted,
-            plate = if (filled) colors.fill else colors.plate,
-            iconSize = 20.dp,
+    if (onStop != null) StopAct(onStop, place)
+    if (onStop == null || filled) SendAct(goes, onSend, filled, place)
+}
+
+/** As high as a field of one line: the buttons stand beside the last line, in the middle of it. */
+@Composable
+private fun besideLastLine(): Modifier {
+    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + AROUND * 2
+    return Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
+}
+
+@Composable
+private fun StopAct(onStop: () -> Unit, place: Modifier) = IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = Coy.colors.plate, iconSize = 24.dp)
+
+@Composable
+private fun SendAct(goes: String, onSend: () -> Unit, ready: Boolean, place: Modifier) {
+    val colors = Coy.colors
+    IconAct(
+        Icons.Up,
+        goes,
+        onSend,
+        place,
+        enabled = ready,
+        tint = if (ready) colors.onFill else colors.muted,
+        plate = if (ready) colors.fill else colors.plate,
+        iconSize = 20.dp,
+    )
+}
+
+/**
+ * A field of the same look for words alone. [ready]: what is typed can go now. [onStop]: something is on its way that this ends, and its button
+ * stands in the place of the arrow until then.
+ */
+@Composable
+internal fun PlainComposer(
+    field: TextFieldState,
+    hint: String,
+    ready: Boolean,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+    onStop: (() -> Unit)? = null,
+    keys: Keys = remember { Keys() },
+    covered: Boolean = false,
+) {
+    val colors = Coy.colors
+    val typed by remember(field) { derivedStateOf { field.text.isNotBlank() } }
+    val goes = typed && ready && onStop == null
+    Follow(keys, covered)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(SHAPE)
+            .background(colors.composer)
+            .border(1.dp, colors.border, SHAPE)
+            .padding(end = 2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Field(
+            field,
+            hint,
+            Modifier.weight(1f).has(keys),
+            onSend = { if (goes) onSend() },
+            around = PaddingValues(start = 18.dp, top = AROUND, bottom = AROUND, end = 4.dp),
         )
+        val place = besideLastLine()
+        if (onStop != null) StopAct(onStop, place) else SendAct(text(R.string.send), onSend, goes, place)
     }
 }
 

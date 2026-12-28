@@ -13,11 +13,6 @@ const APP = join(ROOT, 'native', 'phone', 'android', 'app', 'src', 'main', 'kotl
 /** The functions that the app does without, and why. */
 export const WITHOUT = {
   add_hint: 'the app finds the computer in its network by itself and has no field for an address',
-  ask_beside: "the side chat's screen follows",
-  choose_side_model: "the side chat's screen follows",
-  clear_side_chat: "the side chat's screen follows",
-  stop_side_chat: "the side chat's screen follows",
-  unwatch_side_chat: "the side chat's screen follows",
   core: 'the app keeps the name and the id of each computer itself, next to its key',
   new_file_id: 'the app names its files itself',
   over_loopback: 'only the door for developers takes this way, and no release has that',

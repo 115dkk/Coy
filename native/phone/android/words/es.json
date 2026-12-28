@@ -317,6 +317,12 @@
     "many": "Ver los {{count}} de líneas",
     "other": "Ver las {{count}} líneas"
   },
+  "side_answer": "Respuesta: {{answer}}",
+  "side_asked": "Pregunta: {{question}}",
+  "side_chat_old": "El Coy del equipo es demasiado antiguo para usar el chat paralelo. Actualízalo allí.",
+  "side_newer": "Este chat paralelo se creó con una versión más reciente de Coy. Actualiza Coy en el equipo para leerlo.",
+  "side_no_model": "Ahora mismo ningún modelo puede responder. Accede a tu cuenta del proveedor desde el equipo o elige otro modelo.",
+  "side_put": "Insertar en el mensaje",
   "start": "Iniciar",
   "start_again": "Volver a iniciar",
   "start_refused": "La tarea no se inició",

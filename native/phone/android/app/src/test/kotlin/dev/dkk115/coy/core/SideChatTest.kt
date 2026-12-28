@@ -84,6 +84,19 @@ class SideChatTest {
         assertTrue(side.value.exchanges.isEmpty())
         assertFalse(side.value.supported)
         assertFalse(side.value.isRead)
+        fun has() = cores.computers.value.single().sideChat
+        assertFalse("the computer has none, for no conversation", has())
+        core.away()
+        core.online()
+        assertFalse("it is the same Coy", has())
+        core.tell(PhoneUpdate.Link(LinkState.Online(FakeCore.INFO.copy(version = "1.1.0"))))
+        assertTrue("another one may have them", has())
+        cores.readSideChatAgain(a)
+        assertEquals("watch a", core.asked.last())
+        cores.unwatchSideChat(a)
+        val asked = core.asked.size
+        cores.readSideChatAgain(a)
+        assertEquals("nobody looks", asked, core.asked.size)
     }
 
     @Test
@@ -99,8 +112,14 @@ class SideChatTest {
         runCurrent()
         cores.askBeside(a, "why?")
         assertEquals("beside a why?", core.asked.last())
+        cores.follow(a)
         cores.unwatchSideChat(a)
+        assertEquals("it is shown at once", "why?", cores.sideChat(a).value.sending)
+        cores.askBeside(a, "from the field for the agent")
+        assertEquals("the chat need not be open for it", "beside a from the field for the agent", core.asked.last())
+        core.tell(PhoneUpdate.SideChat("a", true, emptyList(), info.copy(sending = "why?")))
         core.tell(PhoneUpdate.SideRefused("a", "why?", SideTrouble(SideWhy.UNREACHABLE, null)))
+        assertNull("the library may say nothing else of it", cores.sideChat(a).value.sending)
         cores.watchSideChat(a)
         core.tell(PhoneUpdate.SideChat("a", true, emptyList(), info))
         assertEquals(listOf(a to "why?"), back)
