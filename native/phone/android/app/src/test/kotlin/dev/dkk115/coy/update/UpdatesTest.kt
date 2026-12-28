@@ -4,11 +4,13 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.provider.Settings
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -26,6 +28,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -275,12 +278,20 @@ class UpdatesTest {
         one.take()
         withTimeout(10_000) {
             while (file.length() != 3L) delay(10)
+            // It presses in the very moment in which the stop shows, before anything else goes on.
+            val atOnce =
+                object : CoroutineDispatcher() {
+                    override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+                }
+            val again =
+                launch(atOnce) {
+                    assertEquals(Update.Found(offer), one.state.first { it is Update.Found })
+                    assertEquals("abc", file.readText())
+                    one.take()
+                }
             one.stop()
             go.countDown()
-            one.state.first { it is Update.Found }
-            assertEquals(Update.Found(offer), one.state.value)
-            assertEquals("abc", file.readText())
-            one.take()
+            again.join()
             one.state.first { it is Update.Ready }
         }
         assertEquals(listOf(null, "bytes=3-"), ranges)
