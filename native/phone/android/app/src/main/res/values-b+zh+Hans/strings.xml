@@ -1392,6 +1392,9 @@
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
+    <string name="page_pay">在浏览器中付款</string>
+    <string name="page_send">在浏览器中发送</string>
+    <string name="page_upload">在浏览器中上传文件</string>
     <string name="pair_camera">请允许使用摄像头</string>
     <string name="pair_camera_failed">无法使用摄像头</string>
     <string name="pair_camera_failed_why">请关闭其他正在使用摄像头的应用，然后重试。</string>

@@ -124,6 +124,11 @@ impl fmt::Debug for Answer {
 
 pub(crate) const COMMAND: &str = "command:";
 
+/// What an agent is about to do on a page stands as a call of one of these. No tool of the core has such a name.
+pub const PAGE_SENDS: &str = "browser:send";
+pub const PAGE_UPLOADS: &str = "browser:upload";
+pub const PAGE_PAYS: &str = "browser:pay";
+
 struct Command {
     prompt: Arc<ShellPrompt>,
     before: Vec<String>,
@@ -178,7 +183,27 @@ impl Request {
             }
             ApprovalKind::Question(questions) => RequestKind::Questions(questions.clone()),
             ApprovalKind::Permissions { scopes } => RequestKind::AtTheCore { what: CoreOnly::Other { word: scopes.join(", ") } },
-            ApprovalKind::Browser { action } => RequestKind::AtTheCore { what: CoreOnly::Other { word: action.clone() } },
+            ApprovalKind::Browser { .. } => {
+                let page = approval.from_page.clone().unwrap_or_default();
+                let tool = if page.payment {
+                    PAGE_PAYS
+                } else if page.uploads {
+                    PAGE_UPLOADS
+                } else {
+                    PAGE_SENDS
+                };
+                // Where it goes stands first, and then every field, or the button where there are none.
+                let sends = page.sends.iter().map(|(name, value)| format!("{name}: {value}")).collect::<Vec<_>>();
+                let button = page.button.filter(|_| sends.is_empty());
+                let target = page.address.or(page.title).into_iter().chain(sends).chain(button).collect::<Vec<_>>().join("\n");
+                RequestKind::Tool {
+                    tool: tool.into(),
+                    target: Some(target).filter(|target| !target.is_empty()),
+                    lasting: approval.lasting(),
+                    change: None,
+                    phone: None,
+                }
+            }
             ApprovalKind::Computer => RequestKind::AtTheCore { what: CoreOnly::Takeover },
         };
         Self {

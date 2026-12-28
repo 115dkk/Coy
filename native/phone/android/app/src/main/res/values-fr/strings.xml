@@ -1476,6 +1476,9 @@
     <string name="other_version">La version de Coy sur %1$s est différente</string>
     <string name="other_version_why">L’ordinateur utilise la version %1$s et l’application, la version %2$s. Les versions doivent être identiques pour se connecter.</string>
     <string name="own_answer">Saisissez votre propre réponse</string>
+    <string name="page_pay">Payer dans le navigateur</string>
+    <string name="page_send">Envoyer dans le navigateur</string>
+    <string name="page_upload">Téléverser des fichiers dans le navigateur</string>
     <string name="pair_camera">Autoriser l’accès à l’appareil photo</string>
     <string name="pair_camera_failed">Appareil photo indisponible</string>
     <string name="pair_camera_failed_why">Fermez les autres applications qui utilisent l’appareil photo, puis réessayez.</string>

@@ -1879,6 +1879,39 @@ async fn the_same_handoff_tool_can_ask_for_a_secret_or_a_takeover() {
 }
 
 #[tokio::test]
+async fn what_an_agent_sends_from_a_page_can_be_allowed() {
+    let (_net, phone, mut app, core) = online().await;
+    let asks = |id: &str, order: u64, request: Value| {
+        json!({ "id": id, "method": "item/browser/requestApproval", "params": { "threadId": "a", "order": order, "requestedAt": 5, "action": "click",
+            "request": request } })
+    };
+    let post = json!({ "url": "https://a.test/new", "pageTitle": "New post", "target": "Post", "reason": "It posts.",
+        "formFields": [{ "label": "Text", "value": "Hello" }, { "label": "Tag", "value": "news" }], "remember": { "kinds": ["post"], "session": true } });
+    core.conn.server_send(&asks("1", 1, post));
+    let upload = json!({ "url": "https://a.test/up", "files": [{ "name": "b.pdf", "path": "/w/b.pdf", "size": 3, "outside": false }] });
+    core.conn.server_send(&asks("2", 2, upload));
+    core.conn.server_send(&asks("3", 3, json!({ "url": "https://a.test/pay", "target": "Pay", "payment": true })));
+    app.until("the requests", |app| app.requests.len() == 3).await;
+    let about = app.requests.iter().map(|request| match &request.kind {
+        RequestKind::Tool { tool, target, lasting, .. } => (tool.as_str(), target.as_deref().unwrap_or_default(), *lasting),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        about.collect::<Vec<_>>(),
+        [
+            ("browser:send", "https://a.test/new\nText: Hello\nTag: news", Some(ApprovalRemember::Session)),
+            ("browser:upload", "https://a.test/up\nb.pdf: /w/b.pdf", None),
+            ("browser:pay", "https://a.test/pay\nPay", None),
+        ]
+    );
+    assert_eq!(phone.answer("3", Answer::AllowAlways).await, Err(PhoneError::WrongAnswer), "a payment is allowed one at a time");
+    let mut core = core;
+    let answering = tokio::spawn(async move { phone.answer("1", Answer::AllowAlways).await });
+    assert_eq!(core.asked("").await, json!({ "id": "1", "result": { "approved": true, "remember": "session" } }));
+    answering.abort();
+}
+
+#[tokio::test]
 async fn an_edit_shows_only_the_lines_the_request_carries() {
     use coy_phone_core::LineKind::{Added, Context, Removed};
     let (_net, _phone, mut app, core) = online().await;

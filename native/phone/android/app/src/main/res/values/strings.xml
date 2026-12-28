@@ -1434,6 +1434,9 @@
     <string name="other_version">%1$s runs another version of Coy</string>
     <string name="other_version_why">The computer has %1$s and this app %2$s. Both must be the same to connect.</string>
     <string name="own_answer">Type your own answer</string>
+    <string name="page_pay">Pay in the browser</string>
+    <string name="page_send">Send in the browser</string>
+    <string name="page_upload">Upload files in the browser</string>
     <string name="pair_camera">Allow access to the camera</string>
     <string name="pair_camera_failed">The camera can’t be used</string>
     <string name="pair_camera_failed_why">Close other apps that use the camera, then try again.</string>

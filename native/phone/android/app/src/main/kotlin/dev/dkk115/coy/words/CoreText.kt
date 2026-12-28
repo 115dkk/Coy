@@ -351,6 +351,11 @@ enum class Action(val tools: Set<String>, val noun: Int) {
     Network(setOf("web_fetch", "web_search", "fetch", "http"), R.string.network_request),
     Phone(setOf("send_to_phone"), R.string.send_to_phone),
     Setup(setOf("setup"), R.string.core_setup),
+
+    /** What an agent is about to do on a page (`PAGE_SENDS` and its neighbours in requests.rs). */
+    PageSend(setOf("browser:send"), R.string.page_send),
+    PageUpload(setOf("browser:upload"), R.string.page_upload),
+    PagePay(setOf("browser:pay"), R.string.page_pay),
     ;
 
     companion object {

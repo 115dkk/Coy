@@ -1476,6 +1476,9 @@
     <string name="other_version">%1$s usa outra versão do Coy</string>
     <string name="other_version_why">O computador usa a versão %1$s e o app, a %2$s. As versões precisam ser iguais para que a conexão funcione.</string>
     <string name="own_answer">Digite sua própria resposta</string>
+    <string name="page_pay">Pagar no navegador</string>
+    <string name="page_send">Enviar no navegador</string>
+    <string name="page_upload">Enviar arquivos no navegador</string>
     <string name="pair_camera">Permitir acesso à câmera</string>
     <string name="pair_camera_failed">Não é possível usar a câmera</string>
     <string name="pair_camera_failed_why">Feche os outros apps que usam a câmera e tente novamente.</string>

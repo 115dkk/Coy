@@ -549,6 +549,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "sent-many" to talk { sentMany() },
                 "sent-trouble" to talk { sentMoving().copy(trouble = FilesTrouble.NoApp) },
                 "request-secret" to request { requestSecret() },
+                "request-page" to request { requestPage() },
                 "usage-plan" to usage { talkPlan() },
                 "usage-low" to usage { talkLow() },
                 "usage-key" to usage { talkKey() },
