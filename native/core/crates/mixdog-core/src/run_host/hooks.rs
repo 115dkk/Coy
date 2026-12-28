@@ -464,7 +464,8 @@ mod tests {
     fn idle_events() -> HookSubagentEvents {
         let tokens = mixdog_rt::testing::tokens();
         let processes = Arc::new(mixdog_core_api::domain::mock::MockProcessManager::default());
-        let bus = mixdog_mcp::hook_bus::HookBus::new(std::env::temp_dir().join("mixdog-hooks-no-config"), tokens.maintenance_io, processes, None, None, None);
+        let bus =
+            mixdog_mcp::hook_bus::HookBus::new(std::env::temp_dir().join("mixdog-hooks-no-config"), tokens.maintenance_io, processes, None, None, None, None);
         HookSubagentEvents::new(bus, Arc::new(|_: &str| (std::env::temp_dir(), mixdog_mcp::hook_bus::HookCommon::default())))
     }
 
@@ -521,7 +522,7 @@ mod tests {
         std::fs::write(dir.path().join("hooks.json"), config.to_string()).unwrap();
         let tokens = mixdog_rt::testing::tokens();
         let processes = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
-        let bus = mixdog_mcp::hook_bus::HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes, None, None, None);
+        let bus = mixdog_mcp::hook_bus::HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes, None, None, None, None);
         let dispatch = Arc::new(super::super::mcp_seams::BusPostToolDispatch::new(bus.clone(), Arc::new(|_: &str| HookCommon::default())));
         let cwd = dir.path().to_path_buf();
         let events = HookSubagentEvents::new(bus, Arc::new(move |_: &str| (cwd.clone(), HookCommon::default())));

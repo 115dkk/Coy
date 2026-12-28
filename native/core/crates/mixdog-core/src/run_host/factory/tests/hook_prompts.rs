@@ -14,7 +14,7 @@ impl crate::run_host::process::SessionHeaders for Headers {
 async fn bus(dir: &std::path::Path, providers: Arc<GatedProviders>, config: Value, models: &[&str]) -> Arc<HookBus> {
     let registry = Arc::new(mixdog_ai::registry::providers::ProviderRegistry::new(providers));
     let facts = crate::run_host::compaction_world::tests::facts_in(dir, registry).await;
-    let bus = HookBus::new(dir.into(), mixdog_rt::testing::tokens().maintenance_io, Arc::new(MockProcessManager::default()), None, None, None);
+    let bus = HookBus::new(dir.into(), mixdog_rt::testing::tokens().maintenance_io, Arc::new(MockProcessManager::default()), None, None, None, None);
     let mut snapshot = mixdog_ai::catalog::CatalogSnapshot::default();
     let id = ProviderId::from("openrouter");
     snapshot.models.insert(id.clone(), models.iter().map(|m| mixdog_ai::catalog::ModelRecord::new(id.clone(), *m)).collect());

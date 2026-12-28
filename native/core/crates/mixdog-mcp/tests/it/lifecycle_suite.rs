@@ -93,7 +93,7 @@ pub(super) async fn wired(dir: &Path, event: &str, matcher: Option<&str>, output
     let entry = json!({"command": mock_bin(), "env": {"MOCK_FIXTURES": Value::Array(outputs.to_vec()).to_string()}});
     hub.apply(vec![McpServerConfig::from_entry("mock", &entry, &std::env::vars().collect()).unwrap()]);
     hub.server("mock").unwrap().connect().await.unwrap();
-    let bus = HookBus::new(dir.to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), Some(Arc::clone(&hub)), None, None);
+    let bus = HookBus::new(dir.to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), Some(Arc::clone(&hub)), None, None, None);
     (bus, hub)
 }
 

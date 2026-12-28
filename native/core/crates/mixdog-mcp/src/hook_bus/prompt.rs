@@ -243,6 +243,7 @@ mod tests {
             None,
             Some(Arc::new(Never)),
             Some(errors.clone()),
+            None,
         );
         assert_eq!(bus.stop("s", &cwd, &HookCommon::default(), false, None).await.handlers_run, 0);
         assert!(errors.0.lock().unwrap().is_empty(), "waiting for the folder is not an error");

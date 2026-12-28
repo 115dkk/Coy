@@ -346,11 +346,13 @@ impl HookBus {
         hub: Option<Arc<McpHub>>,
         prompt: Option<Arc<dyn PromptRunner>>,
         observer: Option<Arc<dyn HookObserver>>,
+        shipped_shell: Option<PathBuf>,
     ) -> Arc<Self> {
+        let shell = shipped_shell.map(|folder| Arc::new(mixdog_tools::exec::own_shell::ShellLayout::new(folder, data_dir.clone())));
         Arc::new(Self {
             data_dir,
             maintenance,
-            commands: CommandRunner::new(processes),
+            commands: CommandRunner::new(processes, shell),
             hub,
             prompt: prompt.map(Into::into).unwrap_or_default(),
             observer,
@@ -929,7 +931,7 @@ mod payload_tests {
             json!({"name":"p", "hooks":{"PreToolUse":[{"matcher":"Write|Edit", "hooks":[{"type":"prompt", "prompt":"claude", "if":"Edit(**/*.md)"}]}]}});
         std::fs::write(&manifest, plugin.to_string()).unwrap();
         let inspect = Arc::new(Inspect::default());
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, Some(inspect.clone()), None);
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, Some(inspect.clone()), None, None);
         let args = json!({"file_path":"a.md", "edits":[{"before":1,"text":"first"}, {"lines":[1,2],"text":"second"}]});
         let common = HookCommon::default();
         let call = ToolCall { session_id: "s", call_id: "c", name: "edit", args: &args, cwd: dir.path(), common: &common };
@@ -953,7 +955,7 @@ mod payload_tests {
         let dir = tempfile::tempdir().unwrap();
         let hooks_path = dir.path().join("hooks.json");
         std::fs::write(&hooks_path, json!({"toolBefore": [{"tool": "shell", "action": "deny", "reason": "v1"}]}).to_string()).unwrap();
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, None, None);
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, Arc::new(NoProcesses), None, None, None, None);
         let common = HookCommon::default();
         let args = json!({"command": "echo hi"});
         let call = ToolCall { session_id: "s1", call_id: "c1", name: "shell", args: &args, cwd: dir.path(), common: &common };

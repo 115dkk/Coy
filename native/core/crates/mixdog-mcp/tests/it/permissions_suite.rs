@@ -277,7 +277,7 @@ fn dispatch(data: &Path) -> mixdog_tools::policy::ToolPolicy {
     let tokens = mixdog_rt::testing::tokens();
     let io = PolicyIo { maintenance: tokens.maintenance_io, interactive: tokens.interactive_io, durability: tokens.durability_io };
     let processes = Arc::new(mixdog_core_api::domain::mock::MockProcessManager::default());
-    let bus = mixdog_mcp::hook_bus::HookBus::new(data.to_path_buf(), tokens.maintenance_io, processes, None, None, None);
+    let bus = mixdog_mcp::hook_bus::HookBus::new(data.to_path_buf(), tokens.maintenance_io, processes, None, None, None, None);
     let hook = mixdog_mcp::pre_tool::BusPreToolHook::new(bus, Arc::new(|_: &mixdog_protocol::ThreadId| mixdog_mcp::hook_bus::HookCommon::default()));
     let grants = Arc::new(mixdog_tools::policy::MemoryGrantStore::default());
     mixdog_tools::policy::ToolPolicy::new(grants, ConnectorPolicy::new(data.to_path_buf(), io)).with_hook(Arc::new(hook))

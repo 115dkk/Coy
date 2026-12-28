@@ -216,12 +216,14 @@ In `command` and `args`, `${CLAUDE_PROJECT_DIR}` is the project, `${CLAUDE_PLUGI
 
 A `command` without `args` is a line for a shell. On Linux and macOS that is bash. On Windows it depends on where the hook comes from:
 
-|                                 | Without `shell`                                  | `"bash"` | `"powershell"`         |
-| :------------------------------ | :----------------------------------------------- | :------- | :--------------------- |
-| A plugin with a Claude manifest | Git Bash, or Windows PowerShell where Git is not | Git Bash | Windows PowerShell 5.1 |
-| All others                      | Windows PowerShell 5.1                           | Git Bash | Windows PowerShell 5.1 |
+|                                 | Without `shell`                                  | `"bash"`   | `"powershell"`         |
+| :------------------------------ | :----------------------------------------------- | :--------- | :--------------------- |
+| A plugin with a Claude manifest | Coy's bash, or Windows PowerShell if unavailable | Coy's bash | Windows PowerShell 5.1 |
+| All others                      | Windows PowerShell 5.1                           | Coy's bash | Windows PowerShell 5.1 |
 
-The first row is what Claude Code does. Your own hooks stay with PowerShell, for they may have been written for it. Git Bash comes with [Git for Windows](https://git-scm.com/downloads/win). In a line for it the placeholders above have `/` in place of `\`.
+Coy's bash is unabashed. It comes with the everyday tools (WinuxCmd), `awk` (GoAWK) and `jq`. In a line for bash the placeholders above have `/` in place of `\`. `/tmp` is your temporary folder. As in Git Bash, an argument such as `/api/v1` becomes a path when you pass it to a Windows program. Set `MSYS_NO_PATHCONV=1` to pass it unchanged.
+
+If Coy cannot prepare bash, a hook that names `"shell": "bash"` fails. The log of hook events says why.
 
 ## A hook that asks a model
 

@@ -219,8 +219,8 @@ pub(crate) fn bash_request_is_posix(windows: bool) -> bool {
     !windows || windows_git_bash().is_some()
 }
 /// The `bash.exe` of Git for Windows, never the launcher of WSL. Looks in the file system, so it belongs on a thread that may block.
-#[allow(clippy::disallowed_methods, reason = "Runs in bash_request_is_posix_on's SpawnIo job or on the hooks' I/O threads.")]
-pub fn windows_git_bash() -> Option<std::path::PathBuf> {
+#[allow(clippy::disallowed_methods, reason = "Runs in bash_request_is_posix_on's SpawnIo job.")]
+fn windows_git_bash() -> Option<std::path::PathBuf> {
     let mut slot = GIT_BASH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match &*slot {
         // Git may have been moved or removed since.

@@ -265,7 +265,7 @@ async fn owner_marketplaces_run_real_command_hooks() {
     let data = r.base.join("data");
     let tokens = mixdog_rt::testing::tokens();
     let manager = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, Default::default()));
-    let bus = HookBus::new(data.clone(), tokens.maintenance_io, manager, None, None, None);
+    let bus = HookBus::new(data.clone(), tokens.maintenance_io, manager, None, None, None, None);
     let cwd = &r.base;
     let common = HookCommon::default();
     let notes = bus.session_start("s", "startup", None, cwd, &common).await;

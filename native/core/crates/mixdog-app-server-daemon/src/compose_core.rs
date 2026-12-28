@@ -67,7 +67,8 @@ pub fn build_mcp(tokens: &LaneTokens, data_dir: &Path, processes: Arc<dyn Proces
         data_dir.join("tool-results"),
         OutputPolicy::default(),
     );
-    let hook_bus = HookBus::new(data_dir.to_path_buf(), tokens.maintenance_io, processes, Some(hub.clone()), None, Some(observer));
+    let shipped = if cfg!(windows) { std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("native-tools/shell"))) } else { None };
+    let hook_bus = HookBus::new(data_dir.to_path_buf(), tokens.maintenance_io, processes, Some(hub.clone()), None, Some(observer), shipped);
     McpParts { hub, hook_bus }
 }
 

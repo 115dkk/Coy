@@ -32,8 +32,15 @@ fn world() -> World {
     let log = HookEventLog::new(data.clone());
     let status = HookStatus::new(data.clone(), tokens.maintenance_io, log.clone(), log.clone());
     let setup = HookRuleSetup::new(data.join("hooks.json"), tokens.maintenance_io, status, log);
-    let bus =
-        HookBus::new(data.clone(), tokens.maintenance_io, Arc::new(LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default())), None, None, None);
+    let bus = HookBus::new(
+        data.clone(),
+        tokens.maintenance_io,
+        Arc::new(LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default())),
+        None,
+        None,
+        None,
+        None,
+    );
     World { setup, bus, data, _dir: dir }
 }
 

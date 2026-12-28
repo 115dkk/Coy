@@ -70,11 +70,15 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
+        Self::with_shell(None)
+    }
+
+    fn with_shell(shipped: Option<std::path::PathBuf>) -> Self {
         let tokens = mixdog_rt::testing::tokens();
         let dir = tempfile::tempdir().unwrap();
         let processes = Arc::new(mixdog_spawn::LocalProcessManager::new(tokens.spawn_io, mixdog_spawn::ProcessConfig::default()));
         let logged = Arc::new(Logged::default());
-        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes.clone(), None, None, Some(logged.clone()));
+        let bus = HookBus::new(dir.path().to_path_buf(), tokens.maintenance_io, processes.clone(), None, None, Some(logged.clone()), shipped);
         let heard = Arc::new(Heard::default());
         assert!(bus.bind_teller(heard.clone()).is_ok());
         Self { dir, bus, processes, heard, logged }
@@ -367,24 +371,44 @@ async fn windows_starts_the_exe_that_lies_beside_a_program_for_another_system() 
     assert_eq!(rig.refusal("s").await.as_deref(), Some("from the exe"));
 }
 
-/// A line that names no shell is for Git Bash in a plugin for Claude Code, and for PowerShell among the person's own hooks. `bash`
-/// is Git Bash for both, and not the launcher of WSL that Windows finds first.
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn windows_gives_a_line_to_the_shell_it_was_written_for() {
     let rig = Rig::new();
-    let in_git_bash = r#"[ "$(uname -o)" = Msys ] && cat "${CLAUDE_PLUGIN_ROOT}/word" ${CLAUDE_PLUGIN_ROOT}/word >&2 && exit 2 || true"#;
-    let handler = json!({"type": "command", "command": in_git_bash, "timeout": 60});
-    rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&handler));
-    std::fs::write(rig.dir.path().join("plugins/guard/word"), "no").unwrap();
-    assert_eq!(rig.refusal("s").await.as_deref(), Some("nono"));
-    std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
-
-    std::fs::write(rig.dir.path().join("word"), "my").unwrap();
-    rig.own("PreToolUse", &[with(handler, json!({"shell": "bash"}))]);
-    assert_eq!(rig.refusal("s").await.as_deref(), Some("mymy"));
-    rig.own("PreToolUse", &[json!({"type": "command", "command": "if ($PSVersionTable) { [Console]::Error.Write('mine'); exit 2 }", "timeout": 60})]);
+    let ps = json!({"type": "command", "command": "if ($PSVersionTable) { [Console]::Error.Write('mine'); exit 2 }", "timeout": 60});
+    rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&ps));
     assert_eq!(rig.refusal("s").await.as_deref(), Some("mine"));
+    std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+    rig.own("PreToolUse", &[ps]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("mine"));
+    rig.own("PreToolUse", &[json!({"type": "command", "command": "exit 0", "shell": "bash"})]);
+    let reason = rig.refusal("s").await.unwrap();
+    assert!(reason.contains("needs bash"), "{reason}");
+    assert!(rig.logged.0.lock().unwrap().iter().any(|error| error.as_str().is_some_and(|text| text.contains("needs bash"))));
+}
+
+/// CI supplies the unpacked native-tools/shell, without links. Both the plugin and the person's line run in the copy.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_runs_a_hook_in_coys_bash() {
+    let Some(shipped) = std::env::var_os("COY_TEST_SHELL") else { return };
+    let rig = Rig::with_shell(Some(shipped.into()));
+    let line = r#"reason=$(cat <<'JSON' | jq -r '.reason'
+{"reason":"refused"}
+JSON
+)
+[[ "$reason" == refused ]] || exit 1
+printf '%s: ' "$reason" >&2
+cat "${CLAUDE_PLUGIN_ROOT}/word" >&2 || exit 1
+exit 2"#;
+    let handler = json!({"type": "command", "command": line, "timeout": 60});
+    rig.plugin(".claude-plugin/plugin.json", std::slice::from_ref(&handler));
+    std::fs::write(rig.dir.path().join("plugins/guard/word"), "plugin").unwrap();
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("refused: plugin"));
+    std::fs::remove_dir_all(rig.dir.path().join("plugins")).unwrap();
+    std::fs::write(rig.dir.path().join("word"), "mine").unwrap();
+    rig.own("PreToolUse", &[with(handler, json!({"shell": "bash"}))]);
+    assert_eq!(rig.refusal("s").await.as_deref(), Some("refused: mine"));
 }
 
 fn with(mut handler: Value, more: Value) -> Value {
@@ -887,7 +911,8 @@ async fn a_prompt_off_is_neither_asked_nor_logged_and_does_not_shadow_an_equal_p
     let rig = Rig::new();
     let calls = Arc::new(Calls::default());
     let data = rig.dir.path();
-    let bus = HookBus::new(data.into(), mixdog_rt::testing::tokens().maintenance_io, rig.processes.clone(), None, Some(calls.clone()), Some(calls.clone()));
+    let bus =
+        HookBus::new(data.into(), mixdog_rt::testing::tokens().maintenance_io, rig.processes.clone(), None, Some(calls.clone()), Some(calls.clone()), None);
     let hook = json!({"type":"prompt","prompt":"check"});
     rig.own("PreToolUse", std::slice::from_ref(&hook));
     rig.plugin(".codex-plugin/plugin.json", &[hook]);
