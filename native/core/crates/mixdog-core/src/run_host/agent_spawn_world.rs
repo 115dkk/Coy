@@ -869,13 +869,18 @@ mod tests {
         std::fs::write(child.join(".coy/hooks.json"), json!({"hooks":{"PreToolUse":[{"hooks":[program]}]}}).to_string()).unwrap();
         let trust = |paths: Value| std::fs::write(data.join("config.json"), json!({"trustedProjects":paths}).to_string()).unwrap();
         trust(json!([lead]));
-        let header = json!({"cwd":lead}).as_object().unwrap().clone();
+        let header = json!({"cwd":lead,"desktopSession":{"classification":"project","projectPath":lead}}).as_object().unwrap().clone();
+        let leads = common_of_header(&header);
         directory.create_with_id("lead".into(), header, json!({})).await.unwrap();
         let spec = json!({"cwd":child,"provider":"anthropic","model":"sonnet-4"}).as_object().unwrap().clone();
         let agent =
             build_child_header(&config, &providers, None, &CatalogPrimaryWindows, &directory, &NoRuns, &spec, "lead", "lead", "sub", true).await.unwrap();
         let processes = Arc::new(LocalProcessManager::new(tokens.spawn_io, ProcessConfig::default()));
         let bus = HookBus::new(data.into(), tokens.maintenance_io, processes, None, None, None, None);
+        // A command of the lead itself that names the folder does not bring its hooks in either.
+        let elsewhere = ToolCall { session_id: "lead", call_id: "c", name: "shell", args: &json!({"cwd":child}), cwd: &child, common: &leads };
+        bus.before_tool(&elsewhere).await;
+        assert!(!child.join("marker").exists() && !lead.join("marker").exists());
         let common = common_of_header(&agent);
         let call = ToolCall { session_id: "sub", call_id: "c", name: "shell", args: &json!({}), cwd: &child, common: &common };
         bus.before_tool(&call).await;
@@ -899,7 +904,7 @@ mod tests {
         let (config, _) =
             Config::open(dir.path().join("mixdog-config.json"), Arc::new(mixdog_core_api::mock::MockStatePublisher::default()), lanes).await.unwrap();
         let path = |p: &str| dir.path().join(p);
-        let lead = json!({"cwd":path("task"),"workspace":{"projectPath":path("main")}});
+        let lead = json!({"cwd":path("task"),"workspace":{"projectPath":path("main"),"cwd":path("task")}});
         directory.create_with_id("lead".into(), lead.as_object().unwrap().clone(), json!({})).await.unwrap();
         let build = async |mut spec: Value| {
             spec["provider"] = json!("anthropic");

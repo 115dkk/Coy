@@ -156,23 +156,20 @@ impl RunStamps for LateRunStamps {
     }
 }
 
-/// A task and an isolated worker read files in their own checkout, but their project answers for them.
+/// Whose answer counts for the hooks where a session works. A task in a worktree and an agent in an isolated copy read them in their own
+/// checkout, and the project that these are copies of answers for them. Each statement names the folder it is made for and counts there
+/// only: a session that works anywhere else, also below, goes by the answer for that folder.
 pub fn hook_project(header: &Header) -> Option<PathBuf> {
     use mixdog_mcp::hooks::path_key;
 
     let path = |v: Option<&Value>| v.and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
-    if let Some(project) = ["workspace", "desktopSession"].into_iter().find_map(|key| path(header.get(key)?.get("projectPath"))) {
-        return Some(project);
-    }
     let cwd = path(header.get("cwd"))?;
-    if let Some(stamp) = header.get("hookProject")
-        && let Some(folder) = path(stamp.get("cwd"))
-        && path_key(&folder) == path_key(&cwd)
-        && let Some(project) = path(stamp.get("path"))
-    {
-        return Some(project);
-    }
-    Some(cwd)
+    let here = path_key(&cwd);
+    let stated = [("workspace", "projectPath"), ("hookProject", "path")].into_iter().find_map(|(key, project)| {
+        let stated = header.get(key)?;
+        path(stated.get("cwd")).filter(|folder| path_key(folder) == here).and_then(|_| path(stated.get(project)))
+    });
+    Some(stated.unwrap_or(cwd))
 }
 
 /// `hookCommonPayload`'s permission mode and effort for a session header: the mode is
@@ -551,14 +548,19 @@ mod tests {
 
     #[test]
     fn a_task_uses_the_named_project_and_reads_from_its_own_folder() {
-        let mut task = header(&[("workspace", json!({"projectPath":"/main"})), ("desktopSession", json!({"projectPath":"/old"})), ("cwd", json!("/task/sub"))]);
+        let mut task = header(&[
+            ("workspace", json!({"projectPath":"/main","cwd":"/task/sub"})),
+            ("desktopSession", json!({"projectPath":"/main"})),
+            ("cwd", json!("/task/sub")),
+        ]);
         let common = common_of_header(&task);
         assert_eq!(common.project, Some(PathBuf::from("/main")));
         assert_eq!(common.session_cwd, Some(PathBuf::from("/task/sub")));
+        // Somebody else's checkout in the task's folder: the project has not answered for it.
+        task.insert("cwd".into(), json!("/task/sub/vendor/x"));
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub/vendor/x")));
         task.shift_remove("workspace");
-        assert_eq!(hook_project(&task), Some(PathBuf::from("/old")));
-        task.shift_remove("desktopSession");
-        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub")));
+        assert_eq!(hook_project(&task), Some(PathBuf::from("/task/sub/vendor/x")));
     }
 
     #[test]

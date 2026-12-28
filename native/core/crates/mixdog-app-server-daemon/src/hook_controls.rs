@@ -110,7 +110,7 @@ impl Service {
         // A card can describe a task checkout. The page only shows the project's own folder.
         let tasks = if include_tasks { self.directory.loaded_ids() } else { Vec::new() };
         for id in tasks {
-            if let Some(header) = self.directory.loaded_fields(&id, &["workspace", "desktopSession", "cwd", "hookProject"]) {
+            if let Some(header) = self.directory.loaded_fields(&id, &["workspace", "cwd", "hookProject"]) {
                 let common = common_of_header(&header);
                 if let (Some(owner), Some(cwd)) = (common.project, common.session_cwd)
                     && mixdog_mcp::hooks::path_key(&owner) == mixdog_mcp::hooks::path_key(project)
@@ -230,7 +230,7 @@ mod tests {
         let project = data.join("original");
         let task = data.join("task");
         std::fs::create_dir_all(task.join(".coy")).unwrap();
-        let header = json!({"cwd":task,"workspace":{"projectPath":project}}).as_object().unwrap().clone();
+        let header = json!({"cwd":task,"workspace":{"projectPath":project,"cwd":task}}).as_object().unwrap().clone();
         directory.create_with_id("thread".into(), header, json!({})).await.unwrap();
         let service = Service::new(config, directory, &bus, scopes(data, "config").await, tokens.maintenance_io, tokens.interactive_io);
         let card = async || value(&service, request("hooks/folder", json!({"threadId":"thread"}), None)).await.unwrap();
