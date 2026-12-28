@@ -37,6 +37,7 @@ mod find;
 pub(crate) mod goals;
 pub(crate) mod going_back;
 mod mentions;
+pub(crate) mod side_chat;
 mod ways;
 
 pub use mentions::{Place, SkillName};
@@ -130,6 +131,11 @@ const OPTIONAL_METHODS: &[&str] = &[
     "shell/prompt/act",
     "shell/prompt/answer",
     "shell/prompt/provideSecret",
+    "sideChat/clear",
+    "sideChat/read",
+    "sideChat/send",
+    "sideChat/setModel",
+    "sideChat/stop",
     "skills/saveSkill",
     "skills/setSkillEnabled",
     "skills/skillContent",
@@ -178,6 +184,8 @@ const OPTIONAL_METHODS: &[&str] = &[
 const NOTIFICATIONS: &[&str] = &[
     "reach/ways/updated",
     "search/updated",
+    "sideChat/updated",
+    "config/updated",
     "app/snapshot",
     "serverRequest/resolved",
     "shell/prompts/updated",
@@ -280,6 +288,8 @@ pub(crate) struct Inner {
     pub link: watch::Sender<LinkState>,
     /// Something has changed that the model does not tell of.
     pub touched: Notify,
+    pub side_changed: Notify,
+    side_mail: Mutex<side_chat::Mail>,
     client: watch::Sender<Option<Arc<Client>>>,
     /// Ends the wait before the next try of the first connection.
     wake: Notify,
@@ -311,6 +321,7 @@ struct Open {
     count: u64,
     /// The core has opened it.
     there: bool,
+    side: Option<side_chat::Watch>,
 }
 
 impl Opened {
@@ -320,7 +331,7 @@ impl Opened {
             return None;
         }
         self.count += 1;
-        self.list.push(Open { session: session.to_owned(), count: self.count, there: false });
+        self.list.push(Open { session: session.to_owned(), count: self.count, there: false, side: None });
         Some(self.count)
     }
 }
@@ -412,6 +423,8 @@ impl Connection {
             model,
             link: watch::Sender::new(LinkState::Connecting { attempt: 0, problem: None }),
             touched: Notify::new(),
+            side_changed: Notify::new(),
+            side_mail: Mutex::default(),
             client: watch::Sender::new(None),
             wake: Notify::new(),
             list: Mutex::default(),
@@ -648,7 +661,9 @@ impl Connection {
     pub async fn models(&self) -> Result<Vec<Provider>, PhoneError> {
         let client = self.inner.client().await?;
         let models = read_models(&client, false).await?;
-        Ok(providers(&client, &models))
+        let choices = providers(&client, &models);
+        self.inner.remember_models(models);
+        Ok(choices)
     }
 
     pub async fn settings_page(&self, id: &str) -> Result<SettingsPage, SettingsRefused> {
@@ -1361,8 +1376,10 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
             change = sections.recv() => {
                 match change {
                     Ok(StoreChange::Section { section: SectionName::Usage, key }) if key.as_deref() == Some(limits::DASHBOARD) => inner.read_limits(&client),
+                    Ok(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some("sideChat") => inner.refresh_side_chats(),
                     Ok(StoreChange::Section { section: SectionName::ShellPrompts, .. }) => inner.read_commands(&client),
                     Err(RecvError::Lagged(_)) => {
+                        inner.refresh_side_chats();
                         inner.read_limits(&client);
                         inner.read_commands(&client);
                     }
@@ -1401,6 +1418,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                         abandon(reading.replace(read()));
                         // It may be another version of the core.
                         lock(&inner.lacks).clear();
+                        inner.refresh_side_chats();
                         for open in &lock(&inner.open).list {
                             if open.there {
                                 inner.list_runs(&open.session);

@@ -47,6 +47,7 @@ import dev.dkk115.coy.store.PhoneGate
 import dev.dkk115.coy.store.Porter
 import dev.dkk115.coy.store.PutAway
 import dev.dkk115.coy.store.Remembered
+import dev.dkk115.coy.store.giveBack
 import dev.dkk115.coy.telling.Awake
 import dev.dkk115.coy.telling.FileTeller
 import dev.dkk115.coy.telling.GIVE_UP_MS
@@ -288,6 +289,7 @@ open class CoyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         in24Hours = { DateFormat.is24HourFormat(this) }
+        cores.onSideRefused = { ref, question -> scope.launch { drafts.sideChat(ref).giveBack(question) } }
         cores.onGivenBack = { ref, text -> scope.launch { drafts.giveBack(ref, text) } }
         notifications.open()
         computers.start()

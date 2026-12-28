@@ -48,6 +48,10 @@ class FakeCore {
     var onProject: suspend () -> ProjectChanges? = { null }
     var onChange: suspend (String) -> Change? = { null }
     var onUndo: suspend (again: Boolean) -> UndoTold = { UndoTold(true, null, null, emptyList(), emptyList(), null) }
+    var onSideQuestion: (String, String) -> Unit = { _, _ -> }
+    var onSideModel: suspend (ModelChoice?) -> SideTrouble? = { null }
+    var onSideStop: suspend () -> SideTrouble? = { null }
+    var onSideClear: suspend () -> SideTrouble? = { null }
     var onGoal: suspend () -> Unit = {}
     var onOutlook: suspend (String) -> GoingBack = { GoingBack.Ask(Asked(emptyList(), emptyList(), emptyList(), emptyList())) }
     var onBack: suspend (Back) -> WentBack = { WentBack(null, null, null, null) }
@@ -167,6 +171,34 @@ class FakeCore {
         override suspend fun allSessions(after: String?): Found {
             asked += "every $after"
             return onEvery(after)
+        }
+
+        override fun watchSideChat(session: String) {
+            asked += "watch $session"
+        }
+
+        override fun unwatchSideChat(session: String) {
+            asked += "unwatch $session"
+        }
+
+        override fun askBeside(session: String, question: String) {
+            asked += "beside $session $question"
+            onSideQuestion(session, question)
+        }
+
+        override suspend fun chooseSideModel(choice: ModelChoice?): SideTrouble? {
+            asked += "side model $choice"
+            return onSideModel(choice)
+        }
+
+        override suspend fun stopSideChat(session: String): SideTrouble? {
+            asked += "side stop $session"
+            return onSideStop()
+        }
+
+        override suspend fun clearSideChat(session: String): SideTrouble? {
+            asked += "side clear $session"
+            return onSideClear()
         }
 
         override suspend fun setGoal(session: String, words: String, minutes: UInt?) {

@@ -6,6 +6,7 @@ use coy_phone_core as core;
 use coy_phone_core::presentation::{self, reading::short_tokens};
 
 use crate::rows::{Names, RowItem};
+use crate::{SideEdit, SideInfo, SideTrouble};
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum PhoneUpdate {
@@ -27,6 +28,17 @@ pub enum PhoneUpdate {
         session: String,
         edits: Vec<RowEdit>,
         state: Option<Box<ConversationState>>,
+    },
+    SideChat {
+        session: String,
+        reset: bool,
+        edits: Vec<SideEdit>,
+        info: Box<SideInfo>,
+    },
+    SideRefused {
+        session: String,
+        question: String,
+        trouble: SideTrouble,
     },
     /// The session was deleted or archived, and its conversation is not followed any more.
     ConversationEnded {
@@ -1008,6 +1020,10 @@ impl PhoneUpdate {
                 };
                 Self::Conversation { session, edits: edits.into_iter().map(edit).collect(), state: state.map(|state| Box::new(state.into())) }
             }
+            core::Update::SideChat { session, reset, edits, info } => {
+                Self::SideChat { session, reset, edits: edits.into_iter().map(Into::into).collect(), info: Box::new((*info).into()) }
+            }
+            core::Update::SideRefused { session, refused } => Self::SideRefused { session, question: refused.question, trouble: refused.trouble.into() },
             core::Update::ConversationEnded { session } => Self::ConversationEnded { session },
             core::Update::GivenBack { session, text } => Self::GivenBack { session, text },
         }

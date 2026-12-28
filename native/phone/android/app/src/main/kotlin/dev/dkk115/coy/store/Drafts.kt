@@ -32,6 +32,9 @@ class Drafts(private val folder: File, private val scope: CoroutineScope, privat
     /** The field for a message to a session. */
     fun message(ref: SessionRef): TextFieldState = field("message\n${ref.session}", ref.computer)
 
+    /** A question beside a task never goes in the field for its agent. */
+    fun sideChat(ref: SessionRef): TextFieldState = field("sideChat\n${ref.session}", ref.computer)
+
     /** The field for a new task. */
     fun task(): TextFieldState = field("task")
 

@@ -26,6 +26,7 @@ pub use change::{Change, ChangeLine, Hunk, LineKind};
 pub use connection::changes::{Became, ChangedFile, ChangesOf, ProjectChanges, TurnChanges, UndoTold};
 pub use connection::goals::GoalAct;
 pub use connection::going_back::{Branch, GoingBack, Returned, ReturnedFile, Undo, WentBack};
+pub use connection::side_chat::{SideAnswerer, SideInfo, SideItem};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Place, Project, Provider, SkillName, WaysOn};
 pub use coy_presentation as presentation;
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
