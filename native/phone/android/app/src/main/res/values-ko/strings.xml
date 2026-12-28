@@ -262,7 +262,6 @@
     <string name="core_block_unless_i_asked">요청하지 않았으면 차단</string>
     <string name="core_blocked_by_safety_policy">안전 정책에 의해 차단됨</string>
     <string name="core_bot_chats_only">봇 대화만</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">로그인 상태를 유지한 채 웹사이트를 탐색하고 작업을 수행합니다.</string>
     <string name="core_browser_action">브라우저 작업</string>
     <string name="core_browser_count_actions">브라우저 작업 %1$d회</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">화면, 스타일, 그래픽처럼 눈에 보이는 부분을 만듭니다.</string>
@@ -650,7 +649,7 @@
     <string name="core_models">모델</string>
     <string name="core_modified">수정됨</string>
     <string name="core_moves_idle_sessions_to_the_archive_restore_anytime">활동 없는 세션을 보관합니다. 보관한 세션은 복원할 수 있습니다.</string>
-    <string name="core_my_skills">내 스킬</string>
+    <string name="core_my_skills">직접 추가한 스킬</string>
     <string name="core_name_instructions_return_to_the_built_in_text_your">%1$s 지침이 기본 제공 내용으로 돌아갑니다. 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_says_again_what_coy_ships_your_changes_are">“%1$s” 지침이 Coy의 기본 내용으로 돌아갑니다. 직접 수정한 내용은 삭제됩니다.</string>
     <string name="core_name_will_be_removed">%1$s이(가) 제거됩니다.</string>
@@ -698,6 +697,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.</string>
     <string name="core_only_when_i_ask">사용자 호출 전용</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다릴 때만 받습니다.</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">대화 옆의 탭에서 웹페이지를 열고 조작합니다.</string>
     <string name="core_open_in_another_program">다른 프로그램에서 사용 중</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">마우스와 키보드로 데스크톱 앱을 조작합니다.</string>
     <string name="core_other">기타</string>

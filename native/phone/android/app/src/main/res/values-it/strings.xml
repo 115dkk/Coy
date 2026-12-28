@@ -268,7 +268,6 @@
     <string name="core_block_unless_i_asked">Blocca se non lo chiedo</string>
     <string name="core_blocked_by_safety_policy">bloccato dalla politica di sicurezza</string>
     <string name="core_bot_chats_only">Solo chat dei bot</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">Esplora siti web e svolgi attività usando sessioni con accesso già effettuato.</string>
     <string name="core_browser_action">Azione del browser</string>
     <string name="core_browser_count_actions">%1$d azioni del browser</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">Crea gli elementi visibili dell’interfaccia: schermate, stili e grafica.</string>
@@ -760,6 +759,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">Scrivi le regole con parole tue, una per riga. Se nessuna regola si applica a una chiamata, la chiamata viene eseguita come al solito.</string>
     <string name="core_only_when_i_ask">Solo quando lo chiedo</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Solo quando l\'agente si è fermato in attesa della tua risposta.</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">Apre e usa pagine web in una scheda accanto alla conversazione.</string>
     <string name="core_open_in_another_program">Aperto in un altro programma</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Controlla le app desktop con mouse e tastiera.</string>
     <string name="core_other">Altro</string>

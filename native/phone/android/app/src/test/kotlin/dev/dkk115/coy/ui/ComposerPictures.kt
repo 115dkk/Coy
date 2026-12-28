@@ -164,7 +164,7 @@ private val NAMES =
                 SkillName("pdf", "Read, create, and edit PDF documents.", null),
                 SkillName("xlsx", "Create and analyze spreadsheets and CSV data.", null),
                 SkillName("good-korean-claude:chegyejeog-chulonja-v4-style", "", "good-korean-claude"),
-                SkillName("browser-use", "Browse websites and complete tasks using signed-in sessions.", null),
+                SkillName("browser-use", "Open and operate web pages in a tab beside the conversation.", null),
                 SkillName("code-tidy", "Format, lint, and tidy code, and clear out useless tests.", null),
             )
         },

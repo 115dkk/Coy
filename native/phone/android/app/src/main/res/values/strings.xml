@@ -265,7 +265,6 @@
     <string name="core_block_unless_i_asked">Block unless I asked</string>
     <string name="core_blocked_by_safety_policy">blocked by safety policy</string>
     <string name="core_bot_chats_only">Bot chats only</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">Browse websites and complete tasks using signed-in sessions.</string>
     <string name="core_browser_action">Browser action</string>
     <string name="core_browser_count_actions">Browser %1$d actions</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">Builds what people see: screens, styles and graphics.</string>
@@ -729,6 +728,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">One rule a line, in your own words. A call that no rule covers goes on.</string>
     <string name="core_only_when_i_ask">Only when I ask</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Only when the agent stopped to wait for your answer.</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">Open and operate web pages in a tab beside the conversation.</string>
     <string name="core_open_in_another_program">Open in another program</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Operate desktop apps with the mouse and keyboard.</string>
     <string name="core_other">Other</string>
