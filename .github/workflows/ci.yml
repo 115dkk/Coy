@@ -179,7 +179,7 @@ jobs:
           PHONE_CORE_CRATES='mixdog-(app-protocol|app-protocol-host|app-protocol-params|app-server-client|app-wire|brand|js|parcel|protocol|reach-wire|rt|termtext|tui-style|view-model)'
           PHONE_RE="^(native/phone/|scripts/phone/|\.github/actions/phone-lab-|native/core/crates/(${PHONE_CORE_CRATES}|mixdog-(reach|app-server-transport|parcel-book|parcel-folder))/|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress)/|native/desktop/crates/coy-presentation/|native/desktop/crates/coy-desktop/src/pairing_screen|native/desktop/assets/(fonts|i18n)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/(rust-crates-phone-NOTICE|MPL-2\.0)\.txt$|${TOOLCHAIN}|${WORKFLOW})"
           flag phone "$PHONE_RE"
-          flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/install/(Cargo\.toml$|crates/coy-(home|release)/|icon/)|native/coy-engine/(Cargo\.toml$|crates/coy-engine-reach/)|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress|tokio)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
+          flag desktop "^(native/desktop/|native/core/crates/${DESKTOP_CORE_CRATES}/|native/install/(Cargo\.toml$|crates/coy-(home|release)/|icon/)|native/coy-engine/(Cargo\.toml$|crates/coy-engine-reach/)|native/core/Cargo\.toml$|native/core/build-support/|native/core/vendor/(icu_collator|regress|tokio)/|src/(agents/|defaults/skills/[^/]+/SKILL\.md$)|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-desktop-NOTICE\.txt$|${WORKFLOW})|${PHONE_RE}"
           # The engine host builds two crates of the desktop by path. Servo is not built here (servo-spike.yml, release.yml).
           flag engine "^(native/coy-engine/|native/coy-gecko/version\.json$|scripts/gecko\.mjs$|native/desktop/crates/coy-(frame-channel|page-link)/|native/rustfmt\.toml$|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-engine-NOTICE\.txt$|${WORKFLOW})"
           flag graph "^(native/mixdog-graph/|${ICON}|scripts/rust-crates-notice\.mjs$|LICENSES/rust-crates-graph-NOTICE\.txt$|${STANDALONE_NEXTEST_INPUTS})"
@@ -1350,6 +1350,16 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lab"
           strip --strip-debug -o "$RUNNER_TEMP/lab/coy-soft-phone" native/phone/target/debug/coy-soft-phone
           cp native/phone/android/operator/build/outputs/apk/debug/operator-debug.apk "$RUNNER_TEMP/lab/operator.apk"
+      # Two versions of the app, for the lab to have the first replace itself with the second. They are debug builds: only those take another
+      # list of releases than GitHub's. Both have the debug key that the first of them makes.
+      - name: Make an app that renews itself, and what it becomes
+        working-directory: native/phone/android
+        run: |
+          for version in 0.1.1 0.1.2; do
+            ./gradlew --no-daemon :app:assembleDebug -PcoyVersion="$version"
+            cp app/build/outputs/apk/debug/app-x86_64-debug.apk "$RUNNER_TEMP/lab/renews-$version.apk"
+            unzip -l "$RUNNER_TEMP/lab/renews-$version.apk" lib/x86_64/libcoy_phone.so
+          done
       - name: Keep what failed
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -85,6 +85,7 @@ class PictureWayTest {
                 "Look",
                 listOf(core.names.last()),
                 listOf(Attachment("shot.png", "image/png", "ref"), Attachment("a.csv", "text/csv", null)),
+                false,
             )
         core.rows("a", rowsAt(1, 0, RowItem("2", 1, sent)))
         until("its own row") { !shows("Sending") && shows("a.csv") }

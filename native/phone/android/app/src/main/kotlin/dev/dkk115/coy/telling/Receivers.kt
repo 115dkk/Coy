@@ -96,6 +96,7 @@ class FilesReceiver : BroadcastReceiver() {
 class StartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as CoyApp
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) app.updates.replaced()?.let(app.notifications::renewed)
         if (!app.keepsConnected.value) return
         val pending = goAsync()
         app.scope.launch {

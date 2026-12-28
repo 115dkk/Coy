@@ -1,5 +1,6 @@
 package dev.dkk115.coy.ui
 
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -8,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -20,9 +22,12 @@ import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Cells
+import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Fate
+import dev.dkk115.coy.model.GoalAct
+import dev.dkk115.coy.model.Here
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
@@ -43,10 +48,13 @@ import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.store.Piece
 import dev.dkk115.coy.store.Slot
 import dev.dkk115.coy.store.giveBack
+import dev.dkk115.coy.store.randomId
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.GoalActions
+import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.RunsAsked
 import dev.dkk115.coy.ui.conversation.SentShown
 import dev.dkk115.coy.ui.conversation.ShownPiece
@@ -59,6 +67,8 @@ import dev.dkk115.coy.ui.conversation.WaysAsked
 import dev.dkk115.coy.ui.conversation.sentShown
 import dev.dkk115.coy.ui.files.fileActions
 import dev.dkk115.coy.ui.files.rememberOpenings
+import dev.dkk115.coy.ui.find.FindActions
+import dev.dkk115.coy.ui.find.FindScreen
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.home.title
@@ -68,6 +78,7 @@ import dev.dkk115.coy.ui.parts.rememberLeave
 import dev.dkk115.coy.ui.request.RequestActions
 import dev.dkk115.coy.ui.request.RequestAwaited
 import dev.dkk115.coy.ui.request.RequestScreen
+import dev.dkk115.coy.ui.settings.offer
 import dev.dkk115.coy.ui.task.Folders
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.TaskActions
@@ -103,6 +114,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
     val trouble by app.computers.trouble.collectAsStateWithLifecycle()
     val passing by app.porter.passing.collectAsStateWithLifecycle()
     val archived by app.putAway.last.collectAsStateWithLifecycle()
+    val update by app.updates.state.collectAsStateWithLifecycle()
+    val renewed by app.updates.arrived.collectAsStateWithLifecycle()
     val network = rememberLeave(LocalNetwork.PERMISSION) { app.network.look() }
     val open = remember(computers) { computers.filter { it.link !is Link.Ended } }
     val focus = LocalFocusManager.current
@@ -122,6 +135,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
                 older = { app.cores.computers.value.filter { it.more && it.there }.forEach { computer -> app.asking { app.cores.more(computer.id) } } },
                 connectAgain = app.cores::again,
                 settings = { go(Place.Settings) },
+                find = { go(Place.Find) },
+                rename = { ref, title -> app.asking { app.cores.rename(ref, title) } },
                 connect = { places.go(Place.Pairing) },
                 allowNetwork = network.ask,
                 troubleRead = app.computers::forgetTrouble,
@@ -134,6 +149,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
                 },
                 takeBack = app.putAway::back,
                 archivedSeen = app.putAway::seen,
+                renewedSeen = app.updates::arrivalSeen,
+                update = { go(Place.About) }.takeIf { app.updates.possible },
             )
         }
     HomeScreen(
@@ -147,6 +164,8 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
         passing.questions,
         passing.traffic,
         archived,
+        newer = update.offer != null,
+        renewed = renewed,
     )
 }
 
@@ -221,7 +240,13 @@ private fun rememberTask(
         next.keys,
         rememberStart(app, computer, next.folder, model.chosen, next.ultracode),
         model,
+        rememberNames(app, computer.id, Here.NewTask(next.folder), project = next.folder != null),
     )
+}
+
+@Composable
+private fun rememberNames(app: CoyApp, computer: String, here: Here, project: Boolean): Names = remember(app, computer, here, project) {
+    Names({ app.cores.skills(computer, here) }, if (project) ({ app.cores.projectFiles(computer, here, it) }) else null)
 }
 
 /** The model of a new task. One that the computer has no more is forgotten: a task on it would not start. */
@@ -316,6 +341,15 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
         app.asking { app.cores.readSizes(ref) }
     }
 
+    fun compact(then: () -> Unit) {
+        asked = asked.copy(uncompacted = false)
+        app.scope.launch {
+            val failed = refused { app.cores.compact(ref) }
+            asked = asked.copy(uncompacted = failed)
+            if (!failed) then()
+        }
+    }
+
     fun size(tokens: Long) {
         asked = asked.copy(unset = false)
         app.scope.launch { asked = asked.copy(unset = refused { app.cores.setContextSize(ref, tokens) }) }
@@ -327,6 +361,53 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
     } catch (_: RefusedException) {
         true
     }
+}
+
+/** What a person does with the goal of [ref]. How it stands then comes with the conversation. */
+@Stable
+private class Aims(private val app: CoyApp, private val ref: SessionRef) {
+    var refused by mutableStateOf(false)
+        private set
+
+    fun set(words: String, minutes: Int?) = ask { app.cores.setGoal(ref, words, minutes) }
+
+    fun act(act: GoalAct) = ask { app.cores.controlGoal(ref, act) }
+
+    private fun ask(call: suspend () -> Unit) {
+        refused = false
+        app.scope.launch {
+            try {
+                call()
+            } catch (_: RefusedException) {
+                refused = true
+            }
+        }
+    }
+}
+
+/** Where tasks are looked for, at all computers that are there. */
+@Composable
+internal fun FindRoute(app: CoyApp, places: Places) {
+    val computers by app.cores.computers.collectAsStateWithLifecycle()
+    val found by app.finder.all.collectAsStateWithLifecycle()
+    val visit = rememberSaveable { randomId() }
+    LaunchedEffect(visit) { app.finder.open(visit) }
+    val field = rememberTextFieldState()
+    val open = { ref: SessionRef -> places.go(Place.Talk(ref)) }
+    val actions =
+        remember(app, places) {
+            FindActions(
+                back = places::back,
+                list = app.finder::list,
+                ask = app.finder::ask,
+                forget = app.finder::forget,
+                more = app.finder::more,
+                open = open,
+                openArchived = { app.finder.back(it) { open(it) } },
+                bringBack = { app.finder.back(it) },
+            )
+        }
+    FindScreen(field, computers, found, actions)
 }
 
 /** Ends runs of ultracode, and knows how that goes. */
@@ -492,6 +573,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val going = remember(ref) { GoingOn(app, ref) }
     val change = remember(ref) { ModelChange(app, ref) }
     val ends = remember(ref) { RunEnds(app, ref) }
+    val returning = remember(ref) { Returning(app, ref) { places.go(Place.Talk(it)) } }
+    val aims = remember(ref) { Aims(app, ref) }
     LaunchedEffect(ref, conversation?.about?.ultracode) { change.switched() }
     val models by app.models.all.collectAsStateWithLifecycle()
     // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
@@ -529,7 +612,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             states = spoken.states,
             sent = spoken.sent,
             trouble = openings.trouble,
-            usage = look.asked,
+            usage = look.asked.copy(compacts = session != null && computer.there),
             ways = going.asked,
             model =
                 ModelField(
@@ -541,6 +624,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 ),
             runs = ends.asked,
             listed = session != null,
+            returns = returning.asked,
+            undo = returning.pending(conversation?.about?.undo),
+            goalRefused = aims.refused,
             asks =
                 remember(
                     computer?.answerable,
@@ -550,8 +636,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val field = remember(ref) { app.drafts.message(ref) }
     val slot = remember(ref) { Slot.Talk(ref) }
     val adding = rememberAdding(app, slot, spoken.metered)
+    val names = rememberNames(app, ref.computer, Here.InSession(ref.session), project = session?.folder != null)
     val actions =
-        remember(app, places, ref, back, openings, look, going, change, ends, adding) {
+        remember(app, places, ref, back, openings, look, going, change, ends, adding, names) {
             TalkActions(
                 back = places::back.takeIf { back },
                 send = { app.outbox.send(ref, field.take().trim(), app.attaching.take(slot)) },
@@ -563,6 +650,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.attaching.giveBack(slot, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
                 add = adding,
+                names = names,
                 dropPiece = { app.attaching.drop(slot, it) },
                 files = { places.go(Place.Files(ref.computer)) },
                 withoutFiles = { id ->
@@ -578,6 +666,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         },
                         ask = { look.ask(anew = true) },
                         size = look::size,
+                        compact = look::compact,
                     ),
                 ways = WaysActions(going::take, going::models, going::goOnIn, going::stopWaiting),
                 // A conversation has a model: there is none to leave to the computer.
@@ -587,6 +676,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                     places.home()
                     app.putAway.archive(ref, it)
                 },
+                rename = { app.asking { app.cores.rename(ref, it) } },
+                goal = GoalActions(aims::act, aims::set, goOn = { app.outbox.send(ref, it, emptyList()) }),
+                returns = returning.actions,
+                changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
             )
         }
     ConversationScreen(talk, field, actions)

@@ -32,8 +32,14 @@ use crate::updates::{ConversationState, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
+pub(crate) mod changes;
+mod find;
+pub(crate) mod goals;
+pub(crate) mod going_back;
+mod mentions;
 mod ways;
 
+pub use mentions::{Place, SkillName};
 pub use ways::WaysOn;
 
 /// Every required call the phone makes of the core. A phone comes as the origin `relay`, to which not every method is open.
@@ -65,6 +71,7 @@ pub(crate) const METHODS: &[&str] = &[
 // A refusal leaves a new task on the host's default route. See the scripted new-task test. A host that knows no files has none to list,
 // and what is asked of it about one fails alone. One that does not say what is left at a provider has nothing shown of it, and without its
 // settings the person is warned as if it compacted. A way on that it does not have is not offered once it has said so.
+// An older core can still name changed files without supplying their patches or taking them back.
 #[cfg(test)]
 const OPTIONAL_METHODS: &[&str] = &[
     "agent/deleteAgentDefinition",
@@ -89,6 +96,10 @@ const OPTIONAL_METHODS: &[&str] = &[
     "config/setWhenStopped",
     "config/testNetworkProxy",
     "config/value/write",
+    "feed/subscribe",
+    "feed/unsubscribe",
+    "git/diff",
+    "git/status",
     "instructions/deletePromptLayer",
     "instructions/deleteSystemRule",
     "instructions/getHarnessMeta",
@@ -112,6 +123,10 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/setPluginEnabled",
     "plugins/updatePlugin",
+    "review/diff/get",
+    "search/start",
+    "search/stop",
+    "search/update",
     "shell/prompt/act",
     "shell/prompt/answer",
     "shell/prompt/provideSecret",
@@ -125,6 +140,21 @@ const OPTIONAL_METHODS: &[&str] = &[
     "storage/listStorageItems",
     "storage/previewStorageClean",
     "thread/backgroundTerminals/output",
+    "thread/compact/start",
+    "thread/delete",
+    "thread/fork",
+    "thread/goal/control",
+    "thread/goal/set",
+    "thread/name/set",
+    "thread/read",
+    "thread/reapplyTurnChanges",
+    "thread/revertTurnChanges",
+    "thread/rewind",
+    "thread/rewindTargets/list",
+    "thread/undo",
+    "thread/undo/abandon",
+    "thread/undo/preview",
+    "thread/search",
     "thread/setOutputStyle",
     "thread/startingContext",
     "thread/startingContext",
@@ -147,6 +177,7 @@ const OPTIONAL_METHODS: &[&str] = &[
 #[cfg(test)]
 const NOTIFICATIONS: &[&str] = &[
     "reach/ways/updated",
+    "search/updated",
     "app/snapshot",
     "serverRequest/resolved",
     "shell/prompts/updated",
@@ -165,6 +196,8 @@ const NOTIFICATIONS: &[&str] = &[
     "thread/queue/changed",
     "thread/promptRestore",
     "thread/pendingUndo/updated",
+    "thread/goal/updated",
+    "thread/goal/cleared",
     "thread/status/changed",
     "thread/name/updated",
     "thread/agents/updated",
@@ -201,6 +234,10 @@ const ERRORS: &[&str] = &[
     "domainError",
     "methodNotFound",
     "permissionDenied",
+    "threadNotFound",
+    "preconditionFailed",
+    "invalidParams",
+    "itemTooLarge",
 ];
 
 /// How many sessions one call reads. The core ends a page early that would grow too large.
@@ -234,6 +271,7 @@ pub struct Connection {
     core: CoreRef,
     pub(crate) inner: Arc<Inner>,
     keeper: JoinHandle<()>,
+    searches: mentions::Searches,
     pub(crate) pinned: Option<Arc<PinnedConnector>>,
 }
 
@@ -389,7 +427,8 @@ impl Connection {
         });
         let core = options.core.clone();
         let keeper = tokio::spawn(keep(inner.clone(), options, pinned.clone()));
-        (Self { core, inner: inner.clone(), keeper, pinned }, Updates::new(inner, changes))
+        let searches = mentions::Searches::new(inner.clone());
+        (Self { core, inner: inner.clone(), keeper, pinned, searches }, Updates::new(inner, changes))
     }
 
     /// Starts a direct connection. Reads the association once; a hint can never replace its key.
@@ -443,12 +482,28 @@ impl Connection {
     pub async fn close(&self) {
         self.keeper.abort();
         if let Some(client) = self.inner.end(Closed::ByApp) {
-            client.close().await;
+            self.searches.close(client).await;
         }
     }
 
     pub fn sessions(&self) -> Sessions {
         self.inner.lists().0
+    }
+
+    /// Puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
+    pub async fn compact(&self, session: &str) -> Result<(), PhoneError> {
+        self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Names a conversation. A blank name changes nothing.
+    pub async fn rename(&self, session: &str, title: &str) -> Result<(), PhoneError> {
+        let title = title.trim();
+        if !title.is_empty() {
+            let params = json!({ "threadId": session, "title": title });
+            self.inner.client().await?.call_raw("thread/name/set", params, CallOptions::default()).await?;
+        }
+        Ok(())
     }
 
     /// Hides the session at once. A refusal puts it back in its current place.
@@ -689,7 +744,8 @@ impl Connection {
 
     /// The model for new tasks, if this host opens that read to a phone.
     pub async fn new_task_model(&self) -> Result<Option<ModelChoice>, PhoneError> {
-        Ok(self.home_route().await?.and_then(|route| ModelChoice::deserialize(route).ok()))
+        let client = self.inner.client().await?;
+        Ok(Self::home_route(&client).await?.and_then(|route| ModelChoice::deserialize(route).ok()))
     }
 
     /// Whether a new task starts with ultracode when nobody says so. None from a host that does not tell.
@@ -732,14 +788,13 @@ impl Connection {
     }
 
     // Keep all the host's settings when starting a task, even those the picker does not show.
-    async fn home_route(&self) -> Result<Option<Json>, PhoneError> {
-        let client = self.inner.client().await?;
+    async fn home_route(client: &Client) -> Result<Option<Json>, ClientError> {
         loop {
             match client.call_raw("agent/getLeadHomeRoute", json!({}), CallOptions::default()).await {
                 Ok(route) if route.is_object() => return Ok(Some(route)),
                 Ok(_) | Err(ClientError::Rpc(_)) => return Ok(None),
                 Err(ClientError::ConnectionLost) => continue,
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             }
         }
     }
@@ -762,6 +817,19 @@ impl Connection {
     }
 
     async fn create_task(&self, task: OpenTask, first: Option<Json>) -> Result<Session, PhoneError> {
+        let client = self.inner.client().await?;
+        Ok(self.list_task(Self::start_thread(&client, task, first).await?))
+    }
+
+    fn list_task(&self, summary: ThreadSummary) -> Session {
+        let session = Session::of(&summary, &[], &[], None, None);
+        lock(&self.inner.list).upsert(summary);
+        self.inner.touched.notify_one();
+        session
+    }
+
+    // Do not put an empty thread in the list before a copy into it has succeeded.
+    async fn start_thread(client: &Client, task: OpenTask, first: Option<Json>) -> Result<ThreadSummary, ClientError> {
         let mut params = json!({ "kind": "task", "session": { "toolProfile": "interactive" }, "draft": {} });
         if let Some(input) = first {
             params["initialInput"] = input;
@@ -775,10 +843,9 @@ impl Connection {
             params["projectPath"] = json!(folder);
             params["draft"]["projectPath"] = json!(folder);
         }
-        let client = self.inner.client().await?;
         if let Some(choice) = task.model {
             params["draft"]["route"] = json!(choice);
-        } else if let Some(route) = self.home_route().await? {
+        } else if let Some(route) = Self::home_route(client).await? {
             params["draft"]["route"] = route;
         }
         let answer = loop {
@@ -788,11 +855,7 @@ impl Connection {
                 answer => break answer?,
             }
         };
-        let summary = ThreadSummary::deserialize(&answer["thread"]).map_err(|error| PhoneError::Protocol(format!("thread/start: {error}")))?;
-        let session = Session::of(&summary, &[], &[], None, None);
-        lock(&self.inner.list).upsert(summary);
-        self.inner.touched.notify_one();
-        Ok(session)
+        ThreadSummary::deserialize(&answer["thread"]).map_err(|error| ClientError::ProtocolViolation(format!("thread/start: {error}")))
     }
 
     /// All that waits for the person now.
@@ -847,7 +910,7 @@ impl Drop for Connection {
         self.keeper.abort();
         // What still waits for an answer holds the client, which would go on connecting for it.
         if let Some(client) = self.inner.end(Closed::ByApp) {
-            self.inner.runtime.spawn(async move { client.close().await });
+            self.inner.runtime.spawn(self.searches.close(client));
         }
     }
 }
@@ -1026,6 +1089,8 @@ impl Inner {
         let waits = self.waits(session, || None);
         let known = lock(&self.known);
         Some(ConversationState {
+            goal: self.model.goal(session),
+            undo: self.model.undo(session).as_deref().and_then(going_back::Undo::of),
             title: lane.title,
             working: lane.working && waits.is_none(),
             activity: self.model.activity(session),
@@ -1412,7 +1477,7 @@ mod tests {
 
         // Look through every module, including macro arguments, not just today's match arms. This sees literal wire names and
         // the protocol's variant identifiers, not computed names, aliases from another crate or generated code. The engine's
-        // implicit subscriptions, calls and error policy are listed by hand. Search and diff are desktop-only entry points.
+        // implicit subscriptions, calls and error policy are listed by hand. The phone uses the search results but not the end notice.
         fn collect(tokens: TokenStream, words: &mut HashSet<String>) {
             for token in tokens {
                 match token {
@@ -1450,10 +1515,7 @@ mod tests {
                 let name = row["method"].as_str().unwrap();
                 // The core tells of its phones to clients on its own computer alone. The last two are ordinary strings too (job states and notice
                 // tones).
-                let desktop = matches!(
-                    name,
-                    "search/updated" | "search/completed" | "review/diff/get" | "reach/read" | "reach/updated" | "thread/goal/updated" | "thread/goal/cleared"
-                );
+                let desktop = matches!(name, "search/completed" | "reach/read" | "reach/updated");
                 if words.contains(name) && !desktop && !matches!(name, "error" | "warning") {
                     assert!(listed.contains(&name) || OPTIONAL_METHODS.contains(&name), "{name} is missing from {group}");
                 }

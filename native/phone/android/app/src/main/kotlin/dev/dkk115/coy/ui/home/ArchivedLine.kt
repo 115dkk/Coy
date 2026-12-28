@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -24,6 +25,7 @@ import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.WorkingMark
+import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.largeText
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -63,4 +65,18 @@ internal fun ArchivedLine(one: Archived, onBack: () -> Unit, onSeen: () -> Unit,
             Archived.State.Refused -> Unit
         }
     }
+}
+
+/** Says for a while which [version] the app has just been updated to. */
+@Composable
+internal fun RenewedLine(version: String, onSeen: () -> Unit, modifier: Modifier = Modifier) {
+    val patient = LocalAccessibilityManager.current
+    LaunchedEffect(version) {
+        delay(patient?.calculateRecommendedTimeoutMillis(STANDS, containsText = true) ?: STANDS)
+        onSeen()
+    }
+    Box(
+        modifier.fillMaxWidth().heightIn(min = TouchSize).padding(horizontal = Edge).semantics { liveRegion = LiveRegionMode.Polite },
+        Alignment.CenterStart,
+    ) { Text(text(R.string.update_done, version), style = Type.body.breaking) }
 }

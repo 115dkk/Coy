@@ -37,6 +37,9 @@ data class About(
     val ultracode: Boolean? = null,
     /** The runs of ultracode that go on, also after the turn that has begun them. */
     val runs: List<Run> = emptyList(),
+    /** What it works towards, turn after turn. */
+    val goal: Goal? = null,
+    val undo: PendingUndo? = null,
 )
 
 /** A script of the model's that has many agents work at the same time. */
@@ -58,6 +61,8 @@ sealed interface Content {
         val sentAs: List<String> = emptyList(),
         val attached: List<String> = emptyList(),
         val thumbnails: List<String?> = emptyList(),
+        /** The conversation can go back to it, and go on from it in a new one. */
+        val returns: Boolean = false,
     ) : Content
 
     /** A part of the reply, in Markdown. It grows while the turn runs. */
@@ -83,7 +88,7 @@ sealed interface Content {
     /** Files that an agent has sent to a phone, or meant to. [here]: to this one. [phone]: what the phone is called, when that is known. */
     data class Sent(val here: Boolean, val phone: String?, val files: List<SentFile>) : Content
 
-    data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changedFiles: Int, val failure: Failure?) : Content
+    data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changes: TurnChanges?, val failure: Failure?) : Content
 
     /** What came before was summed up to make room. */
     data class Compacted(val running: Boolean, val failed: Boolean) : Content

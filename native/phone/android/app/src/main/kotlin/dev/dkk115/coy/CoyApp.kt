@@ -36,6 +36,7 @@ import dev.dkk115.coy.store.Attachments
 import dev.dkk115.coy.store.Computers
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Drafts
+import dev.dkk115.coy.store.Finder
 import dev.dkk115.coy.store.Gate
 import dev.dkk115.coy.store.LastTalks
 import dev.dkk115.coy.store.Lock
@@ -63,6 +64,8 @@ import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.settings.Configs
 import dev.dkk115.coy.ui.smallPicture
+import dev.dkk115.coy.update.Source
+import dev.dkk115.coy.update.Updates
 import dev.dkk115.coy.words.in24Hours
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -115,6 +118,7 @@ open class CoyApp : Application() {
     val pairer by lazy { Pairer(connections, scope, { network.allowed.value }, note, computers::paired) }
     val configs by lazy { Configs(scope, cores) }
     val putAway by lazy { PutAway(cores, scope) }
+    val finder by lazy { Finder(cores, scope) }
     val models by lazy { Models(getSharedPreferences("models", MODE_PRIVATE), cores, scope) }
     val drafts by lazy { Drafts(filesDir.resolve("drafts"), scope) }
     val outbox by lazy { Outbox(filesDir.resolve("outbox.json"), cores, scope, porter = porter) }
@@ -125,6 +129,18 @@ open class CoyApp : Application() {
     open val shots by lazy { Shots(fetch = { smallPicture(it) }) }
     val lastTalks by lazy { LastTalks(getSharedPreferences("talks", MODE_PRIVATE)) }
     val looks by lazy { Looks(this) }
+    open val updates by lazy {
+        Updates(
+            this,
+            scope,
+            inSight = { inSight.value },
+            keep = {
+                computers.keep()
+                attachments.keep() && porter.keep() && drafts.keep()
+            },
+            source = DevDoor.releases(this)?.let(::Source) ?: Source(),
+        )
+    }
     val gate by lazy { gate() }
     val lock by lazy { Lock(getSharedPreferences("lock", MODE_PRIVATE), gate::there) }
 
@@ -235,6 +251,9 @@ open class CoyApp : Application() {
         lock.back()
         network.look()
         cores.wake()
+        notifications.takeRenewed()
+        updates.returned()
+        updates.seen()
     }
 
     /** From here on the phone may end the app without another word, or put it to sleep. */

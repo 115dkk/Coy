@@ -2,7 +2,7 @@
 
 A phone connects directly to the copy of Coy running on your PC. You can pick up a conversation, start a task and answer an approval away from the keyboard. The PC does the work. It must be awake, with Coy running, on a network the phone can reach.
 
-You need the Android app, for Android 12 and newer, and a desktop build with **Settings → Phone**. The app is the file `coy-phone-<version>.apk` of a [release](https://github.com/115dkk/Coy/releases). Download it on the phone and allow your browser to install apps when Android asks. A newer one goes over it and keeps your computers. So far it was tried on emulators only. The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
+You need the Android app, for Android 12 and newer, and a desktop build with **Settings → Phone**. The app is the file `coy-phone-<version>.apk` of a [release](https://github.com/115dkk/Coy/releases). Download it on the phone and allow your browser to install apps when Android asks. After that the app [updates itself](#update-the-app). The core download alone cannot show a pairing code. If your build has no Phone page, it cannot pair yet.
 
 **Pair only a phone you trust with the whole PC.** The connection allows nearly everything Coy does, including running terminal commands, reading and changing files and approving actions. The app may show fewer controls than the connection allows. A paired phone is not a read-only viewer.
 
@@ -60,9 +60,31 @@ The switch for ultracode is in the same place. For a new task it holds for that 
 
 A run of ultracode has a line over the field, with how many of its agents are done and a button that stops it.
 
-## Archive a conversation
+## Name a file or a skill
 
-Tap the box at the top of a conversation in which nothing goes on, or press long on it in the list. **Undo** brings it back while the line for it is there. After that you find it on the PC with `/archived`.
+Type **@** and a part of a name to pick a file of the project on the PC, or **$** to pick a skill. Both are also under **+**, for keyboards that have these signs on another page. The files are those of the folder you work in; without a project there are none.
+
+## Find, rename and archive a conversation
+
+The glass at the top of the list leads to the search. It finds titles with every letter you type, on all PCs that are connected. **Search in what was said** looks through the conversations themselves and shows the best passage of each. While nothing is typed, the page lists what is archived. Tap an archived conversation to bring it back and open it.
+
+Press long on a conversation in the list, or open the menu at its top, to give it another name or to archive it. You can archive one in which nothing goes on. **Undo** brings it back while the line for it is there.
+
+## See what has changed in files
+
+At the end of a turn that changed files a line says how many. Tap it to see them, and tap a file to see its lines. **Undo** takes back what the turn did to files on the PC, and **Reapply** does it again. A file that has changed since then is left as it is, and the page says so. While a turn is at work, neither can be pressed.
+
+**Changes** in the menu at the top of a conversation shows everything that has changed in its project since the last commit, whoever changed it.
+
+## Go back to a message
+
+Tap a message of your own to see what can be done with it. **Edit message** takes the conversation back to the point before it and puts its text into the field, together with its pictures and small files. First you see which files have changed since then, and choose whether they go back too or only the conversation. What a command did outside the project folder and what was committed to Git stays.
+
+**Continue in a new task from here** leaves the conversation as it is and opens a new one with everything before the message. While a turn is at work, neither can be pressed.
+
+## Set a goal
+
+**Set a goal** in the menu at the top of a conversation has the agent work turn after turn until it says that the goal is reached, or cannot be. You can set a time limit. The goal stands over the field with how far it is. Tap it to pause it, change it or end it.
 
 ## Files from an agent
 
@@ -80,11 +102,21 @@ If something was edited on the PC while you had it open on the phone, Coy keeps 
 
 These stay on the PC: which phones may connect, signing in to a provider, adding a plugin from a folder, and the look of the window. The PC needs the same version of Coy as the app or a newer one.
 
+## Update the app
+
+When you open the app, it asks GitHub once a day whether there is a newer version. If there is one, the settings button has a dot, and the version stands at the top of the settings with its size and **What is new**. Nothing is downloaded until you tap **Update**. A download that breaks off goes on where it stopped.
+
+The first time, Android wants you to allow Coy to install apps. The app leads you to that page of the phone's settings, and the update goes on when you come back. While Android installs the new version, Coy closes. Tap the notification, or open Coy again. Your computers, conversations and drafts are still there.
+
+**About** in the settings has a line to check at once and the switch for the daily check. An app with another signature than the releases, such as one you built yourself, cannot be updated this way. Versions before 0.15.0 cannot do it either: get a newer one from the [releases](https://github.com/115dkk/Coy/releases) once.
+
 ## See what is left of your plan
 
 The ring at the top of a conversation shows how full the model's context is. Tap it to see the limits of the plan the conversation runs on, how much of each is left and when it resets, and your credits. With an API key it shows the balance, if the provider reports one. A dot on the ring means that a limit for this model has 10 % or less left. For a model that runs on the PC there is only the context.
 
-In the same place you can choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
+**Compact context** in the same place puts a summary in place of what was said so far. While the agent works, that happens at the end of its turn.
+
+You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
 ## If a phone is lost
 

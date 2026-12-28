@@ -39,19 +39,19 @@ import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.telling.Looking
+import dev.dkk115.coy.ui.changes.ChangesRoute
 import dev.dkk115.coy.ui.files.FilesRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.UprightHairline
-import dev.dkk115.coy.ui.settings.AboutScreen
+import dev.dkk115.coy.ui.settings.AboutRoute
 import dev.dkk115.coy.ui.settings.ComputerRoute
 import dev.dkk115.coy.ui.settings.ConfigRoute
 import dev.dkk115.coy.ui.settings.LicenceRoute
 import dev.dkk115.coy.ui.settings.ReceivingRoute
 import dev.dkk115.coy.ui.settings.SettingsRoute
-import dev.dkk115.coy.ui.settings.versionWords
 import dev.dkk115.coy.ui.task.NextTask
 import dev.dkk115.coy.ui.task.rememberNextTask
 import dev.dkk115.coy.ui.theme.Coy
@@ -199,6 +199,14 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                         AskedRoute(app, places, place.ref)
                     }
 
+                    is Place.Changes -> {
+                        ChangesRoute(app, places, place.of)
+                    }
+
+                    Place.Find -> {
+                        FindRoute(app, places)
+                    }
+
                     Place.Settings -> {
                         SettingsRoute(app, places)
                     }
@@ -220,7 +228,7 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
                     }
 
                     Place.About -> {
-                        AboutScreen(versionWords(), { places.go(Place.License(it)) }, places::back, knock = DevDoor.knock())
+                        AboutRoute(app, places)
                     }
 
                     is Place.License -> {

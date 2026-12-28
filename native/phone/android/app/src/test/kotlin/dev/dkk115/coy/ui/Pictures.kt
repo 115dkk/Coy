@@ -87,14 +87,20 @@ import dev.dkk115.coy.ui.settings.ComputerFacts
 import dev.dkk115.coy.ui.settings.ComputerScreen
 import dev.dkk115.coy.ui.settings.Licence
 import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.NewsDetail
 import dev.dkk115.coy.ui.settings.ReceivingScreen
 import dev.dkk115.coy.ui.settings.SettingsActions
 import dev.dkk115.coy.ui.settings.SettingsScreen
+import dev.dkk115.coy.ui.settings.Updating
 import dev.dkk115.coy.ui.settings.read
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.ui.theme.LocalMotion
 import dev.dkk115.coy.ui.theme.Look
+import dev.dkk115.coy.update.News
+import dev.dkk115.coy.update.Offer
+import dev.dkk115.coy.update.Unknown
+import dev.dkk115.coy.update.Update
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -109,6 +115,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import dev.dkk115.coy.update.Trouble as UpdateTrouble
 
 /** A screen in the state that [Shown] tells; true on a tablet. */
 typealias Screen = @Composable (Shown, Boolean) -> Unit
@@ -223,12 +230,31 @@ class Pictures(private val name: String, private val held: Held) {
             if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions()) }) { Beside() } else HomeScreen(home, taskOf(home), HomeActions())
         }
 
-        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false): Screen = { shown, _ ->
+        private val newer =
+            Offer(
+                "0.16.0",
+                26_300_000,
+                "",
+                null,
+                listOf(
+                    News(
+                        "0.16.0",
+                        "### New\n\n- The phone goes back to a message, and goes on from it in a new conversation (#75)\n\n### Fixed\n\n- A copy (#76)",
+                    ),
+                    News("0.15.1", "### Fixed\n\n- What a file has changed is readable at the largest text size (#74)"),
+                ),
+            )
+
+        private fun about(state: Update, metered: Boolean = false): Screen = { _, _ ->
+            AboutScreen("0.15.0", {}, {}, updating = Updating(state, "12:42", metered = metered))
+        }
+
+        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false, updating: Updating? = null): Screen = { shown, _ ->
             val lines =
                 remember {
                     shown.lines().let { if (several) it else it.take(1) }
                 }
-            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions())
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions(), updating = updating)
         }
 
         private fun licence(which: Licence): Screen = { _, _ ->
@@ -510,6 +536,28 @@ class Pictures(private val name: String, private val held: Held) {
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
                 "computer-removing" to computer(asks = true) { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
                 "about" to { _, _ -> AboutScreen("0.1.0", {}, {}) },
+                "about-newest" to about(Update.Newest),
+                "about-unread" to about(Update.Unread(Unknown.Limited)),
+                "about-asking" to about(Update.Asking),
+                "about-found" to about(Update.Found(newer), metered = true),
+                "about-broke-off" to about(Update.Found(newer, UpdateTrouble.Offline)),
+                "about-other-key" to about(Update.Found(newer, UpdateTrouble.OtherKey)),
+                "about-refused" to about(Update.Found(newer, UpdateTrouble.Refused)),
+                "about-fetching" to about(Update.Fetching(newer, 9_400_000)),
+                "about-leave" to about(Update.NeedsLeave(newer)),
+                "about-installing" to about(Update.Installing(newer)),
+                "about-news" to
+                    { _, _ ->
+                        Box(Modifier.fillMaxSize().background(Coy.colors.scrim), Alignment.BottomCenter) {
+                            Box(Modifier.background(if (Coy.colors.dark) Coy.colors.band else Coy.colors.base)) { NewsDetail(newer.news) {} }
+                        }
+                    },
+                "settings-newer" to settings(updating = Updating(Update.Found(newer))),
+                "home-newer" to
+                    { shown, _ ->
+                        val home = remember { shown.busy() }
+                        HomeScreen(home, taskOf(home), HomeActions(), newer = true, renewed = "0.15.0")
+                    },
                 "licence" to licence(Licence.Parts),
                 "licence-crates" to licence(Licence.Crates),
                 "licence-mozilla" to licence(Licence.Mozilla),

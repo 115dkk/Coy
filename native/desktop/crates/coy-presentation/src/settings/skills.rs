@@ -3,10 +3,11 @@ use super::words;
 use serde_json::Value;
 use std::path::PathBuf;
 /// What Coy's own skills do, in Mixdog's words (skill-presentation.ts): their files say it in English, for the model.
-pub const DESCRIPTIONS: [(&str, &str); 17] = [
+pub const DESCRIPTIONS: [(&str, &str); 18] = [
     ("browser-use", words::BROWSE_WEBSITES_AND_COMPLETE_TASKS_USING_SIGNED),
     ("computer-use", words::OPERATE_DESKTOP_APPS_WITH_THE_MOUSE_AND),
     ("docx", words::CREATE_EDIT_AND_REVIEW_WORD_DOCUMENTS),
+    ("hwp", words::READ_FILL_AND_EDIT_HANGUL_DOCUMENTS),
     ("pdf", words::READ_CREATE_AND_EDIT_PDF_DOCUMENTS),
     ("xlsx", words::CREATE_AND_ANALYZE_SPREADSHEETS_AND_CSV_DATA),
     ("pptx", words::CREATE_EDIT_AND_REVIEW_SLIDE_PRESENTATIONS),

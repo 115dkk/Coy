@@ -2508,8 +2508,9 @@ mod spawn_cancellable_tests {
 
         tokio::task::spawn_blocking(crate::testing::wait_answer_window_entered).await.unwrap();
 
-        // Wait until the launcher root has exited while leaving its background descendant alive.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        // Wait until the launcher root has exited while leaving its background descendant alive. A first PowerShell on a busy Windows
+        // machine can take longer than ten seconds to begin; the descendant lives for ninety.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
             if manager.info(&handle).is_ok_and(|info| info.exit.is_some()) {
                 break;

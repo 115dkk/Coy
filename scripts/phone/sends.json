@@ -53,12 +53,16 @@
     "config/testNetworkProxy": ["options", "options.provider"],
     "config/value/write": ["mode", "opId", "path", "value"],
     "desktop/attachment/thumbnail": ["attachmentRef"],
+    "feed/subscribe": ["feedId"],
+    "feed/unsubscribe": ["feedId"],
     "files/answer": ["accept", "id", "opId"],
     "files/cancel": ["id", "opId"],
     "files/list": [],
     "files/offer": ["id", "name", "note", "opId", "size", "stamp", "threadId"],
     "files/pause": ["id", "opId"],
     "files/resume": ["id", "opId"],
+    "git/diff": ["cwd", "path", "staged", "untracked", "worktreeOnly"],
+    "git/status": ["cwd"],
     "initialize": [
       "capabilities",
       "capabilities.approvalsInbox",
@@ -114,6 +118,7 @@
     "plugins/setPluginEnabled": ["enabled", "opId", "plugin"],
     "plugins/updatePlugin": ["opId", "plugin"],
     "project/list": [],
+    "review/diff/get": ["checkpointId", "patch", "path", "scope", "threadId"],
     "route/set": [
       "opId",
       "threadId",
@@ -130,6 +135,9 @@
       "route.disabled",
       "route.fallbacks"
     ],
+    "search/start": ["includeDirectories", "limit", "roots", "sessionId"],
+    "search/stop": ["sessionId"],
+    "search/update": ["query", "sessionId"],
     "shell/prompt/act": ["action", "promptId"],
     "shell/prompt/answer": ["promptId", "text"],
     "shell/prompt/provideSecret": ["promptId", "secret"],
@@ -145,7 +153,7 @@
     ],
     "skills/setSkillEnabled": ["enabled", "key", "opId"],
     "skills/skillContent": ["name"],
-    "skills/skillsStatus": [],
+    "skills/skillsStatus": ["options", "options.cwd", "options.projectPath", "options.scoped", "threadId"],
     "storage/cancelStorageClean": ["opId", "runId"],
     "storage/cleanStorage": [
       "input",
@@ -165,6 +173,7 @@
     "storage/previewStorageClean": ["input", "input.ids"],
     "thread/archive": ["opId", "threadId"],
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
+    "thread/compact/start": ["opId", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",
@@ -175,10 +184,24 @@
       "route.modelParameters",
       "route.modelParameters.*"
     ],
-    "thread/list": ["cursor", "limit"],
+    "thread/list": ["archived", "cursor", "limit"],
+    "thread/delete": ["opId", "threadId"],
+    "thread/fork": ["intoThreadId", "opId", "threadId"],
+    "thread/goal/control": ["action", "args", "args.objective", "args.time_limit_minutes", "opId", "threadId"],
+    "thread/goal/set": ["goal", "goal.action", "goal.objective", "goal.timeLimitMs", "opId", "threadId"],
+    "thread/name/set": ["opId", "threadId", "title"],
     "thread/queue/delete": ["opId", "queuedId", "restore", "threadId"],
     "thread/quotaResume/cancel": ["opId", "threadId"],
     "thread/quotaResume/schedule": ["opId", "threadId"],
+    "thread/read": ["threadId", "window", "window.lastItems"],
+    "thread/reapplyTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
+    "thread/rewind": ["itemId", "opId", "threadId"],
+    "thread/rewindTargets/list": ["cursor", "limit", "threadId"],
+    "thread/undo": ["mode", "opId", "position", "previewToken", "threadId"],
+    "thread/undo/abandon": ["opId", "threadId"],
+    "thread/undo/preview": ["position", "threadId"],
+    "thread/revertTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
+    "thread/search": ["query"],
     "thread/resume": [
       "resumeFrom",
       "resumeFrom.epoch",
@@ -291,6 +314,7 @@
     "usage/getUsageDashboard": ["options", "options.refresh", "options.refreshProviders", "options.refreshSetup"]
   },
   "optionalFields": {
+    "thread/list": ["archived"],
     "route/set": [
       "route.contextTokens",
       "route.modelParameters",

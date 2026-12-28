@@ -35,6 +35,7 @@ import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.ui.conversation.Composer
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Keys
+import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Choice
 import dev.dkk115.coy.ui.parts.Choosing
@@ -111,6 +112,8 @@ data class TaskField(
     val start: StartContext? = null,
     /** The model that it begins on. */
     val model: ModelField = ModelField(),
+    /** What its first message can name. */
+    val names: Names = Names(),
 )
 
 @Immutable
@@ -143,6 +146,7 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier) {
         goes = text(R.string.start),
         keys = task.keys,
         covered = choosing != null,
+        names = task.names.takeIf { task.computer.there },
     ) { oneLine ->
         Chips(task, oneLine) {
             if (it == Choosable.Folder) actions.folders()

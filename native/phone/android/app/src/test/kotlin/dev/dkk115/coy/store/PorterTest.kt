@@ -353,6 +353,22 @@ class PorterTest {
     }
 
     @Test
+    fun `a copy goes too when its file is over before the word comes that it was taken`() {
+        val porter = porter()
+        val word = CompletableDeferred<Unit>()
+        core.files.last().onSend = word::await
+        Robolectric.setupContentProvider(FakeSource::class.java, FakeSource.AUTHORITY)
+        val voice = File(folder.root, "voice.m4a").apply { writeText("1") }
+        porter.send(Destination("pc", null), listOf(FakeSource.of(voice)), share = true, metered = false)
+        assertTrue(copy("id0").exists())
+        core.files(file("id0", FileState.DONE, comes = false))
+        assertEquals("it still counts as one that is got ready", setOf("id0"), porter.passing.value.ready.keys)
+        word.complete(Unit)
+        assertTrue(porter.passing.value.ready.isEmpty())
+        assertFalse(copy("id0").exists())
+    }
+
+    @Test
     fun `a computer that is removed takes along what was to go there, also the last one`() {
         net.value = Net.Metered
         val cores = connected()

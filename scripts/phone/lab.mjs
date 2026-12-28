@@ -10,11 +10,13 @@
 //      arrive whole. The app has one shared by another app of the phone, is asked about one on mobile data, and says something about them.
 //      Then the agent sends one with its own tool, and the conversation has a card for it.
 //   5. The PC throws the phone out: it is out at once and does not get in again.
-//   6. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
+//   6. The app renews itself: one press, Android's leave, and a download that breaks off. The newer one has what the older one had.
+//   7. The core is killed while the pairing screen is up: the person has their own desktop back. `--kills` does it that many times.
 // The phone is the software phone, or the app in an Android emulator, which loses the network and is thrown out of the memory on
 // the way too.
 // Usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>]
-//          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)
+//          (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])
+//   The older and the newer app are debug builds, which take the lab's list of releases, with their versions in their names.
 //   The emulator is the one of the SDK in ANDROID_HOME. The PC's screen is read by lib/read-screen.py with the Python of
 //   COY_LAB_PYTHON. Linux needs Xvfb, openbox, xdotool and ImageMagick besides, Windows PowerShell 7.
 import assert from 'node:assert/strict';
@@ -36,13 +38,14 @@ import {
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { stageExecutable, startCore } from '../rust-core/lib/core-session.mjs';
 import { AppPhone } from './lib/app-phone.mjs';
 import { pcScreen } from './lib/pc-screen.mjs';
+import { playReleases } from './lib/releases.mjs';
 import { SoftPhone } from './lib/soft-phone.mjs';
 import { HANG_MS, until } from './lib/until.mjs';
 
@@ -438,7 +441,22 @@ async function lab(options) {
     // Twice for a step that calls a tool.
     assert.equal(model.asked.length, phone.files ? 3 : 6, 'the model was asked once for each step');
 
-    say('6. the core is killed under the pairing screen');
+    if (options.newer && !unheard) {
+      say('6. the app renews itself');
+      const [from, to] = [options.older, options.newer].map((file) => /\d+\.\d+\.\d+/.exec(basename(file))[0]);
+      const releases = await playReleases(resolve(options.newer), to);
+      try {
+        const questions = await phone.renews({ older: resolve(options.older), releases, core, to });
+        const [whole, rest] = releases.asked;
+        assert.deepEqual([releases.asked.length, whole], [2, undefined], 'it was downloaded once');
+        assert.match(rest, /^bytes=[1-9]\d*-$/, 'and went on where it had stopped');
+        say(`   ${from} became ${to}, and Android asked ${questions} times before that`);
+      } finally {
+        releases.close();
+      }
+    }
+
+    say('7. the core is killed under the pairing screen');
     const first = core;
     core = undefined;
     // A folder of its own for each: the one that was killed leaves word of itself in its own.
@@ -464,16 +482,29 @@ async function lab(options) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const names = ['bundle', 'coyd', 'desktop', 'phone', 'app', 'operator', 'device', 'evidence', 'kills'];
+  const names = [
+    'bundle',
+    'coyd',
+    'desktop',
+    'phone',
+    'app',
+    'operator',
+    'device',
+    'older',
+    'newer',
+    'evidence',
+    'kills',
+  ];
   const { values } = parseArgs({ options: Object.fromEntries(names.map((name) => [name, { type: 'string' }])) });
   const all = (...wanted) => wanted.every((name) => values[name]);
   if (
     !all('evidence') ||
     !(all('bundle') || all('coyd', 'desktop')) ||
-    !(all('phone') || all('app', 'operator', 'device'))
+    !(all('phone') || all('app', 'operator', 'device')) ||
+    Boolean(values.older) !== Boolean(values.newer)
   ) {
     console.error(
-      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device>)'
+      'usage: node scripts/phone/lab.mjs (--bundle <folder> | --coyd <program> --desktop <coy-desktop>) --evidence <folder> [--kills <times>] (--phone <coy-soft-phone> | --app <apk> --operator <apk> --device <virtual device> [--older <apk> --newer <apk>])'
     );
     process.exit(2);
   }

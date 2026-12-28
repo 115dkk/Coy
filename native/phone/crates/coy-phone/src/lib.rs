@@ -7,6 +7,7 @@
 //! that is cancelled, because its screen was left, takes back no message that is on its way.
 
 mod files;
+mod going_back;
 mod reach;
 mod rows;
 mod settings;
@@ -25,13 +26,15 @@ use tokio::runtime::Runtime;
 pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
+pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, ReturnedFile, Told, Undo, WayBack, WentBack};
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Asks, Change, ChangeLine, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing,
-    FileRefusal, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, PhoneFailure, PhoneUpdate,
-    Plan, PlanAmount, PlanLimit, Project, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit,
-    SessionItem, StartContext, StartItem, StartKind, StartPart, WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Asks, Became, Change, ChangeLine, ChangedFile, ChangesOf, Choice, Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState,
+    CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message,
+    Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges,
+    PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem,
+    StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -249,6 +252,100 @@ impl CoreConnection {
     pub async fn more_sessions(&self) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.more_sessions().await }).await
+    }
+
+    /// The person's sessions, the newest first, archived ones among them. `next` of what comes leads to those after it.
+    pub async fn all_sessions(&self, after: Option<String>) -> Result<Found, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.all_sessions(after.as_deref()).await }).await?.into())
+    }
+
+    /// Archived sessions, the newest first.
+    pub async fn archived_sessions(&self, after: Option<String>) -> Result<Found, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.archived_sessions(after.as_deref()).await }).await?.into())
+    }
+
+    /// Sessions in which this was said, archived ones among them, in the order of the core.
+    pub async fn search(&self, words: String) -> Result<Vec<FoundSession>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let sessions = run(async move { connection.search(&words).await }).await?;
+        Ok(sessions.into_iter().map(Into::into).collect())
+    }
+
+    /// What has changed since the last commit in this session's folder.
+    pub async fn project_changes(&self, session: String) -> Result<Option<ProjectChanges>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.project_changes(&session).await }).await?.map(Into::into))
+    }
+
+    /// The lines of a file's change, when there is a patch to show.
+    pub async fn change_of(&self, of: ChangesOf, path: String) -> Result<Option<Change>, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.change_of(&of.into(), &path).await }).await?.map(Into::into))
+    }
+
+    /// Takes back the turn's changes to files, or makes them again.
+    pub async fn undo_changes(&self, session: String, checkpoint: String, again: bool) -> Result<UndoTold, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.undo_changes(&session, &checkpoint, again).await }).await?.into())
+    }
+
+    /// What going back to this row would take along.
+    pub async fn outlook(&self, session: String, message: String) -> Result<GoingBack, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.outlook(&session, &message).await }).await?.into())
+    }
+
+    /// Give the choice as it came with the question. A changed conversation brings a fresh question.
+    pub async fn go_back(&self, session: String, back: Back) -> Result<WentBack, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.go_back(&session, &back.into()).await }).await?.into())
+    }
+
+    pub async fn settle_undo(&self, session: String, operation: String, go_on: bool) -> Result<WentBack, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.settle_undo(&session, &operation, go_on).await }).await?.into())
+    }
+
+    pub async fn branch_off(&self, session: String, message: String) -> Result<Branch, PhoneFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.branch_off(&session, &message).await }).await?.into())
+    }
+
+    pub async fn set_goal(&self, session: String, words: String, minutes: Option<u32>) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.set_goal(&session, &words, minutes).await }).await
+    }
+
+    pub async fn control_goal(&self, session: String, act: GoalAct) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.control_goal(&session, act.into()).await }).await
+    }
+
+    /// The skills that a message can name here, without the dollar sign.
+    pub async fn skills_here(&self, place: Here) -> Result<Vec<SkillName>, PhoneFailure> {
+        let connection = self.connection.clone();
+        let skills = run(async move { connection.skills_here(&place.into()).await }).await?;
+        Ok(skills.into_iter().map(Into::into).collect())
+    }
+
+    /// The best matches in the project here. A folder ends in a slash.
+    pub async fn files_here(&self, place: Here, words: String) -> Result<Vec<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.files_here(&place.into(), &words).await }).await
+    }
+
+    /// Puts a summary in place of what was said so far, at the end of the turn if one runs.
+    pub async fn compact(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.compact(&session).await }).await
+    }
+
+    /// Names a conversation. A blank name changes nothing.
+    pub async fn rename_conversation(&self, session: String, title: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.rename(&session, &title).await }).await
     }
 
     /// Hides this session at once and restores it if the core refuses.

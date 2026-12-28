@@ -32,34 +32,68 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
+import dev.dkk115.coy.model.Back
+import dev.dkk115.coy.model.Became
+import dev.dkk115.coy.model.Change
+import dev.dkk115.coy.model.ChangedFile
+import dev.dkk115.coy.model.ChangedLine
+import dev.dkk115.coy.model.ChangedPart
+import dev.dkk115.coy.model.Goal
+import dev.dkk115.coy.model.GoalState
+import dev.dkk115.coy.model.GoingBack
 import dev.dkk115.coy.model.Home
+import dev.dkk115.coy.model.LineKind
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
 import dev.dkk115.coy.model.ModelsRead
+import dev.dkk115.coy.model.Named
+import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.PieceState
+import dev.dkk115.coy.model.Say
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.StartItem
 import dev.dkk115.coy.model.StartPart
+import dev.dkk115.coy.model.Told
+import dev.dkk115.coy.model.UndoTold
+import dev.dkk115.coy.model.WayBack
 import dev.dkk115.coy.store.Archived
+import dev.dkk115.coy.store.Findings
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.Piece
+import dev.dkk115.coy.ui.changes.ChangesActions
+import dev.dkk115.coy.ui.changes.ChangesScreen
+import dev.dkk115.coy.ui.changes.ChangesShown
+import dev.dkk115.coy.ui.changes.Lines
+import dev.dkk115.coy.ui.changes.Undoing
 import dev.dkk115.coy.ui.conversation.AddDetail
 import dev.dkk115.coy.ui.conversation.Adding
 import dev.dkk115.coy.ui.conversation.Bubble
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
+import dev.dkk115.coy.ui.conversation.GoalActions
+import dev.dkk115.coy.ui.conversation.GoalAround
+import dev.dkk115.coy.ui.conversation.GoalDetail
 import dev.dkk115.coy.ui.conversation.Keys
+import dev.dkk115.coy.ui.conversation.MessageActs
+import dev.dkk115.coy.ui.conversation.Names
+import dev.dkk115.coy.ui.conversation.ReturnActions
+import dev.dkk115.coy.ui.conversation.ReturnAsked
+import dev.dkk115.coy.ui.conversation.ReturnDetail
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.find.FindActions
+import dev.dkk115.coy.ui.find.FindScreen
 import dev.dkk115.coy.ui.home.HomeActions
 import dev.dkk115.coy.ui.home.HomeScreen
 import dev.dkk115.coy.ui.parts.Confirming
 import dev.dkk115.coy.ui.parts.LocalShots
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelPages
+import dev.dkk115.coy.ui.parts.Renaming
 import dev.dkk115.coy.ui.parts.ShotAt
 import dev.dkk115.coy.ui.parts.Shots
 import dev.dkk115.coy.ui.task.ComputerList
@@ -117,8 +151,31 @@ internal fun taskOf(
         keys = held,
         start = begins,
         model = modelNow,
+        names = NAMES,
     )
 }
+
+/** What a computer answers with where much has a name. */
+private val NAMES =
+    Names(
+        {
+            listOf(
+                SkillName("release-notes", "Schreibt die Notizen zu einer Version aus den Commits seit dem letzten Tag.", null),
+                SkillName("pdf", "Read, create, and edit PDF documents.", null),
+                SkillName("xlsx", "Create and analyze spreadsheets and CSV data.", null),
+                SkillName("good-korean-claude:chegyejeog-chulonja-v4-style", "", "good-korean-claude"),
+                SkillName("browser-use", "Browse websites and complete tasks using signed-in sessions.", null),
+                SkillName("code-tidy", "Format, lint, and tidy code, and clear out useless tests.", null),
+            )
+        },
+        { words ->
+            when (words) {
+                "" -> listOf("docs/", "native/", "scripts/", "AGENTS.md", "Cargo.toml", "README.md")
+                "bericht" -> listOf("docs/bericht.md", "docs/reports/2026/Quartalsbericht.xlsx", "scripts/bericht/")
+                else -> listOf("docs/설계.md", "docs/adr/0040 겍코 엔진 설계 문서.md", "native/설계/")
+            }
+        },
+    )
 
 private val manyShown by lazy { ConfigShown(korean = false) }
 
@@ -200,7 +257,10 @@ internal val COMPOSER: Map<String, Screen> =
         "task-photos-many" to task({ line }, null, { photos(*Array(8) { READY }, Inside.State.TooLarge) }),
         "task-photos-files" to task({ line }, FOLDER, { photos(READY, READY) + FILES }),
         "task-photos-kept" to task({ "" }, FOLDER, { photos(READY, READY) }, keys = false),
-        "task-add" to over({ busy() }) { task, _ -> AddDetail(Adding(), task.files.where) },
+        "task-add" to over({ busy() }) { task, _ -> AddDetail(Adding(), task.files.where, NAMES) },
+        "task-files-named" to task({ say("@설계", "@bericht") }, FOLDER),
+        "task-skills-named" to task({ "$" }, FOLDER),
+        "task-none-named" to task({ "$line \$xyz" }, FOLDER),
         "task-add-refused" to over({ busy() }) { task, _ -> AddDetail(Adding().apply { cameraRefused = true }, task.files.where) },
         "task-folders" to over({ busy() }) { task, _ -> FolderList(task) {} },
         "task-computers" to over({ several() }) { task, _ -> ComputerList(task) {} },
@@ -223,7 +283,51 @@ internal val COMPOSER: Map<String, Screen> =
             talk { talkRuns() }(shown, wide)
             Confirming(text(R.string.run_stop_ask), text(R.string.run_stop_what, shown.runName), text(R.string.stop), {}, {})
         },
+        "find-archived" to { shown, _ ->
+            val home = remember { shown.several() }
+            FindScreen(remember { TextFieldState() }, home.computers, shown.findings().copy(next = mapOf("pc" to "2")), FindActions())
+        },
+        "find-said" to { shown, _ ->
+            val home = remember { shown.several() }
+            val typed = shown.say("릴리스", "Release")
+            FindScreen(remember { TextFieldState(typed) }, home.computers, shown.findings().copy(words = typed, silent = setOf("laptop")), FindActions())
+        },
+        "find-nothing" to { shown, _ ->
+            val home = remember { shown.calm() }
+            FindScreen(remember { TextFieldState("xyz") }, home.computers, Findings(words = "xyz"), FindActions())
+        },
+        "rename" to { shown, wide ->
+            talk { talkDone().copy(listed = true) }(shown, wide)
+            Renaming(shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"), {}, {})
+        },
         "talk-done" to talk { talkDone().copy(listed = true) },
+        "goal-active" to goal { goalNow() },
+        "goal-blocked" to
+            goal {
+                goalNow().copy(
+                    state = GoalState.Blocked(say("테스트 서버에 접속할 수 없습니다. 주소를 알려 주세요.", "Der Testserver ist nicht erreichbar.")),
+                    runsSince = null,
+                )
+            },
+        "goal-reached" to goal { goalNow().copy(state = GoalState.Reached, runsSince = null) },
+        "goal-form" to goal { null },
+        "goal-line" to talk { talkWorking().run { copy(conversation = conversation?.run { copy(about = about?.copy(goal = goalNow())) }) } },
+        "return-ask" to back { ReturnAsked("u1", backQuestion()) },
+        "return-looking" to back { ReturnAsked("u1") },
+        "return-refused" to back { ReturnAsked("u1", GoingBack.Refused(Told(Say("Couldn’t undo"), Say("the turn is still running")))) },
+        "return-told" to talk { talkDone().copy(returns = ReturnAsked(told = backTold(), without = listOf("Quartalsbericht 2026.xlsx"))) },
+        "return-waits" to talk { talkDone().copy(undo = PendingUndo("op", waits = true, told = backTold())) },
+        "return-acts" to { _, _ ->
+            Column(Modifier.fillMaxSize().background(Coy.colors.sheet).padding(20.dp), Arrangement.spacedBy(28.dp)) {
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(), ReturnActions()) }
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(branching = "u1"), ReturnActions()) }
+                Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = false, free = true, ReturnAsked(), ReturnActions()) }
+            }
+        },
+        "changes-turn" to { shown, _ -> ChangesScreen(shown.turnShown(), ChangesActions()) },
+        "changes-told" to { shown, _ -> ChangesScreen(shown.turnTold(), ChangesActions()) },
+        "changes-project" to { shown, _ -> ChangesScreen(shown.projectShown(), ChangesActions()) },
+        "changes-none" to { _, _ -> ChangesScreen(ChangesShown("main", emptyList(), text(R.string.no_project_changes)), ChangesActions()) },
         "home-archived" to { shown, wide ->
             val home = remember { shown.calm() }
             val archived = Archived(SessionRef("pc", "notes"), shown.say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"))
@@ -250,6 +354,97 @@ internal val COMPOSER: Map<String, Screen> =
         },
         "talk-photo-sent" to talk { talkDone().copy(outgoing = listOf(sent("", photos(READY), Outgoing.State.Waiting))) },
     )
+
+private fun Shown.goalNow() = Goal(
+    say("모든 테스트가 통과하고, 릴리스 노트가 한국어와 영어로 준비된다", "Alle Tests laufen durch, und die Release Notes sind auf Deutsch und Englisch fertig"),
+    GoalState.Active,
+    turns = 3,
+    limitMs = 3 * 3_600_000L,
+    usedMs = 725_000,
+    runsSince = Shown.NOW,
+)
+
+private fun named(name: String, tag: String? = null) = Named(Say(name, own = true), tag?.let { Say(it) })
+
+private fun Shown.backQuestion() = GoingBack.Ask(
+    listOf(named("scripts/release-notes.mjs"), named("docs/releases/2026/v1.4.0-pre.3.ko.md", "Changed by hand")),
+    emptyList(),
+    emptyList(),
+    listOf(
+        WayBack(Say("Undo the conversation only"), Back.ConversationOnly("p")),
+        WayBack(Say("Undo the files too"), Back.Undo("p", "t", true)),
+    ),
+)
+
+private fun Shown.backTold() = Told(Say("Couldn’t undo"), Say("a file changed after this turn"), listOf(named("scripts/release-notes.mjs", "Changed by hand")))
+
+/** The sheet of the question before a conversation goes back. */
+private fun back(state: Shown.() -> ReturnAsked): Screen = over({ busy() }) { _, shown -> ReturnDetail(remember { shown.state() }, ReturnActions()) }
+
+/** The sheet of a goal over the first page. */
+private fun goal(state: Shown.() -> Goal?): Screen = over({ busy() }) { _, shown ->
+    GoalDetail(remember { shown.state() }, GoalAround(there = true, rests = false), GoalActions(), {})
+}
+
+private val CHANGED =
+    listOf(
+        ChangedFile("scripts/release-notes.mjs", null, Became.Changed, 34, 6),
+        ChangedFile("docs/releases/2026/v1.4.0-pre.3.ko.md", null, Became.Added, 58, 0),
+        ChangedFile("docs/guide/설치와 업데이트.md", "docs/install.md", Became.Renamed, 2, 2),
+        ChangedFile("assets/logo.png", null, Became.Changed, 0, 0, binary = true),
+        ChangedFile("scripts/old-notes.mjs", null, Became.Deleted, 0, 121),
+    )
+
+private val LINES =
+    Change(
+        CHANGED[0].path,
+        listOf(
+            ChangedPart(
+                CHANGED[0].path,
+                true,
+                listOf(
+                    ChangedLine(LineKind.Same, 17, "const since = await lastTag();"),
+                    ChangedLine(LineKind.Removed, 18, "const commits = await log(since);"),
+                    ChangedLine(LineKind.Added, 18, "const commits = (await log(since)).filter((commit) => !commit.subject.startsWith('chore'));"),
+                    ChangedLine(LineKind.Added, 19, "for (const language of ['ko', 'en']) {"),
+                    ChangedLine(LineKind.Added, 20, "  await write(language, commits);"),
+                    ChangedLine(LineKind.Added, 21, "}"),
+                    ChangedLine(LineKind.Same, 22, ""),
+                ),
+            ),
+        ),
+        cut = false,
+    )
+
+private fun Shown.turnShown() = ChangesShown(
+    say("릴리스 노트 자동 생성", "Release Notes automatisch erzeugen"),
+    CHANGED.take(2),
+    "",
+    open = mapOf(CHANGED[0].path to Lines.Known(LINES)),
+    undoing = Undoing(back = true, again = false, now = true),
+)
+
+private fun Shown.turnTold() = turnShown().copy(
+    files = CHANGED.take(2).mapIndexed { at, file -> file.copy(undone = at == 0) },
+    open = emptyMap(),
+    undoing =
+        Undoing(
+            back = true,
+            again = true,
+            now = true,
+            told =
+                UndoTold(
+                    true,
+                    Say(
+                        "Partly undone, and {{count}} files were left as they are",
+                        mapOf("count" to "1"),
+                    ),
+                    files = listOf(CHANGED[1].path to Say("changed after this turn")),
+                ),
+        ),
+)
+
+private fun Shown.projectShown() = ChangesShown("local/release-notes", CHANGED, "", leftOut = 12, open = mapOf(CHANGED[3].path to Lines.Known(null)))
 
 private fun sent(text: String, files: List<Piece>, state: Outgoing.State) = Outgoing("o1", "pc", "notes", null, false, text, Shown.NOW, state, "o1", files)
 
@@ -281,7 +476,7 @@ private fun talk(typed: Shown.() -> String = { "" }, keys: Boolean = false, stat
     val talk = remember { shown.state() }
     val field = remember { TextFieldState(shown.typed()) }
     val home = remember { shown.homeNow() }
-    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide })) }
+    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide }, names = NAMES)) }
     val whole = @Composable { if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions(), chosen = shown.home) }, screen) else screen() }
     if (keys) OverKeyboard(whole) else whole()
 }

@@ -91,14 +91,14 @@ pub enum SettingChange {
 
 pub(super) fn say(text: &'static str) -> Say {
     #[cfg(test)]
-    assert!(words::ALL.contains(&text), "unmarked settings key: {text}");
+    assert!(words::ALL.contains(&text) || crate::rewind::words::ALL.contains(&text), "unmarked key: {text}");
     Say { text: text.into(), given: vec![], own: false }
 }
-pub(super) fn own(text: impl Into<String>) -> Say {
+pub(crate) fn own(text: impl Into<String>) -> Say {
     Say { text: text.into(), given: vec![], own: true }
 }
 impl Say {
-    pub(super) fn with(mut self, name: &str, value: impl ToString) -> Self {
+    pub(crate) fn with(mut self, name: &str, value: impl ToString) -> Self {
         if self.text.contains(&format!("{{{{{name}}}}}")) {
             self.given.push((name.into(), value.to_string()));
         }

@@ -1,7 +1,6 @@
 package dev.dkk115.coy.ui
 
 import android.os.Looper
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -67,6 +66,18 @@ class PutAwayTest {
 
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says).fetchSemanticsNodes().isNotEmpty()
 
+    /** What the menu at the head of the conversation offers. It is closed again. */
+    private fun canArchive(): Boolean {
+        rule.onNodeWithContentDescription("Show more").performClick()
+        settle()
+        return rule.onAllNodesWithText("Archive").fetchSemanticsNodes().isNotEmpty().also {
+            rule.onNodeWithText("Rename").performClick()
+            settle()
+            rule.onNodeWithText("Cancel").performClick()
+            settle()
+        }
+    }
+
     private fun open(title: String) {
         rule.onNodeWithText(title).performClick()
         settle()
@@ -87,12 +98,17 @@ class PutAwayTest {
 
     @Test
     fun `what still works cannot be archived`() {
-        val node = rule.onNodeWithText("Fonts").fetchSemanticsNode()
-        assertFalse(SemanticsActions.OnLongClick in node.config)
+        rule.onNodeWithText("Fonts").performTouchInput { longClick() }
+        settle()
+        assertFalse(shows("Archive"))
+        rule.onNodeWithText("Rename").performClick()
+        settle()
+        rule.onNodeWithText("Cancel").performClick()
+        settle()
         open("Fonts")
         core.rows("b", rowsAt(0, 0, reply("1", "Hello there")), state = state(working = true))
         until("the answer") { shows("Hello there") }
-        assertFalse(offers("Archive"))
+        assertFalse(canArchive())
     }
 
     @Test
@@ -101,7 +117,9 @@ class PutAwayTest {
         open("Release")
         core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state())
         until("the answer") { shows("Hello there") }
-        rule.onNodeWithContentDescription("Archive").performClick()
+        rule.onNodeWithContentDescription("Show more").performClick()
+        settle()
+        rule.onNodeWithText("Archive").performClick()
         until("the list") { offers("New task") }
         until("why") { shows("Couldn’t be archived") }
         assertFalse("there is nothing to undo", shows("Undo"))
@@ -129,7 +147,7 @@ class PutAwayTest {
         core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(runs = listOf(over, run)))
         until("the run") { offers("Stop “Check the notes”") }
         assertFalse(shows("The one before"))
-        assertFalse("something goes on in it", offers("Archive"))
+        assertFalse("something goes on in it", canArchive())
         rule.onNodeWithContentDescription("Stop “Check the notes”").performClick()
         settle()
         assertTrue(core.asked.none { it.startsWith("stop run") })
@@ -142,6 +160,7 @@ class PutAwayTest {
         until("the wait") { shows("Stopping…") }
         assertEquals(2, core.asked.count { it == "stop run a r1" })
         core.rows("a", state = state())
-        until("the end") { !shows("Stopping…") && offers("Archive") }
+        until("the end") { !shows("Stopping…") }
+        assertTrue(canArchive())
     }
 }

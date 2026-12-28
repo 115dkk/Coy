@@ -68,7 +68,7 @@ class ModelTest {
                     tool("4", agent = Agent("Worker", null, null)),
                     tool("5"),
                     Row("b", null, Content.Reply("Three")),
-                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null)),
+                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, null, null)),
                 ),
             )
         val kinds = cells.map { it::class.simpleName }
@@ -92,13 +92,13 @@ class ModelTest {
                     tool("1"),
                     Row("s", null, sent),
                     tool("2"),
-                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null)),
+                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, null, null)),
                 ),
             )
         assertEquals(listOf("Bubble", "Steps", "Sent", "Steps", "End"), cells.map { it::class.simpleName })
         with(cells[0] as Cell.Bubble) { assertEquals("Write this" to listOf("pic.png", "voice.m4a"), text to attached) }
         assertEquals(sent, (cells[2] as Cell.Sent).sent)
-        val alone = Cells().of(talk(false, Row("s", null, sent), Row("e", null, Content.TurnEnd(Ending.Done, 5, null, 0, null))))
+        val alone = Cells().of(talk(false, Row("s", null, sent), Row("e", null, Content.TurnEnd(Ending.Done, 5, null, null, null))))
         assertTrue("to send files is work", (alone.last() as Cell.End).worked)
     }
 
@@ -134,7 +134,7 @@ class ModelTest {
 
     @Test
     fun `a turn that only answered does not say that it worked`() {
-        val cells = Cells().of(talk(false, Row("a", null, Content.Reply("Hi")), Row("e", null, Content.TurnEnd(Ending.Done, 5_000, null, 0, null))))
+        val cells = Cells().of(talk(false, Row("a", null, Content.Reply("Hi")), Row("e", null, Content.TurnEnd(Ending.Done, 5_000, null, null, null))))
         assertEquals(false, (cells.last() as Cell.End).worked)
     }
 

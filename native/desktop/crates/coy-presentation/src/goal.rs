@@ -11,9 +11,9 @@ pub struct SessionGoal {
     pub turns: u32,
     /// How long it may take, when that was limited.
     pub limit_ms: Option<i64>,
-    used_ms: i64,
+    pub used_ms: i64,
     /// Since when the time goes on beyond `used_ms`; `None` while it stands still.
-    runs_since: Option<i64>,
+    pub runs_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

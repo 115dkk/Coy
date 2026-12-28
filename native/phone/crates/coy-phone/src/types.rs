@@ -169,6 +169,43 @@ pub struct SessionItem {
     pub goes_on_at: Option<i64>,
 }
 
+/// Where the message is written. A new task without a project has no path.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Here {
+    Session { id: String },
+    Folder { path: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SkillName {
+    pub name: String,
+    pub about: String,
+    pub plugin: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FoundSession {
+    pub id: String,
+    pub title: String,
+    pub begins: String,
+    pub folder: Option<String>,
+    pub active_at: i64,
+    pub archived: bool,
+    pub passage: Option<Passage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Passage {
+    pub text: String,
+    pub by_person: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Found {
+    pub sessions: Vec<FoundSession>,
+    pub next: Option<String>,
+}
+
 /// So many steps are done, of those that were not dropped.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HowFar {
@@ -304,6 +341,10 @@ impl From<core::StepsNow> for Steps {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ConversationState {
+    #[uniffi(default = None)]
+    pub goal: Option<Goal>,
+    #[uniffi(default = None)]
+    pub undo: Option<crate::Undo>,
     pub title: String,
     pub working: bool,
     pub doing: Option<Doing>,
@@ -1007,6 +1048,43 @@ impl From<core::CoreInfo> for CoreInfo {
     }
 }
 
+impl From<Here> for core::Place {
+    fn from(place: Here) -> Self {
+        match place {
+            Here::Session { id } => Self::Session(id),
+            Here::Folder { path } => Self::Folder(path),
+        }
+    }
+}
+
+impl From<core::SkillName> for SkillName {
+    fn from(skill: core::SkillName) -> Self {
+        let core::SkillName { name, about, plugin } = skill;
+        Self { name, about, plugin }
+    }
+}
+
+impl From<core::FoundSession> for FoundSession {
+    fn from(session: core::FoundSession) -> Self {
+        let core::FoundSession { id, title, begins, folder, active_at, archived, passage } = session;
+        Self { id, title, begins, folder, active_at, archived, passage: passage.map(Into::into) }
+    }
+}
+
+impl From<core::Passage> for Passage {
+    fn from(passage: core::Passage) -> Self {
+        let core::Passage { text, by_person } = passage;
+        Self { text, by_person }
+    }
+}
+
+impl From<core::Found> for Found {
+    fn from(found: core::Found) -> Self {
+        let core::Found { sessions, next } = found;
+        Self { sessions: sessions.into_iter().map(Into::into).collect(), next }
+    }
+}
+
 impl From<core::Session> for SessionItem {
     fn from(session: core::Session) -> Self {
         let core::Session { id, title, preview, folder, active_at, working, needs_approval, has_question, how_far, goes_on_at } = session;
@@ -1020,6 +1098,8 @@ impl From<Box<core::ConversationState>> for ConversationState {
             |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
         let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {
+            goal: state.goal.map(Into::into),
+            undo: state.undo.map(Into::into),
             title: state.title,
             working: state.working,
             doing: state.activity.map(doing),
@@ -1147,5 +1227,166 @@ impl From<core::Change> for Change {
         };
         let hunk = |h: core::Hunk| Hunk { path: h.path, relative: h.relative, lines: h.lines.into_iter().map(line).collect() };
         Self { path: change.path, cut: change.cut, hunks: change.hunks.into_iter().map(hunk).collect() }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Became {
+    Added,
+    Changed,
+    Deleted,
+    Renamed,
+}
+
+/// A file that has changed. `added` and `removed` count its lines.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangedFile {
+    pub path: String,
+    /// What it was called before.
+    pub before: Option<String>,
+    pub became: Became,
+    pub added: u64,
+    pub removed: u64,
+    pub binary: bool,
+    /// The person has taken the change back.
+    pub undone: bool,
+}
+
+/// What a turn changed, at its end. Only with a checkpoint can the core give its patches or take it back.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TurnChanges {
+    pub checkpoint: Option<String>,
+    pub files: Vec<ChangedFile>,
+    pub can_undo: bool,
+    pub can_reapply: bool,
+}
+
+impl From<core::ChangedFile> for ChangedFile {
+    fn from(file: core::ChangedFile) -> Self {
+        let became = match file.became {
+            core::Became::Added => Became::Added,
+            core::Became::Changed => Became::Changed,
+            core::Became::Deleted => Became::Deleted,
+            core::Became::Renamed => Became::Renamed,
+        };
+        Self { path: file.path, before: file.before, became, added: file.added, removed: file.removed, binary: file.binary, undone: file.undone }
+    }
+}
+
+impl From<core::TurnChanges> for TurnChanges {
+    fn from(changes: core::TurnChanges) -> Self {
+        Self {
+            checkpoint: changes.checkpoint,
+            files: changes.files.into_iter().map(Into::into).collect(),
+            can_undo: changes.can_undo,
+            can_reapply: changes.can_reapply,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ProjectChanges {
+    pub branch: Option<String>,
+    pub files: Vec<ChangedFile>,
+    pub left_out: u64,
+}
+
+impl From<core::ProjectChanges> for ProjectChanges {
+    fn from(changes: core::ProjectChanges) -> Self {
+        Self { branch: changes.branch, files: changes.files.into_iter().map(Into::into).collect(), left_out: changes.left_out }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ChangesOf {
+    Turn { session: String, checkpoint: String },
+    Project { session: String },
+}
+
+impl From<ChangesOf> for core::ChangesOf {
+    fn from(of: ChangesOf) -> Self {
+        match of {
+            ChangesOf::Turn { session, checkpoint } => Self::Turn { session, checkpoint },
+            ChangesOf::Project { session } => Self::Project { session },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct UndoTold {
+    pub done: bool,
+    pub says: Option<crate::Say>,
+    pub why: Option<crate::Say>,
+    pub files: Vec<String>,
+    pub reasons: Vec<crate::Say>,
+    pub note: Option<crate::Say>,
+}
+
+impl From<core::UndoTold> for UndoTold {
+    fn from(told: core::UndoTold) -> Self {
+        Self {
+            done: told.done,
+            says: told.says.map(Into::into),
+            why: told.why.map(Into::into),
+            files: told.files,
+            reasons: told.reasons.into_iter().map(Into::into).collect(),
+            note: told.note.map(Into::into),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum GoalAct {
+    Pause,
+    Resume,
+    End,
+    PutAway,
+}
+
+impl From<GoalAct> for core::GoalAct {
+    fn from(act: GoalAct) -> Self {
+        match act {
+            GoalAct::Pause => Self::Pause,
+            GoalAct::Resume => Self::Resume,
+            GoalAct::End => Self::End,
+            GoalAct::PutAway => Self::PutAway,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum GoalState {
+    Active,
+    Paused,
+    Asks,
+    Blocked { why: String },
+    OutOfUsage,
+    OutOfTime,
+    Reached,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Goal {
+    pub words: String,
+    pub state: GoalState,
+    pub turns: u32,
+    pub limit_ms: Option<i64>,
+    pub used_ms: i64,
+    /// The clock goes on from this epoch time, in milliseconds, while work continues.
+    pub runs_since: Option<i64>,
+}
+
+impl From<core::Goal> for Goal {
+    fn from(goal: core::Goal) -> Self {
+        let state = match goal.state {
+            core::GoalState::Active => GoalState::Active,
+            core::GoalState::Paused => GoalState::Paused,
+            core::GoalState::Asks => GoalState::Asks,
+            core::GoalState::Blocked(why) => GoalState::Blocked { why },
+            core::GoalState::OutOfUsage => GoalState::OutOfUsage,
+            core::GoalState::OutOfTime => GoalState::OutOfTime,
+            core::GoalState::Reached => GoalState::Reached,
+        };
+        Self { words: goal.words, state, turns: goal.turns, limit_ms: goal.limit_ms, used_ms: goal.used_ms, runs_since: goal.runs_since }
     }
 }

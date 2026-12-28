@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use coy_presentation::Row;
 use coy_presentation::search::{self, FileSearch, Match};
+use coy_presentation::settings::skills::DESCRIPTIONS;
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{App, AppContext, Context, Task};
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, engine::Client};
@@ -334,27 +335,6 @@ struct Skill {
     about: String,
 }
 
-/// What Coy's own skills do, in Mixdog's words (skill-presentation.ts): their files say it to the model, in English.
-const BUILT_IN: [(&str, &str); 17] = [
-    ("browser-use", "Browse websites and complete tasks using signed-in sessions."),
-    ("computer-use", "Operate desktop apps with the mouse and keyboard."),
-    ("docx", "Create, edit, and review Word documents."),
-    ("pdf", "Read, create, and edit PDF documents."),
-    ("xlsx", "Create and analyze spreadsheets and CSV data."),
-    ("pptx", "Create, edit, and review slide presentations."),
-    ("image", "Generate and edit still images."),
-    ("video", "Generate, extend, and animate videos."),
-    ("history-recall", "Find information from previous conversations."),
-    ("memory-management", "Manage saved user preferences and constraints."),
-    ("local-provider", "Download and run AI models on this device."),
-    ("setup", "Configure models, tools, and application settings."),
-    ("setup-guide", "Guide first setup and explain Coy concepts."),
-    ("skill-creator", "Create, review, and improve reusable skills."),
-    ("code-tidy", "Format, lint, and tidy code, and clear out useless tests."),
-    ("test-suite", "Write, run, and troubleshoot the tests a change needs."),
-    ("visualize", "Show mockups, documents, and other results beside the chat."),
-];
-
 /// The skills that a "$" in this session calls (`skills/skillsStatus`), in the core's order: the person's own come first.
 fn skills_in_use(status: &Value) -> Vec<Skill> {
     let mut skills: Vec<Skill> = Vec::new();
@@ -367,7 +347,7 @@ fn skills_in_use(status: &Value) -> Vec<Skill> {
             continue;
         }
         let own_words = || skill["description"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
-        let built_in = BUILT_IN.iter().find(|(built_in, _)| skill["source"] == "builtin" && *built_in == name);
+        let built_in = DESCRIPTIONS.iter().find(|(built_in, _)| skill["source"] == "builtin" && *built_in == name);
         skills.push(Skill { name: name.to_owned(), about: built_in.map_or_else(own_words, |(_, about)| (*about).to_owned()) });
     }
     skills
@@ -763,7 +743,7 @@ mod tests {
             "No matching skills.",
         ];
         let others = ["Project files", "Recent work", "Project", "Mentioned", "Changed", "Skills", "Commands", "Select project"];
-        for words in BUILT_IN.iter().map(|(_, about)| *about).chain(notes).chain(others) {
+        for words in DESCRIPTIONS.iter().map(|(_, about)| *about).chain(notes).chain(others) {
             assert_ne!(ko.t(words), words);
         }
     }

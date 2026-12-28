@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
@@ -54,8 +56,10 @@ import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
+import dev.dkk115.coy.model.TurnChanges
 import dev.dkk115.coy.store.Inside
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.changes.LineCounts
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.BesideLine
 import dev.dkk115.coy.ui.parts.Fact
@@ -98,13 +102,22 @@ fun gapAbove(before: Cell?, cell: Cell): Int = when {
 
 /** Draws a cell, but for the card of [Cell.Sent]: that is about more than the conversation, and the list draws it itself ([SentCard]). */
 @Composable
-fun CellView(cell: Cell, computer: String, onStep: (Row) -> Unit, onOpen: (SessionRef) -> Unit, modifier: Modifier = Modifier, ways: WaysBelow? = null) {
+fun CellView(
+    cell: Cell,
+    computer: String,
+    onStep: (Row) -> Unit,
+    onOpen: (SessionRef) -> Unit,
+    modifier: Modifier = Modifier,
+    ways: WaysBelow? = null,
+    onChanges: (String) -> Unit = {},
+    acts: @Composable (Cell.Bubble) -> Unit = {},
+) {
     when (cell) {
-        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier)
+        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier, acts)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
-        is Cell.End -> End(cell, modifier, ways)
+        is Cell.End -> End(cell, modifier, ways, onChanges)
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
         is Cell.Line -> Facts(cell.facts.map { Fact(it) }, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
@@ -116,11 +129,22 @@ fun CellView(cell: Cell, computer: String, onStep: (Row) -> Unit, onOpen: (Sessi
 private const val BUBBLE_LINES = 12
 
 @Composable
-private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier) {
+private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier, acts: @Composable (Cell.Bubble) -> Unit) {
+    // A touch shows what can be done with it. A long press marks its words, as everywhere.
+    var open by rememberSaveable(cell.key) { mutableStateOf(false) }
     val references = cell.thumbnails
     val pictures = references.filterNotNull().map { ShotAt.There(computer, it) }
-    Bubble(cell.text, cell.attached.filterIndexed { at, _ -> references.getOrNull(at) == null }, modifier, pictures)
+    Bubble(
+        cell.text,
+        cell.attached.filterIndexed { at, _ -> references.getOrNull(at) == null },
+        modifier,
+        pictures,
+        onTouch = { open = !open },
+        under = if (open) ({ acts(cell) }) else null,
+    )
 }
+
+private val BUBBLE = RoundedCornerShape(20.dp)
 
 /** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. */
 @Composable
@@ -129,6 +153,7 @@ fun Bubble(
     attached: List<String>,
     modifier: Modifier = Modifier,
     pictures: List<ShotAt?> = emptyList(),
+    onTouch: (() -> Unit)? = null,
     under: (@Composable () -> Unit)? = null,
 ) {
     val colors = Coy.colors
@@ -158,8 +183,10 @@ fun Bubble(
             }
         }
         if (text.isNotEmpty()) {
+            val more = text(R.string.show_more)
             Share(0.86f) {
-                Column(Modifier.background(colors.bubble, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+                val touched = if (onTouch == null) Modifier else Modifier.clickable(onClickLabel = more, onClick = onTouch)
+                Column(Modifier.clip(BUBBLE).background(colors.bubble).then(touched).padding(horizontal = 16.dp, vertical = 10.dp)) {
                     SelectionContainer {
                         Text(
                             text,
@@ -502,7 +529,7 @@ class WaysBelow(val timed: Boolean, val content: @Composable () -> Unit)
 
 /** The end of a turn: how long it worked and when it was done, and the whole answer to be copied. */
 @Composable
-private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?) {
+private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?, onChanges: (String) -> Unit) {
     val resources = LocalResources.current
     val colors = Coy.colors
     val end = cell.end
@@ -561,11 +588,11 @@ private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?) {
                 if (ways != null) Box(Modifier.padding(top = if (failure.details == null) 12.dp else 4.dp)) { ways.content() }
             }
         }
+        end.changes?.takeIf { it.files.isNotEmpty() }?.let { Changed(it, onChanges) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val at = cell.at?.let { resources.clock(it) }
-            val changed = end.changedFiles.takeIf { it > 0 }?.let { counted(R.plurals.files_changed, it) }
             Facts(
-                facts(words, changed, at),
+                facts(words, at),
                 Modifier.weight(1f).padding(vertical = 6.dp),
                 color = colors.muted,
                 style = Type.meta,
@@ -573,6 +600,34 @@ private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?) {
             // The icon ends where the text does, and not the room around it for the finger.
             if (cell.reply.isNotEmpty()) CopyAct(text(R.string.copy_response), Modifier.offset(x = 14.dp)) { cell.reply }
         }
+    }
+}
+
+/** How much the turn changed in files. It leads to them where the computer still has what they were. */
+@Composable
+private fun Changed(changes: TurnChanges, onOpen: (String) -> Unit) {
+    val colors = Coy.colors
+    val row = @Composable {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            Arrangement.spacedBy(10.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(Icons.Changes, size = 19.dp, tint = colors.muted)
+            Column(Modifier.weight(1f)) {
+                Text(counted(R.plurals.changed_files, changes.files.size), style = Type.label)
+                if (changes.files.all { it.undone }) Text(text(R.string.undone), color = colors.muted, style = Type.meta)
+            }
+            LineCounts(changes.files.sumOf { it.added }, changes.files.sumOf { it.removed })
+            if (changes.checkpoint != null) Glyph(Icons.Right, size = 18.dp, tint = colors.muted)
+        }
+    }
+    val place = Modifier.padding(top = 8.dp).fillMaxWidth()
+    val shape = RoundedCornerShape(14.dp)
+    if (changes.checkpoint == null) {
+        Box(place.background(colors.plate, shape).semantics(mergeDescendants = true) {}) { row() }
+    } else {
+        Pressable({ onOpen(changes.checkpoint) }, place, shape, colors.plate) { row() }
     }
 }
 

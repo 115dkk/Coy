@@ -219,7 +219,7 @@ class AttachmentsTest {
         assertTrue("send a $text" in phone.core.asked)
         phone.cores.follow(ref)
         val pictures = prompt.map { Attachment(it.name, it.mime, "small-${it.name}") }
-        val row = RowContent.Person(text, phone.core.names, pictures)
+        val row = RowContent.Person(text, phone.core.names, pictures, false)
         phone.core.rows("a", rowsAt(0, 0, RowItem("1", null, row)), state = state())
         val conversation = phone.cores.conversation(ref).value
         assertTrue(unseen(phone.out.all.value, conversation).isEmpty())

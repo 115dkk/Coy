@@ -43,6 +43,20 @@ class FakeCore {
     var onStopRun: suspend (String) -> Unit = {}
     var onArchive: suspend () -> Unit = {}
     var onUnarchive: suspend () -> Unit = {}
+    var onArchived: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onEvery: suspend (String?) -> Found = { Found(emptyList(), null) }
+    var onProject: suspend () -> ProjectChanges? = { null }
+    var onChange: suspend (String) -> Change? = { null }
+    var onUndo: suspend (again: Boolean) -> UndoTold = { UndoTold(true, null, null, emptyList(), emptyList(), null) }
+    var onGoal: suspend () -> Unit = {}
+    var onOutlook: suspend (String) -> GoingBack = { GoingBack.Ask(Asked(emptyList(), emptyList(), emptyList(), emptyList())) }
+    var onBack: suspend (Back) -> WentBack = { WentBack(null, null, null, null) }
+    var onSettle: suspend (goOn: Boolean) -> WentBack = { WentBack(null, null, null, null) }
+    var onBranch: suspend (String) -> Branch = { throw PhoneFailure.Refused(null, "no") }
+    var onSkills: suspend (Here) -> List<SkillName> = { emptyList() }
+    var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
+    var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
+    var onCompact: suspend () -> Unit = {}
     var onSize: suspend (Long) -> Unit = {}
 
     /** The computer's settings: a page as it is asked for, and what becomes of a change. */
@@ -148,6 +162,85 @@ class FakeCore {
         override suspend fun unarchive(session: String) {
             asked += "unarchive $session"
             onUnarchive()
+        }
+
+        override suspend fun allSessions(after: String?): Found {
+            asked += "every $after"
+            return onEvery(after)
+        }
+
+        override suspend fun setGoal(session: String, words: String, minutes: UInt?) {
+            asked += "goal $session $words $minutes"
+            onGoal()
+        }
+
+        override suspend fun controlGoal(session: String, act: GoalAct) {
+            asked += "goal $session $act"
+            onGoal()
+        }
+
+        override suspend fun outlook(session: String, message: String): GoingBack {
+            asked += "outlook $session $message"
+            return onOutlook(message)
+        }
+
+        override suspend fun goBack(session: String, back: Back): WentBack {
+            asked += "back $session $back"
+            return onBack(back)
+        }
+
+        override suspend fun settleUndo(session: String, operation: String, goOn: Boolean): WentBack {
+            asked += "settle $session $operation $goOn"
+            return onSettle(goOn)
+        }
+
+        override suspend fun branchOff(session: String, message: String): Branch {
+            asked += "branch $session $message"
+            return onBranch(message)
+        }
+
+        override suspend fun projectChanges(session: String): ProjectChanges? {
+            asked += "project $session"
+            return onProject()
+        }
+
+        override suspend fun changeOf(of: ChangesOf, path: String): Change? {
+            asked += "change $of $path"
+            return onChange(path)
+        }
+
+        override suspend fun undoChanges(session: String, checkpoint: String, again: Boolean): UndoTold {
+            asked += (if (again) "reapply" else "undo") + " $session $checkpoint"
+            return onUndo(again)
+        }
+
+        override suspend fun skillsHere(place: Here): List<SkillName> {
+            asked += "skills $place"
+            return onSkills(place)
+        }
+
+        override suspend fun filesHere(place: Here, words: String): List<String> {
+            asked += "files $place $words"
+            return onFilesHere(place, words)
+        }
+
+        override suspend fun archivedSessions(after: String?): Found {
+            asked += "archived $after"
+            return onArchived(after)
+        }
+
+        override suspend fun search(words: String): List<FoundSession> {
+            asked += "search $words"
+            return onSearch(words)
+        }
+
+        override suspend fun compact(session: String) {
+            asked += "compact $session"
+            onCompact()
+        }
+
+        override suspend fun renameConversation(session: String, title: String) {
+            asked += "rename $session $title"
         }
 
         override suspend fun models(): List<Provider> = onModels()
@@ -301,7 +394,8 @@ class FakeCore {
 
         fun reply(id: String, text: String) = RowItem(id, null, RowContent.Reply(text))
 
-        fun person(id: String, text: String, vararg names: String, at: Long? = null) = RowItem(id, at, RowContent.Person(text, names.toList(), emptyList()))
+        fun person(id: String, text: String, vararg names: String, at: Long? = null, returns: Boolean = false) =
+            RowItem(id, at, RowContent.Person(text, names.toList(), emptyList(), returns))
 
         /** Files that an agent has sent: a name and the id of its transfer, or why it was kept back. */
         fun sent(id: String, vararg files: SentFile, here: Boolean = true, phone: String? = "Pixel") =
@@ -368,6 +462,8 @@ class FakeCore {
             ultracode: Boolean? = null,
             runs: List<Run> = emptyList(),
         ) = ConversationState(
+            null,
+            null,
             "A title",
             working,
             null,
@@ -387,7 +483,7 @@ class FakeCore {
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */
         fun stopped(id: String, until: Long? = null, provider: String? = "Claude"): RowItem {
             val why = if (until == null) "The provider is busy right now." else "You reached the provider usage limit."
-            return RowItem(id, null, RowContent.TurnEnd(Ending.FAILED, 5_000u, null, 0u, Failure(why, null, null, until?.let { UsedUp(provider, it) })))
+            return RowItem(id, null, RowContent.TurnEnd(Ending.FAILED, 5_000u, null, null, Failure(why, null, null, until?.let { UsedUp(provider, it) })))
         }
 
         fun ways(row: String, vararg ways: WayOn) = WaysOn(row, "attempt:$row", ways.toList())
@@ -418,6 +514,9 @@ class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
 
     /** Whether what is sent is in the list at once, as with the real one. */
     var lists = true
+
+    /** What happens between that and the word that it has been taken. */
+    var onSend: suspend () -> Unit = {}
     private var items = emptyList<FileItem>()
 
     fun tell(items: List<FileItem>, known: Boolean = true) {
@@ -431,6 +530,7 @@ class FakeFiles(private val observer: FilesObserver) : CoreFiles(NoHandle) {
         if (!lists) return
         val new = files.map { FakeCore.file(it.id, FileState.UNHEARD, comes = false, name = it.name, session = it.session) }
         tell(new.asReversed() + items)
+        onSend()
     }
 
     override fun accept(id: String) {

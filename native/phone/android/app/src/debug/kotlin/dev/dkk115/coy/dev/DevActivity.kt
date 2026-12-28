@@ -39,6 +39,11 @@ class DevActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as CoyApp
+        // Set this before starting Coy, or restart it after changing the address.
+        intent.getStringExtra("releases")?.let {
+            DevDoor.releases(app, it)
+            if (!intent.hasExtra("token")) return finish()
+        }
         val token = intent.getStringExtra("token")
         if (token != null) {
             DevDoor.set(

@@ -161,7 +161,7 @@ fun Choices(modifier: Modifier = Modifier, gap: Dp = 8.dp, ranked: Boolean = tru
 
 /** What a long press on something does besides the press itself. It has a name, for whoever cannot press long. */
 @Immutable
-data class Further(val name: String, val act: () -> Unit)
+data class Further(val name: String, val icon: ImageVector? = null, val act: () -> Unit)
 
 /** Something larger than a button that can be pressed as a whole. */
 @Composable

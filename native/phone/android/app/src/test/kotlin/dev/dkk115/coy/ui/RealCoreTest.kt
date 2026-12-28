@@ -7,6 +7,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -37,6 +39,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.RequestRef
+import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.store.Destination
 import dev.dkk115.coy.store.Inside
@@ -95,6 +98,8 @@ class RealCoreTest {
             }
             Thread.sleep(20)
             ShadowSystemClock.advanceBy(Duration.ofMillis(20))
+            // What waits for a moment on the screen has a clock of its own.
+            rule.mainClock.advanceTimeBy(20)
             settle()
         }
     }
@@ -141,12 +146,19 @@ class RealCoreTest {
         receive(shared)
         fromTheAgent(shared)
         send()
+        // From the files of the computer to the first page.
+        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
+        until("the first page") { offers("새 작업") }
+        change()
         begin()
         File(meeting, "remove").writeText("now")
         until("the end") { app.cores.computers.value.single().link == Link.Ended(End.Removed) }
         assertTrue("wherever the person is", shows("이 휴대폰을 제거했습니다"))
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        settle()
+        // From the conversation by way of the search, which led there.
+        repeat(2) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
         picture("removed")
         assertTrue("and the list has the way back", shows("컴퓨터 연결"))
         rule.runOnUiThread { app.computers.remove(app.cores.computers.value.single().id) }
@@ -287,9 +299,8 @@ class RealCoreTest {
             app.attaching.files(Slot.Task, listOf(FakeSource.of(plan)), metered = true)
             app.attaching.pictures(Slot.Task, listOf(FakeSource.of(photo)))
         }
-        // From the files of the computer to the first page.
-        repeat(3) { rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() } }
         until("both in the field") { rule.onAllNodesWithText("plan.txt").fetchSemanticsNodes().isNotEmpty() && picked()?.state == Inside.State.Ready }
+        name()
         rule.onNodeWithContentDescription("새 작업").performTextInput("살펴봐 주세요")
         settle()
         choose()
@@ -311,15 +322,187 @@ class RealCoreTest {
         assertEquals("the computer has it on the chosen model", "other", about()?.model?.model)
         assertEquals("with ultracode", true, about()?.ultracode)
         picture("task-begun")
-        until("the end of the turn") { offers("보관") }
-        rule.onNodeWithContentDescription("보관").performClick()
+        until("the end of the turn") { about()?.working == false && app.outbox.all.value.none { it.ref == ref } }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("이름 바꾸기").performClick()
+        settle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("계획 검토")
+        rule.onNodeWithText("저장").performClick()
+        until("its new name") { computer().sessions.single { it.ref == ref }.title == "계획 검토" }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        // The turn's end is known a moment before the screen is drawn with it.
+        until("the menu with all in it") { rule.onAllNodesWithText("보관").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("보관").performClick()
         until("the list without it") { shows("실행 취소") && computer().sessions.none { it.ref == ref } }
         picture("archived")
-        rule.onNodeWithText("실행 취소").performClick()
-        until("the list with it") { computer().sessions.any { it.ref == ref } && !shows("실행 취소") }
+        find(ref)
+    }
+
+    /** It stands among the archived ones, and what was said in it leads there too. Opened, it is in the list again. */
+    private fun find(ref: SessionRef) {
+        rule.onNodeWithContentDescription("대화 검색").performClick()
+        until("the archived one") { shows("보관한 대화") && shows("계획 검토") }
+        picture("archive")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("검토 계")
+        until("it by its title") { shows("계획 검토") && shows("보관됨") }
+        picture("title")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("살펴봐")
+        until("no title with that") { !shows("계획 검토") }
+        rule.onNodeWithText("대화 내용에서 검색").performClick()
+        until("what was said") { app.finder.all.value.run { words != null && !asking } }
+        picture("said")
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("")
+        until("the archived one again") { shows("계획 검토") }
+        rule.onNodeWithText("계획 검토").performClick()
+        until("the list with it") { app.cores.computers.value.single().sessions.any { it.ref == ref } }
     }
 
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** A file of the project and a skill are named in the text, and another folder has other files. */
+    private fun name() {
+        val text = { app.drafts.task().text.toString() }
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        rule.onNodeWithContentDescription("새 작업").performTextInput("@설")
+        until("the file") { shows("설계 문서.md") }
+        picture("names-file")
+        rule.onNodeWithText("설계 문서.md").performClick()
+        settle()
+        assertEquals("@\"docs/설계 문서.md\" ", text())
+        rule.onNodeWithContentDescription("새 작업").performTextInput("\$pd")
+        until("the skills") { shows("pdf") }
+        picture("names-skill")
+        rule.onNodeWithText("pdf").performClick()
+        settle()
+        assertEquals("@\"docs/설계 문서.md\" \$pdf ", text())
+        rule.onNodeWithContentDescription("새 작업").performTextReplacement("")
+        folder("프로젝트 없음")
+    }
+
+    private fun folder(name: String) {
+        until("the choice of a folder") { rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithContentDescription("작업할 폴더", substring = true).onFirst().performClick()
+        until("the folders") { rule.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText(name).onLast().performClick()
+        settle()
+    }
+
+    /** The agent changes a file of the project. The person sees which lines, in the turn and in the project, and takes the turn's back. */
+    private fun change() {
+        rule.onNodeWithContentDescription("새 작업").performClick()
+        folder("work")
+        rule.onNodeWithContentDescription("새 작업").performTextInput("Write it 고쳐 주세요")
+        settle()
+        rule.onNodeWithContentDescription("시작").performClick()
+        until("the request") { shows("허용") }
+        picture("change-asked")
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("허용").performTouchInput { click() }
+        until("the end of the turn") { shows("1개 파일 변경됨") }
+        rule.onNodeWithText("1개 파일 변경됨").performScrollTo().performClick()
+        until("the file") { shows("설계 문서.md") }
+        rule.onNodeWithText("설계 문서.md").performClick()
+        until("its lines") { shows("# 새 설계") }
+        picture("changes-turn")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        until("the conversation") { offers("더 보기") }
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("변경 사항").performClick()
+        until("the project") { shows("main") && shows("설계 문서.md") }
+        rule.onNodeWithText("설계 문서.md").performClick()
+        until("its lines there") { shows("# 새 설계") }
+        picture("changes-project")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        rule.onNodeWithText("1개 파일 변경됨").performScrollTo().performClick()
+        settle()
+        rule.onNodeWithText("되돌리기").performClick()
+        until("the way there again") { shows("다시 적용") }
+        picture("changes-undone")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("변경 사항").performClick()
+        until("nothing that is left of it") { shows("변경 사항 없음") }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        settle()
+        goBack()
+        aim()
+        // From the new conversation to the one that it came from, and from there to the list.
+        repeat(2) {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            settle()
+        }
+        until("the list again") { rule.onAllNodesWithContentDescription("설정").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    /** The message is written once more, and the file changed again. Then the conversation goes back to it with the file, and goes on in a new one. */
+    private fun goBack() {
+        val words = "Write it 고쳐 주세요"
+        val ref = (app.going.value as? Place.Talk)?.ref ?: app.cores.computers.value.single().sessions.maxBy { it.activeAt }.ref
+        val field = { app.drafts.message(ref) }
+        val said = { app.cores.conversation(ref).value.rows.count { (it.content as? Content.Person)?.text == words } }
+        writeAgain(words) { said() == 2 }
+        rule.onAllNodesWithText(words).onLast().performScrollTo().performClick()
+        until("what can be done with it") { shows("메시지 수정") }
+        rule.onNodeWithText("메시지 수정").performClick()
+        until("the question") { shows("파일까지 되돌리기") }
+        picture("back-asked")
+        assertTrue("it says which file", shows("설계 문서.md"))
+        rule.onNodeWithText("파일까지 되돌리기").performClick()
+        until("the words in the field") { field().text.toString() == words && said() == 1 }
+        picture("back-gone")
+        rule.onNode(hasText(words) and hasClickAction() and hasSetTextAction().not()).performScrollTo().performClick()
+        until("what can be done with the first") { shows("여기서부터 새 작업으로 이어가기") }
+        rule.onNodeWithText("여기서부터 새 작업으로 이어가기").performClick()
+        until("the new one") { app.cores.computers.value.single().sessions.any { it.ref != ref && app.drafts.message(it.ref).text.toString() == words } }
+        settle()
+        assertEquals("the other one stays as it is", 1, said())
+        picture("branched")
+    }
+
+    private fun writeAgain(words: String, there: () -> Boolean) {
+        rule.onNode(hasSetTextAction()).performTextInput(words)
+        settle()
+        rule.onNodeWithContentDescription("보내기").performClick()
+        until("the message") { there() }
+        until("the request") { shows("허용") }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        settle()
+        rule.onNodeWithText("허용").performTouchInput { click() }
+        until("the end of the turn") { app.cores.computers.value.single().sessions.none { it.working } }
+        settle()
+    }
+
+    /** It works towards a goal, turn after turn, until the person has it rest. */
+    private fun aim() {
+        rule.onNodeWithContentDescription("더 보기").performClick()
+        settle()
+        rule.onNodeWithText("목표 설정").performClick()
+        settle()
+        rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("모든 조각이 맞습니다")
+        settle()
+        picture("goal-form")
+        rule.onNodeWithText("목표 시작").performScrollTo().performClick()
+        until("its line") { shows("모든 조각이 맞습니다") && shows("진행 중") }
+        picture("goal-goes")
+        rule.onNodeWithText("모든 조각이 맞습니다", substring = true).performClick()
+        until("its sheet") { shows("일시 중지") }
+        rule.onNodeWithText("일시 중지").performClick()
+        until("that it rests") { shows("일시 중지됨") }
+        picture("goal-paused")
+        rule.onAllNodesWithText("목표 끝내기").onLast().performClick()
+        settle()
+        rule.onAllNodesWithText("목표 끝내기").onLast().performClick()
+        until("none") { !shows("모든 조각이 맞습니다") }
+        until("the end of its turns") { app.cores.computers.value.single().sessions.none { it.working } }
+    }
 
     /** The other model of the provider, and ultracode. */
     private fun choose() {

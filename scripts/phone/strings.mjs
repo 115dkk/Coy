@@ -216,13 +216,17 @@ const CORE = {
   core_hook_said: 'The hook said: {{said}}',
 };
 
-/** All settings keys go through this macro, including those used by the shared desktop tables. */
+/** The keys carried by Say come from both shared tables. */
 export function settingKeys() {
-  const source = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', 'settings', 'words.rs'), 'utf8');
+  return [...new Set([...keysOf('settings'), ...keysOf('rewind')])];
+}
+
+function keysOf(folder) {
+  const source = readFileSync(join(DESKTOP, 'crates', 'coy-presentation', 'src', folder, 'words.rs'), 'utf8');
   const table = between(source, 'keys! {', '\n}');
   const keys = literals(table);
   if (!keys.length || keys.length !== table.match(/=>/g)?.length || new Set(keys).size !== keys.length)
-    throw new Error('each setting needs one distinct catalog key');
+    throw new Error(`each entry in ${folder} needs one distinct catalog key`);
   return keys;
 }
 
@@ -344,10 +348,13 @@ export function files() {
     join(APP, 'app', 'src', 'main', 'kotlin', 'dev', 'dkk115', 'coy', 'words', 'CoreWords.kt'),
     kotlin(core, counts)
   );
-  const entries = settings.map(([key, name]) => {
-    if (counts.get(name)) throw new Error(`a setting must be a string, not a plural: ${key}`);
-    return `        ${JSON.stringify(key).replaceAll('$', '\\$')} to R.string.${name},`;
-  });
+  const entries = (plural) =>
+    settings
+      .filter(([, name]) => counts.get(name) === plural)
+      .map(
+        ([key, name]) =>
+          `        ${JSON.stringify(key).replaceAll('$', '\\$')} to R.${plural ? 'plurals' : 'string'}.${name},`
+      );
   out.set(
     join(APP, 'app', 'src', 'main', 'kotlin', 'dev', 'dkk115', 'coy', 'words', 'SettingWords.kt'),
     `// ${HEAD}
@@ -361,7 +368,13 @@ import dev.dkk115.coy.R
 // {{name}}, in first-occurrence order in the English key (not map order or translation order).
 internal val SETTINGS: Map<String, Int> =
     mapOf(
-${entries.join('\n')}
+${entries(false).join('\n')}
+    )
+
+// Pass given["count"] to getQuantityString as the quantity and the first argument.
+internal val COUNTED_SETTINGS: Map<String, Int> =
+    mapOf(
+${entries(true).join('\n')}
     )
 `
   );

@@ -2,6 +2,7 @@ package dev.dkk115.coy.ui.settings
 
 import android.Manifest
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -16,13 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dkk115.coy.BuildConfig
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.dev.DevDoor
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Link
+import dev.dkk115.coy.model.Net
 import dev.dkk115.coy.ui.Place
 import dev.dkk115.coy.ui.Places
 import dev.dkk115.coy.ui.parts.linkWords
@@ -51,6 +55,8 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
     val notes = rememberLeave(Manifest.permission.POST_NOTIFICATIONS) { noted = manager.areNotificationsEnabled() }
     val stays by app.keepsConnected.collectAsStateWithLifecycle()
     val asking by app.porter.asking.collectAsStateWithLifecycle()
+    val updating = rememberUpdating(app)
+    val updates = rememberUpdateActions(app)
     // The person may have been to the phone's settings for it.
     LifecycleResumeEffect(Unit) {
         lockable = app.gate.there()
@@ -91,9 +97,58 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
             stay = app::keepConnected,
             receiving = { places.go(Place.Receiving) },
             about = { places.go(Place.About) },
+            updates = updates,
         ),
         asking = asking,
+        updating = updating,
     )
+}
+
+@Composable
+internal fun AboutRoute(app: CoyApp, places: Places) {
+    AboutScreen(
+        versionWords(),
+        { places.go(Place.License(it)) },
+        places::back,
+        knock = DevDoor.knock(),
+        updating = rememberUpdating(app),
+        updates = rememberUpdateActions(app),
+    )
+}
+
+/** Null in an app that was built by hand: nobody publishes a next version of that. */
+@Composable
+private fun rememberUpdating(app: CoyApp): Updating? {
+    if (!app.updates.possible) return null
+    val state by app.updates.state.collectAsStateWithLifecycle()
+    val asked by app.updates.asked.collectAsStateWithLifecycle()
+    val looks by app.updates.looks.collectAsStateWithLifecycle()
+    val passing by app.porter.passing.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    val now = rememberNow(everyMs = 10_000)
+    return Updating(state, asked?.let { resources.moment(it, now) }, looks, passing.net == Net.Metered)
+}
+
+@Composable
+private fun rememberUpdateActions(app: CoyApp): UpdateActions {
+    val context = LocalContext.current
+    return remember(app, context) {
+        // A phone may have no app for a page of the web, or no such page of its settings.
+        fun away(intent: Intent) {
+            try {
+                context.startActivity(intent)
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        UpdateActions(
+            ask = app.updates::ask,
+            take = app.updates::take,
+            stop = app.updates::stop,
+            leave = { away(app.updates.leave()) },
+            looks = app.updates::looks,
+            page = { away(Intent(Intent.ACTION_VIEW, "https://github.com/115dkk/Coy/releases/tag/v${it.version}".toUri())) },
+        )
+    }
 }
 
 @Composable

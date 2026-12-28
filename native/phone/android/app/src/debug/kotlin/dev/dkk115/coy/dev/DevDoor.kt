@@ -21,6 +21,13 @@ object DevDoor {
 
     private fun kept(context: Context) = context.getSharedPreferences("dev", Context.MODE_PRIVATE)
 
+    fun releases(context: Context) = context.getSharedPreferences("lab", Context.MODE_PRIVATE).getString("releases", null)
+
+    /** The next process reads this before the app looks for the first time. */
+    fun releases(context: Context, address: String) {
+        context.getSharedPreferences("lab", Context.MODE_PRIVATE).edit(commit = true) { putString("releases", address.ifBlank { null }) }
+    }
+
     fun endpoint(context: Context): Endpoint? = with(kept(context)) {
         getString("token", null)?.let { Endpoint(getString("name", null) ?: "PC", getInt("port", 0), it, getString("version", null).orEmpty()) }
     }

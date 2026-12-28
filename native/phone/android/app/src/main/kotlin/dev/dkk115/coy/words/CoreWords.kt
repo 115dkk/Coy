@@ -107,7 +107,7 @@ internal val OF_TOOL: Map<String, Int> =
         "call_tool" to R.string.core_call_tool,
         "cwd" to R.string.core_session_management,
         "github" to R.string.core_github,
-        "goal" to R.string.core_goal,
+        "goal" to R.string.goal,
         "list_mcp_resource_templates" to R.string.core_mcp_template_listing,
         "list_mcp_resources" to R.string.core_mcp_resource_listing,
         "media" to R.string.core_media,

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- For the core alone: no other part of the app speaks to anything. -->
+    <!-- The core speaks to the computers and the app looks for releases on GitHub. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- From Android 17 on, for the computers of the same network. -->
@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!-- Without it Android does not show its installer for an app that has come from the computer. The person still has to allow it there. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- After a press to update Coy itself, Android may install it without asking again. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- For whoever wants to stay connected at all times. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- For the lock on the app. -->
@@ -88,6 +90,9 @@
             android:exported="false" />
         <receiver
             android:name=".telling.FilesReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".update.InstallReceiver"
             android:exported="false" />
         <!-- Only the system can send these. -->
         <receiver

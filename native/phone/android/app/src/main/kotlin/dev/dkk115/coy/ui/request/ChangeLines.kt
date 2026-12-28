@@ -12,9 +12,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -23,7 +25,6 @@ import dev.dkk115.coy.model.Change
 import dev.dkk115.coy.model.ChangedLine
 import dev.dkk115.coy.model.LineKind
 import dev.dkk115.coy.ui.parts.breaking
-import dev.dkk115.coy.ui.parts.withText
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -53,6 +54,14 @@ internal fun LazyListScope.change(change: Change, column: Modifier) {
 
 private val ROUND = 10.dp
 
+/** How wide a digit of the code font is, of its size, and a little more. */
+private const val DIGIT = 0.62f
+
+/** Room for a number: one that is cut names another line. The size is taken first, for the phone enlarges small letters more than large ones. */
+@Composable
+@ReadOnlyComposable
+private fun digitsWide(digits: Int) = with(LocalDensity.current) { Type.code.fontSize.toDp() } * DIGIT * digits.toFloat()
+
 @Composable
 private fun Line(line: ChangedLine, digits: Int, modifier: Modifier) {
     val colors = Coy.colors
@@ -67,7 +76,7 @@ private fun Line(line: ChangedLine, digits: Int, modifier: Modifier) {
         if (digits > 0) {
             Text(
                 line.number?.toString().orEmpty(),
-                Modifier.width((digits * 8).dp.withText()),
+                Modifier.width(digitsWide(digits)),
                 colors.muted,
                 style = Type.code,
                 textAlign = TextAlign.End,

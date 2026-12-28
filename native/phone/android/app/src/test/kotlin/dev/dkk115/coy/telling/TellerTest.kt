@@ -84,7 +84,7 @@ class TellerTest {
         true,
     )
 
-    private fun end(ending: Ending, failure: Failure? = null) = RowItem("e", null, RowContent.TurnEnd(ending, 5u, null, 0u, failure))
+    private fun end(ending: Ending, failure: Failure? = null) = RowItem("e", null, RowContent.TurnEnd(ending, 5u, null, null, failure))
 
     @Test
     fun `a request is told once, and goes away when it is settled elsewhere`() = runTest {
@@ -165,7 +165,7 @@ class TellerTest {
         teller(shelf)
         told(works(true, first = true))
         told(works(false))
-        val before = arrayOf(reply("1", "Done before"), RowItem("d", null, RowContent.TurnEnd(Ending.DONE, 5u, null, 0u, null)), person("2", "And now?"))
+        val before = arrayOf(reply("1", "Done before"), RowItem("d", null, RowContent.TurnEnd(Ending.DONE, 5u, null, null, null)), person("2", "And now?"))
         told(PhoneUpdate.Conversation("a", listOf(rowsAt(0, 0, *before)), state()))
         assertTrue(shelf.notes.isEmpty())
         told(PhoneUpdate.Conversation("a", listOf(rowsAt(3, 0, stopped("e", until = 9_000))), state(goesOnAt = 9_000)))

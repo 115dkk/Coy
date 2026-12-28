@@ -8,6 +8,7 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
@@ -20,6 +21,7 @@ import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.SettingsAnswer
+import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import kotlinx.coroutines.CancellationException
@@ -43,7 +45,18 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.Back as ModelBack
+import dev.dkk115.coy.model.Branch as ModelBranch
+import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
+import dev.dkk115.coy.model.GoalAct as ModelGoalAct
+import dev.dkk115.coy.model.GoingBack as ModelGoingBack
+import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.SettingChange as Change
+import dev.dkk115.coy.model.SkillName as ModelSkillName
+import dev.dkk115.coy.model.UndoTold as ModelUndoTold
+import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -723,6 +736,56 @@ class Cores(
     suspend fun archive(ref: SessionRef) = asking { connection(ref.computer).archive(ref.session) }
 
     suspend fun unarchive(ref: SessionRef) = asking { connection(ref.computer).unarchive(ref.session) }
+
+    /** All tasks of a computer, archived ones among them, the newest first; those after [after]. */
+    suspend fun every(computer: String, after: String?): Shelf = asking { connection(computer).allSessions(after).toModel(computer) }
+
+    /** Archived tasks of a computer, the newest first; those after [after]. */
+    suspend fun archived(computer: String, after: String?): Shelf = asking { connection(computer).archivedSessions(after).toModel(computer) }
+
+    /** Tasks of a computer in which [words] were said, the best first. */
+    suspend fun search(computer: String, words: String): List<FoundTask> = asking { connection(computer).search(words).map { it.toModel(computer) } }
+
+    /** Sets a goal where there is none, or changes the one there is, for [minutes] at most. */
+    suspend fun setGoal(ref: SessionRef, words: String, minutes: Int?) = asking { connection(ref.computer).setGoal(ref.session, words, minutes?.toUInt()) }
+
+    suspend fun controlGoal(ref: SessionRef, act: ModelGoalAct) = asking { connection(ref.computer).controlGoal(ref.session, act.toCore()) }
+
+    /** What going back to the message of a row would take along. */
+    suspend fun outlook(ref: SessionRef, message: String): ModelGoingBack = asking { connection(ref.computer).outlook(ref.session, message).toModel() }
+
+    suspend fun goBack(ref: SessionRef, back: ModelBack): ModelWentBack = asking { connection(ref.computer).goBack(ref.session, back.toCore()).toModel() }
+
+    /** Goes on with an undo that waits for the person, or gives it up. */
+    suspend fun settleUndo(ref: SessionRef, operation: String, goOn: Boolean): ModelWentBack =
+        asking { connection(ref.computer).settleUndo(ref.session, operation, goOn).toModel() }
+
+    /** A new conversation with what was said before the message. This one stays as it is. */
+    suspend fun branchOff(ref: SessionRef, message: String): ModelBranch =
+        asking { connection(ref.computer).branchOff(ref.session, message).toModel(ref.computer) }
+
+    /** What has changed in the project of [ref] since its last commit; null without a project, and where it is no repository. */
+    suspend fun projectChanges(ref: SessionRef): ModelProjectChanges? = asking { connection(ref.computer).projectChanges(ref.session)?.toModel() }
+
+    /** The lines that have changed in the file at [path]; null where they cannot be shown. */
+    suspend fun changeOf(of: ModelChangesOf, path: String): ModelChange? = asking { connection(of.ref.computer).changeOf(of.toCore(), path)?.toModel() }
+
+    /** Takes back what a turn did to files, or does it [again]. */
+    suspend fun undoChanges(ref: SessionRef, checkpoint: String, again: Boolean): ModelUndoTold =
+        asking { connection(ref.computer).undoChanges(ref.session, checkpoint, again).toModel() }
+
+    /** The skills that a message can name [here]. */
+    suspend fun skills(computer: String, here: ModelHere): List<ModelSkillName> = asking {
+        connection(computer).skillsHere(here.toCore()).map { ModelSkillName(it.name, it.about, it.plugin) }
+    }
+
+    /** Files and folders of the project [here] whose names answer [words], the best first. */
+    suspend fun projectFiles(computer: String, here: ModelHere, words: String): List<String> = asking { connection(computer).filesHere(here.toCore(), words) }
+
+    suspend fun rename(ref: SessionRef, title: String) = asking { connection(ref.computer).renameConversation(ref.session, title) }
+
+    /** Puts a summary in place of what was said so far, at the end of the turn if one runs. */
+    suspend fun compact(ref: SessionRef) = asking { connection(ref.computer).compact(ref.session) }
 
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 

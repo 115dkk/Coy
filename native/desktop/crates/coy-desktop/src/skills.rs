@@ -894,6 +894,17 @@ mod tests {
         assert_ne!(ko.t(changed), changed);
     }
 
+    /// Upstream adds skills. One without words would stand in the lists in English, as it is described to the model.
+    #[allow(clippy::disallowed_methods, reason = "a test may read files")]
+    #[test]
+    fn every_skill_that_coy_brings_has_words() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/defaults/skills");
+        let names: Vec<_> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        assert!(names.iter().any(|name| name == "pdf"));
+        let without: Vec<_> = names.iter().filter(|name| DESCRIPTIONS.iter().all(|(known, _)| known != name)).collect();
+        assert!(without.is_empty(), "{without:?}");
+    }
+
     #[test]
     fn the_words_kept_in_tables_are_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
