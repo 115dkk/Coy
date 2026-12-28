@@ -9,6 +9,15 @@ mod windows;
 #[cfg(windows)]
 pub(crate) use windows::{Program, open};
 
+/// How often in a row the program may fail before the core listens by itself.
+const TRIES: u32 = 5;
+
+/// Whether the program is tried again after `error`. A home that this person cannot write to has none, and gets none by waiting.
+fn tries_again(error: &io::Error, failures: &mut u32) -> bool {
+    *failures += 1;
+    error.kind() != io::ErrorKind::PermissionDenied && *failures < TRIES
+}
+
 fn frame(input: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
     let mut header = [0; 3];
     input.read_exact(&mut header)?;
@@ -151,6 +160,14 @@ mod tests {
         for bad in [b"CPT2L\0\0".as_slice(), b"CPT1L\x01\0x", b"CPT1F\x04\0", b"CPT1S\0\0"] {
             assert!(matches!(greeting(&mut &bad[..], 80), Err(BindError::System(_))));
         }
+    }
+
+    #[test]
+    fn a_program_that_fails_is_tried_again_before_the_core_listens_itself() {
+        let (mut failures, busy) = (0, io::Error::from(io::ErrorKind::TimedOut));
+        let tried = std::iter::from_fn(|| tries_again(&busy, &mut failures).then_some(())).count();
+        assert_eq!(tried as u32, TRIES - 1);
+        assert!(!tries_again(&io::ErrorKind::PermissionDenied.into(), &mut 0), "a shared home without the program");
     }
 
     #[test]

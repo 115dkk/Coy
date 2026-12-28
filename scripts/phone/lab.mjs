@@ -406,8 +406,7 @@ async function lab(options) {
     assert.deepEqual([state.enabled, state.phones.length, state.phones[0].name], [true, 1, phone.name]);
     say(`   paired as ${state.phones[0].name} with ${onPhone}, typed at the PC`);
     if (installed) {
-      say(`   what Windows wrote down by itself: ${JSON.stringify(installed.rules())}`);
-      installed.allow();
+      await installed.allow(core);
       await installed.listens(core, port);
       say(`   the person has allowed ${installed.program}`);
     }
@@ -432,14 +431,14 @@ async function lab(options) {
     // As the desktop app does it. The app is still connected.
     await core.stop({ reason: 'userStop' });
     await files.whileAway();
-    const allowed = installed?.rules();
-    installed?.update();
+    await installed?.update();
     core = await start();
     await files.goOn(core);
     if (installed) {
       await installed.listens(core, port);
-      assert.deepEqual(installed.rules(), allowed, 'the rules of the firewall after the update');
-      say(`   the core came back as ${installed.version}, and the firewall has what it had`);
+      say(
+        `   the core came back as ${installed.version}, and phones may still come in: ${JSON.stringify(installed.rules())}`
+      );
     }
     await phone.readsAll();
 

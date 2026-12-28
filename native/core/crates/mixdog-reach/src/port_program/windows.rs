@@ -18,13 +18,23 @@ use crate::listen::{self, BindError, Source};
 
 const PORT: &str = "coy-port.exe";
 
-pub(crate) async fn open(io: DurabilityIo, addresses: &[IpAddr], port: u16) -> (Result<Source, BindError>, Option<PathBuf>) {
+/// `failures` counts how often in a row the program could not listen. The core listens by itself only when that has happened
+/// [`super::TRIES`] times: Windows takes the core of each version for a new program and asks, and whoever is away cannot answer.
+pub(crate) async fn open(io: DurabilityIo, addresses: &[IpAddr], port: u16, failures: &mut u32) -> (Result<Source, BindError>, Option<PathBuf>) {
     let mut image = None;
     match installed(io, &mut image, addresses, port).await {
-        Ok(Some(program)) => return (Ok(Source::Program(program)), image),
+        Ok(Some(program)) => {
+            *failures = 0;
+            return (Ok(Source::Program(program)), image);
+        }
         Ok(None) => (),
         Err(error @ BindError::Taken(_)) => return (Err(error), None),
-        Err(BindError::System(error)) => tracing::warn!(%error, "coy-port could not listen; the core will listen itself"),
+        Err(BindError::System(error)) => {
+            if super::tries_again(&error, failures) {
+                return (Err(BindError::System(error)), None);
+            }
+            tracing::warn!(%error, "coy-port could not listen; the core will listen itself");
+        }
     }
     (listen::bind(addresses, port).map(Source::Here), image)
 }

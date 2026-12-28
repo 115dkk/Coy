@@ -1174,6 +1174,8 @@ async fn keep_noting(inner: Arc<Inner>) {
 async fn keep_listening(inner: Arc<Inner>) {
     let mut wants = inner.want.subscribe();
     let mut identity = None;
+    #[cfg(windows)]
+    let mut failures = 0;
     #[cfg(feature = "test-support")]
     let mut end_first = inner.options.end_first_listener;
     let hear = |of: Want, host: Option<KeyDigest>, listener: Listener| {
@@ -1190,7 +1192,13 @@ async fn keep_listening(inner: Arc<Inner>) {
         };
         let opened = tokio::select! {
             () = inner.stop.cancelled() => break,
-            opened = open(&inner, &mut identity, port) => opened,
+            opened = open(
+                &inner,
+                &mut identity,
+                port,
+                #[cfg(windows)]
+                &mut failures,
+            ) => opened,
         };
         let (reason, detail) = match opened {
             Ok(Opened {
@@ -1274,7 +1282,12 @@ struct Opened {
 }
 
 /// This PC's key, kept in `identity` once it is there, and the port.
-async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, port: u16) -> Result<Opened, (ListenerFailure, String)> {
+async fn open(
+    inner: &Arc<Inner>,
+    identity: &mut Option<(KeyDigest, Arc<Tls>)>,
+    port: u16,
+    #[cfg(windows)] failures: &mut u32,
+) -> Result<Opened, (ListenerFailure, String)> {
     let (host, tls) = match identity {
         Some((host, tls)) => (*host, Arc::clone(tls)),
         None => {
@@ -1305,7 +1318,7 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
         }
     };
     #[cfg(windows)]
-    let (source, image) = crate::port_program::open(inner.io, &inner.options.bind, port).await;
+    let (source, image) = crate::port_program::open(inner.io, &inner.options.bind, port, failures).await;
     #[cfg(not(windows))]
     let source = listen::bind(&inner.options.bind, port).map(listen::Source::Here);
     let source = source.map_err(|error| {

@@ -40,8 +40,9 @@ export class Installed {
     mkdirSync(join(home, 'versions'), { recursive: true });
     writeFileSync(join(home, 'state.json'), JSON.stringify({ current: OLDER }));
     renameSync(bundle, join(home, 'versions', OLDER));
-    // A Windows Server does not ask by itself.
-    ask('Set-NetFirewallProfile -All -NotifyOnListen True');
+    // As on a person's computer: what no rule allows does not come in. Without a firewall everything would count as allowed. No question
+    // is wanted here, since it would lie over the desktop that the lab looks at.
+    ask('Set-NetFirewallProfile -All -Enabled True -DefaultInboundAction Block -NotifyOnListen False');
     return new Installed(home);
   }
 
@@ -65,8 +66,9 @@ export class Installed {
     return ask(`ConvertTo-Json @(${found})`, { LAB_HOME: this.home });
   }
 
-  /** The person says yes to Windows, for the program that listens. What Windows has written down by itself until then goes. */
-  allow() {
+  /** The person says yes to Windows, for the program that listens. Until then the core has to hear that nobody may come in. */
+  async allow(core) {
+    await this.hears(core, 'blocked');
     for (const { name } of this.rules()) ask('Remove-NetFirewallRule -Name $env:LAB_RULE', { LAB_RULE: name });
     ask(
       'New-NetFirewallRule -DisplayName Coy -Direction Inbound -Action Allow -Protocol TCP -Program $env:LAB_PROGRAM | Out-Null',
@@ -76,11 +78,20 @@ export class Installed {
     );
   }
 
-  /** The next version comes, with a program for the port that is another file. The core has to be stopped. */
-  update() {
+  /** The next version comes, with a program for the port that is another file. The core has to be stopped. What it had started may end a
+   *  moment after it, and Windows moves no folder that a program runs from. */
+  async update() {
     const before = this.core;
     this.version = NEWER;
-    renameSync(dirname(before), dirname(this.core));
+    await until('the folder of the version before', () => {
+      try {
+        renameSync(dirname(before), dirname(this.core));
+        return true;
+      } catch (error) {
+        if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+        return false;
+      }
+    });
     appendFileSync(join(this.core, PORT), 'another build');
     writeFileSync(join(this.home, 'state.json'), JSON.stringify({ current: NEWER, previous: OLDER }));
   }
@@ -92,9 +103,14 @@ export class Installed {
       readFileSync(this.program).equals(readFileSync(join(this.core, PORT))),
       `${basename(this.program)} is the one of ${this.version}`
     );
-    await until('the word of the firewall that phones may come in', async () => {
+    await this.hears(core, 'allowed');
+  }
+
+  /** What the core has heard from the firewall about the program that listens. */
+  hears(core, word) {
+    return until(`the word of the firewall that phones are ${word}`, async () => {
       const { listener } = await core.call('reach/read', {});
-      return listener.firewall === 'allowed';
+      return listener.firewall === word;
     });
   }
 }
