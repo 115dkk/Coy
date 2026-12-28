@@ -370,6 +370,9 @@ pub struct ConversationState {
     /// When the core goes on by itself with a turn that a limit has stopped (epoch ms).
     #[uniffi(default = None)]
     pub goes_on_at: Option<i64>,
+    /// None where nothing was sent or the core said nothing about the cache.
+    #[uniffi(default = None)]
+    pub cache: Option<CacheView>,
 }
 
 /// The ways on at the end of a conversation, for the row that says why it has stopped.
@@ -424,6 +427,99 @@ impl From<core::Refused> for NoWay {
             core::Refused::CannotBePlanned => Self::NotPlanned,
             core::Refused::Model => Self::Model,
         }
+    }
+}
+
+/// Time is counted on the phone. All moments are milliseconds since the Unix epoch.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CacheView {
+    pub ends_at: Option<i64>,
+    /// The route declares the lifetime; no usage proved it.
+    pub about: bool,
+    pub gone: Option<CacheGone>,
+    /// The provider names no lifetime.
+    pub open: bool,
+    pub keeps: Option<CacheKeeps>,
+    /// Once the cache is gone, even if that happens without another update.
+    pub next: Option<CacheNext>,
+    /// Tokens sent anew on a miss, as written, where there is enough to save.
+    pub again: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheGone {
+    Expired,
+    Rewritten,
+    Provider,
+    Model,
+    Account,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheKeeps {
+    Refresh { at: i64 },
+    Summary { at: i64 },
+    Ready,
+    Stopped { why: CacheStopped, done: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheStopped {
+    Off,
+    Provider,
+    Most,
+    Quota,
+    Late,
+    Missed,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheNext {
+    HeadEdits,
+    Summary,
+    Held,
+    Whole,
+    AsIs,
+}
+
+impl CacheView {
+    fn of(state: &core::ConversationState) -> Option<Self> {
+        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, Keeps, Next, WORTH_TOKENS};
+        let cache = Cache::of(state.cache.as_ref()?);
+        let used = state.context.as_ref().map_or(0, |context| context.used.used);
+        let gone = cache.gone.map(|why| match why {
+            CacheGoneWhy::Expired => CacheGone::Expired,
+            CacheGoneWhy::Rewritten => CacheGone::Rewritten,
+            CacheGoneWhy::Provider => CacheGone::Provider,
+            CacheGoneWhy::Model => CacheGone::Model,
+            CacheGoneWhy::Account => CacheGone::Account,
+        });
+        let stopped = |why| match why {
+            CacheKeepStopped::Off => CacheStopped::Off,
+            CacheKeepStopped::Provider => CacheStopped::Provider,
+            CacheKeepStopped::Most => CacheStopped::Most,
+            CacheKeepStopped::Quota => CacheStopped::Quota,
+            CacheKeepStopped::Late => CacheStopped::Late,
+            CacheKeepStopped::Missed => CacheStopped::Missed,
+            CacheKeepStopped::Failed => CacheStopped::Failed,
+        };
+        let keeps = cache.keeps.map(|keep| match keep {
+            Keeps::Refresh { at } => CacheKeeps::Refresh { at },
+            Keeps::Summary { at } => CacheKeeps::Summary { at },
+            Keeps::Ready => CacheKeeps::Ready,
+            Keeps::Stopped { why, done } => CacheKeeps::Stopped { why: stopped(why), done },
+        });
+        let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
+        let next = next.map(|next| match next {
+            Next::HeadEdits => CacheNext::HeadEdits,
+            Next::Summary => CacheNext::Summary,
+            Next::Held => CacheNext::Held,
+            Next::Whole => CacheNext::Whole,
+            Next::AsIs => CacheNext::AsIs,
+        });
+        let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
+        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, next, again })
     }
 }
 
@@ -1096,6 +1192,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
     fn from(state: Box<core::ConversationState>) -> Self {
         let doing =
             |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
+        let cache = CacheView::of(&state);
         let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {
             goal: state.goal.map(Into::into),
@@ -1110,6 +1207,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             ultracode: state.ultracode,
             runs: state.runs.into_iter().map(Into::into).collect(),
             context: state.context.map(Into::into),
+            cache,
             plan: state.plan.map(Into::into),
             steps: state.steps.map(Into::into),
             ways_on: state.ways_on.map(Into::into),

@@ -3,6 +3,7 @@
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use coy_presentation::cache::PromptCacheSettings;
 use coy_presentation::limits::{self, Amount, Holds, Limits, NEARLY_USED_UP, Span};
 use coy_presentation::models::ModelChoice;
 use coy_presentation::{ContextUse, Route};
@@ -82,6 +83,9 @@ pub(crate) struct Known {
     asked: Option<Instant>,
     models: Vec<ModelChoice>,
     compacts: Option<bool>,
+    pub cache_settings: Option<PromptCacheSettings>,
+    /// A late answer must not undo a write or a read on a new connection.
+    pub cache_read: u64,
 }
 
 /// Epoch ms.

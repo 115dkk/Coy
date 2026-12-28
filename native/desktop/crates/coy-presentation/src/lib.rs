@@ -4,6 +4,7 @@
 //! then `open` the threads of interest. A foreground reader can await `ChangeReceiver::recv` on any executor.
 
 pub mod asking;
+pub mod cache;
 mod changes;
 mod context_edit;
 mod diff;

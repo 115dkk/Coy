@@ -41,9 +41,9 @@ pub struct HookConfig {
     pub standard: bool,
     pub disabled: bool,
     pub events: HookEvents,
-    /// The last applicable switch wins. A plugin kept for other models cannot switch off this model's hooks.
-    switches: Vec<(Option<String>, bool)>,
     pub(super) legacy_rules: Vec<(Option<String>, Value)>,
+    /// Those of the folder, while the files are read. They go behind the others.
+    folder_rules: Vec<(Option<String>, Value)>,
     /// `(file, problem)` in words that quote nothing of the file, reported once when the configuration is (re)parsed: a
     /// status or a `hook:error` shown outside the hook bus never carries the file's text, a credential in it included.
     pub problems: Vec<(PathBuf, FileProblem)>,
@@ -65,13 +65,6 @@ pub enum FileProblem {
 }
 
 impl HookConfig {
-    pub(super) fn disabled_for(&self, common: &super::HookCommon) -> bool {
-        if common.other_models_plugins.is_empty() {
-            return self.disabled;
-        }
-        self.switches.iter().rev().find(|(id, _)| common.has_plugin(id.as_ref())).is_some_and(|(_, off)| *off)
-    }
-
     fn unread(&mut self, path: &Path, unreadable: Unreadable) {
         let shown = match unreadable {
             Unreadable::Damaged(damage) => damage.shown,
@@ -471,9 +464,10 @@ fn read_in_place_fast(path: &Path) -> Result<Option<Value>, Unreadable> {
 }
 
 fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Value) {
-    if parsed.get("disableAllHooks").is_some() {
-        config.disabled = parsed.get("disableAllHooks") == Some(&Value::Bool(true));
-        config.switches.push((entry.plugin_id.clone(), config.disabled));
+    // Whether hooks run at all is the person's to say, and that of a folder they have said yes to. A plugin or a repository that was just
+    // cloned would take the person's own guards away with it.
+    if let Some(off) = parsed.get("disableAllHooks").filter(|_| !entry.untrusted && entry.source_type != SourceType::Plugin) {
+        config.disabled = *off == Value::Bool(true);
     }
     let report = config_report(parsed);
     if report.standard {
@@ -486,7 +480,16 @@ fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Valu
         if rules.is_empty() && !report.invalid_events.is_empty() {
             config.partial(&entry.path, format!("no usable hooks: {} malformed event(s) under \"hooks\"", report.invalid_events.len()));
         }
-        config.legacy_rules.extend(rules.into_iter().map(|rule| (entry.plugin_id.clone(), rule)));
+        // They allow, refuse and change calls. Only a folder that the person has said yes to does that.
+        if entry.untrusted {
+            if !rules.is_empty() {
+                config.partial(&entry.path, format!("{} rule(s) of a folder that is not trusted left out", rules.len()));
+            }
+            return;
+        }
+        // The first rule that fits decides. An "allow" of a folder must not come before a "deny" of the person or of a plugin.
+        let rules = rules.into_iter().map(|rule| (entry.plugin_id.clone(), rule));
+        if entry.source_type == SourceType::Project { config.folder_rules.extend(rules) } else { config.legacy_rules.extend(rules) }
     }
 }
 
@@ -638,6 +641,8 @@ fn load_entries<R: LoadReads>(
         })
     };
     config.fallback_rules = fallback.unwrap_or_default();
+    let folder = std::mem::take(&mut config.folder_rules);
+    config.legacy_rules.extend(folder);
     config.standard = !config.events.is_empty();
     config.key = if cacheable { key } else { String::new() };
     Ok(Loaded { config: Arc::new(config), project_exists, fresh: true })
