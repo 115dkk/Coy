@@ -36,9 +36,9 @@ pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowIt
 pub use types::{
     AmountKind, Answer, Asks, Became, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice, Closing,
     ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState, Here,
-    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate,
-    Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState,
-    SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
+    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork, Passage, PhoneFailure,
+    PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run,
+    RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -369,10 +369,11 @@ impl CoreConnection {
         run(async move { connection.files_here(&place.into(), &words).await }).await
     }
 
-    /// Puts a summary in place of what was said so far, at the end of the turn if one runs.
-    pub async fn compact(&self, session: String) -> Result<(), PhoneFailure> {
+    /// Puts a summary in place of what was said so far, at the end of the turn if one runs. Without one it comes back once that is done, which
+    /// can take minutes, and says when it failed.
+    pub async fn compact(&self, session: String) -> Result<Option<NotCompacted>, PhoneFailure> {
         let connection = self.connection.clone();
-        run(async move { connection.compact(&session).await }).await
+        Ok(run(async move { connection.compact(&session).await }).await?.map(|failed| NotCompacted { why: failed.why }))
     }
 
     /// Names a conversation. A blank name changes nothing.

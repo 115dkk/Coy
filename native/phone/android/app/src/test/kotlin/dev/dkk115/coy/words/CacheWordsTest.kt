@@ -68,16 +68,28 @@ class CacheWordsTest {
         assertEquals("Coy is refreshing it.", below(Cache.Keeps.Refresh(now)))
         assertEquals("Coy is writing a summary.", below(Cache.Keeps.Summary(now - 5)))
         assertEquals("A summary is ready. It is used only if you come back after the end.", below(Cache.Keeps.Ready))
-        assertEquals("the person knows", "", below(Cache.Keeps.Stopped(Cache.Stop.Off, 19)))
-        assertEquals("Refreshes so far: 19. Another one would cost more than it saves.", below(Cache.Keeps.Stopped(Cache.Stop.Most, 19)))
-        val others = (Cache.Stop.entries - Cache.Stop.Off).map { below(Cache.Keeps.Stopped(it, 19)) }
+        assertEquals("the person knows", "", below(Cache.Keeps.Stopped(Cache.Stop.Off)))
+        assertEquals("Another one would cost more than it saves.", below(Cache.Keeps.Stopped(Cache.Stop.Most)))
+        val others = (Cache.Stop.entries - Cache.Stop.Off).map { below(Cache.Keeps.Stopped(it)) }
         assertTrue("$others", others.all { it.isNotEmpty() } && others.distinct().size == others.size)
+    }
+
+    @Test
+    fun `it says how often it was refreshed`() {
+        val warm = live(600_000, Cache.Keeps.Refresh(now + 9 * minute)).copy(refreshed = 3)
+        assertEquals("Coy refreshes it at 14:41. Refreshes so far: 3.", said(warm).second)
+        assertEquals("14:41에 캐시를 갱신합니다. 지금까지 캐시를 3회 갱신했습니다.", said(warm, "ko-rKR").second)
+        val most = live(600_000, Cache.Keeps.Stopped(Cache.Stop.Most)).copy(refreshed = 19)
+        assertEquals("Refreshes so far: 19. Another one would cost more than it saves.", said(most).second)
+        val ended = most.copy(endsAt = now - minute, next = Cache.Next.Whole)
+        assertEquals("Your next message sends the whole conversation again. Refreshes so far: 19.", said(ended).second)
+        assertEquals("Refreshes so far: 1.", said(live(600_000).copy(refreshed = 1)).second)
     }
 
     @Test
     fun `what the next message meets is said once the cache is gone`() {
         val whole = "Your next message sends the whole conversation again."
-        val ended = live(-minute, Cache.Keeps.Stopped(Cache.Stop.Most, 19))
+        val ended = live(-minute, Cache.Keeps.Stopped(Cache.Stop.Most))
         assertEquals("ended at 14:31" to "", said(ended))
         assertEquals("ended at 14:31" to whole, said(ended.copy(next = Cache.Next.Whole)))
         val next = Cache.Next.entries.map { said(ended.copy(next = it)).second }

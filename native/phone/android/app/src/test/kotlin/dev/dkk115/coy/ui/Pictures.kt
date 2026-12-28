@@ -51,6 +51,7 @@ import dev.dkk115.coy.model.Home
 import dev.dkk115.coy.model.ModelsRead
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Reading
+import dev.dkk115.coy.model.Uncompacted
 import dev.dkk115.coy.store.Passing
 import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
@@ -443,6 +444,8 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-damaged" to noted(BookTrouble.Damaged) { calm() },
                 "talk-done" to talk { talkDone() },
                 "talk-working" to talk { talkWorking() },
+                "talk-compacting" to talk { talkCompacting() },
+                "talk-uncompacted" to talk { talkDone().copy(usage = UsageAsked(uncompacted = Uncompacted("Overloaded: try again in a moment."))) },
                 "steps" to talk { talkSteps() },
                 "steps-typing" to typing("OK") { talkSteps() },
                 "steps-long" to talk { talkStepsLong() },
@@ -561,11 +564,15 @@ class Pictures(private val name: String, private val held: Held) {
                         asked = UsageAsked(asking = true),
                     ) { talkPlan().run { copy(conversation = conversation!!.let { it.copy(about = it.about!!.copy(plan = null)) }) } },
                 "usage-unread" to usage(asked = UsageAsked(unread = true)) { talkLow() },
-                "cache-warm" to usage { talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Refresh(inMinutes(36)))) },
+                "usage-compacting" to usage(asked = UsageAsked(compacts = true, compacting = true)) { talkPlan() },
+                "cache-warm" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Refresh(inMinutes(36)), refreshed = 3))
+                    },
                 "cache-last-minute" to
                     usage {
                         talkPlan().cached(
-                            Cache(inMinutes(0) + 47_000, about = true, keeps = Cache.Keeps.Stopped(Cache.Stop.Quota, 3)),
+                            Cache(inMinutes(0) + 47_000, about = true, keeps = Cache.Keeps.Stopped(Cache.Stop.Quota)),
                         )
                     },
                 "cache-ended" to usage { talkPlan().cached(cold.copy(endsAt = inMinutes(-25), next = Cache.Next.HeadEdits)) },

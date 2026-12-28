@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">未能刷新缓存。</string>
     <string name="cache_refresh_late">剩余时间不足，无法刷新缓存。</string>
     <string name="cache_refresh_missed">刷新时，提供商已不再保留该缓存。</string>
-    <string name="cache_refresh_most">已刷新次数：%1$s。再刷新一次的消耗会超过节省的用量。</string>
+    <string name="cache_refresh_most">再刷新一次的消耗会超过节省的用量。</string>
     <string name="cache_refresh_now">正在刷新缓存。</string>
     <string name="cache_refresh_provider">此提供商的缓存无法刷新。</string>
     <string name="cache_refresh_quota">不刷新缓存：用量接近上限，或剩余用量未知。</string>
+    <string name="cache_refreshed">已刷新次数：%1$s。</string>
     <string name="cache_rewritten">自上次回答以来，上下文已更改。</string>
     <string name="cache_summary">下一条消息将根据对话摘要继续。</string>
     <string name="cache_summary_at">Coy 将在 %1$s 编写摘要。</string>

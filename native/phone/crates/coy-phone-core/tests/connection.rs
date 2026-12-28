@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use coy_phone_core::presentation::compaction::NotCompacted;
 use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
     AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
@@ -1605,7 +1606,7 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
     let writes = tokio::spawn(async move {
         phone.rename("a", " \n ").await.unwrap();
         for refused in [false, true] {
-            for result in [phone.compact("a").await, phone.rename("b", "  New name\t").await] {
+            for result in [phone.compact("a").await.map(|failed| assert_eq!(failed, None)), phone.rename("b", "  New name\t").await] {
                 if refused {
                     assert_eq!(result, Err(PhoneError::Refused { code: Some("busy".into()), message: "Try later".into() }));
                 } else {
@@ -1633,6 +1634,33 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
         }
     }
     soon("both writes", writes).await.unwrap();
+}
+
+/// The core answers at the end, and one that failed as it does one that was done. The session's own status knows nothing of it.
+#[tokio::test]
+async fn a_compaction_is_work_until_it_ends_and_says_when_it_failed() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let error = "Compact failed on Anthropic OAuth claude: Overloaded";
+    for (at, answer, outcome) in [
+        (2, json!({ "changed": true }), None),
+        (4, json!({ "changed": false, "error": error }), Some(NotCompacted { why: Some("Overloaded".into()) })),
+        (6, json!({ "changed": false, "error": "Session \"a\" closed: runtime abort (reason=user-cancel)" }), None),
+    ] {
+        let compacting = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.compact("a").await }
+        });
+        let call = core.asked("thread/compact/start").await;
+        let status = json!({ "active": true, "verb": "Compacting conversation", "startedAt": 7, "mode": "compacting" });
+        core.tell("a", at, "thread/runtime/updated", json!({ "value": { "busy": false, "commandBusy": true, "commandStatus": status } }));
+        app.until("the compaction", |app| app.state.working).await;
+        assert!(app.state.activity.as_ref().unwrap().compacts() && !compacting.is_finished());
+        assert!(!phone.sessions().items[0].working, "nobody is told that a turn has ended");
+        core.tell("a", at + 1, "thread/runtime/updated", json!({ "value": { "busy": false, "commandBusy": false, "commandStatus": null } }));
+        core.answer(&call, answer);
+        assert_eq!(soon("its end", compacting).await.unwrap().unwrap(), outcome);
+        app.until("rest", |app| !app.state.working && app.state.activity.is_none()).await;
+    }
 }
 
 #[tokio::test]

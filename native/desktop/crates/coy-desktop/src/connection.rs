@@ -9,6 +9,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use coy_presentation::compaction::NotCompacted;
 use coy_presentation::{ChangeReceiver, PresentationModel};
 use mixdog_app_protocol::v1::HostCapabilities;
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
@@ -679,9 +680,11 @@ impl Core {
         Ok(answer["path"].as_str().unwrap_or_default().into())
     }
 
-    /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
-    pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<(), ClientError> {
-        client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await.map(drop)
+    /// `thread/compact/start`: puts a summary in place of what was said so far. While a turn runs, the core does it at its end. The answer
+    /// comes once it is done, and says why it is not.
+    pub async fn compact(client: Arc<Client>, thread_id: String) -> Result<Option<NotCompacted>, ClientError> {
+        let answer = client.call_raw("thread/compact/start", json!({ "threadId": thread_id }), CallOptions::default()).await?;
+        Ok(NotCompacted::read(&answer))
     }
 
     /// The compaction settings, after those that `changed` names were set.

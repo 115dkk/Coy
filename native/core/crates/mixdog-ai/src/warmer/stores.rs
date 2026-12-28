@@ -155,6 +155,8 @@ struct TouchState {
     books: Vec<(String, Value)>,
     /// What each session last sent, as Coy's status compares its next request with it (`crate::cache_keep`): `{ at, … }`.
     entries: Vec<(String, Value)>,
+    /// How often each session's entry was refreshed, over the session's whole life: a person is told of it.
+    refreshed: Vec<(String, u32)>,
 }
 
 /// How long what a session last sent is kept: past every lifetime a provider names, the entry is gone for its age alone.
@@ -207,6 +209,11 @@ impl TouchStore {
                 state.entries.push((id.clone(), entry.clone()));
             }
         }
+        for (id, count) in entries(stored.as_ref(), "refreshed") {
+            if let Some(count) = count.as_u64().filter(|count| *count > 0) {
+                state.refreshed.push((id.clone(), u32::try_from(count).unwrap_or(u32::MAX)));
+            }
+        }
         Ok(Self { state: Mutex::new(state), writer: Writer::spawn(path, io, log, "touch store"), now })
     }
 
@@ -223,6 +230,9 @@ impl TouchStore {
         let mut doc = json!({ "version": 1, "touches": touches, "warmUses": uses, "cacheTailBooks": books });
         if !state.entries.is_empty() {
             doc["entries"] = Value::Object(state.entries.iter().cloned().collect());
+        }
+        if !state.refreshed.is_empty() {
+            doc["refreshed"] = Value::Object(state.refreshed.iter().map(|(id, count)| (id.clone(), json!(count))).collect());
         }
         doc
     }
@@ -286,6 +296,30 @@ impl TouchStore {
             (None, None) => return,
         }
         self.changed(state);
+    }
+
+    /// How often the session's entry was refreshed, as long as the session is there.
+    pub fn refreshed(&self, session_id: &str) -> u32 {
+        lock(&self.state).refreshed.iter().find(|(id, _)| id == session_id).map_or(0, |(_, count)| *count)
+    }
+
+    /// A refresh of the session's entry has reached the provider. It is written with the touch that follows.
+    pub fn count_refresh(&self, session_id: &str) {
+        let mut state = lock(&self.state);
+        match state.refreshed.iter_mut().find(|(id, _)| id == session_id) {
+            Some((_, count)) => *count = count.saturating_add(1),
+            None => state.refreshed.push((session_id.to_owned(), 1)),
+        }
+    }
+
+    /// The session is deleted.
+    pub fn forget_refreshed(&self, session_id: &str) {
+        let mut state = lock(&self.state);
+        let before = state.refreshed.len();
+        state.refreshed.retain(|(id, _)| id != session_id);
+        if state.refreshed.len() != before {
+            self.changed(state);
+        }
     }
 
     /// Every session's last successful warm use.

@@ -903,10 +903,15 @@ class Shown(internal val korean: Boolean) {
             """,
         ).trimIndent()
 
-    fun talkDone(): Talk {
+    fun talkDone(): Talk = ended(state(working = false))
+
+    /** Nothing runs but a summary of what was said, which the person has asked for. */
+    fun talkCompacting(): Talk = ended(state(working = true, doing = Doing("compacting", NOW - 12_000, null, false, null)))
+
+    private fun ended(state: ConversationState): Talk {
         online()
         pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
-        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1", files = 2)), state(working = false))
+        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1", files = 2)), state)
     }
 
     fun talkWorking(): Talk {

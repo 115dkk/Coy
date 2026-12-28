@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">無法更新快取。</string>
     <string name="cache_refresh_late">剩餘時間不足，無法更新快取。</string>
     <string name="cache_refresh_missed">更新時，提供者已不再保留該快取。</string>
-    <string name="cache_refresh_most">已更新次數：%1$s。再更新一次的消耗會超過節省的用量。</string>
+    <string name="cache_refresh_most">再更新一次的消耗會超過節省的用量。</string>
     <string name="cache_refresh_now">正在更新快取。</string>
     <string name="cache_refresh_provider">此提供者的快取無法更新。</string>
     <string name="cache_refresh_quota">不更新快取：用量接近上限，或剩餘用量不明。</string>
+    <string name="cache_refreshed">已更新次數：%1$s。</string>
     <string name="cache_rewritten">自上次回答以來，上下文已變更。</string>
     <string name="cache_summary">下一則訊息將根據對話摘要繼續。</string>
     <string name="cache_summary_at">Coy 將在 %1$s 撰寫摘要。</string>

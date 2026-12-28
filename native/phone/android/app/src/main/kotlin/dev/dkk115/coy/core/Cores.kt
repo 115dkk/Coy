@@ -26,6 +26,7 @@ import dev.dkk115.coy.model.SideChat
 import dev.dkk115.coy.model.SideRefused
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
+import dev.dkk115.coy.model.Uncompacted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -936,8 +937,8 @@ class Cores(
 
     suspend fun rename(ref: SessionRef, title: String) = asking { connection(ref.computer).renameConversation(ref.session, title) }
 
-    /** Puts a summary in place of what was said so far, at the end of the turn if one runs. */
-    suspend fun compact(ref: SessionRef) = asking { connection(ref.computer).compact(ref.session) }
+    /** Puts a summary in place of what was said so far, at the end of the turn if one runs. It comes back at the end, and tells of a failure. */
+    suspend fun compact(ref: SessionRef): Uncompacted? = asking { connection(ref.computer).compact(ref.session)?.let { Uncompacted(it.why) } }
 
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 

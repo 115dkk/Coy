@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">Não foi possível renovar o cache.</string>
     <string name="cache_refresh_late">Não resta tempo suficiente para renovar o cache.</string>
     <string name="cache_refresh_missed">Na hora de renovar, o provedor já não tinha mais o cache.</string>
-    <string name="cache_refresh_most">Renovações até agora: %1$s. Mais uma custaria mais do que economiza.</string>
+    <string name="cache_refresh_most">Mais uma custaria mais do que economiza.</string>
     <string name="cache_refresh_now">O cache está sendo renovado.</string>
     <string name="cache_refresh_provider">O cache deste provedor não pode ser renovado.</string>
     <string name="cache_refresh_quota">O cache não é renovado: o limite de uso está próximo ou não é conhecido.</string>
+    <string name="cache_refreshed">Renovações até agora: %1$s.</string>
     <string name="cache_rewritten">O contexto mudou desde a última resposta.</string>
     <string name="cache_summary">Sua próxima mensagem continua a partir de um resumo da conversa.</string>
     <string name="cache_summary_at">O Coy escreve um resumo às %1$s.</string>

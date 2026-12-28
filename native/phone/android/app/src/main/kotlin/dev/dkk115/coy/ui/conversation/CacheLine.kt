@@ -98,7 +98,8 @@ internal fun CacheDetail(cache: Cache) {
 internal val Talk.cacheToTell: Cache?
     get() {
         val about = conversation?.takeIf { it.state == Reading.Open }?.about ?: return null
-        val quiet = asks.isEmpty() && hooks == null && about.waiting.isEmpty() && outgoing.all { it.state == Outgoing.State.Refused }
+        val quiet =
+            asks.isEmpty() && hooks == null && !usage.compacting && about.waiting.isEmpty() && outgoing.all { it.state == Outgoing.State.Refused }
         // Where the computer goes on by itself nobody is about to write, and the line that says so stands there.
         return about.cache?.takeIf { it.again != null && rests && quiet && about.goesOnAt == null && trouble == null && !returnsTell(undo, returns) }
     }

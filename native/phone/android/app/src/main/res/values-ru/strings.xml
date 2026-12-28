@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">Не удалось обновить кэш.</string>
     <string name="cache_refresh_late">Оставшегося времени не хватит, чтобы обновить кэш.</string>
     <string name="cache_refresh_missed">К моменту обновления у провайдера уже не было кэша.</string>
-    <string name="cache_refresh_most">Обновлений на данный момент: %1$s. Ещё одно обойдётся дороже, чем сэкономит.</string>
+    <string name="cache_refresh_most">Ещё одно обойдётся дороже, чем сэкономит.</string>
     <string name="cache_refresh_now">Кэш обновляется.</string>
     <string name="cache_refresh_provider">Кэш этого провайдера нельзя обновить.</string>
     <string name="cache_refresh_quota">Кэш не обновляется: лимит использования близок или неизвестен.</string>
+    <string name="cache_refreshed">Обновлений на данный момент: %1$s.</string>
     <string name="cache_rewritten">После последнего ответа контекст изменился.</string>
     <string name="cache_summary">Следующее сообщение продолжит беседу с кратким содержанием.</string>
     <string name="cache_summary_at">Coy составит краткое содержание в %1$s.</string>

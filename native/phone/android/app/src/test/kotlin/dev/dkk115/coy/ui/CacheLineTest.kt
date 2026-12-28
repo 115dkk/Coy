@@ -342,7 +342,7 @@ class CacheLineTest {
             assertTrue("no news came of it", stands())
         }
         // Where nothing is to be done any more there is nothing to wait for.
-        for (keeps in listOf(Cache.Keeps.Ready, Cache.Keeps.Stopped(Cache.Stop.Most, 19))) {
+        for (keeps in listOf(Cache.Keeps.Ready, Cache.Keeps.Stopped(Cache.Stop.Most))) {
             tell(talk(live.copy(endsAt = now + 1_000, keeps = keeps)))
             assertTrue(!stands())
             pass(2_000)
@@ -364,7 +364,7 @@ class CacheLineTest {
 
     @Test
     fun `the sheet counts down, and is drawn anew only for that`() {
-        open(talk(gone.copy(gone = null, endsAt = now + 42 * MINUTE + 30_000, keeps = Cache.Keeps.Stopped(Cache.Stop.Late, 3))))
+        open(talk(gone.copy(gone = null, endsAt = now + 42 * MINUTE + 30_000, keeps = Cache.Keeps.Stopped(Cache.Stop.Late))))
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Context 62% used"))).performClick()
         settle()
         assertEquals("Cache | 42m left | There is not enough time left to refresh it.", sheet())

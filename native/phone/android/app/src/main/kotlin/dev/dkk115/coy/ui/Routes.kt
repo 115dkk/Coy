@@ -46,7 +46,9 @@ import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Turn
+import dev.dkk115.coy.model.Uncompacted
 import dev.dkk115.coy.model.WayOn
+import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.model.find
 import dev.dkk115.coy.model.homeOf
 import dev.dkk115.coy.model.state
@@ -353,13 +355,23 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
         app.asking { app.cores.readSizes(ref) }
     }
 
-    fun compact(then: () -> Unit) {
-        asked = asked.copy(uncompacted = false)
+    fun compact() {
+        if (asked.compacting) return
+        asked = asked.copy(compactingSince = System.currentTimeMillis(), compacting = true, uncompacted = null)
         app.scope.launch {
-            val failed = refused { app.cores.compact(ref) }
-            asked = asked.copy(uncompacted = failed)
-            if (!failed) then()
+            val failed =
+                try {
+                    app.cores.compact(ref)
+                } catch (refused: RefusedException) {
+                    // Without an answer it may well go on there, and the computer tells of it once it is back.
+                    Uncompacted(null).takeIf { refused.why == Refusal.Refused }
+                }
+            asked = asked.copy(compactingSince = null, compacting = false, uncompacted = failed)
         }
+    }
+
+    fun uncompactedRead() {
+        asked = asked.copy(uncompacted = null)
     }
 
     fun size(tokens: Long) {
@@ -633,7 +645,11 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             states = spoken.states,
             sent = spoken.sent,
             trouble = openings.trouble,
-            usage = look.asked.copy(compacts = session != null && computer.there),
+            usage =
+                look.asked.copy(
+                    compacts = session != null && computer.there,
+                    compacting = look.asked.compacting || conversation?.about?.doing?.what == Work.Compacting,
+                ),
             ways = going.asked,
             model =
                 ModelField(
@@ -705,6 +721,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         ask = { look.ask(anew = true) },
                         size = look::size,
                         compact = look::compact,
+                        uncompactedRead = look::uncompactedRead,
                     ),
                 ways = WaysActions(going::take, going::models, going::goOnIn, going::stopWaiting),
                 // A conversation has a model: there is none to leave to the computer.

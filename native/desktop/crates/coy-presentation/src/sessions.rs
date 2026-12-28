@@ -83,6 +83,11 @@ impl Activity {
         })
     }
 
+    /// A summary takes the place of what was said: the person asked for it, the context was full, or nobody was there for a while.
+    pub fn compacts(&self) -> bool {
+        matches!(self.mode.as_str(), "compacting" | "auto-clear")
+    }
+
     /// How long the turn has worked at `now_ms`; a wait on the person does not count.
     pub fn worked_ms(&self, now_ms: i64) -> u64 {
         u64::try_from(self.paused_since.unwrap_or(now_ms) - self.since).unwrap_or(0)

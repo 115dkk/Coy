@@ -2194,6 +2194,15 @@
         "proof": {
           "$ref": "#/definitions/CacheProof"
         },
+        "refreshed": {
+          "description": "How often the core has refreshed an entry of this conversation, whatever became of it since. Absent where it never has.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "state": {
           "$ref": "#/definitions/CacheState"
         },

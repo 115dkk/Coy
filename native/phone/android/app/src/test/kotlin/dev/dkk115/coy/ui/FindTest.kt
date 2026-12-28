@@ -1,6 +1,7 @@
 package dev.dkk115.coy.ui
 
 import android.os.Looper
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -17,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.MainActivity
 import dev.dkk115.coy.core.ContextUse
+import dev.dkk115.coy.core.Doing
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
 import dev.dkk115.coy.core.FakeCore.Companion.reply
@@ -25,8 +27,10 @@ import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
 import dev.dkk115.coy.core.Found
 import dev.dkk115.coy.core.FoundSession
+import dev.dkk115.coy.core.NotCompacted
 import dev.dkk115.coy.core.Passage
 import dev.dkk115.coy.core.PhoneFailure
+import dev.dkk115.coy.core.RowEdit
 import dev.dkk115.coy.store.turnByTurn
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -212,22 +216,62 @@ class FindTest {
         assertEquals("the same name is no change", 1, core.asked.count { it.startsWith("rename") })
     }
 
-    @Test
-    fun `the context is put together by hand, and a computer that says no is told of`() {
+    /** The computer tells how the first conversation stands, and the person opens the sheet about what it uses. */
+    private fun usage(vararg rows: RowEdit, doing: Doing? = null) {
         val use = ContextUse("68k", "200k", 34u, false, emptyList(), null, byPlan = true, compacts = true)
-        core.onCompact = { throw PhoneFailure.Refused("busy", "no") }
-        rule.onNodeWithText("Release notes").performClick()
-        settle()
-        core.rows("a", rowsAt(0, 0, reply("1", "Hello there")), state = state(use = use))
-        until("the ring") { offers("Context 34% used") || rule.onAllNodesWithContentDescription("34", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        core.rows("a", *rows, state = state(use = use, working = doing != null, doing = doing))
+        until("the ring") { rule.onAllNodesWithContentDescription("34", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("34", substring = true).performClick()
         settle()
+    }
+
+    @Test
+    fun `the conversation is back at once and says that its context is put together`() {
+        val ends = CompletableDeferred<Unit>()
+        core.onCompact = {
+            ends.await()
+            null
+        }
+        rule.onNodeWithText("Release notes").performClick()
+        settle()
+        usage(rowsAt(0, 0, reply("1", "Hello there")))
         press("Compact context")
-        until("why") { shows("Compact failed") }
-        core.onCompact = {}
+        until("the end of the sheet, while the computer is at it") { !shows("Context usage") }
+        assertTrue("before the computer has told of it", shows("Compacting conversation"))
+        // Whoever looks again finds that it goes on.
+        usage(doing = Doing("compacting", System.currentTimeMillis(), null, quiet = false, retry = null))
+        assertFalse(shows("Compact context"))
+        rule.onAllNodesWithText("Compacting conversation").onLast().assertIsNotEnabled().performClick()
+        assertEquals(1, core.asked.count { it == "compact a" })
+        ends.complete(Unit)
+        usage()
+        until("another one") { shows("Compact context") && !shows("Compacting conversation") }
+    }
+
+    @Test
+    fun `a computer that could not put the context together is told of where the person is`() {
+        core.onCompact = { NotCompacted("Overloaded") }
+        rule.onNodeWithText("Release notes").performClick()
+        settle()
+        usage(rowsAt(0, 0, reply("1", "Hello there")))
         press("Compact context")
-        until("the end of the sheet") { !shows("Compact context") }
-        assertEquals(2, core.asked.count { it == "compact a" })
+        until("why") { shows("Compact failed") && shows("Overloaded") }
+        assertFalse(shows("Context usage") || shows("Compacting conversation"))
+        press("OK")
+        assertFalse(shows("Compact failed"))
+        core.onCompact = { throw PhoneFailure.Refused("undoPending", "An undo is pending") }
+        usage()
+        press("Compact context")
+        until("that it was refused") { shows("Compact failed") }
+        assertFalse("the core's words for programs", shows("undo"))
+        press("OK")
+        // Nobody knows how that went, and the computer tells of it when it is back.
+        core.onCompact = { throw PhoneFailure.Lost() }
+        usage()
+        press("Compact context")
+        until("the end of the sheet") { !shows("Context usage") }
+        assertFalse(shows("Compact failed") || shows("Compacting conversation"))
+        assertEquals(3, core.asked.count { it == "compact a" })
     }
 
     @Test

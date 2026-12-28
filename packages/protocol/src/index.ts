@@ -843,7 +843,11 @@ export type CacheStatus = { state: CacheState, expiresAt?: number, ttlMs?: numbe
 /**
  * The last use of the entry, which the lifetime counts from.
  */
-touchedAt?: number, proof: CacheProof, goneWhy?: CacheGoneWhy, keep?: CacheKeep, };
+touchedAt?: number, proof: CacheProof, goneWhy?: CacheGoneWhy, keep?: CacheKeep,
+/**
+ * How often the core has refreshed an entry of this conversation, whatever became of it since. Absent where it never has.
+ */
+refreshed?: number, };
 
 /**
  * What happens to a conversation whose cache is gone when its next turn begins.

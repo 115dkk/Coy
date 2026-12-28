@@ -272,6 +272,11 @@ async fn a_resting_conversation_is_refreshed_at_its_share_until_that_costs_what_
     assert_eq!((last.acts_at, last.done, last.most, last.stopped), (None, 3, 3, Some(Stopped::Most)));
     rig.arm();
     assert_eq!(rig.warmer.keeping("s").map(|k| (k.done, k.stopped)), Some((0, None)), "a real request begins the count again");
+    assert_eq!(rig.warmer.touches.refreshed("s"), 3, "and the person is told of all that the conversation had");
+    rig.warmer.forget("s");
+    assert_eq!(rig.warmer.touches.refreshed("s"), 3, "also after a compaction");
+    rig.warmer.purge_session("s");
+    assert_eq!(rig.warmer.touches.refreshed("s"), 0);
 }
 
 #[tokio::test]
@@ -285,8 +290,9 @@ async fn a_restart_goes_on_with_the_count() {
     lock(&world.timers).clear();
     let next = Rig { warmer: warmer(&world, rig.dir.path(), &rig.policy).await, ..rig };
     assert_eq!(next.warmer.rearm_after_restart().await, 1);
-    assert_eq!(next.warmer.keeping("s").map(|k| k.done), Some(2));
+    assert_eq!((next.warmer.keeping("s").map(|k| k.done), next.warmer.touches.refreshed("s")), (Some(2), 2));
     next.to(600.0).await;
+    assert_eq!(next.warmer.touches.refreshed("s"), 3);
     assert_eq!(next.sent(), [54.0, 108.0, 162.0], "one was left");
     assert_eq!(next.warmer.keeping("s").and_then(|k| k.stopped), Some(Stopped::Most));
 }

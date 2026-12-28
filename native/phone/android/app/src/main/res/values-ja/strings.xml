@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">キャッシュを更新できませんでした。</string>
     <string name="cache_refresh_late">残り時間が足りないため、キャッシュを更新できません。</string>
     <string name="cache_refresh_missed">更新しようとした時点で、プロバイダーにキャッシュが残っていませんでした。</string>
-    <string name="cache_refresh_most">これまでの更新回数：%1$s。これ以上更新すると、節約できる分より多くかかります。</string>
+    <string name="cache_refresh_most">これ以上更新すると、節約できる分より多くかかります。</string>
     <string name="cache_refresh_now">キャッシュを更新しています。</string>
     <string name="cache_refresh_provider">このプロバイダーのキャッシュは更新できません。</string>
     <string name="cache_refresh_quota">使用上限が近いか、残量が不明なため、キャッシュを更新しません。</string>
+    <string name="cache_refreshed">これまでの更新回数：%1$s。</string>
     <string name="cache_rewritten">前回の回答の後にコンテキストが変わりました。</string>
     <string name="cache_summary">次のメッセージからは、会話の要約をもとに続けます。</string>
     <string name="cache_summary_at">%1$s に要約を作成します。</string>

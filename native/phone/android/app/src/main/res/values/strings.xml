@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">Coy could not refresh it.</string>
     <string name="cache_refresh_late">There is not enough time left to refresh it.</string>
     <string name="cache_refresh_missed">The provider had dropped it when Coy went to refresh it.</string>
-    <string name="cache_refresh_most">Refreshes so far: %1$s. Another one would cost more than it saves.</string>
+    <string name="cache_refresh_most">Another one would cost more than it saves.</string>
     <string name="cache_refresh_now">Coy is refreshing it.</string>
     <string name="cache_refresh_provider">This provider\'s cache cannot be refreshed.</string>
     <string name="cache_refresh_quota">Coy does not refresh it: the usage limit is near, or not known.</string>
+    <string name="cache_refreshed">Refreshes so far: %1$s.</string>
     <string name="cache_rewritten">The context was changed since the last answer.</string>
     <string name="cache_summary">Your next message goes on from a summary of the conversation.</string>
     <string name="cache_summary_at">Coy writes a summary at %1$s.</string>

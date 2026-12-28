@@ -637,7 +637,7 @@ private fun CacheView.toModel() = Cache(
             is CacheKeeps.Refresh -> Cache.Keeps.Refresh(keep.at)
             is CacheKeeps.Summary -> Cache.Keeps.Summary(keep.at)
             CacheKeeps.Ready -> Cache.Keeps.Ready
-            is CacheKeeps.Stopped -> Cache.Keeps.Stopped(keep.why.toModel(), keep.done.place())
+            is CacheKeeps.Stopped -> Cache.Keeps.Stopped(keep.why.toModel())
             null -> null
         },
     next =
@@ -650,6 +650,7 @@ private fun CacheView.toModel() = Cache(
             null -> null
         },
     again = again,
+    refreshed = refreshed.place(),
 )
 
 private fun CacheStopped.toModel() = when (this) {
@@ -726,7 +727,7 @@ private fun Doing.toModel(): ModelDoing {
                 }
             }
 
-            what == "compacting" -> {
+            what == "compacting" || what == "auto-clear" -> {
                 Work.Compacting
             }
 

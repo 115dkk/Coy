@@ -446,6 +446,12 @@ impl From<core::Refused> for NoWay {
     }
 }
 
+/// No summary has taken the place of what was said. `why`: in the words of the provider that was to write it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NotCompacted {
+    pub why: Option<String>,
+}
+
 /// Time is counted on the phone. All moments are milliseconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CacheView {
@@ -460,6 +466,8 @@ pub struct CacheView {
     pub next: Option<CacheNext>,
     /// Tokens sent anew on a miss, as written, where there is enough to save.
     pub again: Option<String>,
+    /// How often Coy has refreshed it in this conversation.
+    pub refreshed: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -476,7 +484,7 @@ pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
-    Stopped { why: CacheStopped, done: u32 },
+    Stopped { why: CacheStopped },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -524,7 +532,7 @@ impl CacheView {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
             Keeps::Ready => CacheKeeps::Ready,
-            Keeps::Stopped { why, done } => CacheKeeps::Stopped { why: stopped(why), done },
+            Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
         });
         let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
         let next = next.map(|next| match next {
@@ -535,7 +543,7 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, next, again })
+        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, next, again, refreshed: cache.refreshed })
     }
 }
 

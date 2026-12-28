@@ -936,6 +936,9 @@ impl Shell {
                 None => place.as_ref().and_then(Place::folder).map(str::to_owned),
             };
             let own = thread.and_then(|thread| Some((thread.to_owned(), self.own_folder(thread)?)));
+            // In a turn the core has a row of its own for it from the beginning. Without the core nobody knows how it stands.
+            let in_turn = || lanes.iter().any(|lane| Some(lane.thread_id.as_str()) == thread && lane.working);
+            let compacts = blocked.is_none() && running.as_ref().is_some_and(|running| running.activity.compacts()) && !in_turn();
             tab.composer.update(cx, |composer, cx| {
                 composer.set_own_folder(own, cx);
                 composer.set_work(self.core.as_ref(), tab.thread_id.as_ref(), project.as_deref(), cx);
@@ -957,6 +960,7 @@ impl Shell {
                 transcript.update(cx, |transcript, cx| {
                     transcript.set_daybreak(program, cx);
                     transcript.set_locked(locked, cx);
+                    transcript.set_compacting(compacts, cx);
                 });
             }
         }
@@ -1013,7 +1017,7 @@ impl Shell {
             }
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
-                    this.change_session(|client| Core::compact(client, thread), cx);
+                    this.compact(thread, cx);
                 }
             }
         });
@@ -1682,6 +1686,27 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let result = changing.await;
             let _ = this.update(cx, |shell, cx| shell.report(result, cx));
+        })
+        .detach();
+    }
+
+    /// Puts a summary in place of what was said in `thread`. The composer says that it goes on, from the core's own word for it.
+    fn compact(&mut self, thread: String, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let compacting = core.spawn(Core::compact(core.client.clone(), thread));
+        self.notice = None;
+        cx.spawn(async move |this, cx| {
+            let Some(answer) = compacting.await else { return };
+            let _ = this.update(cx, |shell, cx| match answer {
+                Ok(Some(failed)) => {
+                    let words = t(cx, "Compact failed");
+                    shell.notice = Some(failed.why.map_or(words.clone(), |why| format!("{words}: {why}").into()));
+                    cx.notify();
+                }
+                // Minutes may have passed, and what stands there now is about something else.
+                Ok(None) => {}
+                Err(error) => shell.report(Some(Err(error)), cx),
+            });
         })
         .detach();
     }

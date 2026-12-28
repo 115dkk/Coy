@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">Không thể gia hạn bộ nhớ đệm.</string>
     <string name="cache_refresh_late">Không còn đủ thời gian để gia hạn bộ nhớ đệm.</string>
     <string name="cache_refresh_missed">Khi gia hạn thì nhà cung cấp đã không còn giữ bộ nhớ đệm.</string>
-    <string name="cache_refresh_most">Số lần đã gia hạn: %1$s. Thêm một lần nữa sẽ tốn nhiều hơn phần tiết kiệm được.</string>
+    <string name="cache_refresh_most">Thêm một lần nữa sẽ tốn nhiều hơn phần tiết kiệm được.</string>
     <string name="cache_refresh_now">Đang gia hạn bộ nhớ đệm.</string>
     <string name="cache_refresh_provider">Không thể gia hạn bộ nhớ đệm của nhà cung cấp này.</string>
     <string name="cache_refresh_quota">Không gia hạn bộ nhớ đệm: sắp đạt giới hạn sử dụng hoặc không rõ mức còn lại.</string>
+    <string name="cache_refreshed">Số lần đã gia hạn: %1$s.</string>
     <string name="cache_rewritten">Ngữ cảnh đã thay đổi kể từ câu trả lời gần nhất.</string>
     <string name="cache_summary">Tin nhắn tiếp theo sẽ tiếp tục từ bản tóm tắt cuộc trò chuyện.</string>
     <string name="cache_summary_at">Coy viết bản tóm tắt lúc %1$s.</string>

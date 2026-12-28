@@ -29,7 +29,8 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
     let words = |key: &str| strings.t(key).into_owned();
     let cache = Cache::of(cache);
     let after = || cache.next(settings, used).map(next_words).map(words);
-    match cache.stand(now) {
+    let count = (cache.refreshed > 0).then(|| strings.t_with("Refreshes so far: {{done}}.", &[("done", Arg::Int(cache.refreshed.into()))]));
+    let Said { beside, below } = match cache.stand(now) {
         Stand::Live { left_ms, about } => {
             let time = elapsed(strings, shown_ms(left_ms).unsigned_abs());
             let key = if about { "about {{time}} left" } else { "{{time}} left" };
@@ -53,7 +54,11 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
             Said { beside: Some(words(GONE)), below: [words(what)].into_iter().chain(after()).collect() }
         }
         Stand::Open => Said { beside: None, below: vec![words("This provider does not say how long it holds the cache.")] },
-    }
+    };
+    // What comes next is read first, but that another one does not pay follows from the count.
+    let first = cache.keeps == Some(Keeps::Stopped(CacheKeepStopped::Most)) && matches!(cache.stand(now), Stand::Live { .. });
+    let (before, after) = if first { (count, None) } else { (None, count) };
+    Said { beside, below: before.into_iter().chain(below).chain(after).collect() }
 }
 
 const GONE: &str = "gone";
@@ -65,15 +70,11 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
         Keeps::Refresh { at } => (at, false),
         Keeps::Summary { at } => (at, true),
         Keeps::Ready => return words("A summary is ready. It is used only if you come back after the end."),
-        Keeps::Stopped { why, done } => {
+        Keeps::Stopped(why) => {
             return match why {
                 CacheKeepStopped::Off => None,
                 CacheKeepStopped::Provider => words("This provider's cache cannot be refreshed."),
-                // Without a noun beside it, the number needs no other form in any language.
-                CacheKeepStopped::Most => {
-                    let key = "Refreshes so far: {{done}}. Another one would cost more than it saves.";
-                    Some(strings.t_with(key, &[("done", Arg::Int(done.into()))]))
-                }
+                CacheKeepStopped::Most => words("Another one would cost more than it saves."),
                 CacheKeepStopped::Quota => words("Coy does not refresh it: the usage limit is near, or not known."),
                 CacheKeepStopped::Late => words("There is not enough time left to refresh it."),
                 CacheKeepStopped::Missed => words("The provider had dropped it when Coy went to refresh it."),
@@ -241,7 +242,7 @@ mod tests {
     fn it_says_what_is_done_before_the_end_and_why_nothing_is() {
         let below = |keep: Value| told(&live(600_000, keep), None, 0).1;
         let does = |action: &str, wait: Option<i64>| {
-            let mut keep = json!({ "action": action, "done": 1, "most": 19 });
+            let mut keep = json!({ "action": action, "done": 0, "most": 19 });
             if let Some(wait) = wait {
                 keep["actsAt"] = json!(NOW + wait);
             }
@@ -251,9 +252,18 @@ mod tests {
         assert!(does("summary", Some(60_000)).starts_with("Coy writes a summary at "));
         assert_eq!([does("refresh", Some(0)), does("summary", Some(-5))], ["Coy is refreshing it.", "Coy is writing a summary."]);
         assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready. It is used only if you come back after the end."]);
-        let stopped = |why: &str| below(json!({ "action": "refresh", "done": 19, "most": 19, "stopped": why }));
+        let stopped = |why: &str| below(json!({ "action": "refresh", "done": 0, "most": 19, "stopped": why }));
         assert_eq!(stopped("off"), "", "the person knows");
-        assert_eq!(stopped("most"), "Refreshes so far: 19. Another one would cost more than it saves.");
+        // Every one of this conversation counts, and not only those since the last message.
+        let counted = |refreshed: u32, left: i64, keep: Value| told(&CacheStatus { refreshed: Some(refreshed), ..live(left, keep) }, None, 0).1;
+        let refresh = json!({ "action": "refresh", "actsAt": NOW + 60_000, "done": 1, "most": 19 });
+        assert!(counted(3, 600_000, refresh).ends_with(". Refreshes so far: 3."));
+        let most = || json!({ "action": "refresh", "done": 19, "most": 19, "stopped": "most" });
+        assert_eq!(counted(23, 600_000, most()), "Refreshes so far: 23. Another one would cost more than it saves.");
+        assert_eq!(
+            [counted(0, 600_000, most()), counted(23, -1, most())],
+            ["Refreshes so far: 19. Another one would cost more than it saves.", "Refreshes so far: 23."]
+        );
         let all = ["provider", "quota", "late", "missed", "failed"].map(stopped);
         assert!(all.iter().all(|words| !words.is_empty()) && all.iter().collect::<std::collections::HashSet<_>>().len() == all.len());
         // The moment to act comes before the next full minute.
@@ -262,7 +272,7 @@ mod tests {
 
     #[test]
     fn what_the_next_message_meets_goes_by_the_setting_and_by_what_is_there() {
-        let ended = live(-60_000, json!({ "action": "refresh", "done": 19, "most": 19, "stopped": "most" }));
+        let ended = live(-60_000, json!({ "action": "refresh", "done": 0, "most": 19, "stopped": "late" }));
         assert!(told(&ended, None, 50_000).0.starts_with("ended at "), "the core does not say that time has passed");
         assert_eq!(changes_in(&ended, NOW), None);
         let next = |cache: &CacheStatus, when_gone, applies, used| told(cache, Some(&settings(when_gone, applies)), used).1;
@@ -311,7 +321,8 @@ mod tests {
             "The conversation goes on with another account.",
             "This provider does not say how long it holds the cache.",
             "This provider's cache cannot be refreshed.",
-            "Refreshes so far: {{done}}. Another one would cost more than it saves.",
+            "Refreshes so far: {{done}}.",
+            "Another one would cost more than it saves.",
             "Coy does not refresh it: the usage limit is near, or not known.",
             "There is not enough time left to refresh it.",
             "The provider had dropped it when Coy went to refresh it.",

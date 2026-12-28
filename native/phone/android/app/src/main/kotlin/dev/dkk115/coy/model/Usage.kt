@@ -29,6 +29,9 @@ data class ContextSize(
     val tight: Boolean = false,
 )
 
+/** What was said so far was not put together. [why]: in the words of the provider that was to do it. */
+data class Uncompacted(val why: String?)
+
 /** What the computer last said of the prompt cache. Moments are epoch milliseconds. */
 data class Cache(
     val endsAt: Long? = null,
@@ -41,6 +44,8 @@ data class Cache(
     val next: Next? = null,
     /** Tokens sent anew on a miss, as written. */
     val again: String? = null,
+    /** How often Coy has refreshed it in this conversation. */
+    val refreshed: Int = 0,
 ) {
     enum class Gone { Expired, Rewritten, Provider, Model, Account }
 
@@ -51,7 +56,7 @@ data class Cache(
         data class Refresh(override val at: Long) : Keeps
         data class Summary(override val at: Long) : Keeps
         data object Ready : Keeps
-        data class Stopped(val why: Stop, val done: Int) : Keeps
+        data class Stopped(val why: Stop) : Keeps
     }
 
     enum class Stop { Off, Provider, Most, Quota, Late, Missed, Failed }

@@ -6,6 +6,7 @@
 pub mod asking;
 pub mod cache;
 mod changes;
+pub mod compaction;
 mod context_edit;
 mod diff;
 mod goal;

@@ -61,6 +61,7 @@ async fn another_model_tells_clients_what_became_of_the_cache() {
             proof: CacheProof::Usage,
             gone_why: moved.then_some(CacheGoneWhy::Model),
             keep: None,
+            refreshed: None,
         }
     });
     let handle = start_thread(&directory).await;

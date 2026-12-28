@@ -15,6 +15,8 @@ pub struct Cache {
     pub gone: Option<CacheGoneWhy>,
     pub open: bool,
     pub keeps: Option<Keeps>,
+    /// How often Coy has refreshed it in this conversation.
+    pub refreshed: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +33,7 @@ pub enum Keeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
-    Stopped { why: CacheKeepStopped, done: u32 },
+    Stopped(CacheKeepStopped),
 }
 
 impl Keeps {
@@ -39,7 +41,7 @@ impl Keeps {
     pub fn at(self) -> Option<i64> {
         match self {
             Self::Refresh { at } | Self::Summary { at } => Some(at),
-            Self::Ready | Self::Stopped { .. } => None,
+            Self::Ready | Self::Stopped(_) => None,
         }
     }
 }
@@ -59,12 +61,14 @@ impl Cache {
         let gone = (status.state == CacheState::Gone).then(|| status.gone_why.unwrap_or(CacheGoneWhy::Expired));
         let open = gone.is_none() && (status.state != CacheState::Live || status.expires_at.is_none());
         let keeps = status.keep.as_ref().and_then(|keep| match (keep.stopped, keep.action, keep.acts_at) {
-            (Some(why), _, _) => Some(Keeps::Stopped { why, done: keep.done }),
+            (Some(why), _, _) => Some(Keeps::Stopped(why)),
             (_, CacheKeepAction::Refresh, at) => at.map(|at| Keeps::Refresh { at }),
             (_, CacheKeepAction::Summary, Some(at)) => Some(Keeps::Summary { at }),
             (_, CacheKeepAction::Summary, None) => Some(Keeps::Ready),
         });
-        Self { ends_at: status.expires_at, about: status.proof == CacheProof::Declared, gone, open, keeps }
+        // A core that keeps no count of its own knows those since the last message.
+        let refreshed = status.refreshed.unwrap_or(0).max(status.keep.as_ref().map_or(0, |keep| keep.done));
+        Self { ends_at: status.expires_at, about: status.proof == CacheProof::Declared, gone, open, keeps, refreshed }
     }
 
     pub fn stand(self, now: i64) -> Stand {

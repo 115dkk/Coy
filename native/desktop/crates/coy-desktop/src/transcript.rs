@@ -18,7 +18,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Icon, IconName, Sizable, Size, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_protocol::ItemStatus;
@@ -90,6 +90,14 @@ pub struct TranscriptView {
     finding: find::Finding,
     folds: steps_line::Folds,
     ways: Option<WaysOn>,
+    compacting: Option<Compacting>,
+}
+
+/// A summary is being written for the conversation while no turn runs. The core makes the row of it at its end, which until then a line
+/// below the conversation stands for.
+struct Compacting {
+    /// The last such row that was there before.
+    before: Option<String>,
 }
 
 impl TranscriptView {
@@ -125,6 +133,7 @@ impl TranscriptView {
             finding,
             folds: steps_line::Folds::default(),
             ways: None,
+            compacting: None,
         };
         view.fold_rows(&[RowOp::Splice { at: 0, remove: 0, insert: count }], cx);
         view.settle_ends(0..count, cx);
@@ -157,6 +166,26 @@ impl TranscriptView {
                 }
             }
         }
+    }
+
+    pub fn set_compacting(&mut self, compacting: bool, cx: &mut Context<Self>) {
+        if self.compacting.is_some() != compacting {
+            self.compacting = compacting.then(|| Compacting { before: self.last_compaction() });
+            cx.notify();
+        }
+    }
+
+    fn last_compaction(&self) -> Option<String> {
+        self.mirror.rows().iter().rev().find(|row| matches!(row.as_ref(), Row::ContextCompaction { .. })).map(|row| row.id().to_owned())
+    }
+
+    /// The line that says so, until the core's own row is there.
+    fn compacting_line(&self, app: &AppTheme, cx: &App) -> Option<Div> {
+        self.compacting.as_ref().filter(|compacting| compacting.before == self.last_compaction())?;
+        let mark = WorkingMark::new(app.status_running).with_size(Size::XSmall);
+        let line = h_flex().min_w_0().gap(px(8.)).child(mark).child(div().min_w_0().text_center().child(t(cx, "Compacting conversation")));
+        let line = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).pb(px(12.)).child(between_rules(line, app));
+        Some(div().w_full().flex_none().flex().justify_center().child(line))
     }
 
     /// Says at the end of a turn what came of changing what it did; `None` takes what was said away. Answers whether that end is
@@ -326,9 +355,11 @@ impl Render for TranscriptView {
         .with_jump_button_label(t(cx, "Jump to latest"))
         .with_bottom_fade(app.sheet)
         .size_full();
-        div()
+        let conversation = div()
             .relative()
-            .size_full()
+            .w_full()
+            .flex_1()
+            .min_h_0()
             .key_context(KEY_CONTEXT)
             // At the end of the conversation the wheel may move nothing, and still says that the person goes on from there.
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
@@ -340,7 +371,8 @@ impl Render for TranscriptView {
             .child(self.keep_place(cx))
             .child(list)
             .child(self.rail.clone())
-            .children(self.find_bar().map(|bar| div().absolute().top(px(6.)).right(px(14.)).max_w(relative(0.95)).child(bar)))
+            .children(self.find_bar().map(|bar| div().absolute().top(px(6.)).right(px(14.)).max_w(relative(0.95)).child(bar)));
+        v_flex().size_full().child(conversation).children(self.compacting_line(&app, cx))
     }
 }
 
