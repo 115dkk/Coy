@@ -161,6 +161,8 @@ impl Setup {
                 [&file.path, &beside(&file.path)].into_iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
             }
             step("the starter is gone");
+            #[cfg(any(windows, test))]
+            crate::port::remove(home.root(), SCANNED).map_err(deleting(&home.root().join(coy_home::PORT)))?;
             work.take_away().map_err(not_taken_away).map_err(|failure| self.who_runs(failure))?;
         }
         step("the versions are gone");
@@ -223,7 +225,10 @@ impl Setup {
 
 /// The folder, if somebody has put something into it that is not Coy's. An empty one that somebody looks into just now is no matter.
 fn what_is_left(folder: &Path) -> Option<PathBuf> {
-    fs::read_dir(folder).ok().and_then(|mut entries| entries.next()).map(|_| folder.to_owned())
+    let entries = fs::read_dir(folder).ok()?;
+    #[cfg(any(windows, test))]
+    let entries = entries.filter(|entry| !entry.as_ref().is_ok_and(crate::port::is_file));
+    entries.into_iter().next().map(|_| folder.to_owned())
 }
 
 fn not_taken_away(error: Error) -> Failure {

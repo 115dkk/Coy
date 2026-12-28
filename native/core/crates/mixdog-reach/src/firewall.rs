@@ -14,8 +14,7 @@ impl Drop for Apartment {
     }
 }
 
-fn query(port: u16) -> Option<Firewall> {
-    let path = std::env::current_exe().ok()?;
+fn query(port: u16, path: &std::path::Path) -> Option<Firewall> {
     let image = BSTR::from_wide(&path.as_os_str().encode_wide().collect::<Vec<_>>());
     // SAFETY: a fresh thread owns COM, the manager and both output variants. A null local address asks about all interfaces.
     unsafe {
@@ -34,13 +33,13 @@ fn query(port: u16) -> Option<Firewall> {
 
 /// The first firewall prompt can stay behind the pairing screen. Recheck the answer while the port is open.
 /// No COM call can hold up acceptance or shutdown. Dropping the watch disconnects the worker, even between checks.
-pub(crate) async fn watch(port: u16, mut publish: impl FnMut(Option<Firewall>)) {
+pub(crate) async fn watch(port: u16, path: Option<std::path::PathBuf>, mut publish: impl FnMut(Option<Firewall>)) {
     use std::time::Duration;
     let (send, mut answers) = tokio::sync::watch::channel(None);
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
     let worker = std::thread::Builder::new().name("reach-firewall".into()).spawn(move || {
         loop {
-            let answer = query(port);
+            let answer = path.as_deref().and_then(|path| query(port, path));
             let delay = if answer == Some(Firewall::Allowed) { 60 } else { 5 };
             if send.send(answer).is_err() || !matches!(stopped.recv_timeout(Duration::from_secs(delay)), Err(std::sync::mpsc::RecvTimeoutError::Timeout)) {
                 break;

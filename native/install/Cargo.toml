@@ -45,3 +45,6 @@ codegen-units = 1
 # It is read from the disk at every start of Coy, and has nothing to be fast at.
 [profile.release.package.coy-start]
 opt-level = "s"
+
+[profile.release.package.coy-port]
+opt-level = "s"

@@ -37,7 +37,6 @@ use mixdog_rt::Gate;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::Instant;
 use mixdog_secrets::SecretStore;
-use tokio::net::TcpListener;
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 use tokio::sync::watch;
@@ -97,6 +96,9 @@ pub struct Options {
     /// Exercise the outside policy with a real loopback socket.
     #[cfg(feature = "test-support")]
     pub outside_loopback: bool,
+    /// An accept source that closes immediately on its first start.
+    #[cfg(feature = "test-support")]
+    pub end_first_listener: bool,
     /// Sockets that have not proved a key, in all and from one address.
     pub strangers: usize,
     pub strangers_of_one: usize,
@@ -129,6 +131,8 @@ impl Default for Options {
             bind: vec![std::net::Ipv4Addr::UNSPECIFIED.into(), std::net::Ipv6Addr::UNSPECIFIED.into()],
             #[cfg(feature = "test-support")]
             outside_loopback: false,
+            #[cfg(feature = "test-support")]
+            end_first_listener: false,
             strangers: 32,
             strangers_of_one: 4,
             enter_within: Duration::from_secs(10),
@@ -329,6 +333,8 @@ pub(crate) struct Inner {
     hub: ConnectionHub,
     secrets: Arc<dyn SecretStore>,
     screen: Arc<dyn PairingScreen>,
+    #[cfg(windows)]
+    io: DurabilityIo,
     file: PhonesFile,
     /// Orders the writes of the file.
     writes: Gate,
@@ -405,6 +411,8 @@ impl Gateway {
             hub,
             secrets,
             screen,
+            #[cfg(windows)]
+            io,
             file,
             writes: Gate::new(),
             settings_writes: Gate::new(),
@@ -1166,12 +1174,14 @@ async fn keep_noting(inner: Arc<Inner>) {
 async fn keep_listening(inner: Arc<Inner>) {
     let mut wants = inner.want.subscribe();
     let mut identity = None;
+    #[cfg(feature = "test-support")]
+    let mut end_first = inner.options.end_first_listener;
     let hear = |of: Want, host: Option<KeyDigest>, listener: Listener| {
         let live = inner.live();
         inner.heard.send_replace(Heard { of, host, listener });
         inner.publish_of(&live);
     };
-    while !inner.stop.is_cancelled() {
+    'listen: while !inner.stop.is_cancelled() {
         let want = *wants.borrow_and_update();
         let Some(port) = want.port else {
             hear(want, None, Listener::default());
@@ -1182,46 +1192,49 @@ async fn keep_listening(inner: Arc<Inner>) {
             () = inner.stop.cancelled() => break,
             opened = open(&inner, &mut identity, port) => opened,
         };
-        match opened {
-            Ok((host, tls, listeners)) => {
+        let (reason, detail) = match opened {
+            Ok(Opened {
+                host,
+                tls,
+                source,
+                #[cfg(windows)]
+                image,
+            }) => {
+                #[cfg(feature = "test-support")]
+                let source = if std::mem::take(&mut end_first) { listen::Source::Here(Vec::new()) } else { source };
+                let started = Instant::now();
                 inner.interfaces.send_replace(inner.core.interfaces());
                 hear(want, Some(host), Listener { state: Listening::Listening, addresses: inner.addresses_at(port), ..Listener::default() });
                 #[cfg(windows)]
-                let mut firewall = std::pin::pin!(crate::firewall::watch(port, |answer| {
+                let mut firewall = std::pin::pin!(crate::firewall::watch(port, image, |answer| {
                     let live = inner.live();
                     inner.heard.send_modify(|heard| heard.listener.firewall = answer);
                     inner.publish_of(&live);
                 }));
                 #[cfg(not(windows))]
                 let mut firewall = std::future::pending::<()>();
-                let accepting = listeners.iter().map(|listener| {
-                    listen::accept_all(
-                        || listener.accept(),
-                        |stream, from: SocketAddr| {
-                            let outside = !crate::addresses::local_source(from.ip(), &inner.interfaces.borrow());
-                            #[cfg(feature = "test-support")]
-                            let outside = outside || (from.ip().is_loopback() && inner.options.outside_loopback);
-                            if outside && !inner.live().settings.outside_on() {
-                                return;
-                            }
-                            let Some(stranger) = inner.strangers.admit_from(from.ip(), outside) else { return };
-                            let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
-                            // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
-                            mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
-                        },
-                    )
-                });
-                let mut accepting = std::pin::pin!(futures::future::join_all(accepting));
+                let mut accepting = std::pin::pin!(source.accept(|stream, from| {
+                    let outside = !crate::addresses::local_source(from.ip(), &inner.interfaces.borrow());
+                    #[cfg(feature = "test-support")]
+                    let outside = outside || (from.ip().is_loopback() && inner.options.outside_loopback);
+                    if outside && !inner.live().settings.outside_on() {
+                        return;
+                    }
+                    let Some(stranger) = inner.strangers.admit_from(from.ip(), outside) else { return };
+                    let entering = receive(Arc::clone(&inner), stream, stranger, Arc::clone(&tls), Instant::now());
+                    // A stranger can make TLS sign a handshake. Keep that off the desktop's two threads.
+                    mixdog_rt::spawn("reach.enter", TaskClass::Work, entering);
+                }));
                 loop {
                     tokio::select! {
-                        () = inner.stop.cancelled() => break,
+                        () = inner.stop.cancelled() => break 'listen,
                         _ = &mut accepting => break,
                         () = &mut firewall => unreachable!("the firewall watch lives with the listener"),
                         _ = wants.changed() => {
                             let next = *wants.borrow_and_update();
                             if next.port != Some(port) {
                                 wants.mark_changed();
-                                break;
+                                continue 'listen;
                             }
                             // The same port for another reason: it stays open, and whoever asked is answered.
                             let listener = inner.heard.borrow().listener.clone();
@@ -1229,26 +1242,36 @@ async fn keep_listening(inner: Arc<Inner>) {
                         }
                     }
                 }
-            }
-            Err((reason, detail)) => {
-                let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), ..Listener::default() };
-                // Once for each failure, not for each attempt.
-                if inner.heard.borrow().listener != failed {
-                    tracing::warn!(?reason, detail = failed.detail, "phones cannot connect; it is tried again");
+                // A long-lived listener can be opened again at once. One that dies on startup must not spin.
+                if started.elapsed() >= inner.options.retry {
+                    continue;
                 }
-                hear(want, None, failed);
-                tokio::select! {
-                    () = inner.stop.cancelled() => {}
-                    _ = wants.changed() => {}
-                    () = mixdog_rt::time::sleep(inner.options.retry) => {}
-                }
+                (ListenerFailure::System, "the phone listener ended".to_owned())
             }
+            Err(failure) => failure,
+        };
+        let failed = Listener { state: Listening::Failed, reason: Some(reason), detail: Some(detail), ..Listener::default() };
+        // Once for each failure, not for each attempt.
+        if inner.heard.borrow().listener != failed {
+            tracing::warn!(?reason, detail = failed.detail, "phones cannot connect; it is tried again");
+        }
+        hear(want, None, failed);
+        tokio::select! {
+            () = inner.stop.cancelled() => {}
+            _ = wants.changed() => {}
+            () = mixdog_rt::time::sleep(inner.options.retry) => {}
         }
     }
     hear(Want::default(), None, Listener::default());
 }
 
-type Opened = (KeyDigest, Arc<Tls>, Vec<TcpListener>);
+struct Opened {
+    host: KeyDigest,
+    tls: Arc<Tls>,
+    source: listen::Source,
+    #[cfg(windows)]
+    image: Option<std::path::PathBuf>,
+}
 
 /// This PC's key, kept in `identity` once it is there, and the port.
 async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, port: u16) -> Result<Opened, (ListenerFailure, String)> {
@@ -1281,11 +1304,21 @@ async fn open(inner: &Arc<Inner>, identity: &mut Option<(KeyDigest, Arc<Tls>)>, 
             identity.insert(made).clone()
         }
     };
-    let listeners = listen::bind(&inner.options.bind, port).map_err(|error| {
+    #[cfg(windows)]
+    let (source, image) = crate::port_program::open(inner.io, &inner.options.bind, port).await;
+    #[cfg(not(windows))]
+    let source = listen::bind(&inner.options.bind, port).map(listen::Source::Here);
+    let source = source.map_err(|error| {
         let reason = if matches!(error, BindError::Taken(_)) { ListenerFailure::PortTaken } else { ListenerFailure::System };
         (reason, error.to_string())
     })?;
-    Ok((host, tls, listeners))
+    Ok(Opened {
+        host,
+        tls,
+        source,
+        #[cfg(windows)]
+        image,
+    })
 }
 
 /// One socket from its accept to the hub or the pairing. It is among the strangers until then.

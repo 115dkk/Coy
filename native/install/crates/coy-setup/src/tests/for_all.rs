@@ -325,3 +325,24 @@ fn an_administrator_needs_no_second_program() {
     assert!(matches!(both.change(Change::Remove { with_data: false }, false), Ok(Heard::Removed(_))));
     assert_eq!(both.trial.files(), [""; 0]);
 }
+
+#[test]
+fn the_shared_listener_is_updated_and_removed_with_its_old_copies() {
+    let both = Both::new();
+    both.installs();
+    let all = both.all();
+    let home = &all.places.home;
+    let version = home.state().unwrap().current().unwrap();
+    let source = home.version(&version).join("core").join(coy_home::PORT);
+    let target = home.root().join(coy_home::PORT);
+    both.trial.paper.runs.lock().unwrap().is_nobody = false;
+    for bytes in [b"first", b"later"] {
+        std::fs::write(&source, bytes).unwrap();
+        all.install(None, &Stop::new(), &mut |_| ()).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), bytes);
+    }
+    let old = home.root().join("coy-port.exe.old2");
+    std::fs::write(&old, b"older").unwrap();
+    assert!(all.remove(false, false, &mut |_| ()).unwrap().folder.is_none());
+    assert!(!target.exists() && !old.exists());
+}

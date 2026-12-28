@@ -545,7 +545,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
-          cargo build --locked --release -p coy-start
+          cargo build --locked --release -p coy-start -p coy-port
           COY_SETUP_STARTER="$PWD/target/release/coy-start${EXE}" cargo build --locked --release -p coy-setup
           mkdir dist
           cp "target/release/coy-setup${EXE}" "dist/coy-setup-${KEY}${EXE}"
@@ -556,7 +556,16 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           node ../../scripts/check-windows-imports.mjs --folder dist
-          cp target/release/coy-start.exe "$RUNNER_TEMP/" && node ../../scripts/check-windows-imports.mjs --folder "$RUNNER_TEMP"
+          cp target/release/coy-start.exe target/release/coy-port.exe "$RUNNER_TEMP/"
+          node ../../scripts/check-windows-imports.mjs --folder "$RUNNER_TEMP"
+      # What listens for phones on Windows (docs/adr/0051). It has its own name, since the release takes what begins with `pre-release-`.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: runner.os == 'Windows'
+        with:
+          name: port-${{ matrix.key }}
+          path: native/install/target/release/coy-port.exe
+          if-no-files-found: error
+          retention-days: ${{ needs.plan.outputs.publish == 'true' && 30 || 3 }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: pre-release-setup-${{ matrix.key }}
@@ -809,6 +818,11 @@ jobs:
         with:
           name: pre-release-setup-${{ matrix.key }}
           path: setup
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: runner.os == 'Windows'
+        with:
+          name: port-${{ matrix.key }}
+          path: port
       # An artifact keeps no file modes: the app and the engine get their executable bit back. The core's programs keep theirs inside the
       # core's archive. The licence and the notice at the top are the app's; core/ carries the core's own.
       - name: Assemble the bundle
@@ -826,6 +840,8 @@ jobs:
           # Where all accounts of a computer share Coy, the setup of the version that runs puts in the next one (docs/adr/0028).
           cp "setup/coy-setup-${KEY}${EXE}" "dist/$dir/coy-setup${EXE}"
           chmod +x "dist/$dir/coy-setup${EXE}"
+          # The core puts it where its path stays the same from version to version (docs/adr/0051).
+          if [[ "$RUNNER_OS" == Windows ]]; then cp port/coy-port.exe "dist/$dir/core/"; fi
           # Where the core looks for the engine (mixdog-app-server-daemon, engine_process/program.rs).
           cp -r engine "dist/$dir/core/native-tools/engine"
           chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}" "dist/$dir/core/native-tools/engine/coy-gecko${EXE}"
@@ -985,7 +1001,7 @@ jobs:
           packed=$(basename packed/coy-*-win32-x64.zip .zip)
           pwsh -NoLogo -NoProfile -Command "Expand-Archive -Path 'packed/$packed.zip' -DestinationPath bundle"
           # What Windows does by itself after a kill goes wrong once in eight times. The lab alone looks long enough to be sure.
-          node scripts/phone/lab.mjs --bundle "bundle/$packed" --phone lab/coy-soft-phone.exe --evidence "$RUNNER_TEMP/evidence" --kills ${{ inputs.lab_run && 40 || 5 }}
+          node scripts/phone/lab.mjs --bundle "bundle/$packed" --phone lab/coy-soft-phone.exe --evidence "$RUNNER_TEMP/evidence" --installed --kills ${{ inputs.lab_run && 40 || 5 }}
       - name: Keep what was seen
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
