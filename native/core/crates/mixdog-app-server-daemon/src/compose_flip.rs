@@ -2840,8 +2840,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // built and watched for the golden bridge.json loading). s3-19: `computer` is the gate (`desktop.computerControl` and a claimed
     // `host.computer`, or a resolvable helper), told by `compose_computer` below whether the helper resolved.
     let computer_host = Arc::new(crate::compose_computer::ComputerHostPresence::new(b.host.clone()));
+    let agent_pages =
+        crate::agent_pages::AgentPages::new(b.outgoing.clone(), b.host.clone(), crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone()));
     let bridges: Arc<dyn crate::compose_mcp::BridgeFeatures> = Arc::new(crate::compose_mcp::ComputerGatedBridges::new(
         Arc::new(crate::mcp_surface::ToolBridges {
+            pages: Some(agent_pages.clone()),
             host: b.host.clone(),
             desktop: {
                 let config = config.clone();
@@ -3522,6 +3525,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let browser::BrowserParts { run_gates, engine_catalog, engine, engine_sink, pool_host } = browser::build_browser(
         &b,
         browser::BrowserInputs {
+            pages: agent_pages.clone(),
             config: &config,
             late: &late,
             blobs: &blobs,
@@ -6900,7 +6904,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let browser_engine = crate::browser_engine_service::BrowserEngineService::new(
         engine_sink.clone(),
         Arc::new(crate::compose_browser_engine::OutgoingClaimants(b.outgoing.clone())),
-    );
+    )
+    .with_pages(agent_pages.clone());
     #[cfg(feature = "test-hooks")]
     let browser_engine = browser_engine.with_test_hook(&*b.env, Arc::new(crate::compose_browser_engine::EngineToolRunner(engine_tool_host.clone())));
     let browser_engine = Arc::new(browser_engine);
@@ -6915,6 +6920,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         &close_requested,
     )
     .await;
+    agent_pages.bind(page_engine.supervisor.clone(), &bridge_engine, close_requested.clone());
     builder.register(page_engine.supervisor.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(

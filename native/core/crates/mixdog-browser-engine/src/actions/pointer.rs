@@ -324,7 +324,7 @@ fn scroll_text_sources() -> (&'static str, &'static str) {
 
 /// `browserScrollTextMatchExpression`: marks the first rendered line holding the phrase (case-insensitively) in every root of a frame.
 fn scroll_text_match_expression(wanted: &str) -> String {
-    scroll_text_sources().0.replace("__MIXDOG_DOCUMENT_ROOTS__", DOCUMENT_ROOTS).replace("__MIXDOG_WANTED__", &json_string(&js_to_lowercase(wanted)))
+    scroll_text_sources().0.replace("__MIXDOG_DOCUMENT_ROOTS__", DOCUMENT_ROOTS).replace("__MIXDOG_WANTED__", &json_string(wanted))
 }
 
 /// `browserScrollTextApplyExpression`: scrolls the line the frame marked under `token`, if it is still there.
@@ -333,7 +333,7 @@ fn scroll_text_apply_expression(token: &str) -> String {
 }
 
 /// An expression run in the top document and in every child frame of the page, in that order.
-async fn collect_frames<T: DeserializeOwned>(cx: &ActionContext<'_>, expression: &str) -> Result<Vec<T>, ActionError> {
+async fn collect_frames<T: DeserializeOwned>(cx: &ActionContext<'_>, expression: &str, asset: &str, arg: &str) -> Result<Vec<T>, ActionError> {
     let facts = cx.page.facts();
     let mut frames: Vec<Option<FrameRef>> = vec![None];
     frames
@@ -346,6 +346,8 @@ async fn collect_frames<T: DeserializeOwned>(cx: &ActionContext<'_>, expression:
         let params = HostBrowserPageEvalParams {
             page_id: facts.page_id.clone(),
             expression: expression.to_string(),
+            asset: Some(asset.into()),
+            asset_args: Some(vec![arg.into()]),
             frame,
             await_promise: None,
             return_by_value: Some(true),
@@ -369,9 +371,10 @@ async fn collect_frames<T: DeserializeOwned>(cx: &ActionContext<'_>, expression:
 /// Two passes over every frame: each one reports whether it holds the phrase, then only the frame the host picked scrolls. One phrase
 /// on two frames must not make both of them jump. Returns the matched line, `None` when nothing scrolled.
 async fn scroll_text_into_view(cx: &ActionContext<'_>, wanted: &str) -> Result<Option<String>, ActionError> {
-    let matches: Vec<ScrollTextMatch> = collect_frames(cx, &scroll_text_match_expression(wanted)).await?;
+    let wanted = js_to_lowercase(wanted);
+    let matches: Vec<ScrollTextMatch> = collect_frames(cx, &scroll_text_match_expression(&wanted), "scroll-text-match", &wanted).await?;
     let Some(matched) = matches.into_iter().find(|entry| entry.found) else { return Ok(None) };
-    let applied: Vec<ScrollTextApplied> = collect_frames(cx, &scroll_text_apply_expression(&matched.token)).await?;
+    let applied: Vec<ScrollTextApplied> = collect_frames(cx, &scroll_text_apply_expression(&matched.token), "scroll-text-apply", &matched.token).await?;
     // The matched line, or empty when the frame did not say which line it was.
     Ok(applied.iter().any(|entry| entry.scrolled).then(|| matched.text.unwrap_or_default()))
 }
@@ -476,7 +479,9 @@ async fn scroll_within_ref(cx: &mut ActionContext<'_>, dx: i64, dy: Option<i64>)
     let moved = mutate_ref(cx, &source, false, |ref_id| async move {
         let expect = expect_for(page, Some(&ref_id));
         let target = RefTarget { page_id: &page_id, snapshot_id: snapshot_of_ref(&ref_id), ref_id: &ref_id, expect: Some(&expect) };
-        call_ref_within(host, &target, &declaration, Vec::new(), Some(SCROLL_SCRIPT_TIMEOUT_MS), cancel.token()).await.map(|(value, _)| value)
+        let script = ("scroll-within-ref", declaration.as_str());
+        let args = vec![dx.into(), serde_json::json!(dy)];
+        call_ref_within(host, &target, script, args, Some(SCROLL_SCRIPT_TIMEOUT_MS), cancel.token()).await.map(|(value, _)| value)
     })
     .await?;
     if moved.get("changed").and_then(Value::as_bool) == Some(true) {
@@ -501,6 +506,8 @@ async fn scroll_page(cx: &mut ActionContext<'_>, dx: i64, dy: Option<i64>) -> Re
     let params = HostBrowserPageEvalParams {
         page_id: cx.page.facts().page_id,
         expression: scroll_page_expression(dx, dy),
+        asset: Some("scroll-page".into()),
+        asset_args: Some(vec![dx.into(), serde_json::json!(dy)]),
         frame: None,
         await_promise: None,
         return_by_value: Some(true),

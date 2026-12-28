@@ -1,3 +1,5 @@
+mod agent_pages;
+
 use std::path::Path;
 
 use bytes::Bytes;

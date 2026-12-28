@@ -1,5 +1,7 @@
 //! The actions module of the browser engine. Submodules are filled by the tasks named on their first line.
 
+#[cfg(test)]
+mod asset_tests;
 pub mod diagnostics;
 pub mod emulation;
 pub mod flow;

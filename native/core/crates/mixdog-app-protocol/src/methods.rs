@@ -5876,6 +5876,24 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// Agent tabs on this computer, without their frame links.
+    BrowserAgentPagesList => "browser/agentPages/list" {
+        params: ConnectionsNoParams,
+        result: v2::browser_surface::BrowserAgentPages,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// Close one agent tab, not a person's tab.
+    BrowserAgentPagesClose => "browser/agentPages/close" {
+        params: v2::browser_surface::BrowserSurfaceCloseParams,
+        result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
     /// A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` selects here, web or gecko. A missing Gecko download gives `geckoNotInstalled`. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).
     BrowserSurfaceAttach => "browser/surface/attach" {
         params: v2::browser_surface::BrowserSurfaceAttachParams,
@@ -5896,7 +5914,7 @@ crate::client_request_definitions! {
     },
     /// Throws away what pages in a desktop's pane have stored: cookies, sign-ins, storage and caches, of all engines. Their programs end for it, and the pages with them; a page that is asked for meanwhile comes afterwards. Fails with `domainError{browserEngine, failed}` when a file cannot be deleted.
     BrowserSurfaceClear => "browser/surface/clear" {
-        params: ConnectionsNoParams,
+        params: v2::browser_surface::BrowserSurfaceClearParams,
         result: v2::feed::EmptyResult,
         scope: none,
         class: C2,

@@ -86,6 +86,7 @@ struct Core {
     mock: MockCore,
     engine: Arc<EngineSupervisor>,
     clients: Arc<LateLifecycle>,
+    notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
 }
 
 impl CoreHandle for Core {
@@ -106,6 +107,11 @@ impl CoreHandle for Core {
     }
 
     fn domain_for(&self, method: &str) -> Option<&dyn DomainService> {
+        if let Some(service) = self.notifications.get()
+            && service.methods().contains(&method)
+        {
+            return Some(service);
+        }
         if self.engine.methods().contains(&method) { Some(self.engine.as_ref()) } else { self.mock.domain_for(method) }
     }
 
@@ -215,6 +221,7 @@ struct Harness {
     engines: Arc<Engines>,
     lifecycle: Fixture,
     grace: Arc<ManualTimer>,
+    notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
 }
 
 impl Harness {
@@ -232,7 +239,8 @@ impl Harness {
         let engine = EngineSupervisor::new(engines.clone(), door.clone(), Path::new("/data/engine"), &mixdog_rt::CancellationToken::new());
         engine.look().await;
 
-        let core = Arc::new(Core { mock: MockCore::new(&[], MockLimits::default()), engine: engine.clone(), clients });
+        let notifications = Arc::new(std::sync::OnceLock::new());
+        let core = Arc::new(Core { notifications: notifications.clone(), mock: MockCore::new(&[], MockLimits::default()), engine: engine.clone(), clients });
         let hub = ConnectionHub::new(Limits::default()).unwrap();
         let (origins, windows) = (hub.clone(), hub.clone());
         let server = AppServer::new(core, outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), server_config(engine.capability())).unwrap();
@@ -249,7 +257,7 @@ impl Harness {
         door.open(local.port(), tokens, hub.clone());
         let running = Running { server, hub, outgoing: outgoing.clone() };
         tokio::spawn(async move { running.serve_transports(first, second).await });
-        Self { local, ssh, outgoing, engine, engines, lifecycle, grace }
+        Self { local, ssh, outgoing, engine, engines, lifecycle, grace, notifications }
     }
 
     fn starts(&self) -> usize {
@@ -266,7 +274,7 @@ impl Harness {
     fn a_browser_is_there(&self) -> bool {
         let settings = json!({ "desktop": { "browserControl": true } });
         let desktop = desktop_settings(settings.as_object().unwrap());
-        let bridges = ToolBridges { host: self.outgoing.clone(), desktop: Arc::new(move || desktop.clone()), computer: Arc::default() };
+        let bridges = ToolBridges { pages: None, host: self.outgoing.clone(), desktop: Arc::new(move || desktop.clone()), computer: Arc::default() };
         let said = [
             bridges.present("browser"),
             self.outgoing.serves(HostCapability::Browser),
@@ -568,3 +576,31 @@ async fn a_page_that_took_the_engine_over_gets_no_further_than_its_connection() 
     assert_eq!(mixdog_rt::time::timeout(WAIT, engine.next()).await.expect("the core closes it"), None);
     assert_eq!(Client::try_dial(harness.local, &way_in(&line).1, &[]).await.err(), Some(401));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_page_claim_allows_only_named_requests() {
+    let harness = Harness::start().await;
+    harness.engines.handed_over.store(true, Ordering::SeqCst);
+    let (mut desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
+    let asking = tokio::spawn(async move { desktop.call(ATTACH, json!({"url":"http://localhost/"})).await });
+    let line = harness.line(1).await;
+    let mut engine = Client::engine(&line).await;
+    for refused in ["host/browser/cdp/send", "host/browser/cookies", "host/browser/pages/resolve"] {
+        let claim = json!({"hostId":line["hostId"], "serves":[HOST_ATTACH,refused]});
+        let reply = engine.call("host/claim", claim).await;
+        assert_eq!(reply["error"]["data"]["reason"], "permissionDenied", "{reply}");
+    }
+    let claim = json!({"hostId":line["hostId"], "serves":[HOST_ATTACH,"host/browser/snapshot"]});
+    let reply = engine.call("host/claim", claim).await;
+    assert_eq!(reply["result"], json!({}), "{reply}");
+    let id = harness.outgoing.engine_claimed(&mixdog_core_api::ids::HostId::from(line["hostId"].as_str().unwrap())).await;
+    let refused = harness.outgoing.ask_engine(id, Method("host/browser/revision"), json!({"pageId":"absent"})).await;
+    assert!(
+        matches!(refused, Err(mixdog_core_api::HostError::Core(mixdog_core_api::CoreError::CapabilityUnavailable { detail, .. })) if &*detail == "unsupportedMethod")
+    );
+    asking.abort();
+    harness.engine.stop().await;
+}
+
+#[path = "agent_pages.rs"]
+mod agent_pages;

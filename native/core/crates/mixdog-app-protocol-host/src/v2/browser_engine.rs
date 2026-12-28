@@ -841,7 +841,13 @@ pub enum BrowserEvalWorld {
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct HostBrowserPageEvalParams {
     pub page_id: String,
+    /// The daemon omits the expression for a named page agent script.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub expression: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_args: Option<Vec<JsonValue>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<FrameRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1090,7 +1096,13 @@ pub struct HostBrowserRefCallParams {
     #[serde(rename = "ref")]
     #[cfg_attr(feature = "codegen", ts(rename = "ref"))]
     pub ref_id: String,
+    /// The daemon omits the declaration for a named page agent script.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub function_declaration: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_args: Option<Vec<JsonValue>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub args: Option<Vec<JsonValue>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

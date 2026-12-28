@@ -20,7 +20,7 @@ use crate::approval::classify::step_kind;
 use crate::approval::classify::step_probes_payment;
 use crate::approval::inspect::InspectPoint;
 use crate::approval::inspect::InspectTarget;
-use crate::approval::inspect::approval_inspect_ref_function;
+use crate::approval::inspect::approval_inspect_ref_script;
 use crate::approval::inspect::inspect_step_targets;
 use crate::approval::inspect::parse_inspected_ref_value;
 use crate::approval::payment::PaymentProbe;
@@ -30,6 +30,7 @@ use crate::approval::payment::RefPaymentRead;
 use crate::approval::payment::probe_page_payment;
 use crate::approval::payment::probe_page_payment_with;
 use crate::refs::access::RefError;
+use crate::refs::access::RefScript;
 use crate::refs::access::RefTarget;
 use crate::refs::access::call_ref;
 use crate::refs::access::stale_ref_message;
@@ -335,15 +336,16 @@ async fn call_ref_with_recovery(
     page: &PageCtx,
     mut recovery: Option<&mut RefRecoveryContext>,
     source_ref: &str,
-    declaration: &str,
+    (asset, declaration): RefScript<'_>,
+    args: Vec<Value>,
     with_expect: bool,
 ) -> Result<Option<Value>, RunError> {
     let run_once = |candidate: String| {
-        let decl = declaration.to_owned();
+        let args = args.clone();
         async move {
             let expect = with_expect.then(|| page.page_precondition());
             let ref_target = RefTarget { page_id: &page.page_id, snapshot_id: snapshot_of_ref(&candidate), ref_id: &candidate, expect: expect.as_ref() };
-            match call_ref(page.host(), &ref_target, &decl, Vec::new(), page.token()).await {
+            match call_ref(page.host(), &ref_target, (asset, declaration), args, page.token()).await {
                 Ok(value) => {
                     if value.get("stale") == Some(&Value::Bool(true)) {
                         Err(HostCallError::Failed { message: stale_ref_message(&candidate) })
@@ -383,8 +385,9 @@ struct RecoveringRefReader<'a> {
 
 #[async_trait]
 impl PaymentRefReader for RecoveringRefReader<'_> {
-    async fn read_ref(&mut self, ref_id: &str, declaration: &str) -> RefPaymentRead {
-        match call_ref_with_recovery(self.page, self.recovery.as_deref_mut(), ref_id, declaration, false).await {
+    async fn read_ref(&mut self, ref_id: &str, declaration: &str, implicit_submit: bool) -> RefPaymentRead {
+        let script = ("payment-evidence", declaration);
+        match call_ref_with_recovery(self.page, self.recovery.as_deref_mut(), ref_id, script, vec![implicit_submit.into()], false).await {
             Ok(Some(value)) => RefPaymentRead::Value(value),
             Ok(None) => RefPaymentRead::Failed,
             Err(err) => {
@@ -422,10 +425,9 @@ async fn inspect_targets_on_page(
     let mut eval_targets: Vec<InspectTarget> = Vec::new();
     let mut eval_indices: Vec<usize> = Vec::new();
     let grounding = page.visual_grounding();
-    let inspect_decl = approval_inspect_ref_function();
     for (idx, target) in targets.iter().enumerate() {
         if let Some(ref_id) = target.r#ref.as_deref() {
-            let value = call_ref_with_recovery(page, recovery.as_deref_mut(), ref_id, &inspect_decl, true).await?;
+            let value = call_ref_with_recovery(page, recovery.as_deref_mut(), ref_id, approval_inspect_ref_script(), Vec::new(), true).await?;
             out[idx] = match value.and_then(parse_inspected_ref_value) {
                 Some(dom) => Some(dom),
                 None => Some(StepDomFacts { resolved: false, unresolved: true, ..StepDomFacts::default() }),

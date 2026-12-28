@@ -116,6 +116,22 @@ use crate::types::TakeoverGuard;
 
 mod approval;
 mod directory;
+
+tokio::task_local! {
+    static COMMAND_THREAD: String;
+}
+
+/// The caller is known before any page id or tab name is read from the command.
+pub fn command_thread() -> Option<String> {
+    COMMAND_THREAD.try_with(Clone::clone).ok()
+}
+
+pub fn address_is_here(address: &str) -> bool {
+    url::Url::parse(address)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .is_some_and(|host| mixdog_browser_policy::url_policy::is_loopback_hostname(&host) || host.ends_with(".localhost"))
+}
 mod errors;
 mod facts;
 mod page_commands;
@@ -217,6 +233,7 @@ impl PageSlot {
 }
 
 struct Inner {
+    agent_pages: std::sync::atomic::AtomicBool,
     host: Arc<FactsHost>,
     ports: EnginePorts,
     store: Arc<FactsStore>,
@@ -408,7 +425,7 @@ impl Inner {
         let mut closed = 0;
         for page_id in ended.closing {
             let params = HostBrowserPagesCloseParams { page_id: page_id.clone(), reason: BrowserPageCloseReason::TurnEnd };
-            match self.host.pages_close(params, &CancellationToken::new()).await {
+            match COMMAND_THREAD.scope(thread.as_str().to_owned(), self.host.pages_close(params, &CancellationToken::new())).await {
                 Ok(answer) => {
                     closed += usize::from(answer.closed);
                     self.drop_page(&page_id);
@@ -710,7 +727,7 @@ impl Inner {
                 let mut targets: Vec<(String, String)> = Vec::new();
                 if all {
                     for page in &listed.pages {
-                        if page.background {
+                        if page.background || self.agent_pages.load(Ordering::Relaxed) {
                             targets.push((page.page_id.clone(), page.tab_id.clone()));
                         }
                     }
@@ -725,7 +742,7 @@ impl Inner {
                             return Err(RunError::Failed(unknown_background_tab(wanted)));
                         };
                         // Only the pane's own visible tab stays with the panel; a tab the person opened with "+" closes like any other.
-                        if is_visible_tab_id(&found.tab_id) {
+                        if is_visible_tab_id(&found.tab_id) && !self.agent_pages.load(Ordering::Relaxed) {
                             return Err(RunError::Failed(visible_tab_close_refusal(wanted)));
                         }
                         if !targets.iter().any(|(id, _)| id == &found.page_id) {
@@ -745,7 +762,7 @@ impl Inner {
             Action::Hide => {
                 let params = HostBrowserPagesSurfaceParams { session_id: session.to_owned(), op: BrowserSurfaceOp::Hide, page_id: None };
                 self.host.pages_surface(params, cancel).await?;
-                Ok(ToolReply::text("Browser panel hide requested; tabs and page state are preserved."))
+                Ok(ToolReply::text("Hide requested. Your tabs remain open."))
             }
             _ => self.downloads_reply(command, session, ctx).await,
         }
@@ -949,6 +966,7 @@ impl BrowserEngine {
         let host = Arc::new(FactsHost { inner: host, store: store.clone() });
         Self {
             inner: Arc::new(Inner {
+                agent_pages: false.into(),
                 host,
                 ports,
                 store,
@@ -962,6 +980,15 @@ impl BrowserEngine {
                 download_reports: Mutex::default(),
             }),
         }
+    }
+
+    pub fn use_agent_pages(&self) {
+        self.inner.agent_pages.store(true, Ordering::Relaxed);
+    }
+
+    pub fn page_closed(&self, id: &str) {
+        self.inner.ports.hold.release_page(id);
+        self.inner.drop_page(id);
     }
 
     /// The reader of saved downloads a `downloads` attach returns inline; set once by the core that composes the engine. A second
@@ -984,7 +1011,8 @@ impl BrowserEngine {
         let turn = locked(&inner.tasks).current(thread.as_str());
         // The loss is latched where the host lane produces it, for this command: whatever a layer between the lane and here did with the
         // error (worded it, swallowed it as a best-effort read), the answer still knows a request of this command was lost.
-        let (outcome, latched) = crate::error::track_connection_loss(inner.run_command(thread, turn, action, input, cancel)).await;
+        let (outcome, latched) =
+            COMMAND_THREAD.scope(thread.as_str().to_owned(), crate::error::track_connection_loss(inner.run_command(thread, turn, action, input, cancel))).await;
         match outcome {
             Ok(_) if latched => Err(CommandFailure {
                 error: RunError::ConnectionLost.into_tool_error(&*inner.ports.secrets, thread.as_str()),

@@ -185,7 +185,7 @@ pub fn desktop_settings(config: &Map<String, Value>) -> DesktopSettings {
         usage_rail_slots_all: flag(desktop, "usageRailSlotsAll", false),
         computer_control: flag(desktop, "computerControl", false),
         computer_observe_only: flag(desktop, "computerObserveOnly", false),
-        browser_control: flag(desktop, "browserControl", false),
+        browser_control: flag(desktop, "browserControl", true),
         browser_auto_sign_in: flag(desktop, "browserAutoSignIn", true),
         browser_hid_devices: flag(desktop, "browserHidDevices", false),
         browser_permissions: super::browser_permissions::view(desktop.get("browserPermissions")),
@@ -214,6 +214,13 @@ mod tests {
 
     fn config(desktop: Value) -> Map<String, Value> {
         json!({ "desktop": desktop }).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn browser_control_defaults_on_unless_switched_off() {
+        assert!(desktop_settings(&Map::new()).browser_control);
+        assert!(desktop_settings(&config(json!({ "browserControl": true }))).browser_control);
+        assert!(!desktop_settings(&config(json!({ "browserControl": false }))).browser_control);
     }
 
     #[test]

@@ -1466,6 +1466,55 @@
       ],
       "type": "object"
     },
+    "BrowserAgentPage": {
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "engine": {
+          "$ref": "#/definitions/BrowserSurfaceEngine"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "working": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active",
+        "engine",
+        "pageId",
+        "threadId",
+        "title",
+        "url",
+        "working"
+      ],
+      "type": "object"
+    },
+    "BrowserAgentPages": {
+      "properties": {
+        "pages": {
+          "items": {
+            "$ref": "#/definitions/BrowserAgentPage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pages"
+      ],
+      "type": "object"
+    },
     "BrowserBridgeAbortParams": {
       "description": "Params of `browser/bridge/abort` (desktop -> core).",
       "properties": {
@@ -1706,6 +1755,12 @@
       ],
       "type": "object"
     },
+    "BrowserProfile": {
+      "enum": [
+        "agent"
+      ],
+      "type": "string"
+    },
     "BrowserStreamParams": {
       "description": "Params of `browser/stream` (a phone's request, Node's `browserRemoteStream([sessionId, options])`): `on` starts or renews this connection's subscription to the browser session with `request` (Node's `DesktopRemoteBrowserStreamOptions` `{maxWidth, maxHeight, fit?}`, checked as `normalizeRemoteBrowserStreamOptions` checks it); `on: false` ends it (Node's `null` options). A subscription lapses 4 s after its last renewal. On every change the core sends the host `host/browser/viewFrames{on:true, request}` with the largest options of the session's subscribers, and `{on:false}` when the last one ends; the phone's live-view signals name only a session it streams.",
       "properties": {
@@ -1769,6 +1824,21 @@
       ],
       "type": "object"
     },
+    "BrowserSurfaceClearParams": {
+      "properties": {
+        "which": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserProfile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "BrowserSurfaceCloseParams": {
       "description": "`browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is closed over its link.",
       "properties": {
@@ -1785,6 +1855,13 @@
     "BrowserSurfaceEngine": {
       "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
+        {
+          "enum": [
+            "agent",
+            "agentGecko"
+          ],
+          "type": "string"
+        },
         {
           "description": "Shows the pages that this computer serves.",
           "enum": [
@@ -32208,6 +32285,22 @@
         "$ref": "#/definitions/BlobReadResponse"
       }
     },
+    "browser/agentPages/close": {
+      "params": {
+        "$ref": "#/definitions/BrowserSurfaceCloseParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "browser/agentPages/list": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserAgentPages"
+      }
+    },
     "browser/bridge/abort": {
       "params": {
         "$ref": "#/definitions/BrowserBridgeAbortParams"
@@ -32294,7 +32387,7 @@
     },
     "browser/surface/clear": {
       "params": {
-        "$ref": "#/definitions/ConnectionsNoParams"
+        "$ref": "#/definitions/BrowserSurfaceClearParams"
       },
       "result": {
         "$ref": "#/definitions/EmptyResult"

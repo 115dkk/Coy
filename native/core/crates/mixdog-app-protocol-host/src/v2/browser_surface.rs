@@ -18,6 +18,8 @@ pub enum BrowserSurfaceEngine {
     Web,
     /// Shows the web with Gecko, with a profile of its own.
     Gecko,
+    Agent,
+    AgentGecko,
 }
 
 impl BrowserSurfaceEngine {
@@ -141,4 +143,38 @@ pub struct GeckoStatus {
     pub received: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserAgentPage {
+    pub page_id: String,
+    pub engine: BrowserSurfaceEngine,
+    pub thread_id: String,
+    pub url: String,
+    pub title: String,
+    pub active: bool,
+    pub working: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct BrowserAgentPages {
+    pub pages: Vec<BrowserAgentPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserProfile {
+    Agent,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct BrowserSurfaceClearParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub which: Option<BrowserProfile>,
 }

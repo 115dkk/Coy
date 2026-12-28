@@ -906,6 +906,9 @@ impl Shared {
         if conn.engine.is_some() {
             return self.engine_is_in(conn, id);
         }
+        if origin == Origin::Local && kind == mixdog_protocol::ConnectionKind::Desktop && window.is_none() {
+            self.outgoing.local_desktop_seen.store(true, std::sync::atomic::Ordering::Release);
+        }
         if feed_ranges {
             conn.sink.coalesce_appends();
         }

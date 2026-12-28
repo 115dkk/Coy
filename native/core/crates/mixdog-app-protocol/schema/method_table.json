@@ -14053,6 +14053,42 @@
     },
     {
       "class": "C2",
+      "method": "browser/agentPages/list",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_surface::BrowserAgentPages",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/agentPages/close",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_surface::BrowserSurfaceCloseParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "browser/surface/attach",
       "mutation": {
         "kind": "none"
@@ -14099,7 +14135,7 @@
       "origins": [
         "local"
       ],
-      "params": "ConnectionsNoParams",
+      "params": "v2::browser_surface::BrowserSurfaceClearParams",
       "result": "v2::feed::EmptyResult",
       "scope": {
         "kind": "none"
@@ -15010,6 +15046,11 @@
       "delivery": "thread",
       "method": "thread/setupUiRequest/updated",
       "params": "ThreadSectionParams<Option<SetupUiRequest>>"
+    },
+    {
+      "delivery": "connection",
+      "method": "browser/agentPages/changed",
+      "params": "crate::v2::browser_surface::BrowserAgentPages"
     },
     {
       "delivery": "thread",

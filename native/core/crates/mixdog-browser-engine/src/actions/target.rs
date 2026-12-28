@@ -338,6 +338,8 @@ async fn visual_point_of(cx: &ActionContext<'_>, x: Option<&Value>, y: Option<&V
     let params = HostBrowserPageEvalParams {
         page_id: cx.page.facts().page_id,
         expression: PAGE_GEOMETRY.to_string(),
+        asset: Some("page-geometry".into()),
+        asset_args: Some(Vec::new()),
         frame: None,
         await_promise: None,
         return_by_value: Some(true),

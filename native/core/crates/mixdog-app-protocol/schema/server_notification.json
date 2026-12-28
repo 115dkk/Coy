@@ -341,6 +341,88 @@
       ],
       "type": "object"
     },
+    "BrowserAgentPage": {
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "engine": {
+          "$ref": "#/definitions/BrowserSurfaceEngine"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "working": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "active",
+        "engine",
+        "pageId",
+        "threadId",
+        "title",
+        "url",
+        "working"
+      ],
+      "type": "object"
+    },
+    "BrowserAgentPages": {
+      "properties": {
+        "pages": {
+          "items": {
+            "$ref": "#/definitions/BrowserAgentPage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pages"
+      ],
+      "type": "object"
+    },
+    "BrowserSurfaceEngine": {
+      "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
+      "oneOf": [
+        {
+          "enum": [
+            "agent",
+            "agentGecko"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the pages that this computer serves.",
+          "enum": [
+            "here"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web, and reaches neither this computer nor the network it is in.",
+          "enum": [
+            "web"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "Shows the web with Gecko, with a profile of its own.",
+          "enum": [
+            "gecko"
+          ],
+          "type": "string"
+        }
+      ]
+    },
     "BrowserWebrtcSignalParams": {
       "description": "A phone's live-view signal (`browser/webrtcSignal` request, Node's `browserRemoteWebrtcSignal` call) and the core's signal to that phone (the `browser/webrtcSignal` push, Node's `browserRemoteWebrtc` event). `signal` is the validated wire object of `mixdog-remote::webrtc::signal` (`ClientSignal` / `DesktopSignal`).",
       "properties": {
@@ -11572,6 +11654,25 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSectionParams_for_Nullable_SetupUiRequest"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The current agent tabs, for local desktops only.",
+      "properties": {
+        "method": {
+          "enum": [
+            "browser/agentPages/changed"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserAgentPages"
         }
       },
       "required": [

@@ -228,6 +228,8 @@ async fn evaluate_on_ref(
         snapshot_id: set.snapshot_id.clone(),
         ref_id,
         function_declaration: REF_SCRIPT_FUNCTION.to_owned(),
+        asset: None,
+        asset_args: None,
         args: Some(vec![Value::String(script.to_owned())]),
         return_by_value: Some(true),
         timeout_ms: Some(timeout_ms),
@@ -253,6 +255,8 @@ async fn evaluate_in_page(
     let params = HostBrowserPageEvalParams {
         page_id: call.page_id.to_owned(),
         expression: script.to_owned(),
+        asset: None,
+        asset_args: None,
         frame: None,
         await_promise: None,
         return_by_value: None,

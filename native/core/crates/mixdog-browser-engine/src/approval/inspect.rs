@@ -234,10 +234,12 @@ struct ReadFramesPayload {
     frames: Vec<ReadFrameEntry>,
 }
 
-fn eval_params(page_id: &str, expression: &str, frame: Option<FrameRef>, world: BrowserEvalWorld) -> HostBrowserPageEvalParams {
+fn eval_params(page_id: &str, expression: &str, arg: serde_json::Value, frame: Option<FrameRef>, world: BrowserEvalWorld) -> HostBrowserPageEvalParams {
     HostBrowserPageEvalParams {
         page_id: page_id.to_owned(),
         expression: expression.to_owned(),
+        asset: Some("approval-inspect".into()),
+        asset_args: Some(vec![arg]),
         frame,
         await_promise: None,
         return_by_value: Some(true),
@@ -255,7 +257,7 @@ async fn eval_sensitive_scan_in_frame(
     frame: Option<FrameRef>,
     cancel: &CancellationToken,
 ) -> Option<RawSensitiveScan> {
-    let params = eval_params(page_id, expression, frame, BrowserEvalWorld::Utility);
+    let params = eval_params(page_id, expression, "__scan_sensitive__".into(), frame, BrowserEvalWorld::Utility);
     let Ok(result) = host.page_eval(params, cancel).await else { return None };
     if result.exception.is_some() {
         return None;
@@ -335,6 +337,11 @@ pub fn approval_inspect_ref_function() -> String {
     format!("function() {{ return {body}; }}")
 }
 
+pub(crate) fn approval_inspect_ref_script() -> crate::refs::access::RefScript<'static> {
+    static DECLARATION: LazyLock<String> = LazyLock::new(approval_inspect_ref_function);
+    ("approval-inspect", &DECLARATION)
+}
+
 /// Parses a raw `approval-inspect.js` ref-inspection return value into [`StepDomFacts`].
 pub fn parse_inspected_ref_value(value: serde_json::Value) -> Option<StepDomFacts> {
     if value.is_null() {
@@ -348,7 +355,7 @@ pub async fn read_ref_node_identity(host: &dyn BrowserHost, target: &RefTarget<'
     let value = call_ref(
         host,
         target,
-        "function() { const reg = typeof globalThis !== 'undefined' && globalThis[Symbol.for('mixdog.approval.nodes')]; return (this && this.isConnected && reg && reg.ids && reg.ids.get(this)) || ''; }",
+        ("node-identity", "function() { const reg = typeof globalThis !== 'undefined' && globalThis[Symbol.for('mixdog.approval.nodes')]; return (this && this.isConnected && reg && reg.ids && reg.ids.get(this)) || ''; }"),
         Vec::new(),
         cancel,
     )
@@ -362,11 +369,12 @@ async fn eval_inspect_in_frame(
     page_id: &str,
     expression: &str,
     frame: Option<FrameRef>,
-    len: usize,
+    targets: &[InspectTarget],
     cancel: &CancellationToken,
 ) -> Option<Vec<Option<StepDomFacts>>> {
     // The page's own world, where a ref call runs: a key minted on a ref is the key read on the focused element.
-    let params = eval_params(page_id, expression, frame, BrowserEvalWorld::Main);
+    let len = targets.len();
+    let params = eval_params(page_id, expression, serde_json::json!(targets), frame, BrowserEvalWorld::Main);
     let Ok(result) = host.page_eval(params, cancel).await else { return None };
     if result.exception.is_some() {
         return None;
@@ -395,7 +403,7 @@ pub async fn inspect_step_targets(
         return Vec::new();
     }
     let expression = approval_inspect_expression(targets);
-    let mut results = eval_inspect_in_frame(host, page_id, &expression, None, targets.len(), cancel).await.unwrap_or_else(|| vec![None; targets.len()]);
+    let mut results = eval_inspect_in_frame(host, page_id, &expression, None, targets, cancel).await.unwrap_or_else(|| vec![None; targets.len()]);
     let needs_child = |target: &InspectTarget, slot: &Option<StepDomFacts>| {
         if target.point.is_some() || slot.as_ref().is_some_and(|dom| dom.resolved) {
             return false;
@@ -408,7 +416,7 @@ pub async fn inspect_step_targets(
                 break;
             }
             let frame = Some(super::payment::child_frame(child));
-            let Some(child_out) = eval_inspect_in_frame(host, page_id, &expression, frame, targets.len(), cancel).await else {
+            let Some(child_out) = eval_inspect_in_frame(host, page_id, &expression, frame, targets, cancel).await else {
                 continue;
             };
             for ((target, slot), candidate) in targets.iter().zip(results.iter_mut()).zip(child_out) {
@@ -432,8 +440,9 @@ pub async fn inspect_step_targets(
                 continue;
             };
             let inner_target = InspectTarget { point: Some(InspectPoint { x: lx, y: ly }), ..Default::default() };
-            let inner_expr = approval_inspect_expression(std::slice::from_ref(&inner_target));
-            if let Some(mut inner_out) = eval_inspect_in_frame(host, page_id, &inner_expr, Some(frame), 1, cancel).await
+            let inner_targets = std::slice::from_ref(&inner_target);
+            let inner_expr = approval_inspect_expression(inner_targets);
+            if let Some(mut inner_out) = eval_inspect_in_frame(host, page_id, &inner_expr, Some(frame), inner_targets, cancel).await
                 && let Some(Some(inner_dom)) = inner_out.pop()
                 && inner_dom.resolved
             {

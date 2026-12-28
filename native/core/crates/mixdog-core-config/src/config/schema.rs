@@ -81,7 +81,7 @@ pub(crate) fn registry() -> Vec<Key> {
         flag("desktop.usageRailSlotsAll", false),
         flag("desktop.computerControl", false),
         flag("desktop.computerObserveOnly", false),
-        flag("desktop.browserControl", false),
+        flag("desktop.browserControl", true),
         flag("desktop.browserAutoSignIn", true),
         flag("desktop.browserHidDevices", false),
         flag("desktop.saveChatLogins", true),

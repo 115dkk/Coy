@@ -97,6 +97,8 @@ mod tests {
                         "desktop/launchVersion/record",
                         "desktop/modelBootstrap/read",
                         "desktop/nativeToolCache/gc",
+                        "browser/agentPages/close",
+                        "browser/agentPages/list",
                         "browser/bridge/run",
                         "browser/bridge/turn",
                         "browser/bridge/abort",

@@ -1,6 +1,8 @@
 {
   "version": 2,
   "methods": [
+    "browser/agentPages/close",
+    "browser/agentPages/list",
     "browser/bridge/abort",
     "browser/bridge/run",
     "browser/bridge/turn",

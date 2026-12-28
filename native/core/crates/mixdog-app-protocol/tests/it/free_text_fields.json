@@ -5377,6 +5377,8 @@
     "request voice/transcribeAudio /opId",
     "request voice/transcribeAudio /threadId",
     "request browser/surface/attach /pageId",
+    "request browser/agentPages/close /pageId",
+    "request browser/surface/clear /which",
     "request browser/surface/close /pageId"
    ]
   },

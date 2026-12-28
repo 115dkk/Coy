@@ -107,7 +107,7 @@ impl Launcher for EngineProgram {
             command = command.env(name, value);
         }
         // The pages of this computer are not behind a proxy.
-        if line.shows == BrowserSurfaceEngine::Web {
+        if line.shows != BrowserSurfaceEngine::Here {
             for (name, value) in proxies(&self.proxy, line.gecko.is_some()).await? {
                 command = command.env(name, value);
             }

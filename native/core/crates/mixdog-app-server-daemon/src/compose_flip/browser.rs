@@ -10,6 +10,7 @@ use super::Built;
 
 /// The host's one instance of each part the browser engine and its approvals hold.
 pub(super) struct BrowserInputs<'a> {
+    pub pages: Arc<crate::agent_pages::AgentPages>,
     pub config: &'a Config,
     pub late: &'a Arc<LateDirectory>,
     pub blobs: &'a mixdog_store::blobs::BlobStore,
@@ -35,6 +36,7 @@ pub(super) struct BrowserParts {
 
 pub(super) fn build_browser(b: &Built, inputs: BrowserInputs<'_>) -> BrowserParts {
     let BrowserInputs {
+        pages,
         config,
         late,
         blobs,
@@ -62,7 +64,7 @@ pub(super) fn build_browser(b: &Built, inputs: BrowserInputs<'_>) -> BrowserPart
     let engine_blobs: Arc<dyn mixdog_browser_engine::BlobPort> =
         Arc::new(crate::compose_browser_engine::StoreBlobPort { blobs: blobs.clone(), lane: b.tokens.interactive_io });
     let engine_files: Arc<dyn mixdog_browser_engine::FilePort> = Arc::new(crate::compose_browser_engine::EngineFiles { lane: b.tokens.interactive_io });
-    let engine_lane = Arc::new(mixdog_browser_engine::lane::host_lane::HostLane::new(b.host.clone(), engine_blobs.clone()));
+    let engine_lane = Arc::new(mixdog_browser_engine::lane::host_lane::HostLane::new(pages.clone(), engine_blobs.clone()));
     let engine = Arc::new(mixdog_browser_engine::runner::runner::BrowserEngine::new(
         engine_lane.clone(),
         mixdog_browser_engine::runner::runner::EnginePorts {
@@ -109,8 +111,8 @@ pub(super) fn build_browser(b: &Built, inputs: BrowserInputs<'_>) -> BrowserPart
     let pool_host: Arc<dyn mixdog_tools::desktop::host::HostCommands> = Arc::new(mixdog_core_session::session::secret_input::SecretHostCommands::new(
         Arc::new(mixdog_core_session::session::secret_input::RedactingHostCommands::new(
             match browser_timing {
-                Some(timing) => mixdog_tools::desktop::browser_engine::EngineHostCommands::with_timing(browser_channel, engine.clone(), b.host.clone(), timing),
-                None => mixdog_tools::desktop::browser_engine::EngineHostCommands::new(browser_channel, engine.clone(), b.host.clone()),
+                Some(timing) => mixdog_tools::desktop::browser_engine::EngineHostCommands::with_timing(browser_channel, engine.clone(), pages.clone(), timing),
+                None => mixdog_tools::desktop::browser_engine::EngineHostCommands::new(browser_channel, engine.clone(), pages.clone()),
             }
             // Browser Use switched off in Settings fails the next command, and one in flight, as Node's `setBridgeEnabled(false)` did.
             .switched(crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone())),

@@ -145,7 +145,7 @@ fn chooser_of(facts: &PageFacts) -> Result<&BrowserPendingFileChooser, UploadErr
 }
 
 async fn probe(host: &dyn BrowserHost, target: &RefTarget<'_>, cancel: &CancellationToken) -> Result<ElementProbe, UploadError> {
-    let value = call_ref(host, target, ELEMENT_PROBE, Vec::new(), cancel).await?;
+    let value = call_ref(host, target, ("element-probe", ELEMENT_PROBE), Vec::new(), cancel).await?;
     serde_json::from_value(value).map_err(|_| UploadError::Failed(UNIDENTIFIED_RECEIVER.to_owned()))
 }
 

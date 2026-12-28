@@ -216,6 +216,8 @@ crate::notification_definitions! {
     ThreadPromptHistoryUpdated => "thread/promptHistory/updated" (ThreadSectionParams<PromptHistoryChange>) @thread,
     ThreadRemoteUpdated => "thread/remote/updated" (ThreadSectionParams<bool>) @thread,
     ThreadSetupUiRequestUpdated => "thread/setupUiRequest/updated" (ThreadSectionParams<Option<SetupUiRequest>>) @thread,
+    /// The current agent tabs, for local desktops only.
+    BrowserAgentPagesChanged => "browser/agentPages/changed" (crate::v2::browser_surface::BrowserAgentPages) @connection,
     /// Section `roomView`: a group room log's view while the room runs (`decorateRoomSnapshot`).
     ThreadRoomViewUpdated => "thread/roomView/updated" (ThreadSectionParams<Option<ThreadRoomView>>) @thread,
     // ---- connection-scoped

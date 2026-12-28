@@ -313,6 +313,9 @@ impl PageCtx {
 
     /// The session's download ledger as the host keeps it; a reply is still given when it cannot be read.
     pub(super) async fn session_downloads(&self) -> Vec<DownloadItem> {
+        if self.inner.agent_pages.load(std::sync::atomic::Ordering::Relaxed) {
+            return Vec::new();
+        }
         let params = HostBrowserDownloadsParams { session_id: self.session().to_owned(), op: BrowserDownloadsOp::List, since: None, id: None };
         self.host().downloads(params, self.token()).await.map(|answer| answer.items).unwrap_or_default()
     }

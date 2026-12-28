@@ -108,16 +108,19 @@ pub fn checked_ref_result(result: Value, ref_id: &str) -> Result<Value, RefError
     }
 }
 
-/// `callRef`: `declaration` (a function expression) runs with the element as `this` and `args`; its value comes back, a
+/// The page agent name and the function used by script-based hosts.
+pub type RefScript<'a> = (&'static str, &'a str);
+
+/// `callRef`: the function runs with the element as `this` and `args`; its value comes back, a
 /// function that returns nothing answers `null`, and a page-side exception is a [`RefError::Failed`].
 pub async fn call_ref(
     host: &dyn BrowserHost,
     target: &RefTarget<'_>,
-    declaration: &str,
+    script: RefScript<'_>,
     args: Vec<Value>,
     cancel: &CancellationToken,
 ) -> Result<Value, RefError> {
-    call_ref_in_frame(host, target, declaration, args, cancel).await.map(|(value, _)| value)
+    call_ref_in_frame(host, target, script, args, cancel).await.map(|(value, _)| value)
 }
 
 /// [`call_ref`] and where the ref's frame sits: the offset, in top-viewport pixels, of the cross-origin frame the ref lives in
@@ -126,23 +129,23 @@ pub async fn call_ref(
 pub async fn call_ref_in_frame(
     host: &dyn BrowserHost,
     target: &RefTarget<'_>,
-    declaration: &str,
+    script: RefScript<'_>,
     args: Vec<Value>,
     cancel: &CancellationToken,
 ) -> Result<(Value, Point), RefError> {
-    call_ref_within(host, target, declaration, args, None, cancel).await
+    call_ref_within(host, target, script, args, None, cancel).await
 }
 
 /// [`call_ref_in_frame`] with the longest the page script may run, in milliseconds (the host's own default when `None`).
 pub async fn call_ref_within(
     host: &dyn BrowserHost,
     target: &RefTarget<'_>,
-    declaration: &str,
+    script: RefScript<'_>,
     args: Vec<Value>,
     timeout_ms: Option<u32>,
     cancel: &CancellationToken,
 ) -> Result<(Value, Point), RefError> {
-    send_ref_call(host, target, declaration, args, timeout_ms, false, cancel).await
+    send_ref_call(host, target, script, args, timeout_ms, false, cancel).await
 }
 
 /// [`call_ref`] for a function that writes to the element (`edits`): the host counts it as the agent's edit of the document unless the
@@ -150,17 +153,17 @@ pub async fn call_ref_within(
 pub async fn edit_ref(
     host: &dyn BrowserHost,
     target: &RefTarget<'_>,
-    declaration: &str,
+    script: RefScript<'_>,
     args: Vec<Value>,
     cancel: &CancellationToken,
 ) -> Result<Value, RefError> {
-    send_ref_call(host, target, declaration, args, None, true, cancel).await.map(|(value, _)| value)
+    send_ref_call(host, target, script, args, None, true, cancel).await.map(|(value, _)| value)
 }
 
 async fn send_ref_call(
     host: &dyn BrowserHost,
     target: &RefTarget<'_>,
-    declaration: &str,
+    (asset, declaration): RefScript<'_>,
     args: Vec<Value>,
     timeout_ms: Option<u32>,
     edits: bool,
@@ -170,7 +173,9 @@ async fn send_ref_call(
         page_id: target.page_id.to_string(),
         snapshot_id: target.snapshot_id.to_string(),
         ref_id: target.ref_id.to_string(),
-        function_declaration: declaration.to_string(),
+        function_declaration: declaration.to_owned(),
+        asset: Some(asset.into()),
+        asset_args: Some(args.clone()),
         args: Some(args),
         return_by_value: Some(true),
         timeout_ms,
@@ -191,7 +196,7 @@ fn detached_message(ref_id: &str) -> String {
 
 async fn check_editable(host: &dyn BrowserHost, target: &RefTarget<'_>, cancel: &CancellationToken) -> Result<(), RefError> {
     let declaration = format!("function() {{ return ({EDITABILITY_CHECK})(this); }}");
-    match call_ref(host, target, &declaration, Vec::new(), cancel).await? {
+    match call_ref(host, target, ("editability", &declaration), Vec::new(), cancel).await? {
         Value::String(error) if error == "stale" => Err(RefError::Failed(detached_message(target.ref_id))),
         Value::String(error) if !error.is_empty() => Err(RefError::Refused { reason: ActionabilityReason::NotEditable, message: error }),
         _ => Ok(()),
@@ -221,7 +226,7 @@ pub async fn prepare_ref_bound(
         let check = call_ref(
             host,
             target,
-            "function() { const reg = typeof globalThis !== 'undefined' && globalThis[Symbol.for('mixdog.approval.nodes')]; return { connected: Boolean(this && this.isConnected), key: (this && this.isConnected && reg && reg.ids && reg.ids.get(this)) || '' }; }",
+            ("connected-key", "function() { const reg = typeof globalThis !== 'undefined' && globalThis[Symbol.for('mixdog.approval.nodes')]; return { connected: Boolean(this && this.isConnected), key: (this && this.isConnected && reg && reg.ids && reg.ids.get(this)) || '' }; }"),
             Vec::new(),
             cancel,
         )
@@ -232,7 +237,7 @@ pub async fn prepare_ref_bound(
             return Err(RefError::Failed(crate::approval::classify::ApprovalError::TargetChanged.to_string()));
         }
     } else {
-        let connected = call_ref(host, target, "function() { return Boolean(this && this.isConnected); }", Vec::new(), cancel).await?;
+        let connected = call_ref(host, target, ("connected", "function() { return Boolean(this && this.isConnected); }"), Vec::new(), cancel).await?;
         if connected != Value::Bool(true) {
             return Err(RefError::Failed(detached_message(target.ref_id)));
         }
