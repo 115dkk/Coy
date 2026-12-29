@@ -71,6 +71,9 @@ const REQUESTS: &[&str] = &[
     "ref/mint",
     "input/batch",
     "screenshot",
+    // They name no page (ADR 0057).
+    "signIns/put",
+    "signIns/forget",
 ];
 
 // These names come from the token table, not from initialize or host/claim.
@@ -293,7 +296,14 @@ mod tests {
         assert!(claim(browser_link::REQUESTS).is_some());
         assert!(claim(&["host/browser/page/share"]).is_some());
         assert!(claim(&["host/browser/page/eval"]).is_none());
-        for extra in [ENGINE_ATTACH.as_str(), "host/browser/screenshot", "host/browser/pages/close", "host/browser/page/share"] {
+        for extra in [
+            ENGINE_ATTACH.as_str(),
+            "host/browser/screenshot",
+            "host/browser/pages/close",
+            "host/browser/page/share",
+            "host/browser/signIns/put",
+            "host/browser/signIns/forget",
+        ] {
             assert!(claim(&["host/browser/page/share", extra]).is_none());
         }
         assert!(!notifications(&host).contains(&PAGES.as_str()));

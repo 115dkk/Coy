@@ -31,6 +31,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let reply = match said["type"].as_str() {
             Some("connect") if install.join("no-proof").exists() => break,
             Some("connect") => json!({"type":"connected","id":said["id"],"ok":false}),
+            Some("cookies") if said["last"] != true => continue,
+            Some("cookies") => json!({"type":"done","id":said["id"],"count":said["cookies"].as_array().map(Vec::len)}),
+            Some("forget") => json!({"type":"done","id":said["id"],"count":null}),
             Some("open") => {
                 path = said["frames"].as_str().ok_or("no frames")?.into();
                 continue;

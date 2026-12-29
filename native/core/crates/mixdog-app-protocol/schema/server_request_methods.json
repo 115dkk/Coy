@@ -1192,6 +1192,15 @@
       ],
       "type": "object"
     },
+    "CookieSameSite": {
+      "description": "Which requests of other sites a cookie goes along with.",
+      "enum": [
+        "none",
+        "lax",
+        "strict"
+      ],
+      "type": "string"
+    },
     "DownloadItem": {
       "description": "One tracked download (`browser/downloads.ts` `TrackedBrowserDownload`).",
       "properties": {
@@ -2861,6 +2870,63 @@
       ],
       "type": "object"
     },
+    "HostBrowserSignInCookie": {
+      "description": "One cookie on its way from the core to an engine.",
+      "properties": {
+        "domain": {
+          "description": "Left out for a cookie of that one host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires": {
+          "description": "In milliseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "httpOnly": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sameSite": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CookieSameSite"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out where the site did not say."
+        },
+        "secure": {
+          "type": "boolean"
+        },
+        "url": {
+          "description": "An address that the cookie belongs to: its host and its path.",
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires",
+        "httpOnly",
+        "name",
+        "path",
+        "secure",
+        "url",
+        "value"
+      ],
+      "type": "object"
+    },
     "HostBrowserSignInParams": {
       "description": "`host/browser/signIn`. `turn` is the session's running turn (what a sign-in remembers is per turn); `action` and `command` (its `ref`, `target`, `text` and `fields`) go with `beforeAction`; `explicitFill` marks a command that filled a saved account, which no automatic sign-in follows.",
       "properties": {
@@ -2928,6 +2994,47 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "HostBrowserSignInsForgetParams": {
+      "description": "`host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go. Answered as the other is.",
+      "properties": {
+        "site": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object"
+    },
+    "HostBrowserSignInsPutParams": {
+      "description": "`host/browser/signIns/put` (core to engine): names no page, and is answered without one. An engine answers once it has written the cookies down, so that they are there however its program ends.",
+      "properties": {
+        "cookies": {
+          "items": {
+            "$ref": "#/definitions/HostBrowserSignInCookie"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cookies"
+      ],
+      "type": "object"
+    },
+    "HostBrowserSignInsPutResult": {
+      "properties": {
+        "put": {
+          "description": "How many of them the engine has, counted after it took them.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "put"
+      ],
       "type": "object"
     },
     "HostBrowserSnapshotParams": {
@@ -8271,6 +8378,22 @@
       },
       "result": {
         "$ref": "#/definitions/HostBrowserSignInResult"
+      }
+    },
+    "host/browser/signIns/forget": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserSignInsForgetParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "host/browser/signIns/put": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserSignInsPutParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HostBrowserSignInsPutResult"
       }
     },
     "host/browser/snapshot": {

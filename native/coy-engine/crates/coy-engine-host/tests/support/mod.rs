@@ -77,12 +77,13 @@ impl FakeCore {
         self.socket.send(Message::text(frame.to_string())).unwrap();
     }
 
+    /// An engine that shows a person's pages.
     #[track_caller]
-    pub fn take_on(&mut self) {
-        self.claim(true);
+    pub fn take_on(&mut self, shows: Shows) {
+        self.claim(true, shows);
     }
 
-    pub fn claim(&mut self, personal: bool) {
+    pub fn claim(&mut self, personal: bool, shows: Shows) {
         let hello = self.read();
         // Word for word, as the core's own list has it (native/core/crates/mixdog-app-server/src/server/engine.rs). It takes no other.
         assert_eq!(hello["method"], "initialize");
@@ -95,9 +96,13 @@ impl FakeCore {
         assert_eq!(claim["params"]["hostId"], "engine-7");
         assert_eq!(claim["params"]["serves"][0], ATTACH);
         let serves = claim["params"]["serves"].as_array().unwrap();
-        assert_eq!(serves.len(), if personal { 18 } else { 16 });
+        let web = shows == Shows::Web;
+        assert_eq!(serves.len(), 16 + if personal { 2 } else { 0 } + if web { 2 } else { 0 });
         for method in ["host/browser/page/share", "host/browser/page/unshare"] {
             assert_eq!(serves.contains(&json!(method)), personal);
+        }
+        for method in ["host/browser/signIns/put", "host/browser/signIns/forget"] {
+            assert_eq!(serves.contains(&json!(method)), web);
         }
         self.write(json!({"id": claim["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "host/browser/pages", "params": {"count": 0}}));

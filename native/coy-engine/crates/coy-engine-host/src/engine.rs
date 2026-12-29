@@ -13,6 +13,7 @@ use coy_page_link::{Choice, Dialog, DialogKind, Edit, Extent, Facts, Files, Menu
 use url::Url;
 
 use crate::host::Wake;
+use crate::sign_ins::{Cookie, NOT_HERE, Then};
 
 /// Opens pages.
 pub trait Engine {
@@ -28,6 +29,22 @@ pub trait Engine {
     /// A child engine must also distinguish a refusal from the loss of its connection to the child.
     fn prove(&mut self) -> Result<(), String> {
         crate::prove(|url| self.connects(url))
+    }
+
+    /// Takes these into what all its pages know, whether or not one is open. `then` hears how many it has, only once they are on the disk.
+    fn put(&mut self, _cookies: Vec<Cookie>, then: Then<usize>) {
+        then(Err(EngineError(NOT_HERE.into())));
+    }
+
+    /// Cookies and storage of this site, and of all below it, go for good. `then` hears of success only once the change is on the disk.
+    fn forget(&mut self, _site: &str, then: Then<()>) {
+        then(Err(EngineError(NOT_HERE.into())));
+    }
+
+    /// Whether the self test may kill this program as soon as `put` or `forget` has answered, to see that it is on the disk. Not one that has
+    /// Gecko beside it: Gecko would live on for a moment, and hold the profile that the next one needs.
+    fn keeps_at_once(&self) -> bool {
+        false
     }
 
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::core::{Core, End};
 use crate::host::{Host, LIMITS, Limits, queue};
+use crate::start::Kind;
 use crate::{Engine, EngineError, Start, Tell, Waker};
 
 #[path = "../examples/stand-in/draw.rs"]
@@ -19,7 +20,8 @@ mod stand_in;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, THINGS, Thing, button, thing};
+pub(crate) use stand_in::StandIn;
+use stand_in::{BUTTONS, Button, FIELD, REDIRECT, THINGS, Thing, button, thing};
 use support::{ATTACH, FakeCore, accept, follow, listen, listen_for};
 
 const SOON: Duration = Duration::from_secs(30);
@@ -66,9 +68,9 @@ fn host_kind<E: Engine>(shows: Shows, kind: Option<&str>, limits: Limits, engine
     });
     let mut core = accept(&listener);
     if matches!(kind, Some("agent" | "agentGecko")) {
-        core.claim(false);
+        core.claim(false, shows);
     } else {
-        core.take_on();
+        core.take_on(shows);
     }
     (Running(Some(host)), core)
 }
@@ -762,9 +764,85 @@ fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
 fn a_persons_page_is_gone_to_each_agent_request() {
     let (_host, mut core) = stand_in(LIMITS);
     let page = core.attach(json!({"url":HERE}));
-    for method in &crate::agent::serves(true)[1..] {
+    for method in crate::agent::serves(Kind::Agent).into_iter().filter(|method| *method != ATTACH && !method.contains("/signIns/")) {
         let reply = core.ask(method, json!({"pageId":page["pageId"],"expect":false}));
         assert_eq!(reply["error"]["code"], -32011, "{method}: {reply}");
+    }
+}
+
+const PUT: &str = "host/browser/signIns/put";
+const FORGET: &str = "host/browser/signIns/forget";
+
+fn cookie(host: &str, name: &str) -> Value {
+    json!({"url":format!("https://{host}/"),"name":name,"value":"secret-value","path":"/","expires":4_000_000_000_000u64,"secure":true,"httpOnly":true,
+        "sameSite":"lax"})
+}
+
+#[test]
+fn an_engine_of_the_web_takes_and_forgets_a_sign_in_before_any_page_is_open() {
+    for kind in ["web", "gecko", "agent", "agentGecko"] {
+        let (host, mut core) = host_kind(Shows::Web, Some(kind), LIMITS, |_| StandIn::new(Shows::Web));
+        let mut wide = cookie("a.test", "user");
+        wide["domain"] = json!("a.test");
+        let cookies = [wide, cookie("www.a.test", "session"), cookie("b.test", "session")];
+        assert_eq!(core.ask(PUT, json!({"cookies":cookies}))["result"], json!({"put":3}), "{kind}");
+        assert_eq!(core.ask(FORGET, json!({"site":"a.test"}))["result"], json!({}));
+        // The stand-in counts all that it has.
+        assert_eq!(core.ask(PUT, json!({"cookies":[cookie("c.test", "session")]}))["result"], json!({"put":1}));
+        assert_eq!(core.ask(PUT, json!({"cookies":[]}))["result"], json!({"put":0}));
+        drop(core);
+        assert_eq!(host.end(), End::Closed);
+    }
+}
+
+#[test]
+fn a_sign_in_that_cannot_be_read_is_not_quoted() {
+    let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| StandIn::new(Shows::Web));
+    let mut broken = cookie("a.test", "user");
+    broken["expires"] = json!("secret-value");
+    let mut nowhere = cookie("a.test", "user");
+    nowhere["url"] = json!("secret-value");
+    for params in [json!({"cookies":[broken]}), json!({"cookies":[nowhere]}), json!({"cookies":"secret-value"}), json!({})] {
+        let answer = core.ask(PUT, params);
+        assert_eq!(answer["error"]["code"], -32602, "{answer}");
+        assert!(!answer.to_string().contains("secret"), "{answer}");
+    }
+    assert_eq!(core.ask(FORGET, json!({}))["error"]["code"], -32602);
+    let printed = format!("{:?}", serde_json::from_value::<crate::Cookie>(cookie("a.test", "user")).unwrap());
+    assert!(!printed.contains("secret") && !printed.contains("user"), "{printed}");
+}
+
+#[test]
+fn the_engine_for_this_computer_takes_no_sign_ins() {
+    let (_host, mut core) = stand_in(LIMITS);
+    for method in [PUT, FORGET] {
+        assert_eq!(core.ask(method, json!({"cookies":[],"site":"a.test"}))["error"]["code"], -32601);
+    }
+}
+
+/// The default of the seam: an engine that has not been told how says so, and the core does not wait for it.
+#[test]
+fn an_engine_that_cannot_says_so() {
+    struct Without(StandIn);
+    impl Engine for Without {
+        type Page = <StandIn as Engine>::Page;
+        fn open(&mut self, url: &url::Url, tell: Tell) -> Result<Self::Page, EngineError> {
+            self.0.open(url, tell)
+        }
+        fn connects(&mut self, url: &url::Url) -> Result<(), EngineError> {
+            self.0.connects(url)
+        }
+        fn turn(&mut self) {
+            self.0.turn();
+        }
+    }
+    let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| {
+        let engine = Without(StandIn::new(Shows::Web));
+        assert!(!engine.keeps_at_once());
+        engine
+    });
+    for (method, params) in [(PUT, json!({"cookies":[cookie("a.test", "user")]})), (FORGET, json!({"site":"a.test"}))] {
+        assert_eq!(core.ask(method, params)["error"]["message"], "this engine takes no sign-ins");
     }
 }
 

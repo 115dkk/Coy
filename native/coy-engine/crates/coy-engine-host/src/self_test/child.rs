@@ -62,6 +62,7 @@ pub struct Process {
     pub messages: Receiver<Value>,
     channel: String,
     reader: Option<FrameReader>,
+    pub(super) deadline: Option<Instant>,
 }
 
 impl Process {
@@ -77,10 +78,14 @@ impl Process {
                 guest.env_remove(proxy);
             }
         }
+        Self::spawn(guest, channel)
+    }
+
+    pub(super) fn spawn(mut guest: Command, channel: String) -> Probe<Self> {
         let mut child = guest.stdin(Stdio::null()).stderr(Stdio::inherit()).stdout(Stdio::piped()).spawn().map_err(|_| "spawn failed")?;
         let output = child.stdout.take().expect("the output is a pipe");
         let (send, messages) = mpsc::channel();
-        let process = Self { child, messages, channel, reader: None };
+        let process = Self { child, messages, channel, reader: None, deadline: None };
         thread::Builder::new()
             .name("telemetry".into())
             .spawn(move || {
@@ -108,8 +113,32 @@ impl Process {
         Ok(self.child.try_wait().map_err(|_| "child status failed")?.is_some())
     }
 
+    /// The next guest uses the same folder, so wait until this one is gone even after a kill.
+    pub fn finish(&mut self, deadline: Instant, kill: bool) -> Probe<()> {
+        if kill {
+            if self.has_ended()? {
+                return Err("guest exited before kill");
+            }
+            self.child.kill().map_err(|_| "kill failed")?;
+        }
+        while Instant::now() < deadline {
+            if let Some(status) = self.child.try_wait().map_err(|_| "child status failed")? {
+                return match (kill, status.success()) {
+                    (true, true) => Err("guest ended cleanly instead of being killed"),
+                    (false, false) => Err("guest did not end well"),
+                    _ => Ok(()),
+                };
+            }
+            thread::sleep(deadline.saturating_duration_since(Instant::now()).min(Duration::from_millis(5)));
+        }
+        Err("guest exit deadline")
+    }
+
     fn kill(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) && self.child.kill().is_ok() {
+        if let Some(deadline) = self.deadline {
+            // A missing reply may already have used all the time for this step.
+            let _ = self.finish(deadline, true);
+        } else if matches!(self.child.try_wait(), Ok(None)) && self.child.kill().is_ok() {
             let _ = self.child.wait();
         }
     }
@@ -345,12 +374,6 @@ impl<'a> Session<'a> {
     }
 
     pub fn crash(&mut self) -> Probe<()> {
-        let mut p = self.process.take().ok_or("guest unavailable")?;
-        if p.child.try_wait().map_err(|_| "status failed")?.is_some() {
-            return Err("guest exited before kill");
-        }
-        p.child.kill().map_err(|_| "kill failed")?;
-        p.child.wait().map_err(|_| "wait after kill failed")?;
-        Ok(())
+        self.process.take().ok_or("guest unavailable")?.finish(self.deadline, true)
     }
 }

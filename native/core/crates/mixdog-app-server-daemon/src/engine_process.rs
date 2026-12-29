@@ -18,6 +18,7 @@
 //! The rules are here. The program and the connections are behind [`Launcher`] and [`Door`], so the rules are tested without either.
 
 mod door;
+pub(crate) mod errand;
 mod gecko;
 mod program;
 
@@ -37,6 +38,7 @@ use async_trait::async_trait;
 use mixdog_app_protocol::error::INVALID_PARAMS;
 use mixdog_app_protocol::v1::CapabilityState;
 use mixdog_app_protocol::v1::ENGINE_NOT_INSTALLED;
+use mixdog_app_protocol::v2::browser_sign_ins::BrowserSignInTarget;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachParams;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceAttachResult;
 use mixdog_app_protocol::v2::browser_surface::BrowserSurfaceCloseParams;
@@ -101,8 +103,10 @@ const LEAVE: Duration = Duration::from_secs(5);
 /// this long lies in between.
 const THROWS: usize = 10;
 const BETWEEN: Duration = Duration::from_millis(200);
+/// How long an engine has when the core ends, to write what its pages have stored since it last did.
+const PARTING: Duration = Duration::from_secs(2);
 /// The longest the core's own end waits for the engine's.
-const STOP: Duration = Duration::from_secs(1);
+const STOP: Duration = Duration::from_secs(3);
 /// This many ends by itself in [`ENDS_WITHIN`], and the engine is left alone for [`PAUSE`].
 const MOST_ENDS: usize = 3;
 const ENDS_WITHIN: Duration = Duration::from_secs(60);
@@ -193,6 +197,8 @@ pub trait Door: Send + Sync {
     /// The connection that claimed as `host`, once one has.
     async fn claimed(&self, host: &HostId) -> ConnectionId;
     async fn attach(&self, host: &HostId, params: Value) -> Result<Value, HostError>;
+    /// Asks for what is not a new page.
+    async fn ask(&self, connection: ConnectionId, method: Method, params: Value) -> Result<Value, HostError>;
     fn close(&self, connection: ConnectionId);
 }
 
@@ -260,6 +266,8 @@ struct Run {
     /// Its connection is gone.
     lost: CancellationToken,
     retired: CancellationToken,
+    /// It has heard what it is to forget before anything else is asked of it (`errand.rs`).
+    prepared: tokio::sync::OnceCell<()>,
 }
 
 struct Usage {
@@ -297,6 +305,7 @@ impl Run {
             used: Notify::new(),
             lost: CancellationToken::new(),
             retired: CancellationToken::new(),
+            prepared: tokio::sync::OnceCell::new(),
         })
     }
 
@@ -409,6 +418,7 @@ pub struct EngineSupervisor {
     agent: Arc<Inner>,
     agent_gecko: Arc<Inner>,
     pub(crate) directory: std::sync::OnceLock<std::sync::Weak<crate::agent_pages::AgentPages>>,
+    pub(crate) sign_ins: std::sync::OnceLock<std::sync::Weak<crate::sign_ins::SignIns>>,
     installer: Option<Arc<gecko::Installer>>,
 }
 
@@ -465,7 +475,7 @@ impl EngineSupervisor {
         let gecko = one(BrowserSurfaceEngine::Gecko, folder.join("gecko").join("profile"));
         let agent = one(BrowserSurfaceEngine::Agent, folder.join("agent/profile"));
         let agent_gecko = one(BrowserSurfaceEngine::AgentGecko, folder.join("agent-gecko/profile"));
-        Arc::new(Self { here, web, gecko, agent, agent_gecko, installer, directory: Default::default() })
+        Arc::new(Self { here, web, gecko, agent, agent_gecko, installer, directory: Default::default(), sign_ins: Default::default() })
     }
 
     /// The runs there are now.
@@ -549,18 +559,22 @@ impl EngineSupervisor {
         }
     }
 
-    pub(crate) async fn open(
-        &self,
-        wanted: &BrowserSurfaceAttachParams,
-        from: Option<ConnectionId>,
-    ) -> Result<(BrowserSurfaceAttachResult, ConnectionId), NoPage> {
-        let engine = match wanted.engine {
+    fn engine(&self, kind: BrowserSurfaceEngine) -> &Arc<Inner> {
+        match kind {
             BrowserSurfaceEngine::Here => &self.here,
             BrowserSurfaceEngine::Web => &self.web,
             BrowserSurfaceEngine::Gecko => &self.gecko,
             BrowserSurfaceEngine::Agent => &self.agent,
             BrowserSurfaceEngine::AgentGecko => &self.agent_gecko,
-        };
+        }
+    }
+
+    pub(crate) async fn open(
+        &self,
+        wanted: &BrowserSurfaceAttachParams,
+        from: Option<ConnectionId>,
+    ) -> Result<(BrowserSurfaceAttachResult, ConnectionId), NoPage> {
+        let engine = self.engine(wanted.engine);
         // The host judges addresses by the same rule as Servo on the web. It knows only here and web.
         let mut request = wanted.clone();
         request.engine = engine.shows();
@@ -585,6 +599,7 @@ impl EngineSupervisor {
             if let Phase::Over(why) = run.reached(|phase| !matches!(phase, Phase::Starting)).await {
                 return Err(why);
             }
+            self.prepare(engine, run).await;
             let Ok(answer) = timeout(ANSWER, engine.door.attach(&run.host, params.clone())).await else {
                 engine.give_up(run);
                 return Err(NoPage::TimedOut);
@@ -662,14 +677,12 @@ impl EngineSupervisor {
 
     /// Throws away what the pages of all engines have stored, and the pages with it. Once it has begun it is done to the end, whoever waits.
     pub async fn clear(&self) -> Result<(), NoPage> {
-        Self::clear_profiles([&self.here, &self.web, &self.gecko]).await
+        self.clear_of(BrowserSignInTarget::Person).await
     }
 
-    async fn clear_profiles<const N: usize>(profiles: [&Arc<Inner>; N]) -> Result<(), NoPage> {
-        let cleared = profiles.map(|engine| {
-            let engine = engine.clone();
-            mixdog_rt::spawn("engine-clear", TaskClass::Work, async move { engine.clear().await })
-        });
+    async fn clear_profiles(profiles: Vec<Arc<Inner>>) -> Result<(), NoPage> {
+        let clears = |engine: Arc<Inner>| mixdog_rt::spawn("engine-clear", TaskClass::Work, async move { engine.clear().await });
+        let cleared: Vec<_> = profiles.into_iter().map(clears).collect();
         let mut whole = Ok(());
         for one in cleared {
             whole = whole.and(one.await.unwrap_or(Err(NoPage::NotServing)));
@@ -871,7 +884,11 @@ impl Inner {
         loop {
             tokio::select! {
                 biased;
-                () = self.stop.cancelled() => return killed(&mut *program).await,
+                () = self.stop.cancelled() => {
+                    self.door.close(connection);
+                    self.gone(&mut *program).await;
+                    return End::Wanted(NoPage::NotServing);
+                }
                 () = run.retired.cancelled() => {
                     self.door.close(connection);
                     return killed(&mut *program).await;
@@ -911,7 +928,10 @@ impl Inner {
         tokio::select! {
             words = program.ended() => return words,
             () = sleep(LEAVE) => {}
-            () = self.stop.cancelled() => {}
+            () = async {
+                self.stop.cancelled().await;
+                sleep(PARTING).await;
+            } => {}
         }
         program.kill();
         timeout(LEAVE, program.ended()).await.unwrap_or_default()
@@ -978,14 +998,7 @@ impl DomainService for EngineSupervisor {
         }
         if method == CLEAR {
             let params: mixdog_app_protocol::v2::browser_surface::BrowserSurfaceClearParams = decode(&req)?;
-            if params.which.is_some() {
-                if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
-                    pages.close_agents();
-                }
-                Self::clear_profiles([&self.agent, &self.agent_gecko]).await?;
-            } else {
-                self.clear().await?;
-            }
+            self.clear_of(if params.which.is_some() { BrowserSignInTarget::Agents } else { BrowserSignInTarget::Person }).await?;
             return Ok(Reply::Value(json!({})));
         }
         let params: BrowserSurfaceAttachParams = decode(&req)?;

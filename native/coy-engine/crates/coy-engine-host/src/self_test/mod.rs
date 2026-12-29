@@ -9,6 +9,7 @@ mod fixture;
 pub mod metrics;
 pub mod pixels;
 pub mod reach;
+pub mod sign_in;
 
 use std::fs;
 use std::path::Path;
@@ -25,7 +26,7 @@ use pixels::{Hint, LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 16] = [
+const STEPS: [(&str, bool, u64); 17] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
@@ -44,6 +45,8 @@ const STEPS: [(&str, bool, u64); 16] = [
     ("speed", false, 85),
     ("resize and scale", false, 20),
     ("profile", true, 180),
+    // What a person takes over from their own Firefox is there after the engine has ended, and gone after they have taken it away.
+    ("signIn", true, 150),
     // A second guest, which shows the web, and a server of this computer that nobody may come to.
     ("reach", true, 60),
     ("agent", true, 90),
@@ -319,6 +322,7 @@ fn step(name: &str, s: &mut Session, dir: &Path, ratio: fn(u32) -> f64) -> (bool
             (ok, sizes)
         }
         "profile" => profile(s),
+        "signIn" => sign_in::run(s.deadline),
         "reach" => reach::reach(s.data, s.deadline),
         "agent" => match agent::run(&s.server.origin, s.deadline) {
             Err(error) => (false, json!({"error":error})),

@@ -95,7 +95,7 @@ impl Core {
             "capabilities": {"host": {"browserEngine": {"version": 1, "features": []}}},
         }});
         write(&mut reader, &hello).map_err(|error| format!("the core does not answer: {error}"))?;
-        let claim = json!({"id": CLAIM, "method": "host/claim", "params": {"hostId": start.host_id, "serves": crate::agent::serves(start.kind.agent())}});
+        let claim = json!({"id": CLAIM, "method": "host/claim", "params": {"hostId": start.host_id, "serves": crate::agent::serves(start.kind)}});
         thread::Builder::new()
             .name("core".into())
             .spawn(move || {

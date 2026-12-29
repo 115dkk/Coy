@@ -1395,7 +1395,7 @@ pub(crate) enum Inbox {
     AskEnded,
     #[cfg(test)]
     Listened(oneshot::Sender<Vec<(String, Option<String>)>>),
-    /// Told once every job queued before this message was handled ([`JobDone::CaughtUp`]).
+    /// Told once every job queued before this message was handled ([`JobDone::CaughtUp`]), and what the run had sent.
     #[cfg(any(test, feature = "test-support"))]
     CaughtUp(oneshot::Sender<()>),
     /// The idle deadline, come now: a test on the real clock does not wait out [`IDLE_EVICT`]. The unload is decided as the
@@ -5273,6 +5273,13 @@ impl SessionActor {
             }
             #[cfg(any(test, feature = "test-support"))]
             Inbox::CaughtUp(tx) => {
+                // The run's lane goes before this one, but what came by it just after it was looked at is still there.
+                while self.outbox.producer_room()
+                    && self.producers.places.len() < self.ch.prod_rx.max_capacity()
+                    && let Ok(msg) = self.ch.prod_rx.try_recv()
+                {
+                    self.on_producer(msg);
+                }
                 let _ = self.jobs_tx.send(JobDone::CaughtUp(tx));
             }
             #[cfg(test)]

@@ -75,7 +75,7 @@ fn it_shows_a_page_rests_and_goes_with_its_core() {
     std::fs::write(&left, "").unwrap();
     let mut program = Program::start(&line, data);
     let mut core = accept(&listener);
-    core.take_on();
+    core.take_on(Shows::Here);
     assert!(!left.exists());
     #[cfg(target_os = "linux")]
     assert!(folders.profile().join("own-cache/fonts.conf").is_file());
@@ -114,7 +114,7 @@ fn two_engines_run_side_by_side_and_each_has_its_own_folders() {
         let (listener, line) = listen_for(&data, shows);
         let program = Program::start(&line, data.clone());
         let mut core = accept(&listener);
-        core.take_on();
+        core.take_on(shows);
         (shows, core, program)
     });
     let mut frames = Vec::new();

@@ -10,6 +10,7 @@ use mixdog_app_server_transport::websocket::EngineTokens;
 use mixdog_core_api::HostError;
 use mixdog_core_api::ids::ConnectionId;
 use mixdog_core_api::ids::HostId;
+use mixdog_core_api::ids::Method;
 use serde_json::Value;
 
 use super::Door;
@@ -56,6 +57,10 @@ impl Door for CoreDoor {
 
     async fn attach(&self, host: &HostId, params: Value) -> Result<Value, HostError> {
         self.outgoing.attach_to_engine(host, params).await
+    }
+
+    async fn ask(&self, connection: ConnectionId, method: Method, params: Value) -> Result<Value, HostError> {
+        self.outgoing.ask_engine(connection, method, params).await
     }
 
     fn close(&self, connection: ConnectionId) {

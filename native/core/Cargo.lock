@@ -4903,6 +4903,7 @@ dependencies = [
  "mixdog-brand",
  "mixdog-browser-engine",
  "mixdog-browser-policy",
+ "mixdog-browser-rules",
  "mixdog-connections",
  "mixdog-core",
  "mixdog-core-agents",
@@ -4956,6 +4957,7 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "ring",
+ "rusqlite",
  "semver",
  "serde",
  "serde_json",
@@ -4968,9 +4970,11 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
+ "url",
  "uuid",
  "windows-registry",
  "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

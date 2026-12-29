@@ -29,6 +29,8 @@ The runner that Coy took over from Mixdog (`mixdog-browser-engine`) knows how to
 
 Coy asks before a deletion by a link in a shared tab, but not for an address given to `navigate` or for a site's keyboard shortcuts.
 
+Since [ADR 0057](0057-sign-ins-come-over-from-firefox-by-site.md) the core also asks an engine for something that names no page: to take the sign-in of a site that the person has named, and to forget one. That changes decision 7. No agent can send it.
+
 This changes ADR 0009 and ADR 0029, which close the engine's connection to everything but showing pages. It stays closed to what an engine could ask of the core. What the core may ask of an engine grows by the requests that the engine names.
 
 An engine that a page has taken over sees all pages in its process. For the agents' engine these are the agents' pages and the sign-ins given to them.

@@ -596,6 +596,28 @@ pub(crate) mod tests {
         }
     }
 
+    /// The engines answer more than an agent may ask. What the runner's own interface does not name does not even reach a page that is the agent's.
+    #[tokio::test]
+    async fn an_agent_cannot_put_a_sign_in_or_take_one_away() {
+        let pages = directory();
+        lend(&pages, "p1", "a");
+        lend(&pages, "p2", "a");
+        {
+            let mut state = pages.state();
+            state.pages[0].owner = Ownership::Agent { lead: "a".into() };
+            // One that a browser has shared makes the tool available without an engine.
+            let Ownership::Shared { holder, .. } = &mut state.pages[1].owner else { unreachable!() };
+            *holder = Holder::Browser(Browser::Firefox);
+        }
+        let ask = |method| pages.dispatch("a", Method(method), json!({"pageId":"p1", "site":"a.test", "cookies":[]}));
+        for method in ["host/browser/signIns/put", "host/browser/signIns/forget", "browser/signIns/take"] {
+            assert!(!HOST_METHODS.contains(&method));
+            assert!(matches!(ask(method).await, Err(HostError::Rpc { code: -32011, .. })), "{method}");
+        }
+        // The page itself is there: another request goes on to its engine, which this test does not have.
+        assert!(matches!(ask("host/browser/revision").await, Err(HostError::Core(_))));
+    }
+
     #[test]
     fn shared_tab_facts_omit_other_sites_before_the_ledger() {
         let pages = directory();

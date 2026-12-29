@@ -1183,6 +1183,9 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
         "browser/link/list",
         "browser/link/set",
         "browser/link/stop",
+        "browser/signIns/forget",
+        "browser/signIns/read",
+        "browser/signIns/take",
         "browser/surface/attach",
         "browser/surface/close",
         "browser/surface/share",
@@ -1196,7 +1199,9 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
         assert_eq!(row.origins, [Origin::Local]);
         assert!(mixdog_app_protocol::boundary::window_scope::allows(row.method).is_err());
     }
-    for method in ["host/browser/surface/attach", "host/browser/page/share", "host/browser/page/unshare"] {
+    for method in
+        ["host/browser/surface/attach", "host/browser/page/share", "host/browser/page/unshare", "host/browser/signIns/put", "host/browser/signIns/forget"]
+    {
         let asked = SERVER_REQUESTS.iter().find(|row| row.method == method).unwrap();
         assert_eq!(asked.requires, Some("host.browserEngine"));
     }

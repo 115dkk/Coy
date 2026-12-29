@@ -40,6 +40,7 @@ use mixdog_app_server_daemon::lifecycle::testing::ManualTimer;
 use mixdog_app_server_daemon::lifecycle::testing::fixture_with_grace;
 use mixdog_app_server_daemon::mcp_surface::ToolBridges;
 use mixdog_app_server_daemon::server::Running;
+use mixdog_app_server_daemon::sign_ins::SignIns;
 use mixdog_app_server_transport::ConnectionHub;
 use mixdog_app_server_transport::websocket::BearerAuth;
 use mixdog_app_server_transport::websocket::EngineTokens;
@@ -88,6 +89,7 @@ struct Core {
     clients: Arc<LateLifecycle>,
     deferred_close: Arc<std::sync::Mutex<Option<Vec<ConnectionId>>>>,
     notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
+    sign_ins: Arc<std::sync::OnceLock<Arc<SignIns>>>,
 }
 
 impl CoreHandle for Core {
@@ -112,6 +114,11 @@ impl CoreHandle for Core {
             && service.methods().contains(&method)
         {
             return Some(service);
+        }
+        if let Some(service) = self.sign_ins.get()
+            && service.methods().contains(&method)
+        {
+            return Some(service.as_ref());
         }
         if self.engine.methods().contains(&method) { Some(self.engine.as_ref()) } else { self.mock.domain_for(method) }
     }
@@ -199,11 +206,21 @@ impl Launcher for Engines {
 /// asked for the pages of its own kind alone.
 async fn engine(line: &Value) {
     let mut core = Client::engine(line).await;
-    let claimed = core.call("host/claim", json!({ "hostId": line["hostId"], "serves": [HOST_ATTACH] })).await;
+    let mut serves = vec![HOST_ATTACH];
+    if line["shows"] != json!("here") {
+        serves.extend(["host/browser/signIns/put", "host/browser/signIns/forget"]);
+    }
+    let claimed = core.call("host/claim", json!({ "hostId": line["hostId"], "serves": serves })).await;
     assert_eq!(claimed["result"], json!({}));
     let (asked_as, called) = if line["shows"] == json!("web") { (json!("web"), "web") } else { (Value::Null, "page") };
     let mut pages = 0;
     while let Some(frame) = core.next().await {
+        if frame["method"] == json!("host/browser/signIns/put") {
+            let put = frame["params"]["cookies"].as_array().unwrap().len();
+            core.send(json!({ "id": frame["id"], "result": { "put": put } })).await;
+        } else if frame["method"] == json!("host/browser/signIns/forget") {
+            core.send(json!({ "id": frame["id"], "result": {} })).await;
+        }
         if frame["method"] != json!(HOST_ATTACH) {
             continue;
         }
@@ -228,6 +245,7 @@ struct Harness {
     grace: Arc<ManualTimer>,
     deferred_close: Arc<std::sync::Mutex<Option<Vec<ConnectionId>>>>,
     notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
+    sign_ins: Arc<std::sync::OnceLock<Arc<SignIns>>>,
 }
 
 impl Harness {
@@ -246,10 +264,12 @@ impl Harness {
         engine.look().await;
 
         let notifications = Arc::new(std::sync::OnceLock::new());
+        let sign_ins = Arc::new(std::sync::OnceLock::new());
         let deferred_close = Arc::default();
         let core = Arc::new(Core {
             deferred_close: Arc::clone(&deferred_close),
             notifications: notifications.clone(),
+            sign_ins: sign_ins.clone(),
             mock: MockCore::new(&[], MockLimits::default()),
             engine: engine.clone(),
             clients,
@@ -270,7 +290,7 @@ impl Harness {
         door.open(local.port(), tokens, hub.clone());
         let running = Running { server, hub, outgoing: outgoing.clone() };
         tokio::spawn(async move { running.serve_transports(first, second).await });
-        Self { local, ssh, outgoing, engine, engines, lifecycle, grace, notifications, deferred_close }
+        Self { local, ssh, outgoing, engine, engines, lifecycle, grace, notifications, sign_ins, deferred_close }
     }
 
     fn starts(&self) -> usize {
@@ -636,3 +656,5 @@ async fn agent_page_claim_allows_only_named_requests() {
 
 #[path = "agent_pages.rs"]
 mod agent_pages;
+#[path = "sign_ins.rs"]
+mod sign_ins;

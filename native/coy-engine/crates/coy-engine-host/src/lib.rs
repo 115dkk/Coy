@@ -13,6 +13,7 @@ pub mod pixels;
 mod proof;
 mod scroll;
 pub mod self_test;
+mod sign_ins;
 mod start;
 #[cfg(test)]
 mod tests;
@@ -33,6 +34,7 @@ pub use engine::{Engine, EngineError, Page, Painted, Size, Tell, Waker};
 pub use gaps::Gaps;
 pub use proof::prove;
 pub use scroll::Scroll;
+pub use sign_ins::{Cookie, SameSite, Then};
 pub use start::Start;
 
 /// How long an engine may take to close its pages once the core is gone. The program is to be gone after five seconds.

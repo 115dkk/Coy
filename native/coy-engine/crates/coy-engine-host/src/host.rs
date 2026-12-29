@@ -15,6 +15,7 @@ use crate::agent::{self, Agent};
 use crate::core::{ATTACH, Core, End, FromCore, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
 use crate::engine::{Engine, Page, Painted, Size, Tell, Waker, question};
 use crate::keys;
+use crate::sign_ins;
 use crate::start::Kind;
 
 /// Everything that ends the main loop's sleep.
@@ -80,6 +81,8 @@ pub(crate) struct Host<E: Engine> {
     limits: Limits,
     links: u64,
     turned: Instant,
+    /// Answers to requests that name no page.
+    done: sign_ins::Answers,
 }
 
 #[derive(PartialEq, Eq)]
@@ -164,6 +167,7 @@ impl<E: Engine> Host<E> {
             limits,
             links: 0,
             turned: Instant::now(),
+            done: Default::default(),
         }
     }
 
@@ -207,6 +211,9 @@ impl<E: Engine> Host<E> {
             }
             self.waker.heard();
             self.engine.turn();
+            for (id, answer) in self.done.take() {
+                self.core.answer(&id, answer);
+            }
             if let Some(why) = self.engine.ended() {
                 let end = End::Refused(why.into());
                 self.finish_pages();
@@ -312,8 +319,11 @@ impl<E: Engine> Host<E> {
                 if method == ATTACH {
                     let answer = self.attach(params);
                     self.core.answer(&id, answer);
-                } else if !agent::serves(self.kind.agent()).contains(&method.as_str()) {
+                } else if !agent::serves(self.kind).contains(&method.as_str()) {
                     self.core.answer(&id, Err(Refusal::new(METHOD_NOT_FOUND, "not supported yet")));
+                } else if sign_ins::SERVES.contains(&method.as_str()) {
+                    let done = self.done.clone();
+                    sign_ins::ask(&mut self.engine, &method, params, move |answer| done.borrow_mut().push((id, answer)));
                 } else {
                     let page = params["pageId"].as_str().unwrap_or_default();
                     if method == agent::UNSHARE {

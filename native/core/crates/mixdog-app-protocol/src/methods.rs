@@ -5978,6 +5978,33 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    /// The sites whose sign-in was taken over from the person's own Firefox, and whether there is one. What else Firefox knows is not told.
+    BrowserSignInsRead => "browser/signIns/read" {
+        params: ConnectionsNoParams,
+        result: v2::browser_sign_ins::BrowserSignIns,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// Takes the sign-in of the one site that the person named over from their Firefox. It starts the engines that do not run, and answers once they have kept it. Fails with `domainError{browser/signIns, noFirefox | badSite | nothing | busy | engine}`.
+    BrowserSignInsTake => "browser/signIns/take" {
+        params: v2::browser_sign_ins::BrowserSignInsTakeParams,
+        result: v2::browser_sign_ins::BrowserSignInsTakeResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// The site's cookies and storage leave the engines of the target. Firefox keeps its own.
+    BrowserSignInsForget => "browser/signIns/forget" {
+        params: v2::browser_sign_ins::BrowserSignInsForgetParams,
+        result: v2::feed::EmptyResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
     /// The pinned Gecko download and its size. Does not start a download.
     BrowserGeckoRead => "browser/gecko/read" {
         params: ConnectionsNoParams,

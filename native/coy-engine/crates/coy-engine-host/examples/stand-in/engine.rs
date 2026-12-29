@@ -5,7 +5,9 @@ use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use coy_engine_host::keys::{ALT, CONTROL, META};
-use coy_engine_host::{Choice, DialogKind, Edit, Engine, EngineError, Extent, Files, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Why, pixels};
+use coy_engine_host::{
+    Choice, Cookie, DialogKind, Edit, Engine, EngineError, Extent, Files, Menu, Missing, Page, Painted, Row, Shows, Size, Tell, Then, Why, pixels,
+};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use url::Url;
 
@@ -141,9 +143,15 @@ impl List {
 #[derive(Default)]
 pub struct StandIn {
     shows: Shows,
+    /// Of each cookie that it was given its host and its name.
+    jar: Vec<(String, String)>,
+    /// What it has to say of them in its next turn, as an engine does that has to ask another process first.
+    owes: Vec<Box<dyn FnOnce()>>,
     pages: Vec<Weak<RefCell<State>>>,
     #[cfg(test)]
     pub input: Option<std::sync::mpsc::Sender<InputEvent>>,
+    #[cfg(test)]
+    pub kept: bool,
 }
 
 impl StandIn {
@@ -198,7 +206,25 @@ impl Engine for StandIn {
         Err(EngineError("a stand-in does not connect".into()))
     }
 
+    #[cfg(test)]
+    fn keeps_at_once(&self) -> bool {
+        self.kept
+    }
+
+    fn put(&mut self, cookies: Vec<Cookie>, then: Then<usize>) {
+        let before = self.jar.len();
+        self.jar.extend(cookies.into_iter().filter_map(|cookie| Some((cookie.domain.or(cookie.url.host_str().map(str::to_owned))?, cookie.name))));
+        let put = self.jar.len() - before;
+        self.owes.push(Box::new(move || then(Ok(put))));
+    }
+
+    fn forget(&mut self, site: &str, then: Then<()>) {
+        self.jar.retain(|(host, _)| host != site && !host.ends_with(&format!(".{site}")));
+        self.owes.push(Box::new(move || then(Ok(()))));
+    }
+
     fn turn(&mut self) {
+        self.owes.drain(..).for_each(|say| say());
         for page in self.pages.iter().filter_map(Weak::upgrade) {
             page.borrow_mut().tick();
         }

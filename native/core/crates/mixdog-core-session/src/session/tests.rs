@@ -1238,8 +1238,9 @@ pub(crate) async fn attached_runtime(handle: &Arc<SessionHandle>, connection: u6
 /// Returns once the actor has handled every timer due and every job queued before the call. The loop is biased (deadlines and
 /// jobs before the inbox), but that alone does not order a job before a message sent after it: the actor may have looked at its
 /// jobs just before both came, and a job stays out of sight while another thread is still putting one queued ahead of it. So the
-/// message queues a job of its own, which is handled behind them all. An actor that ends first drops the answer: it has nothing
-/// left to handle.
+/// message queues a job of its own, which is handled behind them all. What a run has sent comes by a lane that is looked at in the
+/// same way, and the actor takes it first when it gets the message. An actor that ends first drops the answer: it has nothing left
+/// to handle.
 pub async fn caught_up(handle: &SessionHandle) {
     let (tx, handled) = tokio::sync::oneshot::channel();
     handle.inbox.send(super::actor::Inbox::CaughtUp(tx)).await.expect("the actor takes the inbox");

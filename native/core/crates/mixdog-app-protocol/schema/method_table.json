@@ -14269,6 +14269,60 @@
     },
     {
       "class": "C2",
+      "method": "browser/signIns/read",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_sign_ins::BrowserSignIns",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/signIns/take",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_sign_ins::BrowserSignInsTakeParams",
+      "result": "v2::browser_sign_ins::BrowserSignInsTakeResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/signIns/forget",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_sign_ins::BrowserSignInsForgetParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "browser/gecko/read",
       "mutation": {
         "kind": "none"
@@ -15782,6 +15836,18 @@
     {
       "method": "host/browser/link/close",
       "params": "HostBrowserPageUnshareParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::feed::EmptyResult"
+    },
+    {
+      "method": "host/browser/signIns/put",
+      "params": "crate::v2::browser_sign_ins::HostBrowserSignInsPutParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::browser_sign_ins::HostBrowserSignInsPutResult"
+    },
+    {
+      "method": "host/browser/signIns/forget",
+      "params": "crate::v2::browser_sign_ins::HostBrowserSignInsForgetParams",
       "requires": "host.browserEngine",
       "result": "crate::v2::feed::EmptyResult"
     },

@@ -151,7 +151,14 @@ fn exercise(action: &str) {
         task.join().unwrap()
     });
     core.socket.get_ref().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-    core.take_on();
+    core.take_on(Shows::Web);
+    // Before any page is open. The stand-in counts the cookies of the last message alone, and says that it could not forget.
+    let cookies = |count| vec![json!({"url":"https://a.test/","name":"n","value":"secret","path":"/","expires":1,"secure":true,"httpOnly":true}); count];
+    for (given, last) in [(1, 1), (50, 50), (51, 1)] {
+        assert_eq!(core.ask("host/browser/signIns/put", json!({"cookies":cookies(given)}))["result"], json!({"put":last}));
+    }
+    let refused = core.ask("host/browser/signIns/forget", json!({"site":"a.test"}));
+    assert_eq!(refused["error"]["code"], -32000, "{refused}");
     {
         let answer = core.attach(json!({"url":"https://www.example.com/","engine":"web"}));
         assert_eq!(core.next_count(), 1);

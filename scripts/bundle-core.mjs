@@ -150,6 +150,7 @@ export async function withCore({ bundle, engine, seconds, env = {} }, work) {
       answer: (id, result) => socket.send(JSON.stringify({ id, result })),
       capabilities,
       fence,
+      pid: child.pid,
       env: around,
       signal,
       hear: (page, enough) => hear(page, enough, signal),

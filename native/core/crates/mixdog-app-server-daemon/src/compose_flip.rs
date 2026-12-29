@@ -6946,6 +6946,15 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     .await;
     agent_pages.bind(page_engine.supervisor.clone(), &bridge_engine, thread_callers, close_requested.clone());
     builder.register(page_engine.supervisor.clone())?;
+    // browser/signIns/{read,take,forget}: a site's sign-in from the person's own Firefox, for the engines above.
+    let sign_ins = crate::sign_ins::SignIns::open(
+        &b.data_dir,
+        b.outgoing.clone(),
+        page_engine.supervisor.clone(),
+        crate::sign_ins::firefox::Places::of_this_computer(),
+        b.tokens.maintenance_io,
+    );
+    builder.register(sign_ins.await)?;
     let links = crate::browser_link::BrowserLink::new(
         config.clone(),
         page_engine.door.clone(),
