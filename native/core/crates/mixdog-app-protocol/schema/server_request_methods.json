@@ -424,6 +424,12 @@
     },
     "BrowserOpenSpec": {
       "properties": {
+        "own": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "reveal": {
           "type": "boolean"
         },
@@ -1818,6 +1824,20 @@
       },
       "type": "object"
     },
+    "HostBrowserLinkSitesParams": {
+      "properties": {
+        "origins": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origins"
+      ],
+      "type": "object"
+    },
     "HostBrowserLiveControlParams": {
       "description": "Params of `host/browser/liveControl` (core → host): a live-view control that is not page input. The page input itself goes as `host/browser/command{action:\"input\"}`. The result is null; a failure is a JSON-RPC error.",
       "properties": {
@@ -2298,6 +2318,12 @@
     "HostBrowserPagesListResult": {
       "properties": {
         "activePageId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ownSites": {
           "type": [
             "string",
             "null"
@@ -5011,6 +5037,12 @@
         },
         "facts": {
           "$ref": "#/definitions/PageFacts"
+        },
+        "opened": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "outside": {
           "description": "The runner must check the action before it starts a multi-request gesture.",
@@ -8057,6 +8089,22 @@
       },
       "result": {
         "$ref": "#/definitions/HostBrowserInterceptResult"
+      }
+    },
+    "host/browser/link/close": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserPageUnshareParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "host/browser/link/sites": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserLinkSitesParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
       }
     },
     "host/browser/liveControl": {

@@ -107,6 +107,7 @@ mod tests {
                         "browser/gecko/cancel",
                         "browser/gecko/remove",
                         "browser/link/answer",
+                        "browser/link/forget",
                         "browser/link/join",
                         "browser/link/list",
                         "browser/link/set",

@@ -1178,6 +1178,7 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
     use mixdog_app_protocol::common::Origin;
     for method in [
         "browser/link/answer",
+        "browser/link/forget",
         "browser/link/join",
         "browser/link/list",
         "browser/link/set",

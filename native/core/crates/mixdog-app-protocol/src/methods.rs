@@ -5892,6 +5892,14 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
+    BrowserLinkForget => "browser/link/forget" {
+        params: v2::browser_link::BrowserLinkForgetParams,
+        result: v2::browser_link::BrowserLinks,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
     BrowserLinkSet => "browser/link/set" {
         params: v2::browser_link::BrowserLinkSetParams,
         result: v2::browser_link::BrowserLinks,

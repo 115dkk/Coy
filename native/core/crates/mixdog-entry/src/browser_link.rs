@@ -20,12 +20,12 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn caller(args: &[OsString]) -> Option<Result<bool, ()>> {
     if let Some(origin) = args.iter().filter_map(|s| s.to_str()).find(|s| s.starts_with("chrome-extension://")) {
-        return Some(CHROME_IDS.iter().any(|id| origin == format!("chrome-extension://{id}/")).then_some(false).ok_or(()));
+        return Some(IDS.chrome.iter().any(|id| origin == format!("chrome-extension://{id}/")).then_some(false).ok_or(()));
     }
     let [manifest, id, ..] = args else { return None };
     let path = Path::new(manifest);
     if path.file_name()? == "dev.dkk115.coy.json" || (path.file_name()? == "firefox.json" && path.parent()?.ends_with("browser-link")) {
-        return Some(FIREFOX_IDS.iter().any(|allowed| id == *allowed).then_some(true).ok_or(()));
+        return Some(IDS.firefox.iter().any(|allowed| id == *allowed).then_some(true).ok_or(()));
     }
     None
 }
@@ -181,8 +181,8 @@ mod tests {
     #[test]
     fn invalid_ids_do_not_fall_through_to_the_cli() {
         assert_eq!(caller(&["chrome-extension://other/".into()]), Some(Err(())));
-        assert_eq!(caller(&[format!("chrome-extension://{}/", CHROME_IDS[0]).into()]), Some(Ok(false)));
-        assert_eq!(caller(&["dev.dkk115.coy.json".into(), FIREFOX_IDS[0].into()]), Some(Ok(true)));
+        assert_eq!(caller(&[format!("chrome-extension://{}/", IDS.chrome[0]).into()]), Some(Ok(false)));
+        assert_eq!(caller(&["dev.dkk115.coy.json".into(), IDS.firefox[0].into()]), Some(Ok(true)));
         assert_eq!(caller(&["dev.dkk115.coy.json".into(), "other".into()]), Some(Err(())));
         assert_eq!(caller(&["--help".into()]), None);
     }

@@ -4956,7 +4956,6 @@ dependencies = [
  "rand 0.9.5",
  "reqwest",
  "ring",
- "rustix",
  "semver",
  "serde",
  "serde_json",

@@ -1818,6 +1818,21 @@
       ],
       "type": "object"
     },
+    "BrowserLinkForgetParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser",
+        "origin"
+      ],
+      "type": "object"
+    },
     "BrowserLinkJoinParams": {
       "properties": {
         "browser": {
@@ -1860,6 +1875,9 @@
     },
     "BrowserLinkOffer": {
       "properties": {
+        "always": {
+          "type": "boolean"
+        },
         "browser": {
           "$ref": "#/definitions/Browser"
         },
@@ -1874,6 +1892,7 @@
         }
       },
       "required": [
+        "always",
         "browser",
         "offerId",
         "origin",
@@ -1901,6 +1920,12 @@
         "browser": {
           "$ref": "#/definitions/Browser"
         },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "found": {
           "type": "boolean"
         },
@@ -1911,13 +1936,20 @@
         },
         "on": {
           "type": "boolean"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
         "browser",
         "found",
         "joined",
-        "on"
+        "on",
+        "sites"
       ],
       "type": "object"
     },
@@ -32631,6 +32663,14 @@
       },
       "result": {
         "$ref": "#/definitions/BrowserSurfaceShareResult"
+      }
+    },
+    "browser/link/forget": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkForgetParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserLinks"
       }
     },
     "browser/link/join": {

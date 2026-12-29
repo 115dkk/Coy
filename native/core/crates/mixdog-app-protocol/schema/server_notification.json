@@ -438,6 +438,9 @@
     },
     "BrowserLinkOffer": {
       "properties": {
+        "always": {
+          "type": "boolean"
+        },
         "browser": {
           "$ref": "#/definitions/Browser"
         },
@@ -452,6 +455,7 @@
         }
       },
       "required": [
+        "always",
         "browser",
         "offerId",
         "origin",
@@ -464,6 +468,12 @@
         "browser": {
           "$ref": "#/definitions/Browser"
         },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "found": {
           "type": "boolean"
         },
@@ -474,13 +484,20 @@
         },
         "on": {
           "type": "boolean"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
         "browser",
         "found",
         "joined",
-        "on"
+        "on",
+        "sites"
       ],
       "type": "object"
     },

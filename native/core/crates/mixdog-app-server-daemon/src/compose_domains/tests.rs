@@ -414,11 +414,13 @@ const COMPOSED_BY_REAL_CORE: &[(&str, &[&str])] = &[
     (
         "browser_link::BrowserLink",
         &[
+            "browser/link/forget",
             "browser/link/join",
             "browser/link/list",
             "browser/link/set",
             "browser/link/answer",
             "browser/link/stop",
+            "host/browser/link/opened",
             "host/browser/link/offer",
             "host/browser/link/withdraw",
         ],

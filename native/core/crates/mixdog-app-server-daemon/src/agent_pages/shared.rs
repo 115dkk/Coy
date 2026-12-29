@@ -59,13 +59,14 @@ pub(super) enum Ownership {
 pub(super) enum Holder {
     Desktop(ConnectionId),
     Browser(Browser),
+    Opened(Browser),
 }
 
 impl Holder {
     fn desktop(self) -> Option<ConnectionId> {
         match self {
             Self::Desktop(id) => Some(id),
-            Self::Browser(_) => None,
+            Self::Browser(_) | Self::Opened(_) => None,
         }
     }
 }
@@ -73,7 +74,7 @@ impl Holder {
 impl Page {
     pub(super) fn browser(&self) -> Option<Browser> {
         match self.owner {
-            Ownership::Shared { holder: Holder::Browser(browser), .. } => Some(browser),
+            Ownership::Shared { holder: Holder::Browser(browser) | Holder::Opened(browser), .. } => Some(browser),
             _ => None,
         }
     }
@@ -104,8 +105,18 @@ impl Page {
 
     pub(super) fn check(&self, method: Method, params: &Value, script: bool) -> Result<(), HostError> {
         let Some(site) = self.shared() else { return Ok(()) };
-        if self.browser().is_some() && (script || !mixdog_app_protocol::v2::browser_link::REQUESTS.contains(&method.as_str())) {
-            return Err(failed(mixdog_browser_engine::runner::runner::OUTSIDE_TAB));
+        if self.browser().is_some() {
+            let opened = self.row.opened == Some(true);
+            if method == CLOSE && opened {
+                return Ok(());
+            }
+            let navigate = method.as_str() == "host/browser/page/navigate";
+            if script
+                || !mixdog_app_protocol::v2::browser_link::REQUESTS.contains(&method.as_str())
+                || (navigate && (!opened || params["kind"] != "url" || params["url"].as_str().and_then(crate::browser_link::address).is_none()))
+            {
+                return Err(HostError::Rpc { code: -32601, message: mixdog_browser_engine::runner::runner::OUTSIDE_TAB.into(), data: None });
+            }
         }
         if script {
             return Err(failed("This tab belongs to the person. Run scripts only in a tab of your own."));
@@ -240,7 +251,7 @@ impl AgentPages {
 
     pub(crate) fn decline(&self, offer: &crate::browser_link::Offer) {
         let link = Link { connection: offer.from, engine: None, physical: offer.page.clone(), offset: 0 };
-        self.unshare(&mut self.state(), link);
+        self.unshare(&mut self.state(), link, false);
     }
 
     pub(crate) fn stop_outside(&self, id: &str) {
@@ -248,6 +259,36 @@ impl AgentPages {
         if let Some(index) = state.pages.iter().position(|p| p.browser().is_some() && p.row.page_id == id) {
             self.end_shared(&mut state, index);
         }
+    }
+
+    pub(super) async fn human(&self, thread: &str, lead: &str) -> Result<(), ShareRefusal> {
+        // The caller scope already includes unattended runs. Read it before locking the directory.
+        let callers = self.leads.get().ok_or(ShareRefusal::Unavailable)?;
+        if !own_bot_of_session(thread).is_empty() || !own_bot_of_session(lead).is_empty() {
+            return Err(ShareRefusal::Automation);
+        }
+        let caller = callers.memory_caller(&ThreadId::from(lead)).await;
+        match caller["kind"].as_str() {
+            Some("human") => {}
+            Some("agent" | "room-member") => return Err(ShareRefusal::Automation),
+            Some("headless") if caller["agentId"].as_str().is_some_and(|id| !id.is_empty()) => return Err(ShareRefusal::Automation),
+            _ => return Err(ShareRefusal::Unavailable),
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn lend_opened(
+        self: &Arc<Self>,
+        browser: Browser,
+        from: ConnectionId,
+        page: String,
+        site: String,
+        session: &str,
+        revoked: &CancellationToken,
+    ) -> Result<String, HostError> {
+        let link = Link { connection: from, engine: None, physical: page, offset: 0 };
+        let result = self.lend_tab(Holder::Opened(browser), link, site, session, || !revoked.is_cancelled()).await.map_err(Self::open_refusal)?;
+        result["pageId"].as_str().map(str::to_owned).ok_or_else(gone)
     }
 
     async fn lend_tab(
@@ -278,18 +319,7 @@ impl AgentPages {
         let matches = |other: &Link| other.connection == connection && other.physical == link.physical;
         let _guard = self.sharing.acquire().await.expect("semaphore is never closed");
         let lead = self.lead(thread).await;
-        // The caller scope already includes unattended runs. Read it before locking the directory.
-        let callers = self.leads.get().ok_or_else(refused)?;
-        if !own_bot_of_session(thread).is_empty() || !own_bot_of_session(&lead).is_empty() {
-            return Err(ShareRefusal::Automation);
-        }
-        let caller = callers.memory_caller(&ThreadId::from(lead.as_str())).await;
-        match caller["kind"].as_str() {
-            Some("human") => {}
-            Some("agent" | "room-member") => return Err(ShareRefusal::Automation),
-            Some("headless") if caller["agentId"].as_str().is_some_and(|id| !id.is_empty()) => return Err(ShareRefusal::Automation),
-            _ => return Err(refused()),
-        }
+        self.human(thread, &lead).await?;
         let key = (connection, link.physical.clone());
         let waiting = {
             let mut state = self.state();
@@ -298,7 +328,7 @@ impl AgentPages {
                 return Err(refused());
             }
             if let Some(page) = state.pages.iter().find(|p| matches(&p.link)) {
-                if page.shared().is_none() {
+                if page.shared().is_none() || link.engine.is_none() {
                     return Err(refused());
                 }
                 if page.lead() == lead {
@@ -351,13 +381,14 @@ impl AgentPages {
         facts.page_id.clone_from(&id);
         let row = PageDescriptor {
             page_id: id.clone(),
-            tab_id: id,
+            tab_id: id.clone(),
             session_id: lead.clone(),
             created: false,
             disposable: false,
             background: facts.background,
             shared: Some(true),
             outside: link.engine.is_none().then_some(true),
+            opened: matches!(holder, Holder::Opened(_)).then_some(true),
             facts,
         };
         state.pages.push(Page {
@@ -372,10 +403,13 @@ impl AgentPages {
             handing_over: false,
         });
         self.changed.notify_one();
+        if matches!(holder, Holder::Opened(_)) {
+            return Ok(json!({"pageId":id}));
+        }
         Ok(json!(BrowserSurfaceShareResult { shared: true }))
     }
 
-    pub(super) fn unshare(&self, state: &mut Directory, link: Link) {
+    pub(super) fn unshare(&self, state: &mut Directory, link: Link, opened: bool) {
         let Some(owner) = self.weak.upgrade() else { return };
         let key = (link.connection, link.physical.clone());
         let done = CancellationToken::new();
@@ -384,7 +418,8 @@ impl AgentPages {
             if let Some(previous) = previous {
                 previous.cancelled().await;
             }
-            let _ = timeout(Duration::from_secs(5), owner.ask(&link, UNSHARE, json!({"pageId":link.physical}))).await;
+            let method = if opened { Method("host/browser/link/close") } else { UNSHARE };
+            let _ = timeout(Duration::from_secs(5), owner.ask(&link, method, json!({"pageId":link.physical}))).await;
             done.cancel();
             let mut state = owner.state();
             if state.sharing.returning.get(&key).is_some_and(CancellationToken::is_cancelled) {
@@ -396,12 +431,12 @@ impl AgentPages {
     pub(super) fn end_shared(&self, state: &mut Directory, index: usize) {
         let page = state.pages.remove(index);
         self.forget(&page.row.page_id);
-        self.unshare(state, page.link);
+        self.unshare(state, page.link, page.row.opened == Some(true));
     }
 
     pub(super) fn end_pending(&self, state: &mut Directory) {
         if let Some(pending) = state.sharing.pending.take() {
-            self.unshare(state, pending.link);
+            self.unshare(state, pending.link, matches!(pending.holder, Holder::Opened(_)));
         }
     }
 
@@ -425,6 +460,27 @@ impl AgentPages {
         }
     }
 
+    pub(crate) async fn end_site(&self, browser: Browser, site: Option<&str>) {
+        let done = {
+            let mut state = self.state();
+            let mut returning = Vec::new();
+            for index in (0..state.pages.len()).rev() {
+                let page = &state.pages[index];
+                if page.browser() == Some(browser) && site.is_none_or(|s| page.shared() == Some(s)) {
+                    let key = (page.link.connection, page.link.physical.clone());
+                    self.end_shared(&mut state, index);
+                    if let Some(done) = state.sharing.returning.get(&key) {
+                        returning.push(done.clone());
+                    }
+                }
+            }
+            returning
+        };
+        for token in done {
+            token.cancelled().await;
+        }
+    }
+
     pub(crate) fn surface_closed(&self, page: &str) {
         self.end_shares(|link, _| link.engine.is_some() && link.physical == page);
     }
@@ -438,6 +494,9 @@ impl AgentPages {
     }
 
     pub(crate) fn conversation_ended(&self, id: &str) {
+        if let Some(link) = self.links() {
+            link.conversation_ended(id);
+        }
         let mut state = self.state();
         for waiting in state.sharing.waiting.values_mut() {
             waiting.ended.insert(id.to_owned());

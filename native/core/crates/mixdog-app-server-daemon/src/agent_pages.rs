@@ -30,6 +30,7 @@
 //! Other paths can use revision, ref/mint, screenshot, page/stop or page/domQuiet.
 //! A sequence also needs the requests of its steps.
 
+mod outside;
 mod shared;
 use mixdog_app_protocol::v2::browser_link::Browser;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
@@ -63,7 +64,7 @@ const SYNC: Method = Method("host/browser/page/sync");
 const IDLE: Duration = Duration::from_secs(30 * 60);
 const LOST: &str = "The browser engine stopped and its tabs closed. Try again to open a new tab.";
 
-fn failed(message: &str) -> HostError {
+pub(crate) fn failed(message: &str) -> HostError {
     HostError::Rpc { code: -32000, message: message.to_owned(), data: None }
 }
 
@@ -139,6 +140,7 @@ struct Directory {
     next: u64,
     generation: u64,
     lost: HashSet<String>,
+    turns: std::collections::HashMap<String, HashSet<String>>,
 }
 
 // Dropping the caller, including after the attach answered, must still close the physical page.
@@ -166,6 +168,8 @@ pub struct AgentPages {
     runner: OnceLock<Weak<BrowserEngine>>,
     leads: OnceLock<Arc<dyn MemoryCallers>>,
     directory: Mutex<Directory>,
+    links: OnceLock<Weak<crate::browser_link::BrowserLink>>,
+    stop: OnceLock<CancellationToken>,
     sharing: tokio::sync::Semaphore,
     openings: [tokio::sync::Semaphore; 2],
     changed: tokio::sync::Notify,
@@ -183,6 +187,8 @@ impl AgentPages {
             runner: OnceLock::new(),
             leads: OnceLock::new(),
             directory: Mutex::default(),
+            links: OnceLock::new(),
+            stop: OnceLock::new(),
             sharing: tokio::sync::Semaphore::new(1),
             openings: std::array::from_fn(|_| tokio::sync::Semaphore::new(1)),
             changed: Default::default(),
@@ -192,6 +198,7 @@ impl AgentPages {
     /// `leads` knows which conversation an agent works for.
     pub fn bind(self: &Arc<Self>, supervisor: Arc<EngineSupervisor>, runner: &Arc<BrowserEngine>, leads: Arc<dyn MemoryCallers>, stop: CancellationToken) {
         let _ = self.leads.set(leads);
+        let _ = self.stop.set(stop.clone());
         runner.use_agent_pages();
         let _ = self.runner.set(Arc::downgrade(runner));
         let _ = supervisor.directory.set(Arc::downgrade(self));
@@ -218,7 +225,7 @@ impl AgentPages {
     }
 
     pub fn available(&self) -> bool {
-        self.switch.enabled() && (self.has_engine() || self.state().pages.iter().any(|p| p.browser().is_some()))
+        self.switch.enabled() && (self.has_engine() || self.links().is_some_and(|l| l.available()) || self.state().pages.iter().any(|p| p.browser().is_some()))
     }
 
     fn has_engine(&self) -> bool {
@@ -297,7 +304,9 @@ impl AgentPages {
         // Do not let a hold arrive between the swap and the release of the old page.
         let mut state = self.state();
         if let Some(page) = state.pages.iter_mut().find(|p| p.link.connection == from && p.link.physical == params.page_id) {
-            page.used = Instant::now();
+            if page.row.opened != Some(true) {
+                page.used = Instant::now();
+            }
             params.page_id.clone_from(&page.row.page_id);
             params.seq = params.seq.saturating_add(page.link.offset);
             sink.user_input(params);
@@ -371,7 +380,7 @@ impl AgentPages {
             let removed: Vec<_> = state.pages.extract_if(.., |p| predicate(p)).collect();
             for page in &removed {
                 if page.shared().is_some() {
-                    self.unshare(&mut state, page.link.clone());
+                    self.unshare(&mut state, page.link.clone(), page.row.opened == Some(true));
                 }
             }
             removed
@@ -424,6 +433,7 @@ impl AgentPages {
     }
 
     fn expire(&self) {
+        self.expire_outside();
         self.remove(|p| self.idle(p) && p.used.elapsed() >= IDLE);
     }
 
@@ -476,6 +486,15 @@ impl AgentPages {
 
     async fn resolve(&self, session: &str, lead: &str, params: Value) -> Result<Value, HostError> {
         let wanted: HostBrowserPagesResolveParams = serde_json::from_value(params).map_err(|_| gone())?;
+        if let Some(open) = &wanted.open
+            && open.own == Some(true)
+        {
+            let url = open.url.as_deref().ok_or_else(|| failed("open with own:true needs a URL."))?;
+            self.can_open(session, lead).await?;
+            let link = self.links().ok_or_else(gone)?;
+            let id = link.open(session, lead, url).await?;
+            return self.resolved(session, lead, id, true, wanted.lease);
+        }
         let generation = self.state().generation;
         let tab = wanted.tab.and_then(|t| t.page_id);
         let existing = || {
@@ -537,6 +556,7 @@ impl AgentPages {
                 disposable: false,
                 shared: None,
                 outside: None,
+                opened: None,
                 background,
                 facts,
             };
@@ -559,19 +579,33 @@ impl AgentPages {
             id
         };
         drop(guard);
+        self.resolved(session, lead, id, created, wanted.lease)
+    }
+
+    fn resolved(
+        &self,
+        session: &str,
+        lead: &str,
+        id: String,
+        created: bool,
+        lease: Option<mixdog_app_protocol::v2::browser_engine::BrowserLeaseSpec>,
+    ) -> Result<Value, HostError> {
         let mut state = self.state();
         let shared = state.pages.iter().any(|p| p.row.page_id == id && p.shared().is_some());
         for p in state.pages.iter_mut().filter(|p| p.visible(session, lead) && (!shared || p.shared().is_some())) {
             p.active = p.row.page_id == id;
         }
         let page = state.pages.iter_mut().find(|p| p.row.page_id == id).ok_or_else(gone)?;
-        let lease = wanted.lease.map(|l| l.command_id);
+        let lease = lease.map(|l| l.command_id);
         if let Some(key) = &lease {
             page.leases.insert(key.clone());
         }
         page.used = Instant::now();
         let mut row = page.row.clone();
         row.created = created;
+        if row.opened == Some(true) {
+            state.turns.entry(session.to_owned()).or_default().insert(id);
+        }
         self.changed.notify_one();
         Ok(json!({"page":row,"leaseId":lease,"placement":"pending"}))
     }
@@ -716,10 +750,11 @@ impl AgentPages {
         match method.as_str() {
             "host/browser/pages/resolve" => return self.resolve(session, &lead, params).await,
             "host/browser/pages/list" => {
+                let sites = self.own_sites(session, &lead).await;
                 let state = self.state();
                 let own = state.pages.iter().filter(|p| p.visible(session, &lead));
                 let active = own.clone().find(|p| p.active && p.shared().is_none()).map(|p| &p.row.page_id);
-                return Ok(json!({"pages":own.map(|p| &p.row).collect::<Vec<_>>(),"activePageId":active}));
+                return Ok(json!({"pages":own.map(|p| &p.row).collect::<Vec<_>>(),"activePageId":active,"ownSites":sites}));
             }
             "host/browser/pages/surface" => {
                 for p in self.state().pages.iter_mut().filter(|p| p.visible(session, &lead)) {
@@ -848,6 +883,11 @@ impl HostChannel for AgentPages {
             return self.begin_handover(params["sessionId"].as_str().ok_or_else(gone)?, params["tab"].as_str().unwrap_or_default()).await;
         }
         if method.as_str() == "host/browser/turn" {
+            if matches!(params["op"].as_str(), Some("end" | "forget"))
+                && let Some(session) = params["sessionId"].as_str()
+            {
+                self.turn_ended(session);
+            }
             if params["op"] == "forget"
                 && let Some(session) = params["sessionId"].as_str()
             {

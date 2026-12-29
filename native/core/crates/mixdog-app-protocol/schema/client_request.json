@@ -1405,6 +1405,21 @@
       ],
       "type": "object"
     },
+    "BrowserLinkForgetParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser",
+        "origin"
+      ],
+      "type": "object"
+    },
     "BrowserLinkJoinParams": {
       "properties": {
         "browser": {
@@ -33016,6 +33031,28 @@
         },
         "params": {
           "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/forget"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinkForgetParams"
         }
       },
       "required": [

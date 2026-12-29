@@ -227,6 +227,12 @@
     },
     "BrowserOpenSpec": {
       "properties": {
+        "own": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "reveal": {
           "type": "boolean"
         },
@@ -995,6 +1001,20 @@
       "required": [
         "op",
         "pageId"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkSitesParams": {
+      "properties": {
+        "origins": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "origins"
       ],
       "type": "object"
     },
@@ -4485,6 +4505,50 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserPageDialogAnswerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/link/sites"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkSitesParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/link/close"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserPageUnshareParams"
         }
       },
       "required": [

@@ -1,5 +1,11 @@
 //! The browser owns the process. Only the permission to join and the tabs offered here belong to the core.
+mod extension;
+mod launch;
+mod opening;
+pub(crate) use opening::address;
 mod registration;
+mod sites;
+use sites::sites;
 #[cfg(test)]
 mod tests;
 
@@ -31,6 +37,8 @@ const JOIN: &str = "browser/link/join";
 const SET: &str = "browser/link/set";
 const LIST: &str = "browser/link/list";
 const ANSWER: &str = "browser/link/answer";
+const FORGET: &str = "browser/link/forget";
+const OPENED: &str = "host/browser/link/opened";
 const STOP: &str = "browser/link/stop";
 const OFFER: &str = "host/browser/link/offer";
 const WITHDRAW: &str = "host/browser/link/withdraw";
@@ -61,6 +69,9 @@ pub(crate) struct Offer {
 #[derive(Default)]
 struct Registry {
     hosts: Vec<Host>,
+    requests: Vec<opening::Request>,
+    programs: std::collections::HashMap<Browser, std::path::PathBuf>,
+    silent: std::collections::HashMap<Browser, Instant>,
     offers: Vec<Offer>,
     browsers: Vec<BrowserLinkStatus>,
 }
@@ -75,7 +86,7 @@ impl Registry {
         for b in &mut browsers {
             b.joined = self.hosts.iter().filter(|h| h.browser == b.browser && h.from.is_some()).count() as u32;
         }
-        let offers = self.offers.iter().filter(|o| !o.answering).map(|o| o.row.clone()).collect();
+        let offers = self.offers.iter().map(|o| o.row.clone()).collect();
         json!(BrowserLinks { browsers, offers })
     }
 
@@ -102,10 +113,12 @@ impl Registry {
         self.expire();
         let Some(host) = self.hosts.iter_mut().find(|h| h.from.is_none() && h.id.as_str() == id.as_str().unwrap_or_default()) else { return false };
         host.from = Some(from);
+        self.silent.remove(&host.browser);
         true
     }
 
     fn remove(&mut self, from: ConnectionId, page: Option<&str>) -> bool {
+        self.withdrawn(from, page);
         let mut changed = false;
         self.offers.retain(|o| {
             if o.from == from && page.is_none_or(|id| o.page == id) {
@@ -126,20 +139,33 @@ impl Registry {
         changed
     }
 
+    fn finish(&mut self, id: &str, retry: bool) {
+        self.offers.retain_mut(|o| {
+            if o.row.offer_id != id {
+                return true;
+            }
+            o.answering = false;
+            retry
+        });
+    }
+
+    fn fresh(&self, from: ConnectionId, page: &str, url: &str, title: &str) -> bool {
+        page.len() == 32
+            && page.bytes().all(|b| b.is_ascii_hexdigit())
+            && title.len() <= 8192
+            && url.len() <= 65536
+            && !self.offers.iter().any(|o| o.from == from && o.page == page)
+            && !self.reserved(from, page)
+    }
+
     fn offer(&mut self, from: ConnectionId, p: HostBrowserLinkOfferParams) -> bool {
         let Some(host) = self.hosts.iter().find(|h| h.from == Some(from)) else { return false };
-        if !self.enabled(host.browser)
-            || p.page_id.len() != 32
-            || !p.page_id.bytes().all(|b| b.is_ascii_hexdigit())
-            || p.title.len() > 8192
-            || p.url.len() > 65536
-            || self.offers.len() >= 64
-            || self.offers.iter().any(|o| o.from == from && o.page == p.page_id)
-        {
+        if !self.enabled(host.browser) || self.offers.len() >= 64 || !self.fresh(from, &p.page_id, &p.url, &p.title) {
             return false;
         }
+        let always = p.always && host.browser != Browser::Firefox;
         let Some(origin) = origin(&p.url) else { return false };
-        let row = BrowserLinkOffer { offer_id: format!("{:032x}", rand::random::<u128>()), browser: host.browser, title: p.title, origin };
+        let row = BrowserLinkOffer { always, offer_id: format!("{:032x}", rand::random::<u128>()), browser: host.browser, title: p.title, origin };
         self.offers.push(Offer { from, page: p.page_id, row, revoked: CancellationToken::new(), answering: false });
         true
     }
@@ -152,6 +178,10 @@ pub(crate) struct BrowserLink {
     outgoing: Arc<Outgoing>,
     pages: Arc<AgentPages>,
     system: System,
+    launch: Arc<dyn launch::Launch>,
+    openings: [Semaphore; 2],
+    publishing: Semaphore,
+    stop: CancellationToken,
     io: MaintenanceIo,
     changing: Semaphore,
     weak: std::sync::Weak<Self>,
@@ -159,7 +189,24 @@ pub(crate) struct BrowserLink {
 
 impl BrowserLink {
     pub(crate) fn new(config: Config, door: Arc<CoreDoor>, outgoing: Arc<Outgoing>, pages: Arc<AgentPages>, system: System, io: MaintenanceIo) -> Arc<Self> {
-        Arc::new_cyclic(|weak| Self { state: Arc::default(), config, door, outgoing, pages, system, io, changing: Semaphore::new(1), weak: weak.clone() })
+        Arc::new_cyclic(|weak| {
+            let stop = pages.bind_links(weak.clone());
+            Self {
+                state: Arc::default(),
+                config,
+                door,
+                outgoing,
+                pages,
+                launch: Arc::new(system.clone()),
+                system,
+                io,
+                changing: Semaphore::new(1),
+                publishing: Semaphore::new(1),
+                openings: std::array::from_fn(|_| Semaphore::new(1)),
+                stop,
+                weak: weak.clone(),
+            }
+        })
     }
 
     // Composing a core for a one-shot command must not touch the person's registrations.
@@ -205,47 +252,55 @@ impl BrowserLink {
         if let Some(p) = &edit
             && !p.on
         {
-            let mut state = self.lock();
-            let closed: Vec<_> = state.hosts.iter().filter(|h| h.browser == p.browser).filter_map(|h| h.from).collect();
-            for id in &closed {
-                state.remove(*id, None);
-            }
-            state.hosts.retain(|h| h.browser != p.browser);
-            for b in &mut state.browsers {
-                if b.browser == p.browser {
-                    b.on = false;
-                }
-            }
-            drop(state);
-            for id in closed {
-                self.pages.disconnected(id);
-            }
-            self.changed();
+            self.disable(p.browser).await;
         }
         let system = self.system.clone();
-        let write = edit.as_ref().map(|p| p.browser);
-        let (rows, failed) = on_lane_wait(self.io, &CancellationToken::new(), move |lane| registration::apply(&system, lane, &config, write)).await?;
-        let mut state = self.lock();
-        let changed = state.browsers != rows;
-        state.browsers = rows;
-        let closed: Vec<_> = state.hosts.iter().filter(|h| !state.enabled(h.browser)).filter_map(|h| h.from).collect();
-        for id in &closed {
-            state.remove(*id, None);
+        let scan = on_lane_wait(self.io, &CancellationToken::new(), move |lane| registration::apply(&system, lane, &config)).await?;
+        for b in &scan.rows {
+            if (!b.on || !b.found) && self.lock().enabled(b.browser) {
+                self.disable(b.browser).await;
+            }
         }
-        let Registry { hosts, browsers, .. } = &mut *state;
-        hosts.retain(|h| browsers.iter().any(|b| b.browser == h.browser && b.on && b.found));
-        let list = state.list();
-        drop(state);
-        for id in closed {
-            self.pages.disconnected(id);
-        }
+        let changed = {
+            let mut state = self.lock();
+            let changed = state.browsers != scan.rows;
+            state.browsers = scan.rows;
+            state.programs = scan.programs;
+            changed
+        };
         if changed {
             self.changed();
         }
-        if failed {
+        if scan.failed && edit.is_some() {
             return Err(refused("registration"));
         }
-        Ok(list)
+        Ok(self.lock().list())
+    }
+
+    async fn disable(&self, browser: Browser) {
+        let closed = {
+            let mut state = self.lock();
+            state.cancel(|b, _, _| b == browser);
+            for b in &mut state.browsers {
+                if b.browser == browser {
+                    b.on = false;
+                }
+            }
+            state.hosts.iter().filter(|h| h.browser == browser).filter_map(|h| h.from).collect::<Vec<_>>()
+        };
+        // Give link/close a chance to reach the add-on before dropping its ticket closes the connection.
+        self.pages.end_site(browser, None).await;
+        {
+            let mut state = self.lock();
+            for id in &closed {
+                state.remove(*id, None);
+            }
+            state.hosts.retain(|h| h.browser != browser);
+        }
+        for id in closed {
+            self.pages.disconnected(id);
+        }
+        self.changed();
     }
 
     fn join(&self, p: BrowserLinkJoinParams) -> Result<Value, CoreError> {
@@ -275,16 +330,28 @@ impl BrowserLink {
             offer.answering = true;
             offer.clone()
         };
-        self.changed();
-        struct Finish<'a>(&'a BrowserLink, &'a Offer);
+        struct Finish<'a>(&'a BrowserLink, &'a Offer, bool);
         impl Drop for Finish<'_> {
             fn drop(&mut self) {
-                self.0.lock().offers.retain(|o| o.row.offer_id != self.1.row.offer_id);
+                self.0.lock().finish(&self.1.row.offer_id, self.2);
+                self.0.changed();
             }
         }
-        let _finish = Finish(self, &offer);
+        let mut finish = Finish(self, &offer, false);
         if let Some(thread) = p.thread_id {
-            return self.pages.accept_offer(&offer, &thread).await.map_err(Into::into);
+            let _permit = self.changing.acquire().await.expect("not closed");
+            let row = &offer.row;
+            if row.always && !self.room_for(row) {
+                finish.2 = true;
+                return Err(ShareRefusal::Full.into());
+            }
+            let result = self.pages.accept_offer(&offer, &thread).await;
+            finish.2 = matches!(result, Err(ShareRefusal::Full | ShareRefusal::Automation));
+            let result = result?;
+            if row.always {
+                self.save_site(row.browser, &row.origin, true).await?;
+            }
+            return Ok(result);
         }
         self.pages.decline(&offer);
         Ok(json!({"shared":false}))
@@ -302,7 +369,7 @@ impl ConnectionOwner for BrowserLink {
 #[async_trait]
 impl DomainService for BrowserLink {
     fn methods(&self) -> &'static [&'static str] {
-        &[JOIN, LIST, SET, ANSWER, STOP, OFFER, WITHDRAW]
+        &[JOIN, LIST, SET, ANSWER, STOP, FORGET, OFFER, OPENED, WITHDRAW]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
@@ -321,8 +388,16 @@ impl DomainService for BrowserLink {
                     .await
                     .map_err(|_| refused("registration"))??
             }
-            LIST => self.lock().list(),
-            ANSWER => self.answer(decode(&req)?).await?,
+            LIST => self.refresh(None).await?,
+            ANSWER | FORGET => {
+                let link = self.weak.upgrade().ok_or_else(|| refused("registration"))?;
+                let answer = method == ANSWER;
+                mixdog_rt::spawn("browser-link-consent", TaskClass::Work, async move {
+                    if answer { link.answer(decode(&req)?).await } else { link.forget(decode(&req)?).await }
+                })
+                .await
+                .map_err(|_| refused("registration"))??
+            }
             STOP => {
                 let p: BrowserLinkStopParams = decode(&req)?;
                 self.pages.stop_outside(&p.page_id);
@@ -335,7 +410,21 @@ impl DomainService for BrowserLink {
 
     fn notify(&self, method: Method, params: Value, from: ConnectionId) -> Admit {
         let changed = match method.as_str() {
-            "browser/link/claimed" => self.lock().claim(from, &params),
+            "browser/link/claimed" => {
+                let claimed = self.lock().claim(from, &params);
+                if claimed {
+                    self.publish(Some(from), None);
+                }
+                claimed
+            }
+            OPENED => {
+                if let Ok(p) = serde_json::from_value::<HostBrowserLinkOpenedParams>(params)
+                    && !self.pages.already_shared(from, &p.page_id)
+                {
+                    self.lock().opened(from, p);
+                }
+                false
+            }
             OFFER => serde_json::from_value(params)
                 .is_ok_and(|p: HostBrowserLinkOfferParams| !self.pages.already_shared(from, &p.page_id) && self.lock().offer(from, p)),
             WITHDRAW => {

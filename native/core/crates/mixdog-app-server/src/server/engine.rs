@@ -80,7 +80,14 @@ fn outside(host: &HostId) -> bool {
 
 fn notifications(host: &HostId) -> &'static [&'static str] {
     if outside(host) {
-        &["host/browser/link/offer", "host/browser/link/withdraw", "host/browser/page/facts", "host/browser/userInput", "host/browser/page/shareEnded"]
+        &[
+            "host/browser/link/opened",
+            "host/browser/link/offer",
+            "host/browser/link/withdraw",
+            "host/browser/page/facts",
+            "host/browser/userInput",
+            "host/browser/page/shareEnded",
+        ]
     } else {
         &["host/browser/page/facts", "host/browser/events", "host/browser/userInput", "host/browser/page/shareEnded"]
     }
@@ -219,6 +226,9 @@ impl Shared {
             self.reject_core(conn, id, &error);
         } else {
             let first = engine.serves.set(methods.clone()).is_ok();
+            // The answer goes first: once the claim stands, the engine may be asked for a page.
+            let _ = conn.sink.send_control(response_frame(id, &json!({})));
+            self.outgoing.claim(engine.host.clone(), conn, Some(methods), None);
             // Record the connection before the first offer, even when it follows the claim in the same read.
             if first
                 && outside(&engine.host)
@@ -226,9 +236,6 @@ impl Shared {
             {
                 let _ = domain.notify(Method("browser/link/claimed"), json!(engine.host), conn.id);
             }
-            // The answer goes first: once the claim stands, the engine may be asked for a page.
-            let _ = conn.sink.send_control(response_frame(id, &json!({})));
-            self.outgoing.claim(engine.host.clone(), conn, Some(methods), None);
         }
     }
 
@@ -286,7 +293,7 @@ mod tests {
         assert!(claim(browser_link::REQUESTS).is_some());
         assert!(claim(&["host/browser/page/share"]).is_some());
         assert!(claim(&["host/browser/page/eval"]).is_none());
-        for extra in [ENGINE_ATTACH.as_str(), "host/browser/screenshot", "host/browser/page/navigate", "host/browser/page/share"] {
+        for extra in [ENGINE_ATTACH.as_str(), "host/browser/screenshot", "host/browser/pages/close", "host/browser/page/share"] {
             assert!(claim(&["host/browser/page/share", extra]).is_none());
         }
         assert!(!notifications(&host).contains(&PAGES.as_str()));

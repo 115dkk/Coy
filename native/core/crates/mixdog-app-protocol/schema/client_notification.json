@@ -299,6 +299,29 @@
     },
     "HostBrowserLinkOfferParams": {
       "properties": {
+        "always": {
+          "default": false,
+          "type": "boolean"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkOpenedParams": {
+      "properties": {
         "pageId": {
           "type": "string"
         },
@@ -2454,6 +2477,24 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserEventsParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/link/opened"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkOpenedParams"
         }
       },
       "required": [

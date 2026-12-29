@@ -429,3 +429,17 @@ async fn outside_tabs_run_the_supported_gestures_and_a_sequence() {
         }
     }
 }
+
+#[tokio::test]
+async fn own_open_reports_the_allowed_sites_and_does_not_try_an_agent_tab() {
+    let sites = "Sites that you may open in the person's own browser with own:true: https://a.test (Chrome)";
+    let host = Arc::new(FakeHost::scripted(vec![
+        Expect::ok("host/browser/pages/list", json!({"pages":[],"ownSites":sites})),
+        Expect::err("host/browser/pages/resolve", HostCallError::Failed { message: sites.into() }),
+    ]));
+    let engine = engine(&host, None);
+    engine.use_agent_pages();
+    assert!(run(&engine, "list_tabs", json!({})).await.unwrap().text.ends_with(sites));
+    let error = run(&engine, "open", json!({"own":true,"url":"https://b.test"})).await.unwrap_err();
+    assert!(error.message_for_model.contains(sites), "{}", error.message_for_model);
+}

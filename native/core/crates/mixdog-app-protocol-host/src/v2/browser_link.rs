@@ -5,6 +5,9 @@ pub const PROTOCOL: u32 = 1;
 pub const HOST_NAME: &str = "dev.dkk115.coy";
 pub const HOST_PREFIX: &str = "browser-link-";
 pub const REQUESTS: &[&str] = &[
+    "host/browser/link/sites",
+    "host/browser/link/close",
+    "host/browser/page/navigate",
     "host/browser/page/share",
     "host/browser/page/unshare",
     "host/browser/page/read",
@@ -20,30 +23,15 @@ pub const REQUESTS: &[&str] = &[
     "host/browser/input/batch",
 ];
 
-// Extract the two ids at compile time. The test below checks the shape against the JSON reader.
-const IDS: &str = include_str!("../../../../../browser-extension/ids.json");
-const fn id(mut index: usize) -> &'static str {
-    let mut bytes = IDS.as_bytes();
-    while let Some((byte, rest)) = bytes.split_first() {
-        bytes = rest;
-        if *byte == b'"' {
-            if index == 0 {
-                break;
-            }
-            index -= 1;
-        }
-    }
-    let mut end = 0;
-    while bytes[end] != b'"' {
-        end += 1;
-    }
-    match std::str::from_utf8(bytes.split_at(end).0) {
-        Ok(value) => value,
-        Err(_) => panic!("extension id"),
-    }
+#[derive(Deserialize)]
+pub struct ExtensionIds<'a> {
+    #[serde(borrow)]
+    pub chrome: Vec<&'a str>,
+    pub firefox: Vec<&'a str>,
 }
-pub const CHROME_IDS: &[&str] = &[id(2)];
-pub const FIREFOX_IDS: &[&str] = &[id(6)];
+
+pub static IDS: std::sync::LazyLock<ExtensionIds<'static>> =
+    std::sync::LazyLock::new(|| serde_json::from_str(include_str!("browser_link_ids.json")).expect("bundled extension ids"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -116,6 +104,10 @@ pub struct BrowserLinkStatus {
     pub found: bool,
     pub on: bool,
     pub joined: u32,
+    pub sites: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +115,7 @@ pub struct BrowserLinkStatus {
 #[serde(rename_all = "camelCase")]
 pub struct BrowserLinkOffer {
     pub offer_id: String,
+    pub always: bool,
     pub browser: Browser,
     pub title: String,
     pub origin: String,
@@ -140,6 +133,8 @@ pub struct BrowserLinks {
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct HostBrowserLinkOfferParams {
+    #[serde(default)]
+    pub always: bool,
     pub page_id: String,
     pub url: String,
     pub title: String,
@@ -160,5 +155,30 @@ impl std::fmt::Debug for BrowserLinkJoinResult {
 
 #[test]
 fn installed_ids_match_the_add_on() {
-    assert_eq!(serde_json::from_str::<serde_json::Value>(IDS).unwrap(), serde_json::json!({"chrome":CHROME_IDS,"firefox":FIREFOX_IDS}));
+    assert!(!IDS.chrome.is_empty() && !IDS.firefox.is_empty());
+    assert!(IDS.chrome.iter().all(|id| id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))));
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserLinkForgetParams {
+    pub browser: Browser,
+    pub origin: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserLinkOpenedParams {
+    pub page_id: String,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserLinkSitesParams {
+    pub origins: Vec<String>,
 }

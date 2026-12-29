@@ -441,6 +441,9 @@ pub enum ClientNotification {
     #[serde(rename = "host/browser/events")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/events"))]
     HostBrowserEvents(crate::v2::browser_engine::HostBrowserEventsParams),
+    #[serde(rename = "host/browser/link/opened")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/link/opened"))]
+    HostBrowserLinkOpened(crate::v2::browser_link::HostBrowserLinkOpenedParams),
     #[serde(rename = "host/browser/link/offer")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/link/offer"))]
     HostBrowserLinkOffer(crate::v2::browser_link::HostBrowserLinkOfferParams),
@@ -537,6 +540,7 @@ pub static CLIENT_NOTIFICATIONS: &[crate::common::NotificationSpec] = &[
     crate::common::NotificationSpec { method: "host/browser/page", params: "HostBrowserPageParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/frame", params: "HostBrowserFrameParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/events", params: "HostBrowserEventsParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/link/opened", params: "HostBrowserLinkOpenedParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/link/offer", params: "HostBrowserLinkOfferParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/link/withdraw", params: "HostBrowserLinkWithdrawParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/page/shareEnded", params: "HostBrowserPageShareEndedParams", delivery: None },

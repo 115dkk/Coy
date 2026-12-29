@@ -39,6 +39,10 @@
         "type": "object",
         "description": "navigate: url or reload. locate: query. evaluate: script. click/hover: ref, target or snapshotId+x+y. fill: ref or target with text or checked, or fields. type: ref or target with text. select: ref or target. press: key. sequence: steps. extract: selector. wait: text, textGone or url. close_tab: tab, tabs or all.",
         "properties": {
+          "own": {
+            "type": "boolean",
+            "description": "open only: use true with url for a site allowed in the person's browser (see list_tabs)."
+          },
           "url": {
             "type": "string",
             "maxLength": 8192,
