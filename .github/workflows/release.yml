@@ -942,9 +942,11 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
+          # Without the last one the screen starts anew when its last program has gone, and turns away the browser that comes up in that moment.
+          screen='-screen 0 1280x1024x24 -noreset'
           for browser in firefox chromium; do
             program="$(command -v "$browser")" || { echo "::error::The runner has no $browser."; exit 1; }
-            xvfb-run -a node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
+            xvfb-run -a -s "$screen" node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
           done
       # As somebody has it who wants it for the first time: from Mozilla's server to a page of the web (docs/adr/0040).
       - name: Download the Gecko engine with the packed core and open a page of the web with it
