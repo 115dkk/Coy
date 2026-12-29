@@ -258,9 +258,7 @@ fn shared(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> Resu
     page.visible(true);
     page.focus(true);
     loaded(engine, &mut page, &tell, frames, "Coy frame probe")?;
-    for event in [PointerMove { x: 130., y: 360. }, PointerDown { x: 130., y: 360., button: 0, clicks: 1 }, PointerUp { x: 130., y: 360., button: 0 }] {
-        page.input(event);
-    }
+    clicked(engine, &mut page, &tell, frames, (130., 360.), "Password focused")?;
     for key in ["i", "r", "i", "s"] {
         page.input(KeyDown { key: key.into(), text: Some(key.into()), modifiers: 0 });
         page.input(KeyUp { key: key.into(), modifiers: 0 });
@@ -361,6 +359,29 @@ fn loaded<E: Engine>(engine: &mut E, page: &mut E::Page, tell: &Tell, frames: &m
     Err(format!("did not see {title}"))
 }
 
+/// Clicks there until the page says that it has arrived. An engine asks what it has painted last where a click goes, and that can still be the
+/// page before its script has added the field.
+fn clicked<E: Engine>(engine: &mut E, page: &mut E::Page, tell: &Tell, frames: &mut FrameWriter, at: (f32, f32), title: &str) -> Result<(), String> {
+    use coy_frame_channel::InputEvent::*;
+    let (x, y) = at;
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        for event in [PointerMove { x, y }, PointerDown { x, y, button: 0, clicks: 1 }, PointerUp { x, y, button: 0 }] {
+            page.input(event);
+        }
+        let again = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < again {
+            engine.turn();
+            page.paint(frames).map_err(|e| e.0)?;
+            if tell.take().0.is_some_and(|facts| facts.title == title) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    Err(format!("did not see {title}"))
+}
+
 fn two_tabs<E: Engine>(engine: &mut E, url: &Url, frames: &mut FrameWriter, other: &mut FrameWriter, own: bool) -> Result<(), String> {
     use coy_frame_channel::InputEvent::*;
     let mut url = url.clone();
@@ -380,10 +401,7 @@ fn two_tabs<E: Engine>(engine: &mut E, url: &Url, frames: &mut FrameWriter, othe
         page.visible(false);
     }
     let (mut person, theirs, _) = open(engine, other)?;
-    for event in [PointerMove { x: 130., y: 440. }, PointerDown { x: 130., y: 440., button: 0, clicks: 1 }, PointerUp { x: 130., y: 440., button: 0 }] {
-        person.input(event);
-    }
-    loaded(engine, &mut person, &theirs, other, "Password focused")?;
+    clicked(engine, &mut person, &theirs, other, (130., 440.), "Password focused")?;
     let mut agent = Agent::new("typing", &facts);
     if !own {
         let origin = url.origin().ascii_serialization();
