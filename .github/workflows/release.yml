@@ -23,7 +23,8 @@ name: Release
 #                Both are built from checkouts stamped with one version, and each build proves it on the packed folder:
 #                the app starts its core and the core accepts the app's initialize (scripts/check-desktop-bundle.mjs).
 #                core/native-tools/engine/ holds the browser engine (coy-engine, ADR 0002) that the core starts for a page of
-#                this computer, and the packed one has to load such a page (scripts/check-bundle-page.mjs). Beside it is
+#                this computer, and the packed one has to load such a page (scripts/check-bundle-page.mjs) and to do there what an
+#                agent asks for (scripts/check-bundle-agent.mjs). Beside it is
 #                coy-gecko (ADR 0040), which starts the Gecko that the core downloads from Mozilla when somebody wants it; here
 #                the packed core does so (scripts/check-bundle-gecko.mjs). No archive holds anything of Mozilla's Gecko.
 #                On Windows core/native-tools/shell/ holds the shell that hooks written for bash run in (docs/adr/0054), built by
@@ -81,6 +82,7 @@ on:
       - scripts/check-archive-egress.mjs
       - scripts/check-desktop-bundle.mjs
       - scripts/bundle-core.mjs
+      - scripts/check-bundle-agent.mjs
       - scripts/check-bundle-page.mjs
       - scripts/check-bundle-gecko.mjs
       - native/coy-gecko/version.json
@@ -95,6 +97,9 @@ on:
       - scripts/servo/**
       - native/coy-engine/**
       - "!native/coy-engine/*.md"
+      # The two that the engine's program works with: what it runs in a page, and what the core asks it for.
+      - native/page-agent/**
+      - native/core/crates/mixdog-browser-engine/**
       - native/core/crates/mixdog-app-server-daemon/src/engine_process*
       - native/core/crates/mixdog-app-server-daemon/src/engine_process/**
       - native/core/crates/mixdog-reach*/**
@@ -905,6 +910,12 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/check-bundle-page.mjs --bundle "dist/coy-${VERSION}-${KEY}"
+      # Every action of the browser tool, on a page of this computer and on one of the web, from the model to the engine.
+      - name: Have an agent use a page with the packed engine
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-bundle-agent.mjs --bundle "dist/coy-${VERSION}-${KEY}"
       # As somebody has it who wants it for the first time: from Mozilla's server to a page of the web (docs/adr/0040).
       - name: Download the Gecko engine with the packed core and open a page of the web with it
         env:
