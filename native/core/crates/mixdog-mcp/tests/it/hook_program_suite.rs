@@ -528,7 +528,7 @@ async fn a_tool_is_asked_with_the_input_that_its_handler_names() {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Default::default(),
             untrusted: false,
         };
         let hub = hub.clone();
@@ -612,7 +612,7 @@ async fn a_plugins_server_is_found_by_what_it_was_connected_for() {
             plugin_root,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Default::default(),
             untrusted: false,
         };
         let hub = hub.clone();
@@ -653,7 +653,7 @@ fn the_same_words_in_two_plugins_are_two_hooks() {
             plugin_root: Some(root.into()),
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Default::default(),
             untrusted: false,
         };
         mixdog_mcp::hook_bus::rules::dedupe_key(&handler)
@@ -681,7 +681,7 @@ async fn no_more_is_kept_of_a_tools_error_than_of_its_answer() {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Default::default(),
             untrusted: false,
         };
         let cancel = tokio_util::sync::CancellationToken::new();
@@ -760,6 +760,40 @@ async fn neither_a_strange_folder_nor_a_plugin_switches_the_persons_hooks_off() 
     rig.plugin(".codex-plugin/plugin.json", &[]);
     std::fs::write(rig.dir.path().join("plugins/guard/hooks/hooks.json"), r#"{"disableAllHooks":true}"#).unwrap();
     assert!(refused().await.unwrap().contains("own guard"));
+}
+
+/// A plugin made for Codex is asked in Codex's terms: by its names for the tools, with a patch for an edit, and it finds its
+/// own folders by Codex's names for them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_for_codex_is_asked_as_codex_asks_it() {
+    let rig = Rig::new();
+    rig.plugin(".codex-plugin/plugin.json", &[]);
+    let root = rig.dir.path().join("plugins/guard");
+    std::fs::write(root.join("word"), "asked: ").unwrap();
+    let guard = json!({
+        "type": "command",
+        "timeout": 60,
+        "command": r#"[ -d "$PLUGIN_DATA" ] || exit 3; cat "${PLUGIN_ROOT}/word" - >&2; exit 2"#,
+        "commandWindows": r#"if (!(Test-Path $env:PLUGIN_DATA)) { exit 3 }; [Console]::Error.Write((Get-Content -Raw "${PLUGIN_ROOT}\word") + [Console]::In.ReadToEnd()); exit 2"#,
+    });
+    let asked = async |matcher: &str, name: &str, args: Value| {
+        let hooks = json!({"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [guard]}]}});
+        std::fs::write(root.join("hooks/hooks.json"), hooks.to_string()).unwrap();
+        let refused = rig.call_of("s", name, args).await?.reason.unwrap();
+        let payload: Value = serde_json::from_str(refused.strip_prefix("asked: ").unwrap_or_else(|| panic!("{refused}"))).unwrap();
+        Some((payload["tool_name"].clone(), payload["tool_input"].clone()))
+    };
+    let both = "^(apply_patch|Bash)$|^mcp__";
+    assert_eq!(asked(both, "shell", json!({"command": "ls", "timeout_ms": 5})).await, Some((json!("Bash"), json!({"command": "ls"}))));
+    let edit = json!({"file_path": "a.md", "old_string": "same\nold", "new_string": "same\nnew"});
+    for matcher in [both, "Edit|Write"] {
+        let (name, input) = asked(matcher, "edit", edit.clone()).await.unwrap();
+        let file = rig.dir.path().join("a.md");
+        let patch = format!("*** Begin Patch\n*** Update File: {}\n@@\n same\n-old\n+new\n*** End Patch", file.display());
+        assert_eq!((name, input), (json!("apply_patch"), json!({"command": patch})), "{matcher}");
+    }
+    assert_eq!(asked(both, "read", json!({"file_path": "a.md"})).await, None);
+    assert!(rig.heard.0.lock().unwrap().is_empty(), "no hook has failed");
 }
 
 #[tokio::test(flavor = "multi_thread")]

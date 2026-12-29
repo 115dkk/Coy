@@ -22,6 +22,7 @@ use sha2::Sha256;
 use super::rules::normalize_rules;
 use crate::connector_merges;
 use crate::connector_merges::Merges;
+use crate::hooks::Dialect;
 use crate::hooks::HookConfigEntry;
 use crate::hooks::HookEvents;
 use crate::hooks::HookSources;
@@ -365,7 +366,7 @@ fn cache_key(entries: &[HookConfigEntry]) -> (String, bool) {
                 Some("error".to_owned())
             });
             format!(
-                "{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{}|{}",
+                "{}|{}|{:?}|{:?}|{:?}|{:?}|{}|{:?}",
                 e.path.display(),
                 stamp.unwrap_or_default(),
                 e.source_type,
@@ -373,8 +374,7 @@ fn cache_key(entries: &[HookConfigEntry]) -> (String, bool) {
                 e.plugin_root,
                 e.plugin_data,
                 e.untrusted,
-                e.claude,
-                e.from_other_program
+                e.dialect
             )
         })
         .collect();
@@ -533,7 +533,7 @@ fn fold_document(config: &mut HookConfig, entry: &HookConfigEntry, parsed: &Valu
 
 /// A Claude manifest holds event maps; only hook files have a `hooks` wrapper.
 fn documents(entry: &HookConfigEntry, parsed: Value, mut visit: impl FnMut(Value)) {
-    if entry.claude && entry.path.ends_with(".claude-plugin/plugin.json") {
+    if entry.dialect == Dialect::Claude && entry.path.ends_with(".claude-plugin/plugin.json") {
         let hooks = &parsed["hooks"];
         for item in hooks.as_array().map_or(std::slice::from_ref(hooks), Vec::as_slice).iter().filter(|v| v.is_object()) {
             visit(serde_json::json!({"hooks":item}));

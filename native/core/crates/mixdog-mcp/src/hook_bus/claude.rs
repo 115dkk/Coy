@@ -13,16 +13,17 @@ use super::rules::glob_regex;
 pub(super) struct Call {
     pub name: String,
     pub input: Value,
-    inverse: Inverse,
+    pub(super) inverse: Inverse,
 }
 
-type Field = (&'static str, &'static [&'static str]);
+pub(super) type Field = (&'static str, &'static [&'static str]);
 
-enum Inverse {
+pub(super) enum Inverse {
     Identity,
     Fields(&'static [Field]),
     Line(usize),
     Questions,
+    /// Only a part of the call, or a text made of it: a change of it has no place to go.
     Split,
 }
 
@@ -68,7 +69,7 @@ fn first<'a>(args: &Value, aliases: &'a [&str]) -> &'a str {
 }
 
 impl Call {
-    fn fields(name: &str, args: &Value, fields: &'static [Field], cwd: &Path) -> Self {
+    pub(super) fn fields(name: &str, args: &Value, fields: &'static [Field], cwd: &Path) -> Self {
         let mut input = json!({});
         for &(key, aliases) in fields {
             let Some(value) = args.get(first(args, aliases)) else { continue };
@@ -122,7 +123,7 @@ impl Call {
                     return None;
                 }
                 let required: &[&str] = match self.name.as_str() {
-                    "Bash" => &["command"],
+                    "Bash" | "apply_patch" => &["command"],
                     "Write" => &["file_path", "content"],
                     "Edit" => &["file_path", "old_string", "new_string"],
                     "Read" => &["file_path"],
@@ -203,10 +204,15 @@ pub(crate) fn tool_name(claude: &str) -> Option<&'static str> {
     TOOL_NAMES.iter().find(|(key, _)| *key == claude).map(|(_, names)| names[0])
 }
 
+/// Claude Code's name for the Coy tool `name`.
+pub(super) fn name_of(name: &str) -> Option<&'static str> {
+    TOOL_NAMES.iter().find(|(_, aliases)| aliases.contains(&name)).map(|(key, _)| *key)
+}
+
 pub(super) fn project(name: &str, args: &Value, cwd: &Path) -> Vec<Call> {
     let fields = |name: &str, keys: &'static [Field]| Call::fields(name, args, keys, cwd);
     let identity = |name: &str| Call { name: name.to_owned(), input: args.clone(), inverse: Inverse::Identity };
-    let Some(claude) = TOOL_NAMES.iter().find(|(_, aliases)| aliases.contains(&name)).map(|(key, _)| *key) else { return vec![identity(name)] };
+    let Some(claude) = name_of(name) else { return vec![identity(name)] };
     let call = match claude {
         "Bash" => fields(claude, BASH),
         "Write" => fields(claude, WRITE),

@@ -14,6 +14,7 @@ use super::output::HandlerRun;
 use super::output::handler_timeout;
 use super::platforms;
 use super::rules;
+use crate::hooks::Dialect;
 use crate::hooks::HookGroup;
 use crate::hooks::HookHandler;
 use crate::hooks::KNOWN_HANDLER_TYPES;
@@ -42,7 +43,7 @@ impl OnFailure {
             Some(Value::String(said)) if said == "continue" => Self::Continue,
             // A word that means nothing refuses: a guard with a typing mistake must not stand open.
             Some(said) if !said.is_null() => Self::Block,
-            _ if group.from_other_program => Self::Continue,
+            _ if group.dialect != Dialect::Coy => Self::Continue,
             _ => Self::Unsaid,
         }
     }
@@ -152,7 +153,8 @@ fn program_of(handler: &HookHandler) -> String {
             command.rsplit(['/', '\\']).next().filter(|name| !name.is_empty()).unwrap_or(command).to_owned()
         }
         "command" => {
-            clip(&["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT"].iter().fold(text("command").to_owned(), |line, name| line.replace(&format!("${{{name}}}/"), "")))
+            let without = |line: String, name: &&str| ['/', '\\'].iter().fold(line, |line, slash| line.replace(&format!("${{{name}}}{slash}"), ""));
+            clip(&["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT", "PLUGIN_ROOT"].iter().fold(text("command").to_owned(), without))
         }
         "http" => clip(text("url").split('?').next().unwrap_or_default()),
         "mcp_tool" => format!("{} {}", text("server"), text("tool")).trim().to_owned(),
@@ -305,7 +307,7 @@ mod tests {
     use super::*;
 
     fn handler(raw: Value) -> HookHandler {
-        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false }
+        HookHandler { raw, source: Default::default(), plugin_root: None, plugin_id: None, plugin_data: None, dialect: Dialect::Coy, untrusted: false }
     }
 
     fn ended(exit_code: i32, stdout: &str, stderr: &str) -> HandlerRun {

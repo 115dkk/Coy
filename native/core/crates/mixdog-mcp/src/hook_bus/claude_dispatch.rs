@@ -131,6 +131,32 @@ fn append_reason(target: &mut Option<String>, reason: Option<&str>) {
 /// How many hooks of one event run at the same time; the rest start as these end.
 const AT_ONCE: usize = 12;
 
+/// The one call as each of the other programs would have made it.
+#[derive(Default)]
+struct Projected {
+    claude: Vec<claude::Call>,
+    codex: Vec<claude::Call>,
+}
+
+impl Projected {
+    fn new(groups: &[HookGroup], name: &str, payload: &Value) -> Self {
+        let spoken = |dialect| groups.iter().any(|group| group.dialect == dialect);
+        let (args, cwd) = (&payload["tool_input"], Path::new(payload["cwd"].as_str().unwrap_or_default()));
+        Self {
+            claude: if spoken(Dialect::Claude) { claude::project(name, args, cwd) } else { Vec::new() },
+            codex: if spoken(Dialect::Codex) { vec![codex::project(name, args, cwd)] } else { Vec::new() },
+        }
+    }
+
+    fn of(&self, dialect: Dialect) -> &[claude::Call] {
+        match dialect {
+            Dialect::Coy => &[],
+            Dialect::Claude => &self.claude,
+            Dialect::Codex => &self.codex,
+        }
+    }
+}
+
 /// A handler that is going to run, and what it is given.
 struct Selected<'h> {
     /// The strictest word of the handlers that are the same.
@@ -138,7 +164,7 @@ struct Selected<'h> {
     group: &'h HookGroup,
     handler: &'h HookHandler,
     kind: &'h str,
-    /// Which of the calls in Claude Code's terms it is asked about.
+    /// Which of the calls in its own terms it is asked about.
     call: usize,
     payload: Arc<Value>,
 }
@@ -179,7 +205,7 @@ impl HookBus {
         event: &str,
         payload: &Value,
         groups: &'h [HookGroup],
-        projected: &[claude::Call],
+        projected: &Projected,
         common: &HookCommon,
         question: bool,
     ) -> Vec<Selected<'h>> {
@@ -187,18 +213,19 @@ impl HookBus {
         let mut seen = HashMap::new();
         let mut selected: Vec<Selected<'h>> = Vec::new();
         let mut original: Option<Arc<Value>> = None;
-        // The payload as Claude Code would send it, whole for an event without a tool, and for each of the calls.
-        let mut claude_base: Option<Arc<Value>> = None;
-        let mut claude_calls: Vec<Option<Arc<Value>>> = vec![None; projected.len()];
+        // The payload as Claude Code and Codex would send it, whole for an event without a tool, and for each of the calls.
+        let mut foreign_base: Option<Arc<Value>> = None;
+        let mut foreign_calls: HashMap<(Dialect, usize), Arc<Value>> = HashMap::new();
         for group in groups {
-            if question && !group.claude {
+            if question && group.dialect != Dialect::Claude {
                 continue;
             }
-            let calls = if group.claude { projected } else { &[] };
+            let calls = projected.of(group.dialect);
             for i in 0..calls.len().max(1) {
                 let call = calls.get(i);
-                let field = call.map(|c| c.name.as_str()).or_else(|| match_field(event, payload));
-                if !NO_MATCHER_EVENTS.contains(&event) && !group.matcher.fires(field.unwrap_or_default()) {
+                let field = call.map(|c| c.name.as_str()).or_else(|| match_field(event, payload)).unwrap_or_default();
+                let fires = || if group.dialect == Dialect::Codex { codex::fires(&group.matcher, field) } else { group.matcher.fires(field) };
+                if !NO_MATCHER_EVENTS.contains(&event) && !fires() {
                     continue;
                 }
                 let mut adapted = None;
@@ -212,9 +239,9 @@ impl HookBus {
                         payload
                     };
                     // First of all: one that may not run neither stands in for another one nor has a say in what follows.
-                    let Some(kind) = self.admitted(handler, event, input, group.claude) else { continue };
+                    let Some(kind) = self.admitted(handler, event, input) else { continue };
                     let on_failure = OnFailure::of(handler, group);
-                    match seen.entry((group.claude, i, rules::dedupe_key(handler))) {
+                    match seen.entry((group.dialect, i, rules::dedupe_key(handler))) {
                         Entry::Vacant(first) => drop(first.insert(selected.len())),
                         Entry::Occupied(same) => {
                             let same = &mut selected[*same.get()];
@@ -232,28 +259,29 @@ impl HookBus {
                         }));
                     }
                     let original = original.as_ref().expect("made above");
-                    let given = if !group.claude {
+                    let given = if group.dialect == Dialect::Coy {
                         original.clone()
                     } else {
-                        if claude_base.is_none() {
+                        if foreign_base.is_none() {
                             let mut base = Value::clone(original);
                             if let Some(fields) = base.as_object_mut() {
                                 fields.shift_remove("tool_input");
                             }
                             common_fields(&self.data_dir, event, &mut base, common).await;
-                            claude_base = Some(Arc::new(base));
+                            foreign_base = Some(Arc::new(base));
                         }
-                        let base = claude_base.as_ref().expect("made above");
-                        match (call, claude_calls.get_mut(i)) {
-                            (Some(call), Some(made)) => made
-                                .get_or_insert_with(|| {
+                        let base = foreign_base.as_ref().expect("made above");
+                        match call {
+                            Some(call) => foreign_calls
+                                .entry((group.dialect, i))
+                                .or_insert_with(|| {
                                     let mut mapped = Value::clone(base);
                                     mapped["tool_name"] = json!(call.name);
                                     mapped["tool_input"] = call.input.clone();
                                     Arc::new(mapped)
                                 })
                                 .clone(),
-                            _ => base.clone(),
+                            None => base.clone(),
                         }
                     };
                     selected.push(Selected { on_failure, group, handler, kind, call: i, payload: given });
@@ -264,7 +292,7 @@ impl HookBus {
     }
 
     async fn run_selected(&self, one: &Selected<'_>, event: &str, error_name: &str, loaded: &SharedLoaded) -> Option<HandlerRun> {
-        if one.group.claude {
+        if one.group.dialect != Dialect::Coy {
             if let Some(message) = one.handler.raw["statusMessage"].as_str() {
                 self.emit("hook:status", json!({"name": error_name, "sessionId": one.payload["session_id"], "message": message}));
             }
@@ -303,11 +331,7 @@ impl HookBus {
         let Some(groups) = config.events.get(event) else { return agg };
         let short_circuit = output::EXIT2_BLOCK_EVENTS.contains(&event) || output::TOP_LEVEL_DECISION_EVENTS.contains(&event);
         let error_name = payload["tool_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(event);
-        let projected = if groups.iter().any(|g| g.claude) && payload.get("tool_name").is_some() {
-            claude::project(error_name, &payload["tool_input"], Path::new(payload["cwd"].as_str().unwrap_or_default()))
-        } else {
-            Vec::new()
-        };
+        let projected = if payload.get("tool_name").is_some() { Projected::new(groups, error_name, payload) } else { Projected::default() };
         let selected = self.select(event, payload, groups, &projected, common, question).await;
         let runs: Vec<_> = selected.iter().map(|one| self.run_selected(one, event, error_name, loaded)).collect();
         // Dropped with this function: what still runs then is ended.
@@ -316,7 +340,7 @@ impl HookBus {
         for one in &selected {
             agg.handlers_run += 1;
             let Some(Some(mut run)) = runs.next().await else { continue };
-            let (group, call, i) = (one.group, one.group.claude.then(|| projected.get(one.call)).flatten(), one.call);
+            let (foreign, calls, i) = (one.group.dialect != Dialect::Coy, projected.of(one.group.dialect), one.call);
             let on_failure = one.on_failure;
             if on_failure == OnFailure::Continue && failure::answered_in_json(&run) {
                 run.exit_code = 0;
@@ -337,7 +361,7 @@ impl HookBus {
                 }
             }
             let mut parsed = parse_handler_output(&run, event);
-            if group.claude && event == "PreToolUse" {
+            if foreign && event == "PreToolUse" {
                 parsed.updated_tool_name = None;
                 if let Some(context) = parsed.additional_context.take().filter(|s| !s.is_empty()) {
                     agg.claude_context.push(context);
@@ -347,7 +371,7 @@ impl HookBus {
                     append_reason(&mut agg.allow_reason, parsed.reason.as_deref());
                 }
                 if let Some(update) = parsed.updated_input.take()
-                    && let Some(call) = call
+                    && let Some(call) = calls.get(i)
                 {
                     // The first change stands. One of Coy's own hooks may have given the call any shape.
                     let changed = agg.updated_input.is_some() && (rewritten.is_empty() || rewritten.contains(&i));
@@ -372,11 +396,11 @@ impl HookBus {
                     append_reason(&mut agg.ask_reason, parsed.ask_reason.as_deref());
                 }
             }
-            if group.claude && parsed.updated_input.is_none() && agg.updated_input.is_some() && !parsed.block && agg.reason.is_none() {
+            if foreign && parsed.updated_input.is_none() && agg.updated_input.is_some() && !parsed.block && agg.reason.is_none() {
                 agg.reason = parsed.reason.clone();
             }
             agg.fold(parsed);
-            if agg.blocked && short_circuit && (!group.claude || projected.len() <= 1) {
+            if agg.blocked && short_circuit && calls.len() <= 1 {
                 return agg;
             }
         }

@@ -137,13 +137,32 @@ pub enum SourceType {
     Plugin,
 }
 
+/// The program a hook was written for: by it go the names of the tools it is asked about, what it is given and, on Windows,
+/// the shell of its line. In Claude Code and Codex a hook that fails lets the call go on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Dialect {
+    /// The person's own, a project's, or of a plugin made for Coy.
+    #[default]
+    Coy,
+    Claude,
+    Codex,
+}
+
+impl From<PluginFormat> for Dialect {
+    fn from(format: PluginFormat) -> Self {
+        match format {
+            PluginFormat::Claude => Self::Claude,
+            PluginFormat::Codex => Self::Codex,
+            PluginFormat::Mixdog | PluginFormat::None => Self::Coy, // brand-keep: the format of a plugin.json
+        }
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct HookConfigEntry {
     pub path: PathBuf,
     pub source_type: SourceType,
-    pub(crate) claude: bool,
-    /// From a plugin made for Claude Code or Codex, where a hook that fails lets the call go on.
-    pub(crate) from_other_program: bool,
+    pub(crate) dialect: Dialect,
     pub untrusted: bool,
     pub plugin_id: Option<String>,
     pub plugin_root: Option<PathBuf>,
@@ -151,7 +170,7 @@ pub struct HookConfigEntry {
 }
 
 fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
-    HookConfigEntry { path, source_type, claude: false, from_other_program: false, untrusted: false, plugin_id: None, plugin_root: None, plugin_data: None }
+    HookConfigEntry { path, source_type, dialect: Dialect::Coy, untrusted: false, plugin_id: None, plugin_root: None, plugin_data: None }
 }
 
 /// Comparison key for a path: Windows paths are case-insensitive.
@@ -303,13 +322,12 @@ pub fn config_entries(sources: &HookSources<'_>) -> Vec<HookConfigEntry> {
         all.push(entry(sources.data_dir.join("hooks").join("hooks.json"), SourceType::Data));
         for plugin in sources.plugins.iter().filter(|p| p.enabled) {
             let (format, paths) = hook_sources(&plugin.root);
-            let claude = format == PluginFormat::Claude;
-            let id = if claude { crate::claude_components::data_id(&plugin.id) } else { clean_hook_id(&plugin.id) };
+            let dialect = Dialect::from(format);
+            let id = if dialect == Dialect::Claude { crate::claude_components::data_id(&plugin.id) } else { clean_hook_id(&plugin.id) };
             let data = sources.data_dir.join("plugins").join("data").join(if id.is_empty() { "plugin" } else { &id });
             for path in paths {
                 let mut e = entry(path, SourceType::Plugin);
-                e.claude = claude;
-                e.from_other_program = matches!(format, PluginFormat::Claude | PluginFormat::Codex);
+                e.dialect = dialect;
                 e.plugin_id = Some(plugin.id.clone());
                 e.plugin_root = Some(plugin.root.clone());
                 e.plugin_data = Some(data.clone());
@@ -404,17 +422,14 @@ pub struct HookHandler {
     pub plugin_id: Option<String>,
     pub plugin_root: Option<PathBuf>,
     pub plugin_data: Option<PathBuf>,
-    /// From a plugin with a Claude manifest, whose lines are for Claude Code's shell.
-    pub claude: bool,
+    pub dialect: Dialect,
     /// From an untrusted project: executable types must not run.
     pub untrusted: bool,
 }
 
 #[derive(Clone, Debug)]
 pub struct HookGroup {
-    pub(crate) claude: bool,
-    /// [`HookConfigEntry::from_other_program`] of its file.
-    pub(crate) from_other_program: bool,
+    pub(crate) dialect: Dialect,
     pub matcher_text: Option<String>,
     pub matcher: Matcher,
     pub handlers: Vec<HookHandler>,
@@ -451,20 +466,14 @@ pub fn parse_standard(parsed: &Value, source: &Path, origin: &HookConfigEntry) -
                     plugin_id: origin.plugin_id.clone(),
                     plugin_root: origin.plugin_root.clone(),
                     plugin_data: origin.plugin_data.clone(),
-                    claude: origin.claude,
+                    dialect: origin.dialect,
                     untrusted: origin.untrusted,
                 })
                 .collect();
             if handlers.is_empty() {
                 continue;
             }
-            kept.push(HookGroup {
-                claude: origin.claude,
-                from_other_program: origin.from_other_program,
-                matcher_text: text.map(str::to_owned),
-                matcher: Matcher::parse(text),
-                handlers,
-            });
+            kept.push(HookGroup { dialect: origin.dialect, matcher_text: text.map(str::to_owned), matcher: Matcher::parse(text), handlers });
         }
         if !kept.is_empty() {
             events.insert(event.clone(), kept);
