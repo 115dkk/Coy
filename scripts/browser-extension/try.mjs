@@ -16,7 +16,11 @@ assert.ok(['chromium', 'firefox'].includes(values.browser), '--browser chromium|
 const firefox = values.browser === 'firefox';
 assert.ok(!values.start || !firefox, '--start needs Chromium');
 const profile = mkdtempSync(join(tmpdir(), 'coy-tab-'));
-const ids = JSON.parse(readFileSync(new URL('../../native/browser-extension/ids.json', import.meta.url)));
+const ids = JSON.parse(
+  readFileSync(
+    new URL('../../native/core/crates/mixdog-app-protocol-host/src/v2/browser_link_ids.json', import.meta.url)
+  )
+);
 const secret = 'never-show-935812';
 const html = `<!doctype html><meta charset=utf-8><title>Coy trial</title>
 <h1>Trial page</h1><button onclick="document.querySelector('h1').textContent='Button worked'">Press here</button>

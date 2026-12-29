@@ -2,9 +2,11 @@
 // A tab of a real browser goes to an agent and back (docs/adr/0056): the add-on, `coy` as the program that the browser starts for it, the core of a
 // packed bundle and its browser tool, none of them a stand-in. The add-on's own trial (try.mjs) answers for the add-on and the core's tests for the
 // core. Here the two meet.
-//   xvfb-run -a node scripts/browser-extension/check.mjs --bundle <dir> --browser chromium|firefox [--firefox <program>]
+//   xvfb-run -a node scripts/browser-extension/check.mjs --bundle <dir> --browser chromium|firefox [--program <browser>]
+// Without a program it is the Firefox on PATH, or the Chromium of Playwright.
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -14,7 +16,7 @@ import { listens, scriptedAgent } from '../lib/scripted-agent.mjs';
 import { key, open, packed, press } from './drive.mjs';
 
 const { values } = parseArgs({
-  options: { bundle: { type: 'string' }, browser: { type: 'string' }, firefox: { type: 'string' } },
+  options: { bundle: { type: 'string' }, browser: { type: 'string' }, program: { type: 'string' } },
 });
 assert(values.bundle && ['chromium', 'firefox'].includes(values.browser), '--bundle <dir> --browser chromium|firefox');
 const firefox = values.browser === 'firefox';
@@ -41,10 +43,15 @@ const page = `<!doctype html><meta charset="utf-8"><title>My tab</title>
 let sent = 0;
 const site = await listens((request, response) => {
   if (request.url === '/sent') sent++;
+  // The site has signed the person out.
+  if (request.url === '/account') return response.writeHead(302, { location: `${elsewhere}/sign-in` }).end();
   response.setHeader('content-type', 'text/html; charset=utf-8');
   response.end(request.url === '/' ? page : '<!doctype html><title>Sent</title><p>The order is sent</p>');
 });
 const origin = `http://127.0.0.1:${site.address().port}`;
+const other = await listens((_request, response) => response.end('<!doctype html><title>Sign in</title>'));
+// Another host for the browser, which does not tell ports apart in what it allows.
+const elsewhere = `http://localhost:${other.address().port}`;
 
 const tab = 'p1';
 const named = (role, name) => ({ tab, target: { role, name } });
@@ -74,9 +81,77 @@ const bin = join(root, 'bin');
 for (const dir of [profile, bin]) mkdirSync(dir);
 // The core looks whether the browser is installed. The one of the trial has another name.
 for (const name of ['google-chrome', 'firefox']) writeFileSync(join(bin, name), '', { mode: 0o755 });
+/** What the core starts as Chrome is Chromium with the profile of the trial. Its end is written down. */
+const ended = join(root, 'ended');
+const started = join(root, 'started');
+const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').length : 0);
+function chrome(addon) {
+  const program = values.program ?? createRequire(import.meta.url)('playwright').chromium.executablePath();
+  const own = `--user-data-dir=${profile} --no-first-run --no-sandbox --load-extension=${addon} --disable-extensions-except=${addon}`;
+  const run = `echo "$*" >> ${started}\nTMPDIR=${tmpdir()} ${program} ${own} "$@" > /dev/null 2>&1\necho $? >> ${ended}\n`;
+  writeFileSync(join(bin, 'google-chrome'), `#!/bin/sh\n${run}`, { mode: 0o755 });
+}
 
 const agent = await scriptedAgent();
 let driven;
+
+/** Coy opens a site that the person has allowed for good, in their browser, on or off, and leaves nothing of it behind. */
+async function itself({ ask, core, thread, share, status, until }) {
+  let steps = 0;
+  const use = async (label, ...todo) => {
+    steps += todo.length;
+    assert.deepEqual(await agent.use(core, thread, label, todo), []);
+  };
+  const page = (path) => ({ own: true, url: `${origin}${path}` });
+  const opened = /Opened tab (\S+) in the person's browser/;
+  await use('not yet', ['open', page('/'), /^Error[\s\S]*has not allowed this site/]);
+  await driven.navigate(`${origin}/`);
+  assert.deepEqual(await ask('browser/link/answer', { offerId: await share(true), threadId: thread }), {
+    shared: true,
+  });
+  key('Escape');
+  const pressed = Date.now();
+  assert.deepEqual((await status()).sites, [origin]);
+  const mine = async () => (await ask('browser/agentPages/list')).pages.filter((known) => known.browser === browser);
+  for (const { pageId } of await mine()) await ask('browser/link/stop', { pageId });
+
+  // With the browser on, beside what the person has there, and with the browser off. Its handle goes on counting.
+  let handle = 3;
+  for (const on of [true, false]) {
+    if (!on) await driven.close();
+    const before = lines(ended);
+    const tab = `p${handle++}`;
+    await use(
+      on ? 'beside' : 'from off',
+      ['list_tabs', {}, new RegExp(`own:true: ${origin} \\(Chrome\\)`)],
+      ['open', page('/'), opened],
+      ['fill', { tab, target: { role: 'textbox', name: 'Name' }, text: 'Coy itself' }, /name=Coy itself/],
+      ['navigate', { tab, url: `${origin}/sent` }, /The order is sent/],
+      ['navigate', { tab, url: `${elsewhere}/` }, /^Error/],
+      ['close_tab', { tab }, /./]
+    );
+    assert.deepEqual(await mine(), []);
+    // The program goes at once when another one is running, and with the window when it is the browser itself.
+    for (let tries = 0; lines(ended) === before && tries < 100; tries++) await sleep(100);
+    assert.equal(lines(ended), before + 1, 'the browser goes on after its only window');
+  }
+
+  // Nobody has been there for a minute when the opening is over, 25 seconds from here: the window that a signed out site leads to goes as well.
+  await sleep(Math.max(0, pressed + 60_000 - Date.now()));
+  const before = lines(ended);
+  await use('signed out', ['open', page('/account'), /^Error[\s\S]*went to another address[\s\S]*signed out/]);
+  for (let tries = 0; lines(ended) === before && tries < 100; tries++) await sleep(100);
+  assert.equal(lines(ended), before + 1, 'a window has stayed behind');
+  const starts = lines(started);
+  assert.deepEqual(
+    (await ask('browser/link/forget', { browser, origin })).browsers.find((b) => b.browser === browser).sites,
+    []
+  );
+  await use('forgotten', ['open', page('/'), /^Error[\s\S]*has not allowed this site/]);
+  assert.equal(lines(started), starts, 'nothing was started for it');
+  await until('nobody', ({ browsers }) => browsers.every((known) => !known.joined));
+  return steps;
+}
 try {
   const env = {
     COY_DISABLE_MODEL_CATALOG_WARMUP: '1',
@@ -84,7 +159,7 @@ try {
     COY_DISABLE_LIVE_CLI_VERSIONS: '1',
     PATH: `${bin}${delimiter}${process.env.PATH}`,
   };
-  const said = await withCore({ bundle: values.bundle, engine: 'coy-engine', seconds: 150, env }, async (core) => {
+  const said = await withCore({ bundle: values.bundle, engine: 'coy-engine', seconds: 270, env }, async (core) => {
     const ask = async (method, params = {}) => {
       const { result, error } = await core.call(method, params);
       assert(!error, `${method}: ${JSON.stringify(error)}`);
@@ -113,18 +188,18 @@ try {
       copyFileSync(registration, join(profile, 'NativeMessagingHosts', 'dev.dkk115.coy.json'));
     }
     const addon = packed(root, values.browser);
+    if (!firefox) chrome(addon);
     // Chromium makes a socket in the temporary folder, and the one of the core's trial home is too long for its name.
     const env = { ...core.env, TMPDIR: tmpdir() };
-    driven = await open(values.browser, { profile, addon, url: `${origin}/`, env, program: values.firefox });
+    driven = await open(values.browser, { profile, addon, url: `${origin}/`, env, program: values.program });
 
     const thread = await agent.begin(core);
     const offered = () => until('an offer', ({ offers }) => offers.length === 1);
-    const share = async () => {
-      await press(values.browser, () =>
-        until('joined', ({ browsers }) => browsers.some((known) => known.joined === 1))
-      );
+    const share = async (always = false) => {
+      const joined = () => until('joined', ({ browsers }) => browsers.some((known) => known.joined === 1));
+      await press(values.browser, joined, always);
       const [offer] = (await offered()).offers;
-      assert.deepEqual([offer.browser, offer.origin, offer.title], [browser, origin, 'My tab']);
+      assert.deepEqual([offer.browser, offer.origin, offer.title, offer.always], [browser, origin, 'My tab', always]);
       return offer.offerId;
     };
     assert.deepEqual(await ask('browser/link/answer', { offerId: await share() }), { shared: false });
@@ -151,16 +226,19 @@ try {
     const [shared] = (await ask('browser/agentPages/list')).pages.filter((known) => known.browser === browser);
     await ask('browser/link/stop', { pageId: shared.pageId });
     await agent.use(core, thread, 'after it', [['snapshot', { tab }, /^Error/]]);
+    const more = firefox ? 0 : await itself({ ask, core, thread, share, status, until });
     await ask('browser/link/set', { browser, on: false });
     await until('gone', ({ browsers }) => browsers.every((known) => !known.joined));
     assert(!existsSync(registration), 'still registered');
-    return `${driven.version}: ${work.length + 3} steps`;
+    return `${driven.version}: ${work.length + 3 + more} steps`;
   });
   console.log(`a tab of the person's own browser OK: ${said}`);
 } finally {
   await driven?.close();
   site.closeAllConnections();
   site.close();
+  other.closeAllConnections();
+  other.close();
   agent.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

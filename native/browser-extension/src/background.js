@@ -6,6 +6,9 @@ const pages = new Map();
 const popups = new Set();
 const grants = new Set();
 const seen = new Set();
+/** App windows that show what this add-on may not see, by page id, for as long as Coy may ask to close one that it has opened. */
+const strays = new Map();
+const passed = new Set();
 let sites = null;
 let question = null;
 
@@ -25,6 +28,10 @@ const failed = { code: -32000, message: 'The page did not answer' };
 const typed = {
   code: -32000,
   message: 'The person has typed something on this page. Ask them before you leave it.',
+};
+const unsure = {
+  code: -32000,
+  message: 'The page changed during the click. Look at it before you click again.',
 };
 const userInput = { code: -32012, message: 'The person holds the page', data: { until: null } };
 const changed = () => ({ code: -32010, message: 'The document changed' });
@@ -95,6 +102,7 @@ async function reconcile(origins, epoch) {
   await Promise.all([...grants].map(release));
   if (epoch !== connection) return;
   for (const s of tabs.values()) if (s.windowId != null && !s.announced) announce(s);
+  tell();
   push();
 }
 function send(message) {
@@ -109,7 +117,7 @@ function notify(method, params) {
   send({ method: prefix + method, params });
 }
 function idle() {
-  if (tabs.size || popups.size || question || !native) return;
+  if (tabs.size || popups.size || strays.size || question || !native) return;
   const old = native;
   native = null;
   connection++;
@@ -125,6 +133,7 @@ function retire() {
     if (s.shared && s.windowId != null) closeApp(s);
     end(s);
   }
+  for (const [pageId, w] of strays) drop(pageId, w.own);
   sites = null;
   grants.clear();
 }
@@ -190,6 +199,7 @@ function end(s, reason, replacing = false) {
   if (s.shared) mark(s.tabId, false);
   if (s.token) run(s, { do: 'end' }, s.token).catch(() => {});
   if (reason) {
+    if (s.shared && s.windowId != null && reason === 'left') hold(s.pageId, { ...s, own: true, told: true });
     if (s.shared) notify('page/shareEnded', { pageId: s.pageId, reason });
     else if (s.windowId == null || s.announced) notify('link/withdraw', { pageId: s.pageId });
   }
@@ -239,6 +249,43 @@ async function closeApp(s) {
   // Even if another tab joins the window now, only this one can go.
   await api.tabs.remove(s.tabId).catch(() => {});
 }
+/** Whether the person is at a window whose page cannot be asked. */
+async function used(windowId) {
+  const w = await api.windows.get(windowId).catch(() => null);
+  return !!w?.focused && (await api.idle.queryState(60)) === 'active';
+}
+function hold(pageId, { tabId, windowId, own = false, told = false }) {
+  passed.add(windowId);
+  // Longer than Coy waits for an opening. A window of its own that has left its site goes then.
+  strays.set(pageId, { tabId, windowId, own, told, timer: setTimeout(() => drop(pageId, own), 40000) });
+}
+async function drop(pageId, close) {
+  const w = strays.get(pageId);
+  if (!w) return;
+  strays.delete(pageId);
+  clearTimeout(w.timer);
+  if (close && (await appTab(w.windowId))?.id === w.tabId && !tabs.has(w.tabId) && !(await used(w.windowId)))
+    await api.tabs.remove(w.tabId).catch(() => {});
+  setTimeout(idle, 100);
+}
+/** A site that has signed the person out leads elsewhere. The core hears that there is such a window, never where it is. */
+async function stray(tab) {
+  const { windowId, id } = tab;
+  if (tab.status !== 'complete' || tab.incognito || seen.has(windowId) || passed.has(windowId)) return;
+  if (!(await api.permissions.getAll()).origins?.length) return;
+  if ((await appTab(windowId))?.id !== id || seen.has(windowId) || passed.has(windowId) || tabs.has(id)) return;
+  hold(random(), { tabId: id, windowId });
+  connect();
+  tell();
+}
+function tell() {
+  if (!sites || coy !== 'ready') return;
+  for (const [pageId, w] of strays) {
+    if (w.told) continue;
+    w.told = true;
+    notify('link/opened', { pageId, url: '', title: '' });
+  }
+}
 async function tabFor(s) {
   live(s);
   const tab = s.windowId != null ? await appTab(s.windowId) : await api.tabs.get(s.tabId).catch(() => null);
@@ -258,9 +305,9 @@ async function inject(s, script) {
   const [frame] = await api.scripting
     .executeScript({ target: { tabId: s.tabId, frameIds: [0] }, ...script })
     .catch(async () => {
-      // A document that goes takes the script with it. Whether the tab has left is what the tab says.
+      // A document that goes takes the script with it, and nobody knows how far that had come. Whether the tab has left is what the tab says.
       await tabFor(s);
-      throw changed();
+      throw Object.defineProperty(changed(), 'lost', { value: true });
     });
   if (frame?.frameId !== 0 || frame.error || (s.document && frame.documentId !== s.document)) throw changed();
   return frame;
@@ -385,9 +432,9 @@ async function announce(s) {
 async function consider(tab) {
   const { windowId, id } = tab;
   const origin = site(tab.url);
-  if (!origin || tab.discarded || tab.incognito || seen.has(windowId) || tabs.has(id)) return;
-  const match = pattern(origin);
-  if (!(await granted(match))) return;
+  if (tab.discarded || tab.incognito || seen.has(windowId) || tabs.has(id)) return;
+  const match = origin && pattern(origin);
+  if (!match || !(await granted(match))) return stray(tab);
   const now = await appTab(windowId);
   if (now?.id !== id || site(now.url) !== origin || seen.has(windowId) || tabs.has(id)) return;
   seen.add(windowId);
@@ -407,7 +454,10 @@ if (!firefox) {
   };
   api.runtime.onStartup.addListener(scan);
   api.runtime.onInstalled.addListener(scan);
-  api.windows.onRemoved.addListener((id) => seen.delete(id));
+  api.windows.onRemoved.addListener((id) => {
+    seen.delete(id);
+    passed.delete(id);
+  });
 }
 api.tabs.onUpdated.addListener((id, change, tab) => {
   const s = tabs.get(id);
@@ -689,7 +739,10 @@ async function perform(s, method, p, token, input) {
       return { outcome: 'userInput', completedSteps: 0, timing: { inputMs: 0, keyEvents: 0, mouseEvents: 0 } };
   }
   live(s);
-  let result = unpack(await run(s, request, token), script);
+  const answered = await run(s, request, token).catch((error) => {
+    throw batch && error?.lost ? unsure : error;
+  });
+  let result = unpack(answered, script);
   if (['ref-point-probe', 'ref-rect'].includes(request.name) && Number.isFinite(result.value?.x)) {
     await sleep(20);
     live(s);
@@ -794,8 +847,13 @@ async function request(s, method, p, input, deadline) {
   try {
     if (method === 'page/navigate') return await navigate(s, p, input, deadline);
     result = await perform(s, method, p, token, input);
-    await verify(s, token);
-    if (token !== s.token || doc !== s.facts.documentId) throw changed();
+    try {
+      await verify(s, token);
+      if (token !== s.token || doc !== s.facts.documentId) throw changed();
+    } catch (error) {
+      // A click that has led on is done. An agent that hears of a failure would click, and send, once more.
+      if (method !== 'input/batch' || result.outcome !== 'completed' || error?.code !== -32010) throw error;
+    }
     if (s.acting && input !== s.input) {
       if (method !== 'input/batch') throw userInput;
       result.outcome = 'userInput';
@@ -853,9 +911,12 @@ async function answer({ id, method, params: p }, epoch) {
       await reconcile(p?.origins, epoch);
       response = { result: {} };
     } else if (name === 'link/close') {
-      if (s?.windowId == null || !s.shared) throw gone;
-      await closeApp(s);
-      end(s);
+      if (strays.has(p?.pageId)) await drop(p.pageId, true);
+      else {
+        if (s?.windowId == null || !s.announced) throw gone;
+        await closeApp(s);
+        end(s);
+      }
       response = { result: {} };
     } else if (name === 'page/unshare') {
       if (s) end(s);

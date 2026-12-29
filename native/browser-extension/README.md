@@ -8,6 +8,12 @@ Chrome and Edge grant access to the current tab when you open the add-on. Firefo
 
 Your keys and pointer take priority. The add-on does not send real keystrokes, run agent scripts, take screenshots, read across origins, choose files or answer dialogs. A site can tell that a click came from a script. Do those steps yourself if the site needs a real press. A text box that you have written in keeps the agent from following a link out of the page or resetting the form. What it sends waits for you in Coy. The add-on cannot tell what you have written in a rich editor before you shared the tab, or foresee where a site's own scripts go.
 
+## Allow a site for good (Chrome and Edge)
+
+Tick the box under the site's name before you share the tab. The browser then asks whether the add-on may use this site. After you accept the offer in Coy, its agents can open addresses of this site by themselves, also while the browser is closed. Coy starts the browser with one small window for that address, and the add-on closes the window when the agent is done with it. What the agent sends there still waits for you in Coy. Remove a site in Coy's settings, or take its permission away in the browser.
+
+For this the add-on looks at windows of the kind that Coy opens (app windows with one tab). At a site that you have not allowed it can see that there is such a window, and not its address. The `idle` permission tells it whether somebody is at the computer, so that it does not close a window that you are using.
+
 ## Build and load by hand
 
 Run from the repository root with Node 22 or newer. Choose an empty output directory:
@@ -31,8 +37,9 @@ node --test scripts/browser-extension/background.test.mjs
 node --import tsx --test native/page-agent/page-agent.test.mjs
 xvfb-run -a node scripts/browser-extension/try.mjs --browser chromium
 xvfb-run -a node scripts/browser-extension/try.mjs --browser firefox --firefox /path/to/firefox
+xvfb-run -a node scripts/browser-extension/check.mjs --bundle /path/to/a/packed/Coy --browser chromium --program /usr/bin/chromium
 ```
 
 The Linux trials need Xvfb, `xauth` and `xdotool`. Use a fresh X screen: the trial sends keys to the focused window. The Chromium trial uses Playwright and its Chromium installation. The Firefox trial uses Marionette directly, with an English Firefox for the Allow shortcut. Omit `--firefox` to use `firefox` on `PATH`.
 
-Each trial packs into a temporary profile and adds a shortcut to open the actual popup. A Node program in the profile stands in for Coy. It exchanges native messages with the add-on and checks replies against a local test page. The trial closes the browser and removes the profile when it finishes. No running Coy or personal browser profile is needed.
+Each trial packs into a temporary profile and adds a shortcut to open the actual popup. A Node program in the profile stands in for Coy. It exchanges native messages with the add-on and checks replies against a local test page. The trial closes the browser and removes the profile when it finishes. No running Coy or personal browser profile is needed. `check.mjs` takes a packed Coy in place of the stand-in, and an agent whose model is a list of steps.

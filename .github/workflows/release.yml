@@ -85,6 +85,10 @@ on:
       - scripts/bundle-core.mjs
       - scripts/check-bundle-agent.mjs
       - scripts/check-bundle-page.mjs
+      - scripts/lib/scripted-agent.mjs
+      - scripts/browser-extension/**
+      - native/browser-extension/**
+      - "!native/browser-extension/*.md"
       - scripts/check-bundle-gecko.mjs
       - native/coy-gecko/version.json
       - scripts/rust-core/lib/core-session.mjs
@@ -103,6 +107,8 @@ on:
       - native/core/crates/mixdog-browser-engine/**
       - native/core/crates/mixdog-app-server-daemon/src/engine_process*
       - native/core/crates/mixdog-app-server-daemon/src/engine_process/**
+      - native/core/crates/mixdog-app-server-daemon/src/browser_link*
+      - native/core/crates/mixdog-app-server-daemon/src/browser_link/**
       - native/core/crates/mixdog-reach*/**
       - native/desktop/**
       - native/install/**
@@ -831,7 +837,7 @@ jobs:
       # what Gecko needs.
       - name: Install the libraries the app loads (Linux)
         if: runner.os == 'Linux'
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libgtk-3-0 libasound2
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libfreetype-dev xvfb xauth xdotool mesa-vulkan-drivers libegl1 libgl1-mesa-dri libgtk-3-0 libasound2
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: pre-release-${{ matrix.key }}
@@ -919,6 +925,19 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/check-bundle-agent.mjs --bundle "dist/coy-${VERSION}-${KEY}"
+      # The Firefox and the Chromium of the runner get the add-on, `coy` is what they start for it, and an agent uses the tab that is shared
+      # (docs/adr/0056). Chromium is also started and closed by the core itself. (The runner's Chrome takes no add-on from a folder.) They are
+      # driven by keys, which need the X server of Linux.
+      - name: Have an agent use the person's own browsers (Linux)
+        if: runner.os == 'Linux'
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          for browser in firefox chromium; do
+            program="$(command -v "$browser")"
+            xvfb-run -a node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
+          done
       # As somebody has it who wants it for the first time: from Mozilla's server to a page of the web (docs/adr/0040).
       - name: Download the Gecko engine with the packed core and open a page of the web with it
         env:

@@ -149,7 +149,40 @@ export function start(profile, addon, url, app = true) {
   };
 }
 
-async function chromium({ profile, addon, url, env }) {
+const quit = async (child, gone) => {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  child.kill();
+  await Promise.race([gone, sleep(3000)]);
+  if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  await gone;
+};
+
+/** The one that `--chromium` names, started as a person starts it. An address that it is given later comes in a tab of its own. */
+async function plain({ profile, addon, url, env, program }) {
+  const flags = [
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--no-sandbox',
+    '--password-store=basic',
+    `--disable-extensions-except=${addon}`,
+    `--load-extension=${addon}`,
+  ];
+  const options = { stdio: 'ignore', env: { ...process.env, ...env } };
+  const child = spawn(program, [...flags, url], options);
+  const gone = once(child, 'exit');
+  const settled = () => sleep(2500);
+  await settled();
+  const navigate = async (to) => {
+    await once(spawn(program, [...flags, to], options), 'exit');
+    await settled();
+  };
+  const version = execFileSync(program, ['--version'], { encoding: 'utf8' }).trim();
+  return { version, navigate, close: () => quit(child, gone) };
+}
+
+async function chromium({ profile, addon, url, env, program: named }) {
+  if (named) return plain({ profile, addon, url, env, program: named });
   const { chromium: program } = createRequire(import.meta.url)('playwright');
   const context = await program.launchPersistentContext(profile, {
     headless: false,

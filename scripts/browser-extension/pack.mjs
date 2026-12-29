@@ -9,8 +9,8 @@ import { crc32 } from 'node:zlib';
 
 const at = (path) => new URL(`../../${path}`, import.meta.url);
 const read = (path) => readFileSync(at(path), 'utf8');
-const ids = JSON.parse(read('native/browser-extension/ids.json'));
-/** Gives the folder in Chrome and Edge the id that `ids.json` has. A store gives its own. */
+const ids = JSON.parse(read('native/core/crates/mixdog-app-protocol-host/src/v2/browser_link_ids.json'));
+/** Gives the folder in Chrome and Edge the id that the core knows (browser_link_ids.json). A store gives its own. */
 const key =
   'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA77O+83qdWUcBpb1XS5pEipVMOmNwc8ogJphk35mE33NAryPthSp+dDyCRRFDLWnophJmOk+YUd76bbQ15zpBmqjnjWdo2BiIkSm8QDEMm2UpUoOjgMr6Z2oE6bQIsyN2xU67Vu+HAgLVg3BGoulPBkZxOmI4q097a2OQ/NeYJ7fQYCSnQ7Px6K4C5lrZmGGN8dfLpooShiYNbPCM1oOYTOcl6Dv71h4Ve/95W3wfA9m4hLge+VKc8gDGpe/Pf7TbY+dei1BjzE1FFCvOBTKA8hip/USdh6fSbZKuer0DBifzCxwW5YdaUjF4krYaazmiznjodbjCe8SVM2imd6zxlQIDAQAB';
 
@@ -33,7 +33,14 @@ function manifest(firefox, named) {
   };
   // Chromium 105 keeps the worker alive for a native port, and 123 knows the colours of the popup. Edge has the same versions.
   if (!firefox)
-    return { ...common, key, minimum_chrome_version: '123', background: { service_worker: 'background.js' } };
+    return {
+      ...common,
+      // Whether the person is at a window that Coy has opened and may close.
+      permissions: [...common.permissions, 'idle'],
+      key,
+      minimum_chrome_version: '123',
+      background: { service_worker: 'background.js' },
+    };
   // Firefox 140 is the first desktop release with built-in data collection consent.
   return {
     ...common,

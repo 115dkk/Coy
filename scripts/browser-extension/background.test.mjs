@@ -76,10 +76,16 @@ function setup(t, kind = 'chrome') {
   };
   const closed = [];
   const apps = new Set();
+  const person = { at: null, idle: 'idle' };
   const windows = {
     onRemoved: event(),
     async get(id) {
-      return { id, type: apps.has(id) ? 'app' : 'normal', tabs: [...active.values()].filter((t) => t.windowId === id) };
+      return {
+        id,
+        focused: person.at === id,
+        type: apps.has(id) ? 'app' : 'normal',
+        tabs: [...active.values()].filter((t) => t.windowId === id),
+      };
     },
     getAll: async () => Promise.all([...apps].map((id) => windows.get(id))),
   };
@@ -168,7 +174,8 @@ function setup(t, kind = 'chrome') {
     },
     async setBadgeBackgroundColor() {},
   };
-  const api = { runtime, tabs, windows, permissions, scripting, action };
+  const idle = { queryState: async () => person.idle };
+  const api = { runtime, tabs, windows, permissions, scripting, action, idle };
   const clock = { now: Date.now() };
   const timers = new Map();
   const advance = (ms) => {
@@ -259,6 +266,7 @@ function setup(t, kind = 'chrome') {
     commands,
     advance,
     apps,
+    person,
     closed,
     runtime,
     tabs,
@@ -472,6 +480,36 @@ test('only the bound top document can interrupt an action; the press to stop dis
   assert.ok(page.closed);
   assert.deepEqual(notices('page/shareEnded'), [{ pageId, reason: 'closed' }]);
   await rpc('page/read', {}, -32011);
+});
+
+test('a click that leads on is done, however soon the next page comes', async (t) => {
+  const { tab, rpc, share, commands } = setup(t);
+  await share();
+  const { documentId } = await rpc('snapshot');
+  const params = { steps: [click], expect: { documentId } };
+  const done = { outcome: 'completed', completedSteps: 1, timing: { keyEvents: 0 } };
+  tab.intercept = ({ do: what }) => {
+    if (what !== 'batch') return { ok: {} };
+    tab.doc = 'next';
+    return { ok: done };
+  };
+  assert.equal((await rpc('input/batch', params)).outcome, 'completed');
+  assert.equal(commands.filter((c) => c.do === 'batch').length, 1);
+  // The next one names the document that has gone, and does nothing.
+  await rpc('input/batch', params, -32010);
+  assert.equal(commands.filter((c) => c.do === 'batch').length, 1);
+});
+
+test('a click whose answer is lost with the page is neither done nor undone', async (t) => {
+  const { tab, rpc, share, host } = setup(t);
+  await share();
+  const { documentId } = await rpc('snapshot');
+  tab.intercept = ({ do: what }) => {
+    if (what === 'batch') throw new Error('Frame with ID 0 was removed.');
+    return { ok: {} };
+  };
+  await rpc('input/batch', { steps: [click], expect: { documentId } }, -32000);
+  assert.match(host.sent.at(-1).error?.message ?? host.sent.find((m) => m.error)?.error.message, /Look at it before/);
 });
 
 for (const url of [
@@ -798,7 +836,6 @@ test('one question per app window, not per origin, and an unanswered one stays p
   const opened = notices('link/opened');
   assert.equal(opened.length, 2);
   assert.notEqual(pageId, opened[1].pageId);
-  await rpc('link/close', { pageId }, -32011);
   await rpc('page/share', { pageId: opened[1].pageId, origin });
   advance(5001);
   await rpc('page/share', { pageId, origin }, -32011);
@@ -812,17 +849,83 @@ test('one question per app window, not per origin, and an unanswered one stays p
 });
 
 for (const shared of [false, true])
-  test(`a redirect immediately after ${shared ? 'share' : 'opening'} leaves the app alone`, async (t) => {
+  test(`after a redirect from ${shared ? 'a share' : 'an opening'} the core and its end leave the app alone`, async (t) => {
     const { take, pageId, update, notices, tab, rpc, host, closed } = await opening(t);
     if (shared) await take();
     tab.url = 'https://site.test/elsewhere';
     update();
     assert.equal(notices(shared ? 'page/shareEnded' : 'link/withdraw')[0].pageId, pageId);
-    await rpc('link/close', { pageId }, -32011);
+    if (!shared) await rpc('link/close', { pageId }, -32011);
     host.onDisconnect.fire();
     await sleep(5);
-    assert.deepEqual(closed, []);
+    assert.deepEqual(closed, shared ? [tab.id] : []);
   });
+
+for (const [how, person, gone] of [
+  ['nobody is there', {}, true],
+  ['the person is at another window', { at: 9, idle: 'active' }, true],
+  ['the person is at it', { at: 1, idle: 'active' }, false],
+]) {
+  test(`a window that leads elsewhere is told without its address, and goes when ${how}: ${gone}`, async (t) => {
+    const b = setup(t);
+    Object.assign(b.person, person);
+    b.grants.add(match);
+    b.apps.add(b.tab.windowId);
+    await b.rpc('link/sites', { origins: [origin] });
+    const away = { ...b.tab, url: undefined, status: 'loading' };
+    b.active.set(b.tab.id, away);
+    const update = async () => {
+      b.tabs.onUpdated.fire(away.id, { status: away.status }, away);
+      await sleep(5);
+    };
+    await update();
+    assert.deepEqual(b.notices('link/opened'), []);
+    away.status = 'complete';
+    await update();
+    await update();
+    const [told, ...more] = b.notices('link/opened');
+    assert.deepEqual([told.url, told.title, more], ['', '', []]);
+    await b.rpc('link/close', { pageId: told.pageId });
+    assert.deepEqual(b.closed, gone ? [away.id] : []);
+    await b.rpc('link/close', { pageId: told.pageId }, -32011);
+  });
+  test(`a shared app that has left its site goes after a while when ${how}: ${gone}`, async (t) => {
+    const { take, update, tab, advance, closed, person: here } = await opening(t);
+    Object.assign(here, person);
+    await take();
+    tab.url = 'https://login.test/';
+    update();
+    advance(39000);
+    await sleep(5);
+    assert.deepEqual(closed, []);
+    advance(1001);
+    await sleep(5);
+    assert.deepEqual(closed, gone ? [tab.id] : []);
+  });
+}
+
+test('a sign-in that comes back is announced as the site, and a window of the person is never closed for it', async (t) => {
+  const b = setup(t);
+  b.grants.add(match);
+  b.apps.add(b.tab.windowId);
+  await b.rpc('link/sites', { origins: [origin] });
+  const { url } = b.tab;
+  b.tab.url = undefined;
+  const update = async () => {
+    b.tabs.onUpdated.fire(b.tab.id, { status: b.tab.status }, b.tab);
+    await sleep(5);
+  };
+  await update();
+  b.tab.url = url;
+  await update();
+  assert.deepEqual(
+    b.notices('link/opened').map((o) => o.url),
+    ['', url]
+  );
+  b.advance(40001);
+  await sleep(5);
+  assert.deepEqual(b.closed, []);
+});
 
 test('removing a permission in settings ends the app share and restores the checkbox', async (t) => {
   const { take, pageId, ui, permissions, grants, notices, closed } = await opening(t);
@@ -942,11 +1045,16 @@ test('refusing an always offer releases the new permission, Firefox never rememb
 test('both stored archives are reproducible, identities match, no broad access or external messaging', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coy-pack-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const ids = JSON.parse(readFileSync(new URL('../../native/browser-extension/ids.json', import.meta.url)));
+  const ids = JSON.parse(
+    readFileSync(
+      new URL('../../native/core/crates/mixdog-app-protocol-host/src/v2/browser_link_ids.json', import.meta.url)
+    )
+  );
   pack(dir, { version: '0.21.0-rehearsal.241', zipped: true });
   for (const browser of ['chrome', 'firefox']) {
     const manifest = JSON.parse(readFileSync(join(dir, browser, 'manifest.json')));
-    assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'nativeMessaging']);
+    const base = ['activeTab', 'scripting', 'nativeMessaging'];
+    assert.deepEqual(manifest.permissions, manifest.browser_specific_settings ? base : [...base, 'idle']);
     assert.ok(!manifest.externally_connectable && !manifest.host_permissions && !manifest.content_scripts);
     assert.equal(manifest.manifest_version, 3);
     assert.equal(manifest.version, '0.21.0');
