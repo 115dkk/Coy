@@ -11,6 +11,8 @@ Calls are synchronous. Use `answer.ok` or handle `answer.no` and `answer.why`. `
 The host adds `facts`, wraps script results as `value`, enforces page access and deadlines, and owns all waits and trusted input.
 Do not enable `evaluate` on shared pages or in an extension. The agent refuses it for populated sensitive fields and sensitive refs.
 Servo installs the agent at the head element. In XHTML a script before the head can replace built-ins before installation and intercept calls.
+A page can notice focus, input and changes to its document. In Servo it can also see the console wrappers and the fixed window property,
+which stays inert after sharing ends; Gecko listens for console events without replacing the page's functions.
 Pass `web: true` beside `evaluate` for the web. An empty credential field prevents evaluation while present. Once filled, it prevents both
 `evaluate` and `settled` until the next load. A refusal after the script ran says its result was kept back.
 Capture listeners keep the last 16 sensitive values, not each prefix. They remember at least four characters, including joined single boxes.

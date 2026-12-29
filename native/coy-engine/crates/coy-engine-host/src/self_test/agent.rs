@@ -70,7 +70,7 @@ impl<E: Engine> Driver<'_, E> {
                 self.agent.message(&message);
             }
             let mut view = View { page: &mut self.page, tell: &self.tell, frames: self.frames, dialogs: &mut dialogs, shows: Shows::Here, blocked: false };
-            if let Some((_, result)) = self.agent.turn(&mut view).pop() {
+            if let Some((_, result)) = self.agent.turn(&mut view, crate::agent::Keyboard::Free).pop() {
                 return result.map_err(|e| e.message);
             }
             std::thread::sleep(Duration::from_millis(4));
@@ -180,6 +180,14 @@ impl<E: Engine> Driver<'_, E> {
 }
 
 pub fn guest(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> Result<(), EngineError> {
+    exercise(engine, url, frames, None)
+}
+
+pub fn gecko(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter, other: &mut FrameWriter) -> Result<(), EngineError> {
+    exercise(engine, url, frames, Some(other))
+}
+
+fn exercise(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter, other: Option<&mut FrameWriter>) -> Result<(), EngineError> {
     let tell = Tell::agent(Shows::Here)?;
     let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
     tell.facts(|known| known.clone_from(&facts));
@@ -191,7 +199,15 @@ pub fn guest(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> R
     let mut step = 0;
     let result = driver.exercise(&mut step);
     drop(driver);
-    if let Err(why) = result.and_then(|()| shared(engine, url, frames)) {
+    let result = result.and_then(|()| shared(engine, url, frames)).and_then(|()| {
+        if let Some(other) = other {
+            for own in [false, true] {
+                two_tabs(engine, url, frames, other, own).map_err(|e| format!("two tabs (own={own}): {e}"))?;
+            }
+        }
+        Ok(())
+    });
+    if let Err(why) = result {
         emit(json!({"agent":STEPS[step],"ok":false,"detail":{"error":why}}));
         return Err(EngineError(why));
     }
@@ -311,4 +327,88 @@ fn loaded<E: Engine>(engine: &mut E, page: &mut E::Page, tell: &Tell, frames: &m
         std::thread::sleep(Duration::from_millis(5));
     }
     Err(format!("did not see {title}"))
+}
+
+fn two_tabs<E: Engine>(engine: &mut E, url: &Url, frames: &mut FrameWriter, other: &mut FrameWriter, own: bool) -> Result<(), String> {
+    use coy_frame_channel::InputEvent::*;
+    let mut url = url.clone();
+    url.set_query(Some("keys"));
+    let open = |engine: &mut E, frames: &mut FrameWriter| -> Result<_, String> {
+        let tell = if own { Tell::agent(Shows::Here).map_err(|e| e.0)? } else { Tell::of(Shows::Here) };
+        let mut page = engine.open(&url, tell.clone()).map_err(|e| e.0)?;
+        page.resize(SIZE);
+        page.visible(true);
+        page.focus(true);
+        let facts = loaded(engine, &mut page, &tell, frames, "Coy frame probe")?;
+        Ok((page, tell, facts))
+    };
+    let (mut page, tell, facts) = open(engine, frames)?;
+    if !own {
+        page.focus(false);
+        page.visible(false);
+    }
+    let (mut person, theirs, _) = open(engine, other)?;
+    for event in [PointerMove { x: 130., y: 440. }, PointerDown { x: 130., y: 440., button: 0, clicks: 1 }, PointerUp { x: 130., y: 440., button: 0 }] {
+        person.input(event);
+    }
+    loaded(engine, &mut person, &theirs, other, "Password focused")?;
+    let mut agent = Agent::new("typing", &facts);
+    if !own {
+        let origin = url.origin().ascii_serialization();
+        if !tell.share(&origin) {
+            return Err("could not share".into());
+        }
+        page.sharing(Some(&origin));
+        agent.origin = Some(origin);
+        agent.person(&coy_page_link::ToEngine::Visible { on: false });
+    }
+    agent.update(&facts, tell.generation());
+    let steps = json!([{"op":"pointer","kind":"click","x":130,"y":200},{"op":"type","text":"ab","delayMs":2500}]);
+    let params = json!({"steps":steps,"expect":{"documentId":agent.facts["documentId"]}});
+    agent.begin(json!(1), "input/batch", params).map_err(|e| e.message)?;
+    let mut dialogs = Vec::new();
+    let mut sent = false;
+    let mut first = String::new();
+    let mut second = String::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        engine.turn();
+        person.paint(other).map_err(|e| e.0)?;
+        if let (Some(facts), _) = tell.take() {
+            agent.update(&facts, tell.generation());
+            first = facts.title;
+        }
+        if let (Some(facts), _) = theirs.take() {
+            second = facts.title;
+        }
+        if !sent && first == "Agent released a" {
+            // Exercise Gecko's own routing even if the first key arrives before the host has restored focus.
+            person.input(KeyDown { key: "h".into(), text: Some("h".into()), modifiers: 0 });
+            person.input(KeyUp { key: "h".into(), modifiers: 0 });
+            if agent.yield_input(&mut page, &tell) != Some(json!(1)) {
+                return Err("batch did not yield".into());
+            }
+            for key in ["u", "n", "t", "e", "r", "2"] {
+                person.input(KeyDown { key: key.into(), text: Some(key.into()), modifiers: 0 });
+                person.input(KeyUp { key: key.into(), modifiers: 0 });
+            }
+            person.paste("-paste-".into());
+            person.input(ImeUpdate { text: "하".into(), selection: None });
+            person.input(ImeCommit { text: "한".into() });
+            sent = true;
+        }
+        if sent && first == "Agent released a" && second == "Password complete" {
+            if !own {
+                page.sharing(None);
+                tell.unshare();
+            }
+            return Ok(());
+        }
+        let mut view = View { page: &mut page, tell: &tell, frames, dialogs: &mut dialogs, shows: Shows::Here, blocked: false };
+        if !agent.turn(&mut view, crate::agent::Keyboard::Free).is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    Err(format!("wrong input or missing release: {first:?}, {second:?}"))
 }

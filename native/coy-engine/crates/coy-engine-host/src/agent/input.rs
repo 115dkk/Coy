@@ -38,6 +38,8 @@ fn coord(v: &Value) -> Result<f32, Refusal> {
 impl Batch {
     fn pressed(&mut self, event: &InputEvent) {
         match event {
+            ImeUpdate { .. } if !self.releases.contains(&ImeDismissed) => self.releases.push(ImeDismissed),
+            ImeCommit { .. } | ImeDismissed => self.releases.retain(|event| *event != ImeDismissed),
             KeyDown { key, .. } => self.releases.push(KeyUp { key: key.clone(), modifiers: 0 }),
             KeyUp { key, .. } => self.releases.retain(|e| !matches!(e, KeyUp {key:k,..} if k == key)),
             PointerDown { x, y, button, .. } => self.releases.push(PointerUp { x: *x, y: *y, button: *button }),
@@ -217,6 +219,7 @@ impl Agent {
                 b.mouse += 1;
             }
             b.pressed(&event);
+            self.batch_input = true;
             v.tell.sending(true);
             v.page.input(event);
             v.tell.sending(false);

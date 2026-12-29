@@ -18,6 +18,7 @@ const site = 'http://127.0.0.1:8123';
 const size = { width: 640, height: 480, scale: 1 };
 const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link rel="icon" href="/badge.png">
 <style>body{margin:0;background:#123456;height:1700px}body>*{display:block;height:40px;width:200px;box-sizing:border-box}</style>
+<script>window.originalLog = console.log;</script>
 <input oninput="document.title=this.value"
   onpaste="if(event.clipboardData.getData('text/plain')==='prevent'){event.preventDefault();document.title='prevented'}">
 <a href="/next" target="_blank">new</a>
@@ -1183,6 +1184,8 @@ test('An agent keeps its refs in one document without painting for an absent des
   const ref = ok.payload.elements.find(e => e.tag === 'input').ref;
   const call = { do: 'call', name: 'connected', ref, snapshotId: ok.snapshotId };
   assert.equal((await ask(call)).ok, true);
+  const unchanged = await ask({ do: 'evaluate', text: 'console.log === window.originalLog' });
+  assert.equal(unchanged.ok, true);
   const probe = await ask({ do: 'evaluate', text: 'console.log("agent sample"); 1+2' });
   assert.equal(probe.ok, 3);
   assert(probe.events.some(m => m.text === 'agent sample'));

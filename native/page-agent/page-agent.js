@@ -1905,7 +1905,8 @@
     };
     listen(window, 'error', (event) => log('exception', event.message));
     listen(window, 'unhandledrejection', (event) => log('exception', typeof event.reason === 'string' ? event.reason : 'Unhandled rejection'));
-    const console = window.console;
+    if (options.nativeConsole) agent.log = (kind, text) => log(kind === 'warn' ? 'warning' : kind, text);
+    const console = options.nativeConsole ? null : window.console;
     for (const kind of ['log', 'info', 'debug', 'warn', 'error']) {
       const original = console?.[kind];
       if (typeof original !== 'function') continue;

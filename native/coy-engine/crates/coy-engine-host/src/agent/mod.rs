@@ -59,7 +59,7 @@ impl Refusal {
     fn stale() -> Self {
         Self::new(-32013, "take a new snapshot")
     }
-    fn failed(why: impl Into<String>) -> Self {
+    pub(crate) fn failed(why: impl Into<String>) -> Self {
         Self::new(-32000, why)
     }
     fn invalid(why: impl Into<String>) -> Self {
@@ -79,6 +79,14 @@ pub struct View<'a, P> {
     pub blocked: bool,
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Keyboard {
+    #[default]
+    Free,
+    Until(Instant),
+    Busy,
+}
+
 #[derive(Default)]
 pub struct Agent {
     pub origin: Option<String>,
@@ -96,6 +104,8 @@ pub struct Agent {
     pub gone: Vec<u64>,
     hold: Option<(Instant, &'static str)>,
     dismiss: Option<Instant>,
+    batch_input: bool,
+    after_input: Option<Instant>,
     out: Vec<Value>,
     running: Vec<Work>,
     queue: VecDeque<Work>,
@@ -158,16 +168,23 @@ impl Agent {
             core.answer(&id, Err(error));
         }
     }
+    /// A page that is gone ends the share in the core. So whatever is refused only because the tab is shared fails with another code.
     pub(crate) fn begin(&mut self, id: Value, method: &str, p: Value) -> Result<(), Refusal> {
         let w = Work::new(id, method, p);
+        if self.person_question() {
+            return Err(Self::question(&w));
+        }
         if let Some(origin) = &self.origin {
             match w.method.as_str() {
-                "pages/close" => return Err(Refusal::new(-32011, "only the person can close a shared tab")),
+                "pages/close" => return Err(Refusal::failed("Only the person can close a shared tab.")),
                 "page/eval" | "ref/call" if w.p["asset"].as_str().is_none_or(str::is_empty) => {
-                    return Err(Refusal::new(-32011, "only built-in actions can run in a shared tab"));
+                    return Err(Refusal::failed("Only built-in actions can run in a shared tab."));
+                }
+                "page/navigate" if matches!(w.p["kind"].as_str(), Some("back" | "forward")) => {
+                    return Err(Refusal::failed("Go to an address of this site instead."));
                 }
                 "page/navigate" if w.p["kind"] == "url" && !same_origin(&w.p["url"], origin) => {
-                    return Err(Refusal::new(-32011, "a shared tab cannot be sent to another site"));
+                    return Err(Refusal::failed("A shared tab cannot be sent to another site."));
                 }
                 _ => {}
             }
@@ -182,17 +199,43 @@ impl Agent {
         }
         Ok(())
     }
+    fn person_question(&self) -> bool {
+        self.origin.is_some() && self.dialogs.first().is_some_and(|(id, _)| self.owned.contains(id))
+    }
+    fn question(w: &Work) -> Refusal {
+        Refusal::failed(if w.method == "page/dialog/answer" {
+            "The person was asked this. Only they can answer it."
+        } else {
+            "The page asks the person a question. Go on when they have answered it."
+        })
+    }
     pub fn cancel(&mut self, id: &Value, page: &mut impl Page, tell: &Tell) {
         self.queue.retain(|w| w.id != *id);
         self.control.retain(|w| w.id != *id);
         if let Some(at) = self.running.iter().position(|w| w.id == *id) {
             self.running.remove(at).batch.release(page, tell);
         }
-        if !self.busy() {
+        if self.running.is_empty() {
             self.rest(page);
         }
     }
-    pub fn rest(&mut self, page: &mut impl Page) {
+    pub fn yield_input(&mut self, page: &mut impl Page, tell: &Tell) -> Option<Value> {
+        let at = self.running.iter().position(|w| w.method == "input/batch")?;
+        let mut work = self.running.remove(at);
+        work.batch.release(page, tell);
+        self.rest(page);
+        Some(work.id)
+    }
+    pub fn release(&mut self, page: &mut impl Page, tell: &Tell) {
+        for work in &mut self.running {
+            work.batch.release(page, tell);
+        }
+        self.rest(page);
+    }
+    fn rest(&mut self, page: &mut impl Page) {
+        if std::mem::take(&mut self.batch_input) {
+            self.after_input = Some(Instant::now() + Duration::from_millis(500));
+        }
         if self.working.take().is_some() {
             page.working(false, false);
         }
@@ -205,7 +248,13 @@ impl Agent {
     pub fn busy(&self) -> bool {
         !self.running.is_empty() || !self.queue.is_empty() || !self.control.is_empty()
     }
-    fn ready(&self, w: &Work) -> bool {
+    pub fn typing(&self) -> bool {
+        self.running.iter().any(|w| w.method == "input/batch")
+    }
+    fn ready(&self, w: &Work, keyboard: Keyboard) -> bool {
+        if w.method == "input/batch" && keyboard != Keyboard::Free {
+            return false;
+        }
         // A snapshot retires refs and a picture needs a private copy of the pixels.
         self.running.len() < QUEUE
             && self
@@ -213,37 +262,48 @@ impl Agent {
                 .iter()
                 .all(|active| w.reads() && active.reads() && (active.method != w.method || !matches!(w.method.as_str(), "snapshot" | "screenshot")))
     }
-    pub fn due(&self) -> Option<Instant> {
+    pub fn due(&self, keyboard: Keyboard) -> Option<Instant> {
         if let Some((_, until)) = self.working
             && until > Instant::now()
         {
-            return Some(until);
+            return Some(self.running.iter().map(|w| w.end).min().unwrap_or(until).min(until));
         }
-        let front = self.queue.front().map(|w| if self.ready(w) { w.start } else { w.start + WAIT });
+        let front = self.queue.front().map(|w| {
+            if self.ready(w, keyboard) || (w.method == "input/batch" && w.interrupted) {
+                w.start
+            } else if w.method != "input/batch" {
+                w.start + WAIT
+            } else if let Keyboard::Until(at) = keyboard {
+                at.min(w.end)
+            } else {
+                w.end
+            }
+        });
         [front, self.control.front().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
             .into_iter()
             .flatten()
             .chain(self.running.iter().map(|w| w.end.min(w.next)))
             .min()
     }
-    pub fn turn(&mut self, v: &mut View<'_, impl Page>) -> Vec<(Value, Reply)> {
+    pub fn turn(&mut self, v: &mut View<'_, impl Page>, keyboard: Keyboard) -> Vec<(Value, Reply)> {
         let now = Instant::now();
-        if self.origin.is_some() && self.busy() {
-            let input = self.running.iter().chain(self.queue.front()).any(|w| w.method == "input/batch");
-            if self.working.is_none_or(|(was, _)| was != input) {
-                v.page.working(true, input);
-                // The compositor needs a turn to put a hidden page back in the hit-test tree.
-                let wait = if self.facts["visible"] == false { Duration::from_millis(80) } else { Duration::ZERO };
-                self.working = Some((input, now + wait));
-            }
-            if self.working.is_some_and(|(_, until)| now < until) {
-                return Vec::new();
-            }
-        }
-        v.tell.sending(true);
         if let Some((_, reason)) = self.hold.take_if(|(at, _)| *at <= now) {
             self.notify_user(reason, false, None);
         }
+        if self.person_question() {
+            self.release(v.page, v.tell);
+            return self
+                .running
+                .drain(..)
+                .chain(self.queue.drain(..))
+                .chain(self.control.drain(..))
+                .map(|w| {
+                    let refusal = Self::question(&w);
+                    (w.id, Err(refusal))
+                })
+                .collect();
+        }
+        v.tell.sending(true);
         if self.dismiss.is_some_and(|at| at <= now)
             && let Some(dialog) = v.dialogs.first()
         {
@@ -255,20 +315,42 @@ impl Agent {
         }
         let mut replies = Vec::new();
         while let Some(w) = self.control.pop_front() {
-            let result = self.control(&w, v);
+            let result = if self.person_question() { Err(Self::question(&w)) } else { self.control(&w, v) };
             replies.push((w.id, self.with_facts(result)));
         }
         while let Some(front) = self.queue.front() {
-            let expired = now.duration_since(front.start) > WAIT;
-            if !expired && !self.ready(front) {
+            let input = front.method == "input/batch";
+            if input && (front.interrupted || now >= front.end) {
+                let w = self.queue.pop_front().expect("front present");
+                let outcome = if w.interrupted { "userInput" } else { "cancelled" };
+                replies.push((w.id, self.with_facts(Ok(w.batch.result(outcome, w.start)))));
+                continue;
+            }
+            let expired = now.duration_since(front.start) >= WAIT;
+            if !expired && !self.ready(front, keyboard) {
                 break;
             }
             let mut w = self.queue.pop_front().expect("front present");
             if expired {
                 replies.push((w.id, Err(Refusal::failed("the page request waited too long"))));
             } else {
-                w.start(now);
+                if !input {
+                    w.start(now);
+                }
                 self.running.push(w);
+            }
+        }
+        let input = self.typing();
+        if input || (self.origin.is_some() && !self.running.is_empty()) {
+            if self.working.is_none_or(|(was, _)| was != input) {
+                v.page.working(true, input);
+                // The person's hidden page needs a turn in the compositor before a hit test can reach it. An agent's own is painted all the time.
+                let wait = if self.origin.is_some() && self.facts["visible"] == false { Duration::from_millis(80) } else { Duration::ZERO };
+                self.working = Some((input, now + wait));
+            }
+            if self.working.is_some_and(|(_, until)| now < until) && self.running.iter().all(|w| now < w.end && !w.interrupted) {
+                v.tell.sending(false);
+                return replies;
             }
         }
         let mut answers = v.tell.answers();
@@ -300,7 +382,7 @@ impl Agent {
             replies.push((w.id, reply));
         }
         v.tell.sending(false);
-        if !self.busy() {
+        if self.running.is_empty() {
             self.rest(v.page);
         }
         replies
@@ -343,6 +425,9 @@ impl Agent {
         Ok(None)
     }
     fn advance(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, answer: Option<Result<String, String>>) -> Progress {
+        if self.person_question() {
+            return Err(Self::question(w));
+        }
         let now = Instant::now();
         let input = w.method == "input/batch";
         if input && w.interrupted {
@@ -362,7 +447,7 @@ impl Agent {
         }
         if !self.dialogs.is_empty() {
             if input && w.waiting.is_none() && w.p["stopOnDialog"] == false && now < w.end {
-                w.next = now + TICK;
+                w.next = w.end;
                 return Ok(None);
             }
             if input {
@@ -390,6 +475,9 @@ impl Agent {
             return Ok(None);
         }
         if !w.wait.navigating && w.wait.result.is_none() && w.wait.script.is_none() && (w.waiting.is_none() || input) {
+            if self.origin.is_some() && w.method == "page/navigate" && v.tell.edited() {
+                return Err(Refusal::failed("The person has typed something on this page. Ask them before you leave it."));
+            }
             self.check(&w.p, input || w.method == "page/navigate")?;
             if self.hold.is_some() && matches!(w.method.as_str(), "page/navigate" | "page/eval" | "ref/call" | "input/batch") {
                 return Err(Refusal { data: json!({"until":null}), ..Refusal::new(-32012, "the person holds the page") });

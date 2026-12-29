@@ -220,9 +220,15 @@ export class Input {
     }
   }
 
+  // A second chrome window may have taken focus while this tab still has its caret.
+  activate() {
+    if (!this.page) return false;
+    if (!this.focused || Services.focus.activeWindow !== this.page.win) this.focus(true);
+    return Services.focus.activeWindow === this.page.win;
+  }
+
   edit(edit) {
-    if (!this.page) return;
-    if (!this.focused) this.focus(true);
+    if (!this.activate()) return;
     const { win } = this.page;
     if (edit === 'selectAll') {
       win.document.commandDispatcher.getControllerForCommand('cmd_selectAll')?.doCommand('cmd_selectAll');
@@ -262,6 +268,7 @@ export class Input {
     if (!this.page) return;
     const { win, scale } = this.page;
     const { x, y, dx, dy, text } = message;
+    if (['key', 'compose', 'commit', 'paste'].includes(message.type) && !this.activate()) return;
     switch (message.type) {
       case 'focus': return this.focus(message.on);
       case 'pointer':
@@ -288,7 +295,6 @@ export class Input {
         }
         break;
       case 'paste':
-        if (!this.focused) this.focus(true);
         paste(win, text);
         break;
     }

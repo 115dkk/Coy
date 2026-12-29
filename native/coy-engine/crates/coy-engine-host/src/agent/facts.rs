@@ -64,7 +64,7 @@ impl Agent {
         }
         self.facts["url"] = json!(facts.url);
         self.facts["title"] = json!(facts.title);
-        self.facts["favicon"] = json!(facts.icon);
+        self.facts["favicon"] = json!(facts.icon.as_deref().map(|url| self.address(url)));
         self.facts["loading"] = json!(facts.loading);
         self.facts["mainFrameLoading"] = json!(facts.loading);
         self.facts["fault"] = json!(facts.missing.as_ref().map(|missing| format!("could not load {}: {:?}", missing.at, missing.why)));
@@ -81,7 +81,7 @@ impl Agent {
         self.deadline();
     }
     fn deadline(&mut self) {
-        if !self.dialogs.is_empty() && (!self.attached || self.facts["visible"] == false) {
+        if self.origin.is_none() && !self.dialogs.is_empty() && (!self.attached || self.facts["visible"] == false) {
             self.dismiss.get_or_insert_with(|| Instant::now() + Duration::from_secs(30));
         } else {
             self.dismiss = None;
@@ -95,7 +95,11 @@ impl Agent {
             self.changed();
         }
     }
+    fn address<'a>(&self, url: &'a str) -> &'a str {
+        if self.origin.as_ref().is_some_and(|origin| !same_origin(&json!(url), origin)) { "" } else { url }
+    }
     pub(super) fn refused(&mut self, url: &str, reason: &str) {
+        let url = self.address(url);
         let url = &url[..url.floor_char_boundary(2048)];
         let refusal = json!({"url":url,"reason":reason});
         let mut list = self.facts["refusedRequests"].take().as_array().cloned().unwrap_or_default();
@@ -120,6 +124,7 @@ impl Agent {
             // The wire permits only dialogs and runtime events. Report native requests as host diagnostics, not new event methods.
             ToDesktop::Open { url } => {
                 self.refused(url, "the person sees the popup as an offer");
+                let url = self.address(url);
                 self.notice("popup", Some(&url[..url.floor_char_boundary(2048)]));
             }
             ToDesktop::Files(_) => self.notice("file chooser", None),
@@ -134,6 +139,9 @@ impl Agent {
     }
     fn open_dialog(&mut self, dialog: &Dialog) {
         let item = json!({"type":dialog.kind,"message":dialog.message,"defaultPrompt":dialog.value,"bridge":false,"openedAt":millis()});
+        if self.origin.is_some() && !self.batch_input && !self.after_input.is_some_and(|until| Instant::now() <= until) {
+            self.owned.insert(dialog.id);
+        }
         self.dialogs.push((dialog.id, item.clone()));
         if self.dialogs.len() == 1 {
             self.facts["pendingDialog"] = item.clone();
@@ -146,6 +154,11 @@ impl Agent {
         let Some(at) = self.dialogs.iter().position(|(number, _)| *number == id) else { return };
         let (_, item) = self.dialogs.remove(at);
         self.owned.remove(&id);
+        if self.dialogs.is_empty() {
+            for work in self.running.iter_mut().filter(|w| w.method == "input/batch" && w.p["stopOnDialog"] == false) {
+                work.next = Instant::now();
+            }
+        }
         if at == 0 {
             self.dismiss = None;
         }
@@ -158,6 +171,7 @@ impl Agent {
         self.event("Page.javascriptDialogClosed", json!({"result":accept}));
     }
     pub fn person(&mut self, message: &ToEngine) {
+        self.person_event();
         match message {
             ToEngine::Visible { on } => self.visibility(*on),
             ToEngine::Zoom { percent } => {
@@ -177,6 +191,7 @@ impl Agent {
     }
     pub fn touch(&mut self, event: &InputEvent) {
         use InputEvent::*;
+        self.person_event();
         match event {
             PointerMove { .. } if self.buttons.is_empty() => return,
             PointerDown { button, .. } => {
@@ -197,6 +212,10 @@ impl Agent {
             PointerDown { .. } | PointerUp { .. } | PointerMove { .. } | Scroll { .. } => "pointer",
             _ => "key",
         });
+    }
+    pub fn person_event(&mut self) {
+        self.batch_input = false;
+        self.after_input = None;
     }
     fn user(&mut self, reason: &'static str) {
         if let Some((id, _)) = self.dialogs.first() {
@@ -302,5 +321,46 @@ mod tests {
             let error = agent.check(&p, true).unwrap_err();
             assert_eq!(error.data["reason"], reason);
         }
+    }
+
+    #[test]
+    fn only_this_site_is_named_in_refusals_and_popup_notices() {
+        let facts = Facts { url: "https://here.test/".into(), icon: Some("https://away.test/icon".into()), ..Facts::default() };
+        let mut agent = Agent::new("page", &facts);
+        agent.origin = Some("https://here.test".into());
+        agent.update(&facts, (1, 1));
+        agent.desktop(true);
+        for url in ["https://away.test/a", "https://here.test:443/b"] {
+            agent.message(&ToDesktop::Open { url: url.into() });
+        }
+        agent.message(&ToDesktop::Elsewhere { url: "https://away.test/c".into() });
+        let refused = &agent.facts["refusedRequests"];
+        assert_eq!(refused[0]["url"], "");
+        assert_eq!(refused[1]["url"], "https://here.test:443/b");
+        assert_eq!(refused[2]["url"], "");
+        assert!(!agent.facts.to_string().contains("away.test"));
+        assert!(!json!(agent.out).to_string().contains("away.test"));
+    }
+
+    #[test]
+    fn a_shared_question_has_no_deadline_and_only_recent_agent_input_can_claim_it() {
+        let mut agent = Agent::new("page", &Facts::default());
+        agent.origin = Some("https://here.test".into());
+        agent.desktop(true);
+        agent.person(&ToEngine::Visible { on: false });
+        let ask = |agent: &mut Agent| {
+            agent.message(&ToDesktop::Dialog(Dialog { id: 7, kind: coy_page_link::DialogKind::Confirm, message: "Sure?".into(), value: None }));
+            assert!(agent.due(Keyboard::Free).is_none());
+            let result = agent.begin(json!(1), "page/dialog/answer", json!({"accept":false}));
+            agent.message(&ToDesktop::DialogGone { id: 7 });
+            result
+        };
+        agent.after_input = Some(Instant::now() - Duration::from_millis(1));
+        assert!(ask(&mut agent).is_err());
+        agent.after_input = Some(Instant::now() + Duration::from_millis(500));
+        agent.person(&ToEngine::Zoom { percent: 125 });
+        assert!(ask(&mut agent).is_err());
+        agent.after_input = Some(Instant::now() + Duration::from_millis(500));
+        assert!(ask(&mut agent).is_ok());
     }
 }

@@ -171,6 +171,7 @@ struct Told {
     serial: Cell<u64>,
     answers: RefCell<Vec<(u64, Result<String, String>)>>,
     document: Cell<u64>,
+    edited: Cell<bool>,
     load: Cell<u64>,
     desktop: Cell<bool>,
     agent_input: Cell<bool>,
@@ -258,8 +259,19 @@ impl Tell {
         self.0.answers.take()
     }
 
+    pub(crate) fn edited(&self) -> bool {
+        self.0.edited.get()
+    }
+    pub(crate) fn mark_edit(&self) {
+        self.0.edited.set(true);
+    }
+
     /// A history push can leave even the address unchanged.
     pub fn document(&self, loaded: bool) {
+        // The person may start sharing after they have already filled in the form.
+        if loaded {
+            self.0.edited.set(false);
+        }
         if self.0.script.is_none() && self.0.shared.borrow().is_none() {
             return;
         }

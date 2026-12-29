@@ -33,7 +33,7 @@ impl Script {
         )
     }
     pub fn start(&self) -> String {
-        // Each share has its own key. A saved entry point must lose its agent as well as its place on the window.
+        // Keep the slot even after disposal so the page cannot replace it between requests.
         format!(
             r#"(() => {{
           if (this !== this.top || this.location.origin !== {origin} || this['{name}']) return;
@@ -41,13 +41,12 @@ impl Script {
           const end = () => {{
             const old = agent;
             agent = null;
-            delete this['{name}'];
             this.removeEventListener('pagehide', end, true);
             old?.dispose();
           }};
-          const entry = (key, text) => key !== secret ? undefined : text === null ? end() : agent?.(text);
+          const entry = (key, text) => !agent || key !== secret ? undefined : text === null ? end() : agent?.(text);
           const secret = '{secret}';
-          Object.defineProperty(this, '{name}', {{value: entry, configurable: true}});
+          Object.defineProperty(this, '{name}', {{value: entry, writable: false, configurable: false}});
           this.addEventListener('pagehide', end, true);
         }})()"#,
             origin = json!(self.origin),

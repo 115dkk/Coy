@@ -814,3 +814,33 @@ test('a late share protects existing fields, forgets them on disposal and restor
   await js('window.replacement = console.log = () => {}; ask.dispose()');
   assert.equal(await js('console.log === replacement'), true);
 });
+
+test('the shared Servo entry cannot be replaced and stays inert after disposal', async () => {
+  await load('<p>Today</p>');
+  const rust = await readFile(new URL('../coy-engine/crates/coy-engine-host/src/agent/script.rs', import.meta.url), 'utf8');
+  const template = rust.match(/pub fn start\(&self\)[\s\S]*?r#"([\s\S]*?)"#/)[1];
+  const start = template
+    .replaceAll('{{', '{')
+    .replaceAll('}}', '}')
+    .replaceAll('{origin}', JSON.stringify(main))
+    .replaceAll('{name}', 'probe')
+    .replaceAll('{secret}', 'key')
+    .replaceAll('{web}', 'true')
+    .replaceAll('{SOURCE}', () => script);
+  await js(start);
+  assert.equal(await js('Reflect.defineProperty(window, "probe", { value: null })'), false);
+  assert.equal(await js('Reflect.set(window, "probe", null)'), false);
+  const read = `probe('key', JSON.stringify({do:'read',kind:'text'}))`;
+  assert.equal(JSON.parse(await js(read)).ok.payload.text, 'Today');
+  await js(`window.saved = probe; probe('key', null)`);
+  await js(start);
+  assert.equal(await js(`saved === probe && ${read} === undefined`), true);
+});
+
+test('native console events are redacted without changing the console', async () => {
+  await load('<input type=password value=hidden-word>');
+  await js(`window.before = console.log; window.ask = (${script})({events:true,nativeConsole:true})`);
+  assert.equal(await js('console.log === before'), true);
+  await js(`ask.log('warn', 'hidden-word')`);
+  assert.deepEqual((await answer({ do: 'read', kind: 'text' })).events, [{ kind: 'warning', text: '[REDACTED]' }]);
+});

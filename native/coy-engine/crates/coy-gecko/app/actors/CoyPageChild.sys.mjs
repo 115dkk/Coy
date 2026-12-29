@@ -180,9 +180,28 @@ export class CoyPageChild extends JSWindowActorChild {
     }
   }
 
+  listenToConsole() {
+    const storage = Cc['@mozilla.org/consoleAPI-storage;1'].getService(Ci.nsIConsoleAPIStorage);
+    const id = this.manager.innerWindowId;
+    const listener = event => {
+      const message = event.wrappedJSObject;
+      if (message.innerID !== id || !['log', 'info', 'debug', 'warn', 'error'].includes(message.level)) return;
+      // Only primitives cross into the content sandbox. Never invoke a page object's string conversion here.
+      const words = [];
+      for (const item of message.arguments.slice(0, 10)) {
+        words.push(item !== null && ['object', 'function'].includes(typeof item) ? '[object]' : String(item).slice(0, 1024));
+      }
+      this.agent?.log(message.level, words.join(' '));
+    };
+    storage.addLogEventListener(listener, Services.scriptSecurityManager.getSystemPrincipal());
+    this.stopListening = () => storage.removeLogEventListener(listener);
+  }
+
   dispose() {
     if (!this.sandbox) return;
-    try { this.agent?.dispose(); } finally {
+    this.stopListening?.();
+    this.stopListening = null;
+    try { this.agent?.dispose?.(); } finally {
       Cu.nukeSandbox(this.sandbox);
       this.sandbox = this.agent = null;
     }
@@ -199,15 +218,18 @@ export class CoyPageChild extends JSWindowActorChild {
       }
       if (name === 'share') this.dispose();
       if (!this.agent) {
-        // Use the window's principal, never the actor's. The page has no reference to the sandbox.
+        // The sandbox runs with the window's principal. Gecko reports console calls without a page-visible wrapper.
         const win = this.contentWindow;
         if (this.document.nodePrincipal.isSystemPrincipal) throw new Error('Not a content document');
         const sandbox = Cu.Sandbox(win, { sandboxPrototype: win, wantXrays: false, wantComponents: false });
         const make = Services.scriptloader.loadSubScriptWithOptions('resource://coy/actors/page-agent.js', {
           target: sandbox, wantReturnValue: true,
         });
-        if (data.origin) this.sandbox = sandbox;
-        this.agent = make(Cu.cloneInto({ evaluate: !data.origin, events: true, web: data.web }, sandbox));
+        this.sandbox = sandbox;
+        const options = Cu.cloneInto({ evaluate: !data.origin, events: true, nativeConsole: true, web: data.web }, sandbox);
+        // Xrays hide the log and dispose properties of the sandbox's own function.
+        this.agent = Cu.waiveXrays(make(options));
+        this.listenToConsole();
       }
       return name === 'share' ? true : this.agent(data.text);
     }
