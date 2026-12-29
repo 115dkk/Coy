@@ -41,7 +41,8 @@ pub trait Engine {
         then(Err(EngineError(NOT_HERE.into())));
     }
 
-    /// Whether what `put` and `forget` did is on the disk when they answer, however the program ends then.
+    /// Whether the self test may kill this program as soon as `put` or `forget` has answered, to see that it is on the disk. Not one that has
+    /// Gecko beside it: Gecko would live on for a moment, and hold the profile that the next one needs.
     fn keeps_at_once(&self) -> bool {
         false
     }

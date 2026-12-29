@@ -97,8 +97,9 @@ export function start(win) {
         } else if (message.type === 'connect') {
           connect(win, message.url).then(ok => send({ type: 'connected', id: message.id, ok }));
         } else if (message.type === 'cookies') {
-          const count = signIns.put(message);
-          if (message.last) send({ type: 'done', id: message.id, count });
+          signIns.put(message).then(count => {
+            if (message.last) send({ type: 'done', id: message.id, count });
+          });
         } else if (message.type === 'forget') {
           signIns.forget(message.site).then(done => send({ type: 'done', id: message.id, count: done ? 0 : null }));
         } else {

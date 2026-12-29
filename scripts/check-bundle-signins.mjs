@@ -173,17 +173,19 @@ try {
 
     const thread = await agent.begin(core);
     const page = ['navigate', { url: `${origin}/` }];
+    const gone = [...page, /^Error: .*its tabs closed/];
     await agent.use(core, thread, 'signed in', [[...page, signedIn]]);
 
     // Taken away while the page is open, and taken over once more. Both are on the disk when the core answers.
     await ask('browser/signIns/forget', { site: SITE, target: 'agents' });
     killEngine(core.pid);
     assert.deepEqual((await read()).taken, []);
-    await agent.use(core, thread, 'signed out', [[...page, signedOut]]);
+    await agent.use(core, thread, 'signed out', [gone, [...page, signedOut]]);
     await ask('browser/signIns/take', { site: SITE, targets: ['agents'] });
     killEngine(core.pid);
     assert.equal((await read()).taken.length, 1);
     await agent.use(core, thread, 'from the disk', [
+      gone,
       [...page, signedIn],
       ['close_tab', { all: true }, /./],
     ]);

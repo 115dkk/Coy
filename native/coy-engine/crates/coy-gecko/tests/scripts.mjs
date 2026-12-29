@@ -9,6 +9,7 @@ import { createServer as https } from 'node:https';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 
@@ -355,7 +356,18 @@ test('HTTP and WebSocket probes reach only the proxy, even for loopback', option
 });
 
 test('A sign-in that is taken over goes with the first request, and a site that is forgotten loses it', options, async t => {
-  const { send, take, requests, messages, frames, end } = await start(t);
+  const { send, take, requests, messages, frames, home, profile, end } = await start(t);
+  // What a Gecko that is killed now has kept: its files as they are, read elsewhere.
+  const kept = () => {
+    const to = mkdtempSync(join(home, 'kept-'));
+    for (const name of ['cookies.sqlite', 'cookies.sqlite-wal']) {
+      if (existsSync(join(profile, name))) cpSync(join(profile, name), join(to, name));
+    }
+    const file = new DatabaseSync(join(to, 'cookies.sqlite'));
+    const names = file.prepare('SELECT name FROM moz_cookies ORDER BY name').all().map(({ name }) => name);
+    file.close();
+    return names.join(' ');
+  };
   const cookie = (host, name, more) => ({
     host, name, value: `value-${name}`, path: '/', expires: Date.now() + 3_600_000, secure: false, httpOnly: true, sameSite: null, ...more,
   });
@@ -375,12 +387,14 @@ test('A sign-in that is taken over goes with the first request, and a site that 
     cookie('.site.test', '이름', { value: '한글' }), cookie('.site.test', 'past', { expires: 1 }),
     cookie('.site.test', 'everywhere', { sameSite: 'none' }), cookie('other.test', 'other', { sameSite: 'strict' }),
   ] }), 4);
+  assert.equal(kept(), 'narrow other wide 이름');
   assert(!messages.some(m => m.type === 'done'));
   send('open', { url: 'about:blank', frames, ...size });
   assert.equal(await sent('http://www.site.test/'), 'narrow=value-narrow; wide=value-wide; 이름=한글');
   assert.equal(await sent('http://site.test/'), 'wide=value-wide; 이름=한글');
   assert.equal(await sent('http://other.test/'), 'other=value-other');
   assert.equal(await done('forget', 2, { site: 'site.test' }), 0);
+  assert.equal(kept(), 'other');
   assert.equal(await sent('http://www.site.test/again'), '');
   assert.equal(await sent('http://other.test/again'), 'other=value-other');
   await end();
