@@ -32,7 +32,7 @@
 
 mod shared;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
-use shared::{Ownership, Sharing, origin};
+use shared::{Ownership, Sharing};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
