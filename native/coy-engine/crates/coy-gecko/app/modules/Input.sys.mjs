@@ -118,6 +118,8 @@ export class Input {
     this.held = new Map();
     this.focused = false;
     this.caret = null;
+    // What has come since this window became the active one, until its page knows of it.
+    this.behind = null;
     this.tip = Cc['@mozilla.org/text-input-processor;1'].createInstance(Ci.nsITextInputProcessor);
     this.notify = (tip, event) => {
       if (event.type === 'request-to-commit') tip.commitComposition();
@@ -143,6 +145,9 @@ export class Input {
 
   focus(on) {
     const { win, browser } = this.page;
+    const comes = on && !(this.focused && Services.focus.activeWindow === win);
+    // Whoever leaves takes nothing along: what was typed for this page is given to it first.
+    if (!on) this.catchUp();
     this.focused = on;
     if (on) {
       if (pendingCopy && pendingCopy.page !== this.page) stopCopy();
@@ -150,6 +155,7 @@ export class Input {
       win.focus();
       browser.focus();
       this.queueCaret();
+      if (comes) this.settle();
     } else {
       this.stopCopy();
       this.buttons = 0;
@@ -190,7 +196,7 @@ export class Input {
       if (down) this.edit(letter);
       return;
     }
-    if (!this.attach()) return;
+    if (!this.attach()) return false;
     const { win } = this.page;
     const tip = this.tip;
     // TIP ignores the KeyboardEvent modifier flags. Reconcile its state with each wire event, even after a lost keyup.
@@ -222,6 +228,47 @@ export class Input {
   }
 
   /**
+   * The process of a page hears a moment later than this one that its window is the active one. A paste or a composition that arrives there before
+   * is lost without a word, so everything waits until the page says that it has the focus.
+   */
+  async settle() {
+    const behind = this.behind ??= [];
+    const until = Date.now() + 300;
+    const waits = () => this.page && this.behind === behind && Date.now() < until;
+    while (waits()) {
+      try {
+        const document = Services.focus.focusedContentBrowsingContext?.currentWindowGlobal;
+        const answer = document?.getActor('CoyPage').sendQuery('focused');
+        // A process that is busy answers when it can, and nobody waits for that longer than for the rest.
+        if (await Promise.race([answer, new Promise(done => this.page.win.setTimeout(done, until - Date.now()))])) break;
+      } catch {
+        // The document is on its way out, or is one that has no actor.
+      }
+      if (waits()) await new Promise(done => this.page.win.setTimeout(done, 8));
+    }
+    if (this.behind === behind) this.catchUp();
+  }
+
+  catchUp() {
+    const { page, behind } = this;
+    this.behind = null;
+    for (const message of behind ?? []) {
+      try {
+        this.handle(message);
+      } catch (error) {
+        page.owner.fail(page.id, error);
+      }
+    }
+  }
+
+  // A second chrome window may have taken focus while this tab still has its caret.
+  activate() {
+    if (!this.page) return false;
+    if (!this.focused || Services.focus.activeWindow !== this.page.win) this.focus(true);
+    return Services.focus.activeWindow === this.page.win;
+  }
+
+  /**
    * Tells when the page has handled the agent's key of this number and all before it. A question takes the way of a key and arrives after it. One is on
    * its way at a time, however many keys come meanwhile.
    */
@@ -245,8 +292,10 @@ export class Input {
   }
 
   edit(edit) {
-    if (!this.page) return;
-    if (!this.focused) this.focus(true);
+    this.handle({ type: 'edit', edit });
+  }
+
+  command(edit) {
     const { win } = this.page;
     if (edit === 'selectAll') {
       win.document.commandDispatcher.getControllerForCommand('cmd_selectAll')?.doCommand('cmd_selectAll');
@@ -284,8 +333,13 @@ export class Input {
 
   handle(message) {
     if (!this.page) return;
+    if (this.behind && message.type !== 'focus') return void this.behind.push(message);
     const { win, scale } = this.page;
     const { x, y, dx, dy, text } = message;
+    if (['key', 'compose', 'commit', 'paste', 'edit'].includes(message.type)) {
+      if (!this.activate()) return;
+      if (this.behind) return void this.behind.push(message);
+    }
     switch (message.type) {
       case 'focus': return this.focus(message.on);
       case 'pointer':
@@ -297,8 +351,8 @@ export class Input {
           win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
       case 'key':
         if (message.down) this.page.frames?.keyInput();
-        this.key(message);
-        if (message.number) this.typed(message.number);
+        // What could not be sent, the page has not handled.
+        if (this.key(message) !== false && message.number) this.typed(message.number);
         return;
       case 'compose':
         if (this.attach()) compose(this.tip, text, message.selection);
@@ -313,8 +367,8 @@ export class Input {
           win.windowUtils.sendContentCommandEvent('insertText', null, text);
         }
         break;
+      case 'edit': return this.command(message.edit);
       case 'paste':
-        if (!this.focused) this.focus(true);
         paste(win, text);
         break;
     }
@@ -323,6 +377,7 @@ export class Input {
   close() {
     if (!this.page) return;
     this.stopCopy();
+    this.behind = null;
     this.focused = false;
     this.page = null;
     if (this.tip.hasComposition) this.tip.cancelComposition();

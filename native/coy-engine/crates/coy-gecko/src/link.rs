@@ -48,7 +48,9 @@ pub enum Body {
     Menu { id: u64, x: f32, y: f32, link: Option<String>, picture: Option<String>, writes: bool, edits: Vec<Edit> },
     Gone { id: u64 },
     Failed { why: String },
-    Document { loaded: bool },
+    Document { loaded: bool, origin: Option<String> },
+    Left,
+    Origin { origin: Option<String> },
     Told { id: u64, text: Option<String>, error: Option<String> },
     Closed,
 }
@@ -83,7 +85,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
         return Ok(None);
     }
     let valid = match &message.body {
-        Closed | Document { .. } => true,
+        Closed | Document { .. } | Origin { .. } | Left => true,
         Told { id, text, error } => number(id) && (text.is_some() != error.is_some()),
         Ready { gecko } => !gecko.is_empty() && gecko.len() <= 128 && gecko.bytes().all(|b| b.is_ascii_graphic()),
         Connected { id, .. } | Gone { id } | Dialog { id, .. } => number(id),

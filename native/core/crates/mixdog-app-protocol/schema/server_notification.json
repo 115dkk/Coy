@@ -357,6 +357,17 @@
           "description": "The page as its engine knows it. A desktop attaches to it, and closes it by this name.",
           "type": "string"
         },
+        "shared": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserPageShare"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only on a person's tab. Both thread ids then name the conversation."
+        },
         "tabId": {
           "description": "The tab, which stays the same when its page goes from one engine to another.",
           "type": "string"
@@ -398,6 +409,18 @@
       },
       "required": [
         "pages"
+      ],
+      "type": "object"
+    },
+    "BrowserPageShare": {
+      "description": "The site the person shared. Leaving it ends the share, even if the page comes back.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin"
       ],
       "type": "object"
     },

@@ -35,6 +35,7 @@ pub(super) struct PageCtx {
     pub(super) timer: Arc<CommandTimer>,
     /// A hidden offscreen page: its screenshots are captured as the host captures a page nobody sees.
     pub(super) background: bool,
+    pub(super) shared: bool,
     pub(super) opened_url: bool,
 }
 

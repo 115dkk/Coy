@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 pub use coy_presentation::asking::ShellPromptKind;
 use coy_presentation::asking::{self, CommandReply, ShellPrompt, ShellPromptAction, ShellPromptCertainty};
-use coy_presentation::{Approval, ApprovalKind, Question};
+use coy_presentation::{Approval, ApprovalKind, FromPage, Question};
 use mixdog_app_protocol::v2::approval::ToolApprovalKind;
 use mixdog_app_server_client::{RequestId, ServerRequest};
 use mixdog_protocol::{ApprovalRemember, QuestionAnswer, ToolApprovalDecision};
@@ -129,6 +129,23 @@ pub const PAGE_SENDS: &str = "browser:send";
 pub const PAGE_UPLOADS: &str = "browser:upload";
 pub const PAGE_PAYS: &str = "browser:pay";
 pub const PAGE_SCRIPT: &str = "browser:script";
+pub const PAGE_ANSWERS: &str = "browser:answer";
+
+/// Stand in the place of a reason where the request has none, as on the desktop's card. The app has them in its language.
+const PAGE_ASKS: &str = "The page asks this, and the agent is about to agree.";
+const PAGE_IS_SHARED: &str = "The agent is about to send this from the tab that you shared.";
+const PAGE_IS_SHARED_PAYS: &str = "The agent is about to pay in the tab that you shared.";
+
+/// Whose tab it is counts for the answer: in one that the person has shared, the agent acts under their name.
+fn of_the_page(page: &FromPage) -> Option<&'static str> {
+    match page {
+        FromPage { script: Some(_), .. } => None,
+        FromPage { question: Some(_), .. } => Some(PAGE_ASKS),
+        FromPage { shared: true, payment: true, .. } => Some(PAGE_IS_SHARED_PAYS),
+        FromPage { shared: true, .. } => Some(PAGE_IS_SHARED),
+        _ => None,
+    }
+}
 
 struct Command {
     prompt: Arc<ShellPrompt>,
@@ -188,6 +205,8 @@ impl Request {
                 let page = approval.from_page.clone().unwrap_or_default();
                 let tool = if page.script.is_some() {
                     PAGE_SCRIPT
+                } else if page.question.is_some() {
+                    PAGE_ANSWERS
                 } else if page.payment {
                     PAGE_PAYS
                 } else if page.uploads {
@@ -195,9 +214,9 @@ impl Request {
                 } else {
                     PAGE_SENDS
                 };
-                // Where it goes stands first, and then every field, or the button where there are none.
+                // Where it goes stands first, and then every field, or where there are none the script, the page's question or the button.
                 let sends = page.sent_lines();
-                let button = page.script.or(page.button).filter(|_| sends.is_empty());
+                let button = page.script.or(page.question).or(page.button).filter(|_| sends.is_empty());
                 let target = page.address.or(page.title).into_iter().chain(sends).chain(button).collect::<Vec<_>>().join("\n");
                 RequestKind::Tool {
                     tool: tool.into(),
@@ -213,7 +232,11 @@ impl Request {
             id: approval.id.to_string(),
             session: approval.thread_id().to_owned(),
             kind,
-            reason: approval.reason.clone().filter(|reason| !reason.trim().is_empty()),
+            reason: approval
+                .reason
+                .clone()
+                .filter(|reason| !reason.trim().is_empty())
+                .or_else(|| approval.from_page.as_ref().and_then(of_the_page).map(Into::into)),
             folder: approval.folder.clone(),
             asked_at: approval.envelope.requested_at,
             expires_at: approval.envelope.expires_at,

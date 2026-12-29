@@ -82,7 +82,18 @@ pub(crate) struct Host<E: Engine> {
     turned: Instant,
 }
 
+#[derive(PartialEq, Eq)]
+enum Owner {
+    Person,
+    Agent,
+}
+
 struct Held<P> {
+    owner: Owner,
+    composing: bool,
+    quiet_at: Option<Instant>,
+    zoom: u16,
+    size: Size,
     agent: Option<Agent>,
     shows: Shows,
     page: P,
@@ -167,7 +178,7 @@ impl<E: Engine> Host<E> {
             let before = self.pages.len();
             for _ in 0..ROUND {
                 match next.take() {
-                    Some(Wake::Core(FromCore::Ended(end))) => return end,
+                    Some(Wake::Core(FromCore::Ended(end))) => return self.disconnected(end),
                     Some(wake) => self.take(wake),
                     None => break,
                 }
@@ -175,7 +186,7 @@ impl<E: Engine> Host<E> {
             }
             // The one that is one too many for this round.
             if let Some(Wake::Core(FromCore::Ended(end))) = next {
-                return end;
+                return self.disconnected(end);
             } else if let Some(wake) = next {
                 self.take(wake);
             }
@@ -187,11 +198,12 @@ impl<E: Engine> Host<E> {
                 // Expire the invitation, not the agent's page.
                 held.link = None;
                 held.until = None;
-                held.agent.is_some()
+                held.owner == Owner::Agent
             });
             // For a desktop that forgets to ring.
-            for held in self.pages.values_mut().filter(|held| held.shown() && held.beat <= now) {
-                held.take_input(None, &self.limits);
+            let late: Vec<_> = self.pages.iter().filter(|(_, held)| held.shown() && held.beat <= now).map(|(id, _)| id.clone()).collect();
+            for page in late {
+                self.take_input(&page, None);
             }
             self.waker.heard();
             self.engine.turn();
@@ -203,12 +215,24 @@ impl<E: Engine> Host<E> {
             self.turned = Instant::now();
             for held in self.pages.values_mut() {
                 held.tend(&self.limits);
-                held.drive(&mut self.core);
+            }
+            let active: Vec<_> = self.pages.iter().filter(|(_, h)| h.agent.is_some()).map(|(id, _)| id.clone()).collect();
+            for id in active {
+                let keyboard = self.keyboard(&id);
+                let held = self.pages.get_mut(&id).expect("open");
+                held.drive(&mut self.core, keyboard);
             }
             if self.claimed && self.pages.len() != before {
                 self.core.pages(self.pages.len());
             }
         }
+    }
+
+    fn disconnected(&mut self, end: End) -> End {
+        for held in self.pages.values_mut() {
+            held.unshare(&mut self.core, None);
+        }
+        end
     }
 
     fn finish_pages(&mut self) {
@@ -217,6 +241,7 @@ impl<E: Engine> Host<E> {
         let mut pending = BTreeSet::new();
         for held in self.pages.values_mut() {
             held.pass_on();
+            held.unshare(&mut self.core, Some("closed"));
             if let Some(agent) = &mut held.agent {
                 agent.flush(&mut self.core);
                 agent.close(&mut self.core);
@@ -238,13 +263,31 @@ impl<E: Engine> Host<E> {
         }
     }
 
+    fn keyboard(&self, page: &str) -> agent::Keyboard {
+        let mut until = Instant::now();
+        let now = until;
+        for (id, held) in &self.pages {
+            if id == page {
+                continue;
+            }
+            if held.composing || held.agent.as_ref().is_some_and(Agent::typing) {
+                return agent::Keyboard::Busy;
+            }
+            if let Some(at) = held.quiet_at {
+                until = until.max(at);
+            }
+        }
+        if until > now { agent::Keyboard::Until(until) } else { agent::Keyboard::Free }
+    }
+
     /// When something is to be done although nothing wakes the program.
     fn due(&self) -> Option<Instant> {
         self.pages
-            .values()
-            .flat_map(|held| {
+            .iter()
+            .flat_map(|(id, held)| {
+                let agent = held.agent.as_ref().and_then(|a| a.due(self.keyboard(id)));
                 let moves = (held.shown() || held.tell.alone()).then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
-                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard), held.agent.as_ref().and_then(Agent::due)]
+                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard), agent]
             })
             .flatten()
             .min()
@@ -269,16 +312,28 @@ impl<E: Engine> Host<E> {
                 if method == ATTACH {
                     let answer = self.attach(params);
                     self.core.answer(&id, answer);
-                } else if !agent::SERVES.contains(&method.as_str()) {
+                } else if !agent::serves(self.kind.agent()).contains(&method.as_str()) {
                     self.core.answer(&id, Err(Refusal::new(METHOD_NOT_FOUND, "not supported yet")));
                 } else {
                     let page = params["pageId"].as_str().unwrap_or_default();
-                    let Some(held) = self.pages.get_mut(page).filter(|held| held.agent.is_some()) else {
+                    if method == agent::UNSHARE {
+                        if let Some(held) = self.pages.get_mut(page) {
+                            held.unshare(&mut self.core, None);
+                        }
+                        return self.core.answer(&id, Ok(json!({})));
+                    }
+                    let Some(held) = self.pages.get_mut(page) else {
                         return self.core.answer(&id, Err(Refusal::gone()));
                     };
                     held.pass_on();
-                    let agent = held.agent.as_mut().expect("agent page");
-                    if method == "host/browser/pages/close" {
+                    held.check_share(&mut self.core);
+                    if method == agent::SHARE {
+                        let result = held.share(page, params["origin"].as_str().unwrap_or_default());
+                        return self.core.answer(&id, result);
+                    }
+                    let Some(agent) = held.agent.as_mut() else { return self.core.answer(&id, Err(Refusal::gone())) };
+                    if method == "host/browser/pages/close" && held.owner == Owner::Agent {
+                        agent.release(&mut held.page, &held.tell);
                         agent.close(&mut self.core);
                         self.pages.remove(page);
                         self.core.answer(&id, Ok(json!({"closed":true})));
@@ -293,12 +348,60 @@ impl<E: Engine> Host<E> {
                 };
                 match heard {
                     Heard::Attached => held.greet(&page, &self.limits),
-                    Heard::Said(ToEngine::Close) if held.agent.is_none() => drop(self.pages.remove(&page)),
-                    Heard::Said(ToEngine::Close) | Heard::Ended(_) => held.detach(&self.limits),
-                    Heard::Said(ToEngine::Input { sent }) => held.take_input(Some(sent), &self.limits),
-                    Heard::Said(message) => held.obey(message),
+                    Heard::Said(ToEngine::Close) if held.owner == Owner::Person => {
+                        held.unshare(&mut self.core, Some("closed"));
+                        self.pages.remove(&page);
+                    }
+                    Heard::Said(ToEngine::Close) | Heard::Ended(_) => {
+                        held.unshare(&mut self.core, Some("closed"));
+                        held.detach(&self.limits);
+                    }
+                    Heard::Said(ToEngine::Input { sent }) => self.take_input(&page, Some(sent)),
+                    Heard::Said(message) => {
+                        if matches!(message, ToEngine::Focus { .. } | ToEngine::Paste { .. } | ToEngine::Edit { .. }) {
+                            self.yield_others(&page);
+                        }
+                        self.pages.get_mut(&page).expect("attached").obey(message);
+                    }
                 }
             }
+        }
+    }
+
+    fn yield_others(&mut self, page: &str) {
+        for (id, held) in &mut self.pages {
+            if id != page
+                && let Some(agent) = &mut held.agent
+            {
+                agent.person_event();
+                if let Some(request) = agent.yield_input(&mut held.page, &held.tell) {
+                    self.core.answer(&request, Err(Refusal::failed("The person is typing in another tab. Try this again in a moment.")));
+                }
+            }
+        }
+    }
+
+    /// Hands the page the first `sent` events since its desktop came, or all there are. What came later waits for its own word, because a
+    /// paste may lie between.
+    fn take_input(&mut self, page: &str, sent: Option<u64>) {
+        let held = self.pages.get_mut(page).expect("attached");
+        held.input.extend(held.frames.drain_input());
+        loop {
+            let held = self.pages.get_mut(page).expect("attached");
+            if sent.is_some_and(|sent| held.taken >= sent) {
+                return;
+            }
+            let Some(event) = held.input.pop_front() else {
+                // The channel was full and has dropped the rest.
+                held.taken = held.taken.max(sent.unwrap_or_default());
+                return;
+            };
+            held.taken += 1;
+            use InputEvent::*;
+            if matches!(event, KeyDown { .. } | KeyUp { .. } | ImeUpdate { .. } | ImeCommit { .. } | ImeDismissed | PointerDown { .. } | PointerUp { .. }) {
+                self.yield_others(page);
+            }
+            self.pages.get_mut(page).expect("attached").input(event, &self.limits);
         }
     }
 
@@ -343,6 +446,7 @@ impl<E: Engine> Host<E> {
         let until = link.as_ref().map(|_| Instant::now() + self.limits.alone);
         if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
             // Whoever comes last has the page. The link before it closes as it is dropped.
+            held.unshare(&mut self.core, Some("closed"));
             held.detach(&self.limits);
             (held.link, held.number, held.until) = (link, number, until);
             return Ok(answer);
@@ -350,7 +454,7 @@ impl<E: Engine> Host<E> {
         let url = Url::parse(&asked.url).ok().filter(|url| self.shows.takes(url));
         let url = url.ok_or_else(|| refuse(INVALID_PARAMS, format!("the address is not one of {ours}")))?;
         let limit = if asked.agent { 24 } else { self.limits.pages };
-        if self.pages.values().filter(|held| held.agent.is_some() == asked.agent).count() >= limit {
+        if self.pages.values().filter(|held| (held.owner == Owner::Agent) == asked.agent).count() >= limit {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
@@ -361,6 +465,11 @@ impl<E: Engine> Host<E> {
         tell.facts(|known| known.clone_from(&facts));
         let opened = self.engine.open(&url, tell.clone()).map_err(|error| failed(&error))?;
         let mut held = Held {
+            composing: false,
+            quiet_at: None,
+            owner: if asked.agent { Owner::Agent } else { Owner::Person },
+            zoom: 100,
+            size: agent::SIZE,
             agent: asked.agent.then(|| Agent::new(&page, &facts)),
             shows: self.shows,
             page: opened,
@@ -405,27 +514,88 @@ impl<P: Page> Held<P> {
 
     fn detach(&mut self, limits: &Limits) {
         self.link = None;
-        self.until = self.agent.is_none().then(|| Instant::now() + limits.alone);
+        self.composing = false;
+        self.until = (self.owner == Owner::Person).then(|| Instant::now() + limits.alone);
         self.leaves();
         self.tell.desktop(false);
         self.visible = false;
-        self.page.visible(self.agent.is_some());
-        self.page.focus(self.agent.is_some());
+        self.page.visible(self.owner == Owner::Agent);
+        self.page.focus(self.owner == Owner::Agent);
         if let Some(agent) = &mut self.agent {
             agent.desktop(false);
         }
     }
 
-    fn drive(&mut self, core: &mut Core) {
+    fn share(&mut self, page: &str, origin: &str) -> Result<Value, Refusal> {
+        if self.owner != Owner::Person
+            || !self.attached()
+            || self.broken
+            || self.astray.is_some()
+            || self.agent.is_some()
+            || self.facts.missing.is_some()
+            || !agent::same_origin(&json!(self.facts.url), origin)
+            || !self.tell.share(origin)
+        {
+            return Err(Refusal::new(-32011, "the tab is not available to share at this origin"));
+        }
+        let mut agent = Agent::new(page, &self.facts);
+        agent.origin = Some(origin.into());
+        agent.size = self.size;
+        agent.facts["actor"] = json!("person");
+        agent.update(&self.facts, self.tell.generation());
+        agent.desktop(true);
+        agent.person(&ToEngine::Visible { on: self.visible });
+        agent.person(&ToEngine::Zoom { percent: self.zoom });
+        for dialog in &self.dialogs {
+            agent.message(&ToDesktop::Dialog(dialog.clone()));
+        }
+        self.page.sharing(Some(origin));
+        let result = json!({"facts":agent.facts});
+        self.agent = Some(agent);
+        Ok(result)
+    }
+
+    fn unshare(&mut self, core: &mut Core, reason: Option<&str>) {
+        if self.owner != Owner::Person {
+            return;
+        }
+        let Some(mut agent) = self.agent.take() else { return };
+        agent.release(&mut self.page, &self.tell);
+        self.page.sharing(None);
+        self.tell.unshare();
+        if let Some(reason) = reason {
+            core.notify(json!({"method":"host/browser/page/shareEnded","params":{"pageId":agent.facts["pageId"],"reason":reason}}));
+        }
+        agent.close(core);
+    }
+
+    fn check_share(&mut self, core: &mut Core) {
+        if self.tell.left() {
+            self.unshare(core, Some("left"));
+        }
+    }
+
+    fn drive(&mut self, core: &mut Core, keyboard: agent::Keyboard) {
+        self.check_share(core);
         let Some(agent) = &mut self.agent else { return };
-        let answer = agent.turn(&mut agent::View {
-            page: &mut self.page,
-            tell: &self.tell,
-            frames: &mut self.frames,
-            dialogs: &mut self.dialogs,
-            shows: self.shows,
-            blocked: self.astray.is_some() || self.broken,
-        });
+        let answer = agent.turn(
+            &mut agent::View {
+                page: &mut self.page,
+                tell: &self.tell,
+                frames: &mut self.frames,
+                dialogs: &mut self.dialogs,
+                shows: self.shows,
+                blocked: self.astray.is_some() || self.broken,
+            },
+            keyboard,
+        );
+        if self.tell.left() {
+            self.unshare(core, Some("left"));
+            for (id, _) in answer {
+                core.answer(&id, Err(Refusal::gone()));
+            }
+            return;
+        }
         agent.flush(core);
         for id in std::mem::take(&mut agent.gone) {
             self.say(&ToDesktop::DialogGone { id });
@@ -473,7 +643,7 @@ impl<P: Page> Held<P> {
         if self.visible != on {
             self.visible = on;
             self.tell.desktop(on);
-            self.page.visible(on || self.agent.is_some());
+            self.page.visible(on || self.owner == Owner::Agent);
         }
     }
 
@@ -524,9 +694,16 @@ impl<P: Page> Held<P> {
             }
             ToEngine::Stop => self.page.stop(),
             ToEngine::Visible { on } => self.show(on),
-            ToEngine::Focus { on } => self.page.focus(on),
+            ToEngine::Focus { on } => {
+                if !on {
+                    self.composing = false;
+                }
+                self.page.focus(on);
+            }
             ToEngine::Paste { text } => {
                 if self.astray.is_none() {
+                    self.quiet_at = Some(Instant::now() + Duration::from_secs(1));
+                    self.tell.mark_edit();
                     self.page.paste(text);
                 }
             }
@@ -543,6 +720,9 @@ impl<P: Page> Held<P> {
             }
             ToEngine::Picked { id, paths } => {
                 if self.closes(id) {
+                    if !paths.is_empty() {
+                        self.tell.mark_edit();
+                    }
                     self.page.pick(id, paths.into_iter().map(PathBuf::from).collect());
                 }
             }
@@ -561,43 +741,48 @@ impl<P: Page> Held<P> {
                     self.page.scroll_to(x.max(0.), y.max(0.));
                 }
             }
-            ToEngine::Zoom { percent } => self.page.zoom(percent.clamp(*SIZES.start(), *SIZES.end())),
+            ToEngine::Zoom { percent } => {
+                self.zoom = percent.clamp(*SIZES.start(), *SIZES.end());
+                self.page.zoom(self.zoom);
+            }
             // Not for the page.
             ToEngine::Input { .. } | ToEngine::Close | ToEngine::Hello { .. } | ToEngine::Unknown => {}
         }
     }
 
-    /// Hands the page the first `sent` events since its desktop came, or all there are. What came later waits for its own word, because a
-    /// paste may lie between.
-    fn take_input(&mut self, sent: Option<u64>, limits: &Limits) {
-        self.input.extend(self.frames.drain_input());
-        while sent.is_none_or(|sent| self.taken < sent) {
-            let Some(event) = self.input.pop_front() else {
-                // The channel was full and has dropped the rest.
-                self.taken = self.taken.max(sent.unwrap_or_default());
-                return;
-            };
-            self.taken += 1;
-            if let InputEvent::Resize { width, height, scale_milli } = event {
-                self.sized = true;
-                let scale = if scale_milli == 0 { 1. } else { scale_milli.clamp(250, 8000) as f32 / 1000. };
-                let size = Size { width: width.clamp(1, limits.frame.0), height: height.clamp(1, limits.frame.1), scale };
-                if let Some(agent) = &mut self.agent {
-                    agent.size = size;
-                }
-                self.page.resize(size);
-            } else if matches!(event, InputEvent::DialogEdit { .. }) {
-                if let Some(agent) = &mut self.agent {
-                    agent.touch(&event);
-                }
-            } else if let Some(event) = named(event)
-                && self.astray.is_none()
-            {
-                if let Some(agent) = &mut self.agent {
-                    agent.touch(&event);
-                }
-                self.page.input(event);
+    fn input(&mut self, event: InputEvent, limits: &Limits) {
+        if let InputEvent::Resize { width, height, scale_milli } = event {
+            self.sized = true;
+            let scale = if scale_milli == 0 { 1. } else { scale_milli.clamp(250, 8000) as f32 / 1000. };
+            let size = Size { width: width.clamp(1, limits.frame.0), height: height.clamp(1, limits.frame.1), scale };
+            if let Some(agent) = &mut self.agent {
+                agent.size = size;
             }
+            self.size = size;
+            self.page.resize(size);
+        } else if matches!(event, InputEvent::DialogEdit { .. }) {
+            if let Some(agent) = &mut self.agent {
+                agent.touch(&event);
+            }
+        } else if let Some(event) = named(event)
+            && self.astray.is_none()
+        {
+            if let Some(agent) = &mut self.agent {
+                agent.touch(&event);
+            }
+            use InputEvent::*;
+            if matches!(event, KeyDown { .. } | KeyUp { .. } | ImeUpdate { .. } | ImeCommit { .. } | ImeDismissed) {
+                self.quiet_at = Some(Instant::now() + Duration::from_secs(1));
+                if edits(&event, self.caret.is_some()) {
+                    self.tell.mark_edit();
+                }
+                match &event {
+                    ImeUpdate { text, .. } => self.composing = !text.is_empty(),
+                    ImeCommit { .. } | ImeDismissed => self.composing = false,
+                    _ => {}
+                }
+            }
+            self.page.input(event);
         }
     }
 
@@ -724,6 +909,20 @@ impl<P: Page> Held<P> {
         {
             self.say(&ToDesktop::Elsewhere { url: url.into() });
         }
+    }
+}
+
+/// Whether the person may lose something with the page after this. Who scrolls or presses a button with a blank or Enter does not. In a field (`writes`)
+/// these are a part of the text.
+fn edits(event: &InputEvent, writes: bool) -> bool {
+    match event {
+        InputEvent::KeyDown { key, text, .. } => {
+            matches!(key.as_str(), "Backspace" | "Delete")
+                || (writes && matches!(key.as_str(), " " | "Enter"))
+                || text.as_ref().is_some_and(|text| text.chars().any(|c| !c.is_control() && c != ' '))
+        }
+        InputEvent::ImeUpdate { .. } | InputEvent::ImeCommit { .. } => true,
+        _ => false,
     }
 }
 

@@ -257,9 +257,11 @@ impl HandOver {
 /// What the core puts where nobody has said why it asks (`DEFAULT_ASK_REASON` in policy/gate.rs).
 const NO_REASON: &str = "approval requested by hook";
 
-/// What an agent is about to send from a page of its own.
+/// What an agent is about to send from a page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FromPage {
+    /// The page is in a tab of the person's, which they have shared.
+    pub shared: bool,
     pub payment: bool,
     pub uploads: bool,
     /// The title of the page, and its address without what follows the path.
@@ -269,6 +271,8 @@ pub struct FromPage {
     pub button: Option<String>,
     /// A script of the agent's own, which runs in the page.
     pub script: Option<String>,
+    /// What the page asks (`confirm`), and the agent is about to agree to.
+    pub question: Option<String>,
     /// The fields of the form with what is in them or is about to be, and the files. A field may have no name.
     pub sends: Vec<(String, String)>,
 }
@@ -293,14 +297,17 @@ impl FromPage {
         let pressed = body["steps"].as_array().into_iter().flatten().rev().find(|step| step["value"].is_null()).and_then(|step| step["label"].as_str());
         let button =
             pressed.map(str::to_owned).filter(|name| !name.is_empty()).or_else(|| text("target").filter(|name| !sends.iter().any(|(field, _)| field == name)));
-        let script = (action == "evaluate").then(|| text("target")).flatten();
+        let said = |by: &str| (action == by).then(|| text("target")).flatten();
+        let (script, question) = (said("evaluate"), said("handle_dialog"));
         FromPage {
+            shared: body["shared"] == true,
             payment: body["payment"] == true,
             uploads: !files.is_empty(),
             title: text("pageTitle"),
             address: text("url"),
-            button: button.filter(|_| script.is_none()),
+            button: button.filter(|_| script.is_none() && question.is_none()),
             script,
+            question,
             sends: sends.into_iter().chain(files).collect(),
         }
     }

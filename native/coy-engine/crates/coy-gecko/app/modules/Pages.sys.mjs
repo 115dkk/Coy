@@ -269,11 +269,67 @@ class Page {
     });
   }
 
+  origin() {
+    const global = this.browser?.browsingContext?.currentWindowGlobal;
+    const principal = global?.documentPrincipal;
+    if (this.dead || !global?.isCurrentGlobal || !principal?.isContentPrincipal || !/^https?:/.test(global.documentURI?.spec)) return null;
+    return principal.originNoSuffix;
+  }
+
+  revoke() {
+    if (!this.share) return;
+    this.work(false, false);
+    try { this.share.actor?.sendAsyncMessage('unshare'); } catch { /* The old global may already be gone. */ }
+    this.share = null;
+  }
+
+  check(origin = this.origin()) {
+    if (!this.share) return false;
+    if (origin === this.share.origin) return true;
+    this.revoke();
+    this.send('left');
+    return false;
+  }
+
+  install() {
+    if (!this.check()) return;
+    const share = this.share;
+    const actor = this.browser.browsingContext.currentWindowGlobal.getActor('CoyPage');
+    if (share.actor === actor) return;
+    share.actor = actor;
+    actor.sendQuery('share', { origin: share.origin, web: share.web }).then(ok => {
+      if (!ok && this.share === share && share.actor === actor) this.check(null);
+    }).catch(() => {
+      if (this.share === share && share.actor === actor && !this.facts.loading) this.check(null);
+    });
+  }
+
+  work(on, input) {
+    if (!this.share && !this.agent) return;
+    this.working = on;
+    this.browser.docShellIsActive = this.visible || on;
+    if (on && input && !this.restore) {
+      const win = Services.focus.activeWindow;
+      this.restore = { win, page: [...this.owner.pages.values()].find(page => page.win === win), focused: this.input.focused };
+      this.input.focus(true);
+    } else if ((!on || !input) && this.restore) {
+      const { win, page, focused } = this.restore;
+      this.restore = null;
+      const returnTo = Services.focus.activeWindow === this.win && win && win !== this.win && !win.closed;
+      if (!focused) this.input.focus(false);
+      if (returnTo && page?.input?.focused) page.input.focus(true);
+      else if (returnTo) win.focus();
+    }
+    if (!on && !this.visible) this.frames.visible(false);
+  }
+
   async ask({ id, text, web = true }) {
     try {
       const global = this.browser.browsingContext.currentWindowGlobal;
-      if (!this.agent || this.dead || !global) throw new Error();
-      const answer = await global.getActor('CoyPage').sendQuery('ask', { text, web });
+      if ((!this.agent && !this.check()) || this.dead || !global) throw new Error();
+      const share = this.share;
+      const answer = await global.getActor('CoyPage').sendQuery('ask', { text, web, origin: share?.origin });
+      if (share && (this.share !== share || !this.check())) return;
       if (!global.isCurrentGlobal || typeof answer !== 'string') throw new Error();
       const bytes = new TextEncoder().encode(JSON.stringify(answer)).length;
       if (bytes > 1024 * 1024 - 256) return this.send('told', { id, error: 'The result is too large for Gecko.' });
@@ -285,6 +341,17 @@ class Page {
 
   handle(message) {
     if (!this.frames) return this.pending?.push(message);
+    if (message.type === 'share') {
+      this.revoke();
+      if (!this.agent && message.origin) {
+        this.share = { origin: message.origin, web: message.web };
+        this.install();
+      }
+      return;
+    }
+    if (message.shared && !this.check()) return;
+    if (message.type === 'working') return this.work(message.on, message.input);
+    if (message.type === 'focus') this.restore = null;
     if (this.emptying && ['navigate', 'reload', 'back', 'forward'].includes(message.type)) {
       this.next = message;
       return this.update({ loading: true });
@@ -292,7 +359,7 @@ class Page {
     switch (message.type) {
       case 'ask': return this.ask(message);
       case 'picture':
-        if (this.agent && !this.frames.waiting) {
+        if ((this.agent || this.check()) && !this.frames.waiting) {
           this.frames.capture = message.capture;
           this.frames.showing = true;
           this.frames.whole();
@@ -304,7 +371,7 @@ class Page {
       case 'visible':
         this.visible = message.on;
         if (!this.visible) this.input?.stopCopy();
-        this.browser.docShellIsActive = this.visible;
+        this.browser.docShellIsActive = this.visible || this.working;
         this.alone = this.agent && message.alone;
         return this.frames.visible(this.visible && !this.alone);
       case 'seen': return this.frames.seen(message.number);
@@ -346,6 +413,7 @@ class Page {
 
   missing(uri, reason) {
     if (this.halted || !uri || !['http', 'https'].includes(uri.scheme) || (this.facts.missing && !this.facts.loading)) return;
+    this.check(null);
     this.frames.blank(true);
     this.update({ url: uri.spec, loading: false, icon: null, missing: { at: new URL(uri.spec).origin, why: reason } });
     this.replacing = true;
@@ -375,17 +443,21 @@ class Page {
   onLocationChange(web, request, uri, flags) {
     if (!web.isTopLevel || this.closed || this.dead) return;
     if (flags & progress.LOCATION_CHANGE_ERROR_PAGE) {
+      this.check(null);
       this.missing(uri, 'other');
       return;
     }
     if (this.replacing && uri.spec === 'about:blank') return;
     this.replacing = false;
     if (!allowed(uri.spec)) {
+      this.check(null);
       this.leads(uri.spec);
       this.browser.stop();
       return;
     }
-    if (this.agent) this.send('document', { loaded: !(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT) });
+    const origin = this.origin();
+    this.send('document', { loaded: !(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT), origin });
+    if (this.check(origin)) this.install();
     this.frames.blank(false);
     this.update({ url: uri.spec, missing: null, ...(flags & progress.LOCATION_CHANGE_SAME_DOCUMENT ? {} : { icon: null }) });
   }
@@ -403,6 +475,7 @@ class Page {
       this.update({ loading: true });
     }
     if (flags & progress.STATE_STOP) {
+      if (!this.agent) this.send('origin', { origin: this.origin() });
       this.wanted = null;
       // ESR 153 reports a proxy 421 at stop but does not export its nsresult in Components.results.
       const misdirected = Cr.NS_ERROR_PROXY_MISDIRECTED_REQUEST ?? 0x804b058d;

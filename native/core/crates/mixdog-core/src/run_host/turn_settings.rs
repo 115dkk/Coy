@@ -13,11 +13,21 @@ pub struct SettingsMcp {
     pub thread: ThreadId,
 }
 
+type SharedTabs = Box<dyn Fn(&ThreadId) -> Vec<super::turn_reminders::SharedTab> + Send + Sync>;
+
 /// [`TurnSettings`] bound after the directory exists.
 #[derive(Default)]
-pub struct LateTurnSettings(OnceLock<Arc<dyn TurnSettings>>);
+pub struct LateTurnSettings(OnceLock<Arc<dyn TurnSettings>>, OnceLock<SharedTabs>);
 
 impl LateTurnSettings {
+    pub fn bind_shared_tabs(&self, tabs: SharedTabs) {
+        assert!(self.1.set(tabs).is_ok());
+    }
+
+    pub(crate) fn shared_tabs(&self, thread: &ThreadId) -> Vec<super::turn_reminders::SharedTab> {
+        self.1.get().map_or_else(Vec::new, |tabs| tabs(thread))
+    }
+
     /// Binds the host; a second bind is refused.
     pub fn bind(&self, host: Arc<dyn TurnSettings>) -> Result<(), Arc<dyn TurnSettings>> {
         self.0.set(host)

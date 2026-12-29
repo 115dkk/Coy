@@ -145,7 +145,7 @@ impl ServoEngine {
         }
         // Of a page of this computer the desktop finds out by itself whether anybody answers, and a wrong certificate there is one that its maker
         // knows of: Servo's own page has the button that lets it pass.
-        if shows == Shows::Web && !failed_load::set_listener(has_failed) {
+        if !failed_load::set_listener(has_failed) {
             return Err(EngineError("somebody listens for failed loads already".into()));
         }
         #[cfg_attr(not(feature = "the-web"), expect(unused_mut, reason = "a trial changes it"))]
@@ -239,7 +239,20 @@ impl Engine for ServoEngine {
         self.pages.retain(|page| page.strong_count() > 0);
         self.pages.push(Rc::downgrade(&seen));
         let (servo, to) = (self.servo.clone(), url.clone());
-        Ok(ServoPage { servo, scripts, view, context, seen, to, percent: 100, shown: false, focused: false, marked: None, times: Timings::default() })
+        Ok(ServoPage {
+            servo,
+            scripts,
+            view,
+            context,
+            seen,
+            to,
+            percent: 100,
+            shown: false,
+            focused: false,
+            working: false,
+            marked: None,
+            times: Timings::default(),
+        })
     }
 
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
@@ -280,6 +293,7 @@ pub struct ServoPage {
     percent: u16,
     shown: bool,
     focused: bool,
+    working: bool,
     /// What the input method composes.
     marked: Option<String>,
     pub times: Timings,
@@ -374,6 +388,17 @@ impl ServoPage {
 }
 
 impl Page for ServoPage {
+    fn sharing(&mut self, origin: Option<&str>) {
+        if let Some(script) = self.seen.tell.shared_script(origin.is_some()) {
+            self.view.evaluate_javascript(script, |_| {});
+        }
+    }
+
+    fn working(&mut self, on: bool, _input: bool) {
+        self.working = on;
+        self.visible(self.shown);
+    }
+
     fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
         let seen = Rc::downgrade(&self.seen);
         self.view.evaluate_javascript(script.servo, move |result| {
@@ -500,7 +525,7 @@ impl Page for ServoPage {
 
     fn visible(&mut self, on: bool) {
         self.shown = on;
-        if on {
+        if on || self.working {
             self.view.show();
             self.seen.ready.set(true);
         } else {
@@ -744,6 +769,7 @@ struct Seen {
 impl Seen {
     /// Another view has taken the place of the one that all this was seen in.
     fn starts_over(&self, url: &Url) {
+        self.tell.top(None);
         self.moves.set(false);
         self.closed.set(false);
         self.sent.set(false);
@@ -877,6 +903,7 @@ impl WebViewDelegate for Seen {
     }
 
     fn notify_url_changed(&self, _: WebView, url: Url) {
+        self.tell.top(Some(&url));
         self.tell.facts(|facts| facts.url = url.into());
     }
 
@@ -884,6 +911,14 @@ impl WebViewDelegate for Seen {
         let loaded = self.begun.take().is_some();
         self.tell.document(loaded);
         let missing = self.gaps.borrow_mut().at(current, entries.len(), loaded, failure_of(view.id()));
+        self.tell.top(entries.get(current).filter(|_| missing.is_none()));
+        if missing.is_none()
+            && let Some(script) = self.tell.shared_script(true)
+        {
+            view.evaluate_javascript(script, |_| {});
+        }
+        // Local errors still show Servo's own page. They cannot be shared.
+        let missing = missing.filter(|_| self.shows == Shows::Web);
         if self.missing.replace(missing.is_some()) {
             // What was painted meanwhile was passed over.
             self.ready.set(true);

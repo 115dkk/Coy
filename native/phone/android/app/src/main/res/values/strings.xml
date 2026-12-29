@@ -1436,6 +1436,10 @@
     <string name="other_version">%1$s runs another version of Coy</string>
     <string name="other_version_why">The computer has %1$s and this app %2$s. Both must be the same to connect.</string>
     <string name="own_answer">Type your own answer</string>
+    <string name="page_answer">Answer the page\'s question</string>
+    <string name="page_asks">The page asks this, and the agent is about to agree.</string>
+    <string name="page_is_shared">The agent is about to send this from the tab that you shared.</string>
+    <string name="page_is_shared_pays">The agent is about to pay in the tab that you shared.</string>
     <string name="page_pay">Pay in the browser</string>
     <string name="page_script">Run a script in the browser</string>
     <string name="page_send">Send in the browser</string>

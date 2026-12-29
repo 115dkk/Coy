@@ -32,7 +32,8 @@ async fn fresh_context_matches_node_for_runtime_shaped_and_marked_requests() {
 
     let prefix = "<system-reminder>old runtime state</system-reminder>\n";
     let suffix = "\n<system-reminder>old agent list</system-reminder>";
-    let provenance = json!({ "runtimeUserContext": { "prefix": prefix, "suffix": suffix }, "agentListing": ["worker"], "keep": true });
+    let provenance = json!({ "runtimeUserContext": { "prefix": prefix, "suffix": suffix }, "agentListing": ["worker"],
+        "sharedTabs":["p7"], "sharedTabsRun":"run1", "keep": true });
     let envelope = "<system-reminder>human-authored instruction</system-reminder>";
     let rows = vec![
         json!({ "role": "user", "content": format!("{prefix}first request{suffix}"), "meta": provenance }),

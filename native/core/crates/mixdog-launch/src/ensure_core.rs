@@ -317,6 +317,10 @@ impl SystemHost {
         }
     }
 }
+/// How many times the ready timeout a core gets that lives and says it is on its way. On a slow or busy computer a start with something to migrate
+/// takes longer than the timeout, and a launcher that gave up told of a failure while the core came up.
+const PATIENCE: u32 = 8;
+
 /// The serving core's discovery. A `blocked` core is the user's decision, so it fails at once instead of waiting; `booting`,
 /// `migrating` and `draining` end by themselves, so they are waited out. A core this call started that ends abnormally before
 /// serving fails at once too, with its exit and what it last said.
@@ -325,15 +329,12 @@ impl SystemHost {
 /// is started as when there is no file. Waiting for it never ends. When another launcher wins the race to start the core, this
 /// one attaches to the winner: its own contender exits cleanly having lost the claim, and discovery then names the winner.
 pub async fn wait_for_core(host: &dyn CoreHost, ready_timeout: Duration, poll: Duration) -> Result<CoreView, EnsureError> {
-    let deadline = Instant::now() + ready_timeout.max(Duration::from_millis(1));
+    let mut begun = Instant::now();
+    let ready_timeout = ready_timeout.max(Duration::from_millis(1));
     let mut launched = false;
     let mut capture: Option<SpawnCapture> = None;
-    let mut last: Option<CoreView> = None;
-    while Instant::now() < deadline {
-        last = host.read_discovery()?;
-        if last.as_ref().is_some_and(|view| !host.runs(view.discovery.pid)) {
-            last = None;
-        }
+    loop {
+        let last = host.read_discovery()?.filter(|view| host.runs(view.discovery.pid));
         if let Some(view) = last.as_ref().filter(|view| view.discovery.core.state == "serving" && view.discovery.core.rpc.is_some()) {
             if let Some(capture) = &capture
                 && capture.snapshot().pid == Some(view.discovery.pid)
@@ -351,11 +352,17 @@ pub async fn wait_for_core(host: &dyn CoreHost, ready_timeout: Duration, poll: D
         if last.is_none() && !launched {
             launched = true;
             capture = Some(host.launch()?);
+            // The core before it may have taken its time to end.
+            begun = Instant::now();
         }
-        let left = deadline.saturating_duration_since(Instant::now());
-        mixdog_rt::time::sleep(poll.min(left.max(Duration::from_millis(1)))).await;
+        let on_its_way = last.as_ref().is_some_and(|view| matches!(view.discovery.core.state.as_str(), "booting" | "migrating" | "draining"));
+        let patience = if on_its_way { ready_timeout * PATIENCE } else { ready_timeout };
+        let left = patience.saturating_sub(begun.elapsed());
+        if left.is_zero() {
+            return Err(not_ready(last.as_ref()));
+        }
+        mixdog_rt::time::sleep(poll.min(left)).await;
     }
-    Err(not_ready(last.as_ref()))
 }
 /// Attach to the serving core, starting one when none runs.
 pub async fn ensure_core(options: EnsureOptions) -> Result<Discovery, EnsureError> {
@@ -510,6 +517,38 @@ mod tests {
         let error = wait_for_core(&host, Duration::from_millis(60), FAST).await.unwrap_err();
         assert_eq!(error.to_string(), "core is not ready: no core published its endpoint");
         assert_eq!(host.launches.load(Ordering::SeqCst), 1);
+    }
+    #[tokio::test]
+    async fn a_core_on_its_way_is_waited_for_beyond_the_timeout_and_so_is_the_next_one() {
+        /// Core 7 is in this state for twice the timeout. It serves then, or it is gone and core 9 has to be started. (By the clock and not by
+        /// the number of reads: a sleep of a millisecond takes sixteen on Windows.)
+        struct Slow {
+            state: &'static str,
+            begun: Instant,
+            starts: Script,
+        }
+        impl CoreHost for Slow {
+            fn read_discovery(&self) -> Result<Option<CoreView>, DiscoveryError> {
+                Ok(match (self.begun.elapsed() < READY * 2, self.state, self.starts.launches.load(Ordering::SeqCst)) {
+                    (true, state, _) => Some(view(7, state, false, None)),
+                    (false, "draining", 0) => None,
+                    (false, "draining", _) => Some(view(9, "serving", true, None)),
+                    (false, ..) => Some(view(7, "serving", true, None)),
+                })
+            }
+            fn runs(&self, _pid: u32) -> bool {
+                true
+            }
+            fn launch(&self) -> Result<SpawnCapture, EnsureError> {
+                self.starts.launch()
+            }
+        }
+        const READY: Duration = Duration::from_millis(200);
+        for (state, pid, launches) in [("booting", 7, 0), ("migrating", 7, 0), ("draining", 9, 1)] {
+            let host = Slow { state, begun: Instant::now(), starts: Script::new(vec![None]) };
+            assert_eq!(wait_for_core(&host, READY, FAST).await.unwrap().discovery.pid, pid, "{state}");
+            assert_eq!(host.starts.launches.load(Ordering::SeqCst), launches, "{state}");
+        }
     }
     #[tokio::test]
     async fn a_core_that_stays_draining_ends_the_wait_naming_its_state() {

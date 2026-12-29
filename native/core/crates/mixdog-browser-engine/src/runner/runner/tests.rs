@@ -319,6 +319,7 @@ async fn the_document_revision_of_a_page_is_read_from_the_host_now_and_unknown_w
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        shared: false,
         opened_url: false,
     };
     assert_eq!(page.document_revision(&CancellationToken::new()).await, Some(7));
@@ -395,6 +396,7 @@ fn page_ctx(engine: &BrowserEngine, page: &str) -> PageCtx {
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        shared: false,
         opened_url: false,
     }
 }
@@ -774,11 +776,12 @@ fn the_approval_reads_what_a_step_targets_and_what_it_submits_without_its_values
 struct Asked {
     prompts: Mutex<Vec<BrowserApprovalPrompt>>,
     allow: bool,
+    wait: Option<tokio::sync::Notify>,
 }
 
 impl Asked {
     fn answering(allow: bool) -> Arc<Self> {
-        Arc::new(Self { prompts: Mutex::default(), allow })
+        Arc::new(Self { prompts: Mutex::default(), allow, wait: None })
     }
 
     fn prompts(&self) -> Vec<BrowserApprovalPrompt> {
@@ -790,6 +793,9 @@ impl Asked {
 impl ApprovalPort for Asked {
     async fn ask(&self, prompt: BrowserApprovalPrompt) -> Result<ApprovalAnswer, ToolError> {
         self.prompts.lock().unwrap().push(prompt);
+        if let Some(wait) = &self.wait {
+            wait.notified().await;
+        }
         Ok(if self.allow { ApprovalAnswer::Allow { remember: crate::types::Remember::Once } } else { ApprovalAnswer::Deny { reason: String::new() } })
     }
 }

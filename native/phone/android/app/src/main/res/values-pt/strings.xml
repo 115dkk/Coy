@@ -1478,6 +1478,10 @@
     <string name="other_version">%1$s usa outra versão do Coy</string>
     <string name="other_version_why">O computador usa a versão %1$s e o app, a %2$s. As versões precisam ser iguais para que a conexão funcione.</string>
     <string name="own_answer">Digite sua própria resposta</string>
+    <string name="page_answer">Responder à pergunta da página</string>
+    <string name="page_asks">A página faz a seguinte pergunta e o agente está prestes a responder que sim.</string>
+    <string name="page_is_shared">O agente está prestes a enviar isto pela aba que você compartilhou.</string>
+    <string name="page_is_shared_pays">O agente está prestes a pagar na aba que você compartilhou.</string>
     <string name="page_pay">Pagar no navegador</string>
     <string name="page_script">Executar um script no navegador</string>
     <string name="page_send">Enviar no navegador</string>

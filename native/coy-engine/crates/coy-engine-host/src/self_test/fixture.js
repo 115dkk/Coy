@@ -100,3 +100,47 @@ if (run === 'agent') {
     if (list.value === 'green') document.querySelector('.corner').style.background = '#29b85c';
   };
 }
+
+if (run === 'share') {
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.style.top = '340px';
+  password.onfocus = () => { document.title = 'Password focused'; };
+  password.oninput = () => {
+    if (password.value === 'iris') document.title = 'Password ready';
+  };
+  const result = document.createElement('p');
+  result.style = 'position:fixed;left:600px;top:200px';
+  const link = document.createElement('a');
+  link.style = 'position:fixed;left:620px;top:300px';
+  link.href = `http://localhost:${location.port}/?return`;
+  link.textContent = 'Leave';
+  document.body.append(password, result, link);
+  byId('read').onclick = event => {
+    if (event.isTrusted) result.textContent = `clicked ${byId('field').value}`;
+  };
+}
+
+if (run === 'keys') {
+  const field = byId('field');
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.style.top = '420px';
+  document.body.append(password);
+  password.onfocus = () => { if (!password.value) document.title = 'Password focused'; };
+  let released = false;
+  let composed = false;
+  let keysUp = '';
+  field.onmouseup = () => { released = true; };
+  field.oninput = () => { document.title = 'Agent input'; };
+  field.onkeyup = event => {
+    document.title = released && field.value === 'a' && event.key === 'a' && !password.value ? 'Agent released a' : 'Wrong key';
+  };
+  const check = () => {
+    const complete = password.value === 'hunter2-paste-한' && keysUp === 'hunter2' && composed && !field.value;
+    document.title = complete ? 'Password complete' : `Password length ${password.value.length}`;
+  };
+  password.oninput = check;
+  password.onkeyup = event => { keysUp += event.key; check(); };
+  password.addEventListener('compositionend', event => { composed = event.data === '한'; check(); });
+}

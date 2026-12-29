@@ -1520,6 +1520,10 @@
     <string name="other_version">На компьютере «%1$s» другая версия Coy</string>
     <string name="other_version_why">На компьютере установлена версия %1$s, в приложении — %2$s. Для подключения версии должны совпадать.</string>
     <string name="own_answer">Введите свой ответ</string>
+    <string name="page_answer">Ответ на вопрос страницы</string>
+    <string name="page_asks">На странице задан следующий вопрос. Агент собирается ответить утвердительно.</string>
+    <string name="page_is_shared">Агент собирается отправить это из вкладки, к которой вы открыли доступ.</string>
+    <string name="page_is_shared_pays">Агент собирается совершить платёж во вкладке, к которой вы открыли доступ.</string>
     <string name="page_pay">Оплата в браузере</string>
     <string name="page_script">Запуск скрипта в браузере</string>
     <string name="page_send">Отправка в браузере</string>

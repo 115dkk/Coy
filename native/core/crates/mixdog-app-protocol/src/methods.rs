@@ -5885,7 +5885,7 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local],
     },
-    /// Close one agent tab, not a person's tab.
+    /// Close one agent tab, or stop sharing a person's tab.
     BrowserAgentPagesClose => "browser/agentPages/close" {
         params: v2::browser_surface::BrowserSurfaceCloseParams,
         result: v2::feed::EmptyResult,
@@ -5898,6 +5898,15 @@ crate::client_request_definitions! {
     BrowserSurfaceAttach => "browser/surface/attach" {
         params: v2::browser_surface::BrowserSurfaceAttachParams,
         result: v2::browser_surface::BrowserSurfaceAttachResult,
+        scope: none,
+        class: C2,
+        mutation: none,
+        origins: [Local],
+    },
+    /// Share a person's tab with one conversation, or take it back without closing it.
+    BrowserSurfaceShare => "browser/surface/share" {
+        params: v2::browser_surface::BrowserSurfaceShareParams,
+        result: v2::browser_surface::BrowserSurfaceShareResult,
         scope: none,
         class: C2,
         mutation: none,

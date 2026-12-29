@@ -314,3 +314,30 @@ async fn frame(halves: &mut mixdog_app_server_client::api::TransportHalves, want
         }
     }
 }
+
+#[test]
+#[ignore = "integration: the composed core needs MIXDOG_PG_RUNTIME"]
+fn shared_tabs_end_on_archive_and_delete_in_the_composed_core() {
+    crate::compose_test_support::in_child(module_path!(), "shared_tabs_end_on_archive_and_delete_in_the_composed_core", runtime(), |dir| async move {
+        let (core, _, _) = composed_with_two_threads(dir).await;
+        let pages = core.real.page_engine.supervisor.directory.get().unwrap().upgrade().unwrap();
+        crate::agent_pages::lend(&pages, "p1", "lead");
+        crate::agent_pages::lend(&pages, "p2", "worker");
+        assert!(core.real.archive_trees.set_manual(&ThreadId::from("lead"), true).await.unwrap());
+        assert!(pages.shared_tabs("lead").is_empty());
+        assert_eq!(pages.shared_tabs("worker")[0].id, "p2");
+        // Check the deletion hook on its own as well. The runner also forgets the session asynchronously on close.
+        crate::agent_pages::lend(&pages, "p3", "deleted");
+        core.real.directory.deps().deletion.session_deleted("deleted");
+        assert!(pages.shared_tabs("deleted").is_empty());
+        let delete = CoreRequest {
+            method: Method("thread/delete"),
+            params: json!({"threadId":"worker","opId":"op-delete"}),
+            op: Some("op-delete".into()),
+            ctx: CallContext::internal("test"),
+        };
+        stage("the deletion", mixdog_core_api::ThreadDirectory::request(&*core.real.directory, delete)).await.expect("thread/delete");
+        assert!(pages.shared_tabs("worker").is_empty());
+        stop(&core).await;
+    });
+}

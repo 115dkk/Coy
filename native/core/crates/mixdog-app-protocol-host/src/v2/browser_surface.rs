@@ -64,6 +64,34 @@ impl std::fmt::Debug for BrowserSurfaceAttachResult {
     }
 }
 
+/// `browser/surface/share`: the desktop that last attached this page lends it to one conversation or takes it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSurfaceShareParams {
+    pub page_id: String,
+    pub engine: BrowserSurfaceEngine,
+    pub thread_id: String,
+    /// The origin that the person saw when they shared it. The page may have gone on since, and the core hears of no page of a person's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    pub on: bool,
+}
+
+/// Whether the page is shared after the request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct BrowserSurfaceShareResult {
+    pub shared: bool,
+}
+
+/// The site the person shared. Leaving it ends the share, even if the page comes back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct BrowserPageShare {
+    pub origin: String,
+}
+
 /// `browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is
 /// closed over its link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +138,18 @@ mod tests {
     }
 
     #[test]
+    fn only_a_shared_tab_names_its_origin() {
+        let mut row = json!({"pageId":"person", "tabId":"p7", "engine":"web", "threadId":"a", "leadThreadId":"a",
+            "url":"https://mail.test/inbox", "title":"Inbox", "active":false, "working":false});
+        for shared in [false, true] {
+            if shared {
+                row["shared"] = json!({"origin":"https://mail.test"});
+            }
+            assert_eq!(json!(serde_json::from_value::<BrowserAgentPage>(row.clone()).unwrap()), row);
+        }
+    }
+
+    #[test]
     fn the_token_is_not_printed() {
         let answer = BrowserSurfaceAttachResult { page_id: "p1".into(), address: "127.0.0.1:4000".into(), token: "one-time".into() };
         let printed = format!("{answer:?}");
@@ -148,6 +188,7 @@ pub struct GeckoStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct BrowserAgentPage {
     /// The tab, which stays the same when its page goes from one engine to another.
     pub tab_id: String,
@@ -161,6 +202,9 @@ pub struct BrowserAgentPage {
     pub title: String,
     pub active: bool,
     pub working: bool,
+    /// Present only on a person's tab. Both thread ids then name the conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<BrowserPageShare>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

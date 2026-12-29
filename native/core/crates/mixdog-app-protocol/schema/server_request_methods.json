@@ -539,6 +539,13 @@
     "BrowserPendingDialog": {
       "description": "A JavaScript dialog the page is blocked on.",
       "properties": {
+        "askedPerson": {
+          "description": "The page asked the person, so the agent may neither accept nor dismiss this dialog.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "bridge": {
           "description": "The dialog belongs to the bridge's own page, not the person's.",
           "type": "boolean"
@@ -2173,6 +2180,22 @@
       ],
       "type": "object"
     },
+    "HostBrowserPageShareParams": {
+      "description": "`host/browser/page/share`: accepted only while the top document has this HTTP or HTTPS origin.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "pageId"
+      ],
+      "type": "object"
+    },
     "HostBrowserPageStopParams": {
       "description": "`host/browser/page/stop`.",
       "properties": {
@@ -2212,6 +2235,18 @@
       "required": [
         "consoleFloor",
         "facts"
+      ],
+      "type": "object"
+    },
+    "HostBrowserPageUnshareParams": {
+      "description": "`host/browser/page/unshare`: stop answering for this tab without closing it. Safe to repeat.",
+      "properties": {
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
       ],
       "type": "object"
     },
@@ -4982,6 +5017,13 @@
         },
         "sessionId": {
           "type": "string"
+        },
+        "shared": {
+          "description": "A person's tab must be named explicitly, never chosen as the default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "tabId": {
           "type": "string"
@@ -8064,6 +8106,14 @@
         "$ref": "#/definitions/HostBrowserPageRenderCheckpointResult"
       }
     },
+    "host/browser/page/share": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserPageShareParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HostBrowserPageFactsResult"
+      }
+    },
     "host/browser/page/stop": {
       "params": {
         "$ref": "#/definitions/HostBrowserPageStopParams"
@@ -8078,6 +8128,14 @@
       },
       "result": {
         "$ref": "#/definitions/HostBrowserPageSyncResult"
+      }
+    },
+    "host/browser/page/unshare": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserPageUnshareParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
       }
     },
     "host/browser/pages/close": {

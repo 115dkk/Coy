@@ -1230,6 +1230,22 @@
       ],
       "type": "object"
     },
+    "HostBrowserPageShareParams": {
+      "description": "`host/browser/page/share`: accepted only while the top document has this HTTP or HTTPS origin.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "pageId"
+      ],
+      "type": "object"
+    },
     "HostBrowserPageStopParams": {
       "description": "`host/browser/page/stop`.",
       "properties": {
@@ -1244,6 +1260,18 @@
     },
     "HostBrowserPageSyncParams": {
       "description": "`host/browser/page/sync`: resync after a seq gap.",
+      "properties": {
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
+      ],
+      "type": "object"
+    },
+    "HostBrowserPageUnshareParams": {
+      "description": "`host/browser/page/unshare`: stop answering for this tab without closing it. Safe to repeat.",
       "properties": {
         "pageId": {
           "type": "string"
@@ -4457,6 +4485,52 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserPageDialogAnswerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Share a person's tab for as long as it stays at this origin.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/page/share"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserPageShareParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "End a share and leave the person's page open.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/page/unshare"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserPageUnshareParams"
         }
       },
       "required": [

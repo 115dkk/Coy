@@ -82,6 +82,8 @@ pub fn title(strings: &Strings, approval: &Approval) -> String {
     if let Some(page) = &approval.from_page {
         let act = if page.script.is_some() {
             "Run a script in the browser"
+        } else if page.question.is_some() {
+            "Answer the page's question"
         } else if page.payment {
             "Pay in the browser"
         } else if page.uploads {
@@ -109,7 +111,10 @@ pub fn text(strings: &Strings, approval: &Approval) -> String {
     let usual = match (&approval.hand_over, &approval.from_page) {
         (Some(_), _) => "The agent needs you to do this step yourself.",
         (_, Some(FromPage { script: Some(_), .. })) => "The agent is about to run this script on the page.",
-        (_, Some(page)) if page.payment => "The agent is about to pay on this page.",
+        (_, Some(FromPage { question: Some(_), .. })) => "The page asks this, and the agent is about to agree.",
+        (_, Some(FromPage { payment: true, shared: true, .. })) => "The agent is about to pay in the tab that you shared.",
+        (_, Some(FromPage { payment: true, .. })) => "The agent is about to pay on this page.",
+        (_, Some(FromPage { shared: true, .. })) => "The agent is about to send this from the tab that you shared.",
         (_, Some(_)) => "The agent is about to send this from the page.",
         _ => "Review this tool request before continuing.",
     };
@@ -133,8 +138,8 @@ fn deletion_question(days: i64) -> String {
 /// What is shown of the request itself, below its plate.
 pub fn preview(approval: &Approval) -> Option<String> {
     let Some(page) = &approval.from_page else { return approval.target.clone() };
-    if page.script.is_some() {
-        return page.script.clone();
+    if let Some(whole) = page.script.as_ref().or(page.question.as_ref()) {
+        return Some(whole.clone());
     }
     (!page.sends.is_empty()).then(|| page.sent_lines().join("\n")).or_else(|| page.button.clone())
 }
@@ -364,6 +369,15 @@ mod tests {
         assert_eq!(title(&en, &pays), "Approval: Pay in the browser");
         assert_eq!((preview(&pays).as_deref(), choices(&en, &pays).len()), (Some("Pay"), 2));
         assert_eq!(plate(&en, &pays).unwrap(), Plate { icon: PlateIcon::Page, title: "https://a.test/pay".into(), address: None });
+        // In a tab of the person's the agent acts under their name, so the card says whose tab it is.
+        let theirs = card(json!({"url":"https://a.test/new","target":"Post","shared":true}));
+        assert_eq!(text(&en, &theirs), "The agent is about to send this from the tab that you shared.");
+        let pays = card(json!({"url":"https://a.test/pay","target":"Pay","payment":true,"shared":true}));
+        assert_eq!(text(&en, &pays), "The agent is about to pay in the tab that you shared.");
+        let asks = does("handle_dialog", json!({"url":"https://a.test/mail","pageTitle":"Mail","target":"Delete this draft?","shared":true}));
+        assert_eq!(title(&en, &asks), "Approval: Answer the page's question");
+        assert_eq!(text(&en, &asks), "The page asks this, and the agent is about to agree.");
+        assert_eq!((preview(&asks).as_deref(), choices(&en, &asks).len()), (Some("Delete this draft?"), 2));
     }
 
     #[test]
@@ -378,6 +392,10 @@ mod tests {
             "The agent needs you to do this step yourself.",
             "The agent is about to pay on this page.",
             "The agent is about to send this from the page.",
+            "The agent is about to send this from the tab that you shared.",
+            "The agent is about to pay in the tab that you shared.",
+            "Answer the page's question",
+            "The page asks this, and the agent is about to agree.",
             "Skip",
             "Open tab",
             "Done",

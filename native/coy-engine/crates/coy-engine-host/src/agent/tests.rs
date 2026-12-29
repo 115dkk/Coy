@@ -357,14 +357,78 @@ fn picture_covers_both_positions_and_refuses_missing_masks() {
     assert_eq!(result["error"]["code"], -32000);
 }
 
+#[test]
+fn another_batch_waits_for_the_keyboard_but_not_past_its_limit() {
+    use InputEvent::*;
+    let (_host, mut core, rx) = recording();
+    let a = open(&mut core);
+    let b = open(&mut core);
+    let facts = ask(&mut core, &a, "page/sync", json!({}))["facts"].clone();
+    let doc = ask(&mut core, &b, "page/sync", json!({}))["facts"]["documentId"].clone();
+    hold_button(&mut core, &facts, &rx);
+    let params = json!({"steps":[{"op":"type","text":"x"}],"expect":{"documentId":doc},"timeoutMs":100});
+    let answer = ask(&mut core, &b, "input/batch", params);
+    assert_eq!(answer["outcome"], "cancelled");
+    assert_eq!(answer["timing"]["keyEvents"], 0);
+    assert!(matches!(rx.try_recv(), Ok(KeyUp { key,.. }) if key == "a"));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_batch_behind_another_one_ends_at_its_own_limit() {
+    let (_host, mut core, rx) = recording();
+    let a = open(&mut core);
+    let b = open(&mut core);
+    let facts = ask(&mut core, &a, "page/sync", json!({}))["facts"].clone();
+    let doc = ask(&mut core, &b, "page/sync", json!({}))["facts"]["documentId"].clone();
+    hold_button(&mut core, &facts, &rx);
+    let begun = Instant::now();
+    for (id, limit) in [("long", 9000), ("short", 100)] {
+        let params = json!({"pageId":b,"steps":[{"op":"type","text":"x"}],"expect":{"documentId":doc},"timeoutMs":limit});
+        core.write(json!({"id":id,"method":"host/browser/input/batch","params":params}));
+    }
+    let answer = reply(&mut core);
+    assert_eq!((&answer["id"], &answer["result"]["outcome"]), (&json!("short"), &json!("cancelled")));
+    assert!(begun.elapsed() < Duration::from_secs(1), "{:?}", begun.elapsed());
+}
+
+#[test]
+fn a_batch_ends_in_its_time_and_leaves_nothing_pressed() {
+    let (_host, mut core, rx) = recording();
+    let page = core.attach(json!({"agent":true,"url":"http://127.0.0.1:1/stuck"}))["pageId"].clone();
+    let doc = ask(&mut core, &page, "page/sync", json!({}))["facts"]["documentId"].clone();
+    let begun = Instant::now();
+    let params = json!({"steps":[{"op":"pointer","kind":"down","x":10,"y":12}],"expect":{"documentId":doc},"timeoutMs":200});
+    assert_eq!(ask(&mut core, &page, "input/batch", params)["outcome"], "completed");
+    assert!(begun.elapsed() < Duration::from_millis(900), "{:?}", begun.elapsed());
+    let events: Vec<_> = rx.try_iter().collect();
+    assert!(matches!(events[..], [InputEvent::PointerDown { .. }, InputEvent::PointerUp { .. }]), "{events:?}");
+}
+
+#[test]
+fn a_batch_waits_through_composition_elsewhere_and_a_second_afterwards() {
+    use InputEvent::*;
+    let (_host, mut core, rx) = recording();
+    let page = open(&mut core);
+    let mut desk = Desktop::at(&core.attach(json!({"url":HERE})));
+    desk.arrives(HERE);
+    let doc = ask(&mut core, &page, "page/sync", json!({}))["facts"]["documentId"].clone();
+    desk.input(ImeUpdate { text: "하".into(), selection: None });
+    assert!(matches!(rx.recv_timeout(SOON), Ok(ImeUpdate { .. })));
+    let params = json!({"pageId":page,"steps":[{"op":"type","text":"x"}],"expect":{"documentId":doc}});
+    core.write(json!({"id":1,"method":"host/browser/input/batch","params":params}));
+    assert!(rx.recv_timeout(Duration::from_millis(1100)).is_err());
+    let start = Instant::now();
+    desk.input(ImeCommit { text: "한".into() });
+    assert!(matches!(rx.recv_timeout(SOON), Ok(ImeCommit { .. })));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(KeyDown { key,.. }) if key == "x"));
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert_eq!(reply(&mut core)["result"]["outcome"], "completed");
+}
+
 /// What the steps of one batch send to the page.
 fn sent(steps: Value) -> Result<Vec<InputEvent>, String> {
-    let (tx, rx) = mpsc::channel();
-    let (_host, mut core) = host(LIMITS, move |_| {
-        let mut engine = StandIn::default();
-        engine.input = Some(tx);
-        engine
-    });
+    let (_host, mut core, rx) = recording();
     let page = open(&mut core);
     let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
     let answer = core.ask("host/browser/input/batch", json!({"pageId":page,"steps":steps,"expect":{"documentId":facts["documentId"]}}));

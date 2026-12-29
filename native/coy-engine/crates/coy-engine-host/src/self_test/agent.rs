@@ -16,8 +16,19 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use url::Url;
 
-pub(super) const STEPS: [&str; 10] =
-    ["agent open", "agent snapshot", "agent fill", "agent click", "agent type", "agent check", "agent choose", "agent read", "agent script", "agent picture"];
+pub(super) const STEPS: [&str; 11] = [
+    "agent open",
+    "agent snapshot",
+    "agent fill",
+    "agent click",
+    "agent type",
+    "agent check",
+    "agent choose",
+    "agent read",
+    "agent script",
+    "agent picture",
+    "shared tab",
+];
 
 pub(super) fn run(origin: &str, deadline: Instant) -> Probe<Vec<Value>> {
     let data = Data::create()?;
@@ -56,6 +67,9 @@ impl<E: Engine> Driver<'_, E> {
         let mut dialogs = Vec::new();
         loop {
             self.engine.turn();
+            if self.tell.left() {
+                return Err("left".into());
+            }
             let (facts, said) = self.tell.take();
             if let Some(facts) = facts {
                 self.agent.update(&facts, self.tell.generation());
@@ -67,7 +81,7 @@ impl<E: Engine> Driver<'_, E> {
                 self.agent.message(&message);
             }
             let mut view = View { page: &mut self.page, tell: &self.tell, frames: self.frames, dialogs: &mut dialogs, shows: Shows::Here, blocked: false };
-            if let Some((_, result)) = self.agent.turn(&mut view).pop() {
+            if let Some((_, result)) = self.agent.turn(&mut view, crate::agent::Keyboard::Free).pop() {
                 return result.map_err(|e| e.message);
             }
             std::thread::sleep(Duration::from_millis(4));
@@ -198,6 +212,14 @@ impl<E: Engine> Driver<'_, E> {
 }
 
 pub fn guest(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> Result<(), EngineError> {
+    exercise(engine, url, frames, None)
+}
+
+pub fn gecko(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter, other: &mut FrameWriter) -> Result<(), EngineError> {
+    exercise(engine, url, frames, Some(other))
+}
+
+fn exercise(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter, other: Option<&mut FrameWriter>) -> Result<(), EngineError> {
     let tell = Tell::agent(Shows::Here)?;
     let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
     tell.facts(|known| known.clone_from(&facts));
@@ -207,9 +229,236 @@ pub fn guest(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> R
     page.focus(true);
     let mut driver = Driver { engine, page, tell, frames, agent: Agent::new("fixture", &facts) };
     let mut step = 0;
-    if let Err(why) = driver.exercise(&mut step) {
+    let result = driver.exercise(&mut step);
+    drop(driver);
+    let result = result.and_then(|()| shared(engine, url, frames)).and_then(|()| {
+        if let Some(other) = other {
+            for own in [false, true] {
+                two_tabs(engine, url, frames, other, own).map_err(|e| format!("two tabs (own={own}): {e}"))?;
+            }
+        }
+        Ok(())
+    });
+    if let Err(why) = result {
         emit(json!({"agent":STEPS[step],"ok":false,"detail":{"error":why}}));
         return Err(EngineError(why));
     }
+    emit(json!({"agent":STEPS[step],"ok":true,"detail":"masked, filled, typed, clicked, left, shared again and stopped"}));
     Ok(())
+}
+
+fn shared(engine: &mut impl Engine, url: &Url, frames: &mut FrameWriter) -> Result<(), String> {
+    use coy_frame_channel::InputEvent::*;
+    let mut url = url.clone();
+    url.set_query(Some("share"));
+    let tell = Tell::of(Shows::Here);
+    let mut page = engine.open(&url, tell.clone()).map_err(|e| e.0)?;
+    let size = crate::Size { width: 1200, height: 750, scale: 1.25 };
+    page.resize(size);
+    page.visible(true);
+    page.focus(true);
+    loaded(engine, &mut page, &tell, frames, "Coy frame probe")?;
+    clicked(engine, &mut page, &tell, frames, (130., 360.), "Password focused")?;
+    for key in ["i", "r", "i", "s"] {
+        page.input(KeyDown { key: key.into(), text: Some(key.into()), modifiers: 0 });
+        page.input(KeyUp { key: key.into(), modifiers: 0 });
+    }
+    let facts = loaded(engine, &mut page, &tell, frames, "Password ready")?;
+    page.focus(false);
+    page.visible(false);
+    let origin = url.origin().ascii_serialization();
+    if !tell.share(&origin) {
+        return Err("the loaded page could not be shared".into());
+    }
+    page.sharing(Some(&origin));
+    let mut agent = Agent::new("shared", &facts);
+    agent.origin = Some(origin);
+    agent.size = size;
+    agent.person(&coy_page_link::ToEngine::Visible { on: false });
+    let mut d = Driver { engine, page, tell, frames, agent };
+    let snapshot = d.call("snapshot", json!({"mode":"full"}))?;
+    let elements = snapshot["payload"]["elements"].as_array().ok_or("no shared elements")?;
+    if snapshot.to_string().contains("iris") || !elements.iter().any(|el| el["sensitive"] == true && el["filled"] == true) {
+        return Err("the password was not private".into());
+    }
+    let picture = d.call("screenshot", json!({"format":"png"}))?;
+    let bytes = STANDARD.decode(picture["data"].as_str().ok_or("no picture")?).map_err(|_| "invalid base64")?;
+    let image = image::load_from_memory(&bytes).map_err(|_| "invalid PNG")?.to_rgb8();
+    if image.dimensions() != (size.width, size.height)
+        || image.get_pixel(162, 450).0 != [0; 3]
+        || image.get_pixel(20, 20).0 != [0xe0, 0x23, 0x45]
+        || picture["covered"]["fields"] != 1
+    {
+        return Err("wrong shared picture or password mask".into());
+    }
+    let id = &snapshot["snapshotId"];
+    let expect = json!({"documentId":snapshot["documentId"],"snapshotId":id});
+    let field = elements.iter().find(|el| el["tag"] == "input" && el["sensitive"] != true).ok_or("no field")?;
+    let p = json!({"ref":field["ref"],"snapshotId":id,"asset":"fill-ref","assetArgs":["blue"],"expect":expect});
+    d.call("ref/call", p)?;
+    for (name, typing) in [("Read", true), ("Leave", false)] {
+        let target = elements.iter().find(|el| el["name"] == name).ok_or("missing target")?;
+        let p = json!({"ref":target["ref"],"snapshotId":id,"asset":"ref-point-probe","expect":expect});
+        let point = d.call("ref/call", p)?;
+        let mut steps = Vec::new();
+        if typing {
+            steps.push(json!({"op":"type","text":"z"}));
+        }
+        steps.push(json!({"op":"pointer","kind":"click","x":point["value"]["x"],"y":point["value"]["y"]}));
+        let answer = d.call("input/batch", json!({"steps":steps,"expect":expect}));
+        if typing {
+            if answer?["outcome"] != "completed" {
+                return Err("typing failed".into());
+            }
+            d.text("clicked bluez")?;
+        } else if answer.is_err() && !d.tell.left() {
+            return Err("the link failed".into());
+        }
+    }
+    d.page.visible(true);
+    let next = loaded(d.engine, &mut d.page, &d.tell, d.frames, "Coy frame probe")?;
+    if !d.tell.left() || d.call("snapshot", json!({})).is_ok() {
+        return Err("still shared after leaving".into());
+    }
+    d.page.sharing(None);
+    d.tell.unshare();
+    let origin = Url::parse(&next.url).map_err(|_| "bad next address")?.origin().ascii_serialization();
+    if !d.tell.share(&origin) {
+        return Err("could not share again".into());
+    }
+    d.page.sharing(Some(&origin));
+    d.agent = Agent::new("shared", &next);
+    d.agent.origin = Some(origin);
+    d.agent.update(&next, d.tell.generation());
+    d.text("Coy")?;
+    d.page.sharing(None);
+    d.tell.unshare();
+    Ok(())
+}
+
+fn loaded<E: Engine>(engine: &mut E, page: &mut E::Page, tell: &Tell, frames: &mut FrameWriter, title: &str) -> Result<Facts, String> {
+    let end = Instant::now() + Duration::from_secs(10);
+    let mut ready = None;
+    let mut painted = false;
+    while Instant::now() < end {
+        engine.turn();
+        painted |= page.paint(frames).map_err(|e| e.0)? == crate::Painted::Frame;
+        if let (Some(facts), _) = tell.take() {
+            if facts.missing.is_some() {
+                return Err("missing document".into());
+            }
+            if facts.title == title && !facts.loading {
+                ready = Some(facts);
+            }
+        }
+        if painted && let Some(facts) = ready.take() {
+            return Ok(facts);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Err(format!("did not see {title}"))
+}
+
+/// Clicks there until the page says that it has arrived. An engine asks what it has painted last where a click goes, and that can still be the
+/// page before its script has added the field.
+fn clicked<E: Engine>(engine: &mut E, page: &mut E::Page, tell: &Tell, frames: &mut FrameWriter, at: (f32, f32), title: &str) -> Result<(), String> {
+    use coy_frame_channel::InputEvent::*;
+    let (x, y) = at;
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        for event in [PointerMove { x, y }, PointerDown { x, y, button: 0, clicks: 1 }, PointerUp { x, y, button: 0 }] {
+            page.input(event);
+        }
+        let again = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < again {
+            engine.turn();
+            page.paint(frames).map_err(|e| e.0)?;
+            if tell.take().0.is_some_and(|facts| facts.title == title) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    Err(format!("did not see {title}"))
+}
+
+fn two_tabs<E: Engine>(engine: &mut E, url: &Url, frames: &mut FrameWriter, other: &mut FrameWriter, own: bool) -> Result<(), String> {
+    use coy_frame_channel::InputEvent::*;
+    let mut url = url.clone();
+    url.set_query(Some("keys"));
+    let open = |engine: &mut E, frames: &mut FrameWriter| -> Result<_, String> {
+        let tell = if own { Tell::agent(Shows::Here).map_err(|e| e.0)? } else { Tell::of(Shows::Here) };
+        let mut page = engine.open(&url, tell.clone()).map_err(|e| e.0)?;
+        page.resize(SIZE);
+        page.visible(true);
+        page.focus(true);
+        let facts = loaded(engine, &mut page, &tell, frames, "Coy frame probe")?;
+        Ok((page, tell, facts))
+    };
+    let (mut page, tell, facts) = open(engine, frames)?;
+    if !own {
+        page.focus(false);
+        page.visible(false);
+    }
+    let (mut person, theirs, _) = open(engine, other)?;
+    clicked(engine, &mut person, &theirs, other, (130., 440.), "Password focused")?;
+    let mut agent = Agent::new("typing", &facts);
+    if !own {
+        let origin = url.origin().ascii_serialization();
+        if !tell.share(&origin) {
+            return Err("could not share".into());
+        }
+        page.sharing(Some(&origin));
+        agent.origin = Some(origin);
+        agent.person(&coy_page_link::ToEngine::Visible { on: false });
+    }
+    agent.update(&facts, tell.generation());
+    let steps = json!([{"op":"pointer","kind":"click","x":130,"y":200},{"op":"type","text":"ab","delayMs":2500}]);
+    let params = json!({"steps":steps,"expect":{"documentId":agent.facts["documentId"]}});
+    agent.begin(json!(1), "input/batch", params).map_err(|e| e.message)?;
+    let mut dialogs = Vec::new();
+    let mut sent = false;
+    let mut first = String::new();
+    let mut second = String::new();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while Instant::now() < deadline {
+        engine.turn();
+        person.paint(other).map_err(|e| e.0)?;
+        if let (Some(facts), _) = tell.take() {
+            agent.update(&facts, tell.generation());
+            first = facts.title;
+        }
+        if let (Some(facts), _) = theirs.take() {
+            second = facts.title;
+        }
+        if !sent && first == "Agent released a" {
+            // Exercise Gecko's own routing even if the first key arrives before the host has restored focus.
+            person.input(KeyDown { key: "h".into(), text: Some("h".into()), modifiers: 0 });
+            person.input(KeyUp { key: "h".into(), modifiers: 0 });
+            if agent.yield_input(&mut page, &tell) != Some(json!(1)) {
+                return Err("batch did not yield".into());
+            }
+            for key in ["u", "n", "t", "e", "r", "2"] {
+                person.input(KeyDown { key: key.into(), text: Some(key.into()), modifiers: 0 });
+                person.input(KeyUp { key: key.into(), modifiers: 0 });
+            }
+            person.paste("-paste-".into());
+            person.input(ImeUpdate { text: "하".into(), selection: None });
+            person.input(ImeCommit { text: "한".into() });
+            sent = true;
+        }
+        if sent && first == "Agent released a" && second == "Password complete" {
+            if !own {
+                page.sharing(None);
+                tell.unshare();
+            }
+            return Ok(());
+        }
+        let mut view = View { page: &mut page, tell: &tell, frames, dialogs: &mut dialogs, shows: Shows::Here, blocked: false };
+        if !agent.turn(&mut view, crate::agent::Keyboard::Free).is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    Err(format!("wrong input or missing release: {first:?}, {second:?}"))
 }

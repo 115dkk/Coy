@@ -111,6 +111,7 @@ export class CoyPageChild extends JSWindowActorChild {
         if (this.top) this.icon();
         return this.extent();
       case 'pagehide':
+        this.dispose();
         this.iconRequest?.cancel(Cr.NS_BINDING_ABORTED);
         this.iconRequest = null;
         this.lastIcon = null;
@@ -179,20 +180,60 @@ export class CoyPageChild extends JSWindowActorChild {
     }
   }
 
+  listenToConsole() {
+    const storage = Cc['@mozilla.org/consoleAPI-storage;1'].getService(Ci.nsIConsoleAPIStorage);
+    const id = this.manager.innerWindowId;
+    const listener = event => {
+      const message = event.wrappedJSObject;
+      if (message.innerID !== id || !['log', 'info', 'debug', 'warn', 'error'].includes(message.level)) return;
+      // Only primitives cross into the content sandbox. Never invoke a page object's string conversion here.
+      const words = [];
+      for (const item of message.arguments.slice(0, 10)) {
+        words.push(item !== null && ['object', 'function'].includes(typeof item) ? '[object]' : String(item).slice(0, 1024));
+      }
+      this.agent?.log(message.level, words.join(' '));
+    };
+    storage.addLogEventListener(listener, Services.scriptSecurityManager.getSystemPrincipal());
+    this.stopListening = () => storage.removeLogEventListener(listener);
+  }
+
+  dispose() {
+    if (!this.sandbox) return;
+    this.stopListening?.();
+    this.stopListening = null;
+    try { this.agent?.dispose?.(); } finally {
+      Cu.nukeSandbox(this.sandbox);
+      this.sandbox = this.agent = null;
+    }
+  }
+
+  didDestroy() { this.dispose(); }
+
   receiveMessage({ name, data }) {
-    if (name === 'ask' && this.top) {
+    if (name === 'unshare') return this.dispose();
+    if ((name === 'ask' || name === 'share') && this.top) {
+      if (data.origin && (this.document.nodePrincipal.originNoSuffix !== data.origin || !/^https?:/.test(this.document.documentURI))) {
+        this.dispose();
+        return null;
+      }
+      if (name === 'share') this.dispose();
       if (!this.agent) {
-        // Use the window's principal, never the actor's. The page has no reference to the sandbox.
+        // The sandbox runs with the window's principal. Gecko reports console calls without a page-visible wrapper.
         const win = this.contentWindow;
         if (this.document.nodePrincipal.isSystemPrincipal) throw new Error('Not a content document');
         const sandbox = Cu.Sandbox(win, { sandboxPrototype: win, wantXrays: false, wantComponents: false });
         const make = Services.scriptloader.loadSubScriptWithOptions('resource://coy/actors/page-agent.js', {
           target: sandbox, wantReturnValue: true,
         });
-        this.agent = make(Cu.cloneInto({ evaluate: true, events: true, web: data.web }, sandbox));
+        this.sandbox = sandbox;
+        const options = Cu.cloneInto({ evaluate: !data.origin, events: true, nativeConsole: true, web: data.web }, sandbox);
+        // Xrays hide the log and dispose properties of the sandbox's own function.
+        this.agent = Cu.waiveXrays(make(options));
+        this.listenToConsole();
       }
-      return this.agent(data.text);
+      return name === 'share' ? true : this.agent(data.text);
     }
+    if (name === 'focused') return this.document.hasFocus();
     // Whoever hears the answer knows that the keys before the question were handled.
     if (name === 'typed') return;
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();

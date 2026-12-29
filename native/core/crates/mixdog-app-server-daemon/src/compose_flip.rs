@@ -2840,8 +2840,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // built and watched for the golden bridge.json loading). s3-19: `computer` is the gate (`desktop.computerControl` and a claimed
     // `host.computer`, or a resolvable helper), told by `compose_computer` below whether the helper resolved.
     let computer_host = Arc::new(crate::compose_computer::ComputerHostPresence::new(b.host.clone()));
-    let agent_pages =
-        crate::agent_pages::AgentPages::new(b.outgoing.clone(), b.host.clone(), crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone()));
+    let agent_pages = crate::agent_pages::AgentPages::new(
+        b.outgoing.clone(),
+        b.host.clone(),
+        crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone()),
+        mixdog_core_api::FeedSource::position(&*b.app_feed).epoch,
+    );
     let bridges: Arc<dyn crate::compose_mcp::BridgeFeatures> = Arc::new(crate::compose_mcp::ComputerGatedBridges::new(
         Arc::new(crate::mcp_surface::ToolBridges {
             pages: Some(agent_pages.clone()),
@@ -3541,6 +3545,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             unattended: &unattended,
         },
     );
+    // Tool descriptions are built before the supervisor and its directory are bound.
+    engine.use_agent_pages();
     let (bridge_host, bridge_engine) = (pool_host.clone(), engine.clone()); // `browser/bridge/run` runs over the same host commands and engine
     #[cfg(feature = "test-hooks")]
     let engine_tool_host = pool_host.clone(); // `test/browserEngine/run` runs over the same host commands the `browser` tools are built over
@@ -4697,6 +4703,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             let kept_books = warm_touches.clone();
             let acp_processes: Arc<dyn mixdog_core_session::session::purge::SessionAgentProcesses> =
                 Arc::new(crate::acp_tools::SessionAgents { agents: acp_agents.clone(), config: config.clone() });
+            let deleted_pages = agent_pages.clone();
             let forget_shell_strip = crate::exec::forget_thread_for(&b.exec);
             move |runs| mixdog_core_session::session::SessionDeps {
                 archive: archive.clone(),
@@ -4798,6 +4805,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
                             ],
                             deleted: vec![
                                 Arc::new(move |id: &str| logins.session_deleted(&mixdog_core_api::ids::ThreadId::from(id))),
+                                Arc::new(move |id: &str| deleted_pages.conversation_ended(id)),
                                 Arc::new(move |id: &str| deleted_goals.forget_session(id)),
                                 Arc::new(move |id: &str| {
                                     if let Some(runs) = deleted_runs.get() {
@@ -5148,6 +5156,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // Node's turn preparation applies the route pick held for the turn (`applyPendingRoute`) before it reconciles the settings.
     // The workflow and mode choices a thread made while its last turn ran apply from the next one (`applyPendingSessionSwitches`), after the held route pick and before the settings reconcile.
     let session_switches = Arc::new(mixdog_core_session::session::thread_switches::SessionSwitchAdapter::new(directory.clone(), run_workflow_surface.clone()));
+    let shared_pages = Arc::downgrade(&agent_pages);
+    path.turn_settings.bind_shared_tabs(Box::new(move |thread| shared_pages.upgrade().map_or_else(Vec::new, |pages| pages.shared_tabs(thread.as_str()))));
     path.turn_settings
         .bind(Arc::new(mixdog_core::run_host::route_start::TurnStart {
             route: late_pending_route.clone(),
@@ -6451,6 +6461,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         }),
         archive_stamps.clone(),
     ));
+    let archived_pages = agent_pages.clone();
+    archive_trees.on_archive(move |id| archived_pages.conversation_ended(id));
     let settings_service =
         Arc::new(mixdog_core_session::session::thread_settings::ThreadSettings::new(mixdog_core_session::session::thread_settings::ThreadSettingsParts {
             directory: directory.clone(),

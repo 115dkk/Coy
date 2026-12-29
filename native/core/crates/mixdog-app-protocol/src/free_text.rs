@@ -396,6 +396,11 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     ),
     (
         Kind::Answer,
+        "host/browser/page/share",
+        &["/facts/title", "/facts/fault", "/facts/pendingDialog/message", "/facts/pendingDialog/defaultPrompt", "/facts/dismissedDialog/message"],
+    ),
+    (
+        Kind::Answer,
         "host/browser/page/stop",
         &["/facts/title", "/facts/fault", "/facts/pendingDialog/message", "/facts/pendingDialog/defaultPrompt", "/facts/dismissedDialog/message"],
     ),

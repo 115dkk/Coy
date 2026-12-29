@@ -1916,13 +1916,16 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
     let post = json!({ "url": "https://a.test/new", "pageTitle": "New post", "target": "Post", "reason": "It posts.",
         "formFields": [{ "label": "Text", "value": "Hello" }, { "label": "Tag", "value": "news" }], "remember": { "kinds": ["post"], "session": true } });
     core.conn.server_send(&asks("1", 1, post));
-    let upload = json!({ "url": "https://a.test/up", "files": [{ "name": "b.pdf", "path": "/w/b.pdf", "size": 3, "outside": false }] });
+    let upload = json!({ "url": "https://a.test/up", "files": [{ "name": "b.pdf", "path": "/w/b.pdf", "size": 3, "outside": false }], "shared": true });
     core.conn.server_send(&asks("2", 2, upload));
     core.conn.server_send(&asks("3", 3, json!({ "url": "https://a.test/pay", "target": "Pay", "payment": true })));
     let mut script = asks("4", 4, json!({ "url": "https://a.test/", "target": "fetch('/x')" }));
     script["params"]["action"] = json!("evaluate");
     core.conn.server_send(&script);
-    app.until("the requests", |app| app.requests.len() == 4).await;
+    let mut agrees = asks("5", 5, json!({ "url": "https://a.test/mail", "target": "Delete this draft?", "shared": true }));
+    agrees["params"]["action"] = json!("handle_dialog");
+    core.conn.server_send(&agrees);
+    app.until("the requests", |app| app.requests.len() == 5).await;
     let about = app.requests.iter().map(|request| match &request.kind {
         RequestKind::Tool { tool, target, lasting, .. } => (tool.as_str(), target.as_deref().unwrap_or_default(), *lasting),
         other => panic!("{other:?}"),
@@ -1934,8 +1937,12 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
             ("browser:upload", "https://a.test/up\nb.pdf: /w/b.pdf", None),
             ("browser:pay", "https://a.test/pay\nPay", None),
             ("browser:script", "https://a.test/\nfetch('/x')", None),
+            ("browser:answer", "https://a.test/mail\nDelete this draft?", None),
         ]
     );
+    let why = app.requests.iter().map(|request| request.reason.as_deref()).collect::<Vec<_>>();
+    let theirs = "The agent is about to send this from the tab that you shared.";
+    assert_eq!(why, [Some("It posts."), Some(theirs), None, None, Some("The page asks this, and the agent is about to agree.")]);
     assert_eq!(phone.answer("3", Answer::AllowAlways).await, Err(PhoneError::WrongAnswer), "a payment is allowed one at a time");
     let mut core = core;
     let answering = tokio::spawn(async move { phone.answer("1", Answer::AllowAlways).await });

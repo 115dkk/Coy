@@ -249,6 +249,19 @@ class WordsTest {
     }
 
     @Test
+    fun `what is said of a page is said in the person's language`() {
+        val source = File("../../crates/coy-phone-core/src/requests.rs").readText()
+        val said = Regex("const PAGE_\\w+: &str = \"([A-Z].*)\";").findAll(source).map { it.groupValues[1] }.toList()
+        assertEquals(3, said.size)
+        fun why(phone: String, reason: String) =
+            words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), Asks.Leave("browser:send", "", null), reason, null, 0, null))
+        for (words in said) {
+            assertEquals(words, why("en-rUS", words))
+            for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, words, why(phone, words))
+        }
+    }
+
+    @Test
     fun `what the core asks before sessions are deleted is asked in the person's language`() {
         val source = File("../../../core/crates/mixdog-core-agents/src/setup/mod.rs").readText().replace(Regex("\\\\\n\\s*"), "")
         assertTrue("the core asks it in these words", DELETION_QUESTION.replace("{{days}}", "{days}") in source)

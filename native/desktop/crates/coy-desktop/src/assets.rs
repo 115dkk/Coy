@@ -11,7 +11,7 @@ gpui_kit::assets::icon_assets!(pub ExtraIcons, [
     FileSearch, FolderGit2, FolderPlus, GitFork, Image, ListCollapse, Network, Save, TextWrap, Undo2, Redo2, ScrollText,
     ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, Clock, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
     WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical, CircleArrowUp, ClockArrowUp, ShieldAlert,
-    Pause, Play, ListChecks, CalendarClock, Goal, FileX, Wrench,
+    Pause, Play, ListChecks, CalendarClock, Goal, FileX, Wrench, Share2,
     CircleAlert, CircleDashed, CircleSlash, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestCreate, GitPullRequestDraft,
 ]);
 

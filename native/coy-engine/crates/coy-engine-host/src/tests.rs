@@ -65,7 +65,11 @@ fn host_kind<E: Engine>(shows: Shows, kind: Option<&str>, limits: Limits, engine
         Host::new(start.kind, engine, core, waker, queue, std::env::temp_dir(), limits).run()
     });
     let mut core = accept(&listener);
-    core.take_on();
+    if matches!(kind, Some("agent" | "agentGecko")) {
+        core.claim(false);
+    } else {
+        core.take_on();
+    }
     (Running(Some(host)), core)
 }
 
@@ -758,7 +762,7 @@ fn a_core_that_does_not_take_the_engine_ends_it_with_the_reason() {
 fn a_persons_page_is_gone_to_each_agent_request() {
     let (_host, mut core) = stand_in(LIMITS);
     let page = core.attach(json!({"url":HERE}));
-    for method in &crate::agent::SERVES[1..] {
+    for method in &crate::agent::serves(true)[1..] {
         let reply = core.ask(method, json!({"pageId":page["pageId"],"expect":false}));
         assert_eq!(reply["error"]["code"], -32011, "{method}: {reply}");
     }
@@ -766,3 +770,317 @@ fn a_persons_page_is_gone_to_each_agent_request() {
 
 #[path = "agent/tests.rs"]
 mod pages;
+
+const SHARE: &str = "host/browser/page/share";
+const UNSHARE: &str = "host/browser/page/unshare";
+
+#[test]
+fn sharing_a_tab_does_not_give_it_away() {
+    let (_host, mut core) = stand_in(Limits { pages: 1, ..LIMITS });
+    let page = core.attach(json!({"url":HERE}));
+    let desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    let id = &page["pageId"];
+    for origin in ["http://localhost", "https://localhost:3000", "null", "about:blank", "blob:http://localhost:3000/x"] {
+        assert_eq!(core.ask(SHARE, json!({"pageId":id,"origin":origin}))["error"]["code"], -32011);
+    }
+    let params = json!({"pageId":id,"origin":"http://localhost:3000"});
+    let facts = core.ask(SHARE, params.clone())["result"]["facts"].clone();
+    assert_eq!(facts["url"], HERE);
+    assert_eq!(facts["actor"], "person");
+    assert_eq!(core.ask(ATTACH, json!({"url":HERE}))["error"]["code"], -32603);
+    for method in ["pages/close", "page/eval", "ref/call", "page/navigate"] {
+        let p = json!({"pageId":id,"kind":"url","url":"http://localhost:4000/","expression":"1","expect":{"documentId":facts["documentId"]}});
+        let reply = core.ask(&format!("host/browser/{method}"), p);
+        assert_eq!(reply["error"]["code"], -32000, "{method}");
+        assert!(reply["error"]["message"].as_str().unwrap().ends_with('.'));
+    }
+    let stale = core.ask("host/browser/page/sync", json!({"pageId":id,"expect":{"documentId":"old"}}));
+    assert_eq!(stale["error"]["code"], -32010, "the runner knows by this code that the document is another one");
+    let p = json!({"pageId":id,"asset":"page-geometry"});
+    assert_eq!(core.ask("host/browser/page/eval", p)["result"]["value"]["name"], "page-geometry");
+    let picture = core.ask("host/browser/screenshot", json!({"pageId":id,"format":"png"}));
+    assert_eq!(picture["result"]["width"], 640);
+    for _ in 0..2 {
+        assert_eq!(core.ask(UNSHARE, json!({"pageId":id}))["result"], json!({}));
+        assert_eq!(core.ask("host/browser/snapshot", json!({"pageId":id}))["error"]["code"], -32011);
+    }
+    assert_eq!(core.ask(SHARE, params)["result"]["facts"]["url"], HERE);
+    desktop.say(ToEngine::Close);
+    ended(&mut core, id, "closed");
+    assert_eq!(core.next_count(), 1);
+    assert_eq!(core.next_count(), 0);
+    assert_eq!(core.ask(UNSHARE, json!({"pageId":id}))["result"], json!({}));
+}
+
+fn ended(core: &mut FakeCore, page: &Value, reason: &str) {
+    loop {
+        let frame = core.read();
+        if frame["method"] == "host/browser/page/shareEnded" {
+            assert_eq!(frame["params"], json!({"pageId":page,"reason":reason}));
+            return;
+        }
+        assert!(frame["id"].is_null(), "{frame}");
+    }
+}
+
+#[test]
+fn a_trip_away_and_back_before_the_answer_ends_the_share() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = core.attach(json!({"url":"http://localhost:3000/round-trip"}));
+    let desktop = Desktop::at(&page);
+    desktop.arrives("http://localhost:3000/round-trip");
+    let id = &page["pageId"];
+    let params = json!({"pageId":id,"origin":"http://localhost:3000"});
+    assert_eq!(core.ask(SHARE, params.clone())["result"]["facts"]["pageId"], *id);
+    core.write(json!({"id":"reading","method":"host/browser/page/read","params":{"pageId":id,"kind":"text"}}));
+    ended(&mut core, id, "left");
+    let reply = core.read();
+    assert_eq!(reply["id"], "reading");
+    assert_eq!(reply["error"]["code"], -32011);
+    assert!(reply["error"]["data"].is_null() && reply["result"].is_null());
+    assert_eq!(core.ask("host/browser/page/sync", params.clone())["error"]["code"], -32011);
+    assert_eq!(core.ask(SHARE, params)["result"]["facts"]["pageId"], *id);
+}
+
+#[test]
+fn a_person_interrupts_a_shared_batch_and_leaving_stops_the_next_one() {
+    let (tx, rx) = mpsc::channel();
+    let (_host, mut core) = host(LIMITS, move |_| {
+        let mut engine = StandIn::default();
+        engine.input = Some(tx);
+        engine
+    });
+    let page = core.attach(json!({"url":HERE}));
+    let mut desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    let id = &page["pageId"];
+    for key in [true, false] {
+        let params = json!({"pageId":id,"origin":"http://localhost:3000"});
+        let facts = core.ask(SHARE, params)["result"]["facts"].clone();
+        let steps = json!([{"op":"type","text":"abc","delayMs":500}]);
+        let params = json!({"pageId":id,"steps":steps,"expect":{"documentId":facts["documentId"]}});
+        core.write(json!({"id":"keys","method":"host/browser/input/batch","params":params}));
+        assert!(matches!(rx.recv_timeout(SOON), Ok(InputEvent::KeyDown { .. })));
+        if key {
+            desktop.input(InputEvent::KeyDown { key: "X".into(), text: None, modifiers: 0 });
+            let mut held = false;
+            loop {
+                let frame = core.read();
+                if frame["method"] == "host/browser/userInput" {
+                    held = frame["params"]["held"] == true;
+                }
+                if frame["id"] == "keys" {
+                    assert!(held);
+                    assert_eq!(frame["result"]["outcome"], "userInput");
+                    break;
+                }
+            }
+            assert_eq!(core.ask(UNSHARE, json!({"pageId":id}))["result"], json!({}));
+            rx.try_iter().for_each(drop);
+        } else {
+            desktop.say(ToEngine::Navigate { url: "http://localhost:3001/".into() });
+            ended(&mut core, id, "left");
+            let answer = core.read();
+            assert_eq!(answer["id"], "keys");
+            assert_eq!(answer["error"]["code"], -32011);
+            desktop.arrives("http://localhost:3001/");
+            assert!(rx.try_iter().all(|event| !matches!(event, InputEvent::KeyDown { .. })));
+        }
+    }
+}
+
+fn recording() -> (Running, FakeCore, mpsc::Receiver<InputEvent>) {
+    let (tx, rx) = mpsc::channel();
+    let (host, core) = host(LIMITS, move |_| {
+        let mut engine = StandIn::default();
+        engine.input = Some(tx);
+        engine
+    });
+    (host, core, rx)
+}
+
+fn share(core: &mut FakeCore, page: &Value) -> Value {
+    let answer = core.ask(SHARE, json!({"pageId":page["pageId"],"origin":"http://localhost:3000"}));
+    assert!(answer["error"].is_null(), "{answer}");
+    answer["result"]["facts"].clone()
+}
+
+fn hold_button(core: &mut FakeCore, facts: &Value, rx: &mpsc::Receiver<InputEvent>) {
+    let steps = json!([{"op":"pointer","kind":"down","x":10,"y":12},{"op":"type","text":"ab","delayMs":1500}]);
+    let params = json!({"pageId":facts["pageId"],"steps":steps,"expect":{"documentId":facts["documentId"]}});
+    core.write(json!({"id":"batch","method":"host/browser/input/batch","params":params}));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(InputEvent::PointerDown { .. })));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(InputEvent::KeyDown { .. })));
+}
+
+#[test]
+fn unsharing_releases_the_key_and_button_before_answering() {
+    let (_host, mut core, rx) = recording();
+    let page = core.attach(json!({"url":HERE}));
+    let desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    let facts = share(&mut core, &page);
+    hold_button(&mut core, &facts, &rx);
+    core.write(json!({"id":"end","method":UNSHARE,"params":{"pageId":page["pageId"]}}));
+    loop {
+        let answer = core.read();
+        if answer["id"] == "batch" {
+            assert_eq!(answer["error"]["code"], -32011);
+            break;
+        }
+    }
+    assert!(matches!(rx.try_recv(), Ok(InputEvent::KeyUp { key, .. }) if key == "a"));
+    assert!(matches!(rx.try_recv(), Ok(InputEvent::PointerUp { button: 0, .. })));
+}
+
+#[test]
+fn another_tabs_key_arrives_after_the_batch_releases_everything() {
+    use InputEvent::*;
+    let (_host, mut core, rx) = recording();
+    let page = core.attach(json!({"url":HERE}));
+    let desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    let mut other = Desktop::at(&core.attach(json!({"url":HERE})));
+    other.arrives(HERE);
+    let facts = share(&mut core, &page);
+    hold_button(&mut core, &facts, &rx);
+    other.input(KeyDown { key: "p".into(), text: Some("p".into()), modifiers: 0 });
+    assert!(matches!(rx.recv_timeout(SOON), Ok(KeyUp { key,.. }) if key == "a"));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(PointerUp { button: 0, .. })));
+    assert!(matches!(rx.recv_timeout(SOON), Ok(KeyDown { key,.. }) if key == "p"));
+    loop {
+        let frame = core.read();
+        if frame["id"] == "batch" {
+            assert_eq!(frame["error"]["code"], -32000);
+            assert_eq!(frame["error"]["message"], "The person is typing in another tab. Try this again in a moment.");
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_question_already_open_when_shared_waits_for_the_person_alone() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = core.attach(json!({"url":HERE}));
+    let mut desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    desktop.press(Button::Dialog);
+    let id = desktop.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    let facts = share(&mut core, &page);
+    assert_eq!(facts["pendingDialog"]["message"], "The page asks for the 1. time.");
+    assert_eq!(facts["pendingDialog"]["askedPerson"], true);
+    for method in ["page/dialog/answer", "page/sync", "page/stop", "snapshot", "input/batch"] {
+        let p = json!({"pageId":page["pageId"],"accept":true,"expect":{"documentId":facts["documentId"]},"stopOnDialog":false});
+        let reply = core.ask(&format!("host/browser/{method}"), p);
+        assert_eq!(reply["error"]["code"], -32000, "{reply}");
+        let why = if method == "page/dialog/answer" {
+            "The person was asked this. Only they can answer it."
+        } else {
+            "The page asks the person a question. Go on when they have answered it."
+        };
+        assert_eq!(reply["error"]["message"], why);
+    }
+    desktop.say(ToEngine::Answer { id, accept: false, text: None });
+    loop {
+        let frame = core.read();
+        if frame["method"] == "host/browser/page/facts" && frame["params"]["facts"]["pendingDialog"].is_null() {
+            break;
+        }
+    }
+    let reply = core.ask("host/browser/page/sync", json!({"pageId":page["pageId"]}));
+    assert!(reply["result"]["facts"]["pendingDialog"].is_null() && reply["error"].is_null());
+    // What the agent has brought up is its own to answer, until the person begins to. For a second the page is still in their hands.
+    thread::sleep(Duration::from_millis(1050));
+    let at = button(BUTTONS.iter().position(|(button, _)| *button == Button::Dialog).unwrap());
+    let steps = json!([{"op":"pointer","kind":"click","x":at[0] + 3.,"y":at[1] + 3.}]);
+    let p = json!({"pageId":page["pageId"],"steps":steps,"expect":{"documentId":facts["documentId"]}});
+    let result = core.ask("host/browser/input/batch", p)["result"].clone();
+    assert_eq!((&result["outcome"], &result["facts"]["pendingDialog"]["askedPerson"]), (&json!("dialog"), &Value::Null), "{result}");
+    let id = desktop.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    desktop.input(InputEvent::DialogEdit { id });
+    loop {
+        let frame = core.read();
+        if frame["params"]["facts"]["pendingDialog"]["askedPerson"] == true {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_blank_in_a_field_is_an_edit() {
+    let (_host, mut core, _rx) = recording();
+    let page = core.attach(json!({"url":HERE}));
+    let mut desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    desktop.click(FIELD);
+    desktop.hears(|message| matches!(message, ToDesktop::Caret { .. }).then_some(()));
+    desktop.input(InputEvent::KeyDown { key: "space".into(), text: Some(" ".into()), modifiers: 0 });
+    let facts = share(&mut core, &page);
+    thread::sleep(Duration::from_millis(1050));
+    let p = json!({"pageId":page["pageId"],"kind":"reload","wait":false,"expect":{"documentId":facts["documentId"]}});
+    let reply = core.ask("host/browser/page/navigate", p);
+    assert_eq!(reply["error"]["message"], "The person has typed something on this page. Ask them before you leave it.");
+}
+
+#[test]
+fn sharing_does_not_give_away_history_or_discard_the_persons_edits() {
+    let (_host, mut core, rx) = recording();
+    let page = core.attach(json!({"url":HERE}));
+    let mut desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    // To scroll and to submit is no loss when the page goes.
+    for key in ["ArrowDown", "PageDown", "Enter", " "] {
+        let text = (key.len() == 1).then(|| key.to_owned());
+        desktop.input(InputEvent::KeyDown { key: key.into(), text, modifiers: 0 });
+        assert!(matches!(rx.recv_timeout(SOON), Ok(InputEvent::KeyDown { .. })));
+    }
+    let facts = share(&mut core, &page);
+    thread::sleep(Duration::from_millis(1050));
+    let p = json!({"pageId":page["pageId"],"kind":"reload","wait":false,"expect":{"documentId":facts["documentId"]}});
+    let reply = core.ask("host/browser/page/navigate", p);
+    assert!(reply["error"].is_null(), "{reply}");
+    core.ask(UNSHARE, json!({"pageId":page["pageId"]}));
+    desktop.input(InputEvent::ImeCommit { text: "한".into() });
+    assert!(matches!(rx.recv_timeout(SOON), Ok(InputEvent::ImeCommit { .. })));
+    let facts = share(&mut core, &page);
+    for kind in ["reload", "url", "back", "forward"] {
+        let p = json!({"pageId":page["pageId"],"kind":kind,"url":HERE,"wait":false,"expect":{"documentId":facts["documentId"]}});
+        let reply = core.ask("host/browser/page/navigate", p);
+        let why = if matches!(kind, "back" | "forward") {
+            "Go to an address of this site instead."
+        } else {
+            "The person has typed something on this page. Ask them before you leave it."
+        };
+        assert_eq!(reply["error"]["message"], why, "{kind}");
+        assert_eq!(reply["error"]["code"], -32000);
+    }
+    let next = "http://localhost:3000/fresh";
+    desktop.say(ToEngine::Navigate { url: next.into() });
+    desktop.arrives(next);
+    thread::sleep(Duration::from_millis(1050));
+    let doc = core.ask("host/browser/page/sync", json!({"pageId":page["pageId"]}))["result"]["facts"]["documentId"].clone();
+    let p = json!({"pageId":page["pageId"],"kind":"reload","wait":false,"expect":{"documentId":doc}});
+    let reply = core.ask("host/browser/page/navigate", p);
+    assert!(reply["error"].is_null(), "{reply}");
+}
+
+#[test]
+fn an_agent_can_dismiss_the_question_its_click_opened_in_a_shared_tab() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let page = core.attach(json!({"url":HERE}));
+    let desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    let facts = share(&mut core, &page);
+    let [x, y, ..] = button(BUTTONS.iter().position(|(button, _)| *button == Button::Dialog).unwrap());
+    let steps = json!([{"op":"pointer","kind":"click","x":x+3.,"y":y+3.}]);
+    let expect = json!({"documentId":facts["documentId"]});
+    let params = json!({"pageId":page["pageId"],"expect":expect,"steps":steps});
+    let result = core.ask("host/browser/input/batch", params);
+    assert_eq!(result["result"]["outcome"], "dialog", "{result}");
+    let id = desktop.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    let params = json!({"pageId":page["pageId"],"expect":expect,"accept":false});
+    let answer = core.ask("host/browser/page/dialog/answer", params);
+    assert_eq!(answer["result"]["answered"], true, "{answer}");
+    desktop.hears(|m| matches!(m,ToDesktop::DialogGone{id:gone} if *gone == id).then_some(()));
+}

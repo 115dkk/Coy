@@ -3,6 +3,55 @@
 use super::*;
 
 #[tokio::test(start_paused = true)]
+async fn shared_tab_withdrawn_card_is_resolved_before_the_turn_ends() {
+    let rig = Rig::new();
+    let close = Arc::new(tokio::sync::Notify::new());
+    let signal = close.clone();
+    rig.set_script(Arc::new(move |run| {
+        let signal = signal.clone();
+        Box::pin(async move {
+            run.port.input_durable().await.unwrap();
+            let ask = ApprovalAsk {
+                kind: ApprovalKind::Browser,
+                call_id: None,
+                tool: Some("browser".into()),
+                action_kind: None,
+                reason: None,
+                payload: json!({"action":"click","request":{"shared":true}}),
+                remember: Vec::new(),
+                expires_after: None,
+            };
+            tokio::select! {
+                _ = run.port.request(ask) => panic!("nobody answered"),
+                _ = signal.notified() => {}
+            }
+            signal.notified().await;
+            RunOutcome::Completed(Default::default())
+        })
+    }));
+    let directory = SessionDirectory::new(rig.deps());
+    let handle = start_thread(&directory).await;
+    turn(&handle, "send", "op-1").await;
+    let id = eventually_on!(&[&handle.cell.stepped], || rig.sink.events().into_iter().find_map(|event| match event {
+        ServerRequestEvent::Published(request) => Some(request.id),
+        _ => None,
+    }))
+    .await;
+    close.notify_one();
+    eventually_on!(&[&handle.cell.stepped], || rig
+        .sink
+        .events()
+        .iter()
+        .any(|event| matches!(event,
+        ServerRequestEvent::Resolved(done,_) if done == &id))
+        .then_some(()))
+    .await;
+    assert!(!idle(&handle));
+    close.notify_one();
+    eventually_on!(&[&handle.cell.stepped], || idle(&handle).then_some(())).await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_turn_publishes_its_rows_in_order_after_they_are_durable() {
     let (rig, _directory, handle) = echo_thread().await;
 

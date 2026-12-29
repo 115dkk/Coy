@@ -60,8 +60,17 @@ pub fn resubmit(message: &Value, header: &Header, prior: &[Value], current: Opti
     let Some(notice) = listing::notice(header, &held, current) else { return Ok((message.clone(), revisions)) };
     let net = listing::notice(header, prior, current);
 
-    let mut meta: Map<String, Value> = message.get("meta").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut resent = append(message, &notice.content)?;
+    let meta = resent["meta"].as_object_mut().expect("appending a reminder makes its metadata");
     meta.shift_remove("agentListing");
+    if let Some(net) = net {
+        meta.insert("agentListing".into(), net.meta);
+    }
+    Ok((resent, revisions))
+}
+
+pub(super) fn append(message: &Value, block: &str) -> Result<Value, String> {
+    let mut meta: Map<String, Value> = message.get("meta").and_then(Value::as_object).cloned().unwrap_or_default();
     let content = message.get("content").ok_or_else(|| "the retained message has no content".to_owned())?;
     // `owned` is read off the stripped message's meta: an intact context comes off it, so the message's own prefix and
     // suffix are put back around the stripped content; a stale one stays in the meta, so nothing is owned.
@@ -74,18 +83,15 @@ pub fn resubmit(message: &Value, header: &Header, prior: &[Value], current: Opti
         }
         None => (content.clone(), String::new(), String::new()),
     };
-    let suffix = format!("{owned_suffix}\n\n{}", notice.content);
+    let suffix = format!("{owned_suffix}\n\n{block}");
     let content = match inner {
         Value::String(text) => Value::String(format!("{prefix}{text}{suffix}")),
         Value::Array(parts) => Value::Array(text_block(&prefix).into_iter().chain(parts).chain(text_block(&suffix)).collect()),
         other => Value::String(format!("{prefix}{}{suffix}", mixdog_js::value_to_string(&other))),
     };
-    if let Some(net) = net {
-        meta.insert("agentListing".into(), net.meta);
-    }
     meta.insert("runtimeUserContext".into(), json!({ "prefix": prefix, "suffix": suffix }));
     let mut resent = message.clone();
     resent["content"] = content;
     resent["meta"] = Value::Object(meta);
-    Ok((resent, revisions))
+    Ok(resent)
 }

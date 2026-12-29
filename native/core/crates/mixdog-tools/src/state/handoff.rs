@@ -255,6 +255,7 @@ fn parse_visible_position(tab: &str) -> Option<usize> {
 }
 
 enum ParsedTabKind<'a> {
+    Shared,
     Visible(usize),
     Named(&'a str),
 }
@@ -286,6 +287,9 @@ fn parse_tab_list_line(line: &str) -> Option<ParsedTabLine<'_>> {
         return None;
     }
     let page_id = page_id.to_ascii_lowercase();
+    if after.starts_with("(shared by the person): ") {
+        return Some(ParsedTabLine { page_id, kind: ParsedTabKind::Shared });
+    }
     if let Some(vis) = after.strip_prefix("[v") {
         let (digits, tail) = vis.split_once(']')?;
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {

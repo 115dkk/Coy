@@ -30,6 +30,7 @@
   const take = bind(Array.prototype.slice);
   const get = bind(WeakTable.prototype.get);
   const put = bind(WeakTable.prototype.set);
+  const drop = bind(WeakTable.prototype.delete);
   const lower = bind(str.prototype.toLowerCase);
   const slice = bind(str.prototype.slice);
   const trim = bind(str.prototype.trim);
@@ -42,7 +43,27 @@
   const own = bind(Object.prototype.hasOwnProperty);
   const invoke = Reflect.apply;
   const then = bind(window.Promise.prototype.then);
-  const listen = bind(EventTarget.prototype.addEventListener);
+  const add = bind(EventTarget.prototype.addEventListener);
+  const remove = bind(EventTarget.prototype.removeEventListener);
+  const disconnect = MutationObserver && bind(MutationObserver.prototype.disconnect);
+  // What ends with the share: of the whole page, and of each document and shadow tree in it, which can be gone long before.
+  const ends = !allowed && options?.events === true;
+  const cleanup = [];
+  let kept = [];
+  let disposed = false;
+  function listen(target, name, handler, capture = false, list = cleanup) {
+    add(target, name, handler, capture);
+    if (ends) push(list, () => remove(target, name, handler, capture));
+  }
+  function end(list) {
+    while (list.length) {
+      try {
+        pop(list)();
+      } catch {
+        // A frame may no longer have a window.
+      }
+    }
+  }
   const dispatch = bind(EventTarget.prototype.dispatchEvent);
   const observe = MutationObserver && bind(MutationObserver.prototype.observe);
   const records = MutationObserver && bind(MutationObserver.prototype.takeRecords);
@@ -336,7 +357,8 @@
     if (!get(marked, el)) return;
     const card = get(cardCodes, el);
     const word = card && test(/^\d{3,4}$/, raw);
-    if (word) rememberValue(el, raw, true);
+    // A field filled before sharing may disappear before the first request, without another input event.
+    if (word || (!allowed && options?.events && raw)) rememberValue(el, raw, !!word);
     protect(raw, word);
     if (el.isContentEditable) protect(el.textContent);
     if (tag(el) === 'select') {
@@ -408,22 +430,25 @@
   function watch(root) {
     const doc = root.ownerDocument || root;
     let state = get(pages, doc);
+    let observer = get(watchers, root);
+    const list = [];
+    if (ends && !observer) push(kept, { root, list });
     if (!state) {
       state = { id: `f${++nextPage}`, version: 0, dom: 0, scroll: 0 };
       put(pages, doc, state);
-      listen(doc.defaultView, 'resize', () => change(state, false));
-      listen(doc, 'pointerdown', () => state.version++, true);
-      listen(doc, 'keydown', () => state.version++, true);
+      listen(doc.defaultView, 'resize', () => change(state, false), false, list);
+      listen(doc, 'pointerdown', () => state.version++, true, list);
+      listen(doc, 'keydown', () => state.version++, true, list);
     }
-    let observer = get(watchers, root);
     if (!observer) {
       if (root !== document) change(state, true);
       observer = MutationObserver ? new MutationObserver((batch) => changes(state, batch)) : {};
       if (observe) observe(observer, root, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true });
+      if (ends && disconnect) push(list, () => disconnect(observer));
       put(watchers, root, observer);
-      listen(root, 'load', discover, true);
-      listen(root, 'focusin', discover, true);
-      listen(root, 'scroll', (event) => scroll(state, event.target), true);
+      listen(root, 'load', discover, true, list);
+      listen(root, 'focusin', discover, true, list);
+      listen(root, 'scroll', (event) => scroll(state, event.target), true, list);
       const edited = (event) => {
         if (event.target?.nodeType === 1 && matches(event.target, fields)) {
           if (matches(event.target, 'input[maxlength="1"]')) splitCodes(root);
@@ -432,8 +457,8 @@
         }
         change(state, true);
       };
-      listen(root, 'input', edited, true);
-      listen(root, 'change', edited, true);
+      listen(root, 'input', edited, true, list);
+      listen(root, 'change', edited, true, list);
     }
     if (records) changes(state, records(observer));
     return state;
@@ -471,6 +496,20 @@
       const hasLabels = controls.length > 0 && all(root, 'label').length > 0;
       for (let j = 0; j < controls.length; j++) classify(controls[j], hasLabels);
     }
+    if (ends) {
+      const here = [];
+      for (let i = 0; i < kept.length; i++) {
+        const { root, list } = kept[i];
+        if (index(roots, root) >= 0) {
+          push(here, kept[i]);
+          continue;
+        }
+        end(list);
+        drop(watchers, root);
+        if (root.nodeType === 9) drop(pages, root);
+      }
+      kept = here;
+    }
     return { roots, docs, cross };
   }
   function observePage(page) {
@@ -482,14 +521,14 @@
     return { revision, observation: join(parts, '|') };
   }
   let render = 0;
-  let scheduled = false;
+  let scheduled = null;
+  const cancel = window.cancelAnimationFrame?.bind(window);
   const frame = window.requestAnimationFrame?.bind(window);
   function quiet(page) {
-    if (options?.events && !scheduled && frame) {
-      scheduled = true;
-      frame(() => {
+    if (options?.events && scheduled === null && frame) {
+      scheduled = frame(() => {
         render++;
-        scheduled = false;
+        scheduled = null;
       });
     }
     let pendingFonts = 0;
@@ -1909,16 +1948,18 @@
   let events = [];
   if (options?.events) {
     const log = (kind, text) => {
-      if (events.length < 32 && typeof text === 'string') push(events, { kind, text: cut(text, 1024) });
+      if (!disposed && events.length < 32 && typeof text === 'string') push(events, { kind, text: cut(text, 1024) });
     };
     listen(window, 'error', (event) => log('exception', event.message));
     listen(window, 'unhandledrejection', (event) => log('exception', typeof event.reason === 'string' ? event.reason : 'Unhandled rejection'));
-    const console = window.console;
+    if (options.nativeConsole) agent.log = (kind, text) => log(kind === 'warn' ? 'warning' : kind, text);
+    const console = options.nativeConsole ? null : window.console;
     for (const kind of ['log', 'info', 'debug', 'warn', 'error']) {
       const original = console?.[kind];
       if (typeof original !== 'function') continue;
       try {
-        console[kind] = (...args) => {
+        const wrapper = (...args) => {
+          if (disposed) return invoke(original, console, args);
           const words = [];
           for (let i = 0; i < min(10, args.length); i++) {
             const item = args[i];
@@ -1927,13 +1968,35 @@
           log(kind === 'warn' ? 'warning' : kind, join(words, ' '));
           return invoke(original, console, args);
         };
+        console[kind] = wrapper;
+        if (!allowed) push(cleanup, () => {
+          if (console[kind] === wrapper) console[kind] = original;
+        });
       } catch {
         // A page may have frozen its console.
       }
     }
   }
-  collect();
-  return function agent(text) {
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    current = '';
+    refs = create(null);
+    recent = [];
+    events = [];
+    if (scheduled !== null) cancel?.(scheduled);
+    for (let i = 0; i < kept.length; i++) end(kept[i].list);
+    kept = [];
+    end(cleanup);
+  }
+  try {
+    collect();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  function agent(text) {
+    if (disposed) return '{"no":"gone","why":"Sharing ended"}';
     try {
       secrets = take(recent);
       credential = false;
@@ -1967,5 +2030,7 @@
     } finally {
       secrets = undefined;
     }
-  };
+  }
+  if (!allowed && options?.events) agent.dispose = dispose;
+  return agent;
 } /* biome-ignore format: The host can append the call directly. */)

@@ -1482,6 +1482,17 @@
           "description": "The page as its engine knows it. A desktop attaches to it, and closes it by this name.",
           "type": "string"
         },
+        "shared": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserPageShare"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only on a person's tab. Both thread ids then name the conversation."
+        },
         "tabId": {
           "description": "The tab, which stays the same when its page goes from one engine to another.",
           "type": "string"
@@ -1766,6 +1777,18 @@
       ],
       "type": "object"
     },
+    "BrowserPageShare": {
+      "description": "The site the person shared. Leaving it ends the share, even if the page comes back.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin"
+      ],
+      "type": "object"
+    },
     "BrowserProfile": {
       "enum": [
         "agent"
@@ -1895,6 +1918,49 @@
           "type": "string"
         }
       ]
+    },
+    "BrowserSurfaceShareParams": {
+      "description": "`browser/surface/share`: the desktop that last attached this page lends it to one conversation or takes it back.",
+      "properties": {
+        "engine": {
+          "$ref": "#/definitions/BrowserSurfaceEngine"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "origin": {
+          "description": "The origin that the person saw when they shared it. The page may have gone on since, and the core hears of no page of a person's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "engine",
+        "on",
+        "pageId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "BrowserSurfaceShareResult": {
+      "description": "Whether the page is shared after the request.",
+      "properties": {
+        "shared": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "shared"
+      ],
+      "type": "object"
     },
     "BrowserTestRunImage": {
       "properties": {
@@ -32419,6 +32485,14 @@
       },
       "result": {
         "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "browser/surface/share": {
+      "params": {
+        "$ref": "#/definitions/BrowserSurfaceShareParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserSurfaceShareResult"
       }
     },
     "browser/webrtcSignal": {

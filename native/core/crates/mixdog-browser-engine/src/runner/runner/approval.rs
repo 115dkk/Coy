@@ -97,6 +97,7 @@ pub(super) fn step_facts(step: &Value, fallback: &str) -> StepFacts {
     let sensitive = value_sensitive || step.get("sensitive") == Some(&Value::Bool(true));
     StepFacts {
         personal: false,
+        shared: false,
         script: text("script"),
         action: mixdog_js::js_to_lowercase(mixdog_js::js_trim(&text("action"))),
         submit: step.get("submit") == Some(&Value::Bool(true)),
@@ -763,9 +764,10 @@ impl Inner {
         let identity = page.map_or_else(|| session.to_owned(), |page| page.page_facts().document_id);
         let mut approval = approval_command(thread, command, &identity);
 
-        if self.agent_pages.load(Ordering::Relaxed) && crate::approval::requester::own_bot_of_session(session).is_empty() {
+        if page.is_some_and(|p| p.shared) || (self.agent_pages.load(Ordering::Relaxed) && crate::approval::requester::own_bot_of_session(session).is_empty()) {
             for step in std::iter::once(&mut approval.step).chain(&mut approval.steps).chain(&mut approval.fields) {
                 step.personal = true;
+                step.shared = page.is_some_and(|p| p.shared);
             }
             if approval.step.action == "evaluate" {
                 approval.step.script = self.ports.secrets.redact(session, &approval.step.script);
@@ -791,7 +793,10 @@ impl Inner {
             approval.step.dom.clone_from(&approval.fields.last().unwrap().dom);
         }
         let is_sequence = approval.step.action == "sequence" && !approval.steps.is_empty();
-        let Some(asked) = plan(&self.ports.approval_policy, &approval)? else {
+        let question = shared::question(page, command).map_err(|reason| RunError::Failed(reason.into()))?;
+        // A dialog can commit a change even though the command has no submit control to inspect.
+        let confirm = question.as_ref().map(|_| ActionPolicy::new("handle_dialog", "", true, crate::actions::registry::is_action));
+        let Some(asked) = plan(confirm.as_ref().unwrap_or(&self.ports.approval_policy), &approval)? else {
             if is_sequence {
                 apply_recovered_sequence_refs(command, recovery.as_deref());
             }
@@ -905,7 +910,7 @@ impl Inner {
             None => (String::new(), session.to_owned(), String::new(), None, String::new(), false, Vec::new()),
         };
         let command_json = command.to_string();
-        let ask: BrowserApprovalAsk = classify(
+        let mut ask: BrowserApprovalAsk = classify(
             &card_plan,
             &card_approval,
             TargetFacts {
@@ -924,15 +929,35 @@ impl Inner {
                 element_keys: card_bound_keys,
             },
         );
+        if let (Some(page), Some(dialog)) = (page, &question) {
+            ask.prompt.target = shared::target(page, dialog, command);
+            ask.prompt.details.clone_from(&ask.prompt.target);
+        }
         let binding = ask.binding.clone();
         // The command's clock stands still while the person is asked: the time they take is not the page's slowness.
         let waiting = user_wait.begin();
-        let answered = Scope::new().cancel(cancel.token()).run(self.ports.approvals.ask(ask.prompt)).await;
+        // Closing a page withdraws its card, but must not mask a lost connection during dispatch.
+        let ask = Scope::new().cancel(cancel.token()).run(self.ports.approvals.ask(ask.prompt));
+        let answered = if let Some(page) = page {
+            tokio::select! {
+                biased;
+                _ = page.slot.closed.cancelled() => {
+                    let reason = if page.shared { shared::NOT_OPEN } else { PAGE_CLOSED_WAITING };
+                    return Err(RunError::Failed(reason.into()));
+                }
+                answer = ask => answer,
+            }
+        } else {
+            ask.await
+        };
         drop(waiting);
         let answer: ApprovalAnswer = match answered {
             Scoped::Done(answer) => answer.map_err(RunError::Tool)?,
             Scoped::Cancelled | Scoped::DeadlineExceeded => return Err(RunError::Cancelled(cancel.reason())),
         };
+        if question != shared::question(page, command).map_err(|reason| RunError::Failed(reason.into()))? {
+            return Err(ApprovalError::TargetChanged.into());
+        }
         let current: &Value = command;
         match page {
             Some(page) => {

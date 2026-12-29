@@ -580,6 +580,9 @@ impl PageCtx {
     /// What a page held by a dialog answers to an action that needs the page: input would queue behind the dialog and replay
     /// after handle_dialog.
     pub(super) fn dialog_block(&self, action: Action) -> Option<ToolReply> {
+        if self.shared && action != Action::HandleDialog && self.page_facts().pending_dialog.is_some_and(|d| d.asked_person == Some(true)) {
+            return Some(ToolReply::text("The page asks the person a question. Go on when they have answered it."));
+        }
         if DIALOG_TOLERANT_ACTIONS.contains(&action.name()) {
             return None;
         }

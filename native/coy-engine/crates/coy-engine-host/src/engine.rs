@@ -41,6 +41,10 @@ pub trait Engine {
 
 /// One page. Dropping it closes it. What it has to say it says to the [`Tell`] it was opened with.
 pub trait Page {
+    /// The document is already open when sharing starts. On None, discard all state of this share.
+    fn sharing(&mut self, _origin: Option<&str>) {}
+    /// Temporarily prepare a hidden tab for painting or trusted input. Restore it when the work ends.
+    fn working(&mut self, _on: bool, _input: bool) {}
     /// The answer comes by Tell::told, even if the document has gone away.
     fn ask(&mut self, id: u64, script: crate::Ask);
     /// Only for an address that this engine shows.
@@ -166,8 +170,13 @@ struct Told {
     /// By this every address is judged.
     shows: Shows,
     script: Option<crate::agent::script::Script>,
+    shared: RefCell<Option<crate::agent::script::Script>>,
+    top: RefCell<Option<String>>,
+    left: Cell<bool>,
+    serial: Cell<u64>,
     answers: RefCell<Vec<(u64, Result<String, String>)>>,
     document: Cell<u64>,
+    edited: Cell<bool>,
     load: Cell<u64>,
     desktop: Cell<bool>,
     agent_input: Cell<bool>,
@@ -188,6 +197,42 @@ impl Tell {
         Ok(Self(Rc::new(Told { shows, script: Some(crate::agent::script::Script::new(shows == Shows::Web)?), ..Told::default() })))
     }
 
+    /// The engine reports each top document separately. Facts can be coalesced, but leaving and coming back cannot.
+    pub fn top(&self, url: Option<&Url>) {
+        let origin = url.filter(|url| matches!(url.scheme(), "http" | "https")).map(|url| url.origin().ascii_serialization());
+        if self.0.shared.borrow().as_ref().is_some_and(|s| s.origin != origin) {
+            self.0.left.set(true);
+        }
+        self.0.top.replace(origin);
+    }
+    pub(crate) fn left(&self) -> bool {
+        self.0.left.get()
+    }
+    pub(crate) fn share(&self, origin: &str) -> bool {
+        if self.0.script.is_some() || self.0.top.borrow().as_deref() != Some(origin) {
+            return false;
+        }
+        let Ok(mut script) = crate::agent::script::Script::new(self.0.shows == Shows::Web) else { return false };
+        script.origin = Some(origin.into());
+        self.0.shared.replace(Some(script));
+        true
+    }
+    pub(crate) fn unshare(&self) {
+        self.0.shared.take();
+        self.0.left.set(false);
+        self.0.answers.take();
+    }
+    pub(crate) fn serial(&self) -> u64 {
+        let id = self.0.serial.get() + 1;
+        self.0.serial.set(id);
+        id
+    }
+    pub fn shared_script(&self, start: bool) -> Option<String> {
+        self.0.shared.borrow().as_ref().map(|s| if start { s.start() } else { s.end() })
+    }
+    pub fn shared_web(&self) -> Option<bool> {
+        self.0.shared.borrow().as_ref().map(|_| self.0.shows == Shows::Web)
+    }
     pub fn installation(&self) -> Option<String> {
         self.0.script.as_ref().map(|s| s.install())
     }
@@ -204,9 +249,12 @@ impl Tell {
         self.0.desktop.set(on);
     }
     pub(crate) fn script(&self, request: &serde_json::Value) -> crate::Ask {
-        self.0.script.as_ref().expect("only agents ask").ask(request)
+        self.0.script.as_ref().or(self.0.shared.borrow().as_ref()).expect("only agents ask").ask(request)
     }
     pub fn told(&self, id: u64, answer: Result<String, String>) {
+        if self.0.script.is_none() && self.0.shared.borrow().is_none() {
+            return;
+        }
         let mut answers = self.0.answers.borrow_mut();
         if answers.len() < 16 {
             answers.push((id, answer));
@@ -216,9 +264,20 @@ impl Tell {
         self.0.answers.take()
     }
 
+    pub(crate) fn edited(&self) -> bool {
+        self.0.edited.get()
+    }
+    pub(crate) fn mark_edit(&self) {
+        self.0.edited.set(true);
+    }
+
     /// A history push can leave even the address unchanged.
     pub fn document(&self, loaded: bool) {
-        if self.0.script.is_none() {
+        // The person may start sharing after they have already filled in the form.
+        if loaded {
+            self.0.edited.set(false);
+        }
+        if self.0.script.is_none() && self.0.shared.borrow().is_none() {
             return;
         }
         self.0.document.set(self.0.document.get() + 1);
@@ -236,6 +295,19 @@ impl Tell {
         let mut facts = self.0.facts.borrow_mut();
         let before = facts.clone();
         change(&mut facts);
+        if facts.missing.is_some() {
+            self.top(None);
+        } else if facts.url != before.url
+            && self
+                .0
+                .shared
+                .borrow()
+                .as_ref()
+                .and_then(|s| s.origin.as_deref())
+                .is_some_and(|origin| !crate::agent::same_origin(&serde_json::json!(facts.url), origin))
+        {
+            self.0.left.set(true);
+        }
         shorten(&mut facts.title, LONGEST_TITLE);
         shorten_address(&mut facts.url);
         self.0.changed.set(self.0.changed.get() || *facts != before);
@@ -338,6 +410,7 @@ impl Tell {
 
     /// The page has died.
     pub fn failed(&self, why: &str) {
+        self.top(None);
         let url = self.0.facts.borrow().url.clone();
         self.say(ToDesktop::Failed { url, why: why.into() });
     }

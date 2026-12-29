@@ -1492,6 +1492,37 @@
         }
       ]
     },
+    "BrowserSurfaceShareParams": {
+      "description": "`browser/surface/share`: the desktop that last attached this page lends it to one conversation or takes it back.",
+      "properties": {
+        "engine": {
+          "$ref": "#/definitions/BrowserSurfaceEngine"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "origin": {
+          "description": "The origin that the person saw when they shared it. The page may have gone on since, and the core hears of no page of a person's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "engine",
+        "on",
+        "pageId",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "BrowserTestTool": {
       "enum": [
         "browser",
@@ -32902,7 +32933,7 @@
       "type": "object"
     },
     {
-      "description": "Close one agent tab, not a person's tab.",
+      "description": "Close one agent tab, or stop sharing a person's tab.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"
@@ -32938,6 +32969,29 @@
         },
         "params": {
           "$ref": "#/definitions/BrowserSurfaceAttachParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Share a person's tab with one conversation, or take it back without closing it.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/surface/share"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSurfaceShareParams"
         }
       },
       "required": [

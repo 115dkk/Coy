@@ -371,6 +371,7 @@ enum class Action(val tools: Set<String>, val noun: Int) {
     PageUpload(setOf("browser:upload"), R.string.page_upload),
     PagePay(setOf("browser:pay"), R.string.page_pay),
     PageScript(setOf("browser:script"), R.string.page_script),
+    PageAnswer(setOf("browser:answer"), R.string.page_answer),
     ;
 
     companion object {

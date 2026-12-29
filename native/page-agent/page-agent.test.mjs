@@ -304,8 +304,7 @@ test('an engine without an editor for rich text says so and touches nothing', as
       else assert.equal(answer.error, undefined);
     }
     assert.equal(await js('document.title'), engine === 'plain' ? '' : 'div');
-    for (const name of ['Plain', 'Area'])
-      assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
+    for (const name of ['Plain', 'Area']) assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
   }
 });
 
@@ -831,4 +830,82 @@ test('a label still protects input between requests', async () => {
   await js(`const field = document.querySelector('input'); field.value='438217';
     field.dispatchEvent(new Event('input')); field.remove()`);
   assert.equal(await ok({ do: 'evaluate', text: '"438217"' }), '[REDACTED]');
+});
+
+test('a late share protects existing fields, forgets them on disposal and restores the console', async () => {
+  await load('<input type=password><p></p>');
+  await js(`document.querySelector('input').value = 'before-sharing';
+    window.before = console.log;
+    window.startShare = () => (${script})({events:true, evaluate:false});
+    window.ask = startShare();`);
+  const first = await snapshot();
+  assert.equal(first.payload.elements[0].filled, true);
+  assert.equal((await ok({ do: 'masks' })).rects[0].kind, 'field');
+  await js(`document.querySelector('p').textContent = document.querySelector('input').value;
+    document.querySelector('input').remove(); console.log('before-sharing')`);
+  const result = await answer({ do: 'read', kind: 'text' });
+  assert.equal(result.ok.payload.text, '[REDACTED]');
+  assert.equal(result.events[0].text, '[REDACTED]');
+  await js('window.old = ask; ask.dispose(); ask.dispose()');
+  assert.equal(await js('console.log === before'), true);
+  assert.equal((await answer({ do: 'snapshot' })).no, 'gone');
+  await js('window.ask = startShare()');
+  assert.equal((await read()).payload.text, 'before-sharing');
+  assert.equal((await answer({ do: 'call', snapshotId: first.snapshotId, ref: 'e1', name: 'connected' })).no, 'staleSnapshot');
+  await js('window.replacement = console.log = () => {}; ask.dispose()');
+  assert.equal(await js('console.log === replacement'), true);
+});
+
+test('the shared Servo entry cannot be replaced and stays inert after disposal', async () => {
+  await load('<p>Today</p><div contenteditable role=textbox aria-label=Rich>there</div>');
+  const rust = await readFile(new URL('../coy-engine/crates/coy-engine-host/src/agent/script.rs', import.meta.url), 'utf8');
+  const template = rust.match(/pub fn start\(&self\)[\s\S]*?r#"([\s\S]*?)"#/)[1];
+  const start = template
+    .replaceAll('{{', '{')
+    .replaceAll('}}', '}')
+    .replaceAll('{origin}', JSON.stringify(main))
+    .replaceAll('{name}', 'probe')
+    .replaceAll('{secret}', 'key')
+    .replaceAll('{web}', 'true')
+    .replaceAll('{SOURCE}', () => script);
+  await js(start);
+  assert.equal(await js('Reflect.defineProperty(window, "probe", { value: null })'), false);
+  assert.equal(await js('Reflect.set(window, "probe", null)'), false);
+  const read = `probe('key', JSON.stringify({do:'read',kind:'text'}))`;
+  assert.equal(JSON.parse(await js(read)).ok.payload.text, 'Today\n\nthere');
+  const ask = async (request) => JSON.parse(await js(`probe('key', ${JSON.stringify(JSON.stringify(request))})`)).ok;
+  const { snapshotId, payload } = await ask({ do: 'snapshot', mode: 'full' });
+  const rich = { do: 'call', snapshotId, ref: payload.elements[0].ref, name: 'fill-ref', args: ['new'] };
+  assert.match(JSON.stringify(await ask(rich)), /no editor for rich text/);
+  await js(`window.saved = probe; probe('key', null)`);
+  await js(start);
+  assert.equal(await js(`saved === probe && ${read} === undefined`), true);
+});
+
+test('native console events are redacted without changing the console', async () => {
+  await load('<input type=password value=hidden-word>');
+  await js(`window.before = console.log; window.ask = (${script})({events:true,nativeConsole:true})`);
+  assert.equal(await js('console.log === before'), true);
+  await js(`ask.log('warn', 'hidden-word')`);
+  assert.deepEqual((await answer({ do: 'read', kind: 'text' })).events, [{ kind: 'warning', text: '[REDACTED]' }]);
+});
+
+test('what is gone from a shared page is let go, and what is there stays watched', async () => {
+  await load('<div id=first></div><div id=second></div>');
+  await js(`for (const host of [first, second]) host.attachShadow({mode:'open'}).innerHTML = '<input type=password>';
+    window.let = [];
+    const remove = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.removeEventListener = function (...args) { window.let.push(this); return remove.apply(this, args); };
+    window.gone = first.shadowRoot;
+    window.ask = (${script})({events:true, evaluate:false});`);
+  await snapshot();
+  assert.equal(await js('window.let.length'), 0);
+  await js('first.remove()');
+  await snapshot();
+  assert.equal(await js('window.let.length > 0 && window.let.every((root) => root === gone)'), true);
+  await js(`const field = second.shadowRoot.querySelector('input'); field.value = 'typed-later'; field.dispatchEvent(new Event('input'));
+    field.remove(); document.body.append('typed-later')`);
+  assert.equal((await read()).payload.text, '[REDACTED]');
+  await js('ask.dispose()');
+  assert.equal(await js('window.let.includes(document) && window.let.includes(second.shadowRoot)'), true);
 });

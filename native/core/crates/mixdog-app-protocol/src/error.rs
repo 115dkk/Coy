@@ -133,6 +133,13 @@ pub enum ErrorData {
         #[cfg_attr(feature = "codegen", ts(type = "number"))]
         limit: u64,
     },
+    /// The desktop can tell the four-tab limit from a bot's conversation and a page that is no longer available.
+    #[serde(rename = "full")]
+    ShareFull,
+    #[serde(rename = "automation")]
+    ShareAutomation,
+    #[serde(rename = "unavailable")]
+    ShareUnavailable,
     /// A failure of a domain operation (today's coded errors such as `WORKTREE_DIRTY`), as
     /// Node's error carries it: `code` is the domain's stable code, absent when the failure
     /// has none (a plain `Error`); `message` is `error.message`; `detail` the typed fields.
@@ -272,6 +279,9 @@ impl ErrorData {
             | Self::StoreDamaged { .. }
             | Self::BlobNotFound { .. }
             | Self::ItemTooLarge { .. }
+            | Self::ShareFull
+            | Self::ShareAutomation
+            | Self::ShareUnavailable
             | Self::DomainError { .. }
             | Self::InvalidServerRequestResponse { .. } => INVALID_REQUEST,
             Self::MethodNotFound { .. } => METHOD_NOT_FOUND,

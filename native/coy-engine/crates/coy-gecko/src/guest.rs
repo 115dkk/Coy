@@ -38,7 +38,9 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
     }
     let url = Url::parse(url).map_err(|_| failed("fixture URL"))?;
     if part == Part::Here && url.query() == Some("agent") {
-        return coy_engine_host::self_test::agent::guest(&mut engine, &url, &mut writer);
+        let second = crate::link::random().map_err(|_| failed("second name"))?;
+        let mut other = FrameWriter::create(&folders.frames(), &second, 1600, 1000).map_err(|_| failed("second channel"))?;
+        return coy_engine_host::self_test::agent::gecko(&mut engine, &url, &mut writer, &mut other);
     }
     let tell = Tell::of(shows);
     let mut page = engine.open(&url, tell.clone())?;

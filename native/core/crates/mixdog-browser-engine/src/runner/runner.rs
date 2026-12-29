@@ -136,6 +136,7 @@ mod errors;
 mod facts;
 mod page_commands;
 mod page_ctx;
+mod shared;
 
 use directory::Directory;
 use errors::RunError;
@@ -219,6 +220,9 @@ struct SlotState {
 }
 
 struct PageSlot {
+    // One permit: agents in different session lanes can act on the same shared page.
+    action: tokio::sync::Semaphore,
+    closed: CancellationToken,
     state: Mutex<SlotState>,
 }
 
@@ -228,7 +232,7 @@ impl PageSlot {
     fn new() -> Self {
         let mut reply = PageReplyState::default();
         reply.downloads_reported_at = wall_clock_ms();
-        Self { state: Mutex::new(SlotState { reply, ..SlotState::default() }) }
+        Self { action: tokio::sync::Semaphore::new(1), closed: CancellationToken::new(), state: Mutex::new(SlotState { reply, ..SlotState::default() }) }
     }
 }
 
@@ -453,7 +457,10 @@ impl Inner {
     }
 
     fn drop_page(&self, page_id: &str) {
-        locked(&self.slots).remove(page_id);
+        let slot = locked(&self.slots).remove(page_id);
+        if let Some(slot) = slot {
+            slot.closed.cancel();
+        }
         locked(&self.directory).forget_page(page_id);
         self.store.forget(page_id);
         self.ports.mirror.forget(page_id);
@@ -568,8 +575,10 @@ impl Inner {
                 return Err(RunError::Failed(USER_CHANGED_PAGE.to_owned()));
             }
             // A tab-less step is asked about like any other, against the session itself.
-            self.approve(thread, &mut command, None, None, &ctx.cancel, &ctx.user_wait).await?;
-            return self.tabless(action, &command, session, &tab, ctx).await;
+            if action != Action::CloseTab {
+                self.approve(thread, &mut command, None, None, &ctx.cancel, &ctx.user_wait).await?;
+            }
+            return self.tabless(action, &mut command, thread, &tab, ctx).await;
         }
         locked(&self.tasks).begin(session, turn).map_err(RunError::Failed)?;
         // It runs on the page it waited on or not at all, never on one that took that page's place.
@@ -606,8 +615,11 @@ impl Inner {
             }
             _ => None,
         };
-        let opening_url = open.as_ref().is_some_and(|spec| spec.url.is_some());
+        let opening_url = open.as_ref().and_then(|spec| spec.url.clone());
         let (descriptor, placement, _lease) = self.resolve_page(session, open, background_asked, &tab, &ctx.cancel).await?;
+        if descriptor.shared == Some(true) {
+            shared::check(action, &command, &descriptor.facts.url, opening_url.as_deref()).map_err(|reason| RunError::Failed(reason.into()))?;
+        }
         let page_id = descriptor.page_id.clone();
         // From here a takeover of the page it acts on aborts it, whatever page its queue key named; a hold of that page since it
         // came, or since the agent last observed it, means its observation is older than the person's input. A navigation or
@@ -636,8 +648,10 @@ impl Inner {
             user_wait: ctx.user_wait.clone(),
             timer: timer.clone(),
             background: background || descriptor.background,
-            opened_url: opening_url && descriptor.created,
+            shared: descriptor.shared == Some(true),
+            opened_url: opening_url.is_some() && descriptor.created,
         };
+        let _action = if page.shared && !observation { Some(shared::action(&page).await?) } else { None };
         let hints = SignInHints::of(&command);
         let worked = async {
             // A page a dialog holds answers with the dialog and runs no sign-in hook: the host's reader would read a blocked page.
@@ -648,10 +662,13 @@ impl Inner {
             page.after_command_boxed(action, background, placement, &hints, reply).await
         }
         .await;
-        let reply = match worked {
+        let mut reply = match worked {
             Ok(reply) => reply,
             Err(error) => return Err(self.discard_created(&descriptor, error).await),
         };
+        if action == Action::Navigate && descriptor.created && descriptor.tab_id == page_id && tab != page_id && self.agent_pages.load(Ordering::Relaxed) {
+            reply.text = format!("Opened tab {page_id}.\n{}", reply.text);
+        }
         if observation {
             ctx.hold.observed();
         }
@@ -707,7 +724,8 @@ impl Inner {
 
     /// The session's own actions: the tab list, closing a background tab, hiding the panel, and the downloads.
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured browser failure and reply by value without boxing or changing this API")]
-    async fn tabless(&self, action: Action, command: &Value, session: &str, tab: &str, ctx: &RunContext) -> Result<ToolReply, RunError> {
+    async fn tabless(&self, action: Action, command: &mut Value, thread: &ThreadId, tab: &str, ctx: &RunContext) -> Result<ToolReply, RunError> {
+        let session = thread.as_str();
         let cancel = ctx.cancel.token();
         match action {
             Action::ListTabs => {
@@ -735,7 +753,7 @@ impl Inner {
                 let mut targets: Vec<(String, String)> = Vec::new();
                 if all {
                     for page in &listed.pages {
-                        if page.background || self.agent_pages.load(Ordering::Relaxed) {
+                        if page.shared != Some(true) && (page.background || self.agent_pages.load(Ordering::Relaxed)) {
                             targets.push((page.page_id.clone(), page.tab_id.clone()));
                         }
                     }
@@ -749,6 +767,9 @@ impl Inner {
                         }) else {
                             return Err(RunError::Failed(unknown_background_tab(wanted)));
                         };
+                        if found.shared == Some(true) {
+                            return Err(RunError::Failed("This tab belongs to the person. Only the person can close it.".into()));
+                        }
                         // Only the pane's own visible tab stays with the panel; a tab the person opened with "+" closes like any other.
                         if is_visible_tab_id(&found.tab_id) && !self.agent_pages.load(Ordering::Relaxed) {
                             return Err(RunError::Failed(visible_tab_close_refusal(wanted)));
@@ -758,6 +779,7 @@ impl Inner {
                         }
                     }
                 }
+                self.approve(thread, command, None, None, &ctx.cancel, &ctx.user_wait).await?;
                 let mut closed_names = Vec::with_capacity(targets.len());
                 for (page_id, tab_id) in targets {
                     let params = HostBrowserPagesCloseParams { page_id: page_id.clone(), reason: BrowserPageCloseReason::Agent };

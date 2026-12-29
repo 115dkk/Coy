@@ -1505,6 +1505,10 @@ impl RunParts for HostRunParts {
         Ok(folded.map(|header| super::factory::system_messages(&header)))
     }
 
+    fn shared_tabs(&self, thread: &ThreadId) -> Vec<super::turn_reminders::SharedTab> {
+        self.services.turn_settings.shared_tabs(thread)
+    }
+
     async fn current_agents(&self, thread: &ThreadId, header: &Header) -> Result<Option<Vec<super::turn_reminders::AgentEntry>>, TurnError> {
         self.services.turn_settings.current_agents(thread, header).await.map_err(refuse)
     }
