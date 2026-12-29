@@ -105,6 +105,7 @@ if (run === 'share') {
   const password = document.createElement('input');
   password.type = 'password';
   password.style.top = '340px';
+  password.onfocus = () => { document.title = 'Password focused'; };
   password.oninput = () => {
     if (password.value === 'iris') document.title = 'Password ready';
   };
