@@ -2,9 +2,12 @@
 # one grouped pull request per directory each week; semver-major updates are
 # ignored here and handled by hand. The root manifest is what the Node sidecar
 # installs; packages/protocol-client is the TypeScript client library; the Cargo
-# lockfiles are the core (coyd) and the standalone native crates. The
-# Electron desktop, the relay and the Capacitor phone are not updated: Coy does
-# not ship them (ADR 0001, ADR 0003).
+# lockfiles are the core (coyd), the desktop, the browser engines, the setup,
+# the phone's library and the standalone native crates.
+#
+# After an update of native/core look for `[[patch.unused]]` in its lockfile:
+# a crate of vendor/ whose release has moved on is not built any more, and with
+# it goes what was repaired in it (rtc-sctp, 2026-12-29).
 version: 2
 updates:
   - package-ecosystem: npm
@@ -51,6 +54,10 @@ updates:
   - package-ecosystem: cargo
     directories:
       - /native/core
+      - /native/coy-engine
+      - /native/desktop
+      - /native/install
+      - /native/phone
       - /native/mixdog-computer
       - /native/mixdog-graph
       - /native/mixdog-patch
