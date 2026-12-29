@@ -1,7 +1,8 @@
 use super::*;
-use crate::engine_process::NoPage;
 use mixdog_app_protocol::v2::browser_surface::{BrowserSurfaceShareParams, BrowserSurfaceShareResult};
 use mixdog_browser_engine::approval::classify::origin_of_url;
+use mixdog_browser_engine::approval::requester::own_bot_of_session;
+use mixdog_tools::policy::{SessionGrantRegistry, SessionGrants};
 
 const SHARE: Method = Method("host/browser/page/share");
 const UNSHARE: Method = Method("host/browser/page/unshare");
@@ -15,10 +16,39 @@ pub(super) fn origin(url: &str) -> Option<String> {
     (!site.is_empty()).then_some(site)
 }
 
+// Only the top document has been checked. The ledger also reads addresses of failed requests and frames.
+pub(super) fn keep_site(facts: &mut PageFacts, site: &str) {
+    for address in facts.refused_requests.iter_mut().flatten().map(|r| &mut r.url).chain(facts.child_sessions.iter_mut().map(|c| &mut c.url)) {
+        if origin(address).as_deref() != Some(site) {
+            address.clear();
+        }
+    }
+    if facts.favicon.as_deref().is_some_and(|url| !url.starts_with("data:") && origin(url).as_deref() != Some(site)) {
+        facts.favicon = None;
+    }
+}
+
+pub(crate) enum ShareRefusal {
+    Full,
+    Automation,
+    Unavailable,
+}
+
+impl From<ShareRefusal> for CoreError {
+    fn from(reason: ShareRefusal) -> Self {
+        let code = match reason {
+            ShareRefusal::Full => "full",
+            ShareRefusal::Automation => "automation",
+            ShareRefusal::Unavailable => "unavailable",
+        };
+        CoreError::DomainError { domain: "browser/surface/share".into(), code: Some(code.into()), message: None, detail: None }
+    }
+}
+
 #[derive(Clone)]
 pub(super) enum Ownership {
     Agent { lead: String },
-    Shared { lead: String, origin: String, desktop: ConnectionId },
+    Shared { lead: String, origin: String, desktop: ConnectionId, grants: Arc<SessionGrantRegistry> },
 }
 
 impl Page {
@@ -54,10 +84,13 @@ impl Page {
         match method.as_str() {
             "host/browser/pages/close" => return Err(failed("This tab belongs to the person. Only the person can close it.")),
             "host/browser/page/navigate" => {
+                if matches!(params["kind"].as_str(), Some("back" | "forward")) {
+                    return Err(failed("Go to an address of this site instead."));
+                }
                 if (params["kind"] == "url" && !params["url"].is_string())
                     || [&params["url"], &params["mailLink"]["url"]].iter().filter_map(|url| url.as_str()).any(|url| origin(url).as_deref() != Some(site))
                 {
-                    return Err(failed(&format!("This tab belongs to the person. It is shared for {site} alone: open other addresses in a tab of your own.")));
+                    return Err(failed("This tab belongs to the person. Open other addresses in a tab of your own."));
                 }
             }
             "host/browser/page/stop"
@@ -108,16 +141,26 @@ impl Sharing {
 }
 
 impl AgentPages {
+    // The directory owns a grant registry per share. A late card can only write to the retired registry.
+    pub(crate) fn shared_page(&self, id: &str) -> Option<SessionGrants> {
+        let state = self.state();
+        let page = state.pages.iter().find(|p| p.row.page_id == id)?;
+        let Ownership::Shared { grants, .. } = &page.owner else { return None };
+        Some(SessionGrants::of(grants.clone(), format!("{}:{id}", self.run.as_str())))
+    }
+
     pub(crate) fn shared_tabs(&self, lead: &str) -> Vec<mixdog_core::run_host::turn_reminders::SharedTab> {
         self.state()
             .pages
             .iter()
             .filter(|page| page.lead() == lead)
             .filter_map(|page| {
+                let site = page.shared()?;
                 Some(mixdog_core::run_host::turn_reminders::SharedTab {
                     id: page.row.page_id.clone(),
-                    title: page.row.facts.title.clone(),
-                    origin: page.shared()?.to_owned(),
+                    run: self.run.as_str().to_owned(),
+                    title: mixdog_browser_policy::redaction::redact_browser_text(&page.row.facts.title),
+                    origin: site.to_owned(),
                 })
             })
             .collect()
@@ -130,8 +173,8 @@ impl AgentPages {
         }
     }
 
-    pub(crate) async fn share(self: &Arc<Self>, desktop: ConnectionId, params: BrowserSurfaceShareParams) -> Result<Value, NoPage> {
-        let refused = || NoPage::Refused("This tab is not available to share.".into());
+    pub(crate) async fn share(self: &Arc<Self>, desktop: ConnectionId, params: BrowserSurfaceShareParams) -> Result<Value, ShareRefusal> {
+        let refused = || ShareRefusal::Unavailable;
         let supervisor = self.supervisor.get().ok_or_else(refused)?;
         let held = || supervisor.held(params.engine, &params.page_id, desktop).ok_or_else(refused);
         let revision = self.state().sharing.revision;
@@ -148,6 +191,18 @@ impl AgentPages {
         }
         let _guard = self.sharing.acquire().await.expect("semaphore is never closed");
         let lead = self.lead(&params.thread_id).await;
+        // The caller scope already includes unattended runs. Read it before locking the directory.
+        let callers = self.leads.get().ok_or_else(refused)?;
+        if !own_bot_of_session(&params.thread_id).is_empty() || !own_bot_of_session(&lead).is_empty() {
+            return Err(ShareRefusal::Automation);
+        }
+        let caller = callers.memory_caller(&ThreadId::from(lead.as_str())).await;
+        match caller["kind"].as_str() {
+            Some("human") => {}
+            Some("agent" | "room-member") => return Err(ShareRefusal::Automation),
+            Some("headless") if caller["agentId"].as_str().is_some_and(|id| !id.is_empty()) => return Err(ShareRefusal::Automation),
+            _ => return Err(refused()),
+        }
         let link = Link { connection, engine: params.engine, physical: params.page_id.clone(), offset: 0 };
         let key = (connection, link.physical.clone());
         let waiting = {
@@ -164,7 +219,7 @@ impl AgentPages {
                 }
             }
             if state.pages.iter().filter(|p| p.shared().is_some() && p.lead() == lead).count() >= 4 {
-                return Err(NoPage::Refused("This conversation already has four shared tabs.".into()));
+                return Err(ShareRefusal::Full);
             }
             if let Some(index) = state.pages.iter().position(|p| matches(&p.link)) {
                 self.end_shared(&mut state, index);
@@ -189,7 +244,7 @@ impl AgentPages {
         }
         let answer = timeout(Duration::from_secs(5), self.ask(&link, SHARE, json!({"pageId":link.physical,"origin":site})))
             .await
-            .map_err(|_| NoPage::TimedOut)?
+            .map_err(|_| refused())?
             .map_err(|_| refused())?;
         let mut facts: PageFacts = serde_json::from_value(answer["facts"].clone()).map_err(|_| refused())?;
         let mut state = self.state();
@@ -206,6 +261,7 @@ impl AgentPages {
         state.sharing.pending = None;
         state.next += 1;
         let id = format!("p{}", state.next);
+        keep_site(&mut facts, &site);
         facts.page_id.clone_from(&id);
         let row = PageDescriptor {
             page_id: id.clone(),
@@ -220,7 +276,7 @@ impl AgentPages {
         state.pages.push(Page {
             link,
             row,
-            owner: Ownership::Shared { lead, origin: site, desktop },
+            owner: Ownership::Shared { lead, origin: site, desktop, grants: SessionGrantRegistry::new() },
             active: false,
             leases: HashSet::new(),
             used: Instant::now(),
@@ -309,5 +365,98 @@ impl AgentPages {
             return false;
         }
         true
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use mixdog_browser_engine::fake::page_facts;
+
+    struct On;
+    #[async_trait]
+    impl BrowserSwitch for On {
+        fn enabled(&self) -> bool {
+            true
+        }
+        async fn off(&self) {
+            std::future::pending().await
+        }
+    }
+
+    fn directory() -> Arc<AgentPages> {
+        let outgoing = Outgoing::new();
+        AgentPages::new(outgoing.clone(), outgoing, Arc::new(On), "test-run".into())
+    }
+
+    pub(crate) fn lend(pages: &AgentPages, id: &str, lead: &str) {
+        let row = serde_json::from_value(json!({"pageId":id,"tabId":id,"sessionId":lead,"background":false,
+            "shared":true,"facts":page_facts(id,1)}))
+        .unwrap();
+        pages.state().pages.push(Page {
+            link: Link { connection: ConnectionId(99), engine: Kind::Web, physical: id.into(), offset: 0 },
+            row,
+            owner: Ownership::Shared { lead: lead.into(), origin: "https://a.test".into(), desktop: ConnectionId(98), grants: SessionGrantRegistry::new() },
+            active: false,
+            leases: HashSet::new(),
+            used: Instant::now(),
+            scripted: false,
+            running_scripts: 0,
+            handing_over: false,
+        });
+    }
+
+    #[tokio::test]
+    async fn shared_tab_approval_recognizes_the_persons_web_page_only_in_its_conversation() {
+        let pages = directory();
+        lend(&pages, "p1", "a");
+        assert!(pages.web_page("a", "p1").await);
+        assert!(!pages.web_page("b", "p1").await);
+        let _tokens = mixdog_rt::testing::tokens();
+        let grants = pages.shared_page("p1").unwrap();
+        let key = mixdog_tools::policy::GrantKey::Tool("browser".into());
+        assert!(grants.grant("a", &key, "life"));
+        assert!(pages.shared_page("p1").unwrap().has("a", &key, "life"));
+        pages.conversation_ended("a");
+        assert!(pages.shared_page("p1").is_none());
+        assert!(!pages.web_page("a", "p1").await);
+        lend(&pages, "p1", "a");
+        assert!(!pages.shared_page("p1").unwrap().has("a", &key, "life"));
+    }
+
+    #[tokio::test]
+    async fn shared_tab_history_does_not_reach_the_engine_in_either_direction() {
+        let pages = directory();
+        lend(&pages, "p1", "a");
+        let state = pages.state();
+        for kind in ["back", "forward"] {
+            let error = state.pages[0].check(Method("host/browser/page/navigate"), &json!({"kind":kind}), false).unwrap_err();
+            assert!(matches!(error, HostError::Rpc {code:-32000,message,..} if message == "Go to an address of this site instead."));
+        }
+    }
+
+    #[test]
+    fn shared_tab_facts_omit_other_sites_before_the_ledger() {
+        let pages = directory();
+        lend(&pages, "p1", "a");
+        let mut facts = page_facts("p1", 2);
+        facts["refusedRequests"] = json!([{"url":"https://else.test/private","reason":"left"},{"url":"https://a.test/ok","reason":"blocked"}]);
+        facts["childSessions"] = json!([{"sessionId":"child","frameId":"frame","url":"https://else.test/private"}]);
+        facts["favicon"] = json!("https://else.test/private");
+        let mut params = json!({"pageId":"p1","seq":2,"facts":facts});
+        assert!(pages.accept(ConnectionId(99), &mut params));
+        assert_eq!(params["facts"]["refusedRequests"][0], json!({"url":"","reason":"left"}));
+        assert_eq!(params["facts"]["refusedRequests"][1]["url"], "https://a.test/ok");
+        assert!(!params.to_string().contains("private"));
+    }
+
+    #[test]
+    fn shared_tab_title_in_the_reminder_is_redacted() {
+        let pages = directory();
+        lend(&pages, "p1", "a");
+        let mut facts = page_facts("p1", 2);
+        facts["title"] = json!("Inbox ?token=private");
+        assert!(pages.accept(ConnectionId(99), &mut json!({"pageId":"p1","seq":2,"facts":facts})));
+        assert_eq!(pages.shared_tabs("a")[0].title, "Inbox ?token=[REDACTED]");
     }
 }

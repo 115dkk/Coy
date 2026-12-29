@@ -1848,6 +1848,49 @@
       "type": "object"
     },
     {
+      "description": "The desktop can tell the four-tab limit from a bot's conversation and a page that is no longer available.",
+      "properties": {
+        "reason": {
+          "enum": [
+            "full"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "reason": {
+          "enum": [
+            "automation"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "reason": {
+          "enum": [
+            "unavailable"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "type": "object"
+    },
+    {
       "description": "A failure of a domain operation (today's coded errors such as `WORKTREE_DIRTY`), as Node's error carries it: `code` is the domain's stable code, absent when the failure has none (a plain `Error`); `message` is `error.message`; `detail` the typed fields.",
       "properties": {
         "code": {

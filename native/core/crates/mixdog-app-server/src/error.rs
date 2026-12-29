@@ -56,6 +56,11 @@ pub fn error_data(error: &CoreError) -> ErrorData {
         CoreError::CatalogRebuilding { done, total } => ErrorData::CatalogRebuilding { done: *done, total: *total },
         CoreError::BlobNotFound { digest } => ErrorData::BlobNotFound { digest: digest.clone() },
         CoreError::BlobCorrupt { digest } => ErrorData::BlobCorrupt { digest: digest.clone() },
+        CoreError::DomainError { domain, code, .. } if domain.as_ref() == "browser/surface/share" => match code.as_deref() {
+            Some("full") => ErrorData::ShareFull,
+            Some("automation") => ErrorData::ShareAutomation,
+            _ => ErrorData::ShareUnavailable,
+        },
         CoreError::DomainError { domain, code, message, detail } => ErrorData::DomainError {
             domain: domain.to_string(),
             code: code.as_deref().map(str::to_owned),

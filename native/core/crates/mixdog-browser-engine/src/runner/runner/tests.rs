@@ -319,6 +319,7 @@ async fn the_document_revision_of_a_page_is_read_from_the_host_now_and_unknown_w
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        shared: false,
         opened_url: false,
     };
     assert_eq!(page.document_revision(&CancellationToken::new()).await, Some(7));
@@ -395,6 +396,7 @@ fn page_ctx(engine: &BrowserEngine, page: &str) -> PageCtx {
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        shared: false,
         opened_url: false,
     }
 }

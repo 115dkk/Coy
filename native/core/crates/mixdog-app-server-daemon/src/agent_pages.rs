@@ -32,6 +32,8 @@
 
 mod shared;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
+#[cfg(test)]
+pub(crate) use shared::tests::lend;
 use shared::{Ownership, Sharing};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -63,8 +65,10 @@ fn failed(message: &str) -> HostError {
     HostError::Rpc { code: -32000, message: message.to_owned(), data: None }
 }
 
+const NOT_OPEN: &str = "This tab is not open in this conversation.";
+
 fn gone() -> HostError {
-    HostError::Rpc { code: -32011, message: "This tab is not open in this conversation.".into(), data: None }
+    HostError::Rpc { code: -32011, message: NOT_OPEN.into(), data: None }
 }
 
 fn document_is_showing(answer: &Value, live: &PageFacts) -> bool {
@@ -112,6 +116,9 @@ impl Page {
         if facts.page_id != self.link.physical {
             return false;
         }
+        if let Some(site) = self.shared() {
+            shared::keep_site(facts, site);
+        }
         facts.page_id.clone_from(&self.row.page_id);
         facts.seq = facts.seq.saturating_add(self.link.offset);
         facts.background = self.row.background;
@@ -145,6 +152,7 @@ impl Drop for Opening {
 
 pub struct AgentPages {
     weak: Weak<Self>,
+    run: mixdog_protocol::FeedEpoch,
     outgoing: Arc<Outgoing>,
     other: Arc<dyn HostChannel>,
     switch: Arc<dyn BrowserSwitch>,
@@ -158,9 +166,10 @@ pub struct AgentPages {
 }
 
 impl AgentPages {
-    pub fn new(outgoing: Arc<Outgoing>, other: Arc<dyn HostChannel>, switch: Arc<dyn BrowserSwitch>) -> Arc<Self> {
+    pub fn new(outgoing: Arc<Outgoing>, other: Arc<dyn HostChannel>, switch: Arc<dyn BrowserSwitch>, run: mixdog_protocol::FeedEpoch) -> Arc<Self> {
         Arc::new_cyclic(|weak| Self {
             weak: weak.clone(),
+            run,
             outgoing,
             other,
             switch,
@@ -233,16 +242,12 @@ impl AgentPages {
         json!(BrowserAgentPages { pages })
     }
 
-    pub(crate) fn shared_page(&self, id: &str) -> bool {
-        self.state().pages.iter().any(|p| p.row.page_id == id && p.shared().is_some())
-    }
-
     pub(crate) async fn web_page(&self, session: &str, id: &str) -> bool {
         let lead = self.lead(session).await;
         self.state()
             .pages
             .iter()
-            .any(|p| p.visible(session, &lead) && p.row.page_id == id && matches!(p.link.engine, Kind::Web | Kind::Gecko | Kind::Agent | Kind::AgentGecko))
+            .any(|p| p.visible(session, &lead) && p.row.page_id == id && (p.shared().is_some() || matches!(p.link.engine, Kind::Agent | Kind::AgentGecko)))
     }
 
     pub(crate) fn can_attach(&self, from: ConnectionId, params: &BrowserSurfaceAttachParams) -> bool {
@@ -769,7 +774,8 @@ impl AgentPages {
         let index = state.pages.iter().position(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(gone)?;
         if page.shared().is_some() && (matches!(result, Err(HostError::Rpc { code: -32011, .. })) || !self.switch.enabled()) {
             self.end_shared(&mut state, index);
-            return Err(gone());
+            // The runner replaces a page-gone code with advice for an agent tab.
+            return Err(failed(NOT_OPEN));
         }
         if let Ok(answer) = &result
             && page.shared().is_some()

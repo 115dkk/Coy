@@ -137,3 +137,80 @@ async fn agent_page_requests() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+fn shared_page(dialog: Option<&str>) -> Expect {
+    let mut row = page_row("p1", "p1");
+    row["shared"] = json!(true);
+    if let Some(kind) = dialog {
+        row["facts"]["pendingDialog"] = json!({"type":kind,"message":"Delete this draft?", "openedAt":1,"bridge":false});
+    }
+    Expect::ok("host/browser/pages/resolve", json!({"page":row,"leaseId":"lease-1"}))
+}
+
+#[tokio::test]
+async fn shared_tab_dialog_acceptance_asks_about_the_question_but_dismissal_is_free() {
+    for (kind, accept, ask) in
+        [("confirm", true, true), ("beforeunload", true, true), ("prompt", true, true), ("alert", true, false), ("confirm", false, false)]
+    {
+        let mut calls = vec![shared_page(Some(kind))];
+        if !ask {
+            calls.push(Expect::err("host/browser/page/dialog/answer", HostCallError::Failed { message: "answered".into() }));
+        }
+        let host = Arc::new(FakeHost::scripted(calls));
+        let approvals = Asked::answering(false);
+        let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(None, None, None, is_action));
+        engine.use_agent_pages();
+        let _ = run(&engine, "handle_dialog", json!({"tab":"p1","accept":accept})).await;
+        assert_eq!(approvals.prompts().len(), usize::from(ask), "{kind}");
+        if ask {
+            assert!(approvals.prompts()[0].target.contains("Delete this draft?"));
+            assert!(sent(&host, "host/browser/page/dialog/answer").is_empty());
+        } else {
+            assert_eq!(sent(&host, "host/browser/page/dialog/answer")[0]["accept"], accept);
+        }
+        host.finish().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn shared_tab_forbidden_actions_never_raise_an_approval() {
+    for (action, input) in
+        [("evaluate", json!({"script":"1"})), ("navigate", json!({"url":"https://other.test/"})), ("back", json!({})), ("close_tab", json!({}))]
+    {
+        let mut row = page_row("p1", "p1");
+        row["shared"] = json!(true);
+        let first = if action == "close_tab" { Expect::ok("host/browser/pages/list", json!({"pages":[row]})) } else { shared_page(None) };
+        let host = Arc::new(FakeHost::scripted(vec![first]));
+        let approvals = Asked::answering(false);
+        let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(Some("*"), None, None, is_action));
+        engine.use_agent_pages();
+        let mut input = input;
+        input["tab"] = json!("p1");
+        let error = run(&engine, action, input).await.unwrap_err();
+        assert!(approvals.prompts().is_empty(), "{action}");
+        if action == "back" {
+            assert_eq!(error.message_for_model, "Go to an address of this site instead.");
+        } else {
+            assert!(error.message_for_model.contains("person"), "{action}");
+        }
+        host.finish().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn shared_tab_script_buttons_are_personal_even_for_a_bot_session() {
+    let inspected = Expect::ok(
+        "host/browser/ref/call",
+        json!({"value":{"resolved":true,"elementKey":"k1","text":"Delete",
+        "isButtonLike":true,"isSubmitControl":false},"facts":page_facts("p1",2)}),
+    );
+    let mut calls = vec![shared_page(None), inspected];
+    calls.extend(no_payment_evidence());
+    let host = Arc::new(FakeHost::scripted(calls));
+    let approvals = Asked::answering(false);
+    let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(None, None, None, is_action));
+    engine.use_agent_pages();
+    let _ = run_in(&engine, "sess_home_ann", "click", json!({"tab":"p1","ref":"p1-s1-e1"})).await;
+    assert_eq!(approvals.prompts().first().map(|p| p.submit_risk), Some(crate::types::SubmitRisk::Delete));
+    host.finish().unwrap();
+}

@@ -491,7 +491,7 @@ pub fn action_policy(env: &dyn Fn(&str) -> Option<String>) -> ActionPolicy {
 }
 #[async_trait]
 impl ApprovalContext for BrowserApprovalContext {
-    fn shared_page(&self, page: &str) -> bool {
+    fn shared_page(&self, page: &str) -> Option<SessionGrants> {
         self.pages.shared_page(page)
     }
     async fn agent_web_page(&self, session: &str, page: &str) -> bool {

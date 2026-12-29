@@ -2840,8 +2840,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // built and watched for the golden bridge.json loading). s3-19: `computer` is the gate (`desktop.computerControl` and a claimed
     // `host.computer`, or a resolvable helper), told by `compose_computer` below whether the helper resolved.
     let computer_host = Arc::new(crate::compose_computer::ComputerHostPresence::new(b.host.clone()));
-    let agent_pages =
-        crate::agent_pages::AgentPages::new(b.outgoing.clone(), b.host.clone(), crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone()));
+    let agent_pages = crate::agent_pages::AgentPages::new(
+        b.outgoing.clone(),
+        b.host.clone(),
+        crate::compose_browser_engine::ConfigBrowserSwitch::new(config.clone()),
+        mixdog_core_api::FeedSource::position(&*b.app_feed).epoch,
+    );
     let bridges: Arc<dyn crate::compose_mcp::BridgeFeatures> = Arc::new(crate::compose_mcp::ComputerGatedBridges::new(
         Arc::new(crate::mcp_surface::ToolBridges {
             pages: Some(agent_pages.clone()),

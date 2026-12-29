@@ -111,7 +111,7 @@ impl Drop for CardHold {
 #[async_trait]
 pub trait ApprovalContext: Send + Sync {
     async fn agent_web_page(&self, session: &str, page: &str) -> bool;
-    fn shared_page(&self, page: &str) -> bool;
+    fn shared_page(&self, page: &str) -> Option<SessionGrants>;
 
     /// The session's facts as the turn path reads them: its life mark, and the unattended run that owns it (`unattendedRunOf`) with
     /// that run's owner as `agent_id`. Whose own session it is comes from the session id alone ([`own_bot_of_session`]), as the
@@ -609,14 +609,21 @@ impl ApprovalPort for BrowserApprovals {
         let owner = if core_run { facts.agent_id.trim().to_owned() } else { String::new() };
         let confirm = prompt.kinds.contains(&BrowserApprovalRememberKind::Confirm);
         let certain_payment = prompt.payment;
+        let share = self.context.shared_page(&prompt.page_id);
+        let shared = share.is_some();
+        if shared && (core_run || prompt.unattended) {
+            return Err(ToolError::new(
+                ToolErrorCode::DeniedByPolicy { rule: "shared_tab_in_run".into() },
+                "Only the person can approve this step in their tab. Nothing was dispatched.",
+            ));
+        }
         if core_run && let Some(outcome) = decide_unattended(&*self.store, &prompt, &owner).await {
             return outcome;
         }
         // Operator `confirm` in a run AND certain payments ask a person in EVERY session kind (even sessions
         // without an owning bot): no allowance, option or session kind may return Allow before this floor.
         let run_confirm = (prompt.unattended || core_run) && confirm;
-        let personal_web =
-            (bot.is_empty() || self.context.shared_page(&prompt.page_id)) && self.context.agent_web_page(&prompt.session_id, &prompt.page_id).await;
+        let personal_web = (bot.is_empty() || shared) && self.context.agent_web_page(&prompt.session_id, &prompt.page_id).await;
         if bot.is_empty() && !run_confirm && !certain_payment && !personal_web {
             return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
         }
@@ -631,9 +638,10 @@ impl ApprovalPort for BrowserApprovals {
         }
         let kinds: Vec<ActionKind> = prompt.kinds.iter().filter_map(|kind| action_kind_of(*kind)).collect();
         let site = site_grant_key(&prompt);
-        let grants = self.context.session_grants(&thread);
+        let grants = share.unwrap_or_else(|| self.context.session_grants(&thread));
         let settings = self.context.settings();
-        if run_confirm || ((facts.agent_id.is_empty() || personal_web) && certain_payment) {
+        let ask_each_time = shared && (certain_payment || prompt.submit_risk == SubmitRisk::Delete || prompt.action == "handle_dialog");
+        if ask_each_time || run_confirm || ((facts.agent_id.is_empty() || personal_web) && certain_payment) {
             return self.raise(&thread, &facts, &grants, &prompt, &[], vec![ApprovalRemember::Once]).await;
         }
         if personal_web {
@@ -755,12 +763,12 @@ mod tests {
 
     #[async_trait]
     impl ApprovalContext for Ctx {
-        fn shared_page(&self, page: &str) -> bool {
-            page == "shared"
+        fn shared_page(&self, page: &str) -> Option<SessionGrants> {
+            page.starts_with("shared").then(|| SessionGrants::of(self.registry.clone(), format!("test-run:{page}")))
         }
 
         async fn agent_web_page(&self, _: &str, page: &str) -> bool {
-            page == "p1" || self.shared_page(page)
+            page == "p1" || self.shared_page(page).is_some()
         }
 
         async fn facts(&self, thread: &ThreadId) -> SessionFacts {
@@ -932,6 +940,69 @@ mod tests {
             assert!(!shown && allowed(&outcome), "{kinds:?}");
         }
         assert!(rig.store.audit().is_empty() && rig.ctx.held.load(Ordering::SeqCst) == 0);
+    }
+
+    fn shared_step(page: &str) -> BrowserApprovalPrompt {
+        BrowserApprovalPrompt { page_id: page.into(), ..step("sess_coding", &[Post]) }
+    }
+
+    #[tokio::test]
+    async fn shared_tab_grants_belong_to_one_share_not_to_other_tabs() {
+        for (first, other) in [("p1", "shared"), ("shared", "p1"), ("shared", "shared-next")] {
+            let rig = rig();
+            *rig.ctx.life.lock().unwrap() = Some(LIFE.into());
+            let (shown, result) = rig.ask(shared_step(first), decided(true, Some(ApprovalRemember::Session), None)).await;
+            assert!(shown && allowed(&result));
+            assert!(rig.ask(shared_step(other), decided(false, None, None)).await.0);
+            assert!(!rig.ask(shared_step(first), decided(false, None, None)).await.0);
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_tab_unattended_sends_are_refused_before_run_allowances() {
+        for marked in [false, true] {
+            let rig = rig();
+            let mut prompt = shared_step("shared");
+            prompt.unattended = marked;
+            if !marked {
+                *rig.ctx.run.lock().unwrap() = Some(RunKind::Schedule);
+                *rig.ctx.run_owner.lock().unwrap() = Some("marketer".into());
+            }
+            let (shown, answer) = rig.ask(prompt, decided(true, None, None)).await;
+            assert!(!shown && answer.is_err());
+            assert!(rig.decisions().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_tab_deletion_payment_and_dialog_always_need_a_fresh_answer() {
+        for action in ["delete", "payment", "handle_dialog"] {
+            let rig = rig();
+            *rig.ctx.life.lock().unwrap() = Some(LIFE.into());
+            let mut prompt = shared_step("shared");
+            assert!(rig.ask(prompt.clone(), decided(true, Some(ApprovalRemember::Session), None)).await.0);
+            match action {
+                "delete" => prompt.submit_risk = SubmitRisk::Delete,
+                "payment" => prompt.payment = true,
+                _ => {
+                    prompt.action = action.into();
+                    prompt.kinds = vec![Confirm];
+                    prompt.target = "Delete this draft?".into();
+                }
+            }
+            for auto in [false, true] {
+                rig.ctx.allow_all.store(auto, Ordering::SeqCst);
+                let call = CallApprovals { auto_approved: auto, gate: rig.ctx.gate.clone(), call_id: "one".into() };
+                let (shown, result) = with_call_approvals(call, rig.ask(prompt.clone(), decided(false, None, None))).await;
+                assert!(shown && !allowed(&result), "{action}");
+                let asks = rig.ctx.gate.asked();
+                let last = asks.last().unwrap();
+                assert!(last.remember.is_empty());
+                if action == "handle_dialog" {
+                    assert!(last.payload["request"].to_string().contains("Delete this draft?"));
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -2142,7 +2213,7 @@ impl BrowserApprovals {
         let offer = grantable.then(|| BrowserApprovalRemember { kinds: prompt.kinds.clone(), session: facts.life.is_some().then_some(true) });
         let card = self.card(&id, agent, prompt, &requester, offer, media).await;
         let mut request_value = card_request(card, prompt);
-        if self.context.shared_page(&prompt.page_id) {
+        if self.context.shared_page(&prompt.page_id).is_some() {
             request_value["shared"] = Value::Bool(true);
         }
         let ask = ApprovalAsk {

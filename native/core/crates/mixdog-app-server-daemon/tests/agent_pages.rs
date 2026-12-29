@@ -66,8 +66,8 @@ struct Leads;
 
 #[async_trait]
 impl MemoryCallers for Leads {
-    async fn memory_caller(&self, _: &ThreadId) -> Value {
-        Value::Null
+    async fn memory_caller(&self, thread: &ThreadId) -> Value {
+        if thread.as_str() == "schedule" { json!({"kind":"headless","agentId":"scheduler"}) } else { json!({"kind":"human"}) }
     }
 
     async fn runtime_owner(&self, thread: &ThreadId) -> String {
@@ -251,7 +251,7 @@ async fn agent_pages_belong_to_one_thread_and_end_with_the_engine_or_the_switch(
     harness.engines.handed_over.store(true, Ordering::SeqCst);
     let stop = CancellationToken::new();
     let on = Arc::new(Switch(watch::channel(true).0));
-    let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), on.clone());
+    let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), on.clone(), "test-run".into());
     let engine = runner(&harness, &pages, stop.clone());
     let (mut ssh, _) = Client::desktop(harness.ssh, &[], json!({})).await;
     assert!(denied(&ssh.call(LIST, json!({})).await, LIST));
@@ -310,7 +310,7 @@ async fn a_page_keeps_its_tab_when_another_engine_takes_it() {
     harness.engines.handed_over.store(true, Ordering::SeqCst);
     let stop = CancellationToken::new();
     let on = Arc::new(Switch(watch::channel(true).0));
-    let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), on);
+    let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), on, "test-run".into());
     let engine = runner(&harness, &pages, stop.clone());
     let (mut desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
     let goes_to = |url: &'static str| {
@@ -428,7 +428,7 @@ impl Browsing {
         let harness = Harness::start().await;
         harness.engines.handed_over.store(true, Ordering::SeqCst);
         let switch = Arc::new(Switch(watch::channel(true).0));
-        let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), switch.clone());
+        let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), switch.clone(), "test-run".into());
         let stop = CancellationToken::new();
         let held = Arc::new(AtomicBool::new(false));
         let engine = runner_with_takeover(&harness, &pages, stop.clone(), held.clone());
@@ -904,7 +904,8 @@ async fn shared_tab_can_change_conversations_but_a_fifth_tab_cannot_join() {
         if n < 5 {
             lend(&mut run.desktop, &mut client, &id, "a").await;
         } else {
-            assert!(run.desktop.call(SHARE, sharing(&id, "a", true)).await.get("error").is_some());
+            let answer = run.desktop.call(SHARE, sharing(&id, "a", true)).await;
+            assert_eq!(answer["error"]["data"]["reason"], "full");
         }
     }
     let change = run.desktop.call(SHARE, sharing("person", "b", true));
@@ -965,6 +966,32 @@ async fn shared_tab_is_never_implicit_or_reloaded_for_a_handover() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn shared_tab_refusals_reach_the_model_and_only_page_gone_ends_the_share() {
+    let mut run = Browsing::start().await;
+    let mut client = lending(&mut run).await;
+    let words = "The person has typed something on this page. Ask them before you leave it.";
+    for (input, code) in
+        [(json!({"tab":"p1","reload":true}), -32000), (json!({"tab":"p1","url":"https://a.test/"}), -32000), (json!({"tab":"p1","reload":true}), -32011)]
+    {
+        let request = act(&run.engine, "a", "navigate", input);
+        let (answer, ()) = tokio::join!(request, async {
+            let frame = mixdog_rt::time::timeout(WAIT, client.next()).await.unwrap().unwrap();
+            assert_eq!(frame["method"], "host/browser/page/navigate");
+            client.send(json!({"id":frame["id"],"error":{"code":code,"message":words}})).await;
+        });
+        let pages = run.desktop.call(LIST, json!({})).await["result"]["pages"].clone();
+        if code == -32011 {
+            assert_eq!(pages, json!([]));
+            assert_eq!(answer.unwrap_err(), "This tab is not open in this conversation.");
+        } else {
+            assert_eq!(pages[0]["tabId"], "p1");
+            assert_eq!(answer.unwrap_err(), words);
+        }
+    }
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn shared_tab_same_origin_navigation_stays_on_the_persons_engine() {
     let mut run = Browsing::start().await;
     let mut client = lending(&mut run).await;
@@ -1011,4 +1038,22 @@ async fn shared_tab_lost_on_reattach_or_engine_exit_cannot_be_read_again() {
         assert!(act(&run.engine, "a", "read", json!({"tab":"p1"})).await.is_err());
         run.end().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_tab_refusal_explains_whether_a_person_can_share_here() {
+    let mut run = Browsing::start().await;
+    let _client = lending(&mut run).await;
+    for (page, thread, reason) in [
+        ("missing", "a", "unavailable"),
+        ("person", "sess_home_automation-work", "automation"),
+        ("person", "sess_home_ann", "automation"),
+        ("person", "schedule", "automation"),
+    ] {
+        let call = run.desktop.call(SHARE, sharing(page, thread, true));
+        let answer = mixdog_rt::time::timeout(Duration::from_secs(2), call).await.unwrap();
+        assert_eq!(answer["error"]["data"]["reason"], reason);
+        assert_eq!(run.desktop.call(LIST, json!({})).await["result"]["pages"][0]["tabId"], "p1");
+    }
+    run.end().await;
 }
