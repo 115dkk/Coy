@@ -137,6 +137,10 @@ mod facts;
 mod page_commands;
 mod page_ctx;
 mod shared;
+pub const OUTSIDE_TAB: &str = concat!(
+    "This tab is in the person's own browser. Only snapshot, read, scroll, click on an element and fill work there. ",
+    "Ask the person, or use a tab of your own."
+);
 
 use directory::Directory;
 use errors::RunError;
@@ -617,6 +621,9 @@ impl Inner {
         };
         let opening_url = open.as_ref().and_then(|spec| spec.url.clone());
         let (descriptor, placement, _lease) = self.resolve_page(session, open, background_asked, &tab, &ctx.cancel).await?;
+        if descriptor.outside == Some(true) && !shared::supported(action, &command) {
+            return Err(RunError::Failed(OUTSIDE_TAB.into()));
+        }
         if descriptor.shared == Some(true) {
             shared::check(action, &command, &descriptor.facts.url, opening_url.as_deref()).map_err(|reason| RunError::Failed(reason.into()))?;
         }

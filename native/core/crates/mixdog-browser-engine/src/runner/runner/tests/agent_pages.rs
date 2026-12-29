@@ -359,3 +359,73 @@ async fn shared_tab_deletion_by_a_link_asks_only_on_the_persons_tab() {
         }
     }
 }
+
+#[tokio::test]
+async fn outside_tabs_refuse_before_inspection_approval_or_the_first_step() {
+    for (action, mut input) in [
+        ("type", json!({"text":"a"})),
+        ("press", json!({"key":"Enter"})),
+        ("hover", json!({})),
+        ("drag", json!({})),
+        ("select", json!({})),
+        ("navigate", json!({"url":"https://a.test/"})),
+        ("evaluate", json!({"script":"1"})),
+        ("upload", json!({})),
+        ("handle_dialog", json!({})),
+        ("click", json!({"ref":"e1","modifiers":["ctrl"]})),
+        ("click", json!({"ref":"e1","doubleClick":true})),
+        ("click", json!({"x":2,"y":3})),
+        ("click", json!({"ref":"e1","button":"right"})),
+        ("snapshot", json!({"mode":"visual"})),
+        ("snapshot", json!({"mode":"both"})),
+        ("scroll", json!({"includeScreenshot":true})),
+        ("sequence", json!({"steps":[{"action":"fill"},{"action":"type"}]})),
+    ] {
+        let mut row = page_row("p1", "p1");
+        row["shared"] = json!(true);
+        row["outside"] = json!(true);
+        let host = Arc::new(FakeHost::scripted(vec![Expect::ok("host/browser/pages/resolve", json!({"page":row,"leaseId":"lease-1"}))]));
+        let approvals = Asked::answering(false);
+        let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(Some("*"), None, None, is_action));
+        engine.use_agent_pages();
+        input["tab"] = json!("p1");
+        assert_eq!(run(&engine, action, input).await.unwrap_err().message_for_model, OUTSIDE_TAB, "{action}");
+        assert!(approvals.prompts().is_empty());
+        host.finish().unwrap();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn outside_tabs_run_the_supported_gestures_and_a_sequence() {
+    for name in ["snapshot", "read", "scroll", "click", "fill", "sequence"] {
+        let source = page(name);
+        let host = DynamicHost::new(move |method, params| {
+            let mut result = (source.handler)(method, params)?;
+            if method == "host/browser/pages/resolve" {
+                result["page"]["shared"] = json!(true);
+                result["page"]["outside"] = json!(true);
+                result["page"]["tabId"] = json!("p1");
+            }
+            Ok(result)
+        });
+        let engine = engine_for_host(host.clone());
+        engine.use_agent_pages();
+        let mut input = example(name).unwrap();
+        if name == "sequence" {
+            input = json!({"steps":[{"action":"scroll","dy":100},{"action":"scroll","dy":100}]});
+        }
+        input["tab"] = json!("p1");
+        if input.get("ref").is_some() {
+            run(&engine, "snapshot", json!({"tab":"p1"})).await.unwrap();
+        }
+        if let Err(e) = run(&engine, name, input).await {
+            panic!("{name}: {}", e.message_for_model);
+        }
+        for (method, params) in host.calls() {
+            if matches!(method.as_str(), "host/browser/page/eval" | "host/browser/ref/call") {
+                assert!(params["asset"].is_string());
+            }
+            assert_ne!(method, "host/browser/screenshot");
+        }
+    }
+}

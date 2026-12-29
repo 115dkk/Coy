@@ -14053,6 +14053,96 @@
     },
     {
       "class": "C2",
+      "method": "browser/link/join",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_link::BrowserLinkJoinParams",
+      "result": "v2::browser_link::BrowserLinkJoinResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/link/list",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "ConnectionsNoParams",
+      "result": "v2::browser_link::BrowserLinks",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/link/set",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_link::BrowserLinkSetParams",
+      "result": "v2::browser_link::BrowserLinks",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/link/answer",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_link::BrowserLinkAnswerParams",
+      "result": "v2::browser_surface::BrowserSurfaceShareResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "browser/link/stop",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_link::BrowserLinkStopParams",
+      "result": "v2::feed::EmptyResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "browser/agentPages/list",
       "mutation": {
         "kind": "none"
@@ -14765,6 +14855,16 @@
     },
     {
       "delivery": null,
+      "method": "host/browser/link/offer",
+      "params": "HostBrowserLinkOfferParams"
+    },
+    {
+      "delivery": null,
+      "method": "host/browser/link/withdraw",
+      "params": "HostBrowserLinkWithdrawParams"
+    },
+    {
+      "delivery": null,
       "method": "host/browser/page/shareEnded",
       "params": "HostBrowserPageShareEndedParams"
     },
@@ -15069,6 +15169,11 @@
       "delivery": "thread",
       "method": "thread/setupUiRequest/updated",
       "params": "ThreadSectionParams<Option<SetupUiRequest>>"
+    },
+    {
+      "delivery": "connection",
+      "method": "browser/link/changed",
+      "params": "crate::v2::browser_link::BrowserLinks"
     },
     {
       "delivery": "connection",

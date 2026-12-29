@@ -217,6 +217,7 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
             "/value/state/tabs/*/versions/*/label",
         ],
     ),
+    (Kind::Notification, "host/browser/link/offer", &["/title", "/url"]),
     (Kind::Notification, "host/browser/surface", &["/title", "/error"]),
     // What the desktop publishes as text: a web page's title (a page may set one holding a lone unit), an import's or the
     // updater's error message, a monitor's name.

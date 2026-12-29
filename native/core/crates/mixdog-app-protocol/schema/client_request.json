@@ -1255,6 +1255,14 @@
       ],
       "type": "object"
     },
+    "Browser": {
+      "enum": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "type": "string"
+    },
     "BrowserBridgeAbortParams": {
       "description": "Params of `browser/bridge/abort` (desktop -> core).",
       "properties": {
@@ -1377,6 +1385,70 @@
         "args",
         "threadId",
         "tool"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkAnswerParams": {
+      "properties": {
+        "offerId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "offerId"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkJoinParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "protocol": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser",
+        "protocol",
+        "version"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkSetParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "browser",
+        "on"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkStopParams": {
+      "properties": {
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
       ],
       "type": "object"
     },
@@ -32900,6 +32972,116 @@
         },
         "params": {
           "$ref": "#/definitions/BrowserCommandParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/join"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinkJoinParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/list"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/set"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinkSetParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/answer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinkAnswerParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/link/stop"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinkStopParams"
         }
       },
       "required": [

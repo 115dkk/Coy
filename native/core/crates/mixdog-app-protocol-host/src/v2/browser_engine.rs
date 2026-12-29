@@ -257,6 +257,9 @@ pub struct PageDescriptor {
     /// A person's tab must be named explicitly, never chosen as the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<bool>,
+    /// The runner must check the action before it starts a multi-request gesture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<bool>,
     pub facts: PageFacts,
 }
 

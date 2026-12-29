@@ -31,10 +31,12 @@
 //! A sequence also needs the requests of its steps.
 
 mod shared;
+use mixdog_app_protocol::v2::browser_link::Browser;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
 #[cfg(test)]
 pub(crate) use shared::tests::{directory as test_directory, lend};
 use shared::{Ownership, Sharing};
+pub(crate) use shared::{ShareRefusal, origin};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
@@ -85,7 +87,7 @@ fn kind(url: &str) -> Kind {
 struct Link {
     connection: ConnectionId,
     physical: String,
-    engine: Kind,
+    engine: Option<Kind>,
     offset: u64,
 }
 
@@ -103,6 +105,10 @@ struct Page {
 }
 
 impl Page {
+    fn public_id(&self) -> &str {
+        if self.browser().is_some() { &self.row.page_id } else { &self.link.physical }
+    }
+
     fn update(&mut self, facts: PageFacts) {
         let old = &self.row.facts;
         // A change of history keeps the same scripts.
@@ -212,9 +218,11 @@ impl AgentPages {
     }
 
     pub fn available(&self) -> bool {
-        self.outgoing.local_desktop_seen()
-            && self.switch.enabled()
-            && self.supervisor.get().is_some_and(|s| matches!(s.capability(), CapabilityState::Available))
+        self.switch.enabled() && (self.has_engine() || self.state().pages.iter().any(|p| p.browser().is_some()))
+    }
+
+    fn has_engine(&self) -> bool {
+        self.outgoing.local_desktop_seen() && self.supervisor.get().is_some_and(|s| matches!(s.capability(), CapabilityState::Available))
     }
 
     fn state(&self) -> MutexGuard<'_, Directory> {
@@ -228,7 +236,8 @@ impl AgentPages {
             .iter()
             .map(|page| BrowserAgentPage {
                 tab_id: page.row.page_id.clone(),
-                page_id: page.link.physical.clone(),
+                page_id: page.public_id().to_owned(),
+                browser: page.browser(),
                 engine: page.link.engine,
                 thread_id: page.row.session_id.clone(),
                 lead_thread_id: page.lead().to_owned(),
@@ -244,15 +253,14 @@ impl AgentPages {
 
     pub(crate) async fn web_page(&self, session: &str, id: &str) -> bool {
         let lead = self.lead(session).await;
-        self.state()
-            .pages
-            .iter()
-            .any(|p| p.visible(session, &lead) && p.row.page_id == id && (p.shared().is_some() || matches!(p.link.engine, Kind::Agent | Kind::AgentGecko)))
+        self.state().pages.iter().any(|p| {
+            p.visible(session, &lead) && p.row.page_id == id && (p.shared().is_some() || matches!(p.link.engine, Some(Kind::Agent | Kind::AgentGecko)))
+        })
     }
 
     pub(crate) fn can_attach(&self, from: ConnectionId, params: &BrowserSurfaceAttachParams) -> bool {
         self.outgoing.local_desktop(from)
-            && self.state().pages.iter().any(|p| p.link.engine == params.engine && Some(&p.link.physical) == params.page_id.as_ref())
+            && self.state().pages.iter().any(|p| p.link.engine == Some(params.engine) && Some(&p.link.physical) == params.page_id.as_ref())
     }
 
     pub(crate) fn desktop(&self, from: ConnectionId) -> bool {
@@ -267,7 +275,7 @@ impl AgentPages {
     }
 
     pub(crate) fn disconnected(&self, from: ConnectionId) {
-        self.end_shares(|link, desktop| link.connection == from || desktop == from);
+        self.end_shares(|link, desktop| link.connection == from || desktop == Some(from));
         let mut state = self.state();
         let Directory { pages, lost, .. } = &mut *state;
         pages.retain(|page| {
@@ -396,13 +404,14 @@ impl AgentPages {
             supervisor.end_agents();
         }
         for page in removed {
-            if page.link.engine == Kind::Here {
+            if page.link.engine == Some(Kind::Here) {
                 self.retire(page.link);
             }
         }
     }
 
     pub(crate) fn close(&self, physical: &str) {
+        self.stop_outside(physical);
         self.surface_closed(physical);
         self.remove(|p| p.shared().is_none() && p.link.physical == physical);
     }
@@ -446,8 +455,8 @@ impl AgentPages {
         mixdog_rt::spawn("agent-page-open", TaskClass::Work, async move {
             let supervisor = owner.supervisor.get().ok_or_else(gone)?;
             let (answer, connection) = supervisor.open(&params, None).await.map_err(CoreError::from)?;
-            let link = Link { connection, physical: answer.page_id, engine, offset: 0 };
-            if owner.state().pages.iter().any(|p| p.link.physical == link.physical) {
+            let link = Link { connection, physical: answer.page_id, engine: Some(engine), offset: 0 };
+            if owner.state().pages.iter().any(|p| p.public_id() == link.physical) {
                 return Err(failed("The browser returned an existing tab."));
             }
             let result = owner.ask(&link, SYNC, json!({"pageId":link.physical})).await;
@@ -485,7 +494,7 @@ impl AgentPages {
             Some(id)
         } else {
             guard = Some(self.opening(url).acquire().await.expect("semaphore is never closed"));
-            if generation != self.state().generation || !self.available() {
+            if generation != self.state().generation || !self.switch.enabled() || !self.has_engine() {
                 return Err(gone());
             }
             existing()
@@ -496,18 +505,18 @@ impl AgentPages {
         } else {
             let numbered = tab.as_deref().is_some_and(shared::page_number);
             if let Some(name) = &tab
-                && (wanted.open.is_none() || self.state().pages.iter().any(|p| p.row.page_id == *name || p.link.physical == *name))
+                && (wanted.open.is_none() || self.state().pages.iter().any(|p| p.row.page_id == *name || p.public_id() == *name))
             {
                 return Err(gone());
             }
 
             let mut opened = self.open(url).await?;
             let mut state = self.state();
-            if generation != state.generation || !self.available() {
+            if generation != state.generation || !self.switch.enabled() || !self.has_engine() {
                 return Err(gone());
             }
             if state.pages.iter().any(|p| {
-                tab.as_ref().is_some_and(|t| p.row.page_id == *t || p.link.physical == *t)
+                tab.as_ref().is_some_and(|t| p.row.page_id == *t || p.public_id() == *t)
                     || (p.shared().is_none() && p.row.session_id == session && tab.as_ref().is_none_or(|t| p.row.tab_id == *t))
             }) {
                 return Err(failed("Another command opened this tab. Try again."));
@@ -527,6 +536,7 @@ impl AgentPages {
                 created: false,
                 disposable: false,
                 shared: None,
+                outside: None,
                 background,
                 facts,
             };
@@ -743,7 +753,7 @@ impl AgentPages {
         if method.as_str() == "host/browser/page/navigate"
             && let Some(url) = params["url"].as_str()
             && page.shared().is_none()
-            && kind(url) != page.link.engine
+            && Some(kind(url)) != page.link.engine
         {
             return self.move_page(&page, url, &params).await;
         }
@@ -844,7 +854,7 @@ impl HostChannel for AgentPages {
                 self.conversation_ended(session);
                 for (index, lock) in self.openings.iter().enumerate() {
                     let _guard = lock.acquire().await.expect("semaphore is never closed");
-                    self.remove(|p| p.shared().is_none() && p.row.session_id == session && usize::from(p.link.engine == Kind::Here) == index);
+                    self.remove(|p| p.shared().is_none() && p.row.session_id == session && usize::from(p.link.engine == Some(Kind::Here)) == index);
                 }
                 self.state().lost.remove(session);
             }

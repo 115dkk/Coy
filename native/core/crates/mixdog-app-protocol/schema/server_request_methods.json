@@ -5012,6 +5012,13 @@
         "facts": {
           "$ref": "#/definitions/PageFacts"
         },
+        "outside": {
+          "description": "The runner must check the action before it starts a multi-request gesture.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "pageId": {
           "type": "string"
         },
