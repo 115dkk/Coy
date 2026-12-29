@@ -337,6 +337,10 @@ pub trait RunParts: Send + Sync + 'static {
         Ok(None)
     }
 
+    fn shared_tabs(&self, _thread: &ThreadId) -> Vec<super::turn_reminders::SharedTab> {
+        Vec::new()
+    }
+
     /// `currentAgents()`: the agents the thread's Lead may delegate to now, for the turn's agent list reminder;
     /// `None` for a thread that gets none (an agent's own, a bot's).
     async fn current_agents(

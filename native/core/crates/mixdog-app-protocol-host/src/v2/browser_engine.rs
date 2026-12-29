@@ -251,6 +251,9 @@ pub struct PageDescriptor {
     /// made. A page the person can see, a user tab or a page kept alive is never disposable.
     #[serde(default)]
     pub disposable: bool,
+    /// A person's tab must be named explicitly, never chosen as the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<bool>,
     pub facts: PageFacts,
 }
 
@@ -996,6 +999,41 @@ pub struct HostBrowserPageDialogAnswerParams {
 pub struct HostBrowserPageDialogAnswerResult {
     pub answered: bool,
     pub facts: PageFacts,
+}
+
+/// `host/browser/page/share`: accepted only while the top document has this HTTP or HTTPS origin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserPageShareParams {
+    pub page_id: String,
+    pub origin: String,
+}
+
+/// `host/browser/page/unshare`: stop answering for this tab without closing it. Safe to repeat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserPageUnshareParams {
+    pub page_id: String,
+}
+
+/// Why the engine stopped sharing the person's tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserShareEndReason {
+    Left,
+    Closed,
+}
+
+/// `host/browser/page/shareEnded`: the engine ended the share before the core did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserPageShareEndedParams {
+    pub page_id: String,
+    pub reason: BrowserShareEndReason,
 }
 
 /// `host/browser/page/sync`: resync after a seq gap.

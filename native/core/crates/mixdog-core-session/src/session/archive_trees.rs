@@ -279,8 +279,11 @@ pub(crate) enum TreeStep {
 #[cfg(any(test, feature = "test-support"))]
 type Hold = (TreeStep, tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>);
 
+type ArchiveObserver = Box<dyn Fn(&str) + Send + Sync>;
+
 /// The archive and restore of trees, over the session directory and the archive authority.
 pub struct ArchiveTrees {
+    archived: std::sync::OnceLock<ArchiveObserver>,
     directory: Arc<SessionDirectory>,
     index: Arc<dyn AgentOnlyIndex>,
     /// The app feed: `thread/archived`, `thread/unarchived`.
@@ -305,6 +308,7 @@ impl ArchiveTrees {
         stamps: Arc<ArchiveStamps>,
     ) -> Self {
         Self {
+            archived: Default::default(),
             directory,
             index,
             app,
@@ -313,6 +317,11 @@ impl ArchiveTrees {
             #[cfg(any(test, feature = "test-support"))]
             hold: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Revoke access before the archive is announced, not in the later worktree cleanup.
+    pub fn on_archive(&self, observer: impl Fn(&str) + Send + Sync + 'static) {
+        assert!(self.archived.set(Box::new(observer)).is_ok());
     }
 
     /// The archive authority the trees commit to.
@@ -419,6 +428,9 @@ impl ArchiveTrees {
     }
 
     fn notify(&self, root: &ThreadId, archived: bool) {
+        if archived && let Some(observer) = self.archived.get() {
+            observer(root.as_str());
+        }
         let method = if archived { "thread/archived" } else { "thread/unarchived" };
         self.app.notify(method, &ThreadIdParams { thread_id: root.clone() });
     }

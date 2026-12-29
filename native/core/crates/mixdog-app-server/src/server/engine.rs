@@ -62,6 +62,8 @@ const REQUESTS: &[&str] = &[
     "page/renderCheckpoint",
     "page/dialog/answer",
     "page/sync",
+    "page/share",
+    "page/unshare",
     "snapshot",
     "revision",
     "ref/call",
@@ -151,8 +153,9 @@ impl Shared {
                         let _ = domain.notify(PAGES, said, conn.id);
                     }
                 } else if engine.serves.get().is_some_and(|methods| methods.len() > 1)
-                    && let Some(method) =
-                        ["host/browser/page/facts", "host/browser/events", "host/browser/userInput"].into_iter().find(|name| *name == told.method)
+                    && let Some(method) = ["host/browser/page/facts", "host/browser/events", "host/browser/userInput", "host/browser/page/shareEnded"]
+                        .into_iter()
+                        .find(|name| *name == told.method)
                 {
                     if let Some(domain) = self.core.domain_for(method) {
                         let _ = domain.notify(Method(method), said, conn.id);

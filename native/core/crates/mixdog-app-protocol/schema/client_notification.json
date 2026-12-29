@@ -153,6 +153,14 @@
       ],
       "type": "object"
     },
+    "BrowserShareEndReason": {
+      "description": "Why the engine stopped sharing the person's tab.",
+      "enum": [
+        "left",
+        "closed"
+      ],
+      "type": "string"
+    },
     "BrowserStreamAckParams": {
       "description": "`browser/streamAck` (phone → core notification, Node's `browserRemoteStreamAck([sessionId, seq])`): the phone painted the `browser/frame` of `seq`, so its next (newest) frame of the session may go out.",
       "properties": {
@@ -323,6 +331,22 @@
       },
       "required": [
         "tabId"
+      ],
+      "type": "object"
+    },
+    "HostBrowserPageShareEndedParams": {
+      "description": "`host/browser/page/shareEnded`: the engine ended the share before the core did.",
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/definitions/BrowserShareEndReason"
+        }
+      },
+      "required": [
+        "pageId",
+        "reason"
       ],
       "type": "object"
     },
@@ -2393,6 +2417,25 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserEventsParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The engine stopped sharing a page that left its site or closed.",
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/page/shareEnded"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserPageShareEndedParams"
         }
       },
       "required": [

@@ -440,6 +440,10 @@ pub enum ClientNotification {
     #[serde(rename = "host/browser/events")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/events"))]
     HostBrowserEvents(crate::v2::browser_engine::HostBrowserEventsParams),
+    /// The engine stopped sharing a page that left its site or closed.
+    #[serde(rename = "host/browser/page/shareEnded")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/page/shareEnded"))]
+    HostBrowserPageShareEnded(crate::v2::browser_engine::HostBrowserPageShareEndedParams),
     /// A page's facts changed.
     #[serde(rename = "host/browser/page/facts")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/page/facts"))]
@@ -526,6 +530,7 @@ pub static CLIENT_NOTIFICATIONS: &[crate::common::NotificationSpec] = &[
     crate::common::NotificationSpec { method: "host/browser/page", params: "HostBrowserPageParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/frame", params: "HostBrowserFrameParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/events", params: "HostBrowserEventsParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/page/shareEnded", params: "HostBrowserPageShareEndedParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/page/facts", params: "HostBrowserPageFactsParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/userInput", params: "HostBrowserUserInputParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/pages", params: "HostBrowserPagesParams", delivery: None },

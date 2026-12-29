@@ -110,7 +110,8 @@ impl Drop for CardHold {
 /// What the core knows of the asking session, read where the composition holds it.
 #[async_trait]
 pub trait ApprovalContext: Send + Sync {
-    fn agent_web_page(&self, session: &str, page: &str) -> bool;
+    async fn agent_web_page(&self, session: &str, page: &str) -> bool;
+    fn shared_page(&self, page: &str) -> bool;
 
     /// The session's facts as the turn path reads them: its life mark, and the unattended run that owns it (`unattendedRunOf`) with
     /// that run's owner as `agent_id`. Whose own session it is comes from the session id alone ([`own_bot_of_session`]), as the
@@ -614,7 +615,8 @@ impl ApprovalPort for BrowserApprovals {
         // Operator `confirm` in a run AND certain payments ask a person in EVERY session kind (even sessions
         // without an owning bot): no allowance, option or session kind may return Allow before this floor.
         let run_confirm = (prompt.unattended || core_run) && confirm;
-        let personal_web = bot.is_empty() && self.context.agent_web_page(&prompt.session_id, &prompt.page_id);
+        let personal_web =
+            (bot.is_empty() || self.context.shared_page(&prompt.page_id)) && self.context.agent_web_page(&prompt.session_id, &prompt.page_id).await;
         if bot.is_empty() && !run_confirm && !certain_payment && !personal_web {
             return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
         }
@@ -631,7 +633,7 @@ impl ApprovalPort for BrowserApprovals {
         let site = site_grant_key(&prompt);
         let grants = self.context.session_grants(&thread);
         let settings = self.context.settings();
-        if run_confirm || (facts.agent_id.is_empty() && certain_payment) {
+        if run_confirm || ((facts.agent_id.is_empty() || personal_web) && certain_payment) {
             return self.raise(&thread, &facts, &grants, &prompt, &[], vec![ApprovalRemember::Once]).await;
         }
         if personal_web {
@@ -753,8 +755,12 @@ mod tests {
 
     #[async_trait]
     impl ApprovalContext for Ctx {
-        fn agent_web_page(&self, _: &str, page: &str) -> bool {
-            page == "p1"
+        fn shared_page(&self, page: &str) -> bool {
+            page == "shared"
+        }
+
+        async fn agent_web_page(&self, _: &str, page: &str) -> bool {
+            page == "p1" || self.shared_page(page)
         }
 
         async fn facts(&self, thread: &ThreadId) -> SessionFacts {
@@ -926,6 +932,15 @@ mod tests {
             assert!(!shown && allowed(&outcome), "{kinds:?}");
         }
         assert!(rig.store.audit().is_empty() && rig.ctx.held.load(Ordering::SeqCst) == 0);
+    }
+
+    #[tokio::test]
+    async fn shared_tab_card_marks_the_persons_own_web_session() {
+        let rig = rig();
+        let mut web = step("sess_coding", &[Post]);
+        web.page_id = "shared".into();
+        assert!(rig.ask(web, decided(false, None, None)).await.0);
+        assert_eq!(rig.ctx.gate.asked()[0].payload["request"]["shared"], true);
     }
 
     #[tokio::test]
@@ -2126,7 +2141,10 @@ impl BrowserApprovals {
         let id = uuid::Uuid::new_v4().to_string();
         let offer = grantable.then(|| BrowserApprovalRemember { kinds: prompt.kinds.clone(), session: facts.life.is_some().then_some(true) });
         let card = self.card(&id, agent, prompt, &requester, offer, media).await;
-        let request_value = card_request(card, prompt);
+        let mut request_value = card_request(card, prompt);
+        if self.context.shared_page(&prompt.page_id) {
+            request_value["shared"] = Value::Bool(true);
+        }
         let ask = ApprovalAsk {
             kind: ApprovalKind::Browser,
             call_id,

@@ -407,11 +407,15 @@ const COMPOSED_BY_REAL_CORE: &[(&str, &[&str])] = &[
     ),
     ("secret_input::HumanOnlyService", &["host/humanOnly/begin", "host/humanOnly/end"]),
     ("takeover_port::TakeoverReadyService", &["takeover/ready", "takeover/state"]),
-    ("browser_engine_service::BrowserEngineService", &["host/browser/events", "host/browser/page/facts", "host/browser/userInput"]),
+    (
+        "browser_engine_service::BrowserEngineService",
+        &["host/browser/events", "host/browser/page/facts", "host/browser/page/shareEnded", "host/browser/userInput"],
+    ),
     (
         "engine_process::EngineSupervisor",
         &[
             "browser/surface/attach",
+            "browser/surface/share",
             "browser/surface/close",
             "browser/surface/clear",
             "host/browser/pages",

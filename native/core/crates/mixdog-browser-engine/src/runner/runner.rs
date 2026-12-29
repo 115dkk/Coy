@@ -735,7 +735,7 @@ impl Inner {
                 let mut targets: Vec<(String, String)> = Vec::new();
                 if all {
                     for page in &listed.pages {
-                        if page.background || self.agent_pages.load(Ordering::Relaxed) {
+                        if page.shared != Some(true) && (page.background || self.agent_pages.load(Ordering::Relaxed)) {
                             targets.push((page.page_id.clone(), page.tab_id.clone()));
                         }
                     }

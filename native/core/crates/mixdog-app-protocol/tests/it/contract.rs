@@ -1179,6 +1179,7 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
     for method in [
         "browser/surface/attach",
         "browser/surface/close",
+        "browser/surface/share",
         "browser/surface/clear",
         "browser/gecko/read",
         "browser/gecko/install",
@@ -1189,8 +1190,10 @@ fn a_page_of_the_engine_is_for_this_computers_desktop() {
         assert_eq!(row.origins, [Origin::Local]);
         assert!(mixdog_app_protocol::boundary::window_scope::allows(row.method).is_err());
     }
-    let asked = SERVER_REQUESTS.iter().find(|row| row.method == "host/browser/surface/attach").unwrap();
-    assert_eq!(asked.requires, Some("host.browserEngine"));
+    for method in ["host/browser/surface/attach", "host/browser/page/share", "host/browser/page/unshare"] {
+        let asked = SERVER_REQUESTS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(asked.requires, Some("host.browserEngine"));
+    }
 }
 
 /// Who may do what with a file: a phone never names a path of the computer, and nobody answers for a phone.

@@ -827,7 +827,14 @@ pub struct BrowserTool {
 
 impl BrowserTool {
     pub fn browser(host: Arc<dyn HostCommands>) -> Self {
-        Self::build(include_str!("defs/browser.json"), host)
+        let mut tool = Self::build(include_str!("defs/browser.json"), host);
+        if tool.host.uses_agent_pages() {
+            tool.spec.description = tool
+                .spec
+                .description
+                .replace("You cannot see their tabs.", "Use list_tabs to find tabs shared by the person and name one explicitly by its page ID to work in it.");
+        }
+        tool
     }
 
     pub fn devtools(host: Arc<dyn HostCommands>) -> Self {
@@ -1228,7 +1235,12 @@ impl Tool for BrowserTool {
         let page = self.host.browser_page(thread, tab).await?;
         let url = super::browser_approval::card_display_url(page["url"].as_str()?);
         let title = mixdog_browser_engine::approval::classify::clean_page_title(page["title"].as_str()?, page["url"].as_str()?).unwrap_or_default();
-        Some(serde_json::json!({"title":title,"url":url}))
+        let mut effect = serde_json::json!({"title":title,"url":url});
+        if page["shared"] == true {
+            effect["shared"] = Value::Bool(true);
+            effect["notice"] = Value::String("This is the person's own tab, signed in as the person.".into());
+        }
+        Some(effect)
     }
 
     fn spec(&self) -> &ToolSpec {

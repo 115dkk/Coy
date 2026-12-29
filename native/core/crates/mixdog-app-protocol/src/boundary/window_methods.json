@@ -13,6 +13,7 @@
     "browser/surface/attach",
     "browser/surface/clear",
     "browser/surface/close",
+    "browser/surface/share",
     "computer/bridge/abort",
     "computer/bridge/run",
     "computer/userControl",

@@ -30,6 +30,9 @@
 //! Other paths can use revision, ref/mint, screenshot, page/stop or page/domQuiet.
 //! A sequence also needs the requests of its steps.
 
+mod shared;
+use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
+use shared::{Ownership, Sharing, origin};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
@@ -86,7 +89,7 @@ struct Link {
 struct Page {
     link: Link,
     row: PageDescriptor,
-    lead: String,
+    owner: Ownership,
     active: bool,
     leases: HashSet<String>,
     used: Instant,
@@ -119,6 +122,7 @@ impl Page {
 #[derive(Default)]
 struct Directory {
     pages: Vec<Page>,
+    sharing: Sharing,
     next: u64,
     generation: u64,
     lost: HashSet<String>,
@@ -148,6 +152,7 @@ pub struct AgentPages {
     runner: OnceLock<Weak<BrowserEngine>>,
     leads: OnceLock<Arc<dyn MemoryCallers>>,
     directory: Mutex<Directory>,
+    sharing: tokio::sync::Semaphore,
     openings: [tokio::sync::Semaphore; 2],
     changed: tokio::sync::Notify,
 }
@@ -163,6 +168,7 @@ impl AgentPages {
             runner: OnceLock::new(),
             leads: OnceLock::new(),
             directory: Mutex::default(),
+            sharing: tokio::sync::Semaphore::new(1),
             openings: std::array::from_fn(|_| tokio::sync::Semaphore::new(1)),
             changed: Default::default(),
         })
@@ -178,7 +184,10 @@ impl AgentPages {
         let pages = self.clone();
         mixdog_rt::spawn("agent-pages", TaskClass::Work, async move {
             loop {
-                let occupied = !pages.state().pages.is_empty();
+                let occupied = {
+                    let state = pages.state();
+                    !state.pages.is_empty() || state.sharing.busy()
+                };
                 tokio::select! {
                     () = stop.cancelled() => break,
                     () = pages.switch.off(), if occupied => pages.close_all(),
@@ -213,18 +222,27 @@ impl AgentPages {
                 page_id: page.link.physical.clone(),
                 engine: page.link.engine,
                 thread_id: page.row.session_id.clone(),
-                lead_thread_id: page.lead.clone(),
+                lead_thread_id: page.lead().to_owned(),
                 url: page.row.facts.url.clone(),
                 title: page.row.facts.title.clone(),
                 active: page.active,
                 working: !page.leases.is_empty(),
+                shared: page.shared().map(|site| BrowserPageShare { origin: site.to_owned() }),
             })
             .collect();
         json!(BrowserAgentPages { pages })
     }
 
-    pub(crate) fn web_page(&self, session: &str, id: &str) -> bool {
-        self.state().pages.iter().any(|p| p.row.session_id == session && p.row.page_id == id && matches!(p.link.engine, Kind::Agent | Kind::AgentGecko))
+    pub(crate) fn shared_page(&self, id: &str) -> bool {
+        self.state().pages.iter().any(|p| p.row.page_id == id && p.shared().is_some())
+    }
+
+    pub(crate) async fn web_page(&self, session: &str, id: &str) -> bool {
+        let lead = self.lead(session).await;
+        self.state()
+            .pages
+            .iter()
+            .any(|p| p.visible(session, &lead) && p.row.page_id == id && matches!(p.link.engine, Kind::Web | Kind::Gecko | Kind::Agent | Kind::AgentGecko))
     }
 
     pub(crate) fn can_attach(&self, from: ConnectionId, params: &BrowserSurfaceAttachParams) -> bool {
@@ -244,6 +262,7 @@ impl AgentPages {
     }
 
     pub(crate) fn disconnected(&self, from: ConnectionId) {
+        self.end_shares(|link, desktop, _| link.connection == from || desktop == from);
         let mut state = self.state();
         let Directory { pages, lost, .. } = &mut *state;
         pages.retain(|page| {
@@ -274,6 +293,11 @@ impl AgentPages {
 
     pub(crate) fn accept(&self, from: ConnectionId, params: &mut Value) -> bool {
         let mut state = self.state();
+        if let (Some(id), Some(raw)) = (params["pageId"].as_str(), params.get("facts"))
+            && !self.check_origin(&mut state, from, id, raw)
+        {
+            return false;
+        }
         let Some(page) = state.pages.iter_mut().find(|p| p.link.connection == from && params["pageId"] == p.link.physical) else { return false };
         if let Some(events) = params["events"].as_array()
             && !events.iter().all(|e| {
@@ -329,16 +353,34 @@ impl AgentPages {
     }
 
     fn remove(&self, predicate: impl Fn(&Page) -> bool) {
-        let removed: Vec<_> = self.state().pages.extract_if(.., |p| predicate(p)).collect();
+        let removed: Vec<_> = {
+            let mut state = self.state();
+            let removed: Vec<_> = state.pages.extract_if(.., |p| predicate(p)).collect();
+            for page in &removed {
+                if page.shared().is_some() {
+                    self.unshare(&mut state, page.link.clone());
+                }
+            }
+            removed
+        };
         for page in removed {
             self.forget(&page.row.page_id);
-            self.retire(page.link);
+            if page.shared().is_none() {
+                self.retire(page.link);
+            }
         }
     }
 
     pub(crate) fn close_all(&self) {
         let removed = {
             let mut state = self.state();
+            state.sharing.invalidate();
+            self.end_pending(&mut state);
+            for index in (0..state.pages.len()).rev() {
+                if state.pages[index].shared().is_some() {
+                    self.end_shared(&mut state, index);
+                }
+            }
             state.generation += 1;
             state.lost.clear();
             std::mem::take(&mut state.pages)
@@ -358,11 +400,15 @@ impl AgentPages {
     }
 
     pub(crate) fn close(&self, physical: &str) {
-        self.remove(|p| p.link.physical == physical);
+        self.surface_closed(physical);
+        self.remove(|p| p.shared().is_none() && p.link.physical == physical);
     }
 
     fn idle(&self, p: &Page) -> bool {
-        p.leases.is_empty() && !p.handing_over && !self.runner.get().and_then(Weak::upgrade).is_some_and(|r| r.taken_over(&p.row.session_id))
+        p.shared().is_none()
+            && p.leases.is_empty()
+            && !p.handing_over
+            && !self.runner.get().and_then(Weak::upgrade).is_some_and(|r| r.taken_over(&p.row.session_id))
     }
 
     fn expire(&self) {
@@ -375,8 +421,9 @@ impl AgentPages {
 
     // Both engines can finish at once. Make room and insert under the same directory lock.
     fn room(&self, state: &mut Directory, session: &str) -> Result<Option<Page>, HostError> {
-        let full = state.pages.iter().filter(|p| p.row.session_id == session).count() >= 8;
-        if !full && state.pages.len() < 24 {
+        let own = state.pages.iter().filter(|p| p.shared().is_none());
+        let full = own.clone().filter(|p| p.row.session_id == session).count() >= 8;
+        if !full && own.count() < 24 {
             return Ok(None);
         }
         let (index, _) = state
@@ -415,16 +462,16 @@ impl AgentPages {
         .map_err(|_| gone())?
     }
 
-    async fn resolve(&self, session: &str, params: Value) -> Result<Value, HostError> {
+    async fn resolve(&self, session: &str, lead: &str, params: Value) -> Result<Value, HostError> {
         let wanted: HostBrowserPagesResolveParams = serde_json::from_value(params).map_err(|_| gone())?;
         let generation = self.state().generation;
         let tab = wanted.tab.and_then(|t| t.page_id);
         let existing = || {
             let state = self.state();
-            let mut own = state.pages.iter().filter(|p| p.row.session_id == session);
+            let mut own = state.pages.iter().filter(|p| p.visible(session, lead));
             match tab.as_deref() {
                 Some(name) => own.find(|p| p.row.tab_id == name || p.row.page_id == name),
-                None => own.min_by_key(|p| (!p.active, std::cmp::Reverse(p.used))),
+                None => own.filter(|p| p.shared().is_none()).min_by_key(|p| (!p.active, std::cmp::Reverse(p.used))),
             }
             .map(|p| p.row.page_id.clone())
         };
@@ -445,23 +492,21 @@ impl AgentPages {
             id
         } else {
             if let Some(name) = &tab
-                && (wanted.open.is_none() || self.state().pages.iter().any(|p| p.row.page_id == *name || p.link.physical == *name))
+                && (wanted.open.is_none()
+                    || name.strip_prefix('p').is_some_and(|s| s.parse::<u64>().is_ok_and(|id| id <= self.state().next))
+                    || self.state().pages.iter().any(|p| p.row.page_id == *name || p.link.physical == *name))
             {
                 return Err(gone());
             }
 
             let mut opened = self.open(url).await?;
-            let lead = match self.leads.get() {
-                Some(leads) => leads.runtime_owner(&ThreadId::from(session)).await,
-                None => session.to_owned(),
-            };
             let mut state = self.state();
             if generation != state.generation || !self.available() {
                 return Err(gone());
             }
             if state.pages.iter().any(|p| {
                 tab.as_ref().is_some_and(|t| p.row.page_id == *t || p.link.physical == *t)
-                    || (p.row.session_id == session && tab.as_ref().is_none_or(|t| p.row.tab_id == *t))
+                    || (p.shared().is_none() && p.row.session_id == session && tab.as_ref().is_none_or(|t| p.row.tab_id == *t))
             }) {
                 return Err(failed("Another command opened this tab. Try again."));
             }
@@ -479,13 +524,14 @@ impl AgentPages {
                 tab_id: tab.unwrap_or_else(|| "v1".into()),
                 created: false,
                 disposable: false,
+                shared: None,
                 background,
                 facts,
             };
             state.pages.push(Page {
                 link,
                 row,
-                lead,
+                owner: Ownership::Agent { lead: lead.to_owned() },
                 scripted: false,
                 running_scripts: 0,
                 handing_over: false,
@@ -502,7 +548,8 @@ impl AgentPages {
         };
         drop(guard);
         let mut state = self.state();
-        for p in state.pages.iter_mut().filter(|p| p.row.session_id == session) {
+        let shared = state.pages.iter().any(|p| p.row.page_id == id && p.shared().is_some());
+        for p in state.pages.iter_mut().filter(|p| p.visible(session, lead) && (!shared || p.shared().is_some())) {
             p.active = p.row.page_id == id;
         }
         let page = state.pages.iter_mut().find(|p| p.row.page_id == id).ok_or_else(gone)?;
@@ -561,12 +608,13 @@ impl AgentPages {
     }
 
     async fn begin_handover(&self, session: &str, tab: &str) -> Result<Value, HostError> {
+        let lead = self.lead(session).await;
         let page = {
             let mut state = self.state();
             let page = state
                 .pages
                 .iter_mut()
-                .filter(|p| p.row.session_id == session && (tab.is_empty() || p.row.page_id == tab || p.row.tab_id == tab))
+                .filter(|p| p.matches_tab(session, &lead, tab))
                 .min_by_key(|p| (!p.active, std::cmp::Reverse(p.used)))
                 .ok_or_else(gone)?;
             if page.handing_over || page.running_scripts != 0 || !page.leases.is_empty() {
@@ -647,16 +695,22 @@ impl AgentPages {
         {
             return Err(gone());
         }
+        let lead = self.lead(session).await;
+        if let Some(id) = params["pageId"].as_str()
+            && !self.state().pages.iter().any(|p| p.visible(session, &lead) && p.row.page_id == id)
+        {
+            return Err(gone());
+        }
         match method.as_str() {
-            "host/browser/pages/resolve" => return self.resolve(session, params).await,
+            "host/browser/pages/resolve" => return self.resolve(session, &lead, params).await,
             "host/browser/pages/list" => {
                 let state = self.state();
-                let own = state.pages.iter().filter(|p| p.row.session_id == session);
-                let active = own.clone().find(|p| p.active).map(|p| &p.row.page_id);
+                let own = state.pages.iter().filter(|p| p.visible(session, &lead));
+                let active = own.clone().find(|p| p.active && p.shared().is_none()).map(|p| &p.row.page_id);
                 return Ok(json!({"pages":own.map(|p| &p.row).collect::<Vec<_>>(),"activePageId":active}));
             }
             "host/browser/pages/surface" => {
-                for p in self.state().pages.iter_mut().filter(|p| p.row.session_id == session) {
+                for p in self.state().pages.iter_mut().filter(|p| p.visible(session, &lead)) {
                     p.active = false;
                 }
                 self.changed.notify_one();
@@ -668,7 +722,8 @@ impl AgentPages {
         let script = matches!(method.as_str(), "host/browser/page/eval" | "host/browser/ref/call") && !params["asset"].is_string();
         let page = {
             let mut state = self.state();
-            let page = state.pages.iter_mut().find(|p| p.row.session_id == session && params["pageId"] == p.row.page_id).ok_or_else(gone)?;
+            let page = state.pages.iter_mut().find(|p| p.visible(session, &lead) && params["pageId"] == p.row.page_id).ok_or_else(gone)?;
+            page.check(method, &params, script)?;
             if page.handing_over {
                 return Err(failed("The person is using this page."));
             }
@@ -685,6 +740,7 @@ impl AgentPages {
         }
         if method.as_str() == "host/browser/page/navigate"
             && let Some(url) = params["url"].as_str()
+            && page.shared().is_none()
             && kind(url) != page.link.engine
         {
             return self.move_page(&page, url, &params).await;
@@ -709,18 +765,32 @@ impl AgentPages {
         }
         let _script = script.then(|| Script(self, &page));
         let mut result = self.ask(&page.link, method, params).await;
+        let mut state = self.state();
+        let index = state.pages.iter().position(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(gone)?;
+        if page.shared().is_some() && (matches!(result, Err(HostError::Rpc { code: -32011, .. })) || !self.switch.enabled()) {
+            self.end_shared(&mut state, index);
+            return Err(gone());
+        }
+        if let Ok(answer) = &result
+            && page.shared().is_some()
+            && answer.get("facts").is_none()
+        {
+            return Err(gone());
+        }
         let body = match &mut result {
             Ok(value) | Err(HostError::Rpc { data: Some(value), .. }) => value,
             _ => return result,
         };
         if let Some(raw) = body.get_mut("facts") {
+            if !self.check_origin(&mut state, page.link.connection, &page.link.physical, raw) {
+                return Err(gone());
+            }
             let mut facts: PageFacts = serde_json::from_value(raw.clone()).map_err(|_| gone())?;
             if !page.facts(&mut facts) {
                 return Err(gone());
             }
             *raw = json!(facts);
-            let mut state = self.state();
-            let current = state.pages.iter_mut().find(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(gone)?;
+            let current = &mut state.pages[index];
             if facts.seq >= current.row.facts.seq && facts != current.row.facts {
                 current.update(facts);
                 self.changed.notify_one();
@@ -743,14 +813,15 @@ impl HostChannel for AgentPages {
         if method.as_str() == "host/browser/page/context" {
             let session = params["sessionId"].as_str().ok_or_else(gone)?;
             let tab = params["tab"].as_str().unwrap_or_default();
+            let lead = self.lead(session).await;
             let state = self.state();
-            let page = state
-                .pages
-                .iter()
-                .filter(|p| p.row.session_id == session && (tab.is_empty() || p.row.page_id == tab || p.row.tab_id == tab))
-                .min_by_key(|p| (!p.active, std::cmp::Reverse(p.used)))
-                .ok_or_else(gone)?;
-            return Ok(json!({"title":page.row.facts.title,"url":page.row.facts.url}));
+            let page =
+                state.pages.iter().filter(|p| p.matches_tab(session, &lead, tab)).min_by_key(|p| (!p.active, std::cmp::Reverse(p.used))).ok_or_else(gone)?;
+            let mut context = json!({"title":page.row.facts.title,"url":page.row.facts.url});
+            if page.shared().is_some() {
+                context["shared"] = json!(true);
+            }
+            return Ok(context);
         }
         if method.as_str() == "host/browser/handover/begin" {
             if !self.available() {
@@ -762,9 +833,10 @@ impl HostChannel for AgentPages {
             if params["op"] == "forget"
                 && let Some(session) = params["sessionId"].as_str()
             {
+                self.conversation_ended(session);
                 for (index, lock) in self.openings.iter().enumerate() {
                     let _guard = lock.acquire().await.expect("semaphore is never closed");
-                    self.remove(|p| p.row.session_id == session && usize::from(p.link.engine == Kind::Here) == index);
+                    self.remove(|p| p.shared().is_none() && p.row.session_id == session && usize::from(p.link.engine == Kind::Here) == index);
                 }
                 self.state().lost.remove(session);
             }

@@ -34,13 +34,14 @@ use crate::connection_close::ConnectionOwner;
 
 const EVENTS: &str = "host/browser/events";
 const FACTS: &str = "host/browser/page/facts";
+const ENDED: &str = "host/browser/page/shareEnded";
 const USER_INPUT: &str = "host/browser/userInput";
 #[cfg(feature = "test-hooks")]
 const TEST_RUN: &str = "test/browserEngine/run";
 
-const NOTIFICATIONS: &[&str] = &[EVENTS, FACTS, USER_INPUT];
+const NOTIFICATIONS: &[&str] = &[EVENTS, FACTS, ENDED, USER_INPUT];
 #[cfg(feature = "test-hooks")]
-const NOTIFICATIONS_AND_HOOK: &[&str] = &[EVENTS, FACTS, USER_INPUT, TEST_RUN];
+const NOTIFICATIONS_AND_HOOK: &[&str] = &[EVENTS, FACTS, ENDED, USER_INPUT, TEST_RUN];
 
 /// Whether a connection is the one the browser engine lane is served by now: the latest claim that declared `browserEngine`
 /// (the server's claim table, `Outgoing::serves_capability`).
@@ -135,6 +136,14 @@ impl DomainService for BrowserEngineService {
     }
 
     fn notify(&self, method: Method, mut params: Value, from: ConnectionId) -> Admit {
+        if method.as_str() == ENDED {
+            if let Some(pages) = &self.pages
+                && let Ok(ended) = serde_json::from_value::<mixdog_app_protocol::v2::browser_engine::HostBrowserPageShareEndedParams>(params)
+            {
+                pages.share_ended(from, &ended.page_id);
+            }
+            return Admit::Accepted;
+        }
         if method.as_str() == USER_INPUT
             && let Some(pages) = &self.pages
         {

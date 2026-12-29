@@ -78,6 +78,7 @@ pub use program::EngineProgram;
 use crate::connection_close::ConnectionOwner;
 
 const ATTACH: &str = "browser/surface/attach";
+const SHARE: &str = "browser/surface/share";
 const CLOSE: &str = "browser/surface/close";
 const CLEAR: &str = "browser/surface/clear";
 const PAGES: &str = "host/browser/pages";
@@ -526,6 +527,20 @@ impl EngineSupervisor {
         }
     }
 
+    /// Only the desktop with the last attach may share, and never a tab that belongs to an agent.
+    pub(crate) fn held(&self, kind: BrowserSurfaceEngine, page: &str, desktop: ConnectionId) -> Option<ConnectionId> {
+        let engine = match kind {
+            BrowserSurfaceEngine::Here => &self.here,
+            BrowserSurfaceEngine::Web => &self.web,
+            BrowserSurfaceEngine::Gecko => &self.gecko,
+            _ => return None,
+        };
+        let run = locked(&engine.state).current.clone()?;
+        let Phase::Serving(connection) = *run.phase.borrow() else { return None };
+        let usage = locked(&run.usage);
+        (*usage.held.get(page)? == desktop && !usage.agents.contains(page) && !run.lost.is_cancelled()).then_some(connection)
+    }
+
     pub(crate) fn release(&self, connection: ConnectionId, page: &str) {
         if let Some(run) = self.serving(connection) {
             run.change(|usage| {
@@ -591,6 +606,16 @@ impl EngineSupervisor {
                         }
                         usage.held.insert(page.page_id.clone(), from);
                     });
+                    if let Some(desktop) = from
+                        && let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade)
+                    {
+                        if let Some(before) = &wanted.page_id
+                            && *before != page.page_id
+                        {
+                            pages.surface_closed(before);
+                        }
+                        pages.attached(connection, &page.page_id, desktop);
+                    }
                     return Ok((page, connection));
                 }
                 Err(HostError::Rpc { code: INVALID_PARAMS, message, .. }) => return Err(NoPage::Refused(message)),
@@ -623,6 +648,9 @@ impl EngineSupervisor {
             run.change(|usage| {
                 usage.held.remove(page);
             });
+        }
+        if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
+            pages.surface_closed(page);
         }
     }
 
@@ -899,7 +927,7 @@ async fn killed(program: &mut dyn Started) -> End {
 #[async_trait]
 impl DomainService for EngineSupervisor {
     fn methods(&self) -> &'static [&'static str] {
-        &["browser/agentPages/list", "browser/agentPages/close", ATTACH, CLOSE, CLEAR, PAGES, gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE]
+        &["browser/agentPages/list", "browser/agentPages/close", ATTACH, SHARE, CLOSE, CLEAR, PAGES, gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
@@ -912,13 +940,17 @@ impl DomainService for EngineSupervisor {
             Caller::Connection(from) if req.ctx.origin == Origin::Local && req.ctx.window.is_none() => from,
             _ => return Err(CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin }),
         };
-        if method.starts_with("browser/agentPages/") {
+        if method == SHARE || method.starts_with("browser/agentPages/") {
             let pages = self
                 .directory
                 .get()
                 .and_then(std::sync::Weak::upgrade)
                 .filter(|pages| pages.desktop(from))
                 .ok_or_else(|| CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin })?;
+            if method == SHARE {
+                let params = decode(&req)?;
+                return pages.share(from, params).await.map(Reply::Value).map_err(Into::into);
+            }
             if method == "browser/agentPages/list" {
                 return Ok(Reply::Value(pages.list()));
             }
@@ -991,13 +1023,13 @@ impl DomainService for EngineSupervisor {
 
 impl ConnectionOwner for EngineSupervisor {
     fn connection_closed(&self, connection: ConnectionId) {
-        if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
-            pages.disconnected(connection);
-        }
         if let Some(run) = self.serving(connection) {
             run.lost.cancel();
         }
         self.forget(connection);
+        if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
+            pages.disconnected(connection);
+        }
     }
 }
 

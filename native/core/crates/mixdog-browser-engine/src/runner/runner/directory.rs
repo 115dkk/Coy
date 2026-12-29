@@ -30,6 +30,9 @@ impl Directory {
     /// A page the host described: a hidden one is known by its tab name, a visible one is the session's selected page.
     pub(super) fn observe_page(&mut self, session: &str, page: &PageDescriptor) {
         let held = self.sessions.entry(session.to_owned()).or_default();
+        if page.shared == Some(true) {
+            return;
+        }
         if page.background {
             held.backgrounds.insert(page.tab_id.clone(), page.page_id.clone());
             held.names.insert(page.page_id.clone(), page.tab_id.clone());

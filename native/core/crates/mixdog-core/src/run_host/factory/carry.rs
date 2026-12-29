@@ -138,6 +138,7 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
         };
         (carried, reminders.revisions)
     };
+    carried = turn_reminders::shared::carry(&carried, prior, &parts.shared_tabs(thread)).map_err(|text| failed(text, input_body.clone()))?;
     if let Some(config) = config {
         stamp_outgoing_effort(&mut carried, config);
     }

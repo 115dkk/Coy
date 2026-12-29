@@ -491,8 +491,11 @@ pub fn action_policy(env: &dyn Fn(&str) -> Option<String>) -> ActionPolicy {
 }
 #[async_trait]
 impl ApprovalContext for BrowserApprovalContext {
-    fn agent_web_page(&self, session: &str, page: &str) -> bool {
-        self.pages.web_page(session, page)
+    fn shared_page(&self, page: &str) -> bool {
+        self.pages.shared_page(page)
+    }
+    async fn agent_web_page(&self, session: &str, page: &str) -> bool {
+        self.pages.web_page(session, page).await
     }
     async fn facts(&self, thread: &ThreadId) -> SessionFacts {
         // The life mark, and the unattended run that owns the session with its owner (`bridge-tools.mjs`: `unattendedRun:

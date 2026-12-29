@@ -2,6 +2,8 @@ pub(crate) mod clock;
 pub(crate) mod deferred;
 pub(crate) mod listing;
 mod retained;
+pub(crate) mod shared;
+pub use shared::SharedTab;
 mod zone_names;
 
 use mixdog_core_prompt::prompt::notice;

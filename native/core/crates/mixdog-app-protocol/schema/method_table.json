@@ -14107,6 +14107,24 @@
     },
     {
       "class": "C2",
+      "method": "browser/surface/share",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local"
+      ],
+      "params": "v2::browser_surface::BrowserSurfaceShareParams",
+      "result": "v2::browser_surface::BrowserSurfaceShareResult",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
       "method": "browser/surface/close",
       "mutation": {
         "kind": "none"
@@ -14744,6 +14762,11 @@
       "delivery": null,
       "method": "host/browser/events",
       "params": "HostBrowserEventsParams"
+    },
+    {
+      "delivery": null,
+      "method": "host/browser/page/shareEnded",
+      "params": "HostBrowserPageShareEndedParams"
     },
     {
       "delivery": null,
@@ -15621,6 +15644,18 @@
       "params": "HostBrowserPageDialogAnswerParams",
       "requires": "host.browserEngine",
       "result": "HostBrowserPageDialogAnswerResult"
+    },
+    {
+      "method": "host/browser/page/share",
+      "params": "HostBrowserPageShareParams",
+      "requires": "host.browserEngine",
+      "result": "HostBrowserPageFactsResult"
+    },
+    {
+      "method": "host/browser/page/unshare",
+      "params": "HostBrowserPageUnshareParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::feed::EmptyResult"
     },
     {
       "method": "host/browser/page/sync",

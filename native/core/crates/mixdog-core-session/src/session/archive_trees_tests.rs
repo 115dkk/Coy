@@ -255,6 +255,19 @@ async fn an_independent_child_stamp_and_an_explicit_restore_survive_a_restart() 
     assert_eq!(restarted.resolve("sess_legacy", Some(&legacy)).archived_at, Some(5.0), "no entry: the header decides");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shared_tab_grants_are_revoked_before_archive_answers() {
+    let world = world().await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    world.trees.on_archive(move |thread| {
+        let _ = tx.send(thread.to_owned());
+    });
+    assert!(world.trees.set_manual(&ThreadId::from(ROOT), true).await.unwrap());
+    assert_eq!(rx.try_recv().unwrap(), ROOT);
+    assert!(world.trees.set_manual(&ThreadId::from(ROOT), false).await.unwrap());
+    assert!(rx.try_recv().is_err());
+}
+
 /// The user restored the session (its header carries no stamp), then the state database was set aside: the restore's entry and
 /// its exemption are gone. No automatic archive acts on a state that may hide it, of the tree or of a session alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

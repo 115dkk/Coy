@@ -127,6 +127,18 @@ crate::server_request_definitions! {
         result: HostBrowserPageDialogAnswerResult,
         requires: Some("host.browserEngine"),
     },
+    /// Share a person's tab for as long as it stays at this origin.
+    HostBrowserPageShare => "host/browser/page/share" {
+        params: HostBrowserPageShareParams,
+        result: HostBrowserPageFactsResult,
+        requires: Some("host.browserEngine"),
+    },
+    /// End a share and leave the person's page open.
+    HostBrowserPageUnshare => "host/browser/page/unshare" {
+        params: HostBrowserPageUnshareParams,
+        result: crate::v2::feed::EmptyResult,
+        requires: Some("host.browserEngine"),
+    },
     /// Resync a page's facts and console floor after a seq gap.
     HostBrowserPageSync => "host/browser/page/sync" {
         params: HostBrowserPageSyncParams,
