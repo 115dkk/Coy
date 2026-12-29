@@ -54,7 +54,7 @@ const bash = [
 const inWindows = [
   run('./gradlew "a b"; echo "ended with $?"', /got a b[\s\S]*ended with 17/),
   // Most projects have both, and the script is meant for Bash.
-  run('cd app && ./gradlew "a b"; ./app/gradlew "c d"', /script a b[\s\S]*script c d/),
+  run('./app/gradlew "a b"; cd app && ./gradlew "c d"', /script a b[\s\S]*script c d/),
   run('export PATH="$PWD/bin:$PATH"; coy-tool "a b"; echo "ended with $?"', /got a b[\s\S]*ended with 17/),
   run(
     'ls C:/Windows/System32/drivers/etc | grep -c "^hosts$"; ls /c/Windows/System32/drivers/etc | grep -c "^hosts$"',
@@ -78,9 +78,11 @@ async function check(core) {
   const choose = (command) => ask('config/setSystemShell', { opId: opId(), input: { command } });
   const inBash = ({ system, shell }) => {
     assert.match(shell, /This is Bash on Windows/);
+    assert.doesNotMatch(shell, /Get-Content/);
     assert.doesNotMatch(shell + system, /PowerShell/);
   };
-  const inPowerShell = ({ shell }) => assert.match(shell, /PowerShell/);
+  // It names the shell by its commands.
+  const inPowerShell = ({ shell }) => assert.match(shell, /Get-Content/);
   const said = await ask('config/getSystemShell');
   assert.equal(said.coyBashAvailable, windows, JSON.stringify(said));
   if (!windows) {
