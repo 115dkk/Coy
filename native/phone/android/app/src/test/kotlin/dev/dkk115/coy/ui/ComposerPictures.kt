@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -85,6 +86,7 @@ import dev.dkk115.coy.ui.conversation.ReturnDetail
 import dev.dkk115.coy.ui.conversation.ShownPiece
 import dev.dkk115.coy.ui.conversation.Talk
 import dev.dkk115.coy.ui.conversation.TalkActions
+import dev.dkk115.coy.ui.conversation.UsageAsked
 import dev.dkk115.coy.ui.find.FindActions
 import dev.dkk115.coy.ui.find.FindScreen
 import dev.dkk115.coy.ui.home.HomeActions
@@ -274,6 +276,13 @@ internal val COMPOSER: Map<String, Screen> =
         "talk-models-refused" to over({ busy() }) { _, _ -> ModelPages(modelNow.copy(chosen = modelNow.usual, usual = null, refused = true), {}, {}) },
         "task-start" to over({ busy() }) { task, _ -> StartDetail(task.start!!, {}) },
         "talk-keys" to talk(keys = true) { talkWorking() },
+        "talk-commands" to talk({ "/" }, keys = true) { commanded() },
+        "talk-command" to talk({ "/com" }, keys = true) { commanded() },
+        "talk-command-goal" to talk({ say("/goal 테스트가 모두 통과할 때까지", "/goal until all tests pass") }, keys = true) { commanded() },
+        "talk-skill" to talk({ say("\$release-notes 0.21.0의 변경 내용을 정리해 줘", "\$release-notes for 0.21.0") }, keys = true) { talkDone() },
+        "task-commands" to task({ "/" }, FOLDER),
+        "talk-typed" to talk({ typed }, keys = true) { talkDone() },
+        "talk-typed-near" to talk({ typed }, keys = true, cursor = 8) { talkDone() },
         "talk-model" to talk({ line }, keys = true) { talkWorking().copy(model = modelNow.copy(chosen = modelNow.usual, usual = null)) },
         "task-ultracode" to task({ line }, folder = LONG, model = { copy(ultracode = true) }) { several() },
         "talk-ultracode" to
@@ -472,11 +481,20 @@ private fun over(state: Shown.() -> Home, content: @Composable (TaskField, Shown
     Sheet { content(task, shown) }
 }
 
-private fun talk(typed: Shown.() -> String = { "" }, keys: Boolean = false, state: Shown.() -> Talk): Screen = { shown, wide ->
+/** A conversation at rest in which all commands can be given. */
+private fun Shown.commanded() =
+    talkDone().copy(usage = UsageAsked(compacts = true), listed = true, side = true, model = modelNow.copy(chosen = modelNow.usual, usual = null))
+
+/** Markdown that is typed, with the cursor behind it. */
+private val Shown.typed: String
+    get() = say("이건 **굵은 글자**와 *기울임*, `npm test`, ~~지운 말~~입니다. src/*.rs는 그대로입니다.", "This is **bold**, *slanted*, `npm test` and ~~gone~~. src/*.rs stays.")
+
+private fun talk(typed: Shown.() -> String = { "" }, keys: Boolean = false, cursor: Int? = null, state: Shown.() -> Talk): Screen = { shown, wide ->
     val talk = remember { shown.state() }
-    val field = remember { TextFieldState(shown.typed()) }
+    val field = remember { shown.typed().let { TextFieldState(it, TextRange(cursor ?: it.length)) } }
     val home = remember { shown.homeNow() }
-    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide }, names = NAMES)) }
+    val held = remember { Keys().apply { if (keys) want() } }
+    val screen = @Composable { ConversationScreen(talk, field, TalkActions(back = {}.takeIf { !wide }, names = NAMES), keys = held) }
     val whole = @Composable { if (wide) Panes({ HomeScreen(home, taskOf(home), HomeActions(), chosen = shown.home) }, screen) else screen() }
     if (keys) OverKeyboard(whole) else whole()
 }

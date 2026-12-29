@@ -10,8 +10,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -21,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -46,7 +49,20 @@ import kotlinx.coroutines.delay
 
 /** What a message can name where it goes: the skills there, and the [files] of the project for what is typed; null where there is none. */
 @Stable
-class Names(val skills: suspend () -> List<SkillName> = { emptyList() }, val files: (suspend (String) -> List<String>)? = null)
+class Names(val skills: suspend () -> List<SkillName> = { emptyList() }, val files: (suspend (String) -> List<String>)? = null) {
+    /** The skills as they were read last. */
+    internal var known by mutableStateOf<Told<SkillName>?>(null)
+
+    internal val words: Set<String> get() = known?.all.orEmpty().mapTo(HashSet()) { it.name }
+
+    internal suspend fun read() {
+        known = told(skills)
+    }
+}
+
+/** The [commands] that can be given where a message is written, and what gives one. */
+@Immutable
+internal class Commands(val all: List<Command> = emptyList(), val give: (Command) -> Unit = {})
 
 /** "@" or "$" with what is typed after it, up to the cursor. */
 internal data class Sign(val skill: Boolean, val from: Int, val to: Int, val words: String)
@@ -55,7 +71,7 @@ internal const val FILE_SIGN = '@'
 internal const val SKILL_SIGN = '$'
 
 /** What may stand before a sign. After anything else it is part of a word, as in an address. */
-private fun opens(before: Char?) = before == null || before.isWhitespace() || before in "([{\"'"
+internal fun opens(before: Char?) = before == null || before.isWhitespace() || before in "([{\"'"
 
 /** The sign whose name is typed at the cursor. The rules are those of the desktop's field (mentions.rs). */
 internal fun signAt(text: CharSequence, cursor: TextRange): Sign? {
@@ -111,6 +127,12 @@ private fun skillIn(line: String): Sign? {
 private fun inCode(text: CharSequence, begins: Int, ahead: String): Boolean =
     ahead.count { it == '`' } % 2 == 1 || text.substring(0, begins).lineSequence().count { it.trimStart().startsWith("```") } % 2 == 1
 
+/** The same for the sign at [at]. */
+internal fun inCode(text: CharSequence, at: Int): Boolean {
+    val begins = text.lastIndexOf('\n', at) + 1
+    return inCode(text, begins, text.substring(begins, at))
+}
+
 /** A path as it is written into the text. One that would not be read back whole is in quotes. */
 internal fun pathWritten(path: String): String = if (path.any { it.isWhitespace() || it == '"' } || path.last() in ".,;:!?)]}'") {
     "$FILE_SIGN\"${path.replace("\\", "\\\\").replace("\"", "\\\"")}\""
@@ -136,10 +158,11 @@ internal fun TextFieldState.begin(sign: Char) = edit {
     placeCursorBeforeCharAt(at + written.length)
 }
 
-private class Offer(val key: String, val icon: ImageVector, val name: String, val under: String, val written: String)
+/** [command]: it is given at a touch, and nothing is written. */
+private class Offer(val key: String, val icon: ImageVector?, val name: String, val under: String, val written: String, val command: Command? = null)
 
 /** What came of a question; without [all] it failed. */
-private class Told<T>(val all: List<T>?)
+internal class Told<T>(val all: List<T>?)
 
 private suspend fun <T> told(ask: suspend () -> List<T>): Told<T> = try {
     Told(ask())
@@ -154,6 +177,36 @@ private const val PAUSE_MS = 120L
 private const val SOON_MS = 300L
 
 /**
+ * The [commands] that the slash in [field] can become, and those of plugins, over the text, while the field has the [keys]. There is no list
+ * when there is none that fits.
+ */
+@Composable
+internal fun CommandList(field: TextFieldState, names: Names, commands: Commands, keys: Keys, short: Boolean, modifier: Modifier = Modifier) {
+    val typed by remember(field) { derivedStateOf { slashIn(field.text) } }
+    val word = typed?.takeIf { keys.here } ?: return
+    LaunchedEffect(names) { names.read() }
+    val resources = LocalResources.current
+    val offers =
+        remember(word, names.known, commands, resources) {
+            val own = commands.all.that(word).map { Offer("command/$it", null, it.shown, resources.getString(it.about), "", it) }
+            val ofPlugins = names.known?.all.orEmpty().filter { ':' in it.name && it.name.contains(word, ignoreCase = true) }
+            own + ofPlugins.map { Offer("plugin/${it.name}", null, "/${it.name}", it.about, "/${it.name} ") }
+        }
+    if (offers.isEmpty()) return
+    val label = text(R.string.commands)
+    val list = rememberLazyListState()
+    LaunchedEffect(list, word) { list.scrollToItem(0) }
+    Column(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.heightIn(max = if (short) 72.dp else 236.dp).semantics { contentDescription = label }, list) {
+            items(offers, key = { it.key }) { offer ->
+                OfferRow(offer) { if (offer.command != null) commands.give(offer.command) else field.setTextAndPlaceCursorAtEnd(offer.written) }
+            }
+        }
+        Hairline()
+    }
+}
+
+/**
  * The names that the sign at the cursor of [field] can become, over the text, while the field has the [keys]. [short]: there is room for one
  * of them and the beginning of the next.
  */
@@ -162,11 +215,11 @@ internal fun NameList(field: TextFieldState, names: Names, keys: Keys, short: Bo
     val typed by remember(field) { derivedStateOf { signAt(field.text, field.selection) } }
     val sign = typed?.takeIf { keys.here && (it.skill || names.files != null) }
     val words = sign?.words.orEmpty()
-    var skills by remember(names) { mutableStateOf<Told<SkillName>?>(null) }
     var files by remember(names) { mutableStateOf<Told<String>?>(null) }
     var late by remember { mutableStateOf(false) }
     // They are read anew whenever somebody begins a name: the settings may have changed them. Those from before stand there until then.
-    LaunchedEffect(names, sign?.skill) { if (sign?.skill == true) skills = told(names.skills) }
+    LaunchedEffect(names, sign?.skill) { if (sign?.skill == true) names.read() }
+    val skills = names.known
     LaunchedEffect(names, sign?.skill, words) {
         if (sign?.skill != false) {
             files = null
@@ -248,9 +301,11 @@ private fun OfferRow(offer: Offer, onPick: () -> Unit) {
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {
-            Glyph(offer.icon, size = 20.dp, tint = Coy.colors.muted)
+            offer.icon?.let { Glyph(it, size = 20.dp, tint = Coy.colors.muted) }
             Column(Modifier.weight(1f)) {
-                Text(offer.name, style = Type.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                // A command has the colour that it has in the field.
+                val ink = if (offer.icon == null) Coy.colors.accent else Color.Unspecified
+                Text(offer.name, color = ink, style = Type.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 if (offer.under.isNotEmpty()) {
                     Text(offer.under, color = Coy.colors.muted, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

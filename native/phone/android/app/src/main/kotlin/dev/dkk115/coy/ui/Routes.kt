@@ -134,7 +134,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
     val open = remember(computers) { computers.filter { it.link !is Link.Ended } }
     val focus = LocalFocusManager.current
     val task =
-        rememberTask(app, open, next, passing.net == Net.Metered, page = { computer, page -> places.go(Place.Config(computer, page)) }) {
+        rememberTask(app, open, next, passing.net == Net.Metered, places::go) {
             next.keys.leave(focus)
             places.goFromHome(Place.Starting(it))
         }
@@ -185,14 +185,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
 
 /** The field for a new task; null while none of the computers is [open] to one. */
 @Composable
-private fun rememberTask(
-    app: CoyApp,
-    open: List<Computer>,
-    next: NextTask,
-    metered: Boolean,
-    page: (String, String) -> Unit,
-    onStarted: (String) -> Unit,
-): TaskField? {
+private fun rememberTask(app: CoyApp, open: List<Computer>, next: NextTask, metered: Boolean, go: (Place) -> Unit, onStarted: (String) -> Unit): TaskField? {
     val computer = open.find { it.id == next.computer } ?: open.find { it.there } ?: open.firstOrNull() ?: return null
     val projects = rememberProjectChoice(app, computer.id)
     val words = remember(app) { app.drafts.task() }
@@ -221,7 +214,9 @@ private fun rememberTask(
                     },
                     ultracode = { next.ultracode = it },
                 ),
-            page = { page(computer.id, it) },
+            page = { go(Place.Config(computer.id, it)) },
+            hooks = { go(Place.Hooks(computer.id)) },
+            find = { go(Place.Find) },
         )
     val files =
         FieldFiles(
@@ -736,6 +731,10 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 returns = returning.actions,
                 side = { places.go(Place.Side(ref)) },
                 changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
+                fresh = places::home,
+                find = { places.go(Place.Find) },
+                page = { places.go(Place.Config(ref.computer, it)) },
+                hooks = { places.go(Place.Hooks(ref.computer)) },
             )
         }
     ConversationScreen(talk, field, actions)

@@ -64,6 +64,8 @@ sealed interface Content {
         val thumbnails: List<String?> = emptyList(),
         /** The conversation can go back to it, and go on from it in a new one. */
         val returns: Boolean = false,
+        /** The skills that it called. */
+        val skills: List<String> = emptyList(),
     ) : Content
 
     /** A part of the reply, in Markdown. It grows while the turn runs. */

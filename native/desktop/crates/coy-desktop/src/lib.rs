@@ -100,6 +100,7 @@ pub mod task_folder;
 pub mod theme;
 pub mod tool_words;
 pub mod transcript;
+pub mod typed;
 pub mod ultracode_settings;
 pub mod updates;
 pub mod usage;

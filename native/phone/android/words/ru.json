@@ -46,6 +46,7 @@
   "channel_questions": "Вопросы",
   "channel_requests": "Запросы разрешений",
   "channel_staying": "Состояние подключения",
+  "command_not_now": "Эта команда сейчас недоступна.",
   "computer_choice": "Компьютер для работы",
   "computer_must_update": "Обновите Coy на компьютере «{{computer}}»",
   "computer_must_update_why": "Приложение не может подключиться к Coy {{version}}.",

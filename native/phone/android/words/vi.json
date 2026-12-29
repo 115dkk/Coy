@@ -46,6 +46,7 @@
   "channel_questions": "Câu hỏi",
   "channel_requests": "Yêu cầu cấp phép",
   "channel_staying": "Trạng thái kết nối",
+  "command_not_now": "Lệnh này hiện không dùng được.",
   "computer_choice": "Máy tính để làm việc",
   "computer_must_update": "Cập nhật Coy trên {{computer}}",
   "computer_must_update_why": "Ứng dụng này không thể kết nối với Coy {{version}}.",

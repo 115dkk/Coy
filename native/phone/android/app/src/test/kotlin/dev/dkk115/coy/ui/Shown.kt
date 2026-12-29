@@ -583,7 +583,7 @@ class Shown(internal val korean: Boolean) {
     fun homeNow() = homeOf(cores.computers.value, cores.fates.value, emptyList())
 
     private fun person(id: String, text: String, vararg attached: String) =
-        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }, true))
+        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }, true, emptyList()))
 
     private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text))
 

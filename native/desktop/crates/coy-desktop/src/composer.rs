@@ -38,6 +38,7 @@ use crate::steps_strip::StepsStrip;
 use crate::strings::{self, I18n, elapsed, t};
 use crate::task_folder::{Own, chip::FolderChip, choice::FolderChoice};
 use crate::theme::AppTheme;
+use crate::typed;
 use crate::wait_strip::WaitStrip;
 use crate::widgets::{self, Look, fact};
 use crate::workbench;
@@ -249,6 +250,7 @@ impl Composer {
         let drawn = cx.observe_in(&input, window, |this, _, window, cx| {
             this.put_back_soon(window, cx);
             this.follow_text(cx);
+            this.dress(window, cx);
         });
         let mentions = cx.new(|_| Mentions::default());
         let found = cx.observe_in(&mentions, window, |this, _, window, cx| {
@@ -256,6 +258,7 @@ impl Composer {
             if let Some(pick) = this.palette.settle(listing.as_ref()) {
                 this.take(pick, window, cx);
             }
+            this.dress(window, cx);
             cx.notify();
         });
         let picker = cx.new(|cx| ModelPicker::new(window, cx));
@@ -441,6 +444,24 @@ impl Composer {
         if self.palette.follow(text, cursor, composing, mentions::token_at) {
             self.follow_list(cx);
         }
+    }
+
+    /// Shows the text as it is meant: what can be called has a colour of its own, a mistyped name none, and Markdown its form.
+    fn dress(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        let text = input.value();
+        let selected = input.focus_handle(cx).is_focused(window).then(|| input.selected_range());
+        let mut names = self.mentions.update(cx, |mentions, cx| mentions.called(&text, cx));
+        if self.attachments.is_empty() && !self.in_form {
+            names.extend(commands::named(&text));
+        }
+        let dressed = typed::dress(&text, names, selected.as_ref(), AppTheme::global(cx));
+        // Setting the same again draws nothing.
+        self.input.update(cx, |state, cx| {
+            state.set_decorations(dressed.decorations(), cx);
+            // Refused while a syllable is composed: the signs stay as they are until it is written.
+            let _ = state.set_tokens(dressed.content(text), cx);
+        });
     }
 
     /// Has the files and skills follow the list that is seen now.
@@ -1300,6 +1321,7 @@ impl Render for Composer {
                             .appearance(false)
                             .bordered(false)
                             .disabled(self.blocked.is_some())
+                            .token(|_, _, _| typed::hidden())
                             .text_size(app.font_reply)
                             .line_height(app.line_body),
                     ),

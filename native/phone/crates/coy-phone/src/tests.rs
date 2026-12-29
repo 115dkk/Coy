@@ -152,6 +152,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
             can_go_back: false,
             text: "Go".into(),
             sent_as: vec!["mine".into()],
+            skills: vec![],
             attached: vec![Attachment { name: "pic.jpg".into(), mime: "image/jpeg".into(), thumbnail: Some("abc".into()) }]
         }
     );

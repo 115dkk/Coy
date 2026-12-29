@@ -48,12 +48,15 @@ enum class Unasked(val words: Int) {
 
 /** Says it over the field. */
 @Composable
-internal fun UnaskedLine(why: Unasked, modifier: Modifier = Modifier) {
+internal fun UnaskedLine(why: Unasked, modifier: Modifier = Modifier) = UnaskedLine(text(why.words), modifier)
+
+@Composable
+internal fun UnaskedLine(why: String, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         Arrangement.spacedBy(8.dp),
     ) {
         BesideLine(Type.body) { Glyph(Icons.Alert, size = 17.dp, tint = Coy.colors.warning) }
-        Text(text(why.words), style = Type.body.breaking)
+        Text(why, style = Type.body.breaking)
     }
 }

@@ -19,6 +19,7 @@ sealed interface Cell {
         val at: Long?,
         val thumbnails: List<String?> = emptyList(),
         val returns: Boolean = false,
+        val skills: List<String> = emptyList(),
     ) : Cell
 
     /** [starts]: it begins a part of the answer. */
@@ -105,7 +106,7 @@ class Cells {
                     reply.clear()
                     used = false
                     val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
-                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns)
+                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns, content.skills)
                 }
 
                 is Content.Reply -> {

@@ -297,7 +297,7 @@ internal fun styled(words: Words): AnnotatedString {
 }
 
 /** The size of code within a text: letters of one width look larger than those around them. */
-private const val CODE_SIZE = 0.9f
+internal const val CODE_SIZE = 0.9f
 
 /** A paragraph, with a plate behind each piece of code. A text's own background is a box as high as the line, with hard corners. */
 @Composable

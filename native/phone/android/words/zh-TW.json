@@ -46,6 +46,7 @@
   "channel_questions": "問題",
   "channel_requests": "授權請求",
   "channel_staying": "連線狀態",
+  "command_not_now": "此指令目前無法使用。",
   "computer_choice": "選擇要使用的電腦",
   "computer_must_update": "請更新 {{computer}} 上的 Coy",
   "computer_must_update_why": "這個應用程式無法連線至 Coy {{version}}。",
