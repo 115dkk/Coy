@@ -520,15 +520,35 @@ mod tests {
     }
     #[tokio::test]
     async fn a_core_on_its_way_is_waited_for_beyond_the_timeout_and_so_is_the_next_one() {
-        let long = |state: &str| std::iter::repeat_n(Some(view(7, state, false, None)), 20);
-        let ready = FAST * 10;
-        for state in ["booting", "migrating"] {
-            let reads = long(state).chain([Some(view(7, "serving", true, None))]).collect();
-            assert_eq!(wait_for_core(&Script::new(reads), ready, FAST).await.unwrap().discovery.pid, 7, "{state}");
+        /// Core 7 is in this state for twice the timeout. It serves then, or it is gone and core 9 has to be started. (By the clock and not by
+        /// the number of reads: a sleep of a millisecond takes sixteen on Windows.)
+        struct Slow {
+            state: &'static str,
+            begun: Instant,
+            starts: Script,
         }
-        let host = Script::new(long("draining").chain([None, None, Some(view(9, "serving", true, None))]).collect());
-        assert_eq!(wait_for_core(&host, ready, FAST).await.unwrap().discovery.pid, 9);
-        assert_eq!(host.launches.load(Ordering::SeqCst), 1);
+        impl CoreHost for Slow {
+            fn read_discovery(&self) -> Result<Option<CoreView>, DiscoveryError> {
+                Ok(match (self.begun.elapsed() < READY * 2, self.state, self.starts.launches.load(Ordering::SeqCst)) {
+                    (true, state, _) => Some(view(7, state, false, None)),
+                    (false, "draining", 0) => None,
+                    (false, "draining", _) => Some(view(9, "serving", true, None)),
+                    (false, ..) => Some(view(7, "serving", true, None)),
+                })
+            }
+            fn runs(&self, _pid: u32) -> bool {
+                true
+            }
+            fn launch(&self) -> Result<SpawnCapture, EnsureError> {
+                self.starts.launch()
+            }
+        }
+        const READY: Duration = Duration::from_millis(200);
+        for (state, pid, launches) in [("booting", 7, 0), ("migrating", 7, 0), ("draining", 9, 1)] {
+            let host = Slow { state, begun: Instant::now(), starts: Script::new(vec![None]) };
+            assert_eq!(wait_for_core(&host, READY, FAST).await.unwrap().discovery.pid, pid, "{state}");
+            assert_eq!(host.starts.launches.load(Ordering::SeqCst), launches, "{state}");
+        }
     }
     #[tokio::test]
     async fn a_core_that_stays_draining_ends_the_wait_naming_its_state() {
