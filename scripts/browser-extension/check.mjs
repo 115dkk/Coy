@@ -190,7 +190,14 @@ try {
     if (!firefox) chrome(addon);
     // Chromium makes a socket in the temporary folder, and the one of the core's trial home is too long for its name.
     const env = { ...core.env, TMPDIR: tmpdir() };
-    driven = await open(values.browser, { profile, addon, url: `${origin}/`, env, program: values.program });
+    driven = await open(values.browser, {
+      profile,
+      addon,
+      url: `${origin}/`,
+      title: 'My tab',
+      env,
+      program: values.program,
+    });
 
     const thread = await agent.begin(core);
     const offered = () => until('an offer', ({ offers }) => offers.length === 1);

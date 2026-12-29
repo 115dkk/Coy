@@ -1,7 +1,7 @@
 // A real browser with the packed add-on in a profile of its own, for the trials (try.mjs, check.mjs). It needs an X screen and `xdotool`: the keys
 // go to the window in front.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -162,8 +162,14 @@ const quit = async (child, gone) => {
   await gone;
 };
 
-/** The one that `--chromium` names, started as a person starts it. An address that it is given later comes in a tab of its own. */
-async function plain({ profile, addon, url, env, program }) {
+/** Whether a window with this title is on the screen. `xdotool` ends with 1 where there is none. */
+const shown = (title) => !spawnSync('xdotool', ['search', '--onlyvisible', '--name', title]).status;
+
+/**
+ * The one that `--chromium` names, started as a person starts it. An address that it is given later comes in a tab of its own. All pages that it is
+ * sent to have the `title`.
+ */
+async function plain({ profile, addon, url, title, env, program }) {
   const flags = [
     `--user-data-dir=${profile}`,
     '--no-first-run',
@@ -176,7 +182,14 @@ async function plain({ profile, addon, url, env, program }) {
   const options = { stdio: 'ignore', env: { ...process.env, ...env } };
   const child = spawn(program, [...flags, url], options);
   const gone = once(child, 'exit');
-  const settled = () => sleep(2500);
+  // A first start can take longer than any time that is set for it, and keys that are pressed before the window is there go nowhere.
+  const settled = async () => {
+    for (let tries = 0; !shown(title); tries++) {
+      assert(tries < 300, `the browser shows no "${title}"`);
+      await sleep(100);
+    }
+    await sleep(1500);
+  };
   await settled();
   const navigate = async (to) => {
     await once(spawn(program, [...flags, to], options), 'exit');
@@ -186,8 +199,8 @@ async function plain({ profile, addon, url, env, program }) {
   return { version, navigate, close: () => quit(child, gone) };
 }
 
-async function chromium({ profile, addon, url, env, program: named }) {
-  if (named) return plain({ profile, addon, url, env, program: named });
+async function chromium({ profile, addon, url, title, env, program: named }) {
+  if (named) return plain({ profile, addon, url, title, env, program: named });
   const { chromium: program } = createRequire(import.meta.url)('playwright');
   const context = await program.launchPersistentContext(profile, {
     headless: false,
