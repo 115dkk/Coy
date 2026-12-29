@@ -279,7 +279,9 @@ async function drop(pageId, close) {
 /** A site that has signed the person out leads elsewhere. The core hears that there is such a window, never where it is. */
 async function stray(tab) {
   const { windowId, id } = tab;
-  const recent = () => Date.now() - (born.get(windowId) ?? 0) < 30000;
+  // Of two windows the core would not know which one is the person's own.
+  const told = () => [...strays.values()].some((w) => w.windowId === windowId);
+  const recent = () => Date.now() - (born.get(windowId) ?? 0) < 30000 && !told();
   if (tab.incognito || seen.has(windowId) || !recent()) return;
   if (!(await api.permissions.getAll()).origins?.length) return;
   if (tab.status !== 'complete') return again(windowId);
