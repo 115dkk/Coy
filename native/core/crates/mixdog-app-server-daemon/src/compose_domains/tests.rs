@@ -411,6 +411,8 @@ const COMPOSED_BY_REAL_CORE: &[(&str, &[&str])] = &[
     (
         "engine_process::EngineSupervisor",
         &[
+            "browser/agentPages/list",
+            "browser/agentPages/close",
             "browser/surface/attach",
             "browser/surface/close",
             "browser/surface/clear",
