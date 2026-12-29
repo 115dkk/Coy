@@ -21,11 +21,11 @@ use child::{Data, Session};
 use coy_page_link::Extent;
 use fixture::Server;
 use metrics::Order;
-use pixels::{LARGE, SMALL};
+use pixels::{Hint, LARGE, SMALL};
 
 pub type Probe<T> = Result<T, &'static str>;
 
-const STEPS: [(&str, bool, u64); 15] = [
+const STEPS: [(&str, bool, u64); 16] = [
     ("start", true, 75),
     // The guest goes behind the fence as an engine does and tries each thing that it must not be able to do. A build whose fence does not hold,
     // or that has none, is noticed here.
@@ -36,6 +36,8 @@ const STEPS: [(&str, bool, u64); 15] = [
     ("features", true, 6),
     ("pointer and keys", true, 16),
     ("Hangul", false, 40),
+    // The faint words in an empty field are no selection, and the cursor stands before them.
+    ("hint", true, 12),
     ("wheel", true, 10),
     // The bars of the desktop: the page tells how large it is, goes to a place, down and across, and is laid out at another size.
     ("extent", true, 40),
@@ -105,6 +107,25 @@ fn compose(s: &mut Session, id: &str, y: u32) -> Probe<bool> {
     s.click(500., 360.)?;
     s.event(start, "read")?;
     Ok(composition_ok(&s.reports[start..], id))
+}
+
+/// Servo 0.9 took the cursor in an empty field for a selection of everything, and painted the words that stand there as selected
+/// (vendor/servo-script; seen on GitHub on 2026-12-29).
+fn hint(s: &mut Session) -> Probe<()> {
+    let start = s.reports.len();
+    s.click(130., 524.)?;
+    s.event(start, "click 130 524 hint")?;
+    s.wait(4, |s| s.picture.hint().focused)?;
+    // It comes with the focus, or not at all.
+    s.wait(4, |s| s.picture.hint().cursor)?;
+    let Hint { letters, selected, .. } = s.picture.hint();
+    if letters < 60 {
+        Err("the words are missing")
+    } else if selected > 200 {
+        Err("the words are painted as selected")
+    } else {
+        Ok(())
+    }
 }
 
 fn wheel(s: &mut Session) -> Probe<u32> {
@@ -272,6 +293,11 @@ fn step(name: &str, s: &mut Session, dir: &Path, ratio: fn(u32) -> f64) -> (bool
             let field = compose(s, "field", 200);
             let area = compose(s, "area", 280);
             (field == Ok(true) && area == Ok(true), json!({"field":observation(field),"area":observation(area),"events":s.reports[start..]}))
+        }
+        "hint" => {
+            let result = hint(s);
+            let saved = s.picture.save(&dir.join("hint.png")).is_ok();
+            (result.is_ok(), json!({"error":result.err(),"picture":format!("{:?}", s.picture.hint()),"saved":saved}))
         }
         "wheel" => {
             let y = wheel(s);

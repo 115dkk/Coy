@@ -104,6 +104,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e4a81cdfd98a2462d0aa61223048c4a33cced3839b14f63034b988c8173456f"
 
 [[package]]
+name = "servo-script"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3fc8f877264cb7ff9371003223bbca36fee826d06a0c5937c930af57f3c95208"
+
+[[package]]
 name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

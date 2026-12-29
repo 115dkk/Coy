@@ -67,6 +67,9 @@ impl TextInputWidget {
             updated |= character_data.set_text_run_selection(new_range, true);
         }
         if let Some(character_data) = shadow_tree.placeholder_character_data_if_exists() {
+            // Coy: the placeholder only shows the cursor, at its start, and is never selected. As Servo has it after 0.9.
+            let new_range =
+                new_range.map(|_| RangeAny::new(Some(Utf32CodeUnits(0)), Some(Utf32CodeUnits(0))));
             updated |= character_data.set_text_run_selection(new_range, true);
         }
         updated

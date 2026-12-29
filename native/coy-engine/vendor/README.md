@@ -2,10 +2,11 @@
 
 Each folder is the crates.io release named below with a Coy change marked `// Coy:` in the source. `Cargo.toml` of the engine's workspace applies them with `[patch.crates-io]`, and `native/core/vendor/audit-bases.lock` lists that release for the dependency audit, which passes over a patched copy. Drop a copy (and both entries) once Servo has what it is for.
 
-| Folder        | Release             | Licence | Change                                                                                                                                                                                                                                                       |
-| ------------- | ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `servo-fonts` | `servo-fonts` 0.9.0 | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below). On Linux the system says which font has a letter that a page's fonts lack.                                                                                       |
-| `servo-net`   | `servo-net` 0.9.0   | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
+| Folder         | Release              | Licence | Change                                                                                                                                                                                                                                                       |
+| -------------- | -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `servo-fonts`  | `servo-fonts` 0.9.0  | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below). On Linux the system says which font has a letter that a page's fonts lack.                                                                                       |
+| `servo-net`    | `servo-net` 0.9.0    | MPL-2.0 | A program may set a rule for the addresses that a page's load connects to (see "The rule for addresses" below). A redirect is told by the address that it leads to (see "Redirects"). The program hears why a page could not be loaded (see "Failed loads"). |
+| `servo-script` | `servo-script` 0.9.0 | MPL-2.0 | A cursor in an empty field is no selection of everything, and the faint words in the field are never painted as selected (see "Empty fields" below).                                                                                                         |
 
 The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
 
@@ -45,6 +46,12 @@ In place of a page that could not be loaded Servo shows one of its own, in Engli
 - **`failed_load.rs`** reads the reason out of the error of the connection, whose kinds are wrapped in one another. It is pure, and so is tested with made up errors for what no test can bring about, such as an old certificate.
 - **`http_loader.rs`** hands the error over, for all that Servo keeps of it is its first line. **`fetch/methods.rs`** tells of what goes wrong without a connection, such as redirects without an end.
 - **`address_rule.rs`** marks the error of a name that was not found, and **`connector.rs`** has a kind of its own for what goes wrong on the way through a proxy.
+
+## Empty fields
+
+Servo writes a field's selection down for the layout without a bound that lies at an end of the text. In an empty field both ends are one place, so the cursor there became a range without bounds, which means everything. The words that stand in an empty field (`placeholder`) get the same range, and so were painted as selected, in blue, or in grey while the page has no focus, and the cursor was missing (seen by the owner on GitHub on 2026-12-29).
+
+The two changes, in `dom/html/form_controls/text_input.rs` and `input_type/text_input_widget.rs`, are those that Servo itself has on its main branch after 0.9.0. The step `hint` of the engine's self test looks at the pixels. The crate is large, and only for this. Drop it with the next Servo.
 
 ## To look at with a new Servo
 
