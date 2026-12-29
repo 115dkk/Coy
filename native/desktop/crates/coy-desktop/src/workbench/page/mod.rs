@@ -16,6 +16,7 @@
 //! - `leads.rs` says whose an address is, and what becomes of one that a page's own engine does not show. `engines.rs` says which of the two that
 //!   show the web has a site. `stations.rs` has the way back over a change of engines, `known.rs` the sites that do not work here.
 //! - `agents.rs` knows the pages that agents have open, and `agent_tab.rs` has what is different about a tab with one of them (docs/adr/0055).
+//! - `share.rs` has a tab of the person that they share with a conversation.
 //! - `gecko.rs` knows how it stands with the Gecko engine, which is downloaded when somebody first wants it, and `turn.rs` asks for that and has
 //!   the button for the other engine. `missing.rs` has the words for a page that could not be loaded.
 //!
@@ -39,6 +40,7 @@ mod link;
 mod menu;
 mod missing;
 mod picked;
+mod share;
 mod sheet;
 mod stations;
 pub mod turn;
@@ -276,6 +278,11 @@ enum Line {
     DiskFull,
     /// A file of this name was picked and cannot be read.
     Unread(SharedString),
+    /// The tab is shared now, for this site.
+    Shared(SharedString),
+    /// It was shared for this one, and is no more.
+    Unshared(SharedString),
+    NotShared,
 }
 
 impl Line {
@@ -372,6 +379,9 @@ pub struct PageDocument {
     line: Option<Line>,
     /// The person was told once that what does not open here opens in their browser.
     told_of_browser: bool,
+    /// The site that the tab is shared for, as the core said last, and that it is the person who ends that now.
+    shared_for: Option<SharedString>,
+    ends_share: bool,
     /// The way back over the change of engines, and how often pages have made such a change by themselves.
     stations: Stations,
     changes: Changes,
@@ -438,10 +448,14 @@ impl PageDocument {
             }),
         ];
         let mut hears = Vec::from(hears);
-        if agents.is_some() {
-            let all = Agents::shared(cx);
-            hears.push(cx.observe_in(&all, window, |this, _, window, cx| this.agent_changes(window, cx)));
-        }
+        let all = Agents::shared(cx);
+        hears.push(cx.observe_in(
+            &all,
+            window,
+            |this, _, window, cx| {
+                if this.agents.is_some() { this.agent_changes(window, cx) } else { this.share_changes(window, cx) }
+            },
+        ));
         // Whoever opens a tab for an address wants to go there.
         let mut hand = Hand::default();
         url.iter().for_each(|url| hand.leads_to(url));
@@ -481,6 +495,8 @@ impl PageDocument {
             field,
             line: None,
             told_of_browser: false,
+            shared_for: None,
+            ends_share: false,
             stations: Stations::default(),
             changes: Changes::default(),
             anyway: Vec::new(),
@@ -1292,10 +1308,11 @@ impl PageDocument {
             .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_travel(true), |this, window, cx| this.travel(true, window, cx), cx))
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
-            .children(self.agent_sign(app, cx))
+            .children(self.agent_sign(app, cx).or_else(|| self.share_sign(app, cx)))
             .child(self.address_field(app, window, cx))
             .children(self.size_buttons(app, cx))
             .children(self.turn_button(app, cx))
+            .children(self.share_button(app, cx))
             .child(button("browser", Icon::new(IconName::ExternalLink), "Open in browser", known, |this, _, cx| this.browse(cx), cx))
     }
 
@@ -1317,6 +1334,9 @@ impl PageDocument {
             Line::TooLong => t(cx, "This text is too long to be pasted into a page."),
             Line::DiskFull => t(cx, "The disk is full, or your share of it is used up. Free some space, then try again."),
             Line::Unread(name) => t_with(cx, "{{name}}: could not read file.", &[("name", Arg::Str(name))]),
+            Line::Shared(site) => t_with(cx, share::MEANS, &[("site", Arg::Str(site))]),
+            Line::Unshared(site) => t_with(cx, share::ENDED, &[("site", Arg::Str(site))]),
+            Line::NotShared => t(cx, share::REFUSED),
         };
         type Act = fn(&mut PageDocument, Url, &mut Window, &mut Context<PageDocument>);
         let browse: Act = |_, url, _, cx| cx.open_url(url.as_str());
@@ -1326,6 +1346,7 @@ impl PageDocument {
             Line::Home(url) | Line::Stopped(url) => (url, Some((t(cx, "Go there"), Self::leads_on as Act))),
             Line::Went(url) => (url, None),
             Line::NoAddress | Line::TooLong | Line::DiskFull | Line::Unread(_) => return Some(self.note(words, None, None, app, cx)),
+            Line::Shared(_) | Line::Unshared(_) | Line::NotShared => return Some(self.note(words, None, self.share_way(app, cx), app, cx)),
         };
         let here: Option<(SharedString, Act)> = off(url).then(|| {
             let open: Act = |this, url, window, cx| {

@@ -20,7 +20,7 @@ use crate::working_mark::WorkingMark;
 
 /// What the sign of the tab says to the pointer. Who signs in here should know who has the account then.
 const WHOSE: &str = "The agent opened this page. If you sign in here, the agent can use that account.";
-const WORKS: &str = "Agent at work";
+pub(super) const WORKS: &str = "Agent at work";
 
 impl PageDocument {
     /// What the core knows of the agent's page that the tab has.
