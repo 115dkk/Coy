@@ -15,7 +15,7 @@ impl Launch for System {
     #[cfg(windows)]
     fn start(&self, program: &Path, argument: &str) -> io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
-        use std::ptr::{null, null_mut};
+        use std::ptr::null;
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::Threading::{
             CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTF_USESHOWWINDOW, STARTUPINFOW,
