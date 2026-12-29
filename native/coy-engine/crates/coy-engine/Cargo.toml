@@ -28,6 +28,8 @@ servo = { version = "=0.9.0", default-features = false, features = [
     "harfrust", # Shape text with one backend, including the Hangul sample.
     "js_jit", # Match the JIT configuration of the SpiderMonkey release archives.
 ] }
+# What Servo's calls for the cookies of a site take, in the version that Servo has.
+servo_cookie = { package = "cookie", version = "0.18" }
 # Servo's own part that connects, for the rule that Coy's copy of it asks (../../vendor/README.md).
 servo-net = "=0.9.0"
 url.workspace = true

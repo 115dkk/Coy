@@ -32,6 +32,7 @@ const APP: &[(&str, &[u8])] = app![
     "modules/Frames.sys.mjs",
     "modules/Questions.sys.mjs",
     "modules/Pickers.sys.mjs",
+    "modules/SignIns.sys.mjs",
     "modules/Input.sys.mjs",
 ];
 

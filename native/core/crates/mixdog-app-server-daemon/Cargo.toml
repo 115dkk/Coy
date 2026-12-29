@@ -37,6 +37,8 @@ mixdog-launch = { workspace = true }
 mixdog-brand = { workspace = true }
 mixdog-browser-engine = { workspace = true }
 mixdog-browser-policy = { workspace = true }
+# The public suffix list, for the name of a site whose sign-in is taken over.
+mixdog-browser-rules = { path = "../mixdog-browser-rules" }
 mixdog-connections = { workspace = true }
 mixdog-core-base = { workspace = true }
 mixdog-core = { workspace = true }
@@ -92,6 +94,8 @@ arc-swap = { workspace = true }
 base64 = { workspace = true }
 rand = { workspace = true }
 ring = { workspace = true }
+# The cookies of the person's own Firefox.
+rusqlite = { workspace = true }
 semver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -99,7 +103,9 @@ sha2 = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync", "signal", "rt", "time", "io-util"] }
 tracing = { workspace = true }
+url = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
+zeroize = { workspace = true }
 mixdog-workspace-hack = { version = "0.1", path = "../mixdog-workspace-hack" }
 
 [target.'cfg(unix)'.dependencies]

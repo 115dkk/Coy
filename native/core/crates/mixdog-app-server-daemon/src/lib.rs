@@ -129,6 +129,7 @@ pub mod setup_status;
 pub mod shared_stats;
 pub mod shell_name;
 mod shipped;
+pub mod sign_ins;
 #[cfg(test)]
 mod ssh_origin_tests;
 mod starting_context;

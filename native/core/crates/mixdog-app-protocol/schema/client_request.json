@@ -1473,6 +1473,59 @@
       ],
       "type": "string"
     },
+    "BrowserSignInTarget": {
+      "description": "Whose pages find the sign-in: each has profiles of its own.",
+      "oneOf": [
+        {
+          "description": "The tabs that agents open.",
+          "enum": [
+            "agents"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The person's own tabs in Coy.",
+          "enum": [
+            "person"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserSignInsForgetParams": {
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/BrowserSignInTarget"
+        }
+      },
+      "required": [
+        "site",
+        "target"
+      ],
+      "type": "object"
+    },
+    "BrowserSignInsTakeParams": {
+      "properties": {
+        "site": {
+          "description": "As the person typed it: a name, or an address of the site.",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/definitions/BrowserSignInTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "site",
+        "targets"
+      ],
+      "type": "object"
+    },
     "BrowserStreamParams": {
       "description": "Params of `browser/stream` (a phone's request, Node's `browserRemoteStream([sessionId, options])`): `on` starts or renews this connection's subscription to the browser session with `request` (Node's `DesktopRemoteBrowserStreamOptions` `{maxWidth, maxHeight, fit?}`, checked as `normalizeRemoteBrowserStreamOptions` checks it); `on: false` ends it (Node's `null` options). A subscription lapses 4 s after its last renewal. On every change the core sends the host `host/browser/viewFrames{on:true, request}` with the largest options of the session's subscribers, and `{on:false}` when the last one ends; the phone's live-view signals name only a session it streams.",
       "properties": {
@@ -33257,6 +33310,75 @@
         },
         "params": {
           "$ref": "#/definitions/BrowserSurfaceClearParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The sites whose sign-in was taken over from the person's own Firefox, and whether there is one. What else Firefox knows is not told.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/signIns/read"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Takes the sign-in of the one site that the person named over from their Firefox. It starts the engines that do not run, and answers once they have kept it. Fails with `domainError{browser/signIns, noFirefox | badSite | nothing | busy | engine}`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/signIns/take"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSignInsTakeParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "The site's cookies and storage leave the engines of the target. Firefox keeps its own.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/signIns/forget"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSignInsForgetParams"
         }
       },
       "required": [

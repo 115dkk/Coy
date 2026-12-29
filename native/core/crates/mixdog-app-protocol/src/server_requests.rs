@@ -137,6 +137,18 @@ crate::server_request_definitions! {
         result: crate::v2::feed::EmptyResult,
         requires: Some("host.browserEngine"),
     },
+    /// Cookies of a site that the person takes over, for the profile of the engine that is asked (`browser/signIns/take`). It names no page.
+    HostBrowserSignInsPut => "host/browser/signIns/put" {
+        params: crate::v2::browser_sign_ins::HostBrowserSignInsPutParams,
+        result: crate::v2::browser_sign_ins::HostBrowserSignInsPutResult,
+        requires: Some("host.browserEngine"),
+    },
+    /// What the engine's profile has of a site goes. It names no page.
+    HostBrowserSignInsForget => "host/browser/signIns/forget" {
+        params: crate::v2::browser_sign_ins::HostBrowserSignInsForgetParams,
+        result: crate::v2::feed::EmptyResult,
+        requires: Some("host.browserEngine"),
+    },
     /// Share a person's tab for as long as it stays at this origin.
     HostBrowserPageShare => "host/browser/page/share" {
         params: HostBrowserPageShareParams,

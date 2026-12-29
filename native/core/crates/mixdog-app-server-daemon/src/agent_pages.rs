@@ -47,6 +47,7 @@ use mixdog_app_protocol::v1::CapabilityState;
 use mixdog_app_protocol::v2::browser_engine::{HostBrowserPagesResolveParams, PageDescriptor, PageFacts};
 use mixdog_app_protocol::v2::browser_surface::{BrowserAgentPage, BrowserAgentPages, BrowserSurfaceAttachParams, BrowserSurfaceEngine as Kind};
 use mixdog_app_server::Outgoing;
+use mixdog_browser_engine::port::HOST_METHODS;
 use mixdog_browser_engine::runner::runner::{BrowserEngine, address_is_here, command_thread};
 use mixdog_core_api::ids::{ConnectionId, Method};
 use mixdog_core_api::{CoreError, HostCapability, HostChannel, HostError};
@@ -730,6 +731,10 @@ impl AgentPages {
     }
 
     async fn dispatch(&self, session: &str, method: Method, mut params: Value) -> Result<Value, HostError> {
+        // An engine takes requests from the core that are none of an agent's, the person's sign-ins among them (ADR 0057).
+        if !HOST_METHODS.contains(&method.as_str()) {
+            return Err(gone());
+        }
         if !self.available() {
             return Err(failed("Browser Use is not available on this computer."));
         }

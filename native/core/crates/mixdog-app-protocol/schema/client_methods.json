@@ -2003,6 +2003,133 @@
       ],
       "type": "string"
     },
+    "BrowserSignIn": {
+      "description": "A site that was taken over. What Firefox has besides is not told.",
+      "properties": {
+        "at": {
+          "description": "When it was taken last, in milliseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "pending": {
+          "description": "An engine that had pages open has it in memory and has not written it yet. It stays so when that engine did not end well: then the site has to be taken again.",
+          "type": "boolean"
+        },
+        "site": {
+          "description": "The registrable domain, as `github.com`.",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/definitions/BrowserSignInTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "site",
+        "targets"
+      ],
+      "type": "object"
+    },
+    "BrowserSignInTarget": {
+      "description": "Whose pages find the sign-in: each has profiles of its own.",
+      "oneOf": [
+        {
+          "description": "The tabs that agents open.",
+          "enum": [
+            "agents"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "The person's own tabs in Coy.",
+          "enum": [
+            "person"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "BrowserSignIns": {
+      "properties": {
+        "firefox": {
+          "description": "Whether this computer has a Firefox that has kept cookies.",
+          "type": "boolean"
+        },
+        "taken": {
+          "items": {
+            "$ref": "#/definitions/BrowserSignIn"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "firefox",
+        "taken"
+      ],
+      "type": "object"
+    },
+    "BrowserSignInsForgetParams": {
+      "properties": {
+        "site": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/definitions/BrowserSignInTarget"
+        }
+      },
+      "required": [
+        "site",
+        "target"
+      ],
+      "type": "object"
+    },
+    "BrowserSignInsTakeParams": {
+      "properties": {
+        "site": {
+          "description": "As the person typed it: a name, or an address of the site.",
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/definitions/BrowserSignInTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "site",
+        "targets"
+      ],
+      "type": "object"
+    },
+    "BrowserSignInsTakeResult": {
+      "properties": {
+        "cookies": {
+          "description": "How many cookies of the site an engine has now, by its own count. Where several were asked, the lowest.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "site": {
+          "type": "string"
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/definitions/BrowserSignInTarget"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cookies",
+        "site",
+        "targets"
+      ],
+      "type": "object"
+    },
     "BrowserStreamParams": {
       "description": "Params of `browser/stream` (a phone's request, Node's `browserRemoteStream([sessionId, options])`): `on` starts or renews this connection's subscription to the browser session with `request` (Node's `DesktopRemoteBrowserStreamOptions` `{maxWidth, maxHeight, fit?}`, checked as `normalizeRemoteBrowserStreamOptions` checks it); `on: false` ends it (Node's `null` options). A subscription lapses 4 s after its last renewal. On every change the core sends the host `host/browser/viewFrames{on:true, request}` with the largest options of the session's subscribers, and `{on:false}` when the last one ends; the phone's live-view signals name only a session it streams.",
       "properties": {
@@ -32710,6 +32837,30 @@
         "$ref": "#/definitions/ScreenDisplaysParams"
       },
       "result": true
+    },
+    "browser/signIns/forget": {
+      "params": {
+        "$ref": "#/definitions/BrowserSignInsForgetParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "browser/signIns/read": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserSignIns"
+      }
+    },
+    "browser/signIns/take": {
+      "params": {
+        "$ref": "#/definitions/BrowserSignInsTakeParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserSignInsTakeResult"
+      }
     },
     "browser/stream": {
       "params": {

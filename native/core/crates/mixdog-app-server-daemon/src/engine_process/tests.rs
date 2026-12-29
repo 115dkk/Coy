@@ -59,6 +59,10 @@ struct World {
     ways: Arc<Mutex<Vec<String>>>,
     given: AtomicU64,
     closed: Mutex<Vec<ConnectionId>>,
+    /// What was asked that names no page, with the folder of the engine's profile, and whether that program has ended well since.
+    errands: Mutex<Vec<(String, &'static str, Value)>>,
+    /// The answer to it. None: the program crashes over it.
+    says: Mutex<Option<Result<Value, HostError>>>,
     /// The folders that were thrown away, how many programs there were by then that had not ended, and how often it fails first.
     thrown: Mutex<Vec<(PathBuf, usize)>>,
     clings: AtomicU64,
@@ -93,6 +97,11 @@ struct Child(Arc<Program>);
 impl Started for Child {
     async fn ended(&mut self) -> String {
         self.0.ended.subscribe().wait_for(Option::is_some).await.unwrap().clone().unwrap()
+    }
+
+    fn went_well(&self) -> bool {
+        // `World::close` ends it so.
+        self.0.ended.borrow().as_deref() == Some("")
     }
 
     fn kill(&self) {
@@ -175,6 +184,16 @@ impl Door for World {
         }
     }
 
+    async fn ask(&self, connection: ConnectionId, method: Method, params: Value) -> Result<Value, HostError> {
+        let program = locked(&self.programs).iter().find(|program| self.connection_of(program) == Some(connection)).unwrap().clone();
+        locked(&self.errands).push((engine_of(&program), method.as_str(), params));
+        let says = locked(&self.says).clone();
+        says.unwrap_or_else(|| {
+            program.end("crashed");
+            Err(CoreError::CapabilityUnavailable { capability: "desktopHost".into(), detail: CLAIMANT_CLOSED.into() }.into())
+        })
+    }
+
     fn close(&self, connection: ConnectionId) {
         locked(&self.closed).push(connection);
         let programs = locked(&self.programs);
@@ -183,6 +202,11 @@ impl Door for World {
             program.end("");
         }
     }
+}
+
+/// By the folder of its profile below the core's: `agent`, `agent-gecko`, `web`, `gecko`.
+fn engine_of(program: &Program) -> String {
+    Path::new(&program.line.profile).parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
 }
 
 struct Rig {
@@ -210,6 +234,8 @@ impl Rig {
             ways: Arc::default(),
             given: AtomicU64::new(1),
             closed: Mutex::default(),
+            errands: Mutex::default(),
+            says: Mutex::new(Some(Ok(json!({ "put": 2 })))),
             thrown: Mutex::default(),
             clings: AtomicU64::new(0),
         });
@@ -706,6 +732,9 @@ async fn the_cores_end_waits_a_second_at_most() {
         async fn ended(&mut self) -> String {
             std::future::pending().await
         }
+        fn went_well(&self) -> bool {
+            false
+        }
         fn kill(&self) {}
     }
     struct Starts;
@@ -1192,3 +1221,6 @@ async fn only_the_local_desktop_can_manage_gecko() {
 pub(super) fn rig_for_download() -> Arc<EngineSupervisor> {
     Rig::new(Manner::Claims).engine
 }
+
+#[path = "sign_in_tests.rs"]
+mod sign_ins;

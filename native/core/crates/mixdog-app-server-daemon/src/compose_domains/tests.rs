@@ -425,6 +425,7 @@ const COMPOSED_BY_REAL_CORE: &[(&str, &[&str])] = &[
             "host/browser/link/withdraw",
         ],
     ),
+    ("sign_ins::SignIns", &["browser/signIns/read", "browser/signIns/take", "browser/signIns/forget"]),
     (
         "engine_process::EngineSupervisor",
         &[

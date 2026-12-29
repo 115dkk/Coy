@@ -617,6 +617,15 @@
       ],
       "type": "object"
     },
+    "CookieSameSite": {
+      "description": "Which requests of other sites a cookie goes along with.",
+      "enum": [
+        "none",
+        "lax",
+        "strict"
+      ],
+      "type": "string"
+    },
     "EmulationSpec": {
       "description": "The overrides of the `emulate` command (`browser/emulation-validation.ts`); the host merges them with the pane viewport.",
       "properties": {
@@ -1621,6 +1630,63 @@
       ],
       "type": "object"
     },
+    "HostBrowserSignInCookie": {
+      "description": "One cookie on its way from the core to an engine.",
+      "properties": {
+        "domain": {
+          "description": "Left out for a cookie of that one host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires": {
+          "description": "In milliseconds since 1970.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "httpOnly": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sameSite": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CookieSameSite"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out where the site did not say."
+        },
+        "secure": {
+          "type": "boolean"
+        },
+        "url": {
+          "description": "An address that the cookie belongs to: its host and its path.",
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expires",
+        "httpOnly",
+        "name",
+        "path",
+        "secure",
+        "url",
+        "value"
+      ],
+      "type": "object"
+    },
     "HostBrowserSignInParams": {
       "description": "`host/browser/signIn`. `turn` is the session's running turn (what a sign-in remembers is per turn); `action` and `command` (its `ref`, `target`, `text` and `fields`) go with `beforeAction`; `explicitFill` marks a command that filled a saved account, which no automatic sign-in follows.",
       "properties": {
@@ -1658,6 +1724,33 @@
         "op",
         "pageId",
         "sessionId"
+      ],
+      "type": "object"
+    },
+    "HostBrowserSignInsForgetParams": {
+      "description": "`host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go.",
+      "properties": {
+        "site": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "type": "object"
+    },
+    "HostBrowserSignInsPutParams": {
+      "description": "`host/browser/signIns/put` (core to engine): names no page, and is answered without one.",
+      "properties": {
+        "cookies": {
+          "items": {
+            "$ref": "#/definitions/HostBrowserSignInCookie"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cookies"
       ],
       "type": "object"
     },
@@ -4549,6 +4642,52 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserPageUnshareParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Cookies of a site that the person takes over, for the profile of the engine that is asked (`browser/signIns/take`). It names no page.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/signIns/put"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserSignInsPutParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "What the engine's profile has of a site goes. It names no page.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/signIns/forget"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserSignInsForgetParams"
         }
       },
       "required": [

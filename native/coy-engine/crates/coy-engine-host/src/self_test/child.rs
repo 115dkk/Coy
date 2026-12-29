@@ -108,6 +108,11 @@ impl Process {
         Ok(self.child.try_wait().map_err(|_| "child status failed")?.is_some())
     }
 
+    /// None while it runs.
+    pub fn ended_well(&mut self) -> Probe<Option<bool>> {
+        Ok(self.child.try_wait().map_err(|_| "child status failed")?.map(|status| status.success()))
+    }
+
     fn kill(&mut self) {
         if matches!(self.child.try_wait(), Ok(None)) && self.child.kill().is_ok() {
             let _ = self.child.wait();

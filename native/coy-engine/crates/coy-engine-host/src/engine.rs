@@ -13,6 +13,7 @@ use coy_page_link::{Choice, Dialog, DialogKind, Edit, Extent, Facts, Files, Menu
 use url::Url;
 
 use crate::host::Wake;
+use crate::sign_ins::{Cookie, NOT_HERE, Then};
 
 /// Opens pages.
 pub trait Engine {
@@ -28,6 +29,16 @@ pub trait Engine {
     /// A child engine must also distinguish a refusal from the loss of its connection to the child.
     fn prove(&mut self) -> Result<(), String> {
         crate::prove(|url| self.connects(url))
+    }
+
+    /// Takes these into what all its pages know, whether or not one is open. `then` hears how many of them it has afterwards.
+    fn put(&mut self, _cookies: Vec<Cookie>, then: Then<usize>) {
+        then(Err(EngineError(NOT_HERE.into())));
+    }
+
+    /// Cookies and storage of this site, and of all below it, go for good.
+    fn forget(&mut self, _site: &str, then: Then<()>) {
+        then(Err(EngineError(NOT_HERE.into())));
     }
 
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.
