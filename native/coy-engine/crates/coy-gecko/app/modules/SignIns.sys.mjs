@@ -54,12 +54,12 @@ function siteOf({ host }) {
   }
 }
 
-const row = (host, path, name, value) => JSON.stringify([host, path, name, value]);
+const keyOf = (host, path, name) => JSON.stringify([host, path, name]);
 
-// The cookies of a site that last: those in memory, and those in the file.
+// The cookies of a site that last, each with its value: those in memory, and those in the file.
 function inMemory(site) {
   const all = Services.cookies.getCookiesFromHost(site, {}).filter(cookie => !cookie.isSession);
-  return all.map(({ host, path, name, value }) => row(host, path, name, value));
+  return new Map(all.map(({ host, path, name, value }) => [keyOf(host, path, name), value]));
 }
 
 async function onDisk(file, site) {
@@ -68,29 +68,27 @@ async function onDisk(file, site) {
      WHERE originAttributes = '' AND (host = :site OR substr(host, -length(:below)) = :below)`,
     { site, below: `.${site}` },
   );
-  return rows.map(one => {
-    const [host, path, name, value] = ['host', 'path', 'name', 'value'].map(column => one.getResultByName(column));
-    return row(host, path, bytes(name), value);
-  });
+  return new Map(
+    rows.map(row => {
+      const [host, path, name, value] = ['host', 'path', 'name', 'value'].map(column => row.getResultByName(column));
+      return [keyOf(host, path, bytes(name)), value];
+    }),
+  );
 }
 
-// Whether the file has all of it within three seconds.
-async function written(sites) {
+// Whether the file says the same as the memory within three seconds: of these cookies, or of all that it still has. What else a page of the site
+// changes meanwhile is left out.
+async function written(site, keys) {
   const path = PathUtils.join(PathUtils.profileDir, 'cookies.sqlite');
   const file = await Sqlite.openConnection({ path, readOnly: true });
-  const agrees = async site => {
-    // Memory is asked last, for a page of the site may set another one at any time.
-    const disk = await onDisk(file, site);
-    return disk.sort().join() === inMemory(site).sort().join();
-  };
   try {
-    for (const site of sites) {
-      for (let left = 60; !(await agrees(site)); left--) {
-        if (!left) return false;
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
+    for (let left = 60; left; left--) {
+      const disk = await onDisk(file, site);
+      const memory = inMemory(site);
+      if ((keys ?? [...disk.keys()]).every(key => disk.get(key) === memory.get(key))) return true;
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
-    return true;
+    return false;
   } finally {
     await file.close();
   }
@@ -105,9 +103,13 @@ export class SignIns {
     if (!last) return null;
     const all = this.#cookies;
     this.#cookies = [];
-    const count = all.filter(add).filter(has).length;
+    const taken = all.filter(add).filter(has);
     try {
-      return (await written(new Set(all.map(siteOf)))) ? count : null;
+      for (const [site, cookies] of Map.groupBy(taken, siteOf)) {
+        const keys = cookies.map(({ host, path, name }) => keyOf(host, path, bytes(name)));
+        if (!(await written(site, keys))) return null;
+      }
+      return taken.length;
     } catch {
       return null;
     }
@@ -119,7 +121,7 @@ export class SignIns {
       const failed = await new Promise(resolve =>
         Services.clearData.deleteDataFromSite(site, {}, true, CLEAR_COOKIES_AND_SITE_DATA, resolve),
       );
-      return !failed && (await written([site]));
+      return !failed && (await written(site));
     } catch {
       return false;
     }

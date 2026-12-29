@@ -184,11 +184,7 @@ try {
     await ask('browser/signIns/take', { site: SITE, targets: ['agents'] });
     killEngine(core.pid);
     assert.equal((await read()).taken.length, 1);
-    await agent.use(core, thread, 'from the disk', [
-      gone,
-      [...page, signedIn],
-      ['close_tab', { all: true }, /./],
-    ]);
+    await agent.use(core, thread, 'from the disk', [gone, [...page, signedIn], ['close_tab', { all: true }, /./]]);
 
     // What lies in the core's folder names the site, and nothing of the cookie.
     const note = readFileSync(join(core.env.COY_DATA_DIR, 'sign-ins', 'taken.json'), 'utf8');

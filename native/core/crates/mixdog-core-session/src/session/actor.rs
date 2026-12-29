@@ -5274,7 +5274,8 @@ impl SessionActor {
             #[cfg(any(test, feature = "test-support"))]
             Inbox::CaughtUp(tx) => {
                 // The run's lane goes before this one, but what came by it just after it was looked at is still there.
-                while self.producers.places.len() < self.ch.prod_rx.max_capacity()
+                while self.outbox.producer_room()
+                    && self.producers.places.len() < self.ch.prod_rx.max_capacity()
                     && let Ok(msg) = self.ch.prod_rx.try_recv()
                 {
                     self.on_producer(msg);

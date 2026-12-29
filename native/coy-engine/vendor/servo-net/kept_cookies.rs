@@ -127,9 +127,24 @@ fn replace(temp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = options.open(temp)?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    written.and_then(|()| fs::rename(temp, path)).inspect_err(|_| {
-        let _ = fs::remove_file(temp);
-    })
+    written
+        .and_then(|()| renamed(temp, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(temp);
+        })
+}
+
+/// On Windows a program that looks at each new file may hold this one for a moment.
+fn renamed(temp: &Path, path: &Path) -> io::Result<()> {
+    for _ in 0..5 {
+        match fs::rename(temp, path) {
+            Err(why) if cfg!(windows) && why.kind() == ErrorKind::PermissionDenied => {
+                thread::sleep(Duration::from_millis(20));
+            },
+            done => return done,
+        }
+    }
+    fs::rename(temp, path)
 }
 
 #[cfg(test)]
