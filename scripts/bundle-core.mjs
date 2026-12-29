@@ -1,5 +1,5 @@
 // Node 22, no npm install required. The core of a packed desktop bundle, started in a home of its own and stopped again, for the checks that a
-// release makes of its engines (check-bundle-page.mjs, check-bundle-gecko.mjs).
+// release makes of its engines (check-bundle-page.mjs, check-bundle-agent.mjs, check-bundle-gecko.mjs).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -53,6 +53,26 @@ export function caller(socket, signal) {
   };
 }
 
+/** What `wanted` makes of the first message of the core that it takes, or what it throws. */
+function hearer(socket) {
+  return (wanted) =>
+    new Promise((done, fail) => {
+      const listen = ({ data }) => {
+        const said = typeof data === 'string' ? JSON.parse(data) : {};
+        if (!said.method) return;
+        try {
+          const found = wanted(said);
+          if (!found) return;
+          done(found);
+        } catch (error) {
+          fail(error);
+        }
+        socket.removeEventListener('message', listen);
+      };
+      socket.addEventListener('message', listen);
+    });
+}
+
 async function client(doc, signal) {
   const socket = new WebSocket(`ws://127.0.0.1:${doc.core.rpc.port}/rpc`, {
     headers: { Authorization: `Bearer ${doc.endpoints.session.token}` },
@@ -63,7 +83,7 @@ async function client(doc, signal) {
   const greeting = await call('initialize', { clientInfo, capabilities: {} });
   assert(greeting.result, JSON.stringify(greeting));
   socket.send(JSON.stringify({ method: 'initialized' }));
-  return { socket, call, capabilities: greeting.result.capabilities };
+  return { socket, call, hears: hearer(socket), capabilities: greeting.result.capabilities };
 }
 
 /** What an engine says over the link of a page, until `enough` of it was said. */
@@ -121,9 +141,11 @@ export async function withCore({ bundle, engine, seconds, env = {} }, work) {
   try {
     await once(child, 'spawn');
     const doc = await serving(child, paths.runtimeRoot, signal);
-    const { socket, call, capabilities } = await client(doc, signal);
+    const { socket, call, hears, capabilities } = await client(doc, signal);
     const result = await work({
       call,
+      hears,
+      answer: (id, result) => socket.send(JSON.stringify({ id, result })),
       capabilities,
       fence,
       signal,

@@ -39,6 +39,8 @@ pub enum Body {
     Extent { x: f32, y: f32, width: f32, height: f32, view_width: f32, view_height: f32, percent: u16 },
     Opens { url: String },
     Leads { url: String },
+    Handled { number: u64 },
+    Typed { number: u64 },
     Copied { text: String },
     Dialog { id: u64, kind: DialogKind, message: String, value: Option<String> },
     Choice { id: u64, x: f32, y: f32, width: f32, height: f32, multiple: bool, rows: Vec<Row> },
@@ -103,6 +105,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
             point(*x, *y) && size(*width, *height) && size(*view_width, *view_height) && (1..=1000).contains(percent)
         }
         Opens { url } | Leads { url } => address(url),
+        Handled { number: at } | Typed { number: at } => number(at),
         Copied { text } => text.len() <= 900 * 1024,
         Choice { id, x, y, width, height, rows, .. } => number(id) && point(*x, *y) && size(*width, *height) && rows.len() <= 10000,
         Files { id, kinds, .. } => number(id) && kinds.len() <= 1000,

@@ -28,7 +28,7 @@ before(async () => {
   chrome = await launch();
   await chrome.call('Page.addScriptToEvaluateOnNewDocument', {
     source: `if (window === window.top) {
-    window.ask = (${script})(location.search ? {evaluate:true, web:location.search === '?web', events:true} : undefined);
+    window.ask = (${script})(location.search ? {evaluate:true, web:location.search === '?web', events:true, noEditor:location.search === '?plain'} : undefined);
   }`,
   });
 });
@@ -40,7 +40,7 @@ after(async () => {
   }
 });
 async function load(html, allow = false) {
-  const path = `/${pages.size}${allow === 'web' ? '?web' : allow ? '?evaluate' : ''}`;
+  const path = `/${pages.size}${typeof allow === 'string' ? `?${allow}` : allow ? '?evaluate' : ''}`;
   pages.set(path, html);
   await chrome.navigate(main + path);
 }
@@ -292,6 +292,38 @@ test('fill, focus, native and custom selections dispatch only the requested edit
   assert.equal(await js('window.picked'), 'Cat');
 });
 
+test('an engine without an editor for rich text says so and touches nothing', async () => {
+  const html = `<input aria-label=Plain><textarea aria-label=Area></textarea><div contenteditable role=textbox aria-label=Rich>there</div>
+    <script>document.addEventListener('focusin', (event) => { document.title += event.target.localName; });</script>`;
+  for (const engine of ['plain', 'evaluate']) {
+    await load(html, engine);
+    const s = await snapshot();
+    for (const name of ['fill-ref', 'focus-ref']) {
+      const answer = await call(s.snapshotId, named(s, 'Rich').ref, name, 'new');
+      if (engine === 'plain') assert.match(answer.error, /no editor for rich text/);
+      else assert.equal(answer.error, undefined);
+    }
+    assert.equal(await js('document.title'), engine === 'plain' ? '' : 'div');
+    for (const name of ['Plain', 'Area'])
+      assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
+  }
+});
+
+test('an element far down in a frame far down is brought into view', async () => {
+  await load(`<div style="height:2000px"></div><iframe style="width:300px;height:200px"
+    srcdoc="<div style='height:900px'></div><button>Deep</button><div style='height:900px'></div>"></iframe><div style="height:2000px"></div>`);
+  await js(`new Promise((resolve) => { const wait = () => document.querySelector('iframe').contentDocument?.querySelector('button')
+    ? resolve() : setTimeout(wait, 10); wait(); })`);
+  const s = await snapshot();
+  const { x, y } = await call(s.snapshotId, named(s, 'Deep').ref, 'ref-point-probe');
+  assert.equal(await js(`document.elementFromPoint(${x}, ${y}).localName`), 'iframe');
+  assert.equal(
+    await js(`(() => { const frame = document.querySelector('iframe'); const at = frame.getBoundingClientRect();
+    return frame.contentDocument.elementFromPoint(${x} - at.left - frame.clientLeft, ${y} - at.top - frame.clientTop).localName; })()`),
+    'button'
+  );
+});
+
 test('coverage, scrolling, current viewport coordinates and quiet counters', async () => {
   await load(`<button id=target>Under</button><div id=cover style="position:absolute;inset:0;background:red"></div>
     <div style="height:1500px"></div><button id=last>Travel here</button><div style="height:800px"></div>`);
@@ -300,10 +332,20 @@ test('coverage, scrolling, current viewport coordinates and quiet counters', asy
   assert.equal(covered.error, 'covered');
   assert.equal(covered.coveringSelector, '#cover');
   const ref = named(s, 'Travel here').ref;
-  const first = await call(s.snapshotId, ref, 'ref-rect');
-  assert.equal(await js('scrollY'), 0);
-  await run('scroll-page', 0, 200);
-  assert.equal((await call(s.snapshotId, ref, 'ref-rect')).y, first.y - 200);
+  const inside = ({ x, y }) => js(`${x} > 0 && ${y} > 0 && ${x} < innerWidth && ${y} < innerHeight`);
+  // A button below the fold is brought up, for the press and for its picture.
+  const point = await call(s.snapshotId, ref, 'ref-point-probe');
+  assert.equal(await inside(point), true);
+  assert.equal(await js(`document.elementFromPoint(${point.x}, ${point.y}).id`), 'last');
+  const there = await js('scrollY');
+  assert.ok(there > 0);
+  // It can be pressed where it is now, so the page stays.
+  await run('scroll-page', 0, 100);
+  assert.equal((await call(s.snapshotId, ref, 'ref-point-probe')).y, point.y - 100);
+  assert.equal(await js('scrollY'), there + 100);
+  await js('scrollTo(0, 0)');
+  assert.equal(await inside(await call(s.snapshotId, ref, 'ref-rect')), true);
+  assert.ok((await js('scrollY')) > 0);
   assert.ok((await ok({ do: 'revision' })).revision > s.revision);
   assert.equal((await call(s.snapshotId, ref, 'scroll-within-ref', 0, 100)).changed, true);
   const match = await run('scroll-text-match', 'travel');

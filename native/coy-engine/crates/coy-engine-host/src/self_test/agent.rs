@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use url::Url;
 
-pub(super) const STEPS: [&str; 8] =
-    ["agent open", "agent snapshot", "agent fill", "agent click", "agent choose", "agent read", "agent script", "agent picture"];
+pub(super) const STEPS: [&str; 10] =
+    ["agent open", "agent snapshot", "agent fill", "agent click", "agent type", "agent check", "agent choose", "agent read", "agent script", "agent picture"];
 
 pub(super) fn run(origin: &str, deadline: Instant) -> Probe<Vec<Value>> {
     let data = Data::create()?;
@@ -107,6 +107,7 @@ impl<E: Engine> Driver<'_, E> {
                 .ok_or_else(|| format!("missing {tag} {name}"))
         };
         let field = find("input", "")?;
+        let agree = find("input", "Agree")?;
         let button = find("button", "Read")?;
         let select = find("select", "")?;
         let id = &snapshot["snapshotId"];
@@ -118,22 +119,33 @@ impl<E: Engine> Driver<'_, E> {
             return Err(format!("fill failed: {filled}"));
         }
         record(step, filled["value"].clone());
-        let probe = self.call("ref/call", call(&button, "ref-point-probe", json!([])))?;
-        let point = &probe["value"];
-        let click = json!({"op":"pointer","kind":"click","x":point["x"],"y":point["y"],"hitGuard":{"snapshotId":id,"ref":button}});
-        let result = self.call("input/batch", json!({"steps":[click],"expect":expect,"stopOnDialog":true,"timeoutMs":5000}))?;
-        if result["outcome"] != "completed" {
-            return Err(format!("click failed at {point}: {}", result["outcome"]));
-        }
+        let point = self.press(&expect, &button, vec![])?;
         self.text("clicked violet")?;
-        record(step, point.clone());
+        record(step, point);
+        // As the core types: over all that is there.
+        let focused = self.call("ref/call", call(&field, "focus-ref", json!([])))?;
+        if !focused["value"]["error"].is_null() {
+            return Err(format!("focus failed: {focused}"));
+        }
+        let over =
+            vec![json!({"op":"press","key":"a","modifiers":["ControlOrMeta"]}), json!({"op":"press","key":"Backspace"}), json!({"op":"type","text":"Teal 3"})];
+        self.press(&expect, &button, over)?;
+        self.text("clicked Teal 3")?;
+        record(step, json!("clicked Teal 3"));
+        // It stands below the screen, and is asked for its state without a wait.
+        let point = self.press(&expect, &agree, vec![])?;
+        let state = self.call("ref/call", call(&agree, "read-checked", json!([])))?;
+        if state["value"]["checked"] != true {
+            return Err(format!("the box pressed at {point} is not ticked: {}", state["value"]));
+        }
+        record(step, point);
         let chosen = self.call("ref/call", call(&select, "select-native", json!([["green"]])))?;
         if !chosen["value"]["error"].is_null() || !chosen["exception"].is_null() {
             return Err(format!("selection failed: {chosen}"));
         }
         record(step, chosen["value"].clone());
-        self.text("clicked violet chose green")?;
-        record(step, json!("clicked violet chose green"));
+        self.text("clicked Teal 3 chose green")?;
+        record(step, json!("clicked Teal 3 chose green"));
         // A script of the model's own, and one that ends later.
         for (text, wanted) in [("6 * 7", 42), ("(async () => { await new Promise(r => setTimeout(r, 30)); return 6 * 8 })()", 48)] {
             let said = self.call("page/eval", json!({"expression":text}))?;
@@ -159,6 +171,15 @@ impl<E: Engine> Driver<'_, E> {
                 return Err(format!("expected green, saw {color:?}"));
             }
         }
+    }
+    /// A click where the element is found, after these steps.
+    fn press(&mut self, expect: &Value, target: &Value, mut steps: Vec<Value>) -> Result<Value, String> {
+        let id = &expect["snapshotId"];
+        let probe = json!({"snapshotId":id,"ref":target,"asset":"ref-point-probe","assetArgs":[],"expect":expect});
+        let point = self.call("ref/call", probe)?["value"].take();
+        steps.push(json!({"op":"pointer","kind":"click","x":point["x"],"y":point["y"],"hitGuard":{"snapshotId":id,"ref":target}}));
+        let result = self.call("input/batch", json!({"steps":steps,"expect":expect,"stopOnDialog":true,"timeoutMs":5000}))?;
+        if result["outcome"] == "completed" { Ok(point) } else { Err(format!("input failed at {point}: {}", result["outcome"])) }
     }
     fn text(&mut self, wanted: &str) -> Result<(), String> {
         let end = Instant::now() + Duration::from_secs(3);

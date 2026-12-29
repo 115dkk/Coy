@@ -57,6 +57,11 @@ pub trait Page {
     fn scroll_to(&mut self, x: f32, y: f32);
     /// Pointer, keys and the input method. Neither `Resize` nor `Ping` comes this way, and keys have the names of [`crate::keys`].
     fn input(&mut self, event: InputEvent);
+    /// Whether the page has handled what came by [`Page::input`]. What an agent asks before that is answered from the page as it was. An engine
+    /// that is not told says yes.
+    fn settled(&self) -> bool {
+        true
+    }
     /// A page starts out hidden.
     fn visible(&mut self, on: bool);
     fn focus(&mut self, on: bool);

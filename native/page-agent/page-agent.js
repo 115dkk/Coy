@@ -2,6 +2,7 @@
   // biome-ignore lint/suspicious/noRedundantUseStrict: The engines install this expression as a classic script.
   'use strict';
   const allowed = options != null && options.evaluate === true;
+  const noEditor = options != null && options.noEditor === true;
   const bind = (fn) => fn && Function.prototype.call.bind(fn);
   const { parse, stringify } = JSON;
   const { keys, create, getOwnPropertyDescriptor, getPrototypeOf: prototypeOf } = Object;
@@ -985,6 +986,10 @@
   function center(el) {
     if (reveal) reveal(el, { block: 'center', inline: 'center', behavior: 'instant' });
   }
+  /** Into view, with the frames that it is in. */
+  function bring(el) {
+    for (let node = el; node; node = frameOf(node.ownerDocument)) center(node);
+  }
   function edited(el, text) {
     const event =
       text != null && InputEvent
@@ -1000,6 +1005,11 @@
     const kind = tag(el);
     if (kind !== 'input' && kind !== 'textarea' && !el.isContentEditable) return { error: 'element is not editable' };
     if (type(el) === 'file') return { error: 'file inputs require upload' };
+    if (noEditor && kind !== 'input' && kind !== 'textarea')
+      return {
+        error:
+          'this engine has no editor for rich text yet, so nothing was typed; the person cannot type here either. Look for a plain field, or ask them to do this step in another browser',
+      };
     center(el);
     focus(el);
     if (text === undefined) return { sensitive: sensitive(el) };
@@ -1127,7 +1137,14 @@
     }
     return hit;
   }
+  /** The page stays where it is as long as the element can be pressed there. */
   function point(el) {
+    const found = pointNow(el);
+    if (found.error !== 'covered') return found;
+    bring(el);
+    return pointNow(el);
+  }
+  function pointNow(el) {
     if (disabled(el)) return { error: 'disabled' };
     const candidates = [el];
     if (el.labels) for (let i = 0; i < el.labels.length; i++) push(candidates, el.labels[i]);
@@ -1668,6 +1685,7 @@
       case 'scroll-within-ref':
         return scrollBy(el, args[0], args[1]);
       case 'ref-rect': {
+        bring(el);
         const { x, y, width, height } = geometry(el);
         return width && height && visible(el, false) ? { x, y, width, height } : { error: 'not-visible' };
       }

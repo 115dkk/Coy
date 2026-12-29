@@ -231,8 +231,9 @@ pull request may skip a job its change did not select and must pass every job it
 - **Browser engine.** `engine-host` checks all of `native/coy-engine` that is not Servo (ADR 0009) on Linux and Windows, and the
   notice of its crates. It downloads Gecko from Mozilla and runs `coy-gecko` with it (ADR 0040): the tests of its scripts and the self
   test. Servo itself is built, tried without a display and packed by `release.yml` and its rehearsal, where the packed core then opens a
-  page of the runner with it (`scripts/check-bundle-page.mjs`), and downloads Gecko and opens a page of the web with that
-  (`scripts/check-bundle-gecko.mjs`). `servo-spike.yml` builds Servo's engine alone, by hand.
+  page of the runner with it (`scripts/check-bundle-page.mjs`), has an agent do all that its browser tool offers on such a page and on one
+  of the web (`scripts/check-bundle-agent.mjs`, which also runs by hand against any unpacked bundle), and downloads Gecko and opens a page
+  of the web with that (`scripts/check-bundle-gecko.mjs`). `servo-spike.yml` builds Servo's engine alone, by hand.
 - **A new Gecko.** `dependency-audit.yml` fails on the day that Mozilla has a newer long-term version than
   `native/coy-gecko/version.json` names. `node scripts/gecko.mjs newest --write` writes it, and the pull request with that file runs
   all of the above.

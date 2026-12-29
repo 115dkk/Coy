@@ -86,7 +86,12 @@ if (run === 'agent') {
   list.innerHTML = '<option>blue</option><option>green</option>';
   list.style = 'position:fixed;left:700px;top:200px';
   result.style = 'position:fixed;left:700px;top:250px';
-  document.body.append(list, result);
+  // Below the first screen, where only an agent that brings it into view can press it.
+  const agree = document.createElement('input');
+  agree.type = 'checkbox';
+  agree.ariaLabel = 'Agree';
+  agree.style = 'position:absolute;left:200px;top:3000px;width:30px;height:30px';
+  document.body.append(list, result, agree);
   byId('read').onclick = event => {
     if (event.isTrusted) result.textContent = `clicked ${byId('field').value}`;
   };
