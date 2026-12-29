@@ -45,6 +45,8 @@ const site = await listens((request, response) => {
 const { port } = site.address();
 // Servo asks a proxy for a tunnel, for http too. There is nothing behind this one but the site.
 site.on('connect', (request, socket, first) => {
+  // Firefox asks for addresses of its own as well, and gives up on them as it likes.
+  socket.on('error', () => socket.destroy());
   if (request.url !== `${HOST}:80`) return socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
   const inside = connect(port, '127.0.0.1', () => {
     socket.write('HTTP/1.1 200 OK\r\n\r\n');
@@ -99,7 +101,7 @@ try {
     // A runner names its own here, and the home of the check is another.
     XDG_CONFIG_HOME: undefined,
   };
-  const said = await withCore({ bundle: values.bundle, engine: 'coy-engine', seconds: 240, env }, async (core) => {
+  const work = async (core) => {
     const ask = async (method, params = {}) => {
       const { result, error } = await core.call(method, params);
       assert(!error, `${method}: ${JSON.stringify(error)}`);
@@ -175,10 +177,17 @@ try {
     assert(note.includes(SITE) && !note.includes(secret) && !note.includes('session'), note);
     assert(!heard.some((text) => text.includes(secret)), 'the cookie was told to a client');
     return profile.includes('.config') ? 'its profile is in ~/.config' : 'its profile is in ~/.mozilla';
+  };
+  const said = await withCore({ bundle: values.bundle, engine: 'coy-engine', seconds: 240, env }, async (core) => {
+    try {
+      return await work(core);
+    } finally {
+      // It lives in the home that goes with the core.
+      await browser?.close();
+    }
   });
   console.log(`a sign-in from Firefox OK: ${said}`);
 } finally {
-  await browser?.close();
   site.closeAllConnections();
   site.close();
   agent.close();
