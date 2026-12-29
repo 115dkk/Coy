@@ -22,6 +22,8 @@ pub mod hsts;
 pub mod http_cache;
 pub mod http_loader;
 pub mod image_cache;
+// Coy: keep the public cookies even if the program does not end well.
+pub mod kept_cookies;
 pub mod local_directory_listing;
 pub mod protocols;
 pub mod request_interceptor;

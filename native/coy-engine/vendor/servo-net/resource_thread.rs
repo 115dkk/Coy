@@ -266,6 +266,9 @@ impl ResourceChannelManager {
             embedder_proxy,
         );
 
+        // Coy: only the public jar belongs on the disk, even on Exit from the private side.
+        let mut cookies = crate::kept_cookies::start(&public_http_state, self.config_dir.as_deref());
+
         let mut rx_set = GenericReceiverSet::new();
         let private_id = rx_set.add(private_receiver);
         let public_id = rx_set.add(public_receiver);
@@ -326,6 +329,10 @@ impl ResourceChannelManager {
                                 assert_eq!(id, public_id);
                                 &public_http_state
                             };
+                            // Coy: finish the last write before acknowledging Exit.
+                            if matches!(msg, CoreResourceMsg::Exit(_)) {
+                                drop(cookies.take());
+                            }
                             if !self.process_msg(msg, group, Arc::clone(&protocols)) {
                                 return;
                             }
@@ -653,8 +660,7 @@ impl ResourceChannelManager {
                 if let Some(ref config_dir) = self.config_dir {
                     let auth_cache = http_state.auth_cache.read();
                     servo_base::write_json_to_file(&*auth_cache, config_dir, "auth_cache.json");
-                    let jar = http_state.cookie_jar.read();
-                    servo_base::write_json_to_file(&*jar, config_dir, "cookie_jar.json");
+                    // Coy: kept_cookies has already written the public jar.
                     let hsts = http_state.hsts_list.read();
                     servo_base::write_json_to_file(&*hsts, config_dir, "hsts_list.json");
                 }

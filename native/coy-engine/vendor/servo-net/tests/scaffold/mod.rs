@@ -4,12 +4,12 @@
 
 // Coy: this file is not in the release. It is what is needed of the release's tests/main.rs to let Servo load something without the rest of it.
 
-use std::path::PathBuf;
+mod embedder;
+
 use std::sync::Arc;
 
 use content_security_policy::Violation;
-use embedder_traits::resources::{Resource, ResourceBytes, ResourceReaderMethods};
-use embedder_traits::{EventLoopWaker, GenericEmbedderProxy};
+use embedder_traits::GenericEmbedderProxy;
 use net::async_runtime::spawn_blocking_task;
 use net::connector::{
     CACertificates, CertificateErrorOverrideManager, create_http_client, create_tls_config,
@@ -31,32 +31,6 @@ use parking_lot::RwLock;
 use servo_base::id::WebViewId;
 use servo_url::ServoUrl;
 
-/// Servo's lists and pages, which no load here needs. Empty is allowed.
-struct NoResources;
-
-embedder_traits::submit_resource_reader!(&NoResources);
-
-impl ResourceReaderMethods for NoResources {
-    fn read(&self, _: Resource) -> ResourceBytes {
-        ResourceBytes::from_static(b"")
-    }
-    fn sandbox_access_files(&self) -> Vec<PathBuf> {
-        Vec::new()
-    }
-    fn sandbox_access_files_dirs(&self) -> Vec<PathBuf> {
-        Vec::new()
-    }
-}
-
-struct Waker;
-
-impl EventLoopWaker for Waker {
-    fn wake(&self) {}
-    fn clone_box(&self) -> Box<dyn EventLoopWaker> {
-        Box::new(Self)
-    }
-}
-
 /// Nobody reads what comes.
 struct Reader;
 
@@ -74,7 +48,7 @@ pub fn context(embedder: crossbeam_channel::Sender<NetToEmbedderMsg>) -> FetchCo
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let embedder = GenericEmbedderProxy {
         sender: embedder,
-        event_loop_waker: Box::new(Waker),
+        event_loop_waker: Box::new(embedder::Waker),
     };
     let manager = CertificateErrorOverrideManager::new();
     let tls = create_tls_config(CACertificates::Default, false, manager.clone());

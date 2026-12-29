@@ -44,7 +44,8 @@ tracing = ["dep:tracing"]
 [lib]
 name = "net"
 path = "lib.rs"
-test = false
+# Coy: test the cookie keeper with a shorter interval, without a public test switch.
+test = true
 doctest = false
 
 # Coy: tests of its own in place of the release's, which are left out with the crates that they need. A package outside of the workspace can only
@@ -280,6 +281,10 @@ version = "0.8.0"
 
 [dependencies.serde]
 version = "1.0.228"
+
+# Coy: use the same JSON writer as servo-base, already in the engine.
+[dependencies.serde_json]
+version = "1"
 
 [dependencies.servo-base]
 version = "=0.9.0"
