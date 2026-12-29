@@ -78,9 +78,11 @@ async function check(core) {
   const choose = (command) => ask('config/setSystemShell', { opId: opId(), input: { command } });
   const inBash = ({ system, shell }) => {
     assert.match(shell, /This is Bash on Windows/);
+    assert.doesNotMatch(shell, /Get-Content/);
     assert.doesNotMatch(shell + system, /PowerShell/);
   };
-  const inPowerShell = ({ shell }) => assert.match(shell, /PowerShell/);
+  // It names the shell by its commands.
+  const inPowerShell = ({ shell }) => assert.match(shell, /Get-Content/);
   const said = await ask('config/getSystemShell');
   assert.equal(said.coyBashAvailable, windows, JSON.stringify(said));
   if (!windows) {
