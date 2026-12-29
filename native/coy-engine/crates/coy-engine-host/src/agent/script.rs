@@ -37,7 +37,7 @@ impl Script {
         format!(
             r#"(() => {{
           if (this !== this.top || this.location.origin !== {origin} || this['{name}']) return;
-          let agent = {SOURCE}({{evaluate:false,events:true,web:{web}}});
+          let agent = {SOURCE}({{evaluate:false,events:true,noEditor:true,web:{web}}});
           const end = () => {{
             const old = agent;
             agent = null;

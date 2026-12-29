@@ -773,7 +773,7 @@ impl<P: Page> Held<P> {
             use InputEvent::*;
             if matches!(event, KeyDown { .. } | KeyUp { .. } | ImeUpdate { .. } | ImeCommit { .. } | ImeDismissed) {
                 self.quiet_at = Some(Instant::now() + Duration::from_secs(1));
-                if edits(&event) {
+                if edits(&event, self.caret.is_some()) {
                     self.tell.mark_edit();
                 }
                 match &event {
@@ -912,11 +912,14 @@ impl<P: Page> Held<P> {
     }
 }
 
-/// Whether the person may lose something with the page after this. Who scrolls or submits with a key does not.
-fn edits(event: &InputEvent) -> bool {
+/// Whether the person may lose something with the page after this. Who scrolls or presses a button with a blank or Enter does not. In a field (`writes`)
+/// these are a part of the text.
+fn edits(event: &InputEvent, writes: bool) -> bool {
     match event {
         InputEvent::KeyDown { key, text, .. } => {
-            matches!(key.as_str(), "Backspace" | "Delete") || text.as_ref().is_some_and(|text| text.chars().any(|c| !c.is_control() && c != ' '))
+            matches!(key.as_str(), "Backspace" | "Delete")
+                || (writes && matches!(key.as_str(), " " | "Enter"))
+                || text.as_ref().is_some_and(|text| text.chars().any(|c| !c.is_control() && c != ' '))
         }
         InputEvent::ImeUpdate { .. } | InputEvent::ImeCommit { .. } => true,
         _ => false,

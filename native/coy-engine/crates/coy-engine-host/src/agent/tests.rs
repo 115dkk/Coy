@@ -375,6 +375,37 @@ fn another_batch_waits_for_the_keyboard_but_not_past_its_limit() {
 }
 
 #[test]
+fn a_batch_behind_another_one_ends_at_its_own_limit() {
+    let (_host, mut core, rx) = recording();
+    let a = open(&mut core);
+    let b = open(&mut core);
+    let facts = ask(&mut core, &a, "page/sync", json!({}))["facts"].clone();
+    let doc = ask(&mut core, &b, "page/sync", json!({}))["facts"]["documentId"].clone();
+    hold_button(&mut core, &facts, &rx);
+    let begun = Instant::now();
+    for (id, limit) in [("long", 9000), ("short", 100)] {
+        let params = json!({"pageId":b,"steps":[{"op":"type","text":"x"}],"expect":{"documentId":doc},"timeoutMs":limit});
+        core.write(json!({"id":id,"method":"host/browser/input/batch","params":params}));
+    }
+    let answer = reply(&mut core);
+    assert_eq!((&answer["id"], &answer["result"]["outcome"]), (&json!("short"), &json!("cancelled")));
+    assert!(begun.elapsed() < Duration::from_secs(1), "{:?}", begun.elapsed());
+}
+
+#[test]
+fn a_batch_ends_in_its_time_and_leaves_nothing_pressed() {
+    let (_host, mut core, rx) = recording();
+    let page = core.attach(json!({"agent":true,"url":"http://127.0.0.1:1/stuck"}))["pageId"].clone();
+    let doc = ask(&mut core, &page, "page/sync", json!({}))["facts"]["documentId"].clone();
+    let begun = Instant::now();
+    let params = json!({"steps":[{"op":"pointer","kind":"down","x":10,"y":12}],"expect":{"documentId":doc},"timeoutMs":200});
+    assert_eq!(ask(&mut core, &page, "input/batch", params)["outcome"], "completed");
+    assert!(begun.elapsed() < Duration::from_millis(900), "{:?}", begun.elapsed());
+    let events: Vec<_> = rx.try_iter().collect();
+    assert!(matches!(events[..], [InputEvent::PointerDown { .. }, InputEvent::PointerUp { .. }]), "{events:?}");
+}
+
+#[test]
 fn a_batch_waits_through_composition_elsewhere_and_a_second_afterwards() {
     use InputEvent::*;
     let (_host, mut core, rx) = recording();

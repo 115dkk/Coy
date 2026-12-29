@@ -138,9 +138,10 @@ impl Agent {
         self.console += 1;
     }
     fn open_dialog(&mut self, dialog: &Dialog) {
-        let item = json!({"type":dialog.kind,"message":dialog.message,"defaultPrompt":dialog.value,"bridge":false,"openedAt":millis()});
+        let mut item = json!({"type":dialog.kind,"message":dialog.message,"defaultPrompt":dialog.value,"bridge":false,"openedAt":millis()});
         if self.origin.is_some() && !self.batch_input && !self.after_input.is_some_and(|until| Instant::now() <= until) {
             self.owned.insert(dialog.id);
+            item["askedPerson"] = json!(true);
         }
         self.dialogs.push((dialog.id, item.clone()));
         if self.dialogs.len() == 1 {
@@ -218,8 +219,14 @@ impl Agent {
         self.after_input = None;
     }
     fn user(&mut self, reason: &'static str) {
-        if let Some((id, _)) = self.dialogs.first() {
-            self.owned.insert(*id);
+        // Whoever begins to answer keeps the question. In a shared tab the core hears of that before it asks them for the agent's answer.
+        if let Some((id, item)) = self.dialogs.first_mut()
+            && self.owned.insert(*id)
+            && self.origin.is_some()
+        {
+            item["askedPerson"] = json!(true);
+            self.facts["pendingDialog"] = item.clone();
+            self.changed();
         }
         let now = millis();
         let repeat = self.hold.is_some_and(|(_, last)| last == reason) && self.facts["userInputAt"].as_u64().is_some_and(|at| now.saturating_sub(at) < 16);

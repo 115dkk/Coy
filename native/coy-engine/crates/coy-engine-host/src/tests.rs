@@ -969,6 +969,7 @@ fn a_question_already_open_when_shared_waits_for_the_person_alone() {
     let id = desktop.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
     let facts = share(&mut core, &page);
     assert_eq!(facts["pendingDialog"]["message"], "The page asks for the 1. time.");
+    assert_eq!(facts["pendingDialog"]["askedPerson"], true);
     for method in ["page/dialog/answer", "page/sync", "page/stop", "snapshot", "input/batch"] {
         let p = json!({"pageId":page["pageId"],"accept":true,"expect":{"documentId":facts["documentId"]},"stopOnDialog":false});
         let reply = core.ask(&format!("host/browser/{method}"), p);
@@ -989,6 +990,37 @@ fn a_question_already_open_when_shared_waits_for_the_person_alone() {
     }
     let reply = core.ask("host/browser/page/sync", json!({"pageId":page["pageId"]}));
     assert!(reply["result"]["facts"]["pendingDialog"].is_null() && reply["error"].is_null());
+    // What the agent has brought up is its own to answer, until the person begins to. For a second the page is still in their hands.
+    thread::sleep(Duration::from_millis(1050));
+    let at = button(BUTTONS.iter().position(|(button, _)| *button == Button::Dialog).unwrap());
+    let steps = json!([{"op":"pointer","kind":"click","x":at[0] + 3.,"y":at[1] + 3.}]);
+    let p = json!({"pageId":page["pageId"],"steps":steps,"expect":{"documentId":facts["documentId"]}});
+    let result = core.ask("host/browser/input/batch", p)["result"].clone();
+    assert_eq!((&result["outcome"], &result["facts"]["pendingDialog"]["askedPerson"]), (&json!("dialog"), &Value::Null), "{result}");
+    let id = desktop.hears(|m| if let ToDesktop::Dialog(d) = m { Some(d.id) } else { None });
+    desktop.input(InputEvent::DialogEdit { id });
+    loop {
+        let frame = core.read();
+        if frame["params"]["facts"]["pendingDialog"]["askedPerson"] == true {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_blank_in_a_field_is_an_edit() {
+    let (_host, mut core, _rx) = recording();
+    let page = core.attach(json!({"url":HERE}));
+    let mut desktop = Desktop::at(&page);
+    desktop.arrives(HERE);
+    desktop.click(FIELD);
+    desktop.hears(|message| matches!(message, ToDesktop::Caret { .. }).then_some(()));
+    desktop.input(InputEvent::KeyDown { key: "space".into(), text: Some(" ".into()), modifiers: 0 });
+    let facts = share(&mut core, &page);
+    thread::sleep(Duration::from_millis(1050));
+    let p = json!({"pageId":page["pageId"],"kind":"reload","wait":false,"expect":{"documentId":facts["documentId"]}});
+    let reply = core.ask("host/browser/page/navigate", p);
+    assert_eq!(reply["error"]["message"], "The person has typed something on this page. Ask them before you leave it.");
 }
 
 #[test]

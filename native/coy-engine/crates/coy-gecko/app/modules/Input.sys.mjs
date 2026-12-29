@@ -196,7 +196,7 @@ export class Input {
       if (down) this.edit(letter);
       return;
     }
-    if (!this.attach()) return;
+    if (!this.attach()) return false;
     const { win } = this.page;
     const tip = this.tip;
     // TIP ignores the KeyboardEvent modifier flags. Reconcile its state with each wire event, even after a lost keyup.
@@ -238,7 +238,9 @@ export class Input {
     while (waits()) {
       try {
         const document = Services.focus.focusedContentBrowsingContext?.currentWindowGlobal;
-        if (await document?.getActor('CoyPage').sendQuery('focused')) break;
+        const answer = document?.getActor('CoyPage').sendQuery('focused');
+        // A process that is busy answers when it can, and nobody waits for that longer than for the rest.
+        if (await Promise.race([answer, new Promise(done => this.page.win.setTimeout(done, until - Date.now()))])) break;
       } catch {
         // The document is on its way out, or is one that has no actor.
       }
@@ -349,8 +351,8 @@ export class Input {
           win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
       case 'key':
         if (message.down) this.page.frames?.keyInput();
-        this.key(message);
-        if (message.number) this.typed(message.number);
+        // What could not be sent, the page has not handled.
+        if (this.key(message) !== false && message.number) this.typed(message.number);
         return;
       case 'compose':
         if (this.attach()) compose(this.tip, text, message.selection);

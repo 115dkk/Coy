@@ -138,6 +138,15 @@ impl Work {
     fn reads(&self) -> bool {
         matches!(self.method.as_str(), "snapshot" | "revision" | "page/read" | "page/domQuiet" | "page/renderCheckpoint" | "screenshot")
     }
+    /// When it has waited in the queue for too long.
+    fn lapses(&self) -> Instant {
+        match self.method == "input/batch" {
+            true if self.interrupted => self.start,
+            true => self.end,
+            false => self.start + WAIT,
+        }
+    }
+
     fn start(&mut self, now: Instant) {
         self.end = now + (self.end - self.start);
         self.start = now;
@@ -271,19 +280,20 @@ impl Agent {
             return Some(self.running.iter().map(|w| w.end).min().unwrap_or(until).min(until));
         }
         let front = self.queue.front().map(|w| {
-            if self.ready(w, keyboard) || (w.method == "input/batch" && w.interrupted) {
+            if self.ready(w, keyboard) {
                 w.start
-            } else if w.method != "input/batch" {
-                w.start + WAIT
-            } else if let Keyboard::Until(at) = keyboard {
-                at.min(w.end)
+            } else if w.method == "input/batch"
+                && let Keyboard::Until(at) = keyboard
+            {
+                at
             } else {
-                w.end
+                w.lapses()
             }
         });
         [front, self.control.front().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
             .into_iter()
             .flatten()
+            .chain(self.queue.iter().map(Work::lapses))
             .chain(self.running.iter().map(|w| w.end.min(w.next)))
             .min()
     }
@@ -320,27 +330,24 @@ impl Agent {
             let result = if self.person_question() { Err(Self::question(&w)) } else { self.control(&w, v) };
             replies.push((w.id, self.with_facts(result)));
         }
-        while let Some(front) = self.queue.front() {
-            let input = front.method == "input/batch";
-            if input && (front.interrupted || now >= front.end) {
-                let w = self.queue.pop_front().expect("front present");
+        // Whoever stands behind another one has a limit as well.
+        let (lapsed, waiting) = std::mem::take(&mut self.queue).into_iter().partition::<VecDeque<_>, _>(|w| w.lapses() <= now);
+        self.queue = waiting;
+        for w in lapsed {
+            let reply = if w.method == "input/batch" {
                 let outcome = if w.interrupted { "userInput" } else { "cancelled" };
-                replies.push((w.id, self.with_facts(Ok(w.batch.result(outcome, w.start)))));
-                continue;
-            }
-            let expired = now.duration_since(front.start) >= WAIT;
-            if !expired && !self.ready(front, keyboard) {
-                break;
-            }
-            let mut w = self.queue.pop_front().expect("front present");
-            if expired {
-                replies.push((w.id, Err(Refusal::failed("the page request waited too long"))));
+                self.with_facts(Ok(w.batch.result(outcome, w.start)))
             } else {
-                if !input {
-                    w.start(now);
-                }
-                self.running.push(w);
+                Err(Refusal::failed("the page request waited too long"))
+            };
+            replies.push((w.id, reply));
+        }
+        while self.queue.front().is_some_and(|front| self.ready(front, keyboard)) {
+            let mut w = self.queue.pop_front().expect("front present");
+            if w.method != "input/batch" {
+                w.start(now);
             }
+            self.running.push(w);
         }
         let input = self.typing();
         if input || (self.origin.is_some() && !self.running.is_empty()) {
@@ -378,9 +385,8 @@ impl Agent {
                 }
                 Err(error) => Err(error),
             };
-            if w.method == "input/batch" && !reply.as_ref().is_ok_and(|value| value["outcome"] == "completed") {
-                w.batch.release(v.page, v.tell);
-            }
+            // Nothing stays pressed after a batch, not even after one that was carried out to its end.
+            w.batch.release(v.page, v.tell);
             replies.push((w.id, reply));
         }
         v.tell.sending(false);
@@ -436,7 +442,7 @@ impl Agent {
             return Ok(Some(w.batch.result("userInput", w.start)));
         }
         if input && w.batch.done(&w.p) && self.dialogs.is_empty() && !v.blocked && self.facts["fault"].is_null() {
-            if w.batch.waits(v.page, now) {
+            if now < w.end && w.batch.waits(v.page, now) {
                 w.next = now + input::BEAT;
                 return Ok(None);
             }

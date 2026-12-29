@@ -858,7 +858,7 @@ test('a late share protects existing fields, forgets them on disposal and restor
 });
 
 test('the shared Servo entry cannot be replaced and stays inert after disposal', async () => {
-  await load('<p>Today</p>');
+  await load('<p>Today</p><div contenteditable role=textbox aria-label=Rich>there</div>');
   const rust = await readFile(new URL('../coy-engine/crates/coy-engine-host/src/agent/script.rs', import.meta.url), 'utf8');
   const template = rust.match(/pub fn start\(&self\)[\s\S]*?r#"([\s\S]*?)"#/)[1];
   const start = template
@@ -873,7 +873,11 @@ test('the shared Servo entry cannot be replaced and stays inert after disposal',
   assert.equal(await js('Reflect.defineProperty(window, "probe", { value: null })'), false);
   assert.equal(await js('Reflect.set(window, "probe", null)'), false);
   const read = `probe('key', JSON.stringify({do:'read',kind:'text'}))`;
-  assert.equal(JSON.parse(await js(read)).ok.payload.text, 'Today');
+  assert.equal(JSON.parse(await js(read)).ok.payload.text, 'Today\n\nthere');
+  const ask = async (request) => JSON.parse(await js(`probe('key', ${JSON.stringify(JSON.stringify(request))})`)).ok;
+  const { snapshotId, payload } = await ask({ do: 'snapshot', mode: 'full' });
+  const rich = { do: 'call', snapshotId, ref: payload.elements[0].ref, name: 'fill-ref', args: ['new'] };
+  assert.match(JSON.stringify(await ask(rich)), /no editor for rich text/);
   await js(`window.saved = probe; probe('key', null)`);
   await js(start);
   assert.equal(await js(`saved === probe && ${read} === undefined`), true);
@@ -885,4 +889,24 @@ test('native console events are redacted without changing the console', async ()
   assert.equal(await js('console.log === before'), true);
   await js(`ask.log('warn', 'hidden-word')`);
   assert.deepEqual((await answer({ do: 'read', kind: 'text' })).events, [{ kind: 'warning', text: '[REDACTED]' }]);
+});
+
+test('what is gone from a shared page is let go, and what is there stays watched', async () => {
+  await load('<div id=first></div><div id=second></div>');
+  await js(`for (const host of [first, second]) host.attachShadow({mode:'open'}).innerHTML = '<input type=password>';
+    window.let = [];
+    const remove = EventTarget.prototype.removeEventListener;
+    EventTarget.prototype.removeEventListener = function (...args) { window.let.push(this); return remove.apply(this, args); };
+    window.gone = first.shadowRoot;
+    window.ask = (${script})({events:true, evaluate:false});`);
+  await snapshot();
+  assert.equal(await js('window.let.length'), 0);
+  await js('first.remove()');
+  await snapshot();
+  assert.equal(await js('window.let.length > 0 && window.let.every((root) => root === gone)'), true);
+  await js(`const field = second.shadowRoot.querySelector('input'); field.value = 'typed-later'; field.dispatchEvent(new Event('input'));
+    field.remove(); document.body.append('typed-later')`);
+  assert.equal((await read()).payload.text, '[REDACTED]');
+  await js('ask.dispose()');
+  assert.equal(await js('window.let.includes(document) && window.let.includes(second.shadowRoot)'), true);
 });
