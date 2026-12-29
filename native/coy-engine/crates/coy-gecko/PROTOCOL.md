@@ -24,30 +24,29 @@ When the connection ends, Gecko ends itself. The program tells its pages that it
 On Linux, after `ready` and before opening a page, the program sends `fonts` with `directories`, the list of font folders for Gecko's content processes.
 The parent already has read access through Coy's fence; Gecko's own broker needs the folders too. Its comma-separated list cannot represent a comma in a path.
 
-| `type`                              | with                                                                             |                                                                                                |
-| :---------------------------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------- |
-| `open`                              | `page`, `url`, `frames`, `width`, `height`, `scale`                              | Hidden. `frames` is the picture path. Size in device pixels.                                   |
-| `close`                             | `page`                                                                           |                                                                                                |
-| `navigate`                          | `page`, `url`                                                                    |                                                                                                |
-| `back`, `forward`, `reload`, `stop` | `page`                                                                           |                                                                                                |
-| `resize`                            | `page`, `width`, `height`, `scale`                                               |                                                                                                |
-| `zoom`                              | `page`, `percent`                                                                |                                                                                                |
-| `scrollTo`                          | `page`, `x`, `y`                                                                 | Page CSS pixels as in `extent`. An `extent` follows in any case.                               |
-| `visible`, `focus`                  | `page`, `on`                                                                     | A hidden page paints nothing and is slowed down as Gecko does it with a tab in the background. |
-| `pointer`                           | `page`, `kind` (`move`, `down`, `up`), `x`, `y`, `button`, `clicks`, `modifiers` | Logical pixels. DOM button number. An agent's have a `number`, to `handled`.                   |
-| `wheel`                             | `page`, `x`, `y`, `dx`, `dy`, `modifiers`                                        | Pixels; down and right are positive.                                                           |
-| `key`                               | `page`, `down`, `key`, `text`, `modifiers`                                       | `key` is the DOM's name. `text` is there when it types something.                              |
-| `compose`                           | `page`, `text`, `selection`                                                      | What the input method composes now, `selection` as two offsets in UTF-16 units or null.        |
-| `commit`                            | `page`, `text`                                                                   | It has composed this. An empty text drops what was composed.                                   |
-| `paste`                             | `page`, `text`                                                                   | As a person's paste: the page gets a `paste` event and may take it over.                       |
-| `answer`                            | `page`, `id`, `accept`, `text`                                                   | To `dialog`.                                                                                   |
-| `choose`                            | `page`, `id`, `options`                                                          | To `choice`: these are chosen from now on, by their numbers without headings.                  |
-| `picked`                            | `page`, `id`, `paths`                                                            | To `files`.                                                                                    |
-| `edit`                              | `page`, `id`, `edit` (`cut`, `copy`, `selectAll`)                                | To `menu`.                                                                                     |
-| `leave`                             | `page`, `id`                                                                     | The person has left the question `id`, and nothing changes.                                    |
-| `seen`                              | `page`, `number`                                                                 | The frame `number` has been taken. Until then the scripts paint no other.                      |
-| `connect`                           | `id`, `url`                                                                      | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030.     |
-| `end`                               |                                                                                  | Close all pages, write the profile and end.                                                    |
+| `type` | with | | :---------------------------------- | :------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
+| `open` | `page`, `url`, `frames`, `width`, `height`, `scale` | Hidden. `frames` is the picture path. Size in device pixels. |
+| `close` | `page` |
+| `navigate` | `page`, `url` |
+| `back`, `forward`, `reload`, `stop` | `page` |
+| `resize` | `page`, `width`, `height`, `scale` |
+| `zoom` | `page`, `percent` |
+| `scrollTo` | `page`, `x`, `y` | Page CSS pixels as in `extent`. An `extent` follows in any case. |
+| `visible`, `focus` | `page`, `on` | A hidden page paints nothing and is slowed down as Gecko does it with a tab in the background. |
+| `pointer` | `page`, `kind` (`move`, `down`, `up`), `x`, `y`, `button`, `clicks`, `modifiers` | Logical pixels. DOM button number. An agent's have a `number`, to `handled`. |
+| `wheel` | `page`, `x`, `y`, `dx`, `dy`, `modifiers` | Pixels; down and right are positive. |
+| `key` | `page`, `down`, `key`, `text`, `modifiers` | `key` is the DOM's name. `text` is there when it types something. An agent's have a `number`, to `typed`. |
+| `compose` | `page`, `text`, `selection` | What the input method composes now, `selection` as two offsets in UTF-16 units or null. |
+| `commit` | `page`, `text` | It has composed this. An empty text drops what was composed. |
+| `paste` | `page`, `text` | As a person's paste: the page gets a `paste` event and may take it over. |
+| `answer` | `page`, `id`, `accept`, `text` | To `dialog`. |
+| `choose` | `page`, `id`, `options` | To `choice`: these are chosen from now on, by their numbers without headings. |
+| `picked` | `page`, `id`, `paths` | To `files`. |
+| `edit` | `page`, `id`, `edit` (`cut`, `copy`, `selectAll`) | To `menu`. |
+| `leave` | `page`, `id` | The person has left the question `id`, and nothing changes. |
+| `seen` | `page`, `number` | The frame `number` has been taken. Until then the scripts paint no other. |
+| `connect` | `id`, `url` | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030. |
+| `end` | | Close all pages, write the profile and end. |
 
 ## The scripts say
 
@@ -62,6 +61,7 @@ The parent already has read access through Coy's fence; Gecko's own broker needs
 | `opens`     | `page`, `url`                                                           | The page wants a window of its own.                                                                                          |
 | `leads`     | `page`, `url`                                                           | The page itself (no frame in it) begins to load this address: a link, a redirect, a script or a form. See "Which addresses". |
 | `handled`   | `page`, `number`                                                        | The page has handled this event of the agent's pointer, and all before it.                                                   |
+| `typed`     | `page`, `number`                                                        | The page has handled this key of the agent's, and all before it.                                                             |
 | `copied`    | `page`, `text`                                                          | Text copied in the focused page during a gesture or by a copy or cut command.                                                |
 | `dialog`    | `page`, `id`, `kind` (`alert`, `confirm`, `prompt`), `message`, `value` | The script of the page waits.                                                                                                |
 | `choice`    | `page`, `id`, `x`, `y`, `width`, `height`, `multiple`, `rows`           | As `Choice`.                                                                                                                 |

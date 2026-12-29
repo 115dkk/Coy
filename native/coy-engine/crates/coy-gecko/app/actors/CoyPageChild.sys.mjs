@@ -193,6 +193,8 @@ export class CoyPageChild extends JSWindowActorChild {
       }
       return this.agent(data.text);
     }
+    // Whoever hears the answer knows that the keys before the question were handled.
+    if (name === 'typed') return;
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;
     const win = this.contentWindow;
