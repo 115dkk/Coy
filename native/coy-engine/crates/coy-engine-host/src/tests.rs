@@ -20,7 +20,8 @@ mod stand_in;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use stand_in::{BUTTONS, Button, FIELD, REDIRECT, StandIn, THINGS, Thing, button, thing};
+pub(crate) use stand_in::StandIn;
+use stand_in::{BUTTONS, Button, FIELD, REDIRECT, THINGS, Thing, button, thing};
 use support::{ATTACH, FakeCore, accept, follow, listen, listen_for};
 
 const SOON: Duration = Duration::from_secs(30);
@@ -835,7 +836,11 @@ fn an_engine_that_cannot_says_so() {
             self.0.turn();
         }
     }
-    let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| Without(StandIn::new(Shows::Web)));
+    let (_host, mut core) = host_that(Shows::Web, LIMITS, |_| {
+        let engine = Without(StandIn::new(Shows::Web));
+        assert!(!engine.keeps_at_once());
+        engine
+    });
     for (method, params) in [(PUT, json!({"cookies":[cookie("a.test", "user")]})), (FORGET, json!({"site":"a.test"}))] {
         assert_eq!(core.ask(method, params)["error"]["message"], "this engine takes no sign-ins");
     }

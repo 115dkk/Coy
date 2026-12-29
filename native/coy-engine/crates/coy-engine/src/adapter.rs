@@ -267,16 +267,20 @@ impl Engine for ServoEngine {
             let there = sites.cookies_for_url(cookie.url.clone(), CookieSource::HTTP);
             there.iter().any(|one| one.name() == cookie.name && one.value() == cookie.value)
         };
-        then(Ok(cookies.iter().filter(has).count()));
+        let count = cookies.iter().filter(has).count();
+        then(net::kept_cookies::write_now().map(|()| count).map_err(|_| EngineError("could not save the sign-in".into())));
     }
 
     fn forget(&mut self, site: &str, then: Then<()>) {
         let sites = self.servo.site_data_manager();
         sites.clear_site_data(&[site], StorageType::Cookies | StorageType::Local | StorageType::Session);
-        // That only marks the cookies as past, and at its end Servo would write them down with their values. To be asked for the sites that have
-        // cookies makes it throw such ones away.
+        // Clearing only marks the cookies as expired. Asking for the sites throws them away before the jar is written.
         let _ = sites.site_data(StorageType::Cookies);
-        then(Ok(()));
+        then(net::kept_cookies::write_now().map_err(|_| EngineError("could not save the sign-out".into())));
+    }
+
+    fn keeps_at_once(&self) -> bool {
+        true
     }
 
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {

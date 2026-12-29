@@ -31,14 +31,19 @@ pub trait Engine {
         crate::prove(|url| self.connects(url))
     }
 
-    /// Takes these into what all its pages know, whether or not one is open. `then` hears how many of them it has afterwards.
+    /// Takes these into what all its pages know, whether or not one is open. `then` hears how many it has, only once they are on the disk.
     fn put(&mut self, _cookies: Vec<Cookie>, then: Then<usize>) {
         then(Err(EngineError(NOT_HERE.into())));
     }
 
-    /// Cookies and storage of this site, and of all below it, go for good.
+    /// Cookies and storage of this site, and of all below it, go for good. `then` hears of success only once the change is on the disk.
     fn forget(&mut self, _site: &str, then: Then<()>) {
         then(Err(EngineError(NOT_HERE.into())));
+    }
+
+    /// Whether what `put` and `forget` did is on the disk when they answer, however the program ends then.
+    fn keeps_at_once(&self) -> bool {
+        false
     }
 
     /// Works off what has come in. It is called after each wait of the main loop, whatever ended it.

@@ -150,6 +150,8 @@ pub struct StandIn {
     pages: Vec<Weak<RefCell<State>>>,
     #[cfg(test)]
     pub input: Option<std::sync::mpsc::Sender<InputEvent>>,
+    #[cfg(test)]
+    pub kept: bool,
 }
 
 impl StandIn {
@@ -202,6 +204,11 @@ impl Engine for StandIn {
     /// It asks no server for anything, so it reaches none.
     fn connects(&mut self, _: &Url) -> Result<(), EngineError> {
         Err(EngineError("a stand-in does not connect".into()))
+    }
+
+    #[cfg(test)]
+    fn keeps_at_once(&self) -> bool {
+        self.kept
     }
 
     fn put(&mut self, cookies: Vec<Cookie>, then: Then<usize>) {

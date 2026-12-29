@@ -51,28 +51,36 @@ pub(super) fn run(deadline: Instant) -> (bool, Value) {
     }
 }
 
-/// Starts a guest for this alone. It has to end well by itself, or nothing is written.
 fn asked(server: &Server, data: &Data, what: &str, deadline: Instant) -> Probe<Value> {
+    if Instant::now() >= deadline {
+        return Err("sign-in guest deadline");
+    }
     let profile = data.folders(Shows::Here).profile();
-    let mut guest = Process::start(Part::Here, &format!("{}/?{what}", server.origin), &profile, None)?;
-    let mut answer = None;
-    loop {
-        match guest.messages.recv_timeout(Duration::from_millis(50)) {
-            Ok(message) if message[what].is_object() => answer = Some(message[what].clone()),
-            Err(RecvTimeoutError::Disconnected) => std::thread::sleep(Duration::from_millis(10)),
-            _ => {}
-        }
-        match guest.ended_well()? {
-            Some(true) => return answer.or_else(|| guest.messages.try_iter().find_map(|message| Some(message.get(what)?.clone()))).ok_or("no answer"),
-            Some(false) => return Err("the guest did not end well"),
-            None if Instant::now() >= deadline => return Err("sign-in guest deadline"),
-            None => {}
+    let guest = Process::start(Part::Here, &format!("{}/?{what}", server.origin), &profile, None)?;
+    answer_from(guest, what, deadline)
+}
+
+/// An engine that says it has written must not get a chance to write at shutdown instead.
+fn answer_from(mut guest: Process, what: &str, deadline: Instant) -> Probe<Value> {
+    guest.deadline = Some(deadline);
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+    while Instant::now() < deadline {
+        match guest.messages.recv_timeout(remaining()) {
+            Ok(message) if message[what].is_object() => {
+                guest.finish(deadline, message["kept"] == true)?;
+                return Ok(message[what].clone());
+            }
+            Ok(_) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("no answer"),
+            Err(RecvTimeoutError::Timeout) => break,
         }
     }
+    Err("sign-in guest deadline")
 }
 
 /// The guest's part. None for an address that asks for something else.
 pub fn guest(engine: &mut impl Engine, url: &Url) -> Option<Result<(), EngineError>> {
+    let until = Instant::now() + Duration::from_secs(20);
     let failed = |what: &str| EngineError(what.into());
     let answer: Rc<Cell<Option<Result<Value, EngineError>>>> = Rc::default();
     let told = answer.clone();
@@ -100,15 +108,56 @@ pub fn guest(engine: &mut impl Engine, url: &Url) -> Option<Result<(), EngineErr
         }
         _ => return None,
     };
-    let until = Instant::now() + Duration::from_secs(20);
     loop {
         engine.turn();
         if let Some(answer) = answer.take() {
-            return Some(answer.map(|answer| emit(json!({what:answer}))));
+            return Some(answer.and_then(|answer| {
+                if engine.keeps_at_once() {
+                    emit(json!({what:answer, "kept":true}));
+                    // The parent must kill us. A clean exit here could hide a missing write.
+                    std::thread::sleep(until.saturating_duration_since(Instant::now()));
+                    return Err(failed("the guest was not killed"));
+                }
+                emit(json!({what:answer}));
+                Ok(())
+            }));
         }
         if engine.ended().is_some() || Instant::now() >= until {
             return Some(Err(failed("the engine did not answer")));
         }
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(10)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+    use crate::tests::StandIn;
+
+    #[test]
+    fn only_a_guest_that_keeps_at_once_is_killed_after_its_answer() {
+        const ROLE: &str = "COY_TEST_SIGN_IN_GUEST";
+        if let Ok(role) = std::env::var(ROLE) {
+            let (what, kept) = role.split_once(':').unwrap();
+            let mut engine = StandIn::new(Shows::Web);
+            engine.kept = kept == "true";
+            // The test runner may have left its own line unfinished.
+            emit(json!({}));
+            let url = Url::parse(&format!("https://one.test/?{what}")).unwrap();
+            guest(&mut engine, &url).unwrap().unwrap();
+            assert!(!engine.keeps_at_once());
+            return;
+        }
+        for kept in [false, true] {
+            for (what, expected) in [(PUT, json!({"put":1})), (FORGET, json!({}))] {
+                let mut command = Command::new(std::env::current_exe().unwrap());
+                command.args(["--exact", std::thread::current().name().unwrap(), "--nocapture"]).env(ROLE, format!("{what}:{kept}"));
+                let child = Process::spawn(command, String::new()).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(10);
+                assert_eq!(answer_from(child, what, deadline), Ok(expected));
+            }
+        }
     }
 }
