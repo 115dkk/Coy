@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-28)
+status: accepted (2026-12-28), amended 2026-12-29 (agents' commands)
 ---
 
 # Coy brings its own shell on Windows
@@ -14,6 +14,18 @@ Hooks are written for bash. Those of nearly every plugin for Claude Code are: th
 4. **Lines end with LF.** awk and jq write CRLF on Windows by themselves. No script that was written for bash expects it, and `[ "$(jq -r .tool_name)" = Bash ]` would be false for ever. Both are changed in one place and built from their sources, held to a commit or a hash (`scripts/shell/tools.mjs`). Two builds give the same files.
 5. **A suite chooses, not a feeling.** All candidates are young. Some 70 cases run on a real Windows beside Git Bash (`scripts/shell`), and each new version of a program has to pass them. A release starts the packed core and has it run a hook for bash.
 
+## Agents' commands run in it, if the person wants so (2026-12-29)
+
+The owner asked that the person can choose the agents' shell and that the prompt follows. Models write Bash more surely than PowerShell.
+
+1. **A choice in the settings, and PowerShell stays the default.** The setting takes the word `coy-bash` beside the path of a PowerShell. Another `bash.exe` is refused, as by decision 3. So the search for Git's bash is gone too, which upstream had for models that call their tool `bash`.
+2. **A conversation keeps the shell that it has begun with,** and its agents have the same. The kind is written into the conversation when its first prompt is made. The prompt, the description of the tool, the guards, the rules for commands (ADR 0031) and the program all follow this one value. A click in the settings would otherwise change the front of a running conversation, and all of its cached prompt would be paid for again. A conversation from before has PowerShell.
+3. **`npm` finds `npm.cmd`.** Bash asks `command_not_found_handle` for a name that it does not find, and Coy's looks for `.cmd` and `.bat`. Bash does not ask for a name with a slash. So each path that a script calls, `./gradlew` for one, gets a function with that name. All of it is in a variable beside the script: the script stays as the model wrote it, and an error names the right line. A name that is put together from variables, or one with a blank in it, needs its ending.
+4. **What is no UTF-8 is read in the code page of the computer,** line by line, as with PowerShell. `ipconfig` writes so in a Korean Windows.
+5. **A release has an agent do it.** `scripts/check-bundle-shell.mjs` starts the packed core on a real Windows and runs what agents write, in both shells, and changes the setting in between.
+
+The words that the model reads are nearly the same number: the description and the arguments of the tool take 2,334 characters for PowerShell and 2,226 for this shell.
+
 ## Considered
 
 - **niubash** (MIT, with the same tools): one case fewer, a report about 32 GB of memory that is still open, and it brings gawk and Git under the GPL, which would have to be taken out.
@@ -23,7 +35,7 @@ Hooks are written for bash. Those of nearly every plugin for Claude Code are: th
 
 ## Consequences
 
-As in Git Bash, an argument such as `/api/v1` for a Windows program becomes a path, unless `MSYS_NO_PATHCONV=1` is set, and `tool` does not find `tool.cmd`. A hook that relies on a program which only Git Bash has, `perl` for one, does not find it here.
+As in Git Bash, an argument such as `/api/v1` for a Windows program becomes a path, unless `MSYS_NO_PATHCONV=1` is set. In a hook `tool` does not find `tool.cmd`. A hook that relies on a program which only Git Bash has, `perl` for one, does not find it here.
 
 unabashed is two months old, and most of its commits were written with an AI. The suite is what we go by. Should it fail us, only the program behind `bash.exe` has to be another one.
 

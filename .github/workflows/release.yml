@@ -28,7 +28,8 @@ name: Release
 #                coy-gecko (ADR 0040), which starts the Gecko that the core downloads from Mozilla when somebody wants it; here
 #                the packed core does so (scripts/check-bundle-gecko.mjs). No archive holds anything of Mozilla's Gecko.
 #                On Windows core/native-tools/shell/ holds the shell that hooks written for bash run in (docs/adr/0054), built by
-#                scripts/shell/tools.mjs, and the packed core has to run such a hook (scripts/check-archive-turn.mjs --shell).
+#                scripts/shell/tools.mjs, and the packed core has to run such a hook (scripts/check-archive-turn.mjs --shell) and an
+#                agent's commands (scripts/check-bundle-shell.mjs).
 #                core/browser-extension/ holds the add-on for the person's own Chrome, Edge and Firefox (docs/adr/0056).
 #   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
 #                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
@@ -85,6 +86,7 @@ on:
       - scripts/bundle-core.mjs
       - scripts/check-bundle-agent.mjs
       - scripts/check-bundle-page.mjs
+      - scripts/check-bundle-shell.mjs
       - scripts/lib/scripted-agent.mjs
       - scripts/browser-extension/**
       - native/browser-extension/**
@@ -914,6 +916,12 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: node scripts/check-archive-turn.mjs --shell --programs "dist/coy-${VERSION}-${KEY}/core"
+      # What agents write for Bash: on Windows in Coy's own, beside PowerShell and with the setting changed in between, on Linux in the system's.
+      - name: Have an agent run commands in the packed core
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-bundle-shell.mjs --bundle "dist/coy-${VERSION}-${KEY}"
       - name: Open a page of this computer with the packed engine
         env:
           KEY: ${{ matrix.key }}
