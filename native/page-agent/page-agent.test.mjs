@@ -28,7 +28,7 @@ before(async () => {
   chrome = await launch();
   await chrome.call('Page.addScriptToEvaluateOnNewDocument', {
     source: `if (window === window.top) {
-    window.ask = (${script})(location.search ? {evaluate:true, web:location.search === '?web', events:true} : undefined);
+    window.ask = (${script})(location.search ? {evaluate:true, web:location.search === '?web', events:true, noEditor:location.search === '?plain'} : undefined);
   }`,
   });
 });
@@ -40,7 +40,7 @@ after(async () => {
   }
 });
 async function load(html, allow = false) {
-  const path = `/${pages.size}${allow === 'web' ? '?web' : allow ? '?evaluate' : ''}`;
+  const path = `/${pages.size}${typeof allow === 'string' ? `?${allow}` : allow ? '?evaluate' : ''}`;
   pages.set(path, html);
   await chrome.navigate(main + path);
 }
@@ -290,6 +290,23 @@ test('fill, focus, native and custom selections dispatch only the requested edit
   assert.deepEqual(await act('Choose', 'open-custom'), {});
   assert.deepEqual(await act('Choose', 'pick-custom', 'cat'), { values: ['Cat'] });
   assert.equal(await js('window.picked'), 'Cat');
+});
+
+test('an engine without an editor for rich text says so and touches nothing', async () => {
+  const html = `<input aria-label=Plain><textarea aria-label=Area></textarea><div contenteditable role=textbox aria-label=Rich>there</div>
+    <script>document.addEventListener('focusin', (event) => { document.title += event.target.localName; });</script>`;
+  for (const engine of ['plain', 'evaluate']) {
+    await load(html, engine);
+    const s = await snapshot();
+    for (const name of ['fill-ref', 'focus-ref']) {
+      const answer = await call(s.snapshotId, named(s, 'Rich').ref, name, 'new');
+      if (engine === 'plain') assert.match(answer.error, /no editor for rich text/);
+      else assert.equal(answer.error, undefined);
+    }
+    assert.equal(await js('document.title'), engine === 'plain' ? '' : 'div');
+    for (const name of ['Plain', 'Area'])
+      assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
+  }
 });
 
 test('an element far down in a frame far down is brought into view', async () => {

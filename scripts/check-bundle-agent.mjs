@@ -54,8 +54,8 @@ const page = `<!doctype html><meta charset="utf-8"><title>Agent</title>
 const named = (role, name) => ({ target: { role, name } });
 const field = named('textbox', 'Name');
 const editor = named('textbox', 'Editor');
-/** Servo has no editor for rich text yet (Gecko has), and then the agent has to hear that nothing came of it. */
-const edited = (text) => new RegExp(`editor=${text}|No observable change`);
+/** Servo has no editor for rich text yet (Gecko has), and then the agent has to hear so. */
+const edited = (text) => new RegExp(`^Error[\\s\\S]*no editor for rich text|editor=${text}`);
 /** What the agent does, and what has to be in the answer. */
 const steps = (origin) => [
   ['navigate', { url: `${origin}/` }, /Agent/],
@@ -75,7 +75,7 @@ const steps = (origin) => [
   ['scroll', { dy: -5000 }, /Scroll: 0px down/],
   ['scroll', { text: 'The very end' }, /Scroll: [1-9]\d*px down/],
   // The dialog holds the page, so this one is told as an error although the click has arrived.
-  ['click', named('button', 'Ask'), /^Error[^]*blocking the page: "Go on\?"/],
+  ['click', named('button', 'Ask'), /^Error[\s\S]*blocking the page: "Go on\?"/],
   ['handle_dialog', { accept: true }, /answer=true/],
   [
     'sequence',
