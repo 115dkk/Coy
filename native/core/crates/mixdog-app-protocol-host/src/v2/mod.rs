@@ -2,6 +2,7 @@
 
 pub mod browser_engine;
 pub mod browser_link;
+pub mod browser_sign_ins;
 pub mod browser_surface;
 pub mod computer_host;
 pub mod connections;

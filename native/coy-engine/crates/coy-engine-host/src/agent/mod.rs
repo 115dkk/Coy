@@ -8,6 +8,8 @@ mod wait;
 use crate::{
     Page, Size, Tell,
     core::{ATTACH, Core, INVALID_PARAMS, Refusal},
+    sign_ins,
+    start::Kind,
 };
 use coy_frame_channel::FrameWriter;
 use coy_page_link::{Dialog, Shows};
@@ -19,11 +21,19 @@ use url::Url;
 pub const SHARE: &str = "host/browser/page/share";
 pub const UNSHARE: &str = "host/browser/page/unshare";
 
-pub fn serves(agent_only: bool) -> &'static [&'static str] {
-    if agent_only { &SERVES[..SERVES.len() - 2] } else { SERVES }
+/// What an engine of this kind answers. That of the agents has no tab of a person's, and that for this computer takes no sign-ins.
+pub fn serves(kind: Kind) -> Vec<&'static str> {
+    let mut all = SERVES.to_vec();
+    if !kind.agent() {
+        all.extend([SHARE, UNSHARE]);
+    }
+    if kind.shows() == Shows::Web {
+        all.extend(sign_ins::SERVES);
+    }
+    all
 }
 
-pub const SERVES: &[&str] = &[
+const SERVES: &[&str] = &[
     ATTACH,
     "host/browser/pages/close",
     "host/browser/page/navigate",
@@ -40,8 +50,6 @@ pub const SERVES: &[&str] = &[
     "host/browser/ref/mint",
     "host/browser/input/batch",
     "host/browser/screenshot",
-    SHARE,
-    UNSHARE,
 ];
 pub const SIZE: Size = Size { width: 1280, height: 800, scale: 1. };
 const TICK: Duration = Duration::from_millis(20);

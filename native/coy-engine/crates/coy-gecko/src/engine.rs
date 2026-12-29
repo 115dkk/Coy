@@ -8,7 +8,7 @@ use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use coy_engine_host::self_test::reach::Part;
-use coy_engine_host::{Choice, Edit, Engine, EngineError, Extent, Facts, Files, Menu, Page, Painted, Size, Tell, keys};
+use coy_engine_host::{Choice, Cookie, Edit, Engine, EngineError, Extent, Facts, Files, Menu, Page, Painted, SameSite, Size, Tell, Then, keys};
 use coy_frame_channel::{Damage, FrameWriter, InputEvent};
 use memmap2::MmapRaw;
 use serde_json::{Value, json};
@@ -104,6 +104,9 @@ impl Drop for Picture {
     }
 }
 
+/// Gets the `count` of `done`.
+type Answer = Box<dyn FnOnce(Option<u64>)>;
+
 pub struct Gecko {
     child: Child,
     link: Rc<Link>,
@@ -112,6 +115,9 @@ pub struct Gecko {
     proof: u64,
     wake: Wake,
     lost: Option<&'static str>,
+    /// Who waits for the scripts to say `done`, by the number of the request. A Gecko that ends takes them with it, and then so does the program.
+    asked: HashMap<u64, Answer>,
+    asks: u64,
 }
 
 impl Drop for Gecko {
@@ -138,7 +144,7 @@ impl Gecko {
         }
         #[cfg(target_os = "linux")]
         link.say(json!({"type":"fonts", "directories":coy_engine_fence::fonts::directories()}))?;
-        Ok((Self { child, link, pages: HashMap::new(), last_question: 0, proof: 0, wake, lost: None }, how))
+        Ok((Self { child, link, pages: HashMap::new(), last_question: 0, proof: 0, wake, lost: None, asked: HashMap::new(), asks: 0 }, how))
     }
 
     fn lost(&mut self, why: &'static str) {
@@ -153,8 +159,48 @@ impl Gecko {
     }
 }
 
+/// How many cookies go in one message, which may be no longer than 1 MiB. A browser keeps none that has more than 4 KiB.
+const AT_ONCE: usize = 50;
+
+fn in_words_of_the_scripts(cookie: &Cookie) -> Value {
+    // The dot says that the cookie counts for all below the host.
+    let host = cookie.domain.as_ref().map(|domain| format!(".{domain}")).or_else(|| cookie.url.host_str().map(str::to_owned));
+    let same_site = cookie.same_site.map(|same_site| match same_site {
+        SameSite::None => "none",
+        SameSite::Lax => "lax",
+        SameSite::Strict => "strict",
+    });
+    json!({"host":host,"path":cookie.path,"name":cookie.name,"value":cookie.value,"expires":cookie.expires,
+        "secure":cookie.secure,"httpOnly":cookie.http_only,"sameSite":same_site})
+}
+
 impl Engine for Gecko {
     type Page = Tab;
+
+    fn put(&mut self, cookies: Vec<Cookie>, then: Then<usize>) {
+        self.asks += 1;
+        let id = self.asks;
+        let mut parts = cookies.chunks(AT_ONCE).peekable();
+        while let Some(part) = parts.next() {
+            let part: Vec<_> = part.iter().map(in_words_of_the_scripts).collect();
+            if let Err(error) = self.link.say(json!({"type":"cookies","id":id,"cookies":part,"last":parts.peek().is_none()})) {
+                return then(Err(error));
+            }
+        }
+        if cookies.is_empty() {
+            return then(Ok(0));
+        }
+        let count = |count: Option<u64>| count.and_then(|count| usize::try_from(count).ok()).ok_or_else(|| failed("Gecko did not take the cookies"));
+        self.asked.insert(id, Box::new(move |answer| then(count(answer))));
+    }
+
+    fn forget(&mut self, site: &str, then: Then<()>) {
+        self.asks += 1;
+        if let Err(error) = self.link.say(json!({"type":"forget","id":self.asks,"site":site})) {
+            return then(Err(error));
+        }
+        self.asked.insert(self.asks, Box::new(move |answer| then(answer.map(drop).ok_or_else(|| failed("Gecko did not forget all of the site")))));
+    }
 
     fn ended(&self) -> Option<&str> {
         self.lost
@@ -232,6 +278,11 @@ impl Engine for Gecko {
                         let _ = fs::remove_file(self.child.frames.join(page.to_string()));
                     }
                 }
+                Ok(Message { body: Body::Done { id, count }, .. }) => {
+                    if let Some(then) = self.asked.remove(&id) {
+                        then(count);
+                    }
+                }
                 Ok(_) => continue,
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => return self.lost("the connection to Gecko ended"),
@@ -300,7 +351,7 @@ impl View {
             _ => {}
         }
         match body {
-            Body::Ready { .. } | Body::Connected { .. } | Body::Closed => return Err(()),
+            Body::Ready { .. } | Body::Connected { .. } | Body::Done { .. } | Body::Closed => return Err(()),
             Body::Frame { number, capture, width, height, x, y, w, h } => {
                 if width > MAX.0 || height > MAX.1 || number <= self.last.get() || self.pending.get().is_some() {
                     return Err(());

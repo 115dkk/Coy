@@ -32,6 +32,7 @@ pub struct Message {
 pub enum Body {
     Ready { gecko: String },
     Connected { id: u64, ok: bool },
+    Done { id: u64, count: Option<u64> },
     Facts { url: String, title: String, loading: bool, back: bool, forward: bool, icon: Option<String>, missing: Option<Missing> },
     Frame { number: u64, capture: Option<u64>, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32 },
     Cursor { kind: String },
@@ -80,7 +81,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
     let address = |s: &String| s.len() <= 65536 && Url::parse(s).is_ok();
     let point = |x: f32, y: f32| x.abs() <= 1e9 && y.abs() <= 1e9;
     let size = |w: f32, h: f32| point(w, h) && w >= 0. && h >= 0.;
-    let page = !matches!(message.body, Ready { .. } | Connected { .. });
+    let page = !matches!(message.body, Ready { .. } | Connected { .. } | Done { .. });
     if message.page.is_some() != page || !message.page.as_ref().is_none_or(number) {
         return Ok(None);
     }
@@ -88,7 +89,7 @@ fn decode(line: &[u8], issued: u64) -> io::Result<Option<Message>> {
         Closed | Document { .. } | Origin { .. } | Left => true,
         Told { id, text, error } => number(id) && (text.is_some() != error.is_some()),
         Ready { gecko } => !gecko.is_empty() && gecko.len() <= 128 && gecko.bytes().all(|b| b.is_ascii_graphic()),
-        Connected { id, .. } | Gone { id } | Dialog { id, .. } => number(id),
+        Connected { id, .. } | Done { id, .. } | Gone { id } | Dialog { id, .. } => number(id),
         Facts { url, icon, missing, .. } => {
             address(url)
                 && icon.as_ref().is_none_or(|s| s.len() <= 65536 && s.starts_with("data:image/png;base64,"))
@@ -220,9 +221,17 @@ impl Shared {
 /// See the feature in Cargo.toml.
 fn trace(way: &str, line: &[u8]) {
     if cfg!(feature = "trace") {
+        // Not even here is it said what a person's sign-in is made of.
+        let line = if holds_cookies(line) { &b"cookies, which are not shown"[..] } else { line };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         eprintln!("TRACE {} {}.{:03} {way} {}", std::process::id(), now.as_secs(), now.subsec_millis(), String::from_utf8_lossy(line).trim_end());
     }
+}
+
+/// Whether the program says `cookies`. A page that has these words in a text of its own is not shown either.
+fn holds_cookies(line: &[u8]) -> bool {
+    const MARK: &[u8] = br#""type":"cookies""#;
+    line.windows(MARK.len()).any(|part| part == MARK)
 }
 
 // A short write does not buy another ten seconds.
@@ -335,6 +344,9 @@ impl Link {
             if message["type"] == "open" {
                 return Err(EngineError("the address is too long to open in Gecko".into()));
             }
+            if message["type"] == "cookies" {
+                return Err(EngineError("the cookies are too long for Gecko".into()));
+            }
             return Ok(());
         }
         if self.closed() {
@@ -412,6 +424,20 @@ mod tests {
         for broken in [r#"{"page":1"#, r#"{"page":0}"#, r#"{"page":2,"type":"caret"}"#] {
             assert!(decode(broken.as_bytes(), 1).is_err());
         }
+    }
+
+    #[test]
+    fn cookies_are_neither_dropped_without_a_word_nor_traced() {
+        let link = Link::new(Proxy::default(), Arc::new(|| {})).unwrap();
+        let message = |value: &str| serde_json::json!({"type":"cookies","id":1,"cookies":[{"value":value}],"last":true});
+        assert!(link.say(message(&"x".repeat(LIMIT))).is_err());
+        link.say(message("secret")).unwrap();
+        assert!(holds_cookies(&serde_json::to_vec(&message("secret")).unwrap()));
+        assert!(!holds_cookies(br#"{"type":"forget","id":1,"site":"a.test"}"#));
+        assert!(decode(br#"{"type":"done","id":1,"count":3}"#, 0).unwrap().is_some());
+        assert!(decode(br#"{"type":"done","id":1,"count":null}"#, 0).unwrap().is_some());
+        assert!(decode(br#"{"type":"done","id":1,"count":-1}"#, 0).unwrap().is_none());
+        assert!(decode(br#"{"type":"done","id":1,"page":1,"count":3}"#, 1).unwrap().is_none());
     }
 
     #[test]

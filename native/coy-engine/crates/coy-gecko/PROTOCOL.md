@@ -46,6 +46,8 @@ The parent already has read access through Coy's fence; Gecko's own broker needs
 | `leave` | `page`, `id` | The person has left the question `id`, and nothing changes. |
 | `seen` | `page`, `number` | The frame `number` has been taken. Until then the scripts paint no other. |
 | `connect` | `id`, `url` | A connection as a page's load makes it, or a page's web socket, for the proof of ADR 0030. |
+| `cookies` | `id`, `cookies`, `last` | Cookies of a site that the person takes over (docs/adr/0057), in several messages of one `id` when there are many. `last` is true in the last. See below. |
+| `forget` | `id`, `site` | Cookies and storage of this site and of all below it go. |
 | `end` | | Close all pages, write the profile and end. |
 
 ## The scripts say
@@ -71,6 +73,7 @@ The parent already has read access through Coy's fence; Gecko's own broker needs
 | `failed`    | `page`, `why`                                                           | The process, a command or the picture of the page failed. Reload or navigate to try again.                                   |
 | `closed`    | `page`                                                                  | The scripts have released the frame file after `close`.                                                                      |
 | `connected` | `id`, `ok`                                                              | To `connect`.                                                                                                                |
+| `done`      | `id`, `count`                                                           | To `cookies` and `forget`.                                                                                                   |
 
 `id` is a number that the scripts give, new for each question of a run. Beyond 64 open questions on one page the program answers `leave`.
 
@@ -87,6 +90,11 @@ A new key or press checks for text already copied by the previous gesture before
 Window coordinates are logical pixels. Each page has its own screen scale. The chrome window counts device pixels; the browser zoom includes the screen
 scale. The headless screen is 3840 by 2400 device pixels. Gecko rounds the result to whole layout units per device pixel. The `percent` of `extent` is
 computed from the full zoom at measurement time divided by the screen scale, not from a later zoom command.
+
+A cookie of `cookies` has `host` (with a dot in front if it counts for all below the host), `path`, `name`, `value`, `expires` in milliseconds, `secure`,
+`httpOnly` and `sameSite` (`none`, `lax`, `strict`, or null where the site has not said it). The scripts answer the last message with `done`, whose
+`count` says how many of all the cookies of this `id` Gecko has now. To `forget` they answer once Gecko has done it. A null in place of the count says
+that it did not. Neither side shows what a cookie holds, in no log and no error, and a build that traces the connection leaves these messages out.
 
 ## Frames
 

@@ -214,6 +214,7 @@ fn given(name: &str) -> bool {
 struct Running {
     child: OwnedChild,
     last_words: oneshot::Receiver<String>,
+    went_well: bool,
 }
 
 /// Starts `command`, gives it its line and reads what it says.
@@ -237,7 +238,7 @@ async fn start(command: &OwnedCommand, line: StartLine) -> io::Result<Running> {
         });
         let _ = tell.send(words);
     })?;
-    Ok(Running { child, last_words })
+    Ok(Running { child, last_words, went_well: false })
 }
 
 fn thread(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
@@ -248,10 +249,15 @@ fn thread(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
 impl Started for Running {
     async fn ended(&mut self) -> String {
         let reaped = self.child.reaped().wait().await;
+        self.went_well = matches!(&reaped, Reaped::Exited(status) if status.success());
         match mixdog_rt::time::timeout(LAST_WORDS_WAIT, &mut self.last_words).await {
             Ok(Ok(words)) if !words.is_empty() => words,
             _ => fate(&reaped),
         }
+    }
+
+    fn went_well(&self) -> bool {
+        self.went_well
     }
 
     fn kill(&self) {

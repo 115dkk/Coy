@@ -354,6 +354,38 @@ test('HTTP and WebSocket probes reach only the proxy, even for loopback', option
   await end();
 });
 
+test('A sign-in that is taken over goes with the first request, and a site that is forgotten loses it', options, async t => {
+  const { send, take, requests, messages, frames, end } = await start(t);
+  const cookie = (host, name, more) => ({
+    host, name, value: `value-${name}`, path: '/', expires: Date.now() + 3_600_000, secure: false, httpOnly: true, sameSite: null, ...more,
+  });
+  const done = async (type, id, fields) => {
+    send(type, { page: undefined, id, ...fields });
+    return (await take('done', m => m.id === id)).count;
+  };
+  const sent = async url => {
+    send('navigate', { url });
+    await take('facts', m => !m.loading && m.url === url);
+    const { headers } = requests.findLast(r => r.url.href === url);
+    return Buffer.from(headers.cookie ?? '', 'latin1').toString().split('; ').sort().join('; ');
+  };
+  // In two parts, before any page is open. Gecko takes neither the one that is past nor one for all sites that is not secure.
+  send('cookies', { page: undefined, id: 1, last: false, cookies: [cookie('.site.test', 'wide', { sameSite: 'lax' }), cookie('www.site.test', 'narrow')] });
+  assert.equal(await done('cookies', 1, { last: true, cookies: [
+    cookie('.site.test', '이름', { value: '한글' }), cookie('.site.test', 'past', { expires: 1 }),
+    cookie('.site.test', 'everywhere', { sameSite: 'none' }), cookie('other.test', 'other', { sameSite: 'strict' }),
+  ] }), 4);
+  assert(!messages.some(m => m.type === 'done'));
+  send('open', { url: 'about:blank', frames, ...size });
+  assert.equal(await sent('http://www.site.test/'), 'narrow=value-narrow; wide=value-wide; 이름=한글');
+  assert.equal(await sent('http://site.test/'), 'wide=value-wide; 이름=한글');
+  assert.equal(await sent('http://other.test/'), 'other=value-other');
+  assert.equal(await done('forget', 2, { site: 'site.test' }), 0);
+  assert.equal(await sent('http://www.site.test/again'), '');
+  assert.equal(await sent('http://other.test/again'), 'other=value-other');
+  await end();
+});
+
 test('The browser identifies as ESR, speaks the requested languages and withholds devices', options, async t => {
   const { open, send, title, end } = await start(t);
   const [languages, ua, header] = JSON.parse((await open('/languages')).title);

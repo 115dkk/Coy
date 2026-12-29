@@ -10,19 +10,20 @@ use std::time::{Duration, Instant};
 use coy_engine_host::keys::{ALT, CONTROL, META, SHIFT};
 use coy_engine_host::self_test::metrics::Timings;
 use coy_engine_host::{
-    Choice, DialogKind, Edit, Engine, EngineError, Facts, Files, Gaps, Menu, Missing, Page, Painted, Row, Scroll, Shows, Size, Tell, Why, pixels,
+    Choice, Cookie, DialogKind, Edit, Engine, EngineError, Facts, Files, Gaps, Menu, Missing, Page, Painted, Row, SameSite, Scroll, Shows, Size, Tell, Then,
+    Why, pixels,
 };
 use coy_frame_channel::{Damage, FrameWriter, InputEvent as Wire};
 // Servo's own part that connects, in Coy's copy (../../../vendor/README.md).
 use net::address_rule;
 use net::failed_load::{self, FailedLoad, Fault, Reason};
 use servo::{
-    ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
-    DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent,
-    InputEventId, InputEventResult, JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent,
-    MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup,
-    Servo, ServoBuilder, SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad,
-    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CookieSource,
+    CreateNewWebViewRequest, Cursor, DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern,
+    Image, ImeEvent, InputEvent, InputEventId, InputEventResult, JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction,
+    MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, SelectElement, SelectElementOption,
+    SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog, SoftwareRenderingContext, StorageType, StringRequest, TraversalId, UserContentManager,
+    UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -255,6 +256,29 @@ impl Engine for ServoEngine {
         })
     }
 
+    /// Servo's own calls for this wait for the thread that has the cookies, so the answer is there at once.
+    fn put(&mut self, cookies: Vec<Cookie>, then: Then<usize>) {
+        let sites = self.servo.site_data_manager();
+        for cookie in &cookies {
+            sites.set_cookie_for_url(cookie.url.clone(), for_servo(cookie), None);
+        }
+        // It passes over a cookie that it does not take without a word, and keeps 150 of a site. So it is asked which of them it has.
+        let has = |cookie: &&Cookie| {
+            let there = sites.cookies_for_url(cookie.url.clone(), CookieSource::HTTP);
+            there.iter().any(|one| one.name() == cookie.name && one.value() == cookie.value)
+        };
+        then(Ok(cookies.iter().filter(has).count()));
+    }
+
+    fn forget(&mut self, site: &str, then: Then<()>) {
+        let sites = self.servo.site_data_manager();
+        sites.clear_site_data(&[site], StorageType::Cookies | StorageType::Local | StorageType::Session);
+        // That only marks the cookies as past, and at its end Servo would write them down with their values. To be asked for the sites that have
+        // cookies makes it throw such ones away.
+        let _ = sites.site_data(StorageType::Cookies);
+        then(Ok(()));
+    }
+
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
         address_rule::try_to_connect(url).map_err(|error| EngineError(error.to_string()))
     }
@@ -265,6 +289,26 @@ impl Engine for ServoEngine {
             page.windows.borrow_mut().retain(|(_, window)| !window.asked.get());
         }
     }
+}
+
+/// A cookie as Servo takes it, by the crate that it names in its own calls.
+fn for_servo(cookie: &Cookie) -> servo_cookie::Cookie<'static> {
+    let expires = servo_cookie::time::OffsetDateTime::from_unix_timestamp(cookie.expires / 1000).ok();
+    let mut made = servo_cookie::Cookie::build((cookie.name.clone(), cookie.value.clone()))
+        .path(cookie.path.clone())
+        .expires(expires)
+        .secure(cookie.secure)
+        .http_only(cookie.http_only)
+        .build();
+    if let Some(domain) = &cookie.domain {
+        made.set_domain(domain.clone());
+    }
+    made.set_same_site(cookie.same_site.map(|same_site| match same_site {
+        SameSite::None => servo_cookie::SameSite::None,
+        SameSite::Lax => servo_cookie::SameSite::Lax,
+        SameSite::Strict => servo_cookie::SameSite::Strict,
+    }));
+    made
 }
 
 /// A view at an address, and what it paints into. Each has that for itself, for Servo gives all views of a context the same size.

@@ -2,6 +2,7 @@
 
 pub use mixdog_app_protocol_host::v2::browser_engine;
 pub use mixdog_app_protocol_host::v2::browser_link;
+pub use mixdog_app_protocol_host::v2::browser_sign_ins;
 pub use mixdog_app_protocol_host::v2::browser_surface;
 pub use mixdog_app_protocol_host::v2::computer_host;
 pub use mixdog_app_protocol_host::v2::connections;

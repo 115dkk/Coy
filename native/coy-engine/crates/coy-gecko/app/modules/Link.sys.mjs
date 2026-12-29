@@ -1,4 +1,5 @@
 import { Pages } from 'resource://coy/modules/Pages.sys.mjs';
+import { SignIns } from 'resource://coy/modules/SignIns.sys.mjs';
 
 const limit = 1024 * 1024;
 
@@ -63,6 +64,7 @@ export function start(win) {
     socket.send(line.buffer);
   }
   const pages = new Pages(win, send);
+  const signIns = new SignIns();
   function end() {
     if (ended) return;
     ended = true;
@@ -94,6 +96,11 @@ export function start(win) {
           defaults.setStringPref('security.sandbox.content.read_path_whitelist', paths.join(','));
         } else if (message.type === 'connect') {
           connect(win, message.url).then(ok => send({ type: 'connected', id: message.id, ok }));
+        } else if (message.type === 'cookies') {
+          const count = signIns.put(message);
+          if (message.last) send({ type: 'done', id: message.id, count });
+        } else if (message.type === 'forget') {
+          signIns.forget(message.site).then(done => send({ type: 'done', id: message.id, count: done ? 0 : null }));
         } else {
           try {
             pages.handle(message);

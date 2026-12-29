@@ -37,6 +37,9 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
         emit(json!({"proof":{"holds":proof.is_ok(),"why":proof.err()}}));
     }
     let url = Url::parse(url).map_err(|_| failed("fixture URL"))?;
+    if let Some(done) = coy_engine_host::self_test::sign_in::guest(&mut engine, &url) {
+        return done;
+    }
     if part == Part::Here && url.query() == Some("agent") {
         let second = crate::link::random().map_err(|_| failed("second name"))?;
         let mut other = FrameWriter::create(&folders.frames(), &second, 1600, 1000).map_err(|_| failed("second channel"))?;
