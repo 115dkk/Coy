@@ -219,5 +219,40 @@
     "status": 0,
     "stdout": "Title: it's \"quoted\" (x)\n\nBody `code` $HOME\n\n0\n0\n",
     "stderr": ""
+  },
+  "cases/45_agent_grep": {
+    "status": 0,
+    "stdout": "./src/deep/a.ts:1:const a = 1; // TODO\n./src/main.rs:4:// TODO: tidy\n./src/deep/a.ts\n./src/main.rs\n./src/with space/memo.md\n1-fn main() {\n2:    run();\n3-}\n2\nsrc/deep/a.ts:2:export { a };\nsrc/main.rs:4:// TODO: tidy\nmain()\nrun()\nnone: 1\nsrc/with space/memo.md:1:TODO 한글 메모\n3\n",
+    "stderr": ""
+  },
+  "cases/46_agent_find": {
+    "status": 0,
+    "stdout": "./a/b/big.txt\n./a/b/two.txt\n./a/one.txt\n.\n./a\n./a/b\n./target\na/b/big.txt\nbig.txt\none.txt\ntwo.txt\na/b/c/three.md\na/one.txt\n./a/b/big.txt\n./a/b/c/three.md\n./a/b/two.txt\nfile: a/b/big.txt\nfile: a/b/two.txt\nfile: a/one.txt\n3\nb\na/b/big.txt\na/b/two.txt\na/b/c/three.md\n",
+    "stderr": ""
+  },
+  "cases/47_agent_sed": {
+    "status": 0,
+    "stdout": "line 95\nline 96\nline 97\nline 200\nline 198\nline 199\nname = \"old\"\nversion = \"1.1.0\"\n1c1\n< name = \"old\"\n---\n> name = \"old-new\"\nname = \"old-new\"\ninserted\nversion = \"1.1.0\"\nname = 'old-new'\nafter\nversion = '1.1.0'\n1\nline 1\n2\nline 2\n3\nline 3\na -> b\n35\n",
+    "stderr": ""
+  },
+  "cases/48_agent_write": {
+    "status": 0,
+    "stdout": "     1\tconst name = `world ${1 + 1}`;\n     2\tconsole.log(\"it's\", name, '\\n', /\\d+/.test(\"a1\"));\n     3\t// 42 and $HOME stay\n값\n6\n4\nboth\nboth\nback\\slash$\ndollar $x$\nquote\"s$\nfirst\nsecond\n2c2\n< b\n---\n> B\n",
+    "stderr": ""
+  },
+  "cases/49_agent_pipelines": {
+    "status": 0,
+    "stdout": "2 a\n1 b\n1 c\na 1\nb 2\na,c,b,a\na 11\nb 2\nc 3\n 1\ta 1\n 2\tc 3\n 3\ta 10\nx  y\n1  2\nfile\n100\nv:k\nw:z\n1 2\n3 4\n5\n<1>\n<2>\n<3>\ndone one\ndone two\n3\nb-a\n1970-01-01T00:00:00Z\n",
+    "stderr": ""
+  },
+  "cases/50_agent_git": {
+    "status": 0,
+    "stdout": "feat: first\n\nWith \"quotes\" and $signs\n## main\n M f\n?? g\n 1 file changed, 1 insertion(+), 1 deletion(-)\n-two\n+2\n0\none\ntwo\n2 f\n1\n",
+    "stderr": ""
+  },
+  "cases/51_agent_flow": {
+    "status": 0,
+    "stdout": "ok\nafter a failure: 1\nstatus 3\nfailed with 2 and words\nyes\nhas a\nno b\nnot there\nbuiltin\ntimeout 124\nwaited\npipe 1\n1\nsame\ne\nok\nwork/e\n",
+    "stderr": ""
   }
 }
