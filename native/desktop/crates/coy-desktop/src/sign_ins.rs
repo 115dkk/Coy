@@ -334,7 +334,8 @@ mod tests {
 
     #[test]
     fn what_is_said_of_a_sign_in_is_said_in_every_language() {
-        let words = [TITLE, ABOUT, SITE, WHERE, IMPORT, IMPORTING, AGAIN, IS_HERE, SINCE, NOT_SAVED, DELETE, DELETES, GOES, STAYS];
+        // A site is a "Site" in French and in Portuguese too.
+        let words = [TITLE, ABOUT, WHERE, IMPORT, IMPORTING, AGAIN, IS_HERE, SINCE, NOT_SAVED, DELETE, DELETES, GOES, STAYS];
         assert_eq!(crate::strings::tests::untranslated(words), [""; 0]);
         assert_eq!(crate::strings::tests::untranslated([NO_SITE, NO_FIREFOX, NOTHING, BUSY, FAILED]), [""; 0]);
         assert_eq!(crate::strings::tests::untranslated(PLACES.map(|(_, name)| name)), [""; 0]);
