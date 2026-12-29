@@ -30,6 +30,7 @@ private fun SettingKind.toModel(): ModelSettingKind = when (this) {
     is SettingKind.OneOf -> ModelSettingKind.OneOf(chosen, options.map { it.toModel() })
     is SettingKind.Number -> ModelSettingKind.Number(value, least, most)
     is SettingKind.Written -> ModelSettingKind.Written(text, lines, hint?.toModel(), usual, code)
+    is SettingKind.Time -> ModelSettingKind.Time(at)
     is SettingKind.Listed -> ModelSettingKind.Listed(entries.map { ModelEntry(it.first, it.second) }, first.toModel(), second?.toModel(), code)
     is SettingKind.AModel -> ModelSettingKind.AModel(chosen?.toModel(), none?.toModel())
     is SettingKind.Further -> ModelSettingKind.Further(page, says?.toModel())

@@ -27,6 +27,9 @@ sealed interface SettingKind {
     /** Text that a person writes. [lines]: more than one. [usual]: what holds when nothing is written, to go back to. */
     data class Written(val text: String, val lines: Boolean, val hint: Say? = null, val usual: String? = null, val code: Boolean = false) : SettingKind
 
+    /** A time of day as the computer writes it, `22:00`. Its change is a [SettingChange.Text]. */
+    data class Time(val at: String) : SettingKind
+
     /** A list that a person keeps. [second]: each entry has a second field with this name, which may stay empty. */
     data class Listed(val entries: List<Entry>, val first: Say, val second: Say? = null, val code: Boolean = false) : SettingKind
 

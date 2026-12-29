@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -44,6 +46,7 @@ import dev.dkk115.coy.ui.settings.lost
 import dev.dkk115.coy.ui.settings.placeOf
 import dev.dkk115.coy.ui.settings.stepOf
 import dev.dkk115.coy.ui.settings.stepped
+import dev.dkk115.coy.ui.settings.timeOf
 import dev.dkk115.coy.ui.settings.with
 import dev.dkk115.coy.ui.theme.CoyTheme
 import dev.dkk115.coy.words.SETTINGS
@@ -263,6 +266,27 @@ class ConfigTest {
         assertEquals(SettingChange.Amount(4), sent.single().second)
         assertEquals(listOf(1L, 1L, 10L, 10_000L), listOf(stepOf(1, 10), stepOf(0, 200), stepOf(10, 3_600), stepOf(1_000, 2_000_000)))
         assertEquals(listOf(20L, 0L, 30L, 10L), listOf(stepped(13, 1, 10), stepped(10, -1, 10), stepped(20, 1, 10), stepped(13, -1, 10)))
+    }
+
+    @Test
+    fun `a time of day is picked on a clock, and nobody types it`() {
+        shows(setting(SettingKind.Time("22:00")))
+        assertTrue("as the phone writes a time", there("10:00\u00a0PM"))
+        tap("It")
+        rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("7 o'clock").performClick()
+        // The dial turns to the minutes a moment later.
+        rule.waitUntil { rule.onAllNodesWithContentDescription("30 minutes").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("30 minutes").performClick()
+        settle()
+        tap("Save")
+        assertEquals("as the computer writes it", SettingChange.Text("19:30"), sent.single().second)
+        assertTrue(there("7:30\u00a0PM"))
+        refuses()
+        tap("It")
+        rule.onNodeWithText("Save").assertIsEnabled()
+        assertEquals(listOf(null, null), listOf("", "25:00").map(::timeOf))
     }
 
     @Test

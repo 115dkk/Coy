@@ -58,15 +58,49 @@ pub struct Confirms {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum SettingKind {
-    Switch { on: bool },
-    OneOf { chosen: Option<String>, options: Vec<SettingOption> },
-    Number { value: i64, least: i64, most: i64 },
-    Written { text: String, lines: bool, hint: Option<Say>, usual: Option<String>, code: bool },
-    Listed { entries: Vec<Entry>, first: Say, second: Option<Say>, code: bool },
-    AModel { chosen: Option<ModelChoice>, none: Option<Say> },
-    Further { page: String, says: Option<Say> },
-    Shown { says: Say },
-    Press { danger: bool },
+    Switch {
+        on: bool,
+    },
+    OneOf {
+        chosen: Option<String>,
+        options: Vec<SettingOption>,
+    },
+    Number {
+        value: i64,
+        least: i64,
+        most: i64,
+    },
+    Written {
+        text: String,
+        lines: bool,
+        hint: Option<Say>,
+        usual: Option<String>,
+        code: bool,
+    },
+    /// A time of day, as `22:00`. It is picked on a clock, and its change is a [`SettingChange::Text`].
+    Time {
+        at: String,
+    },
+    Listed {
+        entries: Vec<Entry>,
+        first: Say,
+        second: Option<Say>,
+        code: bool,
+    },
+    AModel {
+        chosen: Option<ModelChoice>,
+        none: Option<Say>,
+    },
+    Further {
+        page: String,
+        says: Option<Say>,
+    },
+    Shown {
+        says: Say,
+    },
+    Press {
+        danger: bool,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingOption {

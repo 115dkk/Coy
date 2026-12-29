@@ -72,6 +72,7 @@ import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.withoutDisguise
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.clock
 import dev.dkk115.coy.words.text
 import dev.dkk115.coy.words.written
 import kotlinx.coroutines.delay
@@ -181,6 +182,10 @@ private fun SettingLine(setting: Setting, changing: Changing) {
 
         is SettingKind.Number -> {
             opens(LocalResources.current.number(kind.value))
+        }
+
+        is SettingKind.Time -> {
+            opens(timeOf(kind.at)?.let { LocalResources.current.clock(it) } ?: kind.at)
         }
 
         is SettingKind.AModel -> {

@@ -93,6 +93,7 @@ internal fun SettingKind.after(change: SettingChange?): SettingKind = when {
     this is SettingKind.OneOf && change is SettingChange.Chosen -> copy(chosen = change.option)
     this is SettingKind.Number && change is SettingChange.Amount -> copy(value = change.value)
     this is SettingKind.Written && change is SettingChange.Text -> copy(text = change.text)
+    this is SettingKind.Time && change is SettingChange.Text -> copy(at = change.text)
     this is SettingKind.Listed && change is SettingChange.Entries -> copy(entries = change.entries)
     this is SettingKind.AModel && change is SettingChange.Model -> copy(chosen = change.choice)
     else -> this

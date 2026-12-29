@@ -293,7 +293,7 @@ fn notify(title: &'static str, section: &Value) -> SettingsPage {
     let q = saved.quiet_hours;
     let mut quiet = vec![switch("enabled", words::USE_QUIET_HOURS, q.enabled).help(words::IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION)];
     for ((key, title), time) in TIMES.into_iter().zip([&q.start, &q.end]) {
-        quiet.push(written(key, title, time, false));
+        quiet.push(item(key, title, SettingKind::Time { at: time.clone() }));
     }
     quiet.push(one("days", words::DAYS, wire(q.days), DAYS.map(|(d, t)| option(wire(d), t))).help(words::WHAT_COUNTS_IS_THE_DAY_ON_WHICH));
     quiet.push(switch("allowWaiting", words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS, q.allow_waiting).help(words::ONLY_WHEN_THE_AGENT_STOPPED_TO_WAIT));
