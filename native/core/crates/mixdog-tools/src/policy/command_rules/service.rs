@@ -17,7 +17,7 @@ use super::check;
 pub const COMMAND_RULES_CHECK: &str = "commandRules/check";
 
 /// Reads a line as this computer's shell would, and neither runs anything nor touches a file.
-pub struct CommandRulesService(pub Reading);
+pub struct CommandRulesService(pub std::sync::Arc<dyn Fn() -> Reading + Send + Sync>);
 
 fn invalid(path: &str, expected: &str) -> CoreError {
     CoreError::InvalidParams { path: path.into(), expected: expected.into() }
@@ -34,7 +34,7 @@ impl DomainService for CommandRulesService {
             return Err(invalid("method", COMMAND_RULES_CHECK));
         }
         let params: CommandRulesCheckParams = serde_json::from_value(req.params).map_err(|_| invalid("params", "a command and the rules"))?;
-        let answer = check(&params.command, &params.rules, self.0);
+        let answer = check(&params.command, &params.rules, (self.0)());
         Ok(Reply::Value(serde_json::to_value(answer).expect("an answer of plain texts serializes")))
     }
 
@@ -52,7 +52,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_page_is_answered_for_the_section_it_sends() {
-        let service = CommandRulesService(Reading::POSIX);
+        let service = CommandRulesService(std::sync::Arc::new(|| Reading::POSIX));
         let call = |method, params| service.call(CoreRequest { method: Method(method), params, op: None, ctx: CallContext::internal("test") });
         let rules = json!({ "allow": ["npm test"], "deny": [{ "command": "dd" }] });
         let Ok(Reply::Value(answer)) = call(COMMAND_RULES_CHECK, json!({ "command": "npm test; dd", "rules": rules })).await else { panic!("a value") };

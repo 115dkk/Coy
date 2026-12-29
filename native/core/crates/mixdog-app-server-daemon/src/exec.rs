@@ -402,6 +402,10 @@ pub struct Exec {
 }
 
 impl ShellSource for ConfiguredShell {
+    fn layout(&self) -> Option<Arc<mixdog_tools::exec::own_shell::ShellLayout>> {
+        self.layout.get().cloned()
+    }
+
     fn configured(&self) -> String {
         self.get()
     }

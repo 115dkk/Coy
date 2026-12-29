@@ -67,6 +67,11 @@ impl Reading {
     pub const POSIX: Self = Self { shell: Shell::Posix, windows: false };
     pub const POWERSHELL: Self = Self { shell: Shell::PowerShell, windows: true };
 
+    pub fn configured(windows: bool, command: &str) -> Self {
+        let kind = crate::exec::ShellKind::configured(windows, command);
+        Self { shell: if kind.powershell() { Shell::PowerShell } else { Shell::Posix }, windows }
+    }
+
     /// The shell that a command gets on this computer.
     pub const fn of_this_computer() -> Self {
         if cfg!(windows) { Self::POWERSHELL } else { Self::POSIX }
@@ -293,9 +298,19 @@ fn shown(words: &[Word]) -> String {
 
 /// The rules of a section that count, and the ones that count for nothing with their places.
 pub fn read_rules(section: &Value, reading: Reading) -> (CommandRules, Vec<IgnoredRule>) {
+    read_rules_for(section, reading, false)
+}
+
+/// A Windows settings file serves sessions of both kinds. The judge reads each retained rule again in the calling shell.
+pub fn session_rules(section: &Value, reading: Reading) -> (CommandRules, Vec<IgnoredRule>) {
+    read_rules_for(section, reading, reading.windows)
+}
+
+fn read_rules_for(section: &Value, reading: Reading, both: bool) -> (CommandRules, Vec<IgnoredRule>) {
     let ReadRules { allow, deny, mut ignored } = mixdog_protocol::command_rules::read(section);
     let mut counts = |list: CommandList, index: u32, command: &str| match Rule::read(command, reading) {
         Ok(_) => true,
+        Err(_) if both && Rule::read(command, Reading { shell: Shell::Posix, windows: true }).is_ok() => true,
         Err(why) => {
             ignored.push(IgnoredRule { list, index: Some(index), why });
             false

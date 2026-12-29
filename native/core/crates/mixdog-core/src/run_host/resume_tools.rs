@@ -129,7 +129,8 @@ impl ResumeTools {
         );
         // The tool's stored entry, publisher included: a connected MCP tool carries its server and its own name for the tool,
         // shortened or not (`mcpServerTools`, `mcp/client.mjs:1641-1646` held them for a shortened name only).
-        let docs: Vec<Value> = tools.iter().map(|tool| session_doc(&self.pool, tool)).collect();
+        let shell = super::session_shell::kind(header);
+        let docs: Vec<Value> = tools.iter().map(|tool| session_doc(&self.pool, &shell.bind(tool))).collect();
         // `bindAgentOwner` (`finalizeSessionToolList`, `tool-resolution.mjs:72-75`): an agent's
         // session holds the agent text of `worktree` and `task` (`Tool::agent_spec`).
         let docs = if owner_is_agent { bind_agent_docs(docs, &agent_definitions(&self.pool)) } else { docs };

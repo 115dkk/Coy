@@ -434,6 +434,7 @@ impl SessionToolBuilder {
     pub async fn tools(&self, header: &Header, surface: &SessionSurface) -> Result<SessionTools, String> {
         let cwd = header.get("cwd").and_then(Value::as_str).map(PathBuf::from).unwrap_or_default();
         let model = header.get("model").and_then(Value::as_str).map_or("", js_trim);
+        let shell = super::session_shell::kind(header);
         let skills_listed = self.skills.any_for(&cwd).await?;
         // Read before the tools: a connect that settles in between leaves a list read while it was connecting.
         let connecting = self.mcp.connecting(header_scope(header));
@@ -468,7 +469,7 @@ impl SessionToolBuilder {
             .iter()
             .filter(|active| !excluded.contains(active.as_str()) && !class.denies_tool_name(active))
             .filter_map(|active| {
-                let live = live_by_name.get(active.as_str()).copied().filter(|_| !skills_off || active != SKILL).cloned();
+                let live = live_by_name.get(active.as_str()).copied().filter(|_| !skills_off || active != SKILL).map(|tool| shell.bind(tool));
                 let entry = stored_by_name.get(active.as_str()).copied();
                 // Fixed surfaces keep the stored MCP definition even on reconnect. Bind it here, before any request
                 // assembly, so a caller that doesn't run the boundary snapshot sees the same definition.
@@ -497,7 +498,7 @@ impl SessionToolBuilder {
         let builtins = tools.iter().map(name).filter(|n| is_builtin(n)).map(str::to_owned).collect();
         // A `public: false` tool is in no list a model is sent, but a call the runtime rewrites onto it
         // (`web_fetch` to `local_fetch` / `image_fetch`) is dispatched by name, whatever the session.
-        let unlisted = self.pool.iter().filter(|t| !t.spec().public).cloned();
+        let unlisted = self.pool.iter().filter(|t| !t.spec().public).map(|tool| shell.bind(tool));
         Ok(SessionTools { tools: tools.into_iter().chain(unlisted).collect(), builtins, agent: surface.agent_owned })
     }
 

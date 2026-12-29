@@ -370,6 +370,7 @@ struct McpFoldState {
 
 /// The production [`SurfaceHost`].
 pub struct LeadSurfaceHost {
+    shell: Option<Arc<dyn mixdog_tools::exec::ShellSource>>,
     mode: &'static str,
     sources: SurfaceSources,
     /// The agent definition of the pool's `git` and `task` (`Tool::agent_spec`), for agent-owned threads.
@@ -627,6 +628,7 @@ impl LeadSurfaceHost {
         let agent_defs = agent_definitions(&sources.pool);
         let file_write = mixdog_tools::policy::surface::file_write_tool_names(&sources.pool);
         Ok(Self {
+            shell: None,
             mode: normalize_tool_mode(&sources.mode),
             sources,
             agent_defs,
@@ -637,6 +639,12 @@ impl LeadSurfaceHost {
             creating: std::sync::Mutex::default(),
             working: std::sync::Mutex::default(),
         })
+    }
+
+    #[must_use]
+    pub fn with_shell(mut self, shell: Arc<dyn mixdog_tools::exec::ShellSource>) -> Self {
+        self.shell = Some(shell);
+        self
     }
 
     /// `availabilityKey()`: the config installed, the surface generation, the gate list and the class's loading overrides (a
@@ -779,6 +787,7 @@ impl LeadSurfaceHost {
         // without waiting for its first connect so slow servers never stall pre-session preview.
         let runtime_scope = s.scopes.start_runtime(&s.cwd).map_err(|error| format!("mcp scope of the runtime: {error}"))?;
         let mut preview = Header::from_iter([("orchestrationMode".to_owned(), json!((s.orchestration_mode)()))]);
+        let shell = super::session_shell::begin(&mut preview, cfg!(windows), self.shell.as_deref());
         let held = s.plugins.withheld_now(&preview).await?;
         stamp(&mut preview, &held);
         stamp_model(&mut preview, &s.prompt.layers().await?.plugins, &provider, &model);
@@ -801,7 +810,7 @@ impl LeadSurfaceHost {
             denied.extend(s.agent_tools.iter().map(|name| (*name).to_owned()));
         }
         denied.push(REACTION_TOOL_NAME.to_owned());
-        let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect();
+        let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, &shell.bind(tool))).collect();
         let standalone = internal_tools(&s.pool);
         let extra: Vec<Value> = model_internal_tools(&standalone, &s.agent_tools, &inputs).iter().map(tool_doc).collect();
         let mut surface = json!({
@@ -810,6 +819,7 @@ impl LeadSurfaceHost {
             "cwd": s.cwd.to_string_lossy(),
             "orchestrationMode": (s.orchestration_mode)(),
         });
+        shell.stamp(surface.as_object_mut().expect("surface object"));
         stamp_tool_loading(surface.as_object_mut().expect("surface object"), &snap.loading);
         let options = ApplyOptions { provider: Some(provider), model: Some(model), disallowed: denied };
         self.surface().apply(&mut surface, deferred_mode(self.mode), &extra, &options);
@@ -1041,7 +1051,7 @@ impl LeadSurfaceHost {
             .await
             .map_err(String::from)?
             .into_iter()
-            .chain(previewed.iter().map(tool_doc))
+            .chain(previewed.iter().map(|tool| tool_doc(&super::session_shell::kind(header).bind(tool))))
             .filter(|doc| {
                 let name = tool_name(doc);
                 !name.is_empty() && seen.insert(name)
@@ -1328,6 +1338,7 @@ impl LeadSurfaceHost {
         let s = &self.sources;
         let (_, model) = self.seated_route(thread, header);
         let agent_owned = is_agent_owner(&Value::Object(header.clone()));
+        let shell = super::session_shell::kind(header);
         let spec = served_spec(header, agent_owned);
         let skills_listed = s.skills.any_for(&self.cwd_of(header)).await?;
         let resolved = resolve(
@@ -1345,7 +1356,7 @@ impl LeadSurfaceHost {
         let mut seen = HashSet::new();
         let docs: Vec<Value> = resolved
             .iter()
-            .map(|tool| session_doc(&s.pool, tool))
+            .map(|tool| session_doc(&s.pool, &shell.bind(tool)))
             .chain(standalone)
             .chain(s.tool_host.bridge_tools())
             .filter(|doc| {
@@ -2039,6 +2050,7 @@ impl NewThreadTools for LeadSurfaceHost {
         let harness_disabled = owned_harness_tools(&snap.harness, &independent);
         let held = s.plugins.withheld_now(header).await?;
         let mut seeded = header.clone();
+        let shell = super::session_shell::begin(&mut seeded, cfg!(windows), self.shell.as_deref());
         stamp(&mut seeded, &held);
         stamp_model(&mut seeded, &s.prompt.layers().await?.plugins, &clean(header.get("provider")), &model);
         let held = withheld(&seeded);
@@ -2047,7 +2059,7 @@ impl NewThreadTools for LeadSurfaceHost {
             s.mcp.tools(header_scope(header), &cwd, &held),
             &Resolve { tool_spec: Some(&spec), model: &model, skills_listed, agent_owned: true, schema_allowed: allowed.as_deref(), disallowed: &denied },
         );
-        let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect();
+        let docs: Vec<Value> = resolved.iter().map(|tool| session_doc(&s.pool, &shell.bind(tool))).collect();
         let role = seeded.shift_remove("pluginRole").unwrap_or_else(|| json!(""));
         seeded.insert("toolSpec".to_owned(), spec);
         seeded.insert("tools".to_owned(), Value::Array(finalize_docs(docs, allowed.as_deref(), &denied, Some(&self.agent_defs))));
@@ -2144,6 +2156,7 @@ impl LeadSurfaceHost {
         // The record with the id it is created under (`sessionOptions`' `resolveSessionMode({ sessionId: rt.reservedSessionId })`):
         // an agent home's or room member's id makes it an agent-mode Lead, whose denials and workflow parts are that mode's.
         let mut identified = header.clone();
+        let shell = super::session_shell::begin(&mut identified, cfg!(windows), self.shell.as_deref());
         identified.insert("id".to_owned(), json!(thread.as_str()));
         let mode = session_mode_of(&identified);
         // `activeWorkflowContext(config)`: the workflow the config makes active, and `leadPromptParts({ agentMode, agentId })`.
@@ -2181,7 +2194,7 @@ impl LeadSurfaceHost {
         );
         let omit = rule_omissions(&identified, &omitted_names(&denied, allowed.is_some(), &routing, &resolved));
         let mut session = Value::Object(identified.clone());
-        session["tools"] = Value::Array(resolved.iter().map(|tool| session_doc(&s.pool, tool)).collect());
+        session["tools"] = Value::Array(resolved.iter().map(|tool| session_doc(&s.pool, &shell.bind(tool))).collect());
         session["disallowedTools"] = json!(denied);
         if !harness_disabled.is_empty() {
             session["harnessDisabledTools"] = json!(harness_disabled);

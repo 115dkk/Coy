@@ -240,8 +240,7 @@ pub struct Job {
     pub(super) written: Option<String>,
     /// What the agent says the command does, as the call gave it ([`ExecRuntime::described`]).
     pub(super) description: Option<String>,
-    /// Whether the command is written for PowerShell.
-    pub(super) powershell: bool,
+    pub(in crate::exec) kind: ShellKind,
     pub cwd: String,
     pub owner: ThreadId,
     pub handle: ProcessHandle,
@@ -508,6 +507,7 @@ impl Job {
     ) -> serde_json::Map<String, serde_json::Value> {
         let mut fields = serde_json::Map::new();
         fields.insert("background".into(), true.into());
+        self.kind.stamp(&mut fields);
         fields.insert("ownerSessionId".into(), self.owner.as_str().into());
         fields.insert("command".into(), self.command.clone().into());
         if let Some(description) = &self.description {
@@ -604,7 +604,7 @@ impl Job {
             command: "test".into(),
             written: None,
             description: None,
-            powershell: false,
+            kind: ShellKind::Posix,
             cwd: ".".into(),
             owner: ThreadId::from("t1"),
             handle: ProcessHandle("test-job".into()),
@@ -1056,7 +1056,7 @@ impl Job {
 
     /// What its owner and a person know the command by: the description the owner gave it, else what the command runs.
     fn shown_name(&self) -> String {
-        self.shown_description().unwrap_or_else(|| row_label(&self.written_command(), self.powershell))
+        self.shown_description().unwrap_or_else(|| row_label(&self.written_command(), self.kind.powershell()))
     }
 
     pub fn label(&self) -> String {

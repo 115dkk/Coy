@@ -601,7 +601,10 @@ impl ToolSurface<'_> {
         let agent_owned = super::route_surface::is_agent_owner(session);
         let model = clean(session.get("model"));
         let held = session.as_object().is_some_and(|map| holds_edit_tool(map, &model));
-        let current: Vec<Value> = REFRESHED_WITH_RETIREMENT.iter().filter_map(|name| self.host.definition(name, agent_owned)).collect();
+        // Bash sessions already have the post-retirement text. The global registry holds the old Windows default.
+        let bash = session.as_object().is_some_and(|h| super::session_shell::kind(h) == mixdog_tools::exec::ShellKind::CoyBash);
+        let current: Vec<Value> =
+            REFRESHED_WITH_RETIREMENT.iter().filter(|name| !bash || **name != "shell").filter_map(|name| self.host.definition(name, agent_owned)).collect();
         let current = filter_model_edit_tools(&current, &model, held);
         let mut changed = false;
         for key in ENTRY_KEYS {

@@ -158,11 +158,12 @@ impl HostRuntime for LiveHostRuntime {
             skip_instruction_files,
             agent_mode,
         };
-        let wants = mixdog_core::run_host::prompt_session::workspace_prompt_wants(
+        let mut wants = mixdog_core::run_host::prompt_session::workspace_prompt_wants(
             &mixdog_core::run_host::prompt_session::WorkspaceFacts { session_id: &session_id, ..facts },
             &cwd_owned,
             Some(&mode),
         );
+        wants.shell = mixdog_tools::exec::ShellKind::stored(&header, cfg!(windows));
         let job = mixdog_core::run_host::prewarm::ComposeJob {
             wants,
             reads: Arc::new(|_: mixdog_core::run_host::prompt_session::PromptPaths<'_>| {}),

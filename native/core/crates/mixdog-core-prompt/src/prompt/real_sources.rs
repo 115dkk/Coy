@@ -84,6 +84,7 @@ pub struct HostFacts<'a> {
 /// The source calls one composition makes, each with the arguments it makes it with: what its read step reads for.
 #[derive(Debug, Clone, Default)]
 pub struct SourceWants {
+    pub shell: mixdog_tools::exec::ShellKind,
     /// `role_catalog(..)`.
     pub role_catalog: bool,
     /// `persona_section(agent)`.
@@ -106,6 +107,7 @@ pub struct SourceWants {
 /// for them. A fact the assembly asks for and the read step did not take is a gap ([`SourceFacts::gap`]).
 #[derive(Debug, Default)]
 pub struct SourceFacts {
+    shell: mixdog_tools::exec::ShellKind,
     /// `readBotMigration(dataDir)` found the finished split: the bot store is active.
     bot_store: OnceLock<bool>,
     /// `mixyIdentityDir(dataDir)`.
@@ -124,7 +126,7 @@ pub struct SourceFacts {
 impl SourceFacts {
     /// Reads, through `files`, what the source calls of `wants` ask of the disk, and takes the facts they need.
     pub fn read(lane: &InLane<InteractiveIo>, files: &dyn PromptFiles, host: HostFacts<'_>, observed: &StartupObservations, wants: &SourceWants) -> Self {
-        let facts = Self::default();
+        let facts = Self { shell: wants.shell, ..Self::default() };
         RealSources { files, facts: &facts, host, observed, lane: Some(lane) }.read_files(wants);
         facts
     }
@@ -234,7 +236,10 @@ impl<'a> RealSources<'a> {
 
     fn shell_tools(&self) -> String {
         self.fact(&self.facts.shell_tools, "the shell-tools line", |_| {
-            self.observed.shell_tools(self.host.path_env, || windows_shell_tools_line(self.host.path_env))
+            let bash = self.facts.shell == mixdog_tools::exec::ShellKind::CoyBash;
+            let path = self.host.path_env;
+            let key = if bash { format!("coy-bash;{path}") } else { path.to_owned() };
+            self.observed.shell_tools(&key, || windows_shell_tools_line(path, bash))
         })
     }
 
@@ -453,12 +458,15 @@ fn listing_dir(cwd: &str) -> Option<PathBuf> {
 }
 
 /// The Windows shell-tools line, from PATH; POSIX waits for the host's login-shell probe to be recorded.
-fn windows_shell_tools_line(path_env: &str) -> Option<String> {
+fn windows_shell_tools_line(path_env: &str, bash: bool) -> Option<String> {
     if !cfg!(windows) {
         return None;
     }
-    let found: HashSet<&str> =
-        SHELL_TOOL_STARTUP_NAMES.iter().copied().filter(|name| find_path_executable(name, path_env).is_some_and(|hit| !store_stub(&hit))).collect();
+    let found: HashSet<&str> = SHELL_TOOL_STARTUP_NAMES
+        .iter()
+        .copied()
+        .filter(|name| (bash && matches!(*name, "file" | "jq" | "xxd")) || find_path_executable(name, path_env).is_some_and(|hit| !store_stub(&hit)))
+        .collect();
     let list = |present: bool| {
         let names: Vec<&str> = SHELL_TOOL_STARTUP_NAMES.iter().copied().filter(|n| found.contains(n) == present).collect();
         if names.is_empty() { "(none)".to_owned() } else { names.join(" ") }
@@ -785,7 +793,7 @@ impl PromptSources for RealSources<'_> {
     }
 
     fn shell_name(&self) -> &'static str {
-        if cfg!(windows) { "PowerShell" } else { "Bash" }
+        if self.facts.shell.powershell() { "PowerShell" } else { "Bash" }
     }
 
     fn scratch_dir(&self, session_id: &str) -> Option<String> {

@@ -731,6 +731,11 @@ pub trait CallProjection: Send + Sync {
 pub trait Tool: Send + Sync {
     fn spec(&self) -> &ToolSpec;
 
+    /// This tool for a conversation whose shell is Coy's own bash on Windows, handler and schema both; `None` where the shell makes no difference.
+    fn coy_bash(&self) -> Option<Arc<dyn Tool>> {
+        None
+    }
+
     /// The definition a delegated agent's session is sent where it differs from the Lead's
     /// (`bindAgentOwner`: `git` without the Lead's worktree operations, `task` with the agent's
     /// wait default); `None` where the agent's text is the Lead's.

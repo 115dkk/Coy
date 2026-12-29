@@ -40,6 +40,7 @@ use mixdog_protocol::ToolCallId;
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
+use super::ShellKind;
 use super::admission::ShellAdmission;
 use super::admission::ShellAdmissionError;
 use super::admission::ShellLease;
@@ -267,6 +268,11 @@ impl ForeignShellTool {
 
 #[async_trait]
 impl Tool for ForeignShellTool {
+    fn coy_bash(&self) -> Option<Arc<dyn Tool>> {
+        let shell = Arc::new(ShellTool::bound(self.shell.runtime.clone(), self.shell.background_enabled, ShellKind::CoyBash));
+        Self::of(&shell).into_iter().find(|tool| tool.spec().name == self.spec.name)
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -299,6 +305,7 @@ impl Tool for ForeignShellTool {
 }
 
 pub struct ShellTool {
+    kind: ShellKind,
     spec: ToolSpec,
     runtime: Arc<ExecRuntime>,
     background_enabled: bool,
@@ -312,29 +319,19 @@ const POWERSHELL: &str = include_str!("specs/shell.powershell.json");
 const POSIX_FOREGROUND: &str = include_str!("specs/shell.posix.foreground.json");
 const POWERSHELL_FOREGROUND: &str = include_str!("specs/shell.powershell.foreground.json");
 
-/// The kind of shell the tool text is written for (`shellType`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ShellKind {
-    Posix,
-    PowerShell,
-}
-
-impl ShellKind {
-    pub(crate) fn of(windows: bool) -> Self {
-        if windows { Self::PowerShell } else { Self::Posix }
-    }
-}
-
-/// The one builder of the `shell` definition: Node's text for `kind`, with background tasks
-/// `background` or not.
+/// Both the command schema and its instructions belong to the session shell.
 pub(crate) fn shell_spec(kind: ShellKind, background: bool) -> ToolSpec {
     let def = match (kind, background) {
-        (ShellKind::Posix, true) => POSIX,
+        (ShellKind::Posix | ShellKind::CoyBash, true) => POSIX,
         (ShellKind::PowerShell, true) => POWERSHELL,
-        (ShellKind::Posix, false) => POSIX_FOREGROUND,
+        (ShellKind::Posix | ShellKind::CoyBash, false) => POSIX_FOREGROUND,
         (ShellKind::PowerShell, false) => POWERSHELL_FOREGROUND,
     };
-    spec_from_def(def, false, &[])
+    let mut spec = spec_from_def(def, false, &[]);
+    if kind == ShellKind::CoyBash {
+        spec.description.push_str(" This is Bash on Windows: C:/dir and /c/dir both work, and Windows programs run by name.");
+    }
+    spec
 }
 
 impl ShellTool {
@@ -346,7 +343,12 @@ impl ShellTool {
     /// The tool with its text written for background tasks `enabled` or not (`new` reads
     /// `COY_SHELL_DISABLE_BACKGROUND_TASKS`).
     pub fn with_background(runtime: Arc<ExecRuntime>, enabled: bool) -> Self {
-        Self { spec: shell_spec(ShellKind::of(runtime.config.windows), enabled), runtime, background_enabled: enabled }
+        let kind = if runtime.config.powershell { ShellKind::PowerShell } else { ShellKind::Posix };
+        Self::bound(runtime, enabled, kind)
+    }
+
+    fn bound(runtime: Arc<ExecRuntime>, enabled: bool, kind: ShellKind) -> Self {
+        Self { kind, spec: shell_spec(kind, enabled), runtime, background_enabled: enabled }
     }
 }
 
@@ -647,7 +649,7 @@ fn foreground_payload(
         let benign_search = if check_benign { exit_one_outcome(analysis_command, &out, &err) } else { None };
         let may_have_failed = clean_exit != Some(0) && benign_search.is_none();
         let inspect_ps_marker = powershell && clean_exit == Some(0) && err.has_non_whitespace();
-        let err_raw = (cached.is_none() && (err_edge.is_none() || (windows && may_have_failed) || inspect_ps_marker)).then(|| err.capture());
+        let err_raw = (cached.is_none() && (err_edge.is_none() || (windows && powershell && may_have_failed) || inspect_ps_marker)).then(|| err.capture());
         let mut err_text = cached.map_or_else(|| ansi_stripped(err_raw.as_deref().unwrap_or("")), |text| text[1].into());
         let last_exit_code = if inspect_ps_marker {
             let (stripped, code) = extract_powershell_last_exit_code(&err_text);
@@ -658,7 +660,7 @@ fn foreground_payload(
         } else {
             None
         };
-        let hint = if windows && may_have_failed { powershell_bashism_hint(analysis_command, &err_text) } else { String::new() };
+        let hint = if windows && powershell && may_have_failed { powershell_bashism_hint(analysis_command, &err_text) } else { String::new() };
         let err_empty = if err_edge.is_some() { !err.has_non_whitespace() } else { mixdog_js::js_trim(&err_text).is_empty() };
         let warnings_only = err_edge.is_none() && only_line_ending_warnings(&err_text);
         let check_stdout = rescue && may_have_failed && err_empty;
@@ -778,7 +780,7 @@ async fn completed(
                 }
                 let raw = err.capture();
                 let text = ansi_stripped(&raw);
-                let (text, code) = if runtime.config.powershell {
+                let (text, code) = if job.kind.powershell() {
                     let (stripped, code) = extract_powershell_last_exit_code(&text);
                     (Cow::Owned(stripped), code)
                 } else {
@@ -795,7 +797,7 @@ async fn completed(
             exit,
             analysis_command,
             runtime.config.windows,
-            runtime.config.powershell,
+            job.kind.powershell(),
             tee_tail.is_some(),
         ),
     };
@@ -971,6 +973,10 @@ fn backgrounded(job: &Job, command: &str, guard_note: &str, message: &str) -> To
 
 #[async_trait]
 impl Tool for ShellTool {
+    fn coy_bash(&self) -> Option<Arc<dyn Tool>> {
+        Some(Arc::new(Self::bound(self.runtime.clone(), self.background_enabled, ShellKind::CoyBash)))
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -1000,13 +1006,12 @@ impl Tool for ShellTool {
 }
 
 impl ShellTool {
-    /// The line of a call that asks for the POSIX shell when `posix`, with the languages of the shell it runs in. A POSIX call runs
-    /// in bash on Windows only when one resolves, which only the call probes, so there both readings count.
+    /// For a foreign bash call to a PowerShell session, keep the conservative reading in both languages.
     fn command_line_as<'a>(&self, args: &'a JsonValue, posix: bool) -> Option<CommandLine<'a>> {
         use ShellLanguage::{Posix, PowerShell};
         let text = args.get("command")?.as_str()?;
         let config = &self.runtime.config;
-        let languages: &[ShellLanguage] = match (config.powershell, posix) {
+        let languages: &[ShellLanguage] = match (self.kind.powershell(), posix) {
             (false, _) => &[Posix],
             (true, false) => &[PowerShell],
             (true, true) if config.windows => &[PowerShell, Posix],
@@ -1022,14 +1027,19 @@ impl ShellTool {
         Some(read(line.text, &shells))
     }
 
-    /// The call, its misuse guards reading the command as POSIX syntax when `posix` and a bash resolves (`requestedShellType`: a call a foreign
-    /// CLI's `bash` name makes asks for the POSIX shell) and as the default shell's otherwise.
+    /// A foreign bash name never selects a different program from the conversation's shell.
     #[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
-    async fn call_as(&self, ctx: &ToolContext, args: JsonValue, posix: bool) -> ToolOutcome {
+    async fn call_as(&self, ctx: &ToolContext, mut args: JsonValue, posix: bool) -> ToolOutcome {
+        if self.kind == ShellKind::CoyBash
+            && let Some(fields) = args.as_object_mut()
+        {
+            fields.shift_remove("requestedShellType");
+        }
         // Whatever the outcome or classification, a finished command is a turn boundary for the
         // review of the folder it ran in (`tool-exec.mjs`); the folder is the raw `cwd` argument
         // resolved against the session cwd, checked or not.
         let requested = args.get("cwd").and_then(JsonValue::as_str).map(str::to_owned);
+        let requested = if self.kind == ShellKind::CoyBash { requested.map(super::windows_bash::native_cwd) } else { requested };
         let cwd = super::settle::effective_shell_cwd(ctx.cwd.as_path(), requested.as_deref());
         let _settled = super::settle::SettleGuard::new(ctx.review.clone(), cwd);
         self.run(ctx, args, posix, &process_env).await
@@ -1099,14 +1109,15 @@ async fn shell_command_spec(
     thread_id: &ThreadId,
     call_id: &ToolCallId,
     command: &str,
-    shell_program: String,
+    plan: &RunPlan,
     cwd: &AbsPath,
     launcher_dir: Option<&Path>,
     env: &mut EnvSpec,
     interactive: bool,
 ) -> (CommandSpec, Option<PathBuf>, Option<FedScript>) {
     let skill = runtime.config.skill_runtime.as_ref();
-    if runtime.config.powershell {
+    let shell_program = plan.shell_program.clone();
+    if plan.kind.powershell() {
         let (body, tee_path) = if runtime.config.windows && !interactive {
             // Filter-swallow rescue: tee the unfiltered producer stream of an exactly-recognised filter pipeline, so a
             // failing run can attach the original tail in this call. UTF-8 runs inside POWERSHELL_BOOTSTRAP and the skill
@@ -1242,14 +1253,21 @@ async fn prepare_shell_spawn(
     }
     // A simple native `.exe` skips the PowerShell startup (Windows + PowerShell only).
     let path_value = env.set.iter().chain(vars.iter()).find(|(k, _)| k.eq_ignore_ascii_case("PATH")).map(|(_, v)| v.clone()).unwrap_or_default();
-    let direct =
-        plan_direct_exe(runtime.config.lanes.spawn, cancel, command, runtime.config.windows, runtime.config.powershell, cwd.as_path(), &path_value).await;
+    let direct = plan_direct_exe(runtime.config.lanes.spawn, cancel, command, runtime.config.windows, plan.kind.powershell(), cwd.as_path(), &path_value).await;
+    let mut bash_file = None;
     let (spec, tee_path, fed_script) = match direct {
-        Some(direct) => (CommandSpec::Argv { program: direct.exe.to_string_lossy().into_owned(), args: direct.argv }, None, None),
-        None => {
-            shell_command_spec(runtime, processes, cancel, thread_id, call_id, command, plan.shell_program.clone(), cwd, launcher_dir, &mut env, interactive)
+        None if plan.kind == ShellKind::CoyBash => {
+            let shell = super::windows_bash::prepare(runtime.config.shell.layout(), runtime.config.lanes.spawn, cancel)
                 .await
+                .map_err(|reason| failed(ToolErrorCode::Unavailable { capability: "shell".into(), reason: reason.clone() }, tool_failure(&reason)))?;
+            let Some((spec, file)) = super::windows_bash::invocation(runtime.config.lanes.spawn, cancel, &shell, command, &mut env, &path_value).await else {
+                return Err(failed(ToolErrorCode::Io { os_code: None }, tool_failure("the command was not run: its script file could not be written")));
+            };
+            bash_file = file;
+            (spec, None, None)
         }
+        Some(direct) => (CommandSpec::Argv { program: direct.exe.to_string_lossy().into_owned(), args: direct.argv }, None, None),
+        None => shell_command_spec(runtime, processes, cancel, thread_id, call_id, command, plan, cwd, launcher_dir, &mut env, interactive).await,
     };
     let (fed_script, script_file) = match fed_script {
         Some(script) if interactive => {
@@ -1260,7 +1278,7 @@ async fn prepare_shell_spawn(
             env.set.push((INTERACTIVE_SCRIPT_ENV.to_owned(), file.to_string_lossy().into_owned()));
             (None, Some(file))
         }
-        script => (script, None),
+        script => (script, bash_file),
     };
     let request = SpawnRequest {
         handle: ProcessHandle(plan.task_id.clone()),
@@ -1286,6 +1304,7 @@ struct RunPlan {
     written: Option<String>,
     description: Option<String>,
     shell_program: String,
+    kind: ShellKind,
     cwd: AbsPath,
     vars: Vec<(String, String)>,
     temp: Option<PathBuf>,
@@ -1399,7 +1418,7 @@ async fn queue_saturated(
     sat_ms: u64,
     guard_note: &str,
 ) -> ToolOutcome {
-    let title = runtime.title(&ctx.thread_id, plan.description.as_deref(), plan.written.as_ref().unwrap_or(&plan.command));
+    let title = runtime.title(plan.kind, &ctx.thread_id, plan.description.as_deref(), plan.written.as_ref().unwrap_or(&plan.command));
     let queued_prov = match runtime.provenance() {
         Some(prov) => match admit_shell(prov.as_ref(), ctx, &plan.task_id, "shell-queued", &title, runtime.now_ms()).await {
             Ok(admitted) => Some(admitted),
@@ -1411,6 +1430,7 @@ async fn queue_saturated(
         None => None,
     };
     let (job, queued_cancel, logs) = runtime.start_queued(
+        plan.kind,
         plan.task_id.clone(),
         plan.command.clone(),
         plan.written.clone(),
@@ -1526,12 +1546,8 @@ impl ShellTool {
         if args.command.is_empty() {
             return Err(failed(ToolErrorCode::InvalidArgs { field: "command".into(), reason: "required".into() }, tool_failure("command is required")));
         }
-        // A call that asks for the bash shell is read as POSIX syntax where one resolves (`requestedShellType`).
-        // Reject the invalid empty command before lane admission, so a full lane cannot replace that argument error.
-        let bash_requested = posix
-            && super::shell_choice::bash_request_is_posix_on(runtime.config.windows, runtime.config.lanes.spawn, &ctx.cancel)
-                .await
-                .map_err(|reason| failed(ToolErrorCode::Unavailable { capability: "shell".into(), reason: reason.clone() }, tool_failure(&reason)))?;
+        // No probing for Git Bash or WSL, even for a foreign tool named bash.
+        let bash_requested = posix && !runtime.config.windows;
         let check_policy = |text: &str| -> Result<(), ToolError> {
             let verdict = runtime.config.policy.evaluate(text);
             let elevation_approved = matches!(verdict, ExecVerdict::Ask(_)) && runtime.config.elevation.approved(ctx, text);
@@ -1543,23 +1559,26 @@ impl ShellTool {
         // The misuse guards run first: a leading sleep, a leading `cd` (moved into `cwd`), a
         // shell file read (a note) and git that does not run from the shell.
         let (guarded, guarded_cwd, guard_notes) =
-            match guard_call(ctx, &args.command, args.cwd.as_deref(), args.background == Some(true), runtime.config.powershell && !bash_requested).await {
+            match guard_call(ctx, &args.command, args.cwd.as_deref(), args.background == Some(true), self.kind.powershell() && !bash_requested).await {
                 Guarded::Refused(text) => return Err(failed(ToolErrorCode::PermissionDenied, text)),
                 Guarded::Run { command, cwd, notes } => (command, cwd, notes),
             };
+        let guarded_cwd = if self.kind == ShellKind::CoyBash { guarded_cwd.map(super::windows_bash::native_cwd) } else { guarded_cwd };
         let cwd = resolve_cwd(ctx, guarded_cwd).await?;
         check_policy(&guarded)?;
         // wmic → Get-CimInstance (PowerShell only): the text that runs is not the text the caller
         // sent, so the note rides the result and the rewrite's deadline is a hard one.
         let mut command = guarded;
-        // The shell of this spawn: the setting is read now, as Node does on every spawn.
-        let configured = runtime.config.shell.configured();
-        let default_shell = default_program(&runtime.config.shell, runtime.config.lanes.spawn, &ctx.cancel, &configured)
-            .await
-            .map_err(|reason| failed(ToolErrorCode::Unavailable { capability: "shell".into(), reason: reason.clone() }, tool_failure(&reason)))?;
-        let shell_program = chosen_shell(runtime.config.windows, &configured, std::env::var("COY_SHELL").ok().as_deref(), &default_shell);
+        let unavailable = |reason: String| failed(ToolErrorCode::Unavailable { capability: "shell".into(), reason: reason.clone() }, tool_failure(&reason));
+        let shell_program = if self.kind == ShellKind::CoyBash {
+            ShellKind::COY_BASH.to_owned()
+        } else {
+            let configured = runtime.config.shell.configured();
+            let default_shell = default_program(&runtime.config.shell, runtime.config.lanes.spawn, &ctx.cancel, &configured).await.map_err(unavailable)?;
+            chosen_shell(runtime.config.windows, &configured, std::env::var("COY_SHELL").ok().as_deref(), &default_shell)
+        };
         let (mut rewrite_notes, mut hard_cap) = (Vec::<String>::new(), 0u64);
-        if runtime.config.powershell {
+        if self.kind.powershell() {
             match rewrite_wmic_process(&command) {
                 Some(Err(message)) => {
                     return Err(failed(ToolErrorCode::InvalidArgs { field: "command".into(), reason: message.clone() }, tool_failure(&message)));
@@ -1582,7 +1601,7 @@ impl ShellTool {
         let analysis_command = command.clone();
         // Bash-isms that always fail in Windows PowerShell are rewritten before the first run.
         if runtime.config.windows
-            && runtime.config.powershell
+            && self.kind.powershell()
             && hard_cap == 0
             && let Some((text, note)) = rewrite_powershell_bashisms(&command)
         {
@@ -1596,7 +1615,7 @@ impl ShellTool {
         // Inline scripts and oversized commands run from a file, so the host shell never has to
         // carry them through its quoting layer.
         let mut hoist_path = None;
-        let planned = plan_hoist(&command, runtime.config.windows, runtime.config.powershell, runtime.config.script_syntax.as_ref(), &ctx.thread_id)
+        let planned = plan_hoist(&command, runtime.config.windows, self.kind.powershell(), runtime.config.script_syntax.as_ref(), &ctx.thread_id)
             .await
             .map_err(|error| {
                 // The exact `await` check could not be made: the call fails rather than guessing.
@@ -1758,6 +1777,7 @@ impl ShellTool {
             written,
             description,
             shell_program,
+            kind: self.kind,
             cwd,
             vars,
             temp,
@@ -1924,7 +1944,7 @@ struct Launched {
 #[allow(clippy::result_large_err, reason = "Preserve the canonical structured ToolError and ToolOutcome contract without per-error boxing.")]
 async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunPlan, background: bool) -> Result<Launched, ToolError> {
     let prepared = prepare_shell_spawn(runtime, &ctx.processes, &ctx.cancel, &ctx.thread_id, &ctx.call_id, &plan).await;
-    let RunPlan { task_id, command, written, description, shell_program: fallback_shell, hoist_path, time_limit, background_limit, .. } = plan;
+    let RunPlan { task_id, command, written, description, kind, shell_program: fallback_shell, hoist_path, time_limit, background_limit, .. } = plan;
     let SpawnPlan { request, tee_path, fed_script, script_file } = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
@@ -1946,10 +1966,10 @@ async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunP
         }
         _ => None,
     };
-    let hand_off = super::standby::hand_off_prelude(&request.env, &request.cwd.as_path().to_string_lossy());
+    let hand_off = if standby.is_some() { super::standby::hand_off_prelude(&request.env, &request.cwd.as_path().to_string_lossy()) } else { String::new() };
     let start_limit = Some(spawn_limit(time_limit, background_limit, ctx.options.answer_by));
     let prov_store = runtime.provenance();
-    let title = runtime.title(&ctx.thread_id, description.as_deref(), written.as_ref().unwrap_or(&command));
+    let title = runtime.title(kind, &ctx.thread_id, description.as_deref(), written.as_ref().unwrap_or(&command));
     let pre_admission = match prov_store.as_deref() {
         Some(prov) if background => admit_shell(prov, ctx, &task_id, "shell-bg", &title, runtime.now_ms()).await.map(Some),
         Some(prov) => {
@@ -1968,6 +1988,7 @@ async fn start_command(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, plan: RunP
     };
     let started = runtime
         .start(
+            kind,
             &ctx.processes,
             request,
             standby,
@@ -2156,11 +2177,12 @@ fn offer_rerun(runtime: &Arc<ExecRuntime>, ctx: &ToolContext, job: &Job, mut arg
         review: ctx.review.clone(),
     });
     let weak = Arc::downgrade(runtime);
+    let kind = job.kind;
     let start = Box::new(move || {
         let (weak, ctx, args) = (weak.clone(), ctx.clone(), args.clone());
         let run: futures::future::BoxFuture<'static, Result<(), String>> = Box::pin(async move {
             let runtime = weak.upgrade().ok_or("the core is ending")?;
-            let shell = ShellTool::with_background(runtime, true);
+            let shell = ShellTool::bound(runtime, true, kind);
             shell.run(&ctx, args, posix, &process_env).await.map(drop).map_err(|error| error.message_for_model)
         });
         run

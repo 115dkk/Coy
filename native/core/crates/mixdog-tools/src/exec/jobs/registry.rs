@@ -32,6 +32,10 @@ impl KeptJob {
         self.record.get(key).and_then(serde_json::Value::as_u64)
     }
 
+    pub(in crate::exec) fn kind(&self, windows: bool) -> ShellKind {
+        ShellKind::stored(&self.record, windows)
+    }
+
     pub(crate) fn command(&self) -> String {
         self.text("command")
     }
@@ -446,8 +450,8 @@ impl ExecRuntime {
     }
 
     /// What a person is shown a command as: its description, else what `command`, as the agent wrote it, runs.
-    pub(in crate::exec) fn title(&self, owner: &ThreadId, description: Option<&str>, command: &str) -> String {
-        self.described(owner, description).unwrap_or_else(|| row_label(&self.masked(owner, command), self.config.powershell))
+    pub(in crate::exec) fn title(&self, kind: ShellKind, owner: &ThreadId, description: Option<&str>, command: &str) -> String {
+        self.described(owner, description).unwrap_or_else(|| row_label(&self.masked(owner, command), kind.powershell()))
     }
 
     /// Configured launch provenance store, if any.
@@ -841,6 +845,7 @@ impl ExecRuntime {
     #[allow(clippy::too_many_arguments, reason = "Preserve the existing process ownership and result-rendering boundary and its explicit call arguments.")]
     pub async fn start(
         self: &Arc<Self>,
+        kind: ShellKind,
         processes: &Arc<dyn ProcessManager>,
         request: SpawnRequest,
         standby: Option<ProcessHandle>,
@@ -856,7 +861,7 @@ impl ExecRuntime {
         spawn_limit: Option<(Duration, u64)>,
     ) -> Result<Arc<Job>, StartError> {
         let cwd = request.cwd.as_path().to_string_lossy().into_owned();
-        let label = self.title(&owner, description.as_deref(), written.as_ref().unwrap_or(&command));
+        let label = self.title(kind, &owner, description.as_deref(), written.as_ref().unwrap_or(&command));
         let [stdout_log, stderr_log] = spill::log_paths(&self.config.spill_dir, &task_id);
         let logs = spill::LogWriter::new(self.config.lanes.pty, &stdout_log, &stderr_log);
         self.ensure_log_sweep();
@@ -889,7 +894,7 @@ impl ExecRuntime {
             command,
             written,
             description,
-            powershell: self.config.powershell,
+            kind,
             cwd,
             owner,
             handle,
@@ -924,6 +929,7 @@ impl ExecRuntime {
     #[allow(clippy::too_many_arguments, reason = "Matches ExecRuntime::start's explicit job-creation boundary.")]
     pub(in crate::exec) fn start_queued(
         self: &Arc<Self>,
+        kind: ShellKind,
         task_id: String,
         command: String,
         written: Option<String>,
@@ -935,7 +941,7 @@ impl ExecRuntime {
         notify: Option<ToolNotify>,
     ) -> (Arc<Job>, CancellationToken, spill::LogWriter) {
         let [stdout_log, stderr_log] = spill::log_paths(&self.config.spill_dir, &task_id);
-        let label = self.title(&owner, description.as_deref(), written.as_ref().unwrap_or(&command));
+        let label = self.title(kind, &owner, description.as_deref(), written.as_ref().unwrap_or(&command));
         let logs = spill::LogWriter::new(self.config.lanes.pty, &stdout_log, &stderr_log);
         self.ensure_log_sweep();
         let (settled, _) = watch::channel(false);
@@ -970,7 +976,7 @@ impl ExecRuntime {
             command,
             written,
             description,
-            powershell: self.config.powershell,
+            kind,
             cwd,
             owner,
             handle: ProcessHandle(task_id.clone()),
@@ -1336,7 +1342,7 @@ impl ExecRuntime {
             command: job.command.clone(),
             written: job.written.clone(),
             description: job.description.clone(),
-            powershell: self.config.powershell,
+            kind: job.kind,
             cwd: job.cwd.clone(),
             owner: job.owner.clone(),
             handle: job.handle.clone(),
@@ -1618,7 +1624,7 @@ impl ExecRuntime {
             command: kept.command(),
             written: None,
             description: kept.description(),
-            powershell: self.config.powershell,
+            kind: kept.kind(self.config.windows),
             cwd: kept.text("cwd"),
             owner: kept.owner(),
             handle: ProcessHandle(kept.id.clone()),

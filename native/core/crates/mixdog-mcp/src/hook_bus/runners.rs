@@ -158,7 +158,7 @@ impl Drop for KillOnDrop {
 
 /// Runs command handlers.
 pub struct CommandRunner {
-    shell: Option<Arc<ShellLayout>>,
+    pub(super) shell: Option<Arc<ShellLayout>>,
     processes: Arc<dyn ProcessManager>,
     next: AtomicU64,
     prefix: String,

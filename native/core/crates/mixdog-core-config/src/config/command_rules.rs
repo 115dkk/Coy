@@ -6,7 +6,7 @@ use std::sync::PoisonError;
 use mixdog_protocol::command_rules::CommandRules;
 use mixdog_protocol::command_rules::IgnoredRule;
 use mixdog_tools::policy::command_rules::Reading;
-use mixdog_tools::policy::command_rules::read_rules;
+use mixdog_tools::policy::command_rules::session_rules;
 use serde_json::Value;
 
 pub use mixdog_protocol::command_rules::SECTION;
@@ -16,7 +16,7 @@ static TOLD: Mutex<Vec<IgnoredRule>> = Mutex::new(Vec::new());
 
 /// Both lists. A rule that does not read is left out and logged, and switches no other off.
 pub fn settings(doc: &super::Doc) -> CommandRules {
-    let (rules, ignored) = read_rules(doc.get(SECTION).unwrap_or(&Value::Null), Reading::of_this_computer());
+    let (rules, ignored) = session_rules(doc.get(SECTION).unwrap_or(&Value::Null), Reading::of_this_computer());
     let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
     if *told != ignored {
         for IgnoredRule { list, index, why } in &ignored {

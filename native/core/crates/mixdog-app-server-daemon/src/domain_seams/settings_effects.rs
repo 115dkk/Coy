@@ -31,14 +31,18 @@ fn provider_of_option(id: &str) -> Option<&'static str> {
 /// `_configuredShell` of `shell-runtime.mjs` (the command the settings name, `None` for none) and
 /// `_resolvedShell` (the default program found by walking PATH, dropped when the command changes).
 #[derive(Default)]
-pub struct ConfiguredShell(Mutex<(Option<String>, Option<String>)>);
+pub struct ConfiguredShell {
+    state: Mutex<(Option<String>, Option<String>)>,
+    pub(crate) layout: std::sync::OnceLock<Arc<mixdog_tools::exec::own_shell::ShellLayout>>,
+    pub(crate) available: std::sync::OnceLock<bool>,
+}
 
 impl ConfiguredShell {
     /// `setConfiguredShell(value)`: `String(value || '').trim() || null`; true when it changed,
     /// which also drops the kept default program.
     pub fn set(&self, value: &str) -> bool {
         let next = Some(js_trim(value).to_owned()).filter(|text| !text.is_empty());
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let changed = state.0 != next;
         if changed {
             *state = (next, None);
@@ -48,17 +52,17 @@ impl ConfiguredShell {
 
     /// `getConfiguredShell()`.
     pub fn get(&self) -> String {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).0.clone().unwrap_or_default()
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).0.clone().unwrap_or_default()
     }
 
     /// The kept default program (`_resolvedShell`).
     pub fn kept_default(&self) -> Option<String> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).1.clone()
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).1.clone()
     }
 
     /// Keeps a probed default program unless the command changed while it was probed.
     pub fn keep_default(&self, configured: &str, program: String) {
-        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.0.as_deref().unwrap_or_default() == configured {
             state.1 = Some(program);
         }
@@ -114,6 +118,10 @@ impl SettingsEffects for DaemonSettingsEffects {
         // ShellFollow already applied the saved document while Config held its writer lock.
         // This post-save callback may resume after a newer save or external reload; replaying
         // its request here would overwrite the newer shell with a stale command.
+    }
+
+    fn coy_bash_available(&self) -> bool {
+        self.shell.available.get().copied().unwrap_or(false)
     }
 
     fn configured_shell(&self) -> Option<String> {

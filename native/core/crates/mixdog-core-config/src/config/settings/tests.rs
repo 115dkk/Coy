@@ -56,3 +56,20 @@ async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes
     assert!(s.set_prompt_cache(&json!({ "keep": false, "share": 21 })).await.is_err());
     assert_eq!(reopen(&dir).await.prompt_cache(), changed);
 }
+
+#[test]
+fn windows_offers_only_its_own_bash_beside_powershell() {
+    let env: SettingsEnv = Arc::new(|_| None);
+    let parse = |name: &str, available| shell_command(Some(&json!(name)), true, available);
+    for name in ["bash", "bash.exe", r"C:\Git\bin\bash.exe", "wsl.exe", "cmd.exe"] {
+        assert!(parse(name, true).is_err());
+    }
+    assert!(parse("coy-bash", false).is_err());
+    assert!(shell_command(Some(&json!("coy-bash")), false, true).is_err());
+    for (name, kind) in [("auto", "powershell"), ("pwsh.exe", "powershell"), ("coy-bash", "bash")] {
+        let status = shell_config(parse(name, true).unwrap(), &env, true, true);
+        assert_eq!(status["kind"], kind);
+        assert_eq!(status["coyBashAvailable"], true);
+    }
+    assert_eq!(shell_config(String::new(), &env, true, false)["coyBashAvailable"], false);
+}
