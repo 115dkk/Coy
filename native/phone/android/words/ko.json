@@ -46,6 +46,7 @@
   "channel_questions": "질문",
   "channel_requests": "허용 요청",
   "channel_staying": "연결 상태",
+  "command_not_now": "지금은 사용할 수 없는 명령어입니다.",
   "computer_choice": "작업할 컴퓨터",
   "computer_must_update": "{{computer}}의 Coy를 업데이트하세요",
   "computer_must_update_why": "이 앱은 Coy {{version}} 버전에 연결할 수 없습니다.",

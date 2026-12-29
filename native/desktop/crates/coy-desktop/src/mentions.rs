@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use coy_presentation::Row;
 use coy_presentation::search::{self, FileSearch, Match};
 use coy_presentation::settings::skills::DESCRIPTIONS;
+use coy_presentation::{Row, skill_names};
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{App, AppContext, Context, Task};
 use mixdog_app_server_client::{CallOptions, ClientError, ClientEvent, ConnectionStatus, ProtocolClient, engine::Client};
@@ -415,6 +415,8 @@ pub struct Mentions {
     skills_failed: bool,
     /// Reads them anew each time that their list opens.
     reading_skills: Option<Task<()>>,
+    /// Reads them for a text that stood there before a list was opened.
+    reading_names: Option<Task<()>>,
 }
 
 impl Mentions {
@@ -443,7 +445,7 @@ impl Mentions {
             None => self.files = None,
         }
         match token.filter(|token| [Kind::Skill, Kind::Command].contains(&token.kind)) {
-            Some(_) if self.reading_skills.is_none() => self.read_skills(cx),
+            Some(_) if self.reading_skills.is_none() => self.reading_skills = self.read_skills(cx),
             Some(_) => {}
             None => self.reading_skills = None,
         }
@@ -503,8 +505,20 @@ impl Mentions {
         }
     }
 
-    fn read_skills(&mut self, cx: &mut Context<Self>) {
-        let Some(core) = self.core.clone() else { return };
+    /// Where `text` calls a skill that is known here. Without a list the skills are read once, as soon as a text may call one.
+    pub fn called(&mut self, text: &str, cx: &mut Context<Self>) -> Vec<Range<usize>> {
+        if !text.contains('$') && !text.trim_start().starts_with('/') {
+            return Vec::new();
+        }
+        if self.skills.is_none() && !self.skills_failed && self.reading_skills.is_none() && self.reading_names.is_none() {
+            self.reading_names = self.read_skills(cx);
+        }
+        let known = self.skills.as_deref().unwrap_or_default();
+        skill_names::calls(text, |name| known.iter().any(|skill| skill.name == name))
+    }
+
+    fn read_skills(&self, cx: &mut Context<Self>) -> Option<Task<()>> {
+        let core = self.core.clone()?;
         let params = match (&self.thread, &self.project) {
             (Some(thread), _) => json!({ "threadId": thread, "options": { "scoped": true } }),
             (None, Some(folder)) => json!({ "options": { "cwd": folder } }),
@@ -512,7 +526,7 @@ impl Mentions {
         };
         let client = core.client.clone();
         let reading = core.spawn(async move { client.call_raw("skills/skillsStatus", params, CallOptions::default()).await });
-        self.reading_skills = Some(cx.spawn(async move |this, cx| {
+        Some(cx.spawn(async move |this, cx| {
             let Some(read) = reading.await else { return };
             let _ = this.update(cx, |mentions, cx| {
                 mentions.skills_failed = read.is_err();
@@ -522,7 +536,7 @@ impl Mentions {
                 }
                 cx.notify();
             });
-        }));
+        }))
     }
 
     /// The list for `token`, which this follows.

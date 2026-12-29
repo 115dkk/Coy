@@ -252,6 +252,8 @@ pub enum Row {
         position: Option<String>,
         /// The names its sender gave it (`clientSubmissionId`): several for messages that waited and went to the model as one.
         sent_as: Vec<String>,
+        /// The skills that it called and the agent was given.
+        skills: Vec<String>,
     },
     AgentMessage {
         meta: RowMeta,
@@ -366,11 +368,12 @@ impl Row {
         let common =
             |meta: ItemMeta| RowMeta { id, turn_id: meta.turn_id.map(|id| id.0), status: meta.status, label: meta.label, detail: meta.detail, at: meta.at };
         Some(match item {
-            ThreadItem::UserMessage { meta, display_text, details, client_submission_id, .. } => {
+            ThreadItem::UserMessage { meta, display_text, details, client_submission_id, applied_skills, .. } => {
                 let position = meta.ext.get("historyPosition").and_then(Json::as_str).map(str::to_owned);
                 let mut sent_as = details.submission_ids.clone();
                 sent_as.extend(client_submission_id.filter(|name| !name.is_empty() && !details.submission_ids.contains(name)));
-                Self::UserMessage { meta: common(meta), text: display_text.into(), details, position, sent_as }
+                let skills = applied_skills.unwrap_or_default();
+                Self::UserMessage { meta: common(meta), text: display_text.into(), details, position, sent_as, skills }
             }
             ThreadItem::AgentMessage { meta, text, .. } => Self::AgentMessage { meta: common(meta), text: inline(text).unwrap_or_default() },
             ThreadItem::Reasoning { meta, summary, content, .. } => Self::Reasoning { meta: common(meta), summary, content },

@@ -140,13 +140,14 @@ private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifie
         modifier,
         pictures,
         onTouch = { open = !open },
+        skills = cell.skills,
         under = if (open) ({ acts(cell) }) else null,
     )
 }
 
 private val BUBBLE = RoundedCornerShape(20.dp)
 
-/** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. */
+/** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. [skills]: those that it called. */
 @Composable
 fun Bubble(
     text: String,
@@ -154,6 +155,7 @@ fun Bubble(
     modifier: Modifier = Modifier,
     pictures: List<ShotAt?> = emptyList(),
     onTouch: (() -> Unit)? = null,
+    skills: List<String> = emptyList(),
     under: (@Composable () -> Unit)? = null,
 ) {
     val colors = Coy.colors
@@ -189,7 +191,7 @@ fun Bubble(
                 Column(Modifier.clip(BUBBLE).background(colors.bubble).then(touched).padding(horizontal = 16.dp, vertical = 10.dp)) {
                     SelectionContainer {
                         Text(
-                            text,
+                            remember(text, skills, colors) { dressed(text, skills, colors) },
                             style = Type.reading.copy(lineHeight = Type.title.lineHeight),
                             maxLines = if (whole) Int.MAX_VALUE else BUBBLE_LINES,
                             overflow = TextOverflow.Ellipsis,

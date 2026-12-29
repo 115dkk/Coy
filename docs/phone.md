@@ -82,6 +82,14 @@ Tap a message of your own to see what can be done with it. **Edit message** take
 
 **Continue in a new task from here** leaves the conversation as it is and opens a new one with everything before the message. While a turn is at work, neither can be pressed.
 
+## Commands
+
+Write `/` in the message field, and a list shows the commands: `/compact` shortens the conversation, `/model` and `/effort` open the choice of the model, `/goal` sets a goal, `/new` begins a task, and others open a page of the PC's settings. They have the names of the desktop. Tap one to run it, or write it whole and send it. A mistyped command stays in the field, and a line says that Coy does not know it: the agent never gets it as a message. The commands of your plugins stand in the same list. They go to the agent, with what you write behind them.
+
+`$` lists the skills and `@` the files of the project. A command or skill that Coy knows has its own colour in the field, and a skill keeps it in the message that you sent.
+
+Bold, italics, struck out words and code have their form while you write them in Markdown. Their signs, such as `**`, are only seen while the cursor is beside them. The agent gets the text with every sign. Coy leaves a star alone where no word begins, as in `src/*.rs`, and never takes an underscore for a sign.
+
 ## Set a goal
 
 **Set a goal** in the menu at the top of a conversation has the agent work turn after turn until it says that the goal is reached, or cannot be. You can set a time limit. The goal stands over the field with how far it is. Tap it to pause it, change it or end it.

@@ -750,7 +750,8 @@ internal fun RowItem.toModel(computer: String): Row = Row(id, at, content.toMode
 
 private fun RowContent.toModel(computer: String): Content = when (this) {
     is RowContent.Person -> {
-        Content.Person(text, sentAs, attached.map { it.name }, attached.map { it.thumbnail }.takeIf { refs -> refs.any { it != null } }.orEmpty(), canGoBack)
+        val thumbnails = attached.map { it.thumbnail }.takeIf { refs -> refs.any { it != null } }.orEmpty()
+        Content.Person(text, sentAs, attached.map { it.name }, thumbnails, canGoBack, skills)
     }
 
     is RowContent.Reply -> {

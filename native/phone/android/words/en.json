@@ -46,6 +46,7 @@
   "channel_questions": "Questions",
   "channel_requests": "Approval requests",
   "channel_staying": "Connection",
+  "command_not_now": "This command is not available right now.",
   "computer_choice": "Computer to work on",
   "computer_must_update": "Update Coy on {{computer}}",
   "computer_must_update_why": "This app cannot connect to Coy {{version}}.",

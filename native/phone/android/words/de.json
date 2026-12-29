@@ -46,6 +46,7 @@
   "channel_questions": "Fragen",
   "channel_requests": "Anfragen zur Freigabe",
   "channel_staying": "Verbindungsstatus",
+  "command_not_now": "Dieser Befehl ist gerade nicht verfügbar.",
   "computer_choice": "Computer für die Aufgabe",
   "computer_must_update": "Coy auf {{computer}} aktualisieren",
   "computer_must_update_why": "Diese App kann keine Verbindung zu Coy {{version}} herstellen.",

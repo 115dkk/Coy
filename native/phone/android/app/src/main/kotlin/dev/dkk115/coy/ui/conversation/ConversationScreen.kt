@@ -233,6 +233,14 @@ data class TalkActions(
     val rename: (String) -> Unit = {},
     /** To the chat beside the conversation. */
     val side: () -> Unit = {},
+    /** To the field for a new task. */
+    val fresh: () -> Unit = {},
+    /** To where tasks are looked for, and what is archived. */
+    val find: () -> Unit = {},
+    /** To a page of the computer's settings. */
+    val page: (String) -> Unit = {},
+    /** To the hooks of the computer. */
+    val hooks: () -> Unit = {},
 )
 
 /**
@@ -272,6 +280,7 @@ fun ConversationScreen(
     actions: TalkActions,
     modifier: Modifier = Modifier,
     following: Following = rememberFollowing(talk.conversation?.ref),
+    keys: Keys = remember { Keys() },
 ) {
     val colors = Coy.colors
     var step by remember { mutableStateOf<Row?>(null) }
@@ -288,13 +297,38 @@ fun ConversationScreen(
     val aims = about?.goal
     val around = GoalAround(there, rests = talk.rests && about?.runs.orEmpty().isEmpty(), talk.goalRefused)
     if (goal) GoalSheet(aims, around, actions.goal) { goal = false }
-    val send = {
-        following.follows = true
-        actions.send()
-    }
     val look = {
         uses = true
         actions.usage.look()
+    }
+    val compact = {
+        // What comes of it is told where the conversation ends.
+        following.follows = true
+        actions.usage.compact()
+    }
+    var picks by rememberSaveable { mutableStateOf(false) }
+    val offered = remember(talk) { Command.entries.filter(talk::takes) }
+    val give = { command: Command, words: String ->
+        when (command) {
+            Command.New -> actions.fresh()
+            Command.Model, Command.Effort -> picks = true
+            Command.Ultracode -> actions.model.ultracode(talk.model.ultracode != true)
+            Command.Goal -> if (words.isEmpty()) goal = true else actions.goal.set(words, null)
+            Command.Side -> actions.side()
+            Command.Compact -> compact()
+            Command.Context -> look()
+            Command.Archived -> actions.find()
+            Command.Hooks -> actions.hooks()
+            else -> command.page?.let(actions.page)
+        }
+        Unit
+    }
+    val giving = rememberGiving(field, offered, give)
+    val send = {
+        if (talk.pieces.isNotEmpty() || !giving.gives()) {
+            following.follows = true
+            actions.send()
+        }
     }
     Column(
         modifier
@@ -363,7 +397,7 @@ fun ConversationScreen(
             ToEnd(following, Modifier.align(Alignment.BottomCenter))
         }
         if (field != null && (talk.conversation?.state != Reading.Gone || talk.cells.isEmpty())) {
-            Foot(talk, field, actions, send, onProgress = { plans = true }, onGoal = { goal = true }, onUsage = look)
+            Foot(talk, field, actions, keys, send, giving, picks, { picks = it }, onProgress = { plans = true }, onGoal = { goal = true }, onUsage = look)
         } else if (field != null) {
             Text(
                 text(R.string.conversation_gone),
@@ -380,15 +414,7 @@ fun ConversationScreen(
         StepSheet(now, onClose = { step = null })
     }
     if (uses) {
-        val usage =
-            actions.usage.copy(
-                compact = {
-                    // What comes of it is told where the conversation ends.
-                    following.follows = true
-                    actions.usage.compact()
-                },
-            )
-        UsageSheet(about?.use, about?.cache, about?.plan, talk.usage, usage) { uses = false }
+        UsageSheet(about?.use, about?.cache, about?.plan, talk.usage, actions.usage.copy(compact = compact)) { uses = false }
     }
     val progress = about?.progress
     if (plans && progress != null) ProgressSheet(progress, talk.computer?.there == true) { plans = false }
@@ -401,6 +427,21 @@ fun ConversationScreen(
     }
     // With the next request the list may go, and one that comes later is not to open by itself.
     LaunchedEffect(progress == null) { if (progress == null) plans = false }
+}
+
+/** Whether this command can be given here now. */
+private fun Talk.takes(command: Command): Boolean {
+    val there = computer?.there == true
+    return when (command) {
+        Command.New, Command.Archived -> true
+        Command.Model, Command.Effort -> there && model.holds != null
+        Command.Ultracode -> there && model.ultracode != null
+        Command.Goal -> there && listed
+        Command.Side -> side
+        Command.Compact -> usage.compacts && !usage.compacting
+        Command.Context -> conversation?.about?.use != null
+        else -> there
+    }
 }
 
 private fun List<Cell>.firstRow(id: String): Row? = firstNotNullOfOrNull { cell ->
@@ -554,7 +595,11 @@ private fun Foot(
     talk: Talk,
     field: TextFieldState,
     actions: TalkActions,
+    keys: Keys,
     onSend: () -> Unit,
+    giving: Giving,
+    picks: Boolean,
+    onPicks: (Boolean) -> Unit,
     onProgress: () -> Unit,
     onGoal: () -> Unit,
     onUsage: () -> Unit,
@@ -619,13 +664,13 @@ private fun Foot(
         // Below the steps, as on the desktop: what the person can do something about lies nearer to the thumb.
         if (plan != null) WaitLine(plan, talk.ways, there, typing, actions.ways.stopWaiting, Modifier.widthIn(max = FOOT))
         if (talk.unasked != null) UnaskedLine(talk.unasked, Modifier.padding(top = 6.dp).widthIn(max = FOOT))
+        giving.refused?.let { UnaskedLine(it, Modifier.padding(top = 6.dp).widthIn(max = FOOT)) }
         val where = text(if (talk.metered) R.string.file_into_folder_metered else R.string.file_into_folder)
-        var picks by rememberSaveable { mutableStateOf(false) }
         // A computer that is away takes no other model, and before it has said which one it is there is nothing to change.
         val model = @Composable { _: Boolean ->
             Row(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 4.dp), Arrangement.spacedBy(8.dp)) {
-                ModelChip(talk.model, Modifier.weight(1f, fill = false)) { picks = true }
-                UltracodeChip(talk.model, short = largeText) { picks = true }
+                ModelChip(talk.model, Modifier.weight(1f, fill = false)) { onPicks(true) }
+                UltracodeChip(talk.model, short = largeText) { onPicks(true) }
             }
         }
         Composer(
@@ -637,9 +682,11 @@ private fun Foot(
             onStop = actions.stop.takeIf { talk.working && there },
             covered = picks || hooks.whole,
             names = actions.names.takeIf { there },
+            keys = keys,
+            commands = giving.commands,
             under = model.takeIf { there && talk.model.chosen != null },
         )
-        if (picks) ModelSheet(talk.model, actions.model) { picks = false }
+        if (picks) ModelSheet(talk.model, actions.model) { onPicks(false) }
     }
 }
 

@@ -364,6 +364,20 @@ class AppTest {
     private fun asked(what: String) = core.asked.count { it == what }
 
     @Test
+    fun `a typed command reaches the computer as what it is, and a mistyped one not at all`() {
+        uses(use(), plan)
+        for (typed in listOf("/compact", "/compcat")) {
+            rule.onNode(hasSetTextAction()).performTextInput(typed)
+            settle()
+            rule.onNodeWithContentDescription("Send").performClick()
+            settle()
+        }
+        until("the command") { asked("compact a") == 1 }
+        assertTrue(shows("Unknown command: /compcat"))
+        assertEquals("neither is a message", emptyList<String>(), core.asked.filter { it.startsWith("send") })
+    }
+
+    @Test
     fun `a limit that is nearly used up is seen at the ring, and the sheet says what is left`() {
         uses(use(), plan)
         assertEquals("nobody has looked", 0, asked("plan a") + asked("sizes a"))

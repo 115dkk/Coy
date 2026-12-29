@@ -19,6 +19,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,10 +32,12 @@ import dev.dkk115.coy.core.Folder
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.folderName
+import dev.dkk115.coy.ui.conversation.Command
 import dev.dkk115.coy.ui.conversation.Composer
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.Keys
 import dev.dkk115.coy.ui.conversation.Names
+import dev.dkk115.coy.ui.conversation.rememberGiving
 import dev.dkk115.coy.ui.hooks.HookAsk
 import dev.dkk115.coy.ui.hooks.HookOver
 import dev.dkk115.coy.ui.hooks.rememberHookOver
@@ -135,7 +138,19 @@ data class TaskActions(
     val model: ModelActions = ModelActions(),
     /** To a page of the computer's settings. */
     val page: (String) -> Unit = {},
+    /** To the hooks of the computer. */
+    val hooks: () -> Unit = {},
+    /** To where tasks are looked for, and what is archived. */
+    val find: () -> Unit = {},
 )
+
+/** Whether this command can be given before there is a conversation. */
+private fun TaskField.takes(command: Command): Boolean = when (command) {
+    Command.Goal, Command.Side, Command.Compact, Command.Context, Command.New -> false
+    Command.Archived -> true
+    Command.Ultracode -> computer.there && model.ultracode != null
+    else -> computer.there
+}
 
 internal enum class Choosable { Folder, Computer, Model, Start }
 
@@ -150,20 +165,34 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier, asked: Boolean = fal
     val close = { choosing = null }
     val hooks = rememberHookOver(task.hooks)
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val offered = remember(task) { Command.entries.filter(task::takes) }
+    val give = { command: Command, _: String ->
+        when (command) {
+            Command.Model, Command.Effort -> choosing = Choosable.Model
+            Command.Ultracode -> actions.model.ultracode(task.model.ultracode != true)
+            Command.Archived -> actions.find()
+            Command.Hooks -> actions.hooks()
+            else -> command.page?.let(actions.page)
+        }
+        Unit
+    }
+    val giving = rememberGiving(task.words, offered, give, first = true)
     Column(modifier) {
         HookOver(hooks, line = typing || asked, Modifier.padding(bottom = 8.dp), named = true)
         if (task.unasked != null) UnaskedLine(task.unasked, Modifier.padding(bottom = 6.dp))
+        giving.refused?.let { UnaskedLine(it, Modifier.padding(bottom = 6.dp)) }
         Composer(
             task.words,
             text(R.string.what_to_do),
             task.files,
-            actions.start,
+            { if (task.files.pieces.isNotEmpty() || !giving.gives()) actions.start() },
             Modifier.weight(1f, fill = false),
             name = text(R.string.new_task),
             goes = text(R.string.start),
             keys = task.keys,
             covered = choosing != null || hooks.whole,
             names = task.names.takeIf { task.computer.there },
+            commands = giving.commands,
         ) { oneLine ->
             Chips(task, oneLine) {
                 if (it == Choosable.Folder) actions.folders()

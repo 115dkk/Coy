@@ -758,6 +758,7 @@ mod tests {
                 details: serde_json::from_value(details).unwrap(),
                 position: position.map(str::to_owned),
                 sent_as: Vec::new(),
+                skills: Vec::new(),
             }
         };
         let at = |inherited| Some(Point { position: "h".into(), inherited });

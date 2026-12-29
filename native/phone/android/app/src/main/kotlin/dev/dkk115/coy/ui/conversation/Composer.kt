@@ -27,10 +27,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -77,11 +80,11 @@ private val AROUND = 13.dp
  * [name] is what a screen reader calls the field, and [goes] what it calls the arrow. [covered]: something else is over the screen, for which
  * the keyboard goes; it comes back after that. [under]: what can be chosen for the message, on one line of any length where it is told so. It
  * stands under the text while the field has the [keys] or something is written, and takes no room before. [names]: what the message can name;
- * null while the computer is away.
+ * null while the computer is away. [commands]: what can be given here instead of a message.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Composer(
+internal fun Composer(
     field: TextFieldState,
     hint: String,
     files: FieldFiles,
@@ -93,6 +96,7 @@ fun Composer(
     keys: Keys = remember { Keys() },
     covered: Boolean = false,
     names: Names? = null,
+    commands: Commands? = null,
     under: (@Composable (oneLine: Boolean) -> Unit)? = null,
 ) {
     val colors = Coy.colors
@@ -100,6 +104,10 @@ fun Composer(
     val filled = typed || files.pieces.any { it.goes }
     val receiving = rememberReceiving(files.add)
     Follow(keys, covered || files.add.open || files.add.away)
+    val shows = remember(names, keys, colors) { dressed(names, keys, colors) }
+    // A text from before may name skills that nobody has asked for yet.
+    val signs by remember(field) { derivedStateOf { SKILL_SIGN in field.text || field.text.startsWith('/') } }
+    LaunchedEffect(names, signs) { if (signs && names != null && names.known == null) names.read() }
     Column(
         modifier
             .fillMaxWidth()
@@ -111,13 +119,21 @@ fun Composer(
         // Beside the pictures there is no room for a second row then.
         val short = !roomOverKeyboard()
         val beside = under.takeIf { short && files.pieces.isNotEmpty() }
+        val lists by remember(field) { derivedStateOf { slashIn(field.text) != null || signAt(field.text, field.selection) != null } }
+        // Where the room is short a list has all of it but for the line that is typed.
+        val tight = short && lists && keys.here && names != null
         if (names != null) NameList(field, names, keys, short, Modifier.weight(2f, fill = false))
+        // With files it is a message.
+        if (commands != null && files.pieces.isEmpty()) {
+            CommandList(field, names ?: remember { Names() }, commands, keys, short, Modifier.weight(2f, fill = false))
+        }
         Pieces(files, short, beside)
         // Of a long text less is seen where the room is short: it can be scrolled, and what stands above and under it cannot.
-        Row(Modifier.weight(1f, fill = false).fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) {
-            Writing(field, hint, name, goes, onSend, filled, onStop, files, keys)
+        val high = if (tight) Modifier.heightIn(max = oneLine()) else Modifier.weight(1f, fill = false)
+        Row(high.fillMaxWidth().padding(end = 2.dp), verticalAlignment = Alignment.Bottom) {
+            Writing(field, hint, name, goes, onSend, filled, onStop, files, keys, shows)
         }
-        if (under != null && beside == null) {
+        if (under != null && beside == null && !tight) {
             val written by remember(field) { derivedStateOf { field.text.isNotEmpty() } }
             Unfolded(rememberUnfolding(keys, held = written || files.pieces.isNotEmpty() || keys.due)) {
                 if (short) {
@@ -179,6 +195,7 @@ private fun RowScope.Writing(
     onStop: (() -> Unit)?,
     files: FieldFiles,
     keys: Keys,
+    shows: OutputTransformation,
 ) {
     val place = besideLastLine()
     IconAct(Icons.Plus, text(R.string.add_to_message), { files.add.open = true }, place.padding(start = 2.dp), tint = Coy.colors.muted)
@@ -190,6 +207,7 @@ private fun RowScope.Writing(
             onSend = { if (filled) onSend() },
             name = name,
             around = PaddingValues(start = 2.dp, top = AROUND, bottom = AROUND, end = 4.dp),
+            shows = shows,
         )
     }
     if (onStop != null) StopAct(onStop, place)
@@ -198,10 +216,12 @@ private fun RowScope.Writing(
 
 /** As high as a field of one line: the buttons stand beside the last line, in the middle of it. */
 @Composable
-private fun besideLastLine(): Modifier {
-    val line = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + AROUND * 2
-    return Modifier.padding(vertical = ((line - TouchSize) / 2).coerceAtLeast(0.dp))
-}
+private fun besideLastLine(): Modifier = Modifier.padding(vertical = ((oneLine() - TouchSize) / 2).coerceAtLeast(0.dp))
+
+/** So high is a field of one line. */
+@Composable
+@ReadOnlyComposable
+private fun oneLine(): Dp = with(LocalDensity.current) { Type.title.lineHeight.toDp() } + AROUND * 2
 
 @Composable
 private fun StopAct(onStop: () -> Unit, place: Modifier) = IconAct(Icons.Stop, text(R.string.stop), onStop, place, plate = Coy.colors.plate, iconSize = 24.dp)
@@ -264,7 +284,7 @@ internal fun PlainComposer(
 /**
  * Text that is typed, over as many lines as [highest] has room for. A touch on what is [around] it is one on the text. [style] is what it is
  * set in; the keys are those for sentences unless [keyboard] says otherwise, and [onKey] is what its Enter does then. [takes]: what of the
- * typed text gets in.
+ * typed text gets in. [shows]: how it looks.
  */
 @Composable
 fun Field(
@@ -281,6 +301,7 @@ fun Field(
     onKey: KeyboardActionHandler? = null,
     takes: InputTransformation? = null,
     enabled: Boolean = true,
+    shows: OutputTransformation? = null,
 ) {
     val colors = Coy.colors
     BasicTextField(
@@ -303,6 +324,7 @@ fun Field(
         keyboardOptions = keyboard,
         onKeyboardAction = onKey,
         cursorBrush = SolidColor(colors.accent),
+        outputTransformation = shows,
         decorator = { inner ->
             Box(Modifier.padding(around)) {
                 // The hint is words, also where code is written.

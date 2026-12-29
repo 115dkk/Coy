@@ -46,6 +46,7 @@
   "channel_questions": "Domande",
   "channel_requests": "Richieste di autorizzazione",
   "channel_staying": "Stato della connessione",
+  "command_not_now": "Questo comando non è disponibile al momento.",
   "computer_choice": "Computer su cui lavorare",
   "computer_must_update": "Aggiorna Coy su {{computer}}",
   "computer_must_update_why": "L’app non può connettersi a Coy {{version}}.",

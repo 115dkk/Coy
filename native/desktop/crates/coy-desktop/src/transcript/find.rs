@@ -16,6 +16,7 @@ use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
 use crate::shell::Shell;
 use crate::strings::facts_of;
+use crate::typed::Dressed;
 use crate::widgets::Fact;
 use crate::workbench::page;
 
@@ -480,7 +481,12 @@ impl Marks {
 
     /// The same, with the addresses in it that a click leads to.
     pub(super) fn text_with(&self, part: Part, text: String, links: &[(Range<usize>, String)], app: &AppTheme) -> AnyElement {
-        self.text_from(part, 0, text, links, app)
+        self.text_from(part, 0, text, links, None, app)
+    }
+
+    /// The same, as it is read when it is dressed.
+    pub(super) fn text_dressed(&self, part: Part, text: String, dressed: &Dressed, app: &AppTheme) -> AnyElement {
+        self.text_from(part, 0, text, &[], Some(dressed), app)
     }
 
     /// The facts of a line, each with the marks that lie in it.
@@ -489,29 +495,32 @@ impl Marks {
         let fact = |fact: String| {
             let (letters, begins) = (fact.chars().count(), from);
             from += fact.len() + BESIDE.len();
-            Fact::drawn(letters, self.text_from(part, begins, fact, &[], app))
+            Fact::drawn(letters, self.text_from(part, begins, fact, &[], None, app))
         };
         facts.into_iter().map(fact).collect()
     }
 
     /// The piece of a part that begins at `from` in it.
-    fn text_from(&self, part: Part, from: usize, text: String, links: &[(Range<usize>, String)], app: &AppTheme) -> AnyElement {
+    fn text_from(&self, part: Part, from: usize, text: String, links: &[(Range<usize>, String)], dressed: Option<&Dressed>, app: &AppTheme) -> AnyElement {
+        let length = text.len();
+        let text = dressed.map_or(text.clone(), |dressed| dressed.without_signs(&text));
         let valid = |range: &Range<usize>| range.start < range.end && text.is_char_boundary(range.start) && text.is_char_boundary(range.end);
         let places = self
             .places
             .iter()
             .enumerate()
             .filter(|(_, (of, _))| *of == part)
-            .map(|(at, (_, range))| (within(range, from, text.len()), self.current == Some(at)));
+            .map(|(at, (_, range))| (within(range, from, length), self.current == Some(at)))
+            .map(|(range, shown)| (dressed.map_or(range.clone(), |dressed| dressed.moved(&range)), shown));
         let washes: Vec<_> = places.filter(|(range, _)| valid(range)).collect();
-        if washes.is_empty() && links.is_empty() {
+        if washes.is_empty() && links.is_empty() && dressed.is_none_or(|dressed| dressed.styles().next().is_none()) {
             return text.into_any_element();
         }
         let shown = washes.iter().find(|(_, shown)| *shown).map(|(range, _)| range.start);
         let highlights = washes.into_iter().map(|(range, shown)| (range, HighlightStyle { background_color: Some(wash(shown, app)), ..Default::default() }));
         let line = HighlightStyle { underline: Some(UnderlineStyle { thickness: px(1.), ..Default::default() }), ..Default::default() };
-        let lines = links.iter().map(|(range, _)| (range.clone(), line));
-        let text = StyledText::new(text).with_highlights(combine_highlights(highlights, lines));
+        let written = links.iter().map(|(range, _)| (range.clone(), line)).chain(dressed.into_iter().flat_map(Dressed::styles));
+        let text = StyledText::new(text).with_highlights(combine_highlights(highlights, written));
         let (layout, reveal) = (text.layout().clone(), self.reveal.clone());
         let text = if links.is_empty() {
             text.into_any_element()
@@ -629,7 +638,7 @@ mod tests {
     }
 
     fn own(id: &str, text: &str) -> Arc<Row> {
-        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Box::default(), position: None, sent_as: Vec::new() })
+        Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Box::default(), position: None, sent_as: Vec::new(), skills: Vec::new() })
     }
 
     #[test]

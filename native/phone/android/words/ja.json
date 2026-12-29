@@ -46,6 +46,7 @@
   "channel_questions": "質問",
   "channel_requests": "許可のリクエスト",
   "channel_staying": "接続状態",
+  "command_not_now": "このコマンドは現在使用できません。",
   "computer_choice": "作業するコンピューター",
   "computer_must_update": "{{computer}} の Coy を更新してください",
   "computer_must_update_why": "このアプリは Coy {{version}} に接続できません。",

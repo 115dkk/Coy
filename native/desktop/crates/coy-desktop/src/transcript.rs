@@ -13,7 +13,7 @@ use std::time::Duration;
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
 use coy_presentation::steps::Steps;
-use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolCard, ToolFile, WayOn};
+use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolCard, ToolFile, WayOn, skill_names};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::component::text::{TextView, TextViewState, TextViewStyle};
@@ -36,6 +36,7 @@ use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, elapsed, now_ms, t, t_with};
 use crate::theme::AppTheme;
 use crate::tool_words;
+use crate::typed;
 use crate::widgets::{self, Look, action, fact};
 use crate::workbench::{self, DiffOf, DocumentKey, FilePath, Open, Spot, links, page};
 use crate::working_mark::WorkingMark;
@@ -505,8 +506,11 @@ impl RowView {
     }
 
     /// The person's message: what was attached, then the text, if there is any.
-    fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], focused: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// `skills`: those that it called.
+    fn user(&self, app: &AppTheme, text: &str, attached: &[MessageAttachment], skills: &[String], focused: bool, cx: &mut Context<Self>) -> AnyElement {
         let buttons = self.message_buttons(text, focused, app, cx);
+        let names = if skills.is_empty() { Vec::new() } else { skill_names::calls(text, |name| skills.iter().any(|skill| skill == name)) };
+        let dressed = typed::dress(text, names, None, app);
         let tiles: Vec<_> = attached
             .iter()
             .enumerate()
@@ -540,7 +544,7 @@ impl RowView {
                     .text_color(app.text)
                     .text_size(app.font_reply)
                     .line_height(app.line_prose)
-                    .child(self.marks.text(Part::Words, text.to_owned(), app));
+                    .child(self.marks.text_dressed(Part::Words, text.to_owned(), &dressed, app));
                 message.child(self.landed(bubble, app, cx))
             });
         v_flex().group(message_buttons::GROUP).w_full().items_end().child(message).child(buttons).into_any_element()
@@ -926,9 +930,9 @@ impl Render for RowView {
         let row = self.row.clone();
         let shown = match rows::shape(&row) {
             Shape::User => match row.as_ref() {
-                Row::UserMessage { text, details, .. } => {
+                Row::UserMessage { text, details, skills, .. } => {
                     let focused = self.buttons.contains_focused(window, cx);
-                    let message = self.user(&app, &automation_row::words(text, details), &details.attachments, focused, cx);
+                    let message = self.user(&app, &automation_row::words(text, details), &details.attachments, skills, focused, cx);
                     let sender = details.routine_trigger.is_some().then(|| automation_row::sender(&app, cx));
                     v_flex().w_full().children(sender).child(message).into_any_element()
                 }

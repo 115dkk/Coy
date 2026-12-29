@@ -2,6 +2,8 @@
 //! has. A line that begins with `/` and one word is a command, known or not: a mistyped one must not reach the model as text.
 //! A path is not one, for it has a second `/` or stands before more than a word.
 
+use std::ops::Range;
+
 use crate::settings::Category;
 
 /// What a command does; each has its button as well.
@@ -104,6 +106,13 @@ pub fn being_typed(text: &str) -> Option<&str> {
     (named && !text.ends_with(char::is_whitespace)).then_some(word)
 }
 
+/// Where a command stands in the text that is one, in bytes: what goes behind it is no part of it.
+pub fn named(text: &str) -> Option<Range<usize>> {
+    let is_command = matches!(parse(text), Some(Ok(_))) || goal(text).is_some() || beside(text).is_some();
+    let begins = text.len() - text.trim_start().len();
+    is_command.then(|| begins..text[begins..].find(char::is_whitespace).map_or(text.len(), |at| begins + at))
+}
+
 /// The commands that a word may become, for the list above the field: by the start of a name or of another name for it.
 pub fn matching(word: &str) -> Vec<&'static Entry> {
     let typed = word.to_ascii_lowercase();
@@ -121,7 +130,7 @@ pub fn parse(text: &str) -> Option<Result<Command, String>> {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{ALL, Command, being_typed, beside, goal, matching, parse};
+    use super::{ALL, Command, being_typed, beside, goal, matching, named, parse};
     use crate::settings::Category;
 
     #[test]
@@ -143,6 +152,16 @@ mod tests {
             "/압축",
         ] {
             assert_eq!(parse(prompt), None, "{prompt}");
+        }
+    }
+
+    #[test]
+    fn a_command_is_marked_without_what_goes_behind_it() {
+        for (text, marked) in [("/compact", "/compact"), (" /Clear \n", "/Clear"), ("/goal 테스트가 모두 통과", "/goal"), ("/btw\nwhy?", "/btw")] {
+            assert_eq!(named(text).map(|range| &text[range]), Some(marked), "{text}");
+        }
+        for text in ["/compcat", "/", "/etc is full", "/demo:db:migrate", "compact", ""] {
+            assert_eq!(named(text), None, "{text}");
         }
     }
 
