@@ -1,5 +1,6 @@
 //! Drive the host over its real wire. Nothing here needs a browser.
 use super::*;
+use crate::keys;
 
 fn open(core: &mut FakeCore) -> Value {
     let page = core.attach(json!({"url":HERE,"agent":true}));
@@ -354,4 +355,124 @@ fn picture_covers_both_positions_and_refuses_missing_masks() {
     let page = core.attach(json!({"agent":true,"url":"http://localhost/no-masks"}))["pageId"].clone();
     let result = core.ask("host/browser/screenshot", json!({"pageId":page,"format":"png"}));
     assert_eq!(result["error"]["code"], -32000);
+}
+
+/// What the steps of one batch send to the page.
+fn sent(steps: Value) -> Result<Vec<InputEvent>, String> {
+    let (tx, rx) = mpsc::channel();
+    let (_host, mut core) = host(LIMITS, move |_| {
+        let mut engine = StandIn::default();
+        engine.input = Some(tx);
+        engine
+    });
+    let page = open(&mut core);
+    let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+    let answer = core.ask("host/browser/input/batch", json!({"pageId":page,"steps":steps,"expect":{"documentId":facts["documentId"]}}));
+    if let Some(why) = answer["error"]["message"].as_str() {
+        assert!(rx.try_recv().is_err(), "a refused key has reached the page");
+        return Err(why.into());
+    }
+    assert_eq!(answer["result"]["outcome"], "completed");
+    Ok(rx.try_iter().collect())
+}
+
+#[test]
+fn a_model_presses_keys_together() {
+    use InputEvent::*;
+    let key = |key: &str, text: Option<&str>, modifiers| {
+        vec![KeyDown { key: key.into(), text: text.map(Into::into), modifiers }, KeyUp { key: key.into(), modifiers: 0 }]
+    };
+    let (control, shift) = (keys::CONTROL, keys::SHIFT);
+    for (raw, expected) in [
+        ("Control+a", key("a", None, control)),
+        ("Control+A", key("a", None, control)),
+        ("A", key("A", Some("A"), 0)),
+        ("Ctrl + Shift + p", key("P", None, control | shift)),
+        ("Shift+Tab", key("Tab", None, shift)),
+        ("Control+Enter", key("Enter", None, control)),
+        ("return", key("Enter", None, 0)),
+        ("Shift+a", key("A", Some("A"), shift)),
+        ("F5", key("F5", None, 0)),
+        ("space", key(" ", Some(" "), 0)),
+        (" ", key(" ", Some(" "), 0)),
+        ("+", key("+", Some("+"), 0)),
+        ("Control++", key("+", None, control)),
+        ("Escape", key("Escape", None, 0)),
+        ("한", key("한", Some("한"), 0)),
+    ] {
+        assert_eq!(sent(json!([{"op":"press","key":raw}])).as_ref(), Ok(&expected), "{raw}");
+    }
+    // The core asks the person before Enter. No other name may lead to it.
+    for raw in [
+        "",
+        "+Enter+",
+        "Enter+",
+        "Enter\u{85}",
+        "Control+Enter\u{85}",
+        "\u{85}Space",
+        "\n",
+        "\r",
+        "\u{3}",
+        "Hyper+a",
+        "Control",
+        "Entr",
+        "Control+Entr",
+        "BrowserBack",
+    ] {
+        let why = sent(json!([{"op":"press","key":raw}])).expect_err(raw);
+        assert!(why.contains("unsupported key") && why.contains("ArrowUp"), "{raw}: {why}");
+    }
+    for raw in ["Control+v", "Meta+C", "Shift+Insert", "Shift+Delete"] {
+        assert_eq!(sent(json!([{"op":"press","key":raw}])), Err("clipboard commands are not available".into()), "{raw}");
+    }
+}
+
+#[test]
+fn the_runner_selects_all_with_the_shortcut_key_of_the_computer() {
+    let steps = json!([{"op":"press","key":"a","modifiers":["ControlOrMeta"]},{"op":"press","key":"Backspace","modifiers":[]}]);
+    let held = if cfg!(target_os = "macos") { keys::META } else { keys::CONTROL };
+    assert_eq!(sent(steps).unwrap()[0], InputEvent::KeyDown { key: "a".into(), text: None, modifiers: held });
+}
+
+#[test]
+fn a_batch_ends_once_the_page_has_handled_it() {
+    let (_host, mut core) = stand_in(LIMITS);
+    for (path, least, most) in [("slow", 150, 900), ("stuck", 1000, 3000), ("quick", 0, 900)] {
+        let page = core.attach(json!({"agent":true,"url":format!("http://localhost/{path}")}))["pageId"].clone();
+        let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+        let begun = Instant::now();
+        let steps = json!([{"op":"pointer","kind":"click","x":9,"y":8}]);
+        let result = ask(&mut core, &page, "input/batch", json!({"steps":steps,"expect":{"documentId":facts["documentId"]}}));
+        let took = begun.elapsed().as_millis();
+        assert_eq!(result["outcome"], "completed", "{path}");
+        assert!((least..most).contains(&took), "{path}: {took} ms");
+    }
+}
+
+#[test]
+fn an_element_has_a_place_once_it_stands_still() {
+    let (_host, mut core) = stand_in(LIMITS);
+    for (path, expected) in [("moving", json!({"error":"moving"})), ("still", json!({"x":5,"y":8}))] {
+        let page = core.attach(json!({"agent":true,"url":format!("http://localhost/{path}")}))["pageId"].clone();
+        ask(&mut core, &page, "snapshot", json!({"mode":"full"}));
+        let probe = ask(&mut core, &page, "ref/call", json!({"snapshotId":"s1","ref":"s1-e1","asset":"ref-point-probe","assetArgs":[]}));
+        assert_eq!(probe["value"], expected, "{path}");
+    }
+}
+
+#[test]
+fn who_only_looks_waits_for_the_document_that_is_arriving() {
+    let (_host, mut core) = stand_in(LIMITS);
+    let arriving = "http://localhost/arriving";
+    let page = open(&mut core);
+    let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+    ask(&mut core, &page, "page/navigate", json!({"kind":"url","url":arriving,"wait":true,"expect":{"documentId":facts["documentId"]}}));
+    let mut fresh = |method: &str, params: Value| {
+        let page = core.attach(json!({"agent":true,"url":arriving}))["pageId"].clone();
+        ask(&mut core, &page, method, params)
+    };
+    assert_eq!(fresh("page/renderCheckpoint", json!({"timeoutMs":3000}))["reached"], true);
+    assert_eq!(fresh("page/read", json!({"kind":"text"}))["payload"]["text"], "a page");
+    assert_eq!(fresh("snapshot", json!({"mode":"full"}))["snapshotId"], "s1");
+    assert_eq!(fresh("revision", json!({}))["revision"], 1);
 }

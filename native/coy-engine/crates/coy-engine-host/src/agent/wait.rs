@@ -10,8 +10,26 @@ pub(super) struct Wait {
     before: Option<(Value, u64)>,
     pub result: Option<Value>,
     evaluating: bool,
+    /// Why the engine could not ask the page the last time.
+    pub why: Option<String>,
     /// The model's script that has come to a promise, and the document that it runs in.
     pub script: Option<(Value, Value)>,
+}
+
+impl Wait {
+    /// Where an element is counts once it is there twice, a frame apart: a menu that slides in is somewhere else when the press arrives.
+    pub(super) fn rests(&mut self, p: &Value, answer: &mut Value) -> bool {
+        let place = &answer["ok"];
+        if !matches!(p["asset"].as_str(), Some("ref-point-probe" | "ref-rect")) || !place["x"].is_number() {
+            return true;
+        }
+        let Some(before) = self.sample.replace(place.clone()) else { return false };
+        let near = |key: &str| (before[key].as_f64().unwrap_or_default() - place[key].as_f64().unwrap_or_default()).abs() <= 2.;
+        if !["x", "y", "width", "height"].into_iter().all(near) {
+            answer["ok"] = json!({"error":"moving"});
+        }
+        true
+    }
 }
 
 impl Agent {
