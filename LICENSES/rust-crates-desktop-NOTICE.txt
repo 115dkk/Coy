@@ -99,7 +99,7 @@ async-broadcast 0.7.2 [MIT OR Apache-2.0]
     Copyright (c) 2020 Yoshua Wuyts
 async-channel 2.5.0 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>
-async-compression 0.4.54 [MIT OR Apache-2.0]
+async-compression 0.4.56 [MIT OR Apache-2.0]
     Copyright (c) 2018 the rustasync developers
 async-executor 1.14.1 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>; John Nunley <dev@notgull.net>
@@ -119,7 +119,7 @@ async-signal 0.2.15 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: John Nunley <dev@notgull.net>
 async-task 4.8.0 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>
-async-trait 0.1.92 [MIT OR Apache-2.0]
+async-trait 0.1.95 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 atomic-waker 1.1.2 [Apache-2.0 OR MIT]
     Copyright (c) 2016 Alex Crichton
@@ -286,7 +286,7 @@ aws-lc-sys 0.48.0 [ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-
     Copyright (c) 2017-2024 The OpenSSL Project Authors
 backtrace 0.3.77 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
-base62 2.2.6 [MIT]
+base62 2.3.0 [MIT]
     Copyright (c) 2015 François Bernier
 base64 0.22.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 Alice Maz
@@ -307,7 +307,7 @@ bit_field 0.10.4 [MIT OR Apache-2.0]
 bitflags 1.3.2 [MIT/Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
-bitflags 2.13.2 [MIT OR Apache-2.0]
+bitflags 2.13.3 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 block-buffer 0.10.4 [MIT OR Apache-2.0]
@@ -344,7 +344,7 @@ calloop-wayland-source 0.4.2 [MIT]
 cbc 0.2.1 [MIT OR Apache-2.0]
     Copyright (c) 2018-2022 RustCrypto Developers
     Copyright (c) 2018 Artyom Pavlov
-cc 1.15.0 [MIT OR Apache-2.0]
+cc 1.16.0 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
 cfg-if 1.0.5 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
@@ -358,7 +358,7 @@ chrono 0.4.46 [MIT OR Apache-2.0]
 chrono-tz 0.10.4 [MIT OR Apache-2.0]
     Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers
     Copyright 2016 Djzin
-cipher 0.5.2 [MIT OR Apache-2.0]
+cipher 0.5.3 [MIT OR Apache-2.0]
     Copyright (c) 2016-2025 RustCrypto Developers
 cmake 0.1.58 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
@@ -372,7 +372,7 @@ color_quant 1.1.0 [MIT]
     Copyright (c) 2016 PistonDevelopers
     Copyright (c) 2014 The Piston Developers
     Copyright (c) 1994 Anthony Dekker
-compression-codecs 0.4.49 [MIT OR Apache-2.0]
+compression-codecs 0.4.51 [MIT OR Apache-2.0]
     Copyright (c) 2018 the rustasync developers
 compression-core 0.4.34 [MIT OR Apache-2.0]
     Copyright (c) 2018 the rustasync developers
@@ -435,11 +435,13 @@ cursor-icon 1.2.0 [MIT OR Apache-2.0 OR Zlib]
     Copyright © 2018 W3C® (MIT, ERCIM, Keio, Beihang)
     Copyright © [YEAR] W3C® (MIT, ERCIM, Keio, Beihang)."
     Copyright © 2023 World Wide Web Consortium, (Massachusetts Institute of
-curve25519-dalek 5.1.0 [BSD-3-Clause]
+curve25519-dalek 5.1.1 [BSD-3-Clause]
     Copyright (c) 2012 The Go Authors. All rights reserved.
     Copyright (c) 2019 Bas Westerbaan
     Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
     Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+    Copyright (c) 2022-2026 Tony Arcieri. All rights reserved.
+    Copyright (c) 2022-2026 Michael Rosenberg. All rights reserved.
     Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
     Copyright (c) 2016-2021 isis lovecruft
     Copyright (c) 2016-2019 Henry de Valence
@@ -452,9 +454,9 @@ curve25519-dalek 5.1.0 [BSD-3-Clause]
     Copyright (c) 2018-2019 Henry de Valence
 curve25519-dalek-derive 0.1.1 [MIT/Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
-data-encoding 2.11.1 [MIT]
-    Copyright (c) 2015-2020 Julien Cretin
-    Copyright (c) 2017-2020 Google Inc.
+data-encoding 2.12.0 [MIT]
+    Copyright (c) 2015 Julien Cretin
+    Copyright (c) 2017 Google Inc.
 data-url 0.3.2 [MIT OR Apache-2.0]
     Copyright (c) 2013-2025 The rust-url developers
 der 0.7.10 [Apache-2.0 OR MIT]
@@ -559,7 +561,7 @@ find-msvc-tools 0.1.18 [MIT OR Apache-2.0]
     Copyright © 2015-2017 winapi-rs developers
 flagset 0.4.7 [Apache-2.0]
     Copyright 2019 Red Hat, Inc.
-flate2 1.1.11 [MIT OR Apache-2.0]
+flate2 1.2.0 [MIT OR Apache-2.0]
     Copyright (c) 2014-2026 Alex Crichton
     Copyright 2013 The Rust Project Developers. See the COPYRIGHT
 float-cmp 0.9.0 [MIT]
@@ -711,6 +713,8 @@ gif 0.14.2 [MIT OR Apache-2.0]
 gimli 0.34.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 The Rust Project Developers
     Copyright 2016 The rust-dwarf Developers
+gix-error 0.5.3 [MIT OR Apache-2.0]
+    Copyright 2025 FastLabs Developers
 glob 0.3.4 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
@@ -726,15 +730,15 @@ gpu-allocator 0.28.0 [MIT OR Apache-2.0]
 gpui 0.3.0 [Apache-2.0]
     Copyright 2022 - 2025 Zed Industries, Inc.
     Copyright (c) Microsoft Corporation.
-gpui-base 1.0.0 [Apache-2.0]
+gpui-base 1.2.0 [Apache-2.0]
     Copyright 2024 - 2026 Longbridge <https://longbridge.com>
-gpui-component 1.0.0 [Apache-2.0]
+gpui-component 1.2.0 [Apache-2.0]
     Copyright 2024 - 2026 Longbridge <https://longbridge.com>
-gpui-component-macros 1.0.0 [Apache-2.0]
+gpui-component-macros 1.2.0 [Apache-2.0]
     Copyright 2024 - 2026 Longbridge <https://longbridge.com>
 gpui-kit 1.0.0 [Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
-gpui-kit-assets 1.0.0 [Apache-2.0]
+gpui-kit-assets 1.2.0 [Apache-2.0]
     Copyright (c) 2026 Lucide Icons and Contributors
     Copyright (c) 2013-present Cole Bemis
 gpui-macros 0.3.0 [Apache-2.0]
@@ -826,7 +830,7 @@ hyper 1.13.1 [MIT]
 hyper-rustls 0.27.11 [Apache-2.0 OR ISC OR MIT]
     Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
     Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-hyper-util 0.1.22 [MIT]
+hyper-util 0.1.23 [MIT]
     Copyright (c) 2023-2025 Sean McArthur
 iana-time-zone 0.1.65 [MIT OR Apache-2.0]
     Copyright 2020 Andrew Straw
@@ -897,7 +901,7 @@ inotify-sys 0.1.8 [ISC]
 inout 0.2.6 [MIT OR Apache-2.0]
     Copyright (c) 2022-2025 The RustCrypto Project Developers
     Copyright (c) 2022 Artyom Pavlov
-inventory 0.3.27 [MIT OR Apache-2.0]
+inventory 0.3.29 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 ipnet 2.12.3 [MIT OR Apache-2.0]
     Copyright 2017 Juniper Networks, Inc.
@@ -1093,7 +1097,7 @@ normpath 1.5.2 [MIT OR Apache-2.0]
     Copyright (c) 2020 Nikolai Vazquez
 notify 9.0.1 [CC0-1.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Félix Saparelli <me@passcod.name>; Daniel Faust <hessijames@gmail.com>; Aron Heinecke <Ox0p54r36@t-online.de>
-notify-rust 4.19.0 [MIT OR Apache-2.0]
+notify-rust 4.19.1 [MIT OR Apache-2.0]
     Copyright (c) 2017 Hendrik Sollich
 notify-types 2.3.1 [MIT OR Apache-2.0]
     Copyright 2023 Notify Contributors
@@ -1157,7 +1161,7 @@ parking_lot_core 0.9.12 [MIT OR Apache-2.0]
     Copyright 2016 Amanieu d'Antras
 paste 1.0.15 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-pastey 0.2.3 [MIT OR Apache-2.0]
+pastey 0.2.4 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Aditya Kumar <git@adityais.dev>; David Tolnay <dtolnay@gmail.com>
 pathfinder_geometry 0.5.1 [MIT/Apache-2.0]
     Copyright © 2020 The Pathfinder Project Developers.
@@ -1242,7 +1246,7 @@ presser 0.3.1 [MIT OR Apache-2.0]
     Copyright (c) 2019 Embark Studios
 proc-macro-crate 3.5.0 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Bastian Köcher <git@kchr.de>
-proc-macro2 1.0.107 [MIT OR Apache-2.0]
+proc-macro2 1.0.113 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
 profiling 1.0.18 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Philip Degarmo <aclysma@gmail.com>
@@ -1252,7 +1256,7 @@ psl-types 2.0.11 [MIT/Apache-2.0]
     Copyright (c) 2021 Rushmore Mushambi
 publicsuffix 2.3.0 [MIT/Apache-2.0]
     Copyright (c) 2016 Rushmore Mushambi
-pxfm 0.2.2 [BSD-3-Clause OR Apache-2.0]
+pxfm 0.2.5 [BSD-3-Clause OR Apache-2.0]
     Copyright 2024 Radzivon Bartoshyk
     Copyright (c) Radzivon Bartoshyk. All rights reserved.
     Copyright (c) Radzivon Bartoshyk 6/2025. All rights reserved.
@@ -1475,7 +1479,7 @@ rustc-hash 2.1.5 [Apache-2.0 OR MIT]
 rustc_version 0.4.1 [MIT OR Apache-2.0]
     Copyright (c) 2016 The Rust Project Developers
     Copyright 2016 rustc-version-rs developers
-rustix 1.1.6 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
+rustix 1.1.7 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>; Jakub Konka <kubkon@jakubkonka.com>
 rustix-openpty 0.2.0 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>
@@ -1572,7 +1576,7 @@ shellexpand 3.1.2 [MIT/Apache-2.0]
 shlex 2.0.1 [MIT OR Apache-2.0]
     Copyright 2015 Nicholas Allegra (comex).
     Copyright (c) 2015 Nicholas Allegra (comex).
-signal-hook 0.4.6 [MIT OR Apache-2.0]
+signal-hook 0.4.7 [MIT OR Apache-2.0]
     Copyright (c) 2017 tokio-jsonrpc developers
 signal-hook-registry 1.4.9 [MIT OR Apache-2.0]
     Copyright (c) 2017 tokio-jsonrpc developers
@@ -1604,7 +1608,7 @@ simplecss 0.2.2 [Apache-2.0 OR MIT]
     Copyright (c) 2018 Reizner Evgeniy
     Copyright 2016 the SimpleCSS Authors
     Copyright 2019 the SimpleCSS Authors
-siphasher 1.0.5 [MIT OR Apache-2.0]
+siphasher 1.0.6 [MIT OR Apache-2.0]
     Copyright 2012-2016 The Rust Project Developers.
     Copyright 2016-2026 Frank Denis.
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
@@ -1686,7 +1690,7 @@ swash 0.2.11 [Apache-2.0 OR MIT]
     Copyright (c) 2020 Chad Brokaw
 syn 2.0.119 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-syn 3.0.10 [MIT OR Apache-2.0]
+syn 3.0.12 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 sync_wrapper 1.0.3 [Apache-2.0]
     Copyright 2020 Actyx AG
@@ -1704,11 +1708,11 @@ tendril 0.4.3 [MIT/Apache-2.0]
     Copyright (c) 2015 Keegan McAllister
 thiserror 1.0.69 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-thiserror 2.0.21 [MIT OR Apache-2.0]
+thiserror 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 thiserror-impl 1.0.69 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-thiserror-impl 2.0.21 [MIT OR Apache-2.0]
+thiserror-impl 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 tiff 0.11.3 [MIT]
     Copyright (c) 2018 PistonDevelopers
@@ -1951,9 +1955,9 @@ untrusted 0.7.1 [ISC]
 untrusted 0.9.0 [ISC]
     Copyright 2015-2016 Brian Smith.
     Copyright 2015-2021 Brian Smith.
-ureq 3.6.0 [MIT OR Apache-2.0]
+ureq 3.6.1 [MIT OR Apache-2.0]
     Copyright (c) 2019 Martin Algesten
-ureq-proto 0.7.2 [MIT OR Apache-2.0]
+ureq-proto 0.7.3 [MIT OR Apache-2.0]
     Copyright 2022 Martin Algesten
 url 2.5.9 [MIT OR Apache-2.0]
     Copyright (c) 2013-2025 The rust-url developers
@@ -1987,12 +1991,11 @@ utf8_iter 1.1.0 [Apache-2.0 OR MIT]
     Copyright Mozilla Foundation
 utf_types 1.0.0 [Apache-2.0 OR MIT]
     Copyright Mozilla Foundation
-uuid 1.29.3 [Apache-2.0 OR MIT]
+uuid 1.30.0 [Apache-2.0 OR MIT]
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
     Copyright 2013-2014 The Rust Project Developers.
     Copyright 2018 The Uuid Project Developers.
-    Copyright (c) 2018-2024 The rust-random Project Developers
 vcpkg 0.2.15 [MIT/Apache-2.0]
     Copyright (c) 2017 Jim McGrath
 version_check 0.9.5 [MIT/Apache-2.0]
@@ -2170,21 +2173,21 @@ yoke 0.8.4 [Unicode-3.0]
 yoke-derive 0.8.4 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
-zbus 5.19.0 [MIT]
+zbus 5.19.2 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zbus 6.9.0 [MIT]
+zbus 6.11.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus-lockstep 0.5.2 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Luuk van der Duim <luukvanderduim@gmail.com>; Tait Hoyem<tait@tait.tech>
 zbus-lockstep-macros 0.5.2 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Luuk van der Duim <luukvanderduim@gmail.com>
-zbus_macros 5.19.0 [MIT]
+zbus_macros 5.19.2 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zbus_macros 6.9.0 [MIT]
+zbus_macros 6.11.0 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus_names 4.3.5 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zbus_utils 6.2.0 [MIT]
+zbus_utils 6.2.1 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zbus_xml 5.2.1 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -2244,16 +2247,16 @@ zlib-rs 0.6.10 [Zlib]
     (C) 2024 Trifecta Tech Foundation
 zmij 1.0.23 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-zocket 0.2.1 [MIT]
+zocket 0.3.0 [MIT]
     Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
-zruntime 0.2.5 [MIT]
+zruntime 0.3.1 [MIT]
     Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
     Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 zstd 0.13.6 [BSD-3-Clause]
     Copyright (c) 2026, Alexandre Bury
 zstd-safe 7.4.2 [BSD-3-Clause]
     Copyright (c) 2026, Alexandre Bury
-zstd-sys 2.2.0+zstd.1.6.0 [BSD-3-Clause AND BSD-2-Clause]
+zstd-sys 2.2.1+zstd.1.6.0 [BSD-3-Clause AND BSD-2-Clause]
     Copyright (c) 2026, Alexandre Bury
     Copyright (C) 2013-2016, Yann Collet.
     Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
@@ -2272,25 +2275,25 @@ zstd-sys 2.2.0+zstd.1.6.0 [BSD-3-Clause AND BSD-2-Clause]
     Copyright (C) 2016, Yann Collet.
 zune-core 0.4.12 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) 2023.
-zune-core 0.5.5 [MIT OR Apache-2.0 OR Zlib]
+zune-core 0.5.6 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
-zune-inflate 0.2.55 [MIT OR Apache-2.0 OR Zlib]
+zune-inflate 0.2.56 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
     Copyright (c) 2023.
 zune-jpeg 0.4.21 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) 2023.
     Copyright (c) 2025.
-zune-jpeg 0.5.17 [MIT OR Apache-2.0 OR Zlib]
+zune-jpeg 0.5.19 [MIT OR Apache-2.0 OR Zlib]
     Copyright (c) zune-image developers
-    Copyright (c) 2023.
     Copyright (c) 2026.
+    Copyright (c) 2023.
     Copyright (c) 2025.
-zvariant 5.15.1 [MIT]
+zvariant 5.15.2 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 zvariant_derive 5.15.1 [MIT]
     Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-zvariant_utils 4.2.0 [MIT]
+zvariant_utils 4.2.1 [MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Zeeshan Ali Khan <zeeshanak@gnome.org>; turbocooler <turbocooler@cocaine.ninja>
 
 ## Licence texts
@@ -3600,8 +3603,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 15: ACKNOWLEDGEMENTS.md of curve25519-dalek 5.1.0
-Shared (apart from copyright lines) by: curve25519-dalek 5.1.0
+Text 15: ACKNOWLEDGEMENTS.md of curve25519-dalek 5.1.1
+Shared (apart from copyright lines) by: curve25519-dalek 5.1.1
 ====================================================================================================
 
 # Go ed25519
@@ -3669,12 +3672,14 @@ SOFTWARE.
 ```
 
 ====================================================================================================
-Text 16: LICENSE of curve25519-dalek 5.1.0
-Shared (apart from copyright lines) by: curve25519-dalek 5.1.0, encoding_rs 0.8.44, lebe 0.5.3, subtle 2.6.1
+Text 16: LICENSE of curve25519-dalek 5.1.1
+Shared (apart from copyright lines) by: curve25519-dalek 5.1.1, encoding_rs 0.8.44, lebe 0.5.3, subtle 2.6.1
 ====================================================================================================
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2022-2026 Tony Arcieri. All rights reserved.
+Copyright (c) 2022-2026 Michael Rosenberg. All rights reserved.
 Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
@@ -3989,8 +3994,8 @@ those of the authors and should not be interpreted as representing official
 policies, either expressed or implied, of Dmitry Vyukov.
 
 ====================================================================================================
-Text 27: LICENSE-LUCIDE of gpui-kit-assets 1.0.0
-Shared (apart from copyright lines) by: gpui-kit-assets 1.0.0
+Text 27: LICENSE-LUCIDE of gpui-kit-assets 1.2.0
+Shared (apart from copyright lines) by: gpui-kit-assets 1.2.0
 ====================================================================================================
 
 ISC License
@@ -4038,8 +4043,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ====================================================================================================
-Text 28: assets/icons/copyright.svg of gpui-kit-assets 1.0.0
-Shared (apart from copyright lines) by: gpui-kit-assets 1.0.0
+Text 28: assets/icons/copyright.svg of gpui-kit-assets 1.2.0
+Shared (apart from copyright lines) by: gpui-kit-assets 1.2.0
 ====================================================================================================
 
 <svg
@@ -4492,7 +4497,7 @@ Shared (apart from copyright lines) by: libm 0.2.16
 
 ====================================================================================================
 Text 36: LICENSE-Apache-2.0_WITH_LLVM-exception of linux-raw-sys 0.12.1
-Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.6, rustix-openpty 0.2.0
+Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.7, rustix-openpty 0.2.0
 ====================================================================================================
 
                                  Apache License
@@ -4838,7 +4843,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
 Text 41: src/chad.rs:1 of moxcms 0.8.2
-Shared (apart from copyright lines) by: moxcms 0.8.2, pxfm 0.2.2
+Shared (apart from copyright lines) by: moxcms 0.8.2, pxfm 0.2.5
 ====================================================================================================
 
 // Copyright (c) Radzivon Bartoshyk 2/2025. All rights reserved.
@@ -8334,8 +8339,8 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 71: LICENSE of zruntime 0.2.5
-Shared (apart from copyright lines) by: zruntime 0.2.5
+Text 71: LICENSE of zruntime 0.3.1
+Shared (apart from copyright lines) by: zruntime 0.3.1
 ====================================================================================================
 
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
@@ -8364,15 +8369,16 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 ====================================================================================================
 Text 72: LICENSE of zstd 0.13.6
-Shared (apart from copyright lines) by: zstd 0.13.6, zstd-safe 7.4.2, zstd-sys 2.2.0+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd 0.13.6, zstd-safe 7.4.2, zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 BSD 3-Clause License
@@ -8405,8 +8411,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 73: LICENSE.BSD-2-Clause of zstd-sys 2.2.0+zstd.1.6.0
-Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+Text 73: LICENSE.BSD-2-Clause of zstd-sys 2.2.1+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 The decoders for legacy formats, in zstd/lib/legacy/, include code under the
@@ -8440,8 +8446,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 74: LICENSE.BSD-3-Clause of zstd-sys 2.2.0+zstd.1.6.0
-Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+Text 74: LICENSE.BSD-3-Clause of zstd-sys 2.2.1+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 The auto-generated bindings are under the 3-clause BSD license:
@@ -8478,8 +8484,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 75: zstd/LICENSE of zstd-sys 2.2.0+zstd.1.6.0
-Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+Text 75: zstd/LICENSE of zstd-sys 2.2.1+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 BSD License
@@ -8514,8 +8520,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 76: src/bindings_zdict.rs:1 of zstd-sys 2.2.0+zstd.1.6.0
-Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+Text 76: src/bindings_zdict.rs:1 of zstd-sys 2.2.1+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 This file is auto-generated from the public API of the zstd library.
@@ -8553,8 +8559,8 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ====================================================================================================
-Text 77: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.0+zstd.1.6.0
-Shared (apart from copyright lines) by: zstd-sys 2.2.0+zstd.1.6.0
+Text 77: zstd/lib/legacy/zstd_v01.c:1151 of zstd-sys 2.2.1+zstd.1.6.0
+Shared (apart from copyright lines) by: zstd-sys 2.2.1+zstd.1.6.0
 ====================================================================================================
 
 zstd - standard compression library

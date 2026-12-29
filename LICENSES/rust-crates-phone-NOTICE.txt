@@ -23,35 +23,35 @@ heading, and their copyright lines are in the list.
 
 adler2 2.0.1 [0BSD OR MIT OR Apache-2.0]
     Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
-allocator-api2 0.2.21 [MIT OR Apache-2.0]
+allocator-api2 0.2.22 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Zakarum <zaq.dev@icloud.com>
-android_system_properties 0.1.6 [MIT OR Apache-2.0]
+android_system_properties 0.1.7 [MIT OR Apache-2.0]
     Copyright 2016 Nicolas Silva
     Copyright (c) 2013 Nicolas Silva
 anyhow 1.0.105 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-arc-swap 1.9.3 [MIT OR Apache-2.0]
+arc-swap 1.9.5 [MIT OR Apache-2.0]
     Copyright (c) 2017 arc-swap developers
-async-trait 0.1.92 [MIT OR Apache-2.0]
+async-trait 0.1.95 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-autocfg 1.5.1 [Apache-2.0 OR MIT]
+autocfg 1.5.2 [Apache-2.0 OR MIT]
     Copyright (c) 2018 Josh Stone
 base64 0.22.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 Alice Maz
-bitflags 2.13.2 [MIT OR Apache-2.0]
+bitflags 2.13.3 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 block-buffer 0.10.4 [MIT OR Apache-2.0]
     Copyright (c) 2018-2019 The RustCrypto Project Developers
-bytes 1.12.1 [MIT]
+bytes 1.12.2 [MIT]
     Copyright (c) 2018 Carl Lerche
 camino 1.2.6 [MIT OR Apache-2.0]
     Copyright (c) The camino Contributors
-cc 1.11.0 [MIT OR Apache-2.0]
+cc 1.16.0 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
 cfg-if 1.0.5 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
-chrono 0.4.45 [MIT OR Apache-2.0]
+chrono 0.4.46 [MIT OR Apache-2.0]
     Copyright (c) 2014, Kang Seonghoon.
     Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
 chrono-tz 0.10.4 [MIT OR Apache-2.0]
@@ -59,31 +59,31 @@ chrono-tz 0.10.4 [MIT OR Apache-2.0]
     Copyright 2016 Djzin
 cpufeatures 0.2.17 [MIT OR Apache-2.0]
     Copyright (c) 2020-2025 The RustCrypto Project Developers
-crc32fast 1.5.4 [MIT OR Apache-2.0]
+crc32fast 1.5.6 [MIT OR Apache-2.0]
     Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
 crypto-common 0.1.7 [MIT OR Apache-2.0]
     Copyright (c) 2021 RustCrypto Developers
-data-encoding 2.11.1 [MIT]
-    Copyright (c) 2015-2020 Julien Cretin
-    Copyright (c) 2017-2020 Google Inc.
+data-encoding 2.12.0 [MIT]
+    Copyright (c) 2015 Julien Cretin
+    Copyright (c) 2017 Google Inc.
 digest 0.10.7 [MIT OR Apache-2.0]
     Copyright (c) 2017 Artyom Pavlov
 displaydoc 0.2.7 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Jane Lusby <jlusby@yaah.dev>
 equivalent 1.0.3 [Apache-2.0 OR MIT]
     Copyright (c) 2016--2023
-errno 0.3.14 [MIT OR Apache-2.0]
+errno 0.3.15 [MIT OR Apache-2.0]
     Copyright (c) 2014 Chris Wong
     Copyright 2015 The Rust Project Developers. See the COPYRIGHT
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 fastrand 2.5.0 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Stjepan Glavina <stjepang@gmail.com>
-find-msvc-tools 0.1.15 [MIT OR Apache-2.0]
+find-msvc-tools 0.1.18 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
     Copyright © 2017 winapi-rs developers
     Copyright 2015 The Rust Project Developers. See the COPYRIGHT
     Copyright © 2015-2017 winapi-rs developers
-flate2 1.1.10 [MIT OR Apache-2.0]
+flate2 1.2.0 [MIT OR Apache-2.0]
     Copyright (c) 2014-2026 Alex Crichton
     Copyright 2013 The Rust Project Developers. See the COPYRIGHT
 foldhash 0.2.0 [Zlib]
@@ -126,16 +126,16 @@ getrandom 0.2.17 [MIT OR Apache-2.0]
 getrandom 0.3.4 [MIT OR Apache-2.0]
     Copyright (c) 2018-2025 The rust-random Project Developers
     Copyright (c) 2014 The Rust Project Developers
-getrandom 0.4.3 [MIT OR Apache-2.0]
+getrandom 0.4.4 [MIT OR Apache-2.0]
     Copyright (c) 2018-2026 The rust-random Project Developers
     Copyright (c) 2014 The Rust Project Developers
 hashbrown 0.16.1 [MIT OR Apache-2.0]
     Copyright (c) 2016 Amanieu d'Antras
-hashbrown 0.17.1 [MIT OR Apache-2.0]
+hashbrown 0.17.2 [MIT OR Apache-2.0]
     Copyright (c) 2016 Amanieu d'Antras
 heck 0.5.0 [MIT OR Apache-2.0]
     Copyright (c) 2015 The Rust Project Developers
-http 1.5.0 [MIT OR Apache-2.0]
+http 1.6.0 [MIT OR Apache-2.0]
     Copyright 2017 http-rs authors
     Copyright (c) 2017 http-rs authors
 httparse 1.10.1 [MIT OR Apache-2.0]
@@ -184,11 +184,11 @@ idna 1.1.0 [MIT OR Apache-2.0]
     Copyright 2013 The rust-url developers.
 idna_adapter 1.2.2 [Apache-2.0 OR MIT]
     Copyright (c) The rust-url developers
-indexmap 2.14.2 [Apache-2.0 OR MIT]
+indexmap 2.15.0 [Apache-2.0 OR MIT]
     Copyright (c) 2016--2017
-itoa 1.0.18 [MIT OR Apache-2.0]
+itoa 1.0.19 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-libc 0.2.191 [MIT OR Apache-2.0]
+libc 0.2.192 [MIT OR Apache-2.0]
     Copyright (c) The Rust Project Developers
 linux-raw-sys 0.12.1 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>
@@ -199,7 +199,7 @@ log 0.4.35 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2015 The Rust Project Developers. See the COPYRIGHT
     Copyright 2014-2015 The Rust Project Developers. See the COPYRIGHT
-memchr 2.8.3 [Unlicense OR MIT]
+memchr 2.8.4 [Unlicense OR MIT]
     Copyright (c) 2015 Andrew Gallant
 miniz_oxide 0.9.1 [MIT OR Zlib OR Apache-2.0]
     Copyright 2013-2014 RAD Game Tools and Valve Software
@@ -207,7 +207,7 @@ miniz_oxide 0.9.1 [MIT OR Zlib OR Apache-2.0]
     Copyright (c) 2017 Frommi
     Copyright (c) 2017-2024 oyvindln
     Copyright (c) 2020 Frommi
-mio 1.2.4 [MIT]
+mio 1.2.6 [MIT]
     Copyright (c) 2014 Carl Lerche and other MIO contributors
 num-traits 0.2.19 [MIT OR Apache-2.0]
     Copyright (c) 2014 The Rust Project Developers
@@ -221,7 +221,7 @@ phf 0.12.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 phf_shared 0.12.1 [MIT]
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-pin-project-lite 0.2.17 [Apache-2.0 OR MIT]
+pin-project-lite 0.2.19 [Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
 potential_utf 0.1.6 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
@@ -229,7 +229,7 @@ potential_utf 0.1.6 [Unicode-3.0]
 ppv-lite86 0.2.21 [MIT OR Apache-2.0]
     Copyright 2019 The CryptoCorrosion Contributors
     Copyright (c) 2019 The CryptoCorrosion Contributors
-proc-macro2 1.0.107 [MIT OR Apache-2.0]
+proc-macro2 1.0.113 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
 quote 1.0.47 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
@@ -332,7 +332,7 @@ ring 0.17.14 [Apache-2.0 AND ISC]
     Copyright 2016-2023 Brian Smith.
     Copyright 2023 Brian Smith.
     Copyright 2022 Brian Smith.
-rustix 1.1.5 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
+rustix 1.1.7 [Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Dan Gohman <dev@sunfishcode.online>; Jakub Konka <kubkon@jakubkonka.com>
 rustls 0.23.49 [Apache-2.0 OR ISC OR MIT]
     Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
@@ -349,15 +349,15 @@ rustls-webpki 0.103.17 [ISC]
     Copyright 2022 Rafael Fernández López.
 rustversion 1.0.23 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-serde 1.0.229 [MIT OR Apache-2.0]
+serde 1.0.230 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
-serde_core 1.0.229 [MIT OR Apache-2.0]
+serde_core 1.0.230 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
-serde_derive 1.0.229 [MIT OR Apache-2.0]
+serde_derive 1.0.230 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
 serde_json 1.0.157 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files; no authors listed)
-serde_spanned 1.1.2 [MIT OR Apache-2.0]
+serde_spanned 1.1.3 [MIT OR Apache-2.0]
     Copyright (c) Individual contributors
 sha1 0.10.7 [MIT OR Apache-2.0]
     Copyright (c) 2006-2009 Graydon Hoare
@@ -372,16 +372,16 @@ shlex 2.0.1 [MIT OR Apache-2.0]
     Copyright (c) 2015 Nicholas Allegra (comex).
 simd-adler32 0.3.10 [MIT]
     Copyright (c) [2021] [Marvin Countryman]
-siphasher 1.0.4 [MIT OR Apache-2.0]
+siphasher 1.0.6 [MIT OR Apache-2.0]
     Copyright 2012-2016 The Rust Project Developers.
     Copyright 2016-2026 Frank Denis.
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
     Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 slab 0.4.12 [MIT]
     Copyright (c) 2019 Carl Lerche
-smallvec 1.16.4 [MIT OR Apache-2.0]
+smallvec 1.16.7 [MIT OR Apache-2.0]
     Copyright (c) 2018 The Servo Project Developers
-socket2 0.6.5 [MIT OR Apache-2.0]
+socket2 0.6.7 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
     Copyright 2015 The Rust Project Developers.
 stable_deref_trait 1.2.1 [MIT OR Apache-2.0]
@@ -395,23 +395,23 @@ subtle 2.6.1 [BSD-3-Clause]
     Copyright (c) 2016-2018 isis lovecruft, Henry de Valence
 syn 2.0.119 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-syn 3.0.9 [MIT OR Apache-2.0]
+syn 3.0.12 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 synstructure 0.14.0 [MIT]
     Copyright 2016 Nika Layzell
 tempfile 3.27.0 [MIT OR Apache-2.0]
     Copyright (c) 2015 Steven Allen
     Copyright 2015 The Rust Project Developers.
-thiserror 2.0.21 [MIT OR Apache-2.0]
+thiserror 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-thiserror-impl 2.0.21 [MIT OR Apache-2.0]
+thiserror-impl 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 tinystr 0.8.5 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
 tinyvec 1.13.3 [Zlib OR Apache-2.0 OR MIT]
     Copyright (c) 2019 Daniel "Lokathor" Gee.
-tokio 1.54.1 [MIT]
+tokio 1.55.1 [MIT]
     Copyright (c) Tokio Contributors
 tokio-macros 2.7.2 [MIT]
     Copyright (c) 2019 Yoshua Wuyts
@@ -424,12 +424,12 @@ tokio-tungstenite 0.28.0 [MIT]
     Copyright (c) 2017 Alexey Galakhov
 tokio-util 0.7.20 [MIT]
     Copyright (c) Tokio Contributors
-toml 1.2.0+spec-1.1.0 [MIT OR Apache-2.0]
+toml 1.2.3+spec-1.1.0 [MIT OR Apache-2.0]
     Copyright (c) Individual contributors
     Copyright 2017 Serde Developers
-toml_datetime 1.1.2+spec-1.1.0 [MIT OR Apache-2.0]
+toml_datetime 1.1.3+spec-1.1.0 [MIT OR Apache-2.0]
     Copyright (c) Individual contributors
-toml_parser 1.1.5+spec-1.1.0 [MIT OR Apache-2.0]
+toml_parser 1.1.7+spec-1.1.0 [MIT OR Apache-2.0]
     Copyright (c) Individual contributors
 toml_writer 1.2.0+spec-1.1.0 [MIT OR Apache-2.0]
     Copyright (c) Individual contributors
@@ -449,7 +449,7 @@ unicode-normalization 0.1.26 [(MIT OR Apache-2.0) AND Unicode-3.0]
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
     Copyright 2019 The Rust Project Developers. See the COPYRIGHT
     Copyright 2012-2018 The Rust Project Developers. See the COPYRIGHT
-unicode-segmentation 1.13.3 [MIT OR Apache-2.0]
+unicode-segmentation 1.14.0 [MIT OR Apache-2.0]
     Copyright (c) 2015 The Rust Project Developers
     Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT
     Copyright 2012-2015 The Rust Project Developers. See the COPYRIGHT
@@ -482,12 +482,11 @@ utf8_iter 1.1.0 [Apache-2.0 OR MIT]
     Copyright Mozilla Foundation
 utf_types 1.0.0 [Apache-2.0 OR MIT]
     Copyright Mozilla Foundation
-uuid 1.29.0 [Apache-2.0 OR MIT]
+uuid 1.30.0 [Apache-2.0 OR MIT]
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
     Copyright 2013-2014 The Rust Project Developers.
     Copyright 2018 The Uuid Project Developers.
-    Copyright (c) 2018-2024 The rust-random Project Developers
 version_check 0.9.5 [MIT/Apache-2.0]
     Copyright (c) 2017-2018 Sergio Benitez
 winnow 1.0.5 [MIT]
@@ -503,7 +502,7 @@ yoke 0.8.4 [Unicode-3.0]
 yoke-derive 0.8.4 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
-zerocopy 0.8.63 [BSD-2-Clause OR Apache-2.0 OR MIT]
+zerocopy 0.8.66 [BSD-2-Clause OR Apache-2.0 OR MIT]
     Copyright 2023 The Fuchsia Authors
     Copyright 2019 The Fuchsia Authors.
     Copyright 2024 The Fuchsia Authors
@@ -534,8 +533,8 @@ zmij 1.0.23 [MIT]
 ## Licence texts
 
 ====================================================================================================
-Text 1: LICENSE.txt of chrono 0.4.45
-Shared (apart from copyright lines) by: chrono 0.4.45
+Text 1: LICENSE.txt of chrono 0.4.46
+Shared (apart from copyright lines) by: chrono 0.4.46
 ====================================================================================================
 
 Rust-chrono is dual-licensed under The MIT License [1] and
@@ -1133,7 +1132,7 @@ ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation a
 
 ====================================================================================================
 Text 7: LICENSE-Apache-2.0_WITH_LLVM-exception of linux-raw-sys 0.12.1
-Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.5
+Shared (apart from copyright lines) by: linux-raw-sys 0.12.1, rustix 1.1.7
 ====================================================================================================
 
                                  Apache License

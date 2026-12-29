@@ -179,7 +179,7 @@ base64ct 1.8.3 [Apache-2.0 OR MIT]
     Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com).
 bytes 1.12.2 [MIT]
     Copyright (c) 2018 Carl Lerche
-cc 1.15.0 [MIT OR Apache-2.0]
+cc 1.16.0 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
 cfg-if 1.0.5 [MIT OR Apache-2.0]
     Copyright (c) 2014 Alex Crichton
@@ -195,11 +195,13 @@ cpufeatures 0.3.2 [MIT OR Apache-2.0]
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 crc32fast 1.5.6 [MIT OR Apache-2.0]
     Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
-curve25519-dalek 5.1.0 [BSD-3-Clause]
+curve25519-dalek 5.1.1 [BSD-3-Clause]
     Copyright (c) 2012 The Go Authors. All rights reserved.
     Copyright (c) 2019 Bas Westerbaan
     Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
     Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+    Copyright (c) 2022-2026 Tony Arcieri. All rights reserved.
+    Copyright (c) 2022-2026 Michael Rosenberg. All rights reserved.
     Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
     Copyright (c) 2016-2021 isis lovecruft
     Copyright (c) 2016-2019 Henry de Valence
@@ -232,7 +234,7 @@ find-msvc-tools 0.1.18 [MIT OR Apache-2.0]
     Copyright © 2015-2017 winapi-rs developers
 flagset 0.4.7 [Apache-2.0]
     Copyright 2019 Red Hat, Inc.
-flate2 1.1.11 [MIT OR Apache-2.0]
+flate2 1.2.0 [MIT OR Apache-2.0]
     Copyright (c) 2014-2026 Alex Crichton
     Copyright 2013 The Rust Project Developers. See the COPYRIGHT
 form_urlencoded 1.2.3 [MIT OR Apache-2.0]
@@ -332,7 +334,7 @@ pkg-config 0.3.34 [MIT OR Apache-2.0]
 potential_utf 0.1.6 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
     Copyright © 2020-2024 Unicode, Inc.
-proc-macro2 1.0.107 [MIT OR Apache-2.0]
+proc-macro2 1.0.113 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com>
 quote 1.0.47 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
@@ -478,15 +480,15 @@ subtle 2.6.1 [BSD-3-Clause]
     Copyright (c) 2016-2018 isis lovecruft, Henry de Valence
 syn 2.0.119 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-syn 3.0.10 [MIT OR Apache-2.0]
+syn 3.0.12 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 synstructure 0.14.0 [MIT]
     Copyright 2016 Nika Layzell
 tar 0.4.47 [MIT OR Apache-2.0]
     Copyright (c) The tar-rs Project Contributors
-thiserror 2.0.24 [MIT OR Apache-2.0]
+thiserror 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
-thiserror-impl 2.0.24 [MIT OR Apache-2.0]
+thiserror-impl 2.0.27 [MIT OR Apache-2.0]
     (no copyright line in its licence or attribution files or in the comments of its source files) authors: David Tolnay <dtolnay@gmail.com>
 tinystr 0.8.5 [Unicode-3.0]
     COPYRIGHT AND PERMISSION NOTICE
@@ -512,9 +514,9 @@ untrusted 0.7.1 [ISC]
 untrusted 0.9.0 [ISC]
     Copyright 2015-2016 Brian Smith.
     Copyright 2015-2021 Brian Smith.
-ureq 3.6.0 [MIT OR Apache-2.0]
+ureq 3.6.1 [MIT OR Apache-2.0]
     Copyright (c) 2019 Martin Algesten
-ureq-proto 0.7.2 [MIT OR Apache-2.0]
+ureq-proto 0.7.3 [MIT OR Apache-2.0]
     Copyright 2022 Martin Algesten
 url 2.5.9 [MIT OR Apache-2.0]
     Copyright (c) 2013-2025 The rust-url developers
@@ -1276,8 +1278,8 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ====================================================================================================
-Text 7: ACKNOWLEDGEMENTS.md of curve25519-dalek 5.1.0
-Shared (apart from copyright lines) by: curve25519-dalek 5.1.0
+Text 7: ACKNOWLEDGEMENTS.md of curve25519-dalek 5.1.1
+Shared (apart from copyright lines) by: curve25519-dalek 5.1.1
 ====================================================================================================
 
 # Go ed25519
@@ -1345,12 +1347,14 @@ SOFTWARE.
 ```
 
 ====================================================================================================
-Text 8: LICENSE of curve25519-dalek 5.1.0
-Shared (apart from copyright lines) by: curve25519-dalek 5.1.0, subtle 2.6.1
+Text 8: LICENSE of curve25519-dalek 5.1.1
+Shared (apart from copyright lines) by: curve25519-dalek 5.1.1, subtle 2.6.1
 ====================================================================================================
 
 Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
 Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2022-2026 Tony Arcieri. All rights reserved.
+Copyright (c) 2022-2026 Michael Rosenberg. All rights reserved.
 Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
