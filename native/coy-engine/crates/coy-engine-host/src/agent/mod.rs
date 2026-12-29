@@ -16,6 +16,13 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use url::Url;
 
+pub const SHARE: &str = "host/browser/page/share";
+pub const UNSHARE: &str = "host/browser/page/unshare";
+
+pub fn serves(agent_only: bool) -> &'static [&'static str] {
+    if agent_only { &SERVES[..SERVES.len() - 2] } else { SERVES }
+}
+
 pub const SERVES: &[&str] = &[
     ATTACH,
     "host/browser/pages/close",
@@ -33,6 +40,8 @@ pub const SERVES: &[&str] = &[
     "host/browser/ref/mint",
     "host/browser/input/batch",
     "host/browser/screenshot",
+    SHARE,
+    UNSHARE,
 ];
 pub const SIZE: Size = Size { width: 1280, height: 800, scale: 1. };
 const TICK: Duration = Duration::from_millis(20);
@@ -72,6 +81,7 @@ pub struct View<'a, P> {
 
 #[derive(Default)]
 pub struct Agent {
+    pub origin: Option<String>,
     pub size: Size,
     pub facts: Value,
     seq: u64,
@@ -92,6 +102,7 @@ pub struct Agent {
     control: VecDeque<Work>,
     serial: u64,
     console: u64,
+    working: Option<(bool, Instant)>,
 }
 
 struct Work {
@@ -149,6 +160,18 @@ impl Agent {
     }
     pub(crate) fn begin(&mut self, id: Value, method: &str, p: Value) -> Result<(), Refusal> {
         let w = Work::new(id, method, p);
+        if let Some(origin) = &self.origin {
+            match w.method.as_str() {
+                "pages/close" => return Err(Refusal::new(-32011, "only the person can close a shared tab")),
+                "page/eval" | "ref/call" if w.p["asset"].as_str().is_none_or(str::is_empty) => {
+                    return Err(Refusal::new(-32011, "only built-in actions can run in a shared tab"));
+                }
+                "page/navigate" if w.p["kind"] == "url" && !same_origin(&w.p["url"], origin) => {
+                    return Err(Refusal::new(-32011, "a shared tab cannot be sent to another site"));
+                }
+                _ => {}
+            }
+        }
         if self.queue.len() + self.control.len() >= QUEUE {
             return Err(Refusal::failed("the page request queue is full"));
         }
@@ -164,6 +187,14 @@ impl Agent {
         self.control.retain(|w| w.id != *id);
         if let Some(at) = self.running.iter().position(|w| w.id == *id) {
             self.running.remove(at).batch.release(page, tell);
+        }
+        if !self.busy() {
+            self.rest(page);
+        }
+    }
+    pub fn rest(&mut self, page: &mut impl Page) {
+        if self.working.take().is_some() {
+            page.working(false, false);
         }
     }
     pub fn close(&mut self, core: &mut Core) {
@@ -183,6 +214,11 @@ impl Agent {
                 .all(|active| w.reads() && active.reads() && (active.method != w.method || !matches!(w.method.as_str(), "snapshot" | "screenshot")))
     }
     pub fn due(&self) -> Option<Instant> {
+        if let Some((_, until)) = self.working
+            && until > Instant::now()
+        {
+            return Some(until);
+        }
         let front = self.queue.front().map(|w| if self.ready(w) { w.start } else { w.start + WAIT });
         [front, self.control.front().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
             .into_iter()
@@ -192,6 +228,19 @@ impl Agent {
     }
     pub fn turn(&mut self, v: &mut View<'_, impl Page>) -> Vec<(Value, Reply)> {
         let now = Instant::now();
+        if self.origin.is_some() && self.busy() {
+            let input = self.running.iter().chain(self.queue.front()).any(|w| w.method == "input/batch");
+            if self.working.is_none_or(|(was, _)| was != input) {
+                v.page.working(true, input);
+                // The compositor needs a turn to put a hidden page back in the hit-test tree.
+                let wait = if self.facts["visible"] == false { Duration::from_millis(80) } else { Duration::ZERO };
+                self.working = Some((input, now + wait));
+            }
+            if self.working.is_some_and(|(_, until)| now < until) {
+                return Vec::new();
+            }
+        }
+        v.tell.sending(true);
         if let Some((_, reason)) = self.hold.take_if(|(at, _)| *at <= now) {
             self.notify_user(reason, false, None);
         }
@@ -250,6 +299,10 @@ impl Agent {
             }
             replies.push((w.id, reply));
         }
+        v.tell.sending(false);
+        if !self.busy() {
+            self.rest(v.page);
+        }
         replies
     }
     fn with_facts(&self, reply: Reply) -> Reply {
@@ -282,7 +335,7 @@ impl Agent {
         }
     }
     fn ask(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, request: Value) -> Progress {
-        self.serial += 1;
+        self.serial = v.tell.serial();
         w.waiting = Some(self.serial);
         w.sent_in = self.facts["documentId"].clone();
         w.next = w.end;
@@ -401,4 +454,11 @@ impl Agent {
             }
         }
     }
+}
+
+pub fn same_origin(address: &Value, origin: &str) -> bool {
+    address
+        .as_str()
+        .and_then(|text| Url::parse(text).ok())
+        .is_some_and(|url| matches!(url.scheme(), "http" | "https") && url.origin().ascii_serialization() == origin)
 }

@@ -790,3 +790,27 @@ test('a label still protects input between requests', async () => {
     field.dispatchEvent(new Event('input')); field.remove()`);
   assert.equal(await ok({ do: 'evaluate', text: '"438217"' }), '[REDACTED]');
 });
+
+test('a late share protects existing fields, forgets them on disposal and restores the console', async () => {
+  await load('<input type=password><p></p>');
+  await js(`document.querySelector('input').value = 'before-sharing';
+    window.before = console.log;
+    window.startShare = () => (${script})({events:true, evaluate:false});
+    window.ask = startShare();`);
+  const first = await snapshot();
+  assert.equal(first.payload.elements[0].filled, true);
+  assert.equal((await ok({ do: 'masks' })).rects[0].kind, 'field');
+  await js(`document.querySelector('p').textContent = document.querySelector('input').value;
+    document.querySelector('input').remove(); console.log('before-sharing')`);
+  const result = await answer({ do: 'read', kind: 'text' });
+  assert.equal(result.ok.payload.text, '[REDACTED]');
+  assert.equal(result.events[0].text, '[REDACTED]');
+  await js('window.old = ask; ask.dispose(); ask.dispose()');
+  assert.equal(await js('console.log === before'), true);
+  assert.equal((await answer({ do: 'snapshot' })).no, 'gone');
+  await js('window.ask = startShare()');
+  assert.equal((await read()).payload.text, 'before-sharing');
+  assert.equal((await answer({ do: 'call', snapshotId: first.snapshotId, ref: 'e1', name: 'connected' })).no, 'staleSnapshot');
+  await js('window.replacement = console.log = () => {}; ask.dispose()');
+  assert.equal(await js('console.log === replacement'), true);
+});

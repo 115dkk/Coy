@@ -82,7 +82,16 @@ pub(crate) struct Host<E: Engine> {
     turned: Instant,
 }
 
+#[derive(PartialEq, Eq)]
+enum Owner {
+    Person,
+    Agent,
+}
+
 struct Held<P> {
+    owner: Owner,
+    zoom: u16,
+    size: Size,
     agent: Option<Agent>,
     shows: Shows,
     page: P,
@@ -187,7 +196,7 @@ impl<E: Engine> Host<E> {
                 // Expire the invitation, not the agent's page.
                 held.link = None;
                 held.until = None;
-                held.agent.is_some()
+                held.owner == Owner::Agent
             });
             // For a desktop that forgets to ring.
             for held in self.pages.values_mut().filter(|held| held.shown() && held.beat <= now) {
@@ -217,6 +226,7 @@ impl<E: Engine> Host<E> {
         let mut pending = BTreeSet::new();
         for held in self.pages.values_mut() {
             held.pass_on();
+            held.unshare(&mut self.core, Some("closed"));
             if let Some(agent) = &mut held.agent {
                 agent.flush(&mut self.core);
                 agent.close(&mut self.core);
@@ -269,16 +279,27 @@ impl<E: Engine> Host<E> {
                 if method == ATTACH {
                     let answer = self.attach(params);
                     self.core.answer(&id, answer);
-                } else if !agent::SERVES.contains(&method.as_str()) {
+                } else if !agent::serves(self.kind.agent()).contains(&method.as_str()) {
                     self.core.answer(&id, Err(Refusal::new(METHOD_NOT_FOUND, "not supported yet")));
                 } else {
                     let page = params["pageId"].as_str().unwrap_or_default();
-                    let Some(held) = self.pages.get_mut(page).filter(|held| held.agent.is_some()) else {
+                    if method == agent::UNSHARE {
+                        if let Some(held) = self.pages.get_mut(page) {
+                            held.unshare(&mut self.core, None);
+                        }
+                        return self.core.answer(&id, Ok(json!({})));
+                    }
+                    let Some(held) = self.pages.get_mut(page) else {
                         return self.core.answer(&id, Err(Refusal::gone()));
                     };
                     held.pass_on();
-                    let agent = held.agent.as_mut().expect("agent page");
-                    if method == "host/browser/pages/close" {
+                    held.check_share(&mut self.core);
+                    if method == agent::SHARE {
+                        let result = held.share(page, params["origin"].as_str().unwrap_or_default());
+                        return self.core.answer(&id, result);
+                    }
+                    let Some(agent) = held.agent.as_mut() else { return self.core.answer(&id, Err(Refusal::gone())) };
+                    if method == "host/browser/pages/close" && held.owner == Owner::Agent {
                         agent.close(&mut self.core);
                         self.pages.remove(page);
                         self.core.answer(&id, Ok(json!({"closed":true})));
@@ -293,8 +314,14 @@ impl<E: Engine> Host<E> {
                 };
                 match heard {
                     Heard::Attached => held.greet(&page, &self.limits),
-                    Heard::Said(ToEngine::Close) if held.agent.is_none() => drop(self.pages.remove(&page)),
-                    Heard::Said(ToEngine::Close) | Heard::Ended(_) => held.detach(&self.limits),
+                    Heard::Said(ToEngine::Close) if held.owner == Owner::Person => {
+                        held.unshare(&mut self.core, Some("closed"));
+                        self.pages.remove(&page);
+                    }
+                    Heard::Said(ToEngine::Close) | Heard::Ended(_) => {
+                        held.unshare(&mut self.core, Some("closed"));
+                        held.detach(&self.limits);
+                    }
                     Heard::Said(ToEngine::Input { sent }) => held.take_input(Some(sent), &self.limits),
                     Heard::Said(message) => held.obey(message),
                 }
@@ -343,6 +370,7 @@ impl<E: Engine> Host<E> {
         let until = link.as_ref().map(|_| Instant::now() + self.limits.alone);
         if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
             // Whoever comes last has the page. The link before it closes as it is dropped.
+            held.unshare(&mut self.core, Some("closed"));
             held.detach(&self.limits);
             (held.link, held.number, held.until) = (link, number, until);
             return Ok(answer);
@@ -350,7 +378,7 @@ impl<E: Engine> Host<E> {
         let url = Url::parse(&asked.url).ok().filter(|url| self.shows.takes(url));
         let url = url.ok_or_else(|| refuse(INVALID_PARAMS, format!("the address is not one of {ours}")))?;
         let limit = if asked.agent { 24 } else { self.limits.pages };
-        if self.pages.values().filter(|held| held.agent.is_some() == asked.agent).count() >= limit {
+        if self.pages.values().filter(|held| (held.owner == Owner::Agent) == asked.agent).count() >= limit {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
@@ -361,6 +389,9 @@ impl<E: Engine> Host<E> {
         tell.facts(|known| known.clone_from(&facts));
         let opened = self.engine.open(&url, tell.clone()).map_err(|error| failed(&error))?;
         let mut held = Held {
+            owner: if asked.agent { Owner::Agent } else { Owner::Person },
+            zoom: 100,
+            size: agent::SIZE,
             agent: asked.agent.then(|| Agent::new(&page, &facts)),
             shows: self.shows,
             page: opened,
@@ -405,18 +436,68 @@ impl<P: Page> Held<P> {
 
     fn detach(&mut self, limits: &Limits) {
         self.link = None;
-        self.until = self.agent.is_none().then(|| Instant::now() + limits.alone);
+        self.until = (self.owner == Owner::Person).then(|| Instant::now() + limits.alone);
         self.leaves();
         self.tell.desktop(false);
         self.visible = false;
-        self.page.visible(self.agent.is_some());
-        self.page.focus(self.agent.is_some());
+        self.page.visible(self.owner == Owner::Agent);
+        self.page.focus(self.owner == Owner::Agent);
         if let Some(agent) = &mut self.agent {
             agent.desktop(false);
         }
     }
 
+    fn share(&mut self, page: &str, origin: &str) -> Result<Value, Refusal> {
+        if self.owner != Owner::Person
+            || !self.attached()
+            || self.broken
+            || self.astray.is_some()
+            || self.agent.is_some()
+            || self.facts.missing.is_some()
+            || !agent::same_origin(&json!(self.facts.url), origin)
+            || !self.tell.share(origin)
+        {
+            return Err(Refusal::new(-32011, "the tab is not available to share at this origin"));
+        }
+        let mut agent = Agent::new(page, &self.facts);
+        agent.origin = Some(origin.into());
+        agent.size = self.size;
+        agent.facts["actor"] = json!("person");
+        agent.update(&self.facts, self.tell.generation());
+        agent.desktop(true);
+        agent.person(&ToEngine::Visible { on: self.visible });
+        agent.person(&ToEngine::Zoom { percent: self.zoom });
+        for dialog in &self.dialogs {
+            agent.message(&ToDesktop::Dialog(dialog.clone()));
+        }
+        self.page.sharing(Some(origin));
+        let result = json!({"facts":agent.facts});
+        self.agent = Some(agent);
+        Ok(result)
+    }
+
+    fn unshare(&mut self, core: &mut Core, reason: Option<&str>) {
+        if self.owner != Owner::Person {
+            return;
+        }
+        let Some(mut agent) = self.agent.take() else { return };
+        agent.rest(&mut self.page);
+        self.page.sharing(None);
+        self.tell.unshare();
+        if let Some(reason) = reason {
+            core.notify(json!({"method":"host/browser/page/shareEnded","params":{"pageId":agent.facts["pageId"],"reason":reason}}));
+        }
+        agent.close(core);
+    }
+
+    fn check_share(&mut self, core: &mut Core) {
+        if self.tell.left() {
+            self.unshare(core, Some("left"));
+        }
+    }
+
     fn drive(&mut self, core: &mut Core) {
+        self.check_share(core);
         let Some(agent) = &mut self.agent else { return };
         let answer = agent.turn(&mut agent::View {
             page: &mut self.page,
@@ -426,6 +507,13 @@ impl<P: Page> Held<P> {
             shows: self.shows,
             blocked: self.astray.is_some() || self.broken,
         });
+        if self.tell.left() {
+            self.unshare(core, Some("left"));
+            for (id, _) in answer {
+                core.answer(&id, Err(Refusal::gone()));
+            }
+            return;
+        }
         agent.flush(core);
         for id in std::mem::take(&mut agent.gone) {
             self.say(&ToDesktop::DialogGone { id });
@@ -473,7 +561,7 @@ impl<P: Page> Held<P> {
         if self.visible != on {
             self.visible = on;
             self.tell.desktop(on);
-            self.page.visible(on || self.agent.is_some());
+            self.page.visible(on || self.owner == Owner::Agent);
         }
     }
 
@@ -561,7 +649,10 @@ impl<P: Page> Held<P> {
                     self.page.scroll_to(x.max(0.), y.max(0.));
                 }
             }
-            ToEngine::Zoom { percent } => self.page.zoom(percent.clamp(*SIZES.start(), *SIZES.end())),
+            ToEngine::Zoom { percent } => {
+                self.zoom = percent.clamp(*SIZES.start(), *SIZES.end());
+                self.page.zoom(self.zoom);
+            }
             // Not for the page.
             ToEngine::Input { .. } | ToEngine::Close | ToEngine::Hello { .. } | ToEngine::Unknown => {}
         }
@@ -585,6 +676,7 @@ impl<P: Page> Held<P> {
                 if let Some(agent) = &mut self.agent {
                     agent.size = size;
                 }
+                self.size = size;
                 self.page.resize(size);
             } else if matches!(event, InputEvent::DialogEdit { .. }) {
                 if let Some(agent) = &mut self.agent {

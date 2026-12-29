@@ -111,6 +111,7 @@ export class CoyPageChild extends JSWindowActorChild {
         if (this.top) this.icon();
         return this.extent();
       case 'pagehide':
+        this.dispose();
         this.iconRequest?.cancel(Cr.NS_BINDING_ABORTED);
         this.iconRequest = null;
         this.lastIcon = null;
@@ -179,8 +180,24 @@ export class CoyPageChild extends JSWindowActorChild {
     }
   }
 
+  dispose() {
+    if (!this.sandbox) return;
+    try { this.agent?.dispose(); } finally {
+      Cu.nukeSandbox(this.sandbox);
+      this.sandbox = this.agent = null;
+    }
+  }
+
+  didDestroy() { this.dispose(); }
+
   receiveMessage({ name, data }) {
-    if (name === 'ask' && this.top) {
+    if (name === 'unshare') return this.dispose();
+    if ((name === 'ask' || name === 'share') && this.top) {
+      if (data.origin && (this.document.nodePrincipal.originNoSuffix !== data.origin || !/^https?:/.test(this.document.documentURI))) {
+        this.dispose();
+        return null;
+      }
+      if (name === 'share') this.dispose();
       if (!this.agent) {
         // Use the window's principal, never the actor's. The page has no reference to the sandbox.
         const win = this.contentWindow;
@@ -189,9 +206,10 @@ export class CoyPageChild extends JSWindowActorChild {
         const make = Services.scriptloader.loadSubScriptWithOptions('resource://coy/actors/page-agent.js', {
           target: sandbox, wantReturnValue: true,
         });
-        this.agent = make(Cu.cloneInto({ evaluate: true, events: true, web: data.web }, sandbox));
+        if (data.origin) this.sandbox = sandbox;
+        this.agent = make(Cu.cloneInto({ evaluate: !data.origin, events: true, web: data.web }, sandbox));
       }
-      return this.agent(data.text);
+      return name === 'share' ? true : this.agent(data.text);
     }
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;

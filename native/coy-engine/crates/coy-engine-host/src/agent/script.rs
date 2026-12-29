@@ -13,6 +13,7 @@ pub struct Ask {
 }
 
 pub(crate) struct Script {
+    pub origin: Option<String>,
     name: String,
     secret: String,
     web: bool,
@@ -20,7 +21,7 @@ pub(crate) struct Script {
 impl Script {
     pub fn new(web: bool) -> Result<Self, EngineError> {
         let key = || random().map_err(|_| EngineError("could not name the page agent".into()));
-        Ok(Self { name: key()?, secret: key()?, web })
+        Ok(Self { origin: None, name: key()?, secret: key()?, web })
     }
     pub fn install(&self) -> String {
         // Do not put the secret in the installed function's source: Function.prototype.toString can read it.
@@ -31,9 +32,41 @@ impl Script {
             self.name, self.secret, self.web
         )
     }
+    pub fn start(&self) -> String {
+        // Each share has its own key. A saved entry point must lose its agent as well as its place on the window.
+        format!(
+            r#"(() => {{
+          if (this !== this.top || this.location.origin !== {origin} || this['{name}']) return;
+          let agent = {SOURCE}({{evaluate:false,events:true,web:{web}}});
+          const end = () => {{
+            const old = agent;
+            agent = null;
+            delete this['{name}'];
+            this.removeEventListener('pagehide', end, true);
+            old?.dispose();
+          }};
+          const entry = (key, text) => key !== secret ? undefined : text === null ? end() : agent?.(text);
+          const secret = '{secret}';
+          Object.defineProperty(this, '{name}', {{value: entry, configurable: true}});
+          this.addEventListener('pagehide', end, true);
+        }})()"#,
+            origin = json!(self.origin),
+            name = self.name,
+            secret = self.secret,
+            web = self.web
+        )
+    }
+    pub fn end(&self) -> String {
+        format!("this['{}']?.('{}', null)", self.name, self.secret)
+    }
     pub fn ask(&self, request: &Value) -> Ask {
         let text = request.to_string();
-        let servo = format!("this['{}']('{}', {})", self.name, self.secret, json!(text));
+        let mut servo = String::new();
+        if let Some(origin) = &self.origin {
+            // The request can race a navigation after the embedder has checked its WebView.
+            servo = format!("{}; this.location.origin === {} && ", self.start(), json!(origin));
+        }
+        servo.push_str(&format!("this['{}']('{}', {})", self.name, self.secret, json!(text)));
         Ask { servo, text, web: self.web }
     }
 }

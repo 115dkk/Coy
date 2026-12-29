@@ -41,7 +41,15 @@
   const own = bind(Object.prototype.hasOwnProperty);
   const invoke = Reflect.apply;
   const then = bind(window.Promise.prototype.then);
-  const listen = bind(EventTarget.prototype.addEventListener);
+  const add = bind(EventTarget.prototype.addEventListener);
+  const remove = bind(EventTarget.prototype.removeEventListener);
+  const disconnect = MutationObserver && bind(MutationObserver.prototype.disconnect);
+  const cleanup = [];
+  let disposed = false;
+  function listen(target, name, handler, capture = false) {
+    add(target, name, handler, capture);
+    if (!allowed && options?.events) push(cleanup, () => remove(target, name, handler, capture));
+  }
   const dispatch = bind(EventTarget.prototype.dispatchEvent);
   const observe = MutationObserver && bind(MutationObserver.prototype.observe);
   const records = MutationObserver && bind(MutationObserver.prototype.takeRecords);
@@ -335,7 +343,8 @@
     if (!get(marked, el)) return;
     const card = get(cardCodes, el);
     const word = card && test(/^\d{3,4}$/, raw);
-    if (word) rememberValue(el, raw, true);
+    // A field filled before sharing may disappear before the first request, without another input event.
+    if (word || (!allowed && options?.events && raw)) rememberValue(el, raw, !!word);
     protect(raw, word);
     if (el.isContentEditable) protect(el.textContent);
     if (tag(el) === 'select') {
@@ -419,6 +428,7 @@
       if (root !== document) change(state, true);
       observer = MutationObserver ? new MutationObserver((batch) => changes(state, batch)) : {};
       if (observe) observe(observer, root, { subtree: true, attributes: true, attributeOldValue: true, childList: true, characterData: true });
+      if (!allowed && options?.events && disconnect) push(cleanup, () => disconnect(observer));
       put(watchers, root, observer);
       listen(root, 'load', discover, true);
       listen(root, 'focusin', discover, true);
@@ -481,14 +491,14 @@
     return { revision, observation: join(parts, '|') };
   }
   let render = 0;
-  let scheduled = false;
+  let scheduled = null;
+  const cancel = window.cancelAnimationFrame?.bind(window);
   const frame = window.requestAnimationFrame?.bind(window);
   function quiet(page) {
-    if (options?.events && !scheduled && frame) {
-      scheduled = true;
-      frame(() => {
+    if (options?.events && scheduled === null && frame) {
+      scheduled = frame(() => {
         render++;
-        scheduled = false;
+        scheduled = null;
       });
     }
     let pendingFonts = 0;
@@ -1891,7 +1901,7 @@
   let events = [];
   if (options?.events) {
     const log = (kind, text) => {
-      if (events.length < 32 && typeof text === 'string') push(events, { kind, text: cut(text, 1024) });
+      if (!disposed && events.length < 32 && typeof text === 'string') push(events, { kind, text: cut(text, 1024) });
     };
     listen(window, 'error', (event) => log('exception', event.message));
     listen(window, 'unhandledrejection', (event) => log('exception', typeof event.reason === 'string' ? event.reason : 'Unhandled rejection'));
@@ -1900,7 +1910,8 @@
       const original = console?.[kind];
       if (typeof original !== 'function') continue;
       try {
-        console[kind] = (...args) => {
+        const wrapper = (...args) => {
+          if (disposed) return invoke(original, console, args);
           const words = [];
           for (let i = 0; i < min(10, args.length); i++) {
             const item = args[i];
@@ -1909,13 +1920,39 @@
           log(kind === 'warn' ? 'warning' : kind, join(words, ' '));
           return invoke(original, console, args);
         };
+        console[kind] = wrapper;
+        if (!allowed) push(cleanup, () => {
+          if (console[kind] === wrapper) console[kind] = original;
+        });
       } catch {
         // A page may have frozen its console.
       }
     }
   }
-  collect();
-  return function agent(text) {
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    current = '';
+    refs = create(null);
+    recent = [];
+    events = [];
+    if (scheduled !== null) cancel?.(scheduled);
+    while (cleanup.length) {
+      try {
+        pop(cleanup)();
+      } catch {
+        // A frame may no longer have a window.
+      }
+    }
+  }
+  try {
+    collect();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  function agent(text) {
+    if (disposed) return '{"no":"gone","why":"Sharing ended"}';
     try {
       secrets = take(recent);
       credential = false;
@@ -1949,5 +1986,7 @@
     } finally {
       secrets = undefined;
     }
-  };
+  }
+  if (!allowed && options?.events) agent.dispose = dispose;
+  return agent;
 } /* biome-ignore format: The host can append the call directly. */)

@@ -263,6 +263,11 @@ impl Page for Sheet {
             }
             Some("masks") => json!({"rects":[]}),
             Some("quiet") => json!({"render":id,"observation":"one","quietMs":500,"loading":false,"pendingFonts":0,"pendingImages":0,"mutations":1}),
+            Some("read") if state.history[state.at].path() == "/round-trip" => {
+                state.tell.top(None);
+                state.tell.top(Some(&state.history[state.at]));
+                json!({"payload":{"text":"not for this conversation"}})
+            }
             Some("read") => json!({"payload":{"text":"a page"},"truncated":false}),
             Some("evaluate") if req["text"] == "popup" => {
                 state.tell.open(&state.history[state.at]);
@@ -425,6 +430,7 @@ impl State {
     }
 
     fn load(&mut self) {
+        self.tell.top(Some(&self.history[self.at]));
         self.tell.document(true);
         self.loads_until = Some(Instant::now() + LOAD);
         self.place = [0.; 2];

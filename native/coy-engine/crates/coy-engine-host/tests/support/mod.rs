@@ -79,6 +79,10 @@ impl FakeCore {
 
     #[track_caller]
     pub fn take_on(&mut self) {
+        self.claim(true);
+    }
+
+    pub fn claim(&mut self, personal: bool) {
         let hello = self.read();
         // Word for word, as the core's own list has it (native/core/crates/mixdog-app-server/src/server/engine.rs). It takes no other.
         assert_eq!(hello["method"], "initialize");
@@ -90,7 +94,11 @@ impl FakeCore {
         assert_eq!(claim["method"], "host/claim");
         assert_eq!(claim["params"]["hostId"], "engine-7");
         assert_eq!(claim["params"]["serves"][0], ATTACH);
-        assert_eq!(claim["params"]["serves"].as_array().unwrap().len(), 16);
+        let serves = claim["params"]["serves"].as_array().unwrap();
+        assert_eq!(serves.len(), if personal { 18 } else { 16 });
+        for method in ["host/browser/page/share", "host/browser/page/unshare"] {
+            assert_eq!(serves.contains(&json!(method)), personal);
+        }
         self.write(json!({"id": claim["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "host/browser/pages", "params": {"count": 0}}));
     }

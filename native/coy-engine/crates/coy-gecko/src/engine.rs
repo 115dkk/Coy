@@ -257,6 +257,9 @@ impl View {
     fn say(&self, mut message: Value) {
         if let Some(link) = self.link.upgrade() {
             message["page"] = json!(self.id);
+            if self.tell.agent_input() && self.tell.shared_web().is_some() {
+                message["shared"] = json!(true);
+            }
             if link.say(message).is_err() {
                 link.close();
             }
@@ -300,7 +303,7 @@ impl View {
                 self.last.set(number);
                 self.capture.set(capture);
                 let size = self.size.get();
-                if self.visible.get() && (width, height) == (size.width, size.height) {
+                if (self.visible.get() || capture.is_some()) && (width, height) == (size.width, size.height) {
                     self.pending.set(Some(Damage { x, y, width: w, height: h }));
                 } else {
                     self.seen();
@@ -342,7 +345,12 @@ impl View {
                 }
                 *script != id
             }),
-            Body::Document { loaded } => tell.document(loaded),
+            Body::Document { loaded, origin } => {
+                tell.top(origin.and_then(|s| Url::parse(&s).ok()).as_ref());
+                tell.document(loaded);
+            }
+            Body::Left => tell.top(None),
+            Body::Origin { origin } => tell.top(origin.and_then(|s| Url::parse(&s).ok()).as_ref()),
             Body::Told { id, text, error } => tell.told(id, text.ok_or_else(|| error.unwrap_or_else(|| "Gecko did not answer".into()))),
             Body::Failed { why } => tell.failed(&why),
         }
@@ -370,6 +378,12 @@ impl Drop for Tab {
 }
 
 impl Page for Tab {
+    fn sharing(&mut self, origin: Option<&str>) {
+        self.view.say(json!({"type":"share","origin":origin,"web":self.view.tell.shared_web()}));
+    }
+    fn working(&mut self, on: bool, input: bool) {
+        self.view.say(json!({"type":"working","on":on,"input":input}));
+    }
     fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
         let message = json!({"type":"ask","id":id,"page":self.view.id,"text":script.text,"web":script.web});
         let result = self.view.link.upgrade().ok_or_else(|| failed("Gecko is gone")).and_then(|link| link.say(message));

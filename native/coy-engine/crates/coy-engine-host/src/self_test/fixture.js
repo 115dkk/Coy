@@ -95,3 +95,22 @@ if (run === 'agent') {
     if (list.value === 'green') document.querySelector('.corner').style.background = '#29b85c';
   };
 }
+
+if (run === 'share') {
+  const password = document.createElement('input');
+  password.type = 'password';
+  password.style.top = '340px';
+  password.oninput = () => {
+    if (password.value === 'iris') document.title = 'Password ready';
+  };
+  const result = document.createElement('p');
+  result.style = 'position:fixed;left:600px;top:200px';
+  const link = document.createElement('a');
+  link.style = 'position:fixed;left:620px;top:300px';
+  link.href = `http://localhost:${location.port}/?return`;
+  link.textContent = 'Leave';
+  document.body.append(password, result, link);
+  byId('read').onclick = event => {
+    if (event.isTrusted) result.textContent = `clicked ${byId('field').value}`;
+  };
+}
