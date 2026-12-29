@@ -6140,6 +6140,7 @@
     "answer host/browser/page/sync /facts/childSessions/*/url",
     "answer host/browser/page/sync /facts/refusedRequests/*/url",
     "answer host/browser/page/sync /facts/url",
+    "answer host/browser/pages/list /ownSites",
     "answer host/browser/pages/list /pages/*/facts/childSessions/*/url",
     "answer host/browser/pages/list /pages/*/facts/refusedRequests/*/url",
     "answer host/browser/pages/list /pages/*/facts/url",
