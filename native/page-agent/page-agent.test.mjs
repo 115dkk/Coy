@@ -304,8 +304,7 @@ test('an engine without an editor for rich text says so and touches nothing', as
       else assert.equal(answer.error, undefined);
     }
     assert.equal(await js('document.title'), engine === 'plain' ? '' : 'div');
-    for (const name of ['Plain', 'Area'])
-      assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
+    for (const name of ['Plain', 'Area']) assert.equal((await call(s.snapshotId, named(s, name).ref, 'fill-ref', 'new')).value, 'new');
   }
 });
 
