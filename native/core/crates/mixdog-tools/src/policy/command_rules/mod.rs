@@ -134,11 +134,18 @@ impl Lists<'_> {
     }
 
     fn of(&self, shell: Shell) -> &Read {
+        // On Windows a person writes one list for conversations of both shells, and a rule with PowerShell's backtick is none to Bash. What either
+        // shell makes of a rule is forbidden. Allowed is only what this one makes of it.
+        let forbids: &[Shell] = match shell {
+            Shell::Posix | Shell::PowerShell if self.windows => &[Shell::Posix, Shell::PowerShell],
+            _ => std::slice::from_ref(&shell),
+        };
         self.read[shell as usize].get_or_init(|| {
-            let rule = |source: &str| Rule::read(source, self.reading(shell)).ok();
+            let rule = |source: &str, shell: Shell| Rule::read(source, self.reading(shell)).ok();
+            let deny = forbids.iter().flat_map(|shell| self.rules.deny.iter().map(move |entry| (entry, *shell)));
             Read {
-                allow: self.rules.allow.iter().filter_map(|source| rule(source)).collect(),
-                deny: self.rules.deny.iter().filter_map(|entry| Some((rule(&entry.command)?, entry.message.clone()))).collect(),
+                allow: self.rules.allow.iter().filter_map(|source| rule(source, shell)).collect(),
+                deny: deny.filter_map(|(entry, shell)| Some((rule(&entry.command, shell)?, entry.message.clone()))).collect(),
             }
         })
     }

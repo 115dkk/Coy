@@ -43,15 +43,18 @@ const bash = [
   ),
   run('echo first\necho second\nno-such-program', new RegExp(`${third}: no-such-program: command not found`)),
   run('echo first\necho second\n./no/such', new RegExp(`${third}: \\./no/such`)),
+  // Its end is told as long as the turn goes on. Later it would begin a turn of its own.
+  run('sleep 0.2; echo later', /task/i, { background: true }),
   run('pwd; ls', /src[\s\S]*3\.txt/, { cwd: 'src' }),
   run('cd src && ls | tr "\\n" " "', /1\.txt 2\.txt 3\.txt/),
   run(`wc -c <<'END'\n${long}\nEND`, /\b40001\b/),
   run('npm --version', /^\d+\.\d+\.\d+/m),
   run('while :; do sleep 1; done', /^Error[\s\S]*timeout: 1000ms/, { timeout_ms: 1000 }),
-  run('sleep 1; echo later', /task/i, { background: true }),
 ];
 const inWindows = [
   run('./gradlew "a b"; echo "ended with $?"', /got a b[\s\S]*ended with 17/),
+  // Most projects have both, and the script is meant for Bash.
+  run('cd app && ./gradlew "a b"; ./app/gradlew "c d"', /script a b[\s\S]*script c d/),
   run('export PATH="$PWD/bin:$PATH"; coy-tool "a b"; echo "ended with $?"', /got a b[\s\S]*ended with 17/),
   run(
     'ls C:/Windows/System32/drivers/etc | grep -c "^hosts$"; ls /c/Windows/System32/drivers/etc | grep -c "^hosts$"',
@@ -83,11 +86,19 @@ async function check(core) {
   if (!windows) {
     const refused = await core.call('config/setSystemShell', { opId: opId(), input: { command: 'coy-bash' } });
     assert.match(JSON.stringify(refused.error), /not available/);
-    await agent.use(core, await agent.begin(core), 'bash', bash);
+    const before = await agent.begin(core);
+    await agent.use(core, before, 'bash', bash);
+    assert.match(asked.shell, /^Run programs/);
+    const first = asked;
+    await agent.use(core, await agent.begin(core), 'beside it', [run('echo "$0"', /bash/)]);
+    await agent.use(core, before, 'bash again', [run('ls src', /3\.txt/)]);
+    assert.deepEqual(asked, first, 'the front of a conversation has changed');
     return `${bash.length} commands in Bash`;
   }
   const batch = '@echo got %~1\r\n@exit /b 17\r\n';
-  mkdirSync(join(agent.project, 'bin'));
+  for (const folder of ['bin', 'app']) mkdirSync(join(agent.project, folder));
+  writeFileSync(join(agent.project, 'app', 'gradlew'), '#!/bin/sh\necho "script $1"\n');
+  writeFileSync(join(agent.project, 'app', 'gradlew.bat'), batch);
   writeFileSync(join(agent.project, 'gradlew.bat'), batch);
   writeFileSync(join(agent.project, 'bin', 'coy-tool.cmd'), batch);
 

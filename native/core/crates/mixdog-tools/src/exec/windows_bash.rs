@@ -24,9 +24,11 @@ pub(super) async fn prepare(layout: Option<Arc<ShellLayout>>, lane: SpawnIo, can
         .ok_or_else(|| MISSING.to_owned())
 }
 
-/// Bash finds `tool` and `tool.exe`, but no `tool.cmd`. In a variable of its own the script keeps its text and its line numbers.
+/// Bash finds `tool` and `tool.exe`, but no `tool.cmd`. This stands in a variable of its own, so that the script keeps its text and its line
+/// numbers. A path is called by a function of its own ([`lookup`]), and the line is that of the function's caller.
 const LOOKUP: &str = r#"command_not_found_handle() {
-    local name=$1 dir suffix
+    local name=$1 dir suffix line=${BASH_LINENO[0]}
+    [[ ${FUNCNAME[1]} == "$1" ]] && line=${BASH_LINENO[1]}
     shift
     local -a dirs
     case $name in
@@ -41,10 +43,13 @@ const LOOKUP: &str = r#"command_not_found_handle() {
             fi
         done
     done
-    printf 'bash: %s: command not found\n' "$name" >&2
+    printf 'bash: line %s: %s: command not found\n' "$line" "$name" >&2
     return 127
 }
 "#;
+
+/// Windows takes 32,767 characters for a variable.
+const MOST: usize = 24_000;
 
 /// What stands before the program of a command.
 const BEFORE: [&str; 10] = ["if", "then", "elif", "else", "while", "until", "do", "!", "{", "time"];
@@ -54,11 +59,14 @@ const BEFORE: [&str; 10] = ["if", "then", "elif", "else", "while", "until", "do"
 pub(super) fn lookup(command: &str) -> String {
     let mut text = LOOKUP.to_owned();
     let mut seen = std::collections::HashSet::new();
-    for segment in split_segments(&tokenize(&strip_quoted_and_heredoc(command))) {
-        let words = segment.iter().map(|word| word.trim_start_matches(['$', '(', '`']).trim_end_matches([')', '`']));
-        let Some(name) = words.into_iter().find(|word| !word.is_empty() && !BEFORE.contains(word) && !is_assignment(word)) else { continue };
+    // What stands in parentheses is a command as well, and strings are gone from the text by then. So `"$(./run)"` is looked for in the whole.
+    let open = strip_quoted_and_heredoc(command).replace(['(', ')', '`'], ";");
+    let segments = split_segments(&tokenize(&open));
+    let first = segments.iter().filter_map(|words| words.iter().map(String::as_str).find(|word| !BEFORE.contains(word) && !is_assignment(word)));
+    let inside = command.split("$(").skip(1).filter_map(|rest| rest.split(|c: char| c.is_whitespace() || c == ')').next());
+    for name in first.chain(inside) {
         let plain = name.contains('/') && !name.ends_with('/') && name.chars().all(|c| c.is_alphanumeric() || "_./-+:".contains(c));
-        if plain && seen.insert(name.to_owned()) {
+        if plain && text.len() < MOST && seen.insert(name.to_owned()) {
             text.push_str(&format!(
                 "function {name} {{ if [[ -e {name} || -e {name}.exe ]]; then command {name} \"$@\"; else command_not_found_handle {name} \"$@\"; fi; }}\n"
             ));

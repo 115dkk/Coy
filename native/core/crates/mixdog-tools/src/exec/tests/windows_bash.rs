@@ -108,11 +108,22 @@ async fn oversized_utf16_entry_goes_to_a_utf8_file() {
 
 #[test]
 fn windows_rules_read_the_same_line_in_the_chosen_language() {
-    use crate::policy::command_rules::{Reading, check};
+    use crate::policy::command_rules::{Judgement, Reading, check, judge, session_rules};
     let rules = json!({"deny":["npm test"]});
     let verdict = |command| serde_json::to_value(check(r"npm te\st", &rules, Reading::configured(true, command))).unwrap()["verdict"].clone();
     assert_eq!(verdict("coy-bash"), "forbidden");
     assert_eq!(verdict("pwsh"), "neither");
+    // A path of Windows is one to both. A rule in PowerShell's grammar forbids in a conversation with bash too, and allows nothing there.
+    let judged = |line, list: &str, rule| {
+        let (rules, ignored) = session_rules(&json!({ list: [rule] }), Reading::POWERSHELL);
+        assert!(ignored.is_empty(), "{rule}");
+        judge(line, Reading::configured(true, "coy-bash"), &rules).judgement
+    };
+    let path = r"C:\tools\run.exe";
+    for (line, rule, allows) in [("C:/tools/run.exe now", path, true), (r"'C:\tools\run.exe' now", path, true), ("npm test", "npm te`st", false)] {
+        assert!(matches!(judged(line, "deny", rule), Judgement::Forbidden { .. }), "{line}");
+        assert_eq!(judged(line, "allow", rule) == Judgement::Allowed, allows, "{line}");
+    }
 }
 
 #[cfg(windows)]
@@ -160,5 +171,33 @@ fn a_called_path_gets_a_function_and_an_argument_none() {
     };
     assert_eq!(called("cd app && ./gradlew build src/main.rs | tee out/log.txt"), ["./gradlew"]);
     assert_eq!(called("if ! CI=1 ./a/run; then C:/tools/b x/y; fi\nout=$(node_modules/.bin/tsc); ./a/run"), ["./a/run", "C:/tools/b", "node_modules/.bin/tsc"]);
+    assert_eq!(called("echo \"$(./gradlew -v)\"; (cd app; ./b/c); case $x in a) ./d/e;; esac"), ["./b/c", "./d/e", "./gradlew"]);
     assert_eq!(called("cat <<'END' > notes.txt\n./not/run\nEND\necho './nor/this' https://example.com/a; build/"), [""; 0]);
+}
+
+/// In the computer's own Bash, or in the program that `COY_TEST_BASH` names.
+#[cfg(unix)]
+#[test]
+fn the_lookup_finds_a_batch_file_and_names_the_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    std::fs::create_dir(&app).unwrap();
+    for (name, said) in [("run.cmd", "got"), ("both.bat", "batch"), ("both", "script")] {
+        let file = app.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\necho \"{said} $1\"; exit 17\n")).unwrap();
+        std::fs::set_permissions(file, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let script = "exec 2>&1\nnosuch a\n./no/such b\nout=$(app/run 'c d'); echo \"$out $?\"\ncd app && ./run e\n./both f\nf() {\n  nosuch g\n}\nf\nPATH=$PWD:$PATH; run h";
+    let out = std::process::Command::new(std::env::var("COY_TEST_BASH").unwrap_or_else(|_| "bash".into()))
+        .args(["-c", r#"eval "$LOOKUP"; unset LOOKUP; eval "$SCRIPT""#])
+        .env("LOOKUP", super::super::windows_bash::lookup(script))
+        .env("SCRIPT", script)
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    let missing = |line: u8, name: &str| format!("bash: line {line}: {name}: command not found");
+    let said = [missing(2, "nosuch"), missing(3, "./no/such"), "got c d 17".into(), "got e".into(), "script f".into(), missing(8, "nosuch"), "got h".into()];
+    assert_eq!(String::from_utf8(out.stdout).unwrap().lines().collect::<Vec<_>>(), said);
+    assert_eq!(out.status.code(), Some(17));
 }
