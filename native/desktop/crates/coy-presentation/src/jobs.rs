@@ -9,6 +9,7 @@ use mixdog_js::time::date_parse;
 use mixdog_protocol::item::ToolRun;
 use mixdog_protocol::{ItemMeta, ItemStatus, MaybeBlob};
 use mixdog_view_model::card_model::background_task::parse_background_task_result;
+use mixdog_view_model::card_model::safe_inline_text;
 use mixdog_view_model::tool_primitives::{display_agent_name, normalize_tool_name};
 
 use crate::rows::Failure;
@@ -290,7 +291,7 @@ impl Life {
     }
 }
 
-/// What the two sections say of the thread's work now, and the command of each job that has one.
+/// What the two sections say of the thread's work now, and the command of each job that has one, in one line as on the card that started it.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Board {
     agents: HashMap<String, Job>,
@@ -336,7 +337,7 @@ impl Board {
                 exit: job["exitCode"].as_i64(),
                 ..Job::default()
             };
-            (job_.id.clone(), (job_, text(job, &["command"]).to_owned()))
+            (job_.id.clone(), (job_, safe_inline_text(text(job, &["command"]))))
         };
         let list = |key: &str| value[key].as_array().into_iter().flatten();
         let commands = list("jobs").chain(list("finished")).map(read).collect();

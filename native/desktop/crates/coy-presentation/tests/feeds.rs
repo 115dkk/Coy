@@ -1026,11 +1026,12 @@ async fn a_command_in_the_background_says_when_it_has_ended() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([])).await;
     let listed = |jobs: Json, finished: Json| json!({"threadId":"t","value":{"count":1,"jobs":jobs,"finished":finished}});
-    peer.send("t", 2, "item/completed", json!({"item":work::call("build", "shell", json!({"command":"cargo build","background":true}), work::BEGUN, 1_000)}));
+    let command = "cd app\r\n\tcargo build\n";
+    peer.send("t", 2, "item/completed", json!({"item":work::call("build", "shell", json!({"command":command,"background":true}), work::BEGUN, 1_000)}));
     peer.change().await;
     assert_eq!((peer.job("build").state, peer.job("build").agent), (Some(JobState::Running), None));
     assert_eq!(peer.card("build").displayed_result_body_text, "", "where its log lies is for the model");
-    let ended = json!({"taskId":"task-2","command":"cargo build","startedAt":1_000,"status":"completed","exitCode":0,"finishedAt":5_000});
+    let ended = json!({"taskId":"task-2","command":command,"startedAt":1_000,"status":"completed","exitCode":0,"finishedAt":5_000});
     peer.send("t", 3, "thread/shellJobs/updated", listed(json!([]), json!([ended])));
     assert_eq!(peer.change().await.updated, ["build"]);
     let job = peer.job("build");
@@ -1042,7 +1043,8 @@ async fn a_command_in_the_background_says_when_it_has_ended() {
         json!({"item":work::told("output", "shell", "task-2", "completed", "exit code: 0, duration: 4.0s\n[stdout]\nbuilt", json!({}))}),
     );
     peer.change().await;
-    assert_eq!(peer.card("output").summary_text, "cargo build", "the output names its command");
+    assert_eq!(peer.card("build").summary_text, "cd app cargo build");
+    assert_eq!(peer.card("output").summary_text, "cd app cargo build", "the output names its command, in one line too");
     assert_eq!(peer.job("output").exit, Some(0));
     // The same without the state: a session that is opened again.
     let output = work::told("output", "shell", "task-2", "failed", "exit code: 2, duration: 4.0s\n[stderr]\nno", json!({}));
