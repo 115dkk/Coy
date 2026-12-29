@@ -10,6 +10,7 @@ use serde_json::Map;
 use serde_json::Value;
 
 use super::output::TOOL_IF_EVENTS;
+use crate::hooks::Dialect;
 use crate::hooks::HookHandler;
 
 /// `*` and `?` globs, anchored; every other character is literal.
@@ -115,7 +116,7 @@ pub fn shell_count_for(handler: &HookHandler) -> String {
 pub fn shell_kind(handler: &HookHandler, windows: bool) -> &str {
     match handler.raw.get("shell").and_then(Value::as_str) {
         Some(shell @ ("powershell" | "bash")) => shell,
-        _ if windows && !handler.claude => "powershell",
+        _ if windows && handler.dialect != Dialect::Claude => "powershell",
         _ => "bash",
     }
 }

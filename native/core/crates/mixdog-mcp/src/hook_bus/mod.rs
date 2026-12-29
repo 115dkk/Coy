@@ -5,6 +5,7 @@
 pub mod after;
 pub(crate) mod claude;
 mod claude_dispatch;
+mod codex;
 pub mod config;
 mod control;
 mod failure;
@@ -52,6 +53,7 @@ use self::rules::if_condition_passes;
 use self::runners::CommandContext;
 use self::runners::CommandRunner;
 use crate::hook_runner::run_mcp_tool_handler;
+use crate::hooks::Dialect;
 use crate::hooks::HookHandler;
 use crate::hooks::NO_MATCHER_EVENTS;
 use crate::hub::McpHub;
@@ -335,7 +337,9 @@ fn has_matching_handlers(config: &HookConfig, common: &HookCommon, event: &str, 
     let Some(groups) = config.events.get(event) else { return false };
     let no_matcher = NO_MATCHER_EVENTS.contains(&event);
     let value = field.unwrap_or_default();
-    groups.iter().any(|group| (no_matcher || group.claude || group.matcher.fires(value)) && group.handlers.iter().any(|handler| common.allows(handler)))
+    groups
+        .iter()
+        .any(|group| (no_matcher || group.dialect != Dialect::Coy || group.matcher.fires(value)) && group.handlers.iter().any(|handler| common.allows(handler)))
 }
 
 impl HookBus {
@@ -493,11 +497,14 @@ impl HookBus {
     }
 
     /// Switches and folder trust were applied before the groups were built.
-    fn admitted<'h>(&self, handler: &'h HookHandler, event: &str, payload: &Value, claude: bool) -> Option<&'h str> {
+    fn admitted<'h>(&self, handler: &'h HookHandler, event: &str, payload: &Value) -> Option<&'h str> {
         let tool_name = payload.get("tool_name").and_then(Value::as_str).unwrap_or_default();
         let tool_input = payload.get("tool_input").unwrap_or(&Value::Null);
         let condition = handler.raw.get("if");
-        let passes = if claude { claude::condition(condition, event, payload) } else { if_condition_passes(condition, event, tool_name, tool_input) };
+        let passes = match handler.dialect {
+            Dialect::Coy => if_condition_passes(condition, event, tool_name, tool_input),
+            Dialect::Claude | Dialect::Codex => claude::condition(condition, event, payload),
+        };
         if !passes {
             return None;
         }

@@ -42,7 +42,7 @@ fn hook_handler(raw: Value) -> mixdog_mcp::hooks::HookHandler {
         plugin_root: None,
         plugin_id: None,
         plugin_data: None,
-        claude: false,
+        dialect: Default::default(),
         untrusted: false,
     }
 }
