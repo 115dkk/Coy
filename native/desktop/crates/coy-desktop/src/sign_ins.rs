@@ -230,7 +230,7 @@ impl SignIns {
         });
     }
 
-    /// The field for a site, whose tabs get it, and the button.
+    /// The field for a site, whose tabs get it, and the button. How it went stands right below, however long the list is.
     fn form(&self, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let typed = !self.site.read(cx).value().trim().is_empty();
         let ready = typed && self.core.is_some() && self.doing.is_none();
@@ -238,20 +238,23 @@ impl SignIns {
         let button = widgets::button("import-sign-in", t(cx, words), Look::Primary, ready, app)
             .when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.take_typed(window, cx))));
         let place = Select::new(&self.place).id("sign-in-place").accessibility_label(t(cx, WHERE)).menu_width(px(200.));
-        let part = |name: &str, control: AnyElement, cx: &App| v_flex().gap(px(6.)).child(widgets::muted(t(cx, name), app)).child(control);
+        // All as high as the field, so that their middles and the labels above them stand in one line.
+        let high = |control: AnyElement| h_flex().w_full().h(px(32.)).child(control);
+        let part = |name: &str, control: AnyElement, cx: &App| v_flex().gap(px(6.)).child(widgets::muted(t(cx, name), app)).child(high(control));
         let site = part(SITE, widgets::field(&self.site, app).into_any_element(), cx).flex_1().min_w(px(200.));
-        let place = part(WHERE, place.into_any_element(), cx).w(px(200.)).max_w_full();
-        h_flex()
+        let place = part(WHERE, div().w_full().h(px(28.)).child(place).into_any_element(), cx).w(px(200.)).max_w_full();
+        let said = self.said.as_ref().map(|said| match said {
+            Said::IsHere(words) => widgets::success_notice(words.clone(), app),
+            Said::Failed(words, more) => widgets::error_notice(words.clone(), more.clone(), app),
+        });
+        let fields = h_flex().w_full().flex_wrap().items_end().gap(px(12.)).child(site).child(place).child(h_flex().h(px(32.)).child(button));
+        v_flex()
             .w_full()
-            .flex_wrap()
-            .items_end()
             .gap(px(12.))
             .py(px(14.))
             .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-            .child(site)
-            .child(place)
-            // As high as the field, so that the button stands in its middle.
-            .child(h_flex().h(px(32.)).child(button))
+            .child(fields)
+            .children(said)
             .into_any_element()
     }
 
@@ -301,11 +304,7 @@ impl Render for SignIns {
         let mut rows = vec![self.form(taken.is_empty(), &app, cx)];
         rows.extend(taken.iter().enumerate().map(|(at, row)| self.row(at, row, at + 1 == taken.len(), &app, cx)));
         let heading = v_flex().w_full().gap(px(4.)).child(widgets::heading(t(cx, TITLE), &app)).child(widgets::muted(t(cx, ABOUT), &app));
-        let said = self.said.as_ref().map(|said| match said {
-            Said::IsHere(words) => widgets::success_notice(words.clone(), &app),
-            Said::Failed(words, more) => widgets::error_notice(words.clone(), more.clone(), &app),
-        });
-        v_flex().w_full().gap(px(12.)).child(widgets::group_under(heading, rows, &app)).children(said)
+        widgets::group_under(heading, rows, &app)
     }
 }
 
