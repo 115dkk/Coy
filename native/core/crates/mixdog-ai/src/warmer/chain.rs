@@ -399,6 +399,7 @@ impl Warmer {
         self.touches.forget(session_id);
         self.touches.forget_warm_use(session_id);
         self.touches.record_entry(session_id, None);
+        self.touches.forget_refreshed(session_id);
         self.gaps.forget(session_id);
     }
 
@@ -898,6 +899,7 @@ impl Warmer {
             c.done = c.done.saturating_add(1);
             c.latency_ms = Some(reported_at.unwrap_or_else(|| self.deps.now()) - sent_at);
         }
+        self.touches.count_refresh(session_id);
         self.record_touch(session_id, chain);
         // A read without a write is cache use: the idle auto-clear counts from it.
         self.touches.record_warm_use(

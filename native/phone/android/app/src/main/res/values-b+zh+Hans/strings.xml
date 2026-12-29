@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">未能刷新缓存。</string>
     <string name="cache_refresh_late">剩余时间不足，无法刷新缓存。</string>
     <string name="cache_refresh_missed">刷新时，提供商已不再保留该缓存。</string>
-    <string name="cache_refresh_most">已刷新次数：%1$s。再刷新一次的消耗会超过节省的用量。</string>
+    <string name="cache_refresh_most">再刷新一次的消耗会超过节省的用量。</string>
     <string name="cache_refresh_now">正在刷新缓存。</string>
     <string name="cache_refresh_provider">此提供商的缓存无法刷新。</string>
     <string name="cache_refresh_quota">不刷新缓存：用量接近上限，或剩余用量未知。</string>
+    <string name="cache_refreshed">已刷新次数：%1$s。</string>
     <string name="cache_rewritten">自上次回答以来，上下文已更改。</string>
     <string name="cache_summary">下一条消息将根据对话摘要继续。</string>
     <string name="cache_summary_at">Coy 将在 %1$s 编写摘要。</string>
@@ -262,7 +263,6 @@
     <string name="core_block_unless_i_asked">除非我要求，否则阻止</string>
     <string name="core_blocked_by_safety_policy">被安全策略拦截</string>
     <string name="core_bot_chats_only">仅机器人聊天</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">使用已登录的浏览器会话浏览网站并完成任务。</string>
     <string name="core_browser_action">浏览器操作</string>
     <string name="core_browser_count_actions">浏览器操作 %1$d 次</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">制作用户能看到的部分，包括界面、样式和图形。</string>
@@ -698,6 +698,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">用自己的话写下规则，每行一条。如果没有适用的规则，调用就会照常执行。</string>
     <string name="core_only_when_i_ask">仅限用户调用</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">仅在代理暂停等待你回答时。</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">在对话旁边的标签页中打开并操作网页。</string>
     <string name="core_open_in_another_program">正被其他程序使用</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">使用鼠标和键盘操作桌面应用。</string>
     <string name="core_other">其他</string>
@@ -997,7 +998,6 @@
     <string name="core_turn_on_with_the_word">用关键词开启</string>
     <string name="core_two_judges">两位评判</string>
     <string name="core_unarchive_session">取消归档会话</string>
-    <string name="core_unavailable">不可用</string>
     <string name="core_uncommitted">未提交</string>
     <string name="core_uncommitted_files">未提交的文件</string>
     <string name="core_undo_cancelled">已取消撤销</string>
@@ -1099,6 +1099,7 @@
     <string name="discard_what">你输入的内容尚未保存，放弃后将会丢失。</string>
     <string name="dismiss">不回答，直接关闭</string>
     <string name="dismissed">已关闭，未回答</string>
+    <string name="done">完成</string>
     <string name="edit_files">编辑文件</string>
     <string name="edit_message">编辑消息</string>
     <string name="effort">推理强度</string>
@@ -1106,6 +1107,7 @@
     <string name="enter_code">输入验证码</string>
     <string name="enter_password">输入密码</string>
     <string name="enter_secret">输入机密值</string>
+    <string name="expired">已过期</string>
     <string name="failed">失败</string>
     <string name="file">文件</string>
     <string name="file_added">已添加</string>
@@ -1392,6 +1394,10 @@
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
+    <string name="page_pay">在浏览器中付款</string>
+    <string name="page_script">在浏览器中运行脚本</string>
+    <string name="page_send">在浏览器中发送</string>
+    <string name="page_upload">在浏览器中上传文件</string>
     <string name="pair_camera">请允许使用摄像头</string>
     <string name="pair_camera_failed">无法使用摄像头</string>
     <string name="pair_camera_failed_why">请关闭其他正在使用摄像头的应用，然后重试。</string>
@@ -1561,6 +1567,7 @@
     <string name="side_who">%1$s 会根据本次对话的记录回答问题。</string>
     <string name="skills_loading">正在加载技能…</string>
     <string name="skills_unavailable">技能不可用。</string>
+    <string name="skipped">已跳过</string>
     <string name="start">开始</string>
     <string name="start_about">每次请求都会将这些内容与对话记录一并发送。</string>
     <string name="start_again">重新开始</string>
@@ -1625,6 +1632,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">模型可以把一项大任务分给多个代理同时处理。这样会大幅增加 Token 用量。</string>
     <string name="unarchive">取消归档</string>
+    <string name="unavailable">不可用</string>
     <string name="undo">撤销</string>
     <string name="undo_changes">撤销</string>
     <string name="undo_checking">检查中…</string>

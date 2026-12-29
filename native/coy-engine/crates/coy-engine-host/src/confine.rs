@@ -24,11 +24,14 @@ pub struct Confined {
 /// `read` is what the program has read from its standard input, and all that it gets there. On Windows this process starts another one that reads it
 /// again, and comes back from here only if that did not work ([`enter_after`]).
 pub fn confine(profile: &Path, shows: Shows, read: &[u8]) -> io::Result<Confined> {
+    with_kind(profile, if shows == Shows::Web { Kind::Web } else { Kind::Here }, read)
+}
+
+pub(crate) fn with_kind(profile: &Path, kind: Kind, read: &[u8]) -> io::Result<Confined> {
     let folders = prepare(profile)?;
     let (cache, temp) = (profile.join("own-cache"), profile.join("own-temp"));
     let (frames, picked) = (folders.frames(), folders.picked());
-    let kind = if shows == Shows::Web { Kind::Web } else { Kind::Here };
-    let others = folders.of_the_other(shows).map_or_else(Vec::new, |other| vec![other.profile(), other.frames(), other.picked()]);
+    let others = kind.siblings(profile);
     let grounds = Grounds { kind, read: vec![picked], write: vec![profile.into()], share: vec![frames.clone()], others };
     #[cfg(target_os = "linux")]
     let fonts = coy_engine_fence::fonts::write(&cache, kind);
@@ -100,7 +103,7 @@ fn holds(fence: &Fenced) -> Result<String, String> {
 /// Makes a folder that other users of the computer cannot read. An engine that was in the hands of a page may have made its own into a way to
 /// another folder, on Windows. That is taken away, and the other folder stays as it is.
 fn make_private(folder: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(folder).is_ok_and(|about| about.is_symlink()) {
+    if coy_engine_fence::linked(folder).unwrap_or(false) {
         // Windows has a link to a folder for a folder, and Linux for a file.
         fs::remove_dir(folder).or_else(|_| fs::remove_file(folder))?;
     }

@@ -49,6 +49,24 @@ fn entries(list: &[u8]) -> Option<Vec<Entry<'_>>> {
         .collect()
 }
 
+/// Keep the rest of the list intact. A denial must precede the session's grant.
+pub fn with_denial(list: &[u8], deny: &[u8]) -> Option<Vec<u8>> {
+    let old = entries(list)?;
+    if old.iter().any(|entry| entry.all == deny) {
+        return Some(list.to_vec());
+    }
+    let count = u16::try_from(old.len() + 1).ok()?;
+    let mut bytes = list.get(..HEAD)?.to_vec();
+    bytes.extend_from_slice(deny);
+    for entry in old {
+        bytes.extend_from_slice(entry.all);
+    }
+    let length = u16::try_from(bytes.len()).ok()?;
+    bytes[2..4].copy_from_slice(&length.to_le_bytes());
+    bytes[4..6].copy_from_slice(&count.to_le_bytes());
+    Some(bytes)
+}
+
 /// The list with an entry that gives `rights` to `session`, passed on as `passed_on` says. The entries that are just like it but for an earlier
 /// session go. All others stay as they are and in their order. None if there is nothing to change: the entry is there already, everybody has these
 /// rights anyway, or there is no making sense of the list.
@@ -103,6 +121,17 @@ mod tests {
     fn list(entries: &[Vec<u8>]) -> Vec<u8> {
         let body = entries.concat();
         [&[2, 0], ((HEAD + body.len()) as u16).to_le_bytes().as_slice(), &(entries.len() as u16).to_le_bytes(), &[0, 0], &body].concat()
+    }
+
+    #[test]
+    fn adding_a_denial_preserves_session_access_and_rejects_a_broken_list() {
+        let grant = entry(0, TO_ALL_WITHIN, READ, &of(1));
+        let deny = entry(1, TO_ALL_WITHIN, READ, PERSON);
+        let old = list(std::slice::from_ref(&grant));
+        let amended = list(&[deny.clone(), grant]);
+        assert_eq!(with_denial(&old, &deny), Some(amended.clone()));
+        assert_eq!(with_denial(&amended, &deny), Some(amended));
+        assert_eq!(with_denial(&old[..9], &deny), None);
     }
 
     fn of(number: u32) -> Vec<u8> {

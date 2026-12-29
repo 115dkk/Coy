@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use crate::about_you::AboutYou;
 use crate::account::error_text;
+use crate::agents_browser::{self, AgentsBrowser};
 use crate::awake;
 use crate::command_shell::{self, ShellGroup};
 use crate::confirm::{self, Question};
@@ -61,6 +62,8 @@ enum SiteData {
 pub struct GeneralPanel {
     core: Option<Core>,
     data: SiteData,
+    /// What agents do with pages, and what theirs have stored.
+    agents: Entity<AgentsBrowser>,
     /// `config/getCompactionSettings`; `None` until it was read.
     compaction: Option<Value>,
     error: Option<SharedString>,
@@ -90,10 +93,13 @@ impl GeneralPanel {
         cx.observe_global::<Prefs>(|_, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
         let folders = cx.new(|cx| TaskFolders::new(None, cx));
+        let agents = cx.new(|cx| AgentsBrowser::new(None, cx));
+        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
         let (about, network, shell, sessions) = (None, None, None, None);
         let mut panel = GeneralPanel {
             core: None,
             data: SiteData::Kept,
+            agents,
             compaction: None,
             error: None,
             cache,
@@ -125,6 +131,7 @@ impl GeneralPanel {
         self.cache.update(cx, |cache, cx| cache.set_core(core.clone(), cx));
         self.sizes.update(cx, |sizes, cx| sizes.set_core(core.clone(), cx));
         self.folders.update(cx, |folders, cx| folders.set_core(core.clone(), cx));
+        self.agents.update(cx, |agents, cx| agents.set_core(core.clone(), cx));
         self.following = core.as_ref().map(|core| Self::follow(core, cx));
         self.core = core;
         self.compaction = None;
@@ -149,6 +156,7 @@ impl GeneralPanel {
                     if let Some(shell) = &panel.shell {
                         shell.update(cx, |shell, cx| shell.read_again(cx));
                     }
+                    panel.agents.update(cx, |agents, cx| agents.read(cx));
                 });
                 if told.is_err() {
                     break;
@@ -192,6 +200,7 @@ impl GeneralPanel {
         self.read_about(cx);
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
         self.folders.update(cx, |folders, cx| folders.read(cx));
+        self.agents.update(cx, |agents, cx| agents.read(cx));
     }
 
     fn clear_site_data(&mut self, cx: &mut Context<Self>) {
@@ -240,9 +249,10 @@ impl GeneralPanel {
         let said = (self.data == SiteData::Gone).then(|| div().text_size(app.font_meta).text_color(app.text_muted).child(t(cx, "Cleared")));
         let button = h_flex().gap(px(10.)).children(said).child(button);
         let web = widgets::setting(t(cx, WEB.0), Some(t(cx, WEB.1)), switch, false, app);
-        let clear = widgets::setting(t(cx, title), Some(t(cx, help)), button, true, app);
-        let rows = [web].into_iter().chain(gecko_settings::row(app, cx)).chain([clear]).collect();
-        widgets::group(t(cx, "Page tab"), None, rows, app)
+        let clear = widgets::setting(t(cx, title), Some(t(cx, help)), button, false, app);
+        let rows = [web].into_iter().chain(gecko_settings::row(app, cx)).chain([clear]).chain(agents_browser::rows(&self.agents, app, cx)).collect();
+        let error = self.agents.read(cx).error.clone().map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), app));
+        v_flex().w_full().gap(px(12.)).child(widgets::group(t(cx, "Page tab"), None, rows, app)).children(error)
     }
 
     /// Reads the compaction settings, or writes those that `changed` names. The answer is what holds then.

@@ -395,7 +395,9 @@ export class Frames {
     }
     this.force = false;
     this.waiting = true;
-    this.page.send('frame', { number: ++this.number, width, height, ...dirty });
+    if (this.page.alone) this.visible(false);
+    this.page.send('frame', { number: ++this.number, capture: this.capture, width, height, ...dirty });
+    this.capture = undefined;
   }
 
   fail(error) {

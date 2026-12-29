@@ -15,7 +15,7 @@ use mixdog_rt::CancellationToken;
 use serde::Deserialize;
 use serde::Serialize;
 
-/// Structural risk of a form submit from inspected DOM structure (never labels, titles, or URL words).
+/// Risk of a form submit or a destructive control in a personal tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SubmitRisk {

@@ -4,15 +4,17 @@
 //!
 //! - `initialize`, word for word as `coy-engine` sends it: what a client declares there makes it hear and answer approvals, run the
 //!   person's models or send pictures.
-//! - `host/claim`, word for word as well: for the `hostId` that its token was made for, and with the one request it serves.
-//! - `host/browser/pages`.
+//! - `host/claim`, word for word as well: for the `hostId` that its token was made for, and with only the requests below.
+//! - Page counts and changes to agent pages, checked against the directory in the daemon.
 //! - The answer to what the core has asked this very connection.
 //!
 //! It is told as little ([`Told`]): the answers to these, and the question for a page. To the rest of the core it is no client at all:
 //! it is not reported as one, so it is in no list, starts no work, and keeps no core running.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
@@ -50,12 +52,56 @@ use crate::outgoing::ENGINE_ATTACH;
 const CLAIM: &str = "host/claim";
 const PAGES: Method = Method("host/browser/pages");
 
+const REQUESTS: &[&str] = &[
+    "pages/close",
+    "page/navigate",
+    "page/stop",
+    "page/eval",
+    "page/read",
+    "page/domQuiet",
+    "page/renderCheckpoint",
+    "page/dialog/answer",
+    "page/sync",
+    "snapshot",
+    "revision",
+    "ref/call",
+    "ref/mint",
+    "input/batch",
+    "screenshot",
+];
+
+fn listed(said: &Value, host: &HostId) -> Option<HashSet<String>> {
+    if *said != json!({"hostId":host,"serves":said["serves"]}) {
+        return None;
+    }
+    let names = said["serves"].as_array()?;
+    if names.len() > REQUESTS.len() + 1 {
+        return None;
+    }
+    let mut methods = HashSet::new();
+    for name in names {
+        let method = name.as_str()?;
+        if method != ENGINE_ATTACH.as_str() && !REQUESTS.contains(&method.strip_prefix("host/browser/")?) {
+            return None;
+        }
+        if !methods.insert(method.to_owned()) {
+            return None;
+        }
+    }
+    methods.contains(ENGINE_ATTACH.as_str()).then_some(methods)
+}
+
+type Serves = Arc<OnceLock<HashSet<String>>>;
+
 /// The mark of an engine's connection, from its first message on.
 pub(crate) struct Engine {
     /// The name the core gave it, and the only one it claims with.
     pub(crate) host: HostId,
     /// It asked for something else before: the log says so once.
     strayed: AtomicBool,
+    serves: Serves,
+    // Only the pending request's owner can cancel it. Broadcasts still go through Told.
+    pub(crate) direct: Arc<dyn ConnectionSink>,
 }
 
 /// `params` of its `initialize`. Its `version` is judged as any client's.
@@ -69,8 +115,9 @@ fn greeting(version: &Value) -> Value {
 impl AppServer {
     /// Registers the connection that came in with the token of the engine host `host`.
     pub fn open_engine(&self, id: ConnectionId, sink: Arc<dyn ConnectionSink>, host: HostId) -> ConnectionHandle {
-        let mut conn = Connection::new(id, Arc::new(Told(sink)), None);
-        conn.engine = Some(Engine { host, strayed: AtomicBool::new(false) });
+        let serves = Serves::default();
+        let mut conn = Connection::new(id, Arc::new(Told(sink.clone(), serves.clone())), None);
+        conn.engine = Some(Engine { host, serves, direct: sink, strayed: AtomicBool::new(false) });
         self.register(conn)
     }
 }
@@ -84,8 +131,11 @@ impl Shared {
                 if request.method == INITIALIZE && *said == greeting(&said["clientInfo"]["version"]) {
                     return self.greet(conn, request);
                 }
-                if request.method == CLAIM && *said == json!({ "hostId": engine.host, "serves": [ENGINE_ATTACH.as_str()] }) {
-                    self.claims(conn, engine, &request.id);
+                if request.method == CLAIM
+                    && let Some(methods) = listed(said, &engine.host)
+                    && engine.serves.get().is_none_or(|old| old == &methods)
+                {
+                    self.claims(conn, engine, &request.id, methods);
                     return Inbound::Continue;
                 }
                 self.strays(conn, engine, &request.method);
@@ -99,6 +149,13 @@ impl Shared {
                 if told.method == PAGES.as_str() && said["count"].is_u64() && said == json!({ "count": said["count"] }) {
                     if let Some(domain) = self.core.domain_for(PAGES.as_str()) {
                         let _ = domain.notify(PAGES, said, conn.id);
+                    }
+                } else if engine.serves.get().is_some_and(|methods| methods.len() > 1)
+                    && let Some(method) =
+                        ["host/browser/page/facts", "host/browser/events", "host/browser/userInput"].into_iter().find(|name| *name == told.method)
+                {
+                    if let Some(domain) = self.core.domain_for(method) {
+                        let _ = domain.notify(Method(method), said, conn.id);
                     }
                 } else if told.method != "initialized" {
                     self.strays(conn, engine, &told.method);
@@ -131,15 +188,16 @@ impl Shared {
         Inbound::Continue
     }
 
-    fn claims(&self, conn: &Arc<Connection>, engine: &Engine, id: &RequestId) {
+    fn claims(&self, conn: &Arc<Connection>, engine: &Engine, id: &RequestId, methods: HashSet<String>) {
         if conn.session().is_none() {
             self.reject(conn, id, &ErrorData::NotInitialized);
         } else if let Err(error) = self.lifecycle_gate(method_index()[CLAIM]) {
             self.reject_core(conn, id, &error);
         } else {
+            let _ = engine.serves.set(methods.clone());
             // The answer goes first: once the claim stands, the engine may be asked for a page.
             let _ = conn.sink.send_control(response_frame(id, &json!({})));
-            self.outgoing.claim(engine.host.clone(), conn, Some([ENGINE_ATTACH.as_str().to_owned()].into()), None);
+            self.outgoing.claim(engine.host.clone(), conn, Some(methods), None);
         }
     }
 
@@ -157,7 +215,7 @@ impl Shared {
 
 /// The way to an engine: answers, and the question for a page. Any other frame finds it closed, so that nothing the core tells its
 /// clients reaches it, whoever sends it and whenever that was added. No feed opens a lane on it, and pictures are not taken from it.
-struct Told(Arc<dyn ConnectionSink>);
+struct Told(Arc<dyn ConnectionSink>, Serves);
 
 /// The one part of a frame that tells an answer from everything else.
 #[derive(Deserialize)]
@@ -172,7 +230,8 @@ impl ConnectionSink for Told {
     }
 
     fn send_control(&self, frame: Bytes) -> Result<(), SinkClosed> {
-        let is_for_it = serde_json::from_slice::<Envelope<'_>>(&frame).is_ok_and(|frame| frame.method.is_none_or(|method| method == ENGINE_ATTACH.as_str()));
+        let is_for_it = serde_json::from_slice::<Envelope<'_>>(&frame)
+            .is_ok_and(|frame| frame.method.is_none_or(|method| self.1.get().is_some_and(|listed| listed.contains(method.as_ref()))));
         if is_for_it { self.0.send_control(frame) } else { Err(SinkClosed) }
     }
 

@@ -106,7 +106,7 @@ impl Running {
             ("reconnecting", Some("first_response_timeout")) => "No response from the provider yet…",
             ("reconnecting", Some("stalled")) => "Provider stopped sending data…",
             ("reconnecting", Some(_)) => "Reconnecting…",
-            ("compacting", _) => "Compacting conversation",
+            _ if self.activity.compacts() => "Compacting conversation",
             ("tool-use" | "responding", _) if !self.activity.quiet => "Working",
             _ if self.activity.quiet => "Still thinking",
             _ => "Thinking",
@@ -1038,8 +1038,10 @@ impl Composer {
         if !self.context_open {
             return Some(popover);
         }
-        let enabled = self.blocked.is_none();
-        let compact = widgets::action("compact", t(cx, "Compact context"), Look::Plain, enabled, app).when(enabled, |button| {
+        let compacts = self.running.as_ref().is_some_and(|running| running.activity.compacts());
+        let enabled = self.blocked.is_none() && !compacts;
+        let does = if compacts { "Compacting conversation" } else { "Compact context" };
+        let compact = widgets::action("compact", t(cx, does), Look::Plain, enabled, app).when(enabled, |button| {
             button.on_click(cx.listener(|this, _, _, cx| {
                 this.show_context(false, cx);
                 cx.emit(ComposerEvent::Compact);
@@ -1407,6 +1409,8 @@ mod tests {
         for text in [
             "Context usage",
             "Compact context",
+            "Compact failed",
+            "Compacting conversation",
             "Ultracode",
             "The model can hand a large task to many agents that work at the same time. This uses many more tokens.",
             "A change counts from the next turn.",

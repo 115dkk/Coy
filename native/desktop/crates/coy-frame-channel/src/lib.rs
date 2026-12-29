@@ -193,6 +193,17 @@ impl FrameWriter {
         Ok(self.seq)
     }
 
+    /// The writer may inspect its own publication without taking the desktop's one reader slot.
+    pub fn published(&self) -> Option<Frame<'_>> {
+        let latest = u64::from_le(self.region.control().latest.load(SeqCst));
+        let slot = latest as u8 as u32;
+        if self.seq == 0 || latest >> 8 != self.seq || slot >= SLOTS {
+            return None;
+        }
+        // SAFETY: only this writer can replace the latest frame. The borrow prevents a write until the caller is done.
+        unsafe { self.region.frame(slot, self.seq) }
+    }
+
     /// Call at least every 500 ms when not publishing.
     pub fn heartbeat(&mut self) {
         self.region.control().alive.store(self.now_micros().to_le(), Release);

@@ -64,6 +64,7 @@ pub trait BrowserToolRunner: Send + Sync {
 
 pub struct BrowserEngineService {
     sink: Arc<dyn EngineSink>,
+    pages: Option<Arc<crate::agent_pages::AgentPages>>,
     claimants: Arc<dyn ClaimantProbe>,
     /// The connection whose notifications the sink holds now.
     current: Mutex<Option<ConnectionId>>,
@@ -76,6 +77,7 @@ impl BrowserEngineService {
         Self {
             sink,
             claimants,
+            pages: None,
             current: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             hook: None,
@@ -93,12 +95,20 @@ impl BrowserEngineService {
         self
     }
 
+    pub fn with_pages(mut self, pages: Arc<crate::agent_pages::AgentPages>) -> Self {
+        self.pages = Some(pages);
+        self
+    }
+
     fn current(&self) -> std::sync::MutexGuard<'_, Option<ConnectionId>> {
         self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Records `from` as the connection the sink is fed by; the sink is told the earlier one's claim ended when another took over.
     fn adopt(&self, from: ConnectionId) {
+        if self.pages.is_some() {
+            return;
+        }
         let superseded = self.current().replace(from).is_some_and(|held| held != from);
         if superseded {
             self.sink.host_gone();
@@ -124,8 +134,16 @@ impl DomainService for BrowserEngineService {
         Err(CoreError::InvalidParams { path: "method".into(), expected: format!("one of this service's methods, not {}", req.method.as_str()).into() })
     }
 
-    fn notify(&self, method: Method, params: Value, from: ConnectionId) -> Admit {
-        if !self.claimants.is_claimant(from) {
+    fn notify(&self, method: Method, mut params: Value, from: ConnectionId) -> Admit {
+        if method.as_str() == USER_INPUT
+            && let Some(pages) = &self.pages
+        {
+            if let Ok(input) = serde_json::from_value(params) {
+                pages.input(from, input, &*self.sink);
+            }
+            return Admit::Accepted;
+        }
+        if !self.pages.as_ref().map_or_else(|| self.claimants.is_claimant(from), |pages| pages.accept(from, &mut params)) {
             return Admit::Accepted;
         }
         match method.as_str() {

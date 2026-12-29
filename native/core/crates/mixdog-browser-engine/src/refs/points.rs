@@ -28,7 +28,7 @@ use crate::port::BrowserHost;
 
 /// `resolveRefPoint` for one attempt: the hit-tested point of the ref, or the reason it has none.
 pub async fn ref_point(host: &dyn BrowserHost, target: &RefTarget<'_>, cancel: &CancellationToken) -> Result<Point, RefError> {
-    let (report, frame) = call_ref_in_frame(host, target, &ref_point_declaration(), Vec::new(), cancel).await?;
+    let (report, frame) = call_ref_in_frame(host, target, ("ref-point-probe", &ref_point_declaration()), Vec::new(), cancel).await?;
     let local = point_from_report(target.ref_id, report)?;
     Ok(Point { x: frame.x + local.x, y: frame.y + local.y })
 }
@@ -36,7 +36,7 @@ pub async fn ref_point(host: &dyn BrowserHost, target: &RefTarget<'_>, cancel: &
 /// `resolveRefRect` for one attempt: the box a ref occupies, for a screenshot crop rather than a gesture. A picture
 /// dispatches nothing, so no hit test guards it.
 pub async fn ref_rect(host: &dyn BrowserHost, target: &RefTarget<'_>, cancel: &CancellationToken) -> Result<Rect, RefError> {
-    let (report, frame) = call_ref_in_frame(host, target, &ref_rect_declaration(), Vec::new(), cancel).await?;
+    let (report, frame) = call_ref_in_frame(host, target, ("ref-rect", &ref_rect_declaration()), Vec::new(), cancel).await?;
     let local = rect_from_report(target.ref_id, report)?;
     Ok(Rect { x: frame.x + local.x, y: frame.y + local.y, ..local })
 }

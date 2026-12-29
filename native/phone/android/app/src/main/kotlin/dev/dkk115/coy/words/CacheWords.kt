@@ -14,7 +14,16 @@ data class CacheSaid(val beside: String?, val below: List<String>)
 /** Sentences one behind the other. */
 fun Resources.running(sentences: List<String>): String = sentences.joinToString(if (language == "ja" || language.startsWith("zh")) "" else " ")
 
-fun Resources.cacheSaid(cache: Cache, now: Long): CacheSaid = when (val stand = cacheNow(cache, now)) {
+fun Resources.cacheSaid(cache: Cache, now: Long): CacheSaid {
+    val stand = cacheNow(cache, now)
+    val said = said(stand, cache, now)
+    val count = listOfNotNull(cache.refreshed.takeIf { it > 0 }?.let { text(R.string.cache_refreshed, "$it") })
+    // What comes next is read first, but that another one does not pay follows from the count.
+    val first = stand is CacheNow.Live && cache.keeps == Cache.Keeps.Stopped(Cache.Stop.Most)
+    return said.copy(below = if (first) count + said.below else said.below + count)
+}
+
+private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid = when (stand) {
     is CacheNow.Live -> {
         val left = elapsed((stand.minutes * 60 + stand.seconds) * 1_000)
         CacheSaid(text(if (stand.about) R.string.cache_left_about else R.string.cache_left, left), listOfNotNull(cache.keeps?.let { kept(it, now) }))
@@ -64,7 +73,7 @@ private fun Resources.kept(keeps: Cache.Keeps, now: Long): String? = when (keeps
 
             Cache.Stop.Provider -> text(R.string.cache_refresh_provider)
 
-            Cache.Stop.Most -> text(R.string.cache_refresh_most, "${keeps.done}")
+            Cache.Stop.Most -> text(R.string.cache_refresh_most)
 
             Cache.Stop.Quota -> text(R.string.cache_refresh_quota)
 

@@ -1,9 +1,8 @@
-//! `browser` and `browser_devtools`: argument contract and dispatch over `host/browser/command`.
-//! The page is driven by Electron; approvals and grants for submit/post/upload are decided by
-//! the core's browser policy (`item/browser/requestApproval`), not here.
+//! `browser` and `browser_devtools`: argument checks and dispatch. The core decides approvals.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 
@@ -159,21 +158,66 @@ pub fn browser_call_mutates(args: &Value) -> bool {
     !args.get("action").and_then(Value::as_str).map(str::trim).is_some_and(mixdog_browser_engine::limits::is_read_only_action)
 }
 
-/// Validates a call of `tool` (`browser` or `browser_devtools`); `schema_fields` is the input
-/// schema's `properties` object, whose `maxLength`s bound the string fields.
+static BROWSER: LazyLock<ToolSpec> = LazyLock::new(|| spec_from_def(include_str!("defs/browser.json"), false, &["browser"]));
+
+// The bridge still validates the runner's full vocabulary, including commands not offered to agents.
+static RUNNER_FIELDS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    use serde_json::json;
+
+    let mut fields = BROWSER.input_schema["properties"]["input"]["properties"].as_object().unwrap().clone();
+    let devtools = spec_from_def(include_str!("defs/browser_devtools.json"), false, &[]);
+    fields.insert("resourceTypes".into(), devtools.input_schema["properties"]["input"]["properties"]["resourceTypes"].clone());
+    fields.insert("targetRef".into(), fields["ref"].clone());
+    fields.insert("dropTarget".into(), json!({"type":"object"}));
+    fields.insert("targetX".into(), fields["x"].clone());
+    fields.insert("targetY".into(), fields["y"].clone());
+    for key in ["background", "fullPage", "wait", "attach"] {
+        fields.insert(key.into(), json!({"type":"boolean"}));
+    }
+    for key in ["requestId", "downloadId"] {
+        fields.insert(key.into(), json!({"type":"string", "maxLength":100}));
+    }
+    fields.insert("frameLimit".into(), fields["limit"].clone());
+    fields.insert("paths".into(), json!({"type":"array", "minItems":1, "maxItems":10, "items":{"type":"string", "maxLength":32767}}));
+    fields.insert("savedAccount".into(), json!({"type":"string"}));
+    fields["steps"]["items"]["properties"]["savedAccount"] = json!({"type":"string"});
+    fields["format"]["enum"] = json!(["jpeg", "png", "pdf"]);
+    fields
+});
+
+/// An empty tool name selects the bridge. Only devtools uses the caller's field schema.
 pub fn validate(tool: &str, args: &Value, schema_fields: &Map<String, Value>) -> Result<BrowserCall, String> {
     let object = args.as_object().ok_or("browser arguments must be an object")?;
     let action = object.get("action").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
-    let table = contracts();
-    let Some(contract) = table.iter().find(|c| c.action == action) else {
+    let mut table = contracts();
+    let Some(contract) = table.iter_mut().find(|c| c.action == action) else {
         let shown = if action.is_empty() { "(empty)" } else { action.as_str() };
         return Err(format!("unknown browser action \"{shown}\""));
     };
     let owner = if DEVTOOLS_ACTIONS.contains(&action.as_str()) { "browser_devtools" } else { "browser" };
-    if !tool.is_empty() && tool != owner {
+    let schema_fields: &Map<String, Value> = if tool == "browser" {
+        let properties = &BROWSER.input_schema["properties"];
+        if !properties["action"]["enum"].as_array().unwrap().iter().any(|name| name == action.as_str()) {
+            return Err(format!("browser action \"{action}\" is unavailable"));
+        }
+        let fields = properties["input"]["properties"].as_object().unwrap();
+        contract.fields.retain(|key| fields.contains_key(*key));
+        contract.required_any.retain(|group| group.iter().all(|key| fields.contains_key(*key)));
+        fields
+    } else if tool.is_empty() && owner == "browser" {
+        &RUNNER_FIELDS
+    } else if !tool.is_empty() && tool != owner {
         return Err(format!("browser action \"{action}\" belongs to the {owner} tool; call {owner} with the same input"));
-    }
+    } else {
+        schema_fields
+    };
     let input = resolve_input(&action, object)?;
+    if tool == "browser" {
+        let mut steps = input.get("steps").and_then(Value::as_array).into_iter().flatten();
+        if input.contains_key("savedAccount") || steps.any(|step| step.get("savedAccount").is_some()) {
+            return Err("Use handoff_user for sign-in.".to_owned());
+        }
+    }
     let unsupported: Vec<&str> = input.keys().map(String::as_str).filter(|k| !contract.fields.contains(k)).collect();
     if !unsupported.is_empty() {
         return Err(format!("browser action \"{action}\" does not accept input field(s): {}", unsupported.join(", ")));
@@ -811,6 +855,44 @@ mod tests {
     }
 
     #[test]
+    fn browser_offers_only_agent_page_actions() {
+        let tool = BrowserTool::browser(Arc::new(Held::default()));
+        let properties = &tool.spec().input_schema["properties"];
+        let actions = properties["action"]["enum"].as_array().unwrap();
+        let expected = "navigate snapshot locate evaluate click fill type select hover handle_dialog press scroll back \
+                        sequence read extract wait status list_tabs close_tab open hide console";
+        assert!(actions.iter().map(|v| v.as_str().unwrap()).eq(expected.split_whitespace()));
+        let fields = &properties["input"]["properties"];
+        for key in ["savedAccount", "targetRef", "paths", "resourceTypes", "downloadId", "background", "fullPage"] {
+            assert!(fields.get(key).is_none(), "{key}");
+        }
+        let step = &fields["steps"]["items"]["properties"];
+        assert!(step.get("savedAccount").is_none());
+        assert_eq!(step["action"]["enum"], json!(SEQUENCE_STEP_ACTIONS));
+        assert_eq!(fields["format"]["enum"], json!(["jpeg", "png"]));
+    }
+
+    #[test]
+    fn runner_commands_not_offered_to_agents_still_validate_on_the_bridge() {
+        for args in [
+            json!({"action":"drag", "ref":"e1", "targetRef":"e2"}),
+            json!({"action":"upload", "paths":["/tmp/sample"]}),
+            json!({"action":" network ", "resourceTypes":["document"]}),
+            json!({"action":"downloads"}),
+            json!({"action":"snapshot", "mode":"visual", "format":"pdf"}),
+            json!({"action":"navigate", "url":"http://localhost", "background":true}),
+            json!({"action":"fill", "input":{"savedAccount":"a"}}),
+            json!({"action":"sequence", "steps":[{"action":"fill", "savedAccount":"a"}, {"action":"press", "key":"Enter"}]}),
+        ] {
+            assert!(check("browser", args.clone()).is_err(), "{args}");
+            assert!(check("", args.clone()).is_ok(), "{args}");
+        }
+        assert!(check("", json!({"action":"downloads", "wait":"yes"})).is_err());
+        assert!(check("browser", json!({"action":"sequence", "steps":[{"action":"press", "key":"a"}, {"action":"network"}]})).is_err());
+        assert!(check("browser", json!({"action":"sequence", "steps":[{"action":"press", "key":"a"}, {"action":"wait", "text":"OK"}]})).is_ok());
+    }
+
+    #[test]
     fn query_regex_is_compile_checked_like_the_page_engine() {
         assert!(check("browser", json!({"action":"wait","input":{"text":"Ready","query":"/a+(b|c)/i"}})).is_ok());
         assert!(check("browser", json!({"action":"wait","input":{"text":"Ready","query":"/[a-z]+(?=x)/"}})).is_ok());
@@ -1120,11 +1202,7 @@ mod tests {
             ("browser", json!({"action": "navigate", "input": {}}), "browser action \"navigate\" requires input.url or input.reload"),
             ("browser", json!({"action": "navigate", "url": "x", "input": {"url": "y"}}), "browser action \"navigate\" fields must be inside input: url"),
             ("browser", json!({"action": "nope"}), "unknown browser action \"nope\""),
-            (
-                "browser",
-                json!({"action": "cookies", "input": {}}),
-                "browser action \"cookies\" belongs to the browser_devtools tool; call browser_devtools with the same input",
-            ),
+            ("browser", json!({"action": "cookies", "input": {}}), "browser action \"cookies\" is unavailable"),
             (
                 "browser_devtools",
                 json!({"action": "click", "input": {"ref": "e"}}),
@@ -1132,7 +1210,7 @@ mod tests {
             ),
             (
                 "browser",
-                json!({"action": "snapshot", "input": {"fullPage": true}}),
+                json!({"action": "snapshot", "input": {"format": "png"}}),
                 "browser action \"snapshot\" screenshot options require input.mode=visual or input.mode=both",
             ),
         ] {
@@ -1144,6 +1222,15 @@ mod tests {
 
 #[async_trait]
 impl Tool for BrowserTool {
+    async fn effect(&self, thread: &mixdog_protocol::ThreadId, _: &std::path::Path, args: &JsonValue) -> Option<JsonValue> {
+        let input = &args["input"];
+        let tab = input["tab"].as_str().unwrap_or_default().js_trim();
+        let page = self.host.browser_page(thread, tab).await?;
+        let url = super::browser_approval::card_display_url(page["url"].as_str()?);
+        let title = mixdog_browser_engine::approval::classify::clean_page_title(page["title"].as_str()?, page["url"].as_str()?).unwrap_or_default();
+        Some(serde_json::json!({"title":title,"url":url}))
+    }
+
     fn spec(&self) -> &ToolSpec {
         &self.spec
     }
@@ -1168,7 +1255,8 @@ impl Tool for BrowserTool {
             return Err(ToolError::new(ToolErrorCode::Failed { reason: CAPACITY_REFUSAL.to_owned() }, format!("Error: {CAPACITY_REFUSAL}")));
         };
         // A Browser Use card the engine raises for this call asks through the call's own gate (s4-tool-adapter).
-        let approvals = crate::orch::service::CallApprovals { gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() };
+        let approvals =
+            crate::orch::service::CallApprovals { auto_approved: ctx.options.auto_approved, gate: ctx.approvals.clone(), call_id: ctx.call_id.clone() };
         match crate::orch::service::with_call_approvals(approvals, self.host.browser_for_tool(&ctx.thread_id, &call.action, input, &ctx.cancel)).await {
             Ok(reply) => render_browser_output(&reply.value, reply.screenshot),
             // An observation can be asked again; a state-changing action may already have run.

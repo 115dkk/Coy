@@ -44,6 +44,9 @@ static POST_CONTROL_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_stat
 /// Accessible names of non-native controls that send; nothing about the control exempts a send word.
 static SEND_CONTROL_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(&approval_rules().send_control_name, "i"));
 
+static DELETE_CONTROL_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(&approval_rules().delete_control_name, "i"));
+static COMMIT_CONTROL_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(&approval_rules().commit_control_name, "i"));
+
 /// Field labels/names that hold secrets whose entered values must be masked in step descriptions and details.
 static SENSITIVE_FIELD_NAME: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(&approval_rules().sensitive_field_name, "i"));
 
@@ -191,6 +194,7 @@ pub struct StepDomFacts {
     /// True when the inspected form submits with `method="delete"`, submitter `formmethod="delete"`,
     /// or a `_method`/`method` form control whose value is `delete`.
     pub is_delete_form: bool,
+    pub is_search_form: bool,
     /// Resolved URL receiving data (`formaction`, default submitter `formaction`, `<form action>`, or owning frame URL).
     pub receiver_url: String,
     /// Per-document node identity key binding the exact DOM node shown to the user.
@@ -206,6 +210,8 @@ pub struct StepDomFacts {
 /// One step as the policy reads it: the top-level command, a `sequence` step, or a batch `fill` field.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StepFacts {
+    pub personal: bool,
+    pub script: String,
     pub action: String,
     pub submit: bool,
     /// The key of a `press`.
@@ -288,13 +294,42 @@ fn any_named(candidates: &[&str], name: &JsRegex) -> bool {
     candidates.iter().any(|text| !text.trim().is_empty() && name.is_match(text))
 }
 
-/// Classification of one step into its remember kind, if any.
-/// - Any `submit: true`, any Enter chord, or `type` text containing a newline always asks (`Submit`).
-/// - Clicks on a native submit control ask (`Submit`); clicks on a send-word control ask (`Post`).
-/// - Right clicks open a context menu and do not activate a control.
-/// - Space on a focused activatable control is judged as a click on that control.
-/// - A send word asks whatever the control is, a navigating link included.
+fn named(step: &StepFacts, pattern: &JsRegex) -> bool {
+    let dom = step.dom.as_ref();
+    any_named(&[&step.target_name, dom.map_or("", |d| &d.text), dom.map_or("", |d| &d.label)], pattern)
+}
+
+fn deletion(step: &StepFacts) -> bool {
+    step.dom.as_ref().is_some_and(|d| d.is_delete_form) || (matches!(step.action.as_str(), "click" | "press") && named(step, &DELETE_CONTROL_NAME))
+}
+
+/// A personal tab trusts only a live search form or a real link, not its label.
 pub fn step_kind(step: &StepFacts) -> Option<Remember> {
+    let kind = ordinary_step_kind(step);
+    if !step.personal {
+        return kind;
+    }
+    if step.action == "evaluate" {
+        return Some(Remember::Submit);
+    }
+    let dom = step.dom.as_ref().filter(|d| d.resolved && !d.unresolved);
+    if dom.is_some_and(|d| d.is_search_form && !d.is_delete_form && !d.has_credential_field && (d.is_submit_control || kind == Some(Remember::Submit))) {
+        return None;
+    }
+    let activates = (step.action == "click" && !is_right_click(step))
+        || (step.action == "press" && is_space_key(&step.key) && dom.is_some_and(|d| d.is_button_like || d.role.eq_ignore_ascii_case("button")));
+    if activates && !step.submit && !dom.is_some_and(|d| d.is_submit_control) {
+        if dom.is_some_and(|d| d.is_navigating_link) {
+            return None;
+        }
+        if deletion(step) || named(step, &COMMIT_CONTROL_NAME) {
+            return Some(Remember::Post);
+        }
+    }
+    kind
+}
+
+fn ordinary_step_kind(step: &StepFacts) -> Option<Remember> {
     if step.submit {
         return Some(Remember::Submit);
     }
@@ -344,7 +379,11 @@ pub fn step_kind(step: &StepFacts) -> Option<Remember> {
 /// Whether payment evidence must be probed for this step: every submit/post step AND every activating click (or Space
 /// press) on a button-like control (including button-like controls that are neither native submit nor send-word).
 pub fn step_probes_payment(step: &StepFacts) -> bool {
-    if step_kind(step).is_some() {
+    if step.personal && !step.submit && step.action == "click" && step.dom.as_ref().is_some_and(|d| d.resolved && d.is_navigating_link && !d.is_submit_control)
+    {
+        return false;
+    }
+    if ordinary_step_kind(step).is_some() || (step.personal && step.action != "evaluate" && step_kind(step).is_some()) {
         return true;
     }
     let activates = |dom: &StepDomFacts| dom.is_button_like || dom.role.eq_ignore_ascii_case("button") || dom.unresolved || dom.in_iframe;
@@ -957,6 +996,9 @@ fn base_name(path: &str) -> String {
 }
 
 fn compute_submit_risk(command: &ApprovalCommand, effective_kinds: &[Remember]) -> SubmitRisk {
+    if std::iter::once(&command.step).chain(&command.steps).chain(&command.fields).any(|s| s.personal && deletion(s)) {
+        return SubmitRisk::Delete;
+    }
     if !effective_kinds.contains(&Remember::Submit) {
         return SubmitRisk::Clear;
     }
@@ -1028,7 +1070,12 @@ pub fn classify(plan: &AskPlan, command: &ApprovalCommand, facts: TargetFacts) -
     let steps = build_approval_steps(command);
     let form_fields = collect_click_only_form_fields(command);
     let target_box = primary_target_box(command);
-    let target = target_token(&steps);
+    let target = if command.step.personal && command.step.action == "evaluate" {
+        let script = redact_browser_text(&command.step.script);
+        if script.chars().count() > 4000 { script.chars().take(3999).chain(['…']).collect() } else { script }
+    } else {
+        target_token(&steps)
+    };
     let prompt = BrowserApprovalPrompt {
         thread_id: command.thread_id.clone(),
         action: normalized_action(&command.step.action),

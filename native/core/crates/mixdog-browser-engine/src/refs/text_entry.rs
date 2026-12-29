@@ -57,7 +57,7 @@ impl RefActions {
     /// selected and the new text inserted as typed input instead, the way a person replaces it.
     async fn replace_content_editable(&self, ref_id: &str, text: &str) -> Result<String, RefError> {
         self.edit_input(vec![if text.is_empty() { press("Backspace", &[]) } else { insert_text(text) }]).await?;
-        let actual = self.call(ref_id, READ_EDITOR_TEXT, Vec::new()).await?;
+        let actual = self.call(ref_id, ("read-editor-text", READ_EDITOR_TEXT), Vec::new()).await?;
         let actual = actual.as_str().unwrap_or_default();
         if !compact(text).is_empty() && compact(actual).is_empty() {
             return Err(RefError::Failed("the editor did not keep the inserted text; click into it first or use type".into()));
@@ -69,7 +69,7 @@ impl RefActions {
     /// `[REDACTED]` and its text is registered as a secret).
     pub async fn fill_ref(&self, ref_id: &str, text: &str) -> Result<String, RefError> {
         let declaration = with_editability(FILL_REF);
-        let outcome = checked_ref_result(self.edit(ref_id, &declaration, vec![json!(text)]).await?, ref_id)?;
+        let outcome = checked_ref_result(self.edit(ref_id, ("fill-ref", &declaration), vec![json!(text)]).await?, ref_id)?;
         let outcome: FillOutcome = serde_json::from_value(outcome).unwrap_or_default();
         if outcome.content_editable {
             return self.replace_content_editable(ref_id, text).await;
@@ -84,7 +84,7 @@ impl RefActions {
     /// react while a person types (`fill` owns bulk replacement). Select all, delete and the text go in one batch.
     pub async fn type_ref(&self, ref_id: &str, text: &str) -> Result<(), RefError> {
         let declaration = with_editability(FOCUS_REF);
-        let focused = checked_ref_result(self.call(ref_id, &declaration, Vec::new()).await?, ref_id)?;
+        let focused = checked_ref_result(self.call(ref_id, ("focus-ref", &declaration), Vec::new()).await?, ref_id)?;
         let focused: FocusOutcome = serde_json::from_value(focused).unwrap_or_default();
         if focused.sensitive && !text.is_empty() {
             (self.remember_secret)(text);

@@ -38,6 +38,7 @@ pub use mixdog_daemon_lifecycle::verdict;
 pub mod acp_tools;
 pub mod acp_usage;
 pub mod agent_lifecycle;
+pub mod agent_pages;
 pub mod boot;
 pub mod boot_coordinator;
 pub mod browser_engine_service;

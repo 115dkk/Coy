@@ -11,9 +11,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use url::Url;
 
+use crate::agent::{self, Agent};
 use crate::core::{ATTACH, Core, End, FromCore, INTERNAL_ERROR, INVALID_PARAMS, METHOD_NOT_FOUND, Refusal};
 use crate::engine::{Engine, Page, Painted, Size, Tell, Waker, question};
 use crate::keys;
+use crate::start::Kind;
 
 /// Everything that ends the main loop's sleep.
 pub(crate) enum Wake {
@@ -64,6 +66,7 @@ pub(crate) fn queue() -> (SyncSender<Wake>, Receiver<Wake>) {
 pub(crate) struct Host<E: Engine> {
     /// Which of the two engines this is. Every address is judged by it.
     shows: Shows,
+    kind: Kind,
     // Dropped in this order: the pages go before their engine.
     pages: BTreeMap<String, Held<E::Page>>,
     engine: E,
@@ -80,6 +83,7 @@ pub(crate) struct Host<E: Engine> {
 }
 
 struct Held<P> {
+    agent: Option<Agent>,
     shows: Shows,
     page: P,
     tell: Tell,
@@ -90,7 +94,7 @@ struct Held<P> {
     input: VecDeque<InputEvent>,
     taken: u64,
     /// The link that was opened last, with its number.
-    link: PageServer,
+    link: Option<PageServer>,
     number: u64,
     /// When the page goes, while no desktop is there.
     until: Option<Instant>,
@@ -125,15 +129,31 @@ struct Held<P> {
 struct Attach {
     /// Which of the two engines the desktop means.
     #[serde(default)]
-    engine: Shows,
+    engine: Kind,
+    #[serde(default)]
+    agent: bool,
     url: String,
     #[serde(default)]
     page_id: Option<String>,
 }
 
 impl<E: Engine> Host<E> {
-    pub fn new(shows: Shows, engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), frames: PathBuf, limits: Limits) -> Self {
-        Self { shows, pages: BTreeMap::new(), engine, core, claimed: false, waker, post, hear, frames, limits, links: 0, turned: Instant::now() }
+    pub fn new(kind: Kind, engine: E, core: Core, waker: Waker, (post, hear): (SyncSender<Wake>, Receiver<Wake>), frames: PathBuf, limits: Limits) -> Self {
+        Self {
+            shows: kind.shows(),
+            kind,
+            pages: BTreeMap::new(),
+            engine,
+            core,
+            claimed: false,
+            waker,
+            post,
+            hear,
+            frames,
+            limits,
+            links: 0,
+            turned: Instant::now(),
+        }
     }
 
     /// Runs until the connection to the core ends.
@@ -160,7 +180,15 @@ impl<E: Engine> Host<E> {
                 self.take(wake);
             }
             let now = Instant::now();
-            self.pages.retain(|_, held| held.until.is_none_or(|until| until > now));
+            self.pages.retain(|_, held| {
+                if held.until.is_none_or(|until| until > now) {
+                    return true;
+                }
+                // Expire the invitation, not the agent's page.
+                held.link = None;
+                held.until = None;
+                held.agent.is_some()
+            });
             // For a desktop that forgets to ring.
             for held in self.pages.values_mut().filter(|held| held.shown() && held.beat <= now) {
                 held.take_input(None, &self.limits);
@@ -175,6 +203,7 @@ impl<E: Engine> Host<E> {
             self.turned = Instant::now();
             for held in self.pages.values_mut() {
                 held.tend(&self.limits);
+                held.drive(&mut self.core);
             }
             if self.claimed && self.pages.len() != before {
                 self.core.pages(self.pages.len());
@@ -188,7 +217,11 @@ impl<E: Engine> Host<E> {
         let mut pending = BTreeSet::new();
         for held in self.pages.values_mut() {
             held.pass_on();
-            if held.until.is_none() {
+            if let Some(agent) = &mut held.agent {
+                agent.flush(&mut self.core);
+                agent.close(&mut self.core);
+            }
+            if held.attached() {
                 pending.insert(held.number);
             }
         }
@@ -210,8 +243,8 @@ impl<E: Engine> Host<E> {
         self.pages
             .values()
             .flat_map(|held| {
-                let moves = held.shown().then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
-                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard)]
+                let moves = (held.shown() || held.tell.alone()).then(|| held.page.pace()).flatten().map(|pace| self.turned + pace);
+                [held.until, held.shown().then_some(held.beat), moves, held.tell.waits().then_some(held.heard), held.agent.as_ref().and_then(Agent::due)]
             })
             .flatten()
             .min()
@@ -221,29 +254,49 @@ impl<E: Engine> Host<E> {
         match wake {
             // The turn comes after every wake.
             Wake::Engine | Wake::Core(FromCore::Ended(_)) => {}
+            Wake::Core(FromCore::Resolved(id)) => {
+                for held in self.pages.values_mut() {
+                    if let Some(agent) = &mut held.agent {
+                        agent.cancel(&id, &mut held.page, &held.tell);
+                    }
+                }
+            }
             Wake::Core(FromCore::Claimed) => {
                 self.claimed = true;
                 self.core.pages(self.pages.len());
             }
             Wake::Core(FromCore::Asked { id, method, params }) => {
-                let answer = if method == ATTACH { self.attach(params) } else { Err(Refusal { code: METHOD_NOT_FOUND, message: "not supported yet".into() }) };
-                self.core.answer(&id, answer);
+                if method == ATTACH {
+                    let answer = self.attach(params);
+                    self.core.answer(&id, answer);
+                } else if !agent::SERVES.contains(&method.as_str()) {
+                    self.core.answer(&id, Err(Refusal::new(METHOD_NOT_FOUND, "not supported yet")));
+                } else {
+                    let page = params["pageId"].as_str().unwrap_or_default();
+                    let Some(held) = self.pages.get_mut(page).filter(|held| held.agent.is_some()) else {
+                        return self.core.answer(&id, Err(Refusal::gone()));
+                    };
+                    held.pass_on();
+                    let agent = held.agent.as_mut().expect("agent page");
+                    if method == "host/browser/pages/close" {
+                        agent.close(&mut self.core);
+                        self.pages.remove(page);
+                        self.core.answer(&id, Ok(json!({"closed":true})));
+                    } else {
+                        agent.request(&mut self.core, id, &method, params);
+                    }
+                }
             }
             Wake::Link { page, link, heard } => {
-                let Some(held) = self.pages.get_mut(&page).filter(|held| held.number == link) else {
+                let Some(held) = self.pages.get_mut(&page).filter(|held| held.number == link && held.link.is_some()) else {
                     return;
                 };
                 match heard {
                     Heard::Attached => held.greet(&page, &self.limits),
-                    Heard::Said(ToEngine::Close) => drop(self.pages.remove(&page)),
+                    Heard::Said(ToEngine::Close) if held.agent.is_none() => drop(self.pages.remove(&page)),
+                    Heard::Said(ToEngine::Close) | Heard::Ended(_) => held.detach(&self.limits),
                     Heard::Said(ToEngine::Input { sent }) => held.take_input(Some(sent), &self.limits),
                     Heard::Said(message) => held.obey(message),
-                    Heard::Ended(_) => {
-                        held.until = Some(Instant::now() + self.limits.alone);
-                        held.leaves();
-                        held.show(false);
-                        held.page.focus(false);
-                    }
                 }
             }
         }
@@ -251,47 +304,64 @@ impl<E: Engine> Host<E> {
 
     /// Opens a page, or the way back to one whose desktop has lost it.
     fn attach(&mut self, params: Value) -> Result<Value, Refusal> {
-        let refuse = |code, message: String| Refusal { code, message };
+        let refuse = |code, message: String| Refusal::new(code, message);
         let failed = |error: &dyn std::fmt::Display| refuse(INTERNAL_ERROR, format!("the page could not be opened: {error}"));
         let asked: Attach = serde_json::from_value(params).map_err(|_| refuse(INVALID_PARAMS, "url (with pageId and engine) expected".into()))?;
         let ours = if self.shows == Shows::Web { "the web" } else { "this computer" };
-        if asked.engine != self.shows {
+        if asked.engine != self.kind {
             return Err(refuse(INVALID_PARAMS, format!("this engine shows pages of {ours}")));
         }
+        if asked.agent && (asked.page_id.is_some() || (self.kind != Kind::Here && !self.kind.agent())) {
+            return Err(Refusal::gone());
+        }
+        let agent_name = asked.page_id.as_ref().is_some_and(|id| id.starts_with("agent-"));
         let known = asked.page_id.filter(|id| self.pages.contains_key(id));
+        if (agent_name || self.kind.agent()) && !asked.agent && known.is_none() {
+            return Err(Refusal::gone());
+        }
         let page = match &known {
             Some(id) => id.clone(),
+            None if asked.agent => format!("agent-{}", random().map_err(|error| failed(&error))?),
             None => random().map_err(|error| failed(&error))?,
         };
         self.links += 1;
         let (number, post, name) = (self.links, self.post.clone(), page.clone());
         // Waiting in a thread of the link when the queue is full holds up that one desktop.
-        let link = PageServer::start(move |heard| {
-            let _ = post.send(Wake::Link { page: name.clone(), link: number, heard });
-        })
-        .map_err(|error| failed(&error))?;
-        let answer = json!({"pageId": page, "address": link.address().to_string(), "token": link.token()});
-        let until = Some(Instant::now() + self.limits.alone);
+        let link = (!asked.agent)
+            .then(|| {
+                PageServer::start(move |heard| {
+                    let _ = post.send(Wake::Link { page: name.clone(), link: number, heard });
+                })
+            })
+            .transpose()
+            .map_err(|error| failed(&error))?;
+        // The core discards these two strings. Empty strings cannot name a listener or authenticate a desktop.
+        let answer = match &link {
+            Some(link) => json!({"pageId":page,"address":link.address().to_string(),"token":link.token()}),
+            None => json!({"pageId":page,"address":"","token":""}),
+        };
+        let until = link.as_ref().map(|_| Instant::now() + self.limits.alone);
         if let Some(held) = known.and_then(|id| self.pages.get_mut(&id)) {
             // Whoever comes last has the page. The link before it closes as it is dropped.
+            held.detach(&self.limits);
             (held.link, held.number, held.until) = (link, number, until);
-            held.leaves();
-            held.show(false);
             return Ok(answer);
         }
         let url = Url::parse(&asked.url).ok().filter(|url| self.shows.takes(url));
         let url = url.ok_or_else(|| refuse(INVALID_PARAMS, format!("the address is not one of {ours}")))?;
-        if self.pages.len() >= self.limits.pages {
+        let limit = if asked.agent { 24 } else { self.limits.pages };
+        if self.pages.values().filter(|held| held.agent.is_some() == asked.agent).count() >= limit {
             return Err(refuse(INTERNAL_ERROR, "too many pages are open".into()));
         }
         // Whoever knows the name could read the frames, so it is no other name of the page.
         let name = format!("engine-{}-{}", std::process::id(), random().map_err(|error| failed(&error))?);
         let frames = FrameWriter::create(&self.frames, &name, self.limits.frame.0, self.limits.frame.1).map_err(|error| failed(&error))?;
-        let tell = Tell::of(self.shows);
+        let tell = if asked.agent { Tell::agent(self.shows).map_err(|error| failed(&error))? } else { Tell::of(self.shows) };
         let facts = Facts { url: url.to_string(), loading: true, ..Facts::default() };
         tell.facts(|known| known.clone_from(&facts));
         let opened = self.engine.open(&url, tell.clone()).map_err(|error| failed(&error))?;
-        let held = Held {
+        let mut held = Held {
+            agent: asked.agent.then(|| Agent::new(&page, &facts)),
             shows: self.shows,
             page: opened,
             tell,
@@ -317,27 +387,69 @@ impl<E: Engine> Host<E> {
             open: Vec::new(),
             missed: None,
         };
+        if asked.agent {
+            held.sized = true;
+            held.page.resize(agent::SIZE);
+            held.page.visible(true);
+            held.page.focus(true);
+        }
         self.pages.insert(page, held);
         Ok(answer)
     }
 }
 
 impl<P: Page> Held<P> {
+    fn attached(&self) -> bool {
+        self.link.is_some() && self.until.is_none()
+    }
+
+    fn detach(&mut self, limits: &Limits) {
+        self.link = None;
+        self.until = self.agent.is_none().then(|| Instant::now() + limits.alone);
+        self.leaves();
+        self.tell.desktop(false);
+        self.visible = false;
+        self.page.visible(self.agent.is_some());
+        self.page.focus(self.agent.is_some());
+        if let Some(agent) = &mut self.agent {
+            agent.desktop(false);
+        }
+    }
+
+    fn drive(&mut self, core: &mut Core) {
+        let Some(agent) = &mut self.agent else { return };
+        let answer = agent.turn(&mut agent::View {
+            page: &mut self.page,
+            tell: &self.tell,
+            frames: &mut self.frames,
+            dialogs: &mut self.dialogs,
+            shows: self.shows,
+            blocked: self.astray.is_some() || self.broken,
+        });
+        agent.flush(core);
+        for id in std::mem::take(&mut agent.gone) {
+            self.say(&ToDesktop::DialogGone { id });
+        }
+        for (id, result) in answer {
+            core.answer(&id, result);
+        }
+    }
+
     /// Whether a person sees it: it has a desktop, which shows it.
     fn shown(&self) -> bool {
-        self.visible && self.until.is_none()
+        self.visible && self.attached()
     }
 
     /// Answers whether the desktop hears it.
     fn say(&mut self, message: &ToDesktop) -> bool {
         // Without a desktop there is nobody to tell, and one that comes is told what still counts. It hears `ready` before all else.
-        if self.until.is_some() {
+        if !self.attached() {
             if matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Failed { .. }) {
                 self.missed = Some(message.clone());
             }
             return false;
         }
-        let sent = self.link.send(message);
+        let sent = self.link.as_ref().expect("attached").send(message);
         if sent == Err(SendError::TooLong) {
             eprintln!("a page said more than its link takes at once");
         }
@@ -360,13 +472,17 @@ impl<P: Page> Held<P> {
     fn show(&mut self, on: bool) {
         if self.visible != on {
             self.visible = on;
-            self.page.visible(on);
+            self.tell.desktop(on);
+            self.page.visible(on || self.agent.is_some());
         }
     }
 
     /// A desktop is there: it learns where the frames are and all that is known.
     fn greet(&mut self, id: &str, limits: &Limits) {
         self.until = None;
+        if let Some(agent) = &mut self.agent {
+            agent.desktop(true);
+        }
         // What the one before it left. This one does not know the channel's name yet.
         self.frames.drain_input();
         self.input.clear();
@@ -384,6 +500,9 @@ impl<P: Page> Held<P> {
     }
 
     fn obey(&mut self, message: ToEngine) {
+        if let Some(agent) = &mut self.agent {
+            agent.person(&message);
+        }
         match message {
             ToEngine::Navigate { url } => match Url::parse(&url).map(|url| (self.shows.place(&url), url)) {
                 Ok((Place::Here, url)) => {
@@ -462,10 +581,21 @@ impl<P: Page> Held<P> {
             if let InputEvent::Resize { width, height, scale_milli } = event {
                 self.sized = true;
                 let scale = if scale_milli == 0 { 1. } else { scale_milli.clamp(250, 8000) as f32 / 1000. };
-                self.page.resize(Size { width: width.clamp(1, limits.frame.0), height: height.clamp(1, limits.frame.1), scale });
+                let size = Size { width: width.clamp(1, limits.frame.0), height: height.clamp(1, limits.frame.1), scale };
+                if let Some(agent) = &mut self.agent {
+                    agent.size = size;
+                }
+                self.page.resize(size);
+            } else if matches!(event, InputEvent::DialogEdit { .. }) {
+                if let Some(agent) = &mut self.agent {
+                    agent.touch(&event);
+                }
             } else if let Some(event) = named(event)
                 && self.astray.is_none()
             {
+                if let Some(agent) = &mut self.agent {
+                    agent.touch(&event);
+                }
                 self.page.input(event);
             }
         }
@@ -476,19 +606,21 @@ impl<P: Page> Held<P> {
         let now = Instant::now();
         if self.tell.waits() {
             // Nor is it painted before it was heard, for it may be where nobody is to see it.
-            if self.heard > now {
+            if self.heard > now && self.agent.as_ref().is_none_or(|agent| !agent.busy()) {
                 return;
             }
             self.heard = now + HEARD;
         }
         self.pass_on();
-        if !self.shown() {
+        if !self.shown() || self.agent.as_ref().is_some_and(Agent::capturing) {
             return;
         }
         let painted = if self.broken || !self.sized || self.astray.is_some() { Ok(Painted::Nothing) } else { self.page.paint(&mut self.frames) };
         match painted {
             // A frame says as much.
-            Ok(Painted::Frame) => self.beat = now + limits.beat,
+            Ok(Painted::Frame) => {
+                self.beat = now + limits.beat;
+            }
             Ok(Painted::Nothing) => {}
             Err(error) => {
                 self.broken = true;
@@ -522,6 +654,12 @@ impl<P: Page> Held<P> {
                         self.page.leave(id);
                     }
                     continue;
+                }
+                if let Some(agent) = &mut self.agent {
+                    agent.message(&message);
+                    if !self.attached() && matches!(message, ToDesktop::Elsewhere { .. } | ToDesktop::Open { .. }) {
+                        continue;
+                    }
                 }
                 if let Some(id) = opens {
                     // The person has pressed something and gone to another tab.
@@ -565,6 +703,9 @@ impl<P: Page> Held<P> {
                 (facts.title, facts.icon, facts.loading) = (self.facts.title.clone(), self.facts.icon.clone(), false);
                 self.tell.facts(|known| known.clone_from(&facts));
             }
+            if let Some(agent) = &mut self.agent {
+                agent.update(&facts, self.tell.generation());
+            }
             self.facts = facts;
             self.say(&ToDesktop::Facts(self.facts.clone()));
             return;
@@ -597,13 +738,13 @@ fn named(event: InputEvent) -> Option<InputEvent> {
     match event {
         KeyDown { key, text, modifiers } => Some(KeyDown { key: keys::name(&key).into(), text, modifiers }),
         KeyUp { key, modifiers } => Some(KeyUp { key: keys::name(&key).into(), modifiers }),
-        Resize { .. } | Ping { .. } => None,
+        Resize { .. } | Ping { .. } | DialogEdit { .. } => None,
         event => finite.then_some(event),
     }
 }
 
 /// A name nobody can guess, of the letters a frame channel's name may have.
-fn random() -> Result<String, getrandom::Error> {
+pub(crate) fn random() -> Result<String, getrandom::Error> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes)?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())

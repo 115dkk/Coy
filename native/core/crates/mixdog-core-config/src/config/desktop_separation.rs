@@ -39,7 +39,7 @@ const FLAG_DEFAULTS: [(&str, bool); 14] = [
     ("usageRailSlotsAll", false),
     ("computerControl", false),
     ("computerObserveOnly", false),
-    ("browserControl", false),
+    ("browserControl", true),
     ("browserAutoSignIn", true),
     ("browserHidDevices", false),
     ("saveChatLogins", true),

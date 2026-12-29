@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">No se pudo renovar la caché.</string>
     <string name="cache_refresh_late">No queda tiempo suficiente para renovar la caché.</string>
     <string name="cache_refresh_missed">Al ir a renovarla, el proveedor ya no tenía la caché.</string>
-    <string name="cache_refresh_most">Renovaciones hasta ahora: %1$s. Otra más costaría más de lo que ahorra.</string>
+    <string name="cache_refresh_most">Otra más costaría más de lo que ahorra.</string>
     <string name="cache_refresh_now">Se está renovando la caché.</string>
     <string name="cache_refresh_provider">La caché de este proveedor no se puede renovar.</string>
     <string name="cache_refresh_quota">La caché no se renueva: el límite de uso está cerca o no se conoce.</string>
+    <string name="cache_refreshed">Renovaciones hasta ahora: %1$s.</string>
     <string name="cache_rewritten">El contexto ha cambiado desde la última respuesta.</string>
     <string name="cache_summary">Tu próximo mensaje continúa a partir de un resumen de la conversación.</string>
     <string name="cache_summary_at">Coy escribe un resumen a las %1$s.</string>
@@ -268,7 +269,6 @@
     <string name="core_block_unless_i_asked">Bloquear si no lo pido</string>
     <string name="core_blocked_by_safety_policy">bloqueado por la política de seguridad</string>
     <string name="core_bot_chats_only">Solo chats de bot</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">Navega por sitios web y realiza tareas con sesiones iniciadas.</string>
     <string name="core_browser_action">Acción del navegador</string>
     <string name="core_browser_count_actions">%1$d acciones del navegador</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">Crea la parte visible de la aplicación: pantallas, estilos y gráficos.</string>
@@ -760,6 +760,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">Escribe las reglas con tus propias palabras, una por línea. Si ninguna regla se aplica a una llamada, esta se ejecuta como de costumbre.</string>
     <string name="core_only_when_i_ask">Solo cuando lo pida</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Solo cuando el agente se haya detenido para esperar tu respuesta.</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">Abre y maneja páginas web en una pestaña junto a la conversación.</string>
     <string name="core_open_in_another_program">Abierto en otro programa</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Controla aplicaciones de escritorio con el ratón y el teclado.</string>
     <string name="core_other">Otro</string>
@@ -1065,7 +1066,6 @@
     <string name="core_turn_on_with_the_word">Activar con una palabra clave</string>
     <string name="core_two_judges">Dos jueces</string>
     <string name="core_unarchive_session">Desarchivar sesión</string>
-    <string name="core_unavailable">No disponible</string>
     <string name="core_uncommitted">Sin confirmar</string>
     <string name="core_uncommitted_files">Archivos sin confirmar</string>
     <string name="core_undo_cancelled">Deshacer cancelado</string>
@@ -1167,6 +1167,7 @@
     <string name="discard_what">Lo que has escrito no se ha guardado y se perderá.</string>
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
+    <string name="done">Listo</string>
     <string name="edit_files">Editar archivos</string>
     <string name="edit_message">Editar mensaje</string>
     <string name="effort">Esfuerzo</string>
@@ -1174,6 +1175,7 @@
     <string name="enter_code">Introduce el código de verificación</string>
     <string name="enter_password">Introduce la contraseña</string>
     <string name="enter_secret">Introducir un valor secreto</string>
+    <string name="expired">Caducada</string>
     <string name="failed">Falló</string>
     <string name="file">Archivo</string>
     <string name="file_added">Añadido</string>
@@ -1476,6 +1478,10 @@
     <string name="other_version">%1$s usa otra versión de Coy</string>
     <string name="other_version_why">El equipo usa la versión %1$s y la app, la %2$s. Las versiones deben coincidir para poder conectarse.</string>
     <string name="own_answer">Escribe tu propia respuesta</string>
+    <string name="page_pay">Pagar en el navegador</string>
+    <string name="page_script">Ejecutar un script en el navegador</string>
+    <string name="page_send">Enviar en el navegador</string>
+    <string name="page_upload">Subir archivos en el navegador</string>
     <string name="pair_camera">Permitir el acceso a la cámara</string>
     <string name="pair_camera_failed">No se puede usar la cámara</string>
     <string name="pair_camera_failed_why">Cierra las demás apps que usen la cámara e inténtalo de nuevo.</string>
@@ -1651,6 +1657,7 @@
     <string name="side_who">%1$s responde basándose en el historial de esta conversación.</string>
     <string name="skills_loading">Cargando habilidades…</string>
     <string name="skills_unavailable">Habilidades no disponibles.</string>
+    <string name="skipped">Omitida</string>
     <string name="start">Iniciar</string>
     <string name="start_about">Este contenido se envía con cada solicitud junto con la conversación.</string>
     <string name="start_again">Volver a iniciar</string>
@@ -1723,6 +1730,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">El modelo puede repartir una tarea grande entre muchos agentes que trabajan a la vez. Esto consume muchos más tokens.</string>
     <string name="unarchive">Desarchivar</string>
+    <string name="unavailable">No disponible</string>
     <string name="undo">Deshacer</string>
     <string name="undo_changes">Deshacer</string>
     <string name="undo_checking">Comprobando…</string>

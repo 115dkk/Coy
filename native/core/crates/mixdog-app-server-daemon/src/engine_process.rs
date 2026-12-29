@@ -258,6 +258,7 @@ struct Run {
     used: Notify,
     /// Its connection is gone.
     lost: CancellationToken,
+    retired: CancellationToken,
 }
 
 struct Usage {
@@ -265,6 +266,7 @@ struct Usage {
     asking: usize,
     /// The pages it gave that are not gone for a person, each with the connection of the desktop that asked for it last.
     held: HashMap<String, ConnectionId>,
+    agents: std::collections::HashSet<String>,
     /// What the engine said last of its pages, if it ever did.
     pages: Option<u32>,
     /// Since when it is unused, if it is.
@@ -275,7 +277,7 @@ impl Usage {
     /// Nobody asks, and there is no page by the word of the desktops or by the engine's. Either is enough: an engine may say for ever that
     /// it has one, and a desktop may forget to say that one is gone.
     fn unused(&self) -> bool {
-        self.asking == 0 && (self.held.is_empty() || self.pages == Some(0))
+        self.asking == 0 && self.agents.is_empty() && (self.held.is_empty() || self.pages == Some(0))
     }
 
     fn ends_at(&self) -> Option<Instant> {
@@ -290,9 +292,10 @@ impl Run {
             name_servers,
             proxies,
             phase: watch::Sender::new(Phase::Starting),
-            usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), pages: None, since: Instant::now() }),
+            usage: Mutex::new(Usage { asking: 0, held: HashMap::new(), agents: Default::default(), pages: None, since: Instant::now() }),
             used: Notify::new(),
             lost: CancellationToken::new(),
+            retired: CancellationToken::new(),
         })
     }
 
@@ -402,6 +405,9 @@ pub struct EngineSupervisor {
     here: Arc<Inner>,
     web: Arc<Inner>,
     gecko: Arc<Inner>,
+    agent: Arc<Inner>,
+    agent_gecko: Arc<Inner>,
+    pub(crate) directory: std::sync::OnceLock<std::sync::Weak<crate::agent_pages::AgentPages>>,
     installer: Option<Arc<gecko::Installer>>,
 }
 
@@ -450,18 +456,20 @@ impl EngineSupervisor {
         let installed = Arc::new(AtomicBool::new(false));
         let one = |shows, profile| {
             let (launcher, door) = (launcher.clone(), door.clone());
-            let installed = if shows == BrowserSurfaceEngine::Gecko { Arc::default() } else { installed.clone() };
+            let installed = if matches!(shows, BrowserSurfaceEngine::Gecko | BrowserSurfaceEngine::AgentGecko) { Arc::default() } else { installed.clone() };
             Arc::new(Inner { kind: shows, launcher, door, profile, stop: stop.child_token(), state: Mutex::default(), installed })
         };
         let here = one(BrowserSurfaceEngine::Here, folder.join("profile"));
         let web = one(BrowserSurfaceEngine::Web, folder.join("web").join("profile"));
         let gecko = one(BrowserSurfaceEngine::Gecko, folder.join("gecko").join("profile"));
-        Arc::new(Self { here, web, gecko, installer })
+        let agent = one(BrowserSurfaceEngine::Agent, folder.join("agent/profile"));
+        let agent_gecko = one(BrowserSurfaceEngine::AgentGecko, folder.join("agent-gecko/profile"));
+        Arc::new(Self { here, web, gecko, agent, agent_gecko, installer, directory: Default::default() })
     }
 
     /// The runs there are now.
     fn runs(&self) -> impl Iterator<Item = Arc<Run>> {
-        [&self.here, &self.web, &self.gecko].into_iter().filter_map(|engine| locked(&engine.state).current.clone())
+        [&self.here, &self.web, &self.gecko, &self.agent, &self.agent_gecko].into_iter().filter_map(|engine| locked(&engine.state).current.clone())
     }
 
     /// The run whose program has this connection.
@@ -493,20 +501,63 @@ impl EngineSupervisor {
 
     /// A page for the desktop on the connection `from`, from the engine that runs or from one started for it.
     pub async fn attach(&self, wanted: &BrowserSurfaceAttachParams, from: ConnectionId) -> Result<BrowserSurfaceAttachResult, NoPage> {
+        self.open(wanted, Some(from)).await.map(|(answer, _)| answer)
+    }
+
+    pub(crate) fn unresponsive(&self, connection: ConnectionId) {
+        for engine in [&self.here, &self.agent, &self.agent_gecko] {
+            let current = locked(&engine.state).current.clone();
+            if let Some(run) = current
+                && matches!(*run.phase.borrow(), Phase::Serving(id) if id == connection)
+            {
+                engine.give_up(&run);
+                engine.door.close(connection);
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn end_agents(&self) {
+        for engine in [&self.agent, &self.agent_gecko] {
+            if let Some(run) = &locked(&engine.state).current {
+                run.leaves();
+                run.retired.cancel();
+            }
+        }
+    }
+
+    pub(crate) fn release(&self, connection: ConnectionId, page: &str) {
+        if let Some(run) = self.serving(connection) {
+            run.change(|usage| {
+                usage.agents.remove(page);
+            });
+        }
+    }
+
+    pub(crate) async fn open(
+        &self,
+        wanted: &BrowserSurfaceAttachParams,
+        from: Option<ConnectionId>,
+    ) -> Result<(BrowserSurfaceAttachResult, ConnectionId), NoPage> {
         let engine = match wanted.engine {
             BrowserSurfaceEngine::Here => &self.here,
             BrowserSurfaceEngine::Web => &self.web,
             BrowserSurfaceEngine::Gecko => &self.gecko,
+            BrowserSurfaceEngine::Agent => &self.agent,
+            BrowserSurfaceEngine::AgentGecko => &self.agent_gecko,
         };
         // The host judges addresses by the same rule as Servo on the web. It knows only here and web.
         let mut request = wanted.clone();
         request.engine = engine.shows();
-        let params = serde_json::to_value(request).map_err(|error| NoPage::Failed(error.to_string()))?;
+        let mut params = serde_json::to_value(request).map_err(|error| NoPage::Failed(error.to_string()))?;
+        if from.is_none() {
+            params["agent"] = json!(true);
+        }
         loop {
             let name_servers = match wanted.engine {
                 // What this computer serves is found without them.
                 BrowserSurfaceEngine::Here => None,
-                BrowserSurfaceEngine::Web | BrowserSurfaceEngine::Gecko => engine.launcher.name_servers().await,
+                _ => engine.launcher.name_servers().await,
             };
             let asking = match engine.join(name_servers)? {
                 Joined::Asking(asking) => asking,
@@ -528,14 +579,19 @@ impl EngineSupervisor {
                     // The error would quote what it could not read, the token among it.
                     let page: BrowserSurfaceAttachResult =
                         serde_json::from_value(page).map_err(|_| NoPage::Failed("The browser engine gave an answer the core cannot read.".to_owned()))?;
+                    let Phase::Serving(connection) = *run.phase.borrow() else { return Err(NoPage::NotServing) };
                     run.change(|usage| {
+                        let Some(from) = from else {
+                            usage.agents.insert(page.page_id.clone());
+                            return;
+                        };
                         // With another page in its answer, the engine says that the one it was asked for again is gone.
                         if let Some(before) = &wanted.page_id {
                             usage.held.remove(before);
                         }
                         usage.held.insert(page.page_id.clone(), from);
                     });
-                    return Ok(page);
+                    return Ok((page, connection));
                 }
                 Err(HostError::Rpc { code: INVALID_PARAMS, message, .. }) => return Err(NoPage::Refused(message)),
                 Err(HostError::Rpc { message, .. }) => return Err(NoPage::Failed(message)),
@@ -578,7 +634,11 @@ impl EngineSupervisor {
 
     /// Throws away what the pages of all engines have stored, and the pages with it. Once it has begun it is done to the end, whoever waits.
     pub async fn clear(&self) -> Result<(), NoPage> {
-        let cleared = [&self.here, &self.web, &self.gecko].map(|engine| {
+        Self::clear_profiles([&self.here, &self.web, &self.gecko]).await
+    }
+
+    async fn clear_profiles<const N: usize>(profiles: [&Arc<Inner>; N]) -> Result<(), NoPage> {
+        let cleared = profiles.map(|engine| {
             let engine = engine.clone();
             mixdog_rt::spawn("engine-clear", TaskClass::Work, async move { engine.clear().await })
         });
@@ -594,7 +654,7 @@ impl EngineSupervisor {
         if let Some(installer) = &self.installer {
             installer.stop();
         }
-        tokio::join!(self.here.end(), self.web.end(), self.gecko.end());
+        tokio::join!(self.here.end(), self.web.end(), self.gecko.end(), self.agent.end(), self.agent_gecko.end());
     }
 }
 
@@ -629,21 +689,25 @@ impl Inner {
     }
 
     async fn find(&self) -> Option<PathBuf> {
-        let program = if self.kind == BrowserSurfaceEngine::Gecko { self.launcher.find_gecko().await } else { self.launcher.find().await };
+        let program = if matches!(self.kind, BrowserSurfaceEngine::Gecko | BrowserSurfaceEngine::AgentGecko) {
+            self.launcher.find_gecko().await
+        } else {
+            self.launcher.find().await
+        };
         self.installed.store(program.is_some(), Ordering::Relaxed);
         program
     }
 
     fn shows(&self) -> BrowserSurfaceEngine {
         match self.kind {
-            BrowserSurfaceEngine::Here => BrowserSurfaceEngine::Here,
-            BrowserSurfaceEngine::Web | BrowserSurfaceEngine::Gecko => BrowserSurfaceEngine::Web,
+            BrowserSurfaceEngine::Gecko => BrowserSurfaceEngine::Web,
+            kind => kind,
         }
     }
 
     /// What this computer serves is asked for without a proxy.
     fn proxies(&self) -> u64 {
-        if self.shows() == BrowserSurfaceEngine::Web { self.launcher.proxies() } else { 0 }
+        if self.shows() != BrowserSurfaceEngine::Here { self.launcher.proxies() } else { 0 }
     }
 
     async fn clear(&self) -> Result<(), NoPage> {
@@ -736,7 +800,7 @@ impl Inner {
 
     async fn live(&self, run: &Run) -> End {
         let Some(program) = self.find().await else { return End::Wanted(NoPage::NotInstalled) };
-        let gecko = if self.kind == BrowserSurfaceEngine::Gecko {
+        let gecko = if matches!(self.kind, BrowserSurfaceEngine::Gecko | BrowserSurfaceEngine::AgentGecko) {
             match self.launcher.gecko_folder().await {
                 Ok(folder) => Some(folder),
                 Err(why) => return End::Wanted(why),
@@ -761,10 +825,11 @@ impl Inner {
             Ok(program) => program,
             Err(words) => return End::AtTheStart(words),
         };
-        let claim = if self.kind == BrowserSurfaceEngine::Gecko { GECKO_CLAIM } else { CLAIM };
+        let claim = if matches!(self.kind, BrowserSurfaceEngine::Gecko | BrowserSurfaceEngine::AgentGecko) { GECKO_CLAIM } else { CLAIM };
         let connection = tokio::select! {
             biased;
             () = self.stop.cancelled() => return killed(&mut *program).await,
+            () = run.retired.cancelled() => return killed(&mut *program).await,
             words = program.ended() => return End::AtTheStart(words),
             connection = self.door.claimed(&run.host) => connection,
             () = sleep(claim) => {
@@ -779,6 +844,10 @@ impl Inner {
             tokio::select! {
                 biased;
                 () = self.stop.cancelled() => return killed(&mut *program).await,
+                () = run.retired.cancelled() => {
+                    self.door.close(connection);
+                    return killed(&mut *program).await;
+                }
                 words = program.ended() => return End::Later(words),
                 () = run.lost.cancelled() => return End::Later(self.gone(&mut *program).await),
                 _ = run.reached(|phase| matches!(phase, Phase::Leaving)) => {
@@ -830,7 +899,7 @@ async fn killed(program: &mut dyn Started) -> End {
 #[async_trait]
 impl DomainService for EngineSupervisor {
     fn methods(&self) -> &'static [&'static str] {
-        &[ATTACH, CLOSE, CLEAR, PAGES, gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE]
+        &["browser/agentPages/list", "browser/agentPages/close", ATTACH, CLOSE, CLEAR, PAGES, gecko::READ, gecko::INSTALL, gecko::CANCEL, gecko::REMOVE]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
@@ -843,6 +912,20 @@ impl DomainService for EngineSupervisor {
             Caller::Connection(from) if req.ctx.origin == Origin::Local && req.ctx.window.is_none() => from,
             _ => return Err(CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin }),
         };
+        if method.starts_with("browser/agentPages/") {
+            let pages = self
+                .directory
+                .get()
+                .and_then(std::sync::Weak::upgrade)
+                .filter(|pages| pages.desktop(from))
+                .ok_or_else(|| CoreError::PermissionDenied { method: method.into(), origin: req.ctx.origin })?;
+            if method == "browser/agentPages/list" {
+                return Ok(Reply::Value(pages.list()));
+            }
+            let BrowserSurfaceCloseParams { page_id } = decode(&req)?;
+            pages.close(&page_id);
+            return Ok(Reply::Value(json!({})));
+        }
         if method.starts_with("browser/gecko/") {
             let installer = self.installer.as_ref().ok_or(NoPage::NotServing)?;
             // Removal holds the engine until its files are gone, even if the connection closes during the deletion.
@@ -862,10 +945,24 @@ impl DomainService for EngineSupervisor {
             return Ok(Reply::Value(json!({})));
         }
         if method == CLEAR {
-            self.clear().await?;
+            let params: mixdog_app_protocol::v2::browser_surface::BrowserSurfaceClearParams = decode(&req)?;
+            if params.which.is_some() {
+                if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
+                    pages.close_all();
+                }
+                Self::clear_profiles([&self.agent, &self.agent_gecko]).await?;
+            } else {
+                self.clear().await?;
+            }
             return Ok(Reply::Value(json!({})));
         }
         let params: BrowserSurfaceAttachParams = decode(&req)?;
+        if (matches!(params.engine, BrowserSurfaceEngine::Agent | BrowserSurfaceEngine::AgentGecko)
+            || params.page_id.as_deref().is_some_and(|id| id.starts_with("agent-")))
+            && !self.directory.get().and_then(std::sync::Weak::upgrade).is_some_and(|pages| pages.can_attach(from, &params))
+        {
+            return Err(invalid("pageId", "an open agent page"));
+        }
         if params.url.trim().is_empty() {
             return Err(invalid("url", "an address"));
         }
@@ -894,6 +991,9 @@ impl DomainService for EngineSupervisor {
 
 impl ConnectionOwner for EngineSupervisor {
     fn connection_closed(&self, connection: ConnectionId) {
+        if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
+            pages.disconnected(connection);
+        }
         if let Some(run) = self.serving(connection) {
             run.lost.cancel();
         }

@@ -11162,6 +11162,7 @@
     "params": {
       "threadId": "thread-1",
       "input": {
+        "day": "2026-01-31",
         "held": true,
         "period": 1
       }

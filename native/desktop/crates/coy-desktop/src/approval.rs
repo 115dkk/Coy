@@ -3,8 +3,8 @@
 
 use coy_i18n::{Arg, Strings};
 use coy_presentation::settings::{retention, words};
-use coy_presentation::{Approval, ApprovalKind};
-use mixdog_protocol::ToolApprovalDecision;
+use coy_presentation::{Approval, ApprovalKind, FromPage};
+use mixdog_protocol::{ApprovalRemember, ToolApprovalDecision};
 use serde_json::{Value, json};
 
 use crate::tool_words;
@@ -17,6 +17,7 @@ pub enum PlateIcon {
     Plug,
     Phone,
     Setup,
+    Page,
 }
 
 /// What the request touches: a mark, a name and, dimmed, where.
@@ -32,7 +33,14 @@ pub struct Plate {
 pub struct Choice {
     pub label: String,
     pub primary: bool,
-    pub decision: ToolApprovalDecision,
+    pub act: Act,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Answer(ToolApprovalDecision),
+    /// Brings the agent's tab of this name to the front. The request goes on waiting.
+    Open(String),
 }
 
 const COMMAND_TOOLS: [&str; 5] = ["shell", "bash", "powershell", "exec", "run_command"];
@@ -68,6 +76,21 @@ fn action_noun(tool: &str) -> Option<&'static str> {
 }
 
 pub fn title(strings: &Strings, approval: &Approval) -> String {
+    if approval.hand_over.is_some() {
+        return strings.t("Please do this step yourself").into_owned();
+    }
+    if let Some(page) = &approval.from_page {
+        let act = if page.script.is_some() {
+            "Run a script in the browser"
+        } else if page.payment {
+            "Pay in the browser"
+        } else if page.uploads {
+            "Upload files in the browser"
+        } else {
+            "Send in the browser"
+        };
+        return strings.t_with("Approval: {{action}}", &[("action", Arg::Str(&strings.t(act)))]);
+    }
     match &approval.kind {
         ApprovalKind::Tool { tool, .. } => match action_noun(tool) {
             Some(noun) => strings.t_with("Approval: {{action}}", &[("action", Arg::Str(&strings.t(noun)))]),
@@ -83,7 +106,14 @@ pub fn title(strings: &Strings, approval: &Approval) -> String {
 pub fn text(strings: &Strings, approval: &Approval) -> String {
     let reason = approval.reason.clone().filter(|reason| !reason.trim().is_empty());
     let reason = reason.map(|reason| of_the_core(strings, &reason).unwrap_or(reason));
-    reason.unwrap_or_else(|| strings.t("Review this tool request before continuing.").into_owned())
+    let usual = match (&approval.hand_over, &approval.from_page) {
+        (Some(_), _) => "The agent needs you to do this step yourself.",
+        (_, Some(FromPage { script: Some(_), .. })) => "The agent is about to run this script on the page.",
+        (_, Some(page)) if page.payment => "The agent is about to pay on this page.",
+        (_, Some(_)) => "The agent is about to send this from the page.",
+        _ => "Review this tool request before continuing.",
+    };
+    reason.unwrap_or_else(|| strings.t(usual).into_owned())
 }
 
 /// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
@@ -100,7 +130,24 @@ fn deletion_question(days: i64) -> String {
     words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", &days.to_string())
 }
 
+/// What is shown of the request itself, below its plate.
+pub fn preview(approval: &Approval) -> Option<String> {
+    let Some(page) = &approval.from_page else { return approval.target.clone() };
+    if page.script.is_some() {
+        return page.script.clone();
+    }
+    (!page.sends.is_empty()).then(|| page.sent_lines().join("\n")).or_else(|| page.button.clone())
+}
+
 pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
+    if let Some(page) = &approval.from_page {
+        let title = page.title.clone().or_else(|| page.address.clone())?;
+        let address = page.address.clone().filter(|address| *address != title);
+        return Some(Plate { icon: PlateIcon::Page, title, address });
+    }
+    if approval.hand_over.is_some() {
+        return None;
+    }
     let tool = tool_name(approval)?;
     let lower = tool.to_ascii_lowercase();
     let address = approval.folder.clone();
@@ -126,23 +173,28 @@ fn decision(value: Value) -> ToolApprovalDecision {
 }
 
 /// The buttons in reading order (`cardButtons` with three choices): deny, the lasting allow the request offers, then
-/// the primary allow-once. The kinds this package does not model yet (a permission's scopes, a browser or computer
-/// request) offer only Deny: an allow for them needs fields this card cannot fill. Questions have a card of their own
-/// (question.rs); a request of that kind without any is left with Deny.
+/// the primary allow-once. The kinds this package does not model yet (a permission's scopes, a computer request) offer
+/// only Deny: an allow for them needs fields this card cannot fill. Questions have a card of their own (question.rs); a
+/// request of that kind without any is left with Deny. A step for the person has "Skip" and "Done".
 pub fn choices(strings: &Strings, approval: &Approval) -> Vec<Choice> {
-    let deny = Choice { label: strings.t("Approval: Deny").into_owned(), primary: false, decision: decision(json!({ "approved": false })) };
-    if !matches!(approval.kind, ApprovalKind::Tool { .. }) {
+    let choice = |label: &str, primary, act| Choice { label: strings.t(label).into_owned(), primary, act };
+    let answers = |label: &str, primary, answer| choice(label, primary, Act::Answer(decision(answer)));
+    if let Some(step) = &approval.hand_over {
+        let skip = answers("Skip", false, json!({ "approved": false, "response": if step.secret { "skip" } else { "deny" } }));
+        let open = step.tab.clone().map(|tab| choice("Open tab", false, Act::Open(tab)));
+        let done = (!step.secret).then(|| answers("Done", true, json!({ "approved": true, "response": "done" })));
+        return [skip].into_iter().chain(open).chain(done).collect();
+    }
+    let deny = answers("Approval: Deny", false, json!({ "approved": false }));
+    if !matches!(approval.kind, ApprovalKind::Tool { .. } | ApprovalKind::Browser { .. }) {
         return vec![deny];
     }
     let mut buttons = vec![deny];
     if let Some(scope) = approval.lasting() {
-        buttons.push(Choice {
-            label: strings.t("Always allow").into_owned(),
-            primary: false,
-            decision: decision(json!({ "approved": true, "remember": scope })),
-        });
+        let label = if scope == ApprovalRemember::Session { "Allow for this session" } else { "Always allow" };
+        buttons.push(answers(label, false, json!({ "approved": true, "remember": scope })));
     }
-    buttons.push(Choice { label: strings.t("Allow just once").into_owned(), primary: true, decision: decision(json!({ "approved": true })) });
+    buttons.push(answers("Allow just once", true, json!({ "approved": true })));
     buttons
 }
 
@@ -163,6 +215,11 @@ mod tests {
             "request":{"reason":"It writes files.","remember":remember,"args":{"command":"mkdir build","cwd":"/w"}}}))
     }
 
+    fn answer(choice: &Choice) -> Value {
+        let Act::Answer(decision) = &choice.act else { panic!("{choice:?}") };
+        serde_json::to_value(decision).unwrap()
+    }
+
     #[test]
     fn a_command_card_names_its_action_plate_and_reason() {
         let en = Strings::new(Locale::En);
@@ -179,15 +236,15 @@ mod tests {
         let once = choices(&en, &shell(json!(["once"])));
         let labels: Vec<&str> = once.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Deny", "Allow just once"]);
-        assert_eq!(serde_json::to_value(&once[0].decision).unwrap(), json!({"approved": false}));
-        assert_eq!(serde_json::to_value(&once[1].decision).unwrap(), json!({"approved": true}));
+        assert_eq!(answer(&once[0]), json!({"approved": false}));
+        assert_eq!(answer(&once[1]), json!({"approved": true}));
         assert!(once[1].primary && !once[0].primary);
         let lasting = choices(&en, &shell(json!(["once", "session", "always"])));
         let labels: Vec<&str> = lasting.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["Deny", "Always allow", "Allow just once"]);
-        assert_eq!(serde_json::to_value(&lasting[1].decision).unwrap(), json!({"approved": true, "remember": "always"}));
+        assert_eq!(answer(&lasting[1]), json!({"approved": true, "remember": "always"}));
         let session = choices(&en, &shell(json!(["session"])));
-        assert_eq!(serde_json::to_value(&session[1].decision).unwrap(), json!({"approved": true, "remember": "session"}));
+        assert_eq!(answer(&session[1]), json!({"approved": true, "remember": "session"}));
     }
 
     #[test]
@@ -235,6 +292,97 @@ mod tests {
         assert_eq!(title(&en, &card), "Permission request");
         let buttons = choices(&en, &card);
         assert_eq!(buttons.len(), 1);
-        assert_eq!(serde_json::to_value(&buttons[0].decision).unwrap(), json!({"approved": false}));
+        assert_eq!(answer(&buttons[0]), json!({"approved": false}));
+    }
+
+    #[test]
+    fn a_step_for_the_person_is_done_or_skipped_and_never_allowed() {
+        let en = Strings::new(Locale::En);
+        let card = |kind: &str, about: Value| {
+            let request = json!({ "kind": kind, "reason": "approval requested by hook", kind: about });
+            approval(json!({"threadId":"t","kind":"humanGate","tool":"handoff_user","order":1,"requestedAt":1,"request":request}))
+        };
+        let sign_in = card("takeover", json!({"surface":"browser","instructions":"Please sign in on this tab.","tab":"p7","target":""}));
+        assert_eq!((title(&en, &sign_in).as_str(), text(&en, &sign_in).as_str()), ("Please do this step yourself", "Please sign in on this tab."));
+        assert_eq!((plate(&en, &sign_in), preview(&sign_in)), (None, None));
+        let [skip, open, done] = &choices(&en, &sign_in)[..] else { panic!() };
+        assert_eq!((skip.label.as_str(), open.label.as_str(), done.label.as_str()), ("Skip", "Open tab", "Done"));
+        assert_eq!((answer(skip), answer(done)), (json!({"approved":false,"response":"deny"}), json!({"approved":true,"response":"done"})));
+        assert_eq!(open.act, Act::Open("p7".into()));
+        assert!(done.primary && !open.primary);
+        // In a window there is no tab to open.
+        let window = choices(&en, &card("takeover", json!({"surface":"computer","instructions":"Unlock it."})));
+        assert_eq!(window.iter().map(|choice| choice.label.as_str()).collect::<Vec<_>>(), ["Skip", "Done"]);
+        // Where nobody has said what to do, and where a value would have to be typed into the card.
+        let secret = card("secret", json!({"surface":"computer"}));
+        assert_eq!(text(&en, &secret), "The agent needs you to do this step yourself.");
+        assert_eq!(
+            choices(&en, &secret).iter().map(|choice| (choice.label.as_str(), answer(choice))).collect::<Vec<_>>(),
+            [("Skip", json!({"approved":false,"response":"skip"}))]
+        );
+    }
+
+    #[test]
+    fn the_cores_filler_for_a_reason_is_none() {
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/policy/gate.rs")).unwrap();
+        assert!(source.contains("pub const DEFAULT_ASK_REASON: &str = \"approval requested by hook\";"), "the core says it in these words");
+        let card = approval(json!({"threadId":"t","kind":"builtin","tool":"edit","order":1,"requestedAt":1,"request":{"reason":"approval requested by hook"}}));
+        assert_eq!(text(&Strings::new(Locale::Ko), &card), "계속하려면 도구 실행 요청을 검토하세요.");
+    }
+
+    #[test]
+    fn what_a_page_sends_is_shown_and_can_be_allowed() {
+        let en = Strings::new(Locale::En);
+        let does = |action: &str, request: Value| {
+            let params = json!({"threadId":"t","order":1,"requestedAt":1,"action":action,"request":request});
+            let request: ServerRequest = serde_json::from_value(json!({"method":"item/browser/requestApproval","id":"5","params":params})).unwrap();
+            Approval::from_request(&request).unwrap()
+        };
+        let card = |request| does("click", request);
+        let post = card(json!({"url":"https://a.test/new","pageTitle":"New post","target":"Post","formFields":[{"label":"Text","value":"Hello"}],
+            "remember":{"kinds":["post"],"session":true}}));
+        assert_eq!(title(&en, &post), "Approval: Send in the browser");
+        assert_eq!(plate(&en, &post), Some(Plate { icon: PlateIcon::Page, title: "New post".into(), address: Some("https://a.test/new".into()) }));
+        assert_eq!(preview(&post).as_deref(), Some("Text: Hello"));
+        let [deny, session, once] = &choices(&en, &post)[..] else { panic!() };
+        assert_eq!((deny.label.as_str(), session.label.as_str(), once.label.as_str()), ("Deny", "Allow for this session", "Allow just once"));
+        assert_eq!(answer(session), json!({"approved":true,"remember":"session"}));
+        // What one call fills in and presses: the page does not have it yet.
+        let steps = json!([{"verb":"fill","label":"Message","value":"Hello"},{"verb":"fill","label":"","value":"news"},{"verb":"click","label":"Post"}]);
+        let fields = json!([{"label":"Message","value":"old"},{"label":"Name","value":"Mina"}]);
+        let at_once = does("sequence", json!({"url":"https://a.test/new","target":"Message","steps":steps,"formFields":fields}));
+        assert_eq!(preview(&at_once).as_deref(), Some("Message: Hello\nnews\nName: Mina"));
+        assert_eq!(at_once.from_page.unwrap().button.as_deref(), Some("Post"));
+        let script = does("evaluate", json!({"url":"https://a.test/","target":"fetch('/x', { method: 'POST' })"}));
+        assert_eq!(title(&en, &script), "Approval: Run a script in the browser");
+        assert_eq!(
+            (preview(&script).as_deref(), text(&en, &script).as_str()),
+            (Some("fetch('/x', { method: 'POST' })"), "The agent is about to run this script on the page.")
+        );
+        let pays = card(json!({"url":"https://a.test/pay","target":"Pay","payment":true}));
+        assert_eq!(title(&en, &pays), "Approval: Pay in the browser");
+        assert_eq!((preview(&pays).as_deref(), choices(&en, &pays).len()), (Some("Pay"), 2));
+        assert_eq!(plate(&en, &pays).unwrap(), Plate { icon: PlateIcon::Page, title: "https://a.test/pay".into(), address: None });
+    }
+
+    #[test]
+    fn the_words_of_the_cards_are_in_every_language() {
+        let words = [
+            "Please do this step yourself",
+            "Pay in the browser",
+            "Upload files in the browser",
+            "Send in the browser",
+            "Run a script in the browser",
+            "The agent is about to run this script on the page.",
+            "The agent needs you to do this step yourself.",
+            "The agent is about to pay on this page.",
+            "The agent is about to send this from the page.",
+            "Skip",
+            "Open tab",
+            "Done",
+            "Allow for this session",
+        ];
+        assert_eq!(crate::strings::tests::untranslated(words), [""; 0]);
     }
 }

@@ -256,12 +256,12 @@ impl Tool for EditDialect {
         self.inner.outbound_kind(args)
     }
 
-    fn bot_outbound_kind(&self, args: &Value) -> Option<ActionKind> {
-        self.inner.bot_outbound_kind(args)
+    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
+        self.inner.bot_outbound_kinds(args)
     }
 
-    async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
-        self.inner.effect(cwd, args).await
+    async fn effect(&self, thread: &mixdog_protocol::ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
+        self.inner.effect(thread, cwd, args).await
     }
 
     fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {
@@ -570,8 +570,8 @@ impl Tool for Outdated {
         self.tool.outbound_kind(args)
     }
 
-    fn bot_outbound_kind(&self, args: &Value) -> Option<ActionKind> {
-        self.tool.bot_outbound_kind(args)
+    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
+        self.tool.bot_outbound_kinds(args)
     }
 
     fn outbound_question(&self, args: &Value) -> Option<ActionKind> {
@@ -721,12 +721,12 @@ impl Tool for Retained {
         self.handler.as_ref().and_then(|tool| tool.outbound_kind(args))
     }
 
-    fn bot_outbound_kind(&self, args: &Value) -> Option<ActionKind> {
-        self.handler.as_ref().and_then(|tool| tool.bot_outbound_kind(args))
+    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
+        self.handler.as_ref().map(|tool| tool.bot_outbound_kinds(args)).unwrap_or_default()
     }
 
-    async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
-        self.handler.as_ref()?.effect(cwd, args).await
+    async fn effect(&self, thread: &mixdog_protocol::ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
+        self.handler.as_ref()?.effect(thread, cwd, args).await
     }
 
     fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {

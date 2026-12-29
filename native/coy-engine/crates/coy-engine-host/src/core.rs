@@ -1,4 +1,4 @@
-//! The connection to the core: a client of protocol 2 that serves one request of it (docs/adr/0009).
+//! The connection to the core: a client of protocol 2 that serves pages (docs/adr/0009).
 //!
 //! It speaks the few frames itself. The core's client library drops a request its protocol does not list before anyone can answer it, holds
 //! feeds nobody reads here, and connects again when the connection ends, where this program is to end.
@@ -19,7 +19,7 @@ use tungstenite::{Message, WebSocket, client};
 use crate::host::Wake;
 use crate::start::Start;
 
-/// The one request this program serves.
+/// A desktop asks only for this one.
 pub const ATTACH: &str = "host/browser/surface/attach";
 /// How many pages are open, told after the claim and at every change. The core ends an engine that has none for a while.
 const PAGES: &str = "host/browser/pages";
@@ -40,6 +40,7 @@ pub const INTERNAL_ERROR: i64 = -32603;
 /// What the main loop hears of the core.
 pub(crate) enum FromCore {
     Claimed,
+    Resolved(Value),
     Asked {
         id: Value,
         method: String,
@@ -57,9 +58,11 @@ pub(crate) enum End {
     Refused(String),
 }
 
+#[derive(Debug)]
 pub(crate) struct Refusal {
     pub code: i64,
     pub message: String,
+    pub data: Value,
 }
 
 /// The writing half, which belongs to the main thread.
@@ -92,7 +95,7 @@ impl Core {
             "capabilities": {"host": {"browserEngine": {"version": 1, "features": []}}},
         }});
         write(&mut reader, &hello).map_err(|error| format!("the core does not answer: {error}"))?;
-        let claim = json!({"id": CLAIM, "method": "host/claim", "params": {"hostId": start.host_id, "serves": [ATTACH]}});
+        let claim = json!({"id": CLAIM, "method": "host/claim", "params": {"hostId": start.host_id, "serves": crate::agent::SERVES}});
         thread::Builder::new()
             .name("core".into())
             .spawn(move || {
@@ -115,9 +118,19 @@ impl Core {
             &mut self.0,
             &match answer {
                 Ok(result) => json!({"id": id, "result": result}),
-                Err(Refusal { code, message }) => json!({"id": id, "error": {"code": code, "message": message}}),
+                Err(Refusal { code, message, data }) => {
+                    let mut error = json!({"code":code,"message":message});
+                    if !data.is_null() {
+                        error["data"] = data;
+                    }
+                    json!({"id":id,"error":error})
+                }
             },
         );
+    }
+
+    pub fn notify(&mut self, frame: Value) {
+        let _ = write(&mut self.0, &frame);
     }
 
     pub fn pages(&mut self, count: usize) {
@@ -155,8 +168,12 @@ fn listen(socket: &mut WebSocket<Line>, claim: &Value, post: &SyncSender<Wake>) 
         };
         let id = frame["id"].take();
         if let Some(method) = frame["method"].as_str() {
-            // A notification asks for nothing.
-            if !id.is_null() {
+            if method == "serverRequest/resolved" && id.is_null() {
+                let request = frame["params"]["requestId"].take();
+                if !request.is_null() && post.send(Wake::Core(FromCore::Resolved(request))).is_err() {
+                    return End::Closed;
+                }
+            } else if !id.is_null() {
                 let asked = FromCore::Asked { id, method: method.to_owned(), params: frame["params"].take() };
                 if post.send(Wake::Core(asked)).is_err() {
                     return End::Closed;

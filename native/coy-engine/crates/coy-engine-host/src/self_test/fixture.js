@@ -79,3 +79,19 @@ addEventListener('load', () => {
     report('localStorage ' + localStorage.getItem('probe'));
   } catch { report('localStorage unavailable'); }
 });
+
+if (run === 'agent') {
+  const result = document.createElement('p');
+  const list = document.createElement('select');
+  list.innerHTML = '<option>blue</option><option>green</option>';
+  list.style = 'position:fixed;left:700px;top:200px';
+  result.style = 'position:fixed;left:700px;top:250px';
+  document.body.append(list, result);
+  byId('read').onclick = event => {
+    if (event.isTrusted) result.textContent = `clicked ${byId('field').value}`;
+  };
+  list.onchange = () => {
+    result.textContent += ` chose ${list.value}`;
+    if (list.value === 'green') document.querySelector('.corner').style.background = '#29b85c';
+  };
+}

@@ -160,10 +160,10 @@ export class Input {
     }
   }
 
-  pointer({ kind, x, y, button = 0, clicks, modifiers: bits }) {
+  pointer({ kind, x, y, button = 0, clicks, modifiers: bits, agent }) {
     if (kind === 'down') {
       if (!this.focused) this.focus(true);
-      watchCopy(this.page);
+      if (!agent) watchCopy(this.page);
       this.buttons |= buttons[button];
     } else if (kind === 'up') {
       this.buttons &= ~buttons[button];
@@ -182,7 +182,7 @@ export class Input {
     }
   }
 
-  key({ down, key, text, modifiers: bits }) {
+  key({ down, key, text, modifiers: bits, agent }) {
     const letter = key.toLowerCase();
     if (key === 'Paste' || (letter === 'v' && (bits & ~shift) === control) || (key === 'Insert' && bits === shift)) return;
     if (key === 'Copy' || key === 'Cut') {
@@ -211,7 +211,7 @@ export class Input {
     const flags = character || typed ? tip.KEY_FORCE_PRINTABLE_KEY : tip.KEY_NON_PRINTABLE_KEY;
     if (down) {
       this.held.set(key, { init, flags });
-      watchCopy(this.page, (bits === control && ['c', 'x', 'insert'].includes(letter)) || (bits === shift && key === 'Delete'));
+      if (!agent) watchCopy(this.page, (bits === control && ['c', 'x', 'insert'].includes(letter)) || (bits === shift && key === 'Delete'));
       tip.keydown(new win.KeyboardEvent('', init), flags);
     } else {
       const held = this.held.get(key) ?? { init, flags };

@@ -337,7 +337,7 @@ impl Tool for SendToPhoneTool {
         &self.spec
     }
 
-    async fn effect(&self, cwd: &Path, args: &JsonValue) -> Option<JsonValue> {
+    async fn effect(&self, _: &ThreadId, cwd: &Path, args: &JsonValue) -> Option<JsonValue> {
         let asked = self.asked(args).ok()?;
         let cancel = CancellationToken::new();
         let mut files = Vec::with_capacity(asked.paths.len());

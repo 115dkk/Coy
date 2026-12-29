@@ -342,6 +342,7 @@ mod tests {
         late.bind(Some(pool.clone())).unwrap();
         let flag = control.clone();
         let bridges = crate::mcp_surface::ToolBridges {
+            pages: None,
             host: desk.clone(),
             desktop: Arc::new(move || {
                 let doc = serde_json::json!({ "desktop": { "computerControl": flag.load(Ordering::SeqCst) } });

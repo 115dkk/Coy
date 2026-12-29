@@ -1,0 +1,6 @@
+{
+  "root": false,
+  "extends": "//",
+  "files": { "includes": ["**"] },
+  "formatter": { "lineWidth": 150 }
+}

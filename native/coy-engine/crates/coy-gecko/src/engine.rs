@@ -121,9 +121,9 @@ impl Drop for Gecko {
 }
 
 impl Gecko {
-    pub fn new(folder: &Path, profile: &Path, guest: Option<Part>, wake: Wake) -> Result<(Self, String), EngineError> {
+    pub fn new(folder: &Path, profile: &Path, kind: coy_engine_fence::Kind, guest: Option<Part>, wake: Wake) -> Result<(Self, String), EngineError> {
         let link = Rc::new(Link::new(Proxy::new(guest), wake.clone()).map_err(failed)?);
-        let (mut child, how) = Child::start(folder, profile, &link)?;
+        let (mut child, how) = Child::start(folder, profile, kind, &link)?;
         let deadline = Instant::now() + Duration::from_secs(if cfg!(windows) { 45 } else { 20 });
         loop {
             if child.ended() || link.closed() || Instant::now() >= deadline {
@@ -167,7 +167,7 @@ impl Engine for Gecko {
         }
         let id = self.link.next_page();
         let picture = Picture::new(&self.child.frames, id)?;
-        self.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,
+        self.link.say(json!({"type":"open","page":id,"url":url.as_str(),"frames":picture.path,"agent":tell.alone(),
             "width":INITIAL.width,"height":INITIAL.height,"scale":INITIAL.scale}))?;
         let view = Rc::new(View {
             tell,
@@ -177,6 +177,7 @@ impl Engine for Gecko {
             visible: Cell::default(),
             picture,
             pending: Cell::default(),
+            capture: Cell::default(),
             last: Cell::default(),
             questions: RefCell::default(),
             elsewhere: Cell::default(),
@@ -246,6 +247,7 @@ struct View {
     visible: Cell<bool>,
     picture: Picture,
     pending: Cell<Option<Damage>>,
+    capture: Cell<Option<u64>>,
     last: Cell<u64>,
     elsewhere: Cell<bool>,
     questions: RefCell<HashMap<u64, u64>>,
@@ -291,11 +293,12 @@ impl View {
         }
         match body {
             Body::Ready { .. } | Body::Connected { .. } | Body::Closed => return Err(()),
-            Body::Frame { number, width, height, x, y, w, h } => {
+            Body::Frame { number, capture, width, height, x, y, w, h } => {
                 if width > MAX.0 || height > MAX.1 || number <= self.last.get() || self.pending.get().is_some() {
                     return Err(());
                 }
                 self.last.set(number);
+                self.capture.set(capture);
                 let size = self.size.get();
                 if self.visible.get() && (width, height) == (size.width, size.height) {
                     self.pending.set(Some(Damage { x, y, width: w, height: h }));
@@ -339,6 +342,8 @@ impl View {
                 }
                 *script != id
             }),
+            Body::Document { loaded } => tell.document(loaded),
+            Body::Told { id, text, error } => tell.told(id, text.ok_or_else(|| error.unwrap_or_else(|| "Gecko did not answer".into()))),
             Body::Failed { why } => tell.failed(&why),
         }
         Ok(())
@@ -365,6 +370,14 @@ impl Drop for Tab {
 }
 
 impl Page for Tab {
+    fn ask(&mut self, id: u64, script: coy_engine_host::Ask) {
+        let message = json!({"type":"ask","id":id,"page":self.view.id,"text":script.text,"web":script.web});
+        let result = self.view.link.upgrade().ok_or_else(|| failed("Gecko is gone")).and_then(|link| link.say(message));
+        if let Err(error) = result {
+            self.view.tell.told(id, Err(error.0));
+        }
+    }
+
     fn navigate(&mut self, url: &Url) {
         self.view.elsewhere.set(false);
         self.view.say(json!({"type":"navigate","url":url.as_str()}));
@@ -395,7 +408,7 @@ impl Page for Tab {
     }
     fn visible(&mut self, on: bool) {
         self.view.visible.set(on);
-        self.view.say(json!({"type":"visible","on":on}));
+        self.view.say(json!({"type":"visible","on":on,"alone":self.view.tell.alone()}));
         if !on {
             self.view.discard();
         }
@@ -427,8 +440,21 @@ impl Page for Tab {
     fn pace(&self) -> Option<Duration> {
         None
     }
+    fn capture(&mut self, id: u64, writer: &mut FrameWriter) -> Result<Painted, EngineError> {
+        if self.view.capture.get() == Some(id) && self.view.pending.get().is_some() {
+            return self.paint(writer);
+        }
+        self.view.discard();
+        self.view.say(json!({"type":"picture","capture":id}));
+        Ok(Painted::Nothing)
+    }
     fn paint(&mut self, writer: &mut FrameWriter) -> Result<Painted, EngineError> {
-        let Some(damage) = self.view.pending.take() else { return Ok(Painted::Nothing) };
+        let Some(damage) = self.view.pending.take() else {
+            if self.view.tell.alone() {
+                self.view.say(json!({"type":"picture"}));
+            }
+            return Ok(Painted::Nothing);
+        };
         let size = self.view.size.get();
         let copied = self.view.picture.copy(writer, size.width, size.height, damage);
         self.view.seen();
@@ -441,7 +467,7 @@ impl Page for Tab {
             json!({"type":"pointer","kind":kind,"x":x,"y":y,
             "button":button,"clicks":clicks,"modifiers":bits})
         };
-        self.view.say(match event {
+        let mut message = match event {
             PointerMove { x, y } => pointer("move", x, y, 0, 0),
             PointerDown { x, y, button, clicks } => {
                 self.clicks = clicks;
@@ -465,8 +491,10 @@ impl Page for Tab {
             }
             ImeCommit { text } => json!({"type":"commit","text":text}),
             ImeDismissed => json!({"type":"commit","text":""}),
-            Resize { .. } | Ping { .. } => return,
-        });
+            Resize { .. } | Ping { .. } | DialogEdit { .. } => return,
+        };
+        message["agent"] = json!(self.view.tell.agent_input());
+        self.view.say(message);
     }
 }
 #[cfg(test)]

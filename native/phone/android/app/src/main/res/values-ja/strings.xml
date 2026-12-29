@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">キャッシュを更新できませんでした。</string>
     <string name="cache_refresh_late">残り時間が足りないため、キャッシュを更新できません。</string>
     <string name="cache_refresh_missed">更新しようとした時点で、プロバイダーにキャッシュが残っていませんでした。</string>
-    <string name="cache_refresh_most">これまでの更新回数：%1$s。これ以上更新すると、節約できる分より多くかかります。</string>
+    <string name="cache_refresh_most">これ以上更新すると、節約できる分より多くかかります。</string>
     <string name="cache_refresh_now">キャッシュを更新しています。</string>
     <string name="cache_refresh_provider">このプロバイダーのキャッシュは更新できません。</string>
     <string name="cache_refresh_quota">使用上限が近いか、残量が不明なため、キャッシュを更新しません。</string>
+    <string name="cache_refreshed">これまでの更新回数：%1$s。</string>
     <string name="cache_rewritten">前回の回答の後にコンテキストが変わりました。</string>
     <string name="cache_summary">次のメッセージからは、会話の要約をもとに続けます。</string>
     <string name="cache_summary_at">%1$s に要約を作成します。</string>
@@ -262,7 +263,6 @@
     <string name="core_block_unless_i_asked">依頼していなければブロック</string>
     <string name="core_blocked_by_safety_policy">安全ポリシーによりブロック</string>
     <string name="core_bot_chats_only">ボットのチャットのみ</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">ログイン済みのブラウザで Web サイトを閲覧し、作業を行います。</string>
     <string name="core_browser_action">ブラウザ操作</string>
     <string name="core_browser_count_actions">ブラウザ操作 %1$d 回</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">画面やスタイル、グラフィックなど、ユーザーの目に触れる部分を作ります。</string>
@@ -698,6 +698,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">ルールは自分の言葉で1行に1つずつ書いてください。どのルールにも当てはまらない呼び出しは、そのまま実行します。</string>
     <string name="core_only_when_i_ask">自分で呼び出したときだけ</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">エージェントが回答待ちで停止したときのみ。</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">会話の横のタブでウェブページを開いて操作します。</string>
     <string name="core_open_in_another_program">別のプログラムで使用中</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">マウスとキーボードでデスクトップアプリを操作します。</string>
     <string name="core_other">その他</string>
@@ -997,7 +998,6 @@
     <string name="core_turn_on_with_the_word">キーワードでオンにする</string>
     <string name="core_two_judges">判定者 2</string>
     <string name="core_unarchive_session">セッションのアーカイブを解除</string>
-    <string name="core_unavailable">利用不可</string>
     <string name="core_uncommitted">未コミット</string>
     <string name="core_uncommitted_files">未コミットのファイル</string>
     <string name="core_undo_cancelled">元に戻す操作を取り消しました</string>
@@ -1099,6 +1099,7 @@
     <string name="discard_what">入力した内容は保存されていないため、失われます。</string>
     <string name="dismiss">回答せずに閉じる</string>
     <string name="dismissed">回答せずに閉じました</string>
+    <string name="done">完了</string>
     <string name="edit_files">ファイルを編集</string>
     <string name="edit_message">メッセージを編集</string>
     <string name="effort">推論の強さ</string>
@@ -1106,6 +1107,7 @@
     <string name="enter_code">認証コードを入力</string>
     <string name="enter_password">パスワードを入力</string>
     <string name="enter_secret">シークレットの値を入力</string>
+    <string name="expired">期限切れ</string>
     <string name="failed">失敗</string>
     <string name="file">ファイル</string>
     <string name="file_added">追加済み</string>
@@ -1392,6 +1394,10 @@
     <string name="other_version">%1$s の Coy とバージョンが異なります</string>
     <string name="other_version_why">コンピューターは %1$s、アプリは %2$s です。接続するにはバージョンを揃えてください。</string>
     <string name="own_answer">自分で入力</string>
+    <string name="page_pay">ブラウザーでの支払い</string>
+    <string name="page_script">ブラウザーでのスクリプト実行</string>
+    <string name="page_send">ブラウザーでの送信</string>
+    <string name="page_upload">ブラウザでファイルをアップロード</string>
     <string name="pair_camera">カメラの使用を許可してください</string>
     <string name="pair_camera_failed">カメラを使用できません</string>
     <string name="pair_camera_failed_why">カメラを使用している他のアプリを閉じて、もう一度お試しください。</string>
@@ -1561,6 +1567,7 @@
     <string name="side_who">%1$s がこの会話の履歴をもとに回答します。</string>
     <string name="skills_loading">スキルを読み込み中…</string>
     <string name="skills_unavailable">スキルを利用できません。</string>
+    <string name="skipped">スキップ</string>
     <string name="start">開始</string>
     <string name="start_about">リクエストごとに会話履歴と一緒に送信されます。</string>
     <string name="start_again">もう一度開始</string>
@@ -1625,6 +1632,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">モデルが大きなタスクを多くのエージェントに振り分けて、同時に進められます。トークンの消費量が大幅に増えます。</string>
     <string name="unarchive">アーカイブを解除</string>
+    <string name="unavailable">利用不可</string>
     <string name="undo">元に戻す</string>
     <string name="undo_changes">元に戻す</string>
     <string name="undo_checking">確認中…</string>

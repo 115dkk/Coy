@@ -73,10 +73,11 @@
     <string name="cache_refresh_failed">Coy could not refresh it.</string>
     <string name="cache_refresh_late">There is not enough time left to refresh it.</string>
     <string name="cache_refresh_missed">The provider had dropped it when Coy went to refresh it.</string>
-    <string name="cache_refresh_most">Refreshes so far: %1$s. Another one would cost more than it saves.</string>
+    <string name="cache_refresh_most">Another one would cost more than it saves.</string>
     <string name="cache_refresh_now">Coy is refreshing it.</string>
     <string name="cache_refresh_provider">This provider\'s cache cannot be refreshed.</string>
     <string name="cache_refresh_quota">Coy does not refresh it: the usage limit is near, or not known.</string>
+    <string name="cache_refreshed">Refreshes so far: %1$s.</string>
     <string name="cache_rewritten">The context was changed since the last answer.</string>
     <string name="cache_summary">Your next message goes on from a summary of the conversation.</string>
     <string name="cache_summary_at">Coy writes a summary at %1$s.</string>
@@ -265,7 +266,6 @@
     <string name="core_block_unless_i_asked">Block unless I asked</string>
     <string name="core_blocked_by_safety_policy">blocked by safety policy</string>
     <string name="core_bot_chats_only">Bot chats only</string>
-    <string name="core_browse_websites_and_complete_tasks_using_signed_in_sessions">Browse websites and complete tasks using signed-in sessions.</string>
     <string name="core_browser_action">Browser action</string>
     <string name="core_browser_count_actions">Browser %1$d actions</string>
     <string name="core_builds_what_people_see_screens_styles_and_graphics">Builds what people see: screens, styles and graphics.</string>
@@ -729,6 +729,7 @@
     <string name="core_one_rule_a_line_in_your_own_words_a">One rule a line, in your own words. A call that no rule covers goes on.</string>
     <string name="core_only_when_i_ask">Only when I ask</string>
     <string name="core_only_when_the_agent_stopped_to_wait_for_your">Only when the agent stopped to wait for your answer.</string>
+    <string name="core_open_and_operate_web_pages_in_a_tab_beside">Open and operate web pages in a tab beside the conversation.</string>
     <string name="core_open_in_another_program">Open in another program</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Operate desktop apps with the mouse and keyboard.</string>
     <string name="core_other">Other</string>
@@ -1031,7 +1032,6 @@
     <string name="core_turn_on_with_the_word">Turn on with the word</string>
     <string name="core_two_judges">Two judges</string>
     <string name="core_unarchive_session">Unarchive session</string>
-    <string name="core_unavailable">Unavailable</string>
     <string name="core_uncommitted">Uncommitted</string>
     <string name="core_uncommitted_files">Uncommitted files</string>
     <string name="core_undo_cancelled">Undo cancelled</string>
@@ -1133,6 +1133,7 @@
     <string name="discard_what">What you typed is not saved, and will be lost.</string>
     <string name="dismiss">Close without answering</string>
     <string name="dismissed">Closed without an answer</string>
+    <string name="done">Done</string>
     <string name="edit_files">Edit files</string>
     <string name="edit_message">Edit message</string>
     <string name="effort">Effort</string>
@@ -1140,6 +1141,7 @@
     <string name="enter_code">Enter the verification code</string>
     <string name="enter_password">Enter the password</string>
     <string name="enter_secret">Enter a secret</string>
+    <string name="expired">Expired</string>
     <string name="failed">Failed</string>
     <string name="file">File</string>
     <string name="file_added">Added</string>
@@ -1434,6 +1436,10 @@
     <string name="other_version">%1$s runs another version of Coy</string>
     <string name="other_version_why">The computer has %1$s and this app %2$s. Both must be the same to connect.</string>
     <string name="own_answer">Type your own answer</string>
+    <string name="page_pay">Pay in the browser</string>
+    <string name="page_script">Run a script in the browser</string>
+    <string name="page_send">Send in the browser</string>
+    <string name="page_upload">Upload files in the browser</string>
     <string name="pair_camera">Allow access to the camera</string>
     <string name="pair_camera_failed">The camera can’t be used</string>
     <string name="pair_camera_failed_why">Close other apps that use the camera, then try again.</string>
@@ -1606,6 +1612,7 @@
     <string name="side_who">%1$s answers from the record of this conversation.</string>
     <string name="skills_loading">Loading skills…</string>
     <string name="skills_unavailable">Skills unavailable.</string>
+    <string name="skipped">Skipped</string>
     <string name="start">Start</string>
     <string name="start_about">This goes with every request, together with the conversation.</string>
     <string name="start_again">Start again</string>
@@ -1674,6 +1681,7 @@
     <string name="ultracode">Ultracode</string>
     <string name="ultracode_does">The model can hand a large task to many agents that work at the same time. This uses many more tokens.</string>
     <string name="unarchive">Unarchive</string>
+    <string name="unavailable">Unavailable</string>
     <string name="undo">Undo</string>
     <string name="undo_changes">Undo</string>
     <string name="undo_checking">Checking…</string>

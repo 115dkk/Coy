@@ -447,6 +447,18 @@ fn request_id_of(input: &JsonValue) -> &str {
 
 #[async_trait]
 impl HostCommands for SecretHostCommands {
+    fn uses_agent_pages(&self) -> bool {
+        self.inner.uses_agent_pages()
+    }
+
+    async fn browser_page(&self, thread: &ThreadId, tab: &str) -> Option<serde_json::Value> {
+        self.inner.browser_page(thread, tab).await
+    }
+
+    async fn prepare_takeover(&self, thread: &ThreadId, tab: &str) -> Result<(Option<String>, bool, Box<dyn Send>), HostCommandError> {
+        self.inner.prepare_takeover(thread, tab).await
+    }
+
     async fn browser(&self, thread: &ThreadId, action: &str, input: JsonValue, cancel: &mixdog_rt::CancellationToken) -> Result<JsonValue, HostCommandError> {
         self.inner.browser(thread, action, input, cancel).await
     }

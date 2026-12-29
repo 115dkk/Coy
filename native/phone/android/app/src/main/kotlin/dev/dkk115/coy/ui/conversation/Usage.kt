@@ -26,6 +26,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,7 @@ import dev.dkk115.coy.model.ContextSize
 import dev.dkk115.coy.model.ContextUse
 import dev.dkk115.coy.model.Plan
 import dev.dkk115.coy.model.PlanLimit
+import dev.dkk115.coy.model.Uncompacted
 import dev.dkk115.coy.ui.files.Bar
 import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Edge
@@ -81,6 +83,7 @@ import dev.dkk115.coy.words.limitName
 import dev.dkk115.coy.words.resetWords
 import dev.dkk115.coy.words.text
 import dev.dkk115.coy.words.warningWords
+import kotlinx.coroutines.launch
 
 /** What the sheet about a conversation's use shows besides what is known of the conversation. */
 @Immutable
@@ -93,8 +96,11 @@ data class UsageAsked(
     val unset: Boolean = false,
     /** What was said so far can be put together now. */
     val compacts: Boolean = false,
-    /** It was not. */
-    val uncompacted: Boolean = false,
+    /** Since when that is on its way from here (epoch ms). The computer tells of it a moment later, and answers at its end. */
+    val compactingSince: Long? = null,
+    /** It goes on, whoever has asked for it. */
+    val compacting: Boolean = compactingSince != null,
+    val uncompacted: Uncompacted? = null,
 )
 
 @Immutable
@@ -105,8 +111,10 @@ data class UsageActions(
     val ask: () -> Unit = {},
     /** The context is to have so many tokens. */
     val size: (Long) -> Unit = {},
-    /** Puts a summary in place of what was said so far. What comes after that is done once the computer has begun. */
-    val compact: (() -> Unit) -> Unit = { done -> done() },
+    /** Puts a summary in place of what was said so far. */
+    val compact: () -> Unit = {},
+    /** The person has read that it was not done. */
+    val uncompactedRead: () -> Unit = {},
 )
 
 /** The times that the sheet tells count in minutes. */
@@ -156,13 +164,18 @@ internal fun UsageRing(use: ContextUse?, plan: Plan?, onClick: () -> Unit, modif
 @Composable
 internal fun UsageSheet(use: ContextUse?, cache: Cache?, plan: Plan?, asked: UsageAsked, actions: UsageActions, onClose: () -> Unit) {
     val colors = Coy.colors
+    val sheet = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onClose,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
+        sheetState = sheet,
         containerColor = if (colors.dark) colors.band else colors.base,
         scrimColor = colors.scrim,
         dragHandle = null,
-    ) { UsageDetail(use, cache, plan, asked, actions, onClose = onClose) }
+    ) {
+        // It goes as it does when the person draws it down, and not from one moment to the next.
+        UsageDetail(use, cache, plan, asked, actions) { scope.launch { sheet.hide() }.invokeOnCompletion { onClose() } }
+    }
 }
 
 /** [sized]: with the sizes shown. [tight]: the size that the person is being warned of. */
@@ -183,10 +196,11 @@ internal fun UsageDetail(
         if (use != null) Context(use, asked.unset, actions, sized, tight)
         if (cache != null) CacheDetail(cache)
         if (use != null && asked.compacts) {
-            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                if (asked.uncompacted) Text(text(R.string.compact_failed), color = Coy.colors.danger, style = Type.body)
-                Act(text(R.string.compact), { actions.compact(onClose) }, Modifier.fillMaxWidth())
+            val compact = {
+                actions.compact()
+                onClose()
             }
+            Act(text(if (asked.compacting) R.string.compacting else R.string.compact), compact, Modifier.fillMaxWidth(), enabled = !asked.compacting)
         }
         if (use != null && (plan != null || waits)) Hairline()
         if (plan != null) {

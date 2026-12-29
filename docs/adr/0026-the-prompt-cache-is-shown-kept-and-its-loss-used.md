@@ -38,3 +38,4 @@ All of it concerns the head of a session and plain chats. Delegated agents keep 
 - The defaults spend a little without a prompt from the person: refreshes of a conversation that rests, at most the price of one loss. The switch stands beside the slider.
 - The warmer, the book and the idle rule are upstream's. Coy's policy lives in files of its own and takes the place of single decisions there.
 - Only providers with a refresh can be kept. For others the status says until when, and the screen says that Coy cannot prolong it.
+- The screens say how often Coy has refreshed the cache of a conversation, on the desktop and on the phone. The core counts over the whole life of the conversation, beside the touches in `prompt-cache-touches.json`, and the count goes when the conversation is deleted. The rule of decision 3 keeps its own count, which begins again with each message.

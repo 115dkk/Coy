@@ -41,6 +41,9 @@ pub fn run(part: Part, name: &str, url: &str, profile: &Path) -> Result<(), Engi
         emit(json!({"proof":{"holds":proof.is_ok(),"why":proof.err()}}));
     }
     let url = Url::parse(url).map_err(|_| failed("fixture URL"))?;
+    if part == Part::Here && url.query() == Some("agent") {
+        return coy_engine_host::self_test::agent::guest(&mut engine, &url, &mut writer);
+    }
     let tell = Tell::of(shows);
     let mut page = engine.open(&url, tell.clone())?;
     let [vendor, renderer, version] = page.gl();

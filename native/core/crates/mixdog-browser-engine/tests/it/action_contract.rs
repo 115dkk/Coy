@@ -1,5 +1,4 @@
-//! The engine's action registry is the command contract of the `browser` and `browser_devtools` tools: the two tools offer
-//! between them exactly the actions the engine can run, each once, and every one parses.
+//! The runner also understands upstream actions that Coy does not offer.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -47,7 +46,7 @@ fn schema_actions(tool: &BrowserTool) -> Vec<String> {
 }
 
 #[test]
-fn the_two_browser_tools_offer_exactly_the_actions_the_engine_registers() {
+fn the_browser_tools_offer_only_registered_actions() {
     let host: Arc<dyn HostCommands> = Arc::new(NoHost);
     let browser = schema_actions(&BrowserTool::browser(host.clone()));
     let devtools = schema_actions(&BrowserTool::devtools(host));
@@ -58,5 +57,6 @@ fn the_two_browser_tools_offer_exactly_the_actions_the_engine_registers() {
     let registry: Vec<&str> = Action::ALL.iter().map(|action| action.name()).collect();
     let registry_set: BTreeSet<&str> = registry.iter().copied().collect();
     assert_eq!(registry_set.len(), registry.len(), "the registry names an action twice");
-    assert_eq!(registry_set, offered_set, "the registry and the two tools' action enums differ");
+    assert!(offered_set.is_subset(&registry_set));
+    assert_eq!(registry_set.difference(&offered_set).copied().collect::<Vec<_>>(), ["downloads", "drag", "network", "upload"]);
 }

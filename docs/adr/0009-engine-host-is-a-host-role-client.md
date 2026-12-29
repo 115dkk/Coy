@@ -45,3 +45,7 @@ The owner opened a site that is wider than the tab, and nothing told of its righ
 - **A place is asked for with `ScrollTo` and always answered**, so that a thumb can stay under the pointer until the page is there.
 - **The size of a page is the engine's, in percent** (`Zoom`): the page lays itself out for it, and its letters stay sharp. Each site keeps its size in its tab, and the desktop tells the engine when the tab comes to another site. Ctrl with plus, minus and 0 is for that size while a page or its bar has the keys, and for Coy's own text everywhere else. "Fit to width" sets the size at which a page is as wide as its tab, and not below 50 %.
 - **A list or a frame within a page has no bar.** It scrolls with the wheel.
+
+## Amended: pages of agents (2026-12-28)
+
+An engine may now list more in its claim than `host/browser/surface/attach`: what it can do in a page that belongs to an agent ([ADR 0055](0055-agents-browse-in-tabs-of-their-own.md)). The core sends it those requests and no others, and only about pages that it opened for an agent. To an engine that lists the attach alone nothing has changed, and none of them is a browser to the rest of the core: between the brain and the engines stands the daemon's `AgentPages`, which knows whose a page is.

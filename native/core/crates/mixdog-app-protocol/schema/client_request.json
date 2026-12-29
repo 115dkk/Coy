@@ -1380,6 +1380,12 @@
       ],
       "type": "object"
     },
+    "BrowserProfile": {
+      "enum": [
+        "agent"
+      ],
+      "type": "string"
+    },
     "BrowserStreamParams": {
       "description": "Params of `browser/stream` (a phone's request, Node's `browserRemoteStream([sessionId, options])`): `on` starts or renews this connection's subscription to the browser session with `request` (Node's `DesktopRemoteBrowserStreamOptions` `{maxWidth, maxHeight, fit?}`, checked as `normalizeRemoteBrowserStreamOptions` checks it); `on: false` ends it (Node's `null` options). A subscription lapses 4 s after its last renewal. On every change the core sends the host `host/browser/viewFrames{on:true, request}` with the largest options of the session's subscribers, and `{on:false}` when the last one ends; the phone's live-view signals name only a session it streams.",
       "properties": {
@@ -1425,6 +1431,21 @@
       ],
       "type": "object"
     },
+    "BrowserSurfaceClearParams": {
+      "properties": {
+        "which": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserProfile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "BrowserSurfaceCloseParams": {
       "description": "`browser/surface/close`: the page is gone for the person. The core ends an engine that no desktop has a page of. The page itself is closed over its link.",
       "properties": {
@@ -1441,6 +1462,13 @@
     "BrowserSurfaceEngine": {
       "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
+        {
+          "enum": [
+            "agent",
+            "agentGecko"
+          ],
+          "type": "string"
+        },
         {
           "description": "Shows the pages that this computer serves.",
           "enum": [
@@ -12823,12 +12851,19 @@
     "SharedStatsQuery": {
       "additionalProperties": false,
       "properties": {
+        "day": {
+          "description": "The day before today the figures are about, `YYYY-MM-DD`, in place of a period.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "held": {
           "description": "Answers with the figures kept and asks the server nothing; otherwise it is asked for the newest each time.",
           "type": "boolean"
         },
         "period": {
-          "description": "Days the figures cover: 1, 7 or 30. Without it only `sharing` is answered and nothing is fetched.",
+          "description": "Days the figures cover up to today: 1, 7 or 30. Without it and `day` only `sharing` is answered and nothing is fetched.",
           "format": "uint32",
           "minimum": 0.0,
           "type": [
@@ -32844,6 +32879,52 @@
       "type": "object"
     },
     {
+      "description": "Agent tabs on this computer, without their frame links.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/agentPages/list"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ConnectionsNoParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Close one agent tab, not a person's tab.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "browser/agentPages/close"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserSurfaceCloseParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "A page of this computer's engine host for a desktop's own pane: the core starts the engine when none runs, asks it with `host/browser/surface/attach` and answers where the page is reached. `engine` selects here, web or gecko. A missing Gecko download gives `geckoNotInstalled`. Without an engine `capabilityUnavailable{browserEngine, notInstalled}`; `initialize` says beforehand (`capabilities.browserEngine`).",
       "properties": {
         "id": {
@@ -32902,7 +32983,7 @@
           "type": "string"
         },
         "params": {
-          "$ref": "#/definitions/ConnectionsNoParams"
+          "$ref": "#/definitions/BrowserSurfaceClearParams"
         }
       },
       "required": [

@@ -189,6 +189,7 @@ impl BridgeFeatures for SharedBridgeFiles {
 /// `desktop.computerControl` is on and a claimed host or a resolved helper can serve it (`computer_gate`). The `<id>-bridge.json`
 /// files ([`BridgeFiles`]) are not read for these facts.
 pub struct ToolBridges {
+    pub pages: Option<Arc<crate::agent_pages::AgentPages>>,
     /// The host channel: which capabilities a claimant serves now.
     pub host: Arc<dyn mixdog_core_api::HostChannel>,
     /// `desktop.computerControl`, read on every call so a change in Settings applies at once.
@@ -239,6 +240,11 @@ fn feature_method(capability: HostCapability) -> Option<Method> {
 impl ToolBridges {
     /// [`feature_up`] over the claims held now, `helper` whether the computer helper resolves.
     fn up(&self, feature: &str, helper: bool) -> bool {
+        if feature == "browser"
+            && let Some(pages) = &self.pages
+        {
+            return pages.available();
+        }
         let serves = |capability| match feature_method(capability) {
             Some(method) => self.host.serves_method(capability, method),
             None => self.host.serves(capability),

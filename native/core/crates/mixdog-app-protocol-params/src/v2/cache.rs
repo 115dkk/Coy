@@ -115,6 +115,9 @@ pub struct CacheStatus {
     pub gone_why: Option<CacheGoneWhy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<CacheKeep>,
+    /// How often the core has refreshed an entry of this conversation, whatever became of it since. Absent where it never has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed: Option<u32>,
 }
 
 /// What is done when the chosen share of the lifetime is left.

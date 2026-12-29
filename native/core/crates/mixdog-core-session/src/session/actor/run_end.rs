@@ -292,7 +292,7 @@ impl SessionActor {
         // A wait on the person the run ended in (its requests were just taken) closes with it.
         let ended_at = self.deps.clock.now_ms();
         slot.paused.close(ended_at);
-        mixdog_rt::uses::task_ended(turn.as_str(), ended_at, matches!(outcome, RunOutcome::Completed(_)));
+        mixdog_rt::uses::task_ended(turn.as_str(), ended_at, matches!(outcome, RunOutcome::Completed(_)), slot.live.tool_cards > 0);
         slot.live.unbilled(slot.live_output.unbilled_tokens());
         for (_, hold) in slot.sends {
             hold.end_at(u64::try_from(ended_at).unwrap_or_default());
@@ -366,9 +366,14 @@ impl SessionActor {
                     };
                     self.close_done(&turn, done);
                 }
-                // A quiet end has no reply to record the completion on: the message its last request ended with has it, so the
-                // turn does not read as still open and a later message is kept out of what was sent.
-                if quiet && let Some(mut last) = slot.last_model.clone() {
+                // An end without a reply, be it that of a turn that was answered before its last notice, has none to record the
+                // completion on: the message its last request ended with has it, so the turn does not read as still open and a
+                // later message is kept out of what was sent.
+                let unreplied = |last: &ItemRecord| {
+                    let asks = matches!(&last.body, Slot::Inline(body) if body.get("role").and_then(Value::as_str) == Some("user"));
+                    quiet || asks && matches!(&outcome, RunOutcome::Completed(result) if result.termination.is_none())
+                };
+                if let Some(mut last) = slot.last_model.clone().filter(unreplied) {
                     if let Slot::Inline(body) = &mut last.body {
                         mixdog_agent::interrupt::mark_sent_request_tail(body);
                     }

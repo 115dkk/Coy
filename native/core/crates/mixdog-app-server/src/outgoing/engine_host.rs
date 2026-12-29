@@ -1,9 +1,7 @@
 //! The claim of the engine host (`coy-engine`, ADR 0009): a program the core started itself, and knows by the token it gave it with the
 //! `hostId`. No other connection makes such a claim (`server/engine.rs`).
 //!
-//! It stands beside a desktop's claim and shows pages: it lists `host/browser/surface/attach` alone. It drives no page for an
-//! agent and holds none of a desktop's things, so to every question about the browser or the desktop it is as if it were not there.
-//! A page is asked of the claim with the engine's `hostId` and of no other, since the answer opens the page to whoever has it.
+//! The general host router never selects an engine. Only the connection chosen for a page may receive its commands.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -21,7 +19,7 @@ use super::desktop_host_unavailable;
 use crate::connection::Connection;
 use crate::sharded::lock;
 
-/// The one request an engine host serves.
+/// The one request every engine host serves.
 pub(crate) const ENGINE_ATTACH: Method = Method("host/browser/surface/attach");
 
 /// Whether a claim that listed `methods` (`serves` of `host/claim`) is an engine host's.
@@ -47,6 +45,38 @@ impl Outgoing {
     pub async fn attach_to_engine(&self, host: &HostId, params: Value) -> Result<Value, HostError> {
         let conn = self.engine(host).ok_or_else(|| desktop_host_unavailable(NO_CLAIMANT))?;
         self.ask(conn, HostCapability::BrowserEngine, ENGINE_ATTACH, params, None).await
+    }
+
+    pub fn local_desktop_seen(&self) -> bool {
+        self.local_desktop_seen.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub fn local_desktop(&self, id: ConnectionId) -> bool {
+        self.connection(id).is_some_and(|conn| {
+            conn.session().is_some_and(|session| {
+                session.origin == mixdog_protocol::Origin::Local && !session.view && session.client.kind == mixdog_protocol::ConnectionKind::Desktop
+            })
+        })
+    }
+
+    pub fn notify_desktops(&self, method: Method, params: &Value) {
+        for conn in self.all_connections() {
+            if self.local_desktop(conn.id) {
+                let _ = mixdog_core_api::host::ConnectionNotifier::notify(self, conn.id, method, params.clone());
+            }
+        }
+    }
+
+    pub async fn ask_engine(&self, id: ConnectionId, method: Method, params: Value) -> Result<Value, HostError> {
+        let conn = {
+            let hosts = lock(&self.hosts);
+            let claim = hosts.iter().find(|claim| claim.conn.id == id && claim.conn.engine.is_some()).ok_or_else(|| desktop_host_unavailable(NO_CLAIMANT))?;
+            if method == ENGINE_ATTACH || !claim.methods.as_ref().is_some_and(|listed| listed.contains(method.as_str())) {
+                return Err(desktop_host_unavailable(super::UNSUPPORTED_METHOD).into());
+            }
+            claim.conn.clone()
+        };
+        self.ask(conn, HostCapability::BrowserEngine, method, params, None).await
     }
 
     fn engine(&self, host: &HostId) -> Option<Arc<Connection>> {

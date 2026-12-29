@@ -378,6 +378,8 @@ async fn query_selector(cx: &TargetContext<'_>, selector: &str, snapshot_id: &st
     let params = HostBrowserPageEvalParams {
         page_id: cx.page_id.to_string(),
         expression,
+        asset: Some("selector-query".into()),
+        asset_args: Some(vec![snapshot_id.into(), selector.into(), MAX_SELECTOR_MATCHES.into()]),
         frame: None,
         await_promise: None,
         return_by_value: Some(true),

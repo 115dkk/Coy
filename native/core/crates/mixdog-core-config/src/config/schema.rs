@@ -81,7 +81,7 @@ pub(crate) fn registry() -> Vec<Key> {
         flag("desktop.usageRailSlotsAll", false),
         flag("desktop.computerControl", false),
         flag("desktop.computerObserveOnly", false),
-        flag("desktop.browserControl", false),
+        flag("desktop.browserControl", true),
         flag("desktop.browserAutoSignIn", true),
         flag("desktop.browserHidDevices", false),
         flag("desktop.saveChatLogins", true),
@@ -102,7 +102,7 @@ pub(crate) fn registry() -> Vec<Key> {
         key("desktop.browserPermissions", Kind::BrowserPermissions, None),
         key("desktop.browserCookieAutoImport", Kind::CookieAutoImport, None),
         key("desktop.editor.markdownDefaultView", Kind::MarkdownView, None),
-        key("desktop.replyStyle", Kind::Choice(&["concise", "full"]), Some("concise".into())),
+        key("desktop.replyStyle", Kind::Choice(&["concise", "full"]), Some("full".into())),
         key("desktop.retentionState", Kind::Any, None),
         // `{ volume, at }`, or of an earlier version the time alone.
         key("desktop.diskNoticeDismissedAt", Kind::Any, None),

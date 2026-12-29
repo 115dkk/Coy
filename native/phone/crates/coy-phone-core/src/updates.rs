@@ -75,6 +75,7 @@ pub struct ConversationState {
     pub goal: Option<crate::Goal>,
     pub undo: Option<crate::Undo>,
     pub title: String,
+    /// A turn runs, or a compaction without one.
     pub working: bool,
     /// What the running turn is doing, for a line that says so.
     pub activity: Option<Activity>,

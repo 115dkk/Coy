@@ -459,6 +459,13 @@
       "description": "Which engine a page comes from (ADRs 0030 and 0040). Each is a process with a profile of its own, and judges every address by it.",
       "oneOf": [
         {
+          "enum": [
+            "agent",
+            "agentGecko"
+          ],
+          "type": "string"
+        },
+        {
           "description": "Shows the pages that this computer serves.",
           "enum": [
             "here"
@@ -1062,6 +1069,19 @@
     "HostBrowserPageEvalParams": {
       "description": "`host/browser/page/eval`.",
       "properties": {
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "assetArgs": {
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "awaitPromise": {
           "type": [
             "boolean",
@@ -1086,6 +1106,7 @@
           ]
         },
         "expression": {
+          "description": "The daemon omits the expression for a named page agent script.",
           "type": "string"
         },
         "frame": {
@@ -1124,7 +1145,6 @@
         }
       },
       "required": [
-        "expression",
         "pageId",
         "timeoutMs"
       ],
@@ -1386,6 +1406,19 @@
             "null"
           ]
         },
+        "asset": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "assetArgs": {
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "edits": {
           "description": "The function writes to the element: unless it throws, refuses (`error`) or answers `unchanged: true`, the host counts the call as the agent's edit of the document.",
           "type": [
@@ -1404,6 +1437,7 @@
           ]
         },
         "functionDeclaration": {
+          "description": "The daemon omits the declaration for a named page agent script.",
           "type": "string"
         },
         "pageId": {
@@ -1431,7 +1465,6 @@
         }
       },
       "required": [
-        "functionDeclaration",
         "pageId",
         "ref",
         "snapshotId"

@@ -7,10 +7,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::asking::{self, ShellPromptOutcome};
+use coy_presentation::compaction::NotCompacted;
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
 use coy_presentation::start_context::StartContext;
-use coy_presentation::{HandedBack, NullReducer, Plan, PresentationModel};
+use coy_presentation::{Activity, HandedBack, NullReducer, Plan, PresentationModel};
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::engine::{Client, ladder_delay};
 use mixdog_app_server_client::{
@@ -516,10 +517,11 @@ impl Connection {
         self.inner.lists().0
     }
 
-    /// Puts a summary in place of what was said so far. While a turn runs, the core does it at its end.
-    pub async fn compact(&self, session: &str) -> Result<(), PhoneError> {
-        self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
-        Ok(())
+    /// Puts a summary in place of what was said so far. While a turn runs, the core does it at its end. Otherwise this comes back once it is
+    /// done, which can take minutes: meanwhile the conversation's activity tells of it. The answer says when it failed.
+    pub async fn compact(&self, session: &str) -> Result<Option<NotCompacted>, PhoneError> {
+        let answer = self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
+        Ok(NotCompacted::read(&answer))
     }
 
     /// Names a conversation. A blank name changes nothing.
@@ -1121,13 +1123,16 @@ impl Inner {
         let lane = self.model.lanes().into_iter().find(|lane| lane.thread_id == session)?;
         let (route, chosen, ways_on) = (self.model.route(session), self.model.chosen_window(session), self.ways_on(session));
         let waits = self.waits(session, || None);
+        let activity = self.model.activity(session);
+        // One that the person has asked for is no turn, and the session's own status knows only turns.
+        let compacts = activity.as_ref().is_some_and(Activity::compacts);
         let known = lock(&self.known);
         Some(ConversationState {
             goal: self.model.goal(session),
             undo: self.model.undo(session).as_deref().and_then(going_back::Undo::of),
             title: lane.title,
-            working: lane.working && waits.is_none(),
-            activity: self.model.activity(session),
+            working: (lane.working || compacts) && waits.is_none(),
+            activity,
             queued: self.model.queued(session),
             cache: self.model.cache(session),
             cache_settings: known.cache_settings.clone(),

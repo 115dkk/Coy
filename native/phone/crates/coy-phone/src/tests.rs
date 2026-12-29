@@ -459,7 +459,7 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
 fn what_the_phone_knows_of_the_work_before_the_end() {
     let view = |action: &str, at: Option<i64>, why: Option<&str>| {
         let keep = json!({"action":action,"actsAt":at,"stopped":why,"done":7,"most":19});
-        cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep}), Some("leave"), true, 50_000)
+        cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep,"refreshed":12}), Some("leave"), true, 50_000)
     };
     assert_eq!(view("refresh", Some(90), None).keeps, Some(CacheKeeps::Refresh { at: 90 }));
     assert_eq!(view("refresh", None, None).keeps, None);
@@ -476,9 +476,11 @@ fn what_the_phone_knows_of_the_work_before_the_end() {
         ("failed", CacheStopped::Failed),
     ] {
         let stopped = view("summary", None, Some(name));
-        assert_eq!(stopped.keeps, Some(CacheKeeps::Stopped { why, done: 7 }));
-        assert_eq!(stopped.next, Some(CacheNext::Whole));
+        assert_eq!(stopped.keeps, Some(CacheKeeps::Stopped { why }));
+        assert_eq!((stopped.next, stopped.refreshed), (Some(CacheNext::Whole), 12));
     }
+    let older = json!({"state":"live","expiresAt":100,"proof":"usage","keep":{"action":"refresh","done":7,"most":19}});
+    assert_eq!(cache_view(older, None, true, 0).refreshed, 7, "a core without a count of its own");
 }
 
 /// How a conversation can go on, and when it does by itself, as the core of the phone tells it.

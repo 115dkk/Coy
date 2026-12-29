@@ -55,6 +55,14 @@ fn wire_mail_link(link: &MailLink) -> Option<BrowserMailLink> {
     Some(BrowserMailLink { url: link.url.clone(), expires_at: link.read_at? + MAIL_LINK_WINDOW_MS })
 }
 
+// An attach can load the page, so it must obey the same policy as a later move.
+pub(crate) fn opening_url(command: &Value, policy: &UrlPolicy, now_ms: i64) -> Result<Option<String>, String> {
+    if command["reload"] == true {
+        return Ok(None);
+    }
+    normalize_agent_url(&string_arg(command, "url"), policy, mail_link_of(command).as_ref(), now_ms).map(Some).map_err(|r| r.reason)
+}
+
 /// `navigate`: to `url`, or, with `reload: true`, the same document again. Exactly one of the two.
 pub async fn navigate(call: &NavigateCall<'_>, command: &Value, policy: &UrlPolicy, now_ms: i64) -> Result<NavigateOutcome, ActionError> {
     let url = string_arg(command, "url");

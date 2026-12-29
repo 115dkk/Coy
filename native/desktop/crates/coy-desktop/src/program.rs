@@ -27,6 +27,7 @@ use crate::notifications::{self, Shown};
 use crate::prefs::Prefs;
 use crate::strings::{I18n, t};
 use crate::updates::Updates;
+use crate::workbench::page::agents::{self, Agents};
 use crate::workbench::page::gecko::{self, Gecko};
 use crate::{leaving, windows};
 
@@ -231,7 +232,8 @@ impl Program {
         self.core = core.clone();
         Thumbnails::set_core(core.clone(), cx);
         Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core.clone(), cx));
-        Gecko::shared(cx).update(cx, |gecko, cx| gecko.set_core(core, cx));
+        Gecko::shared(cx).update(cx, |gecko, cx| gecko.set_core(core.clone(), cx));
+        Agents::shared(cx).update(cx, |agents, cx| agents.set_core(core, cx));
     }
 
     fn follow_link(mut events: UnboundedReceiver<LinkEvent>, generation: u64, cx: &mut Context<Self>) -> Task<()> {
@@ -289,6 +291,9 @@ impl Program {
             LinkEvent::App(notification) if notification.method == gecko::UPDATED => {
                 Gecko::shared(cx).update(cx, |gecko, cx| gecko.is_told(&notification, cx));
             }
+            LinkEvent::App(notification) if notification.method == agents::CHANGED => {
+                Agents::shared(cx).update(cx, |agents, cx| agents.is_told(&notification, cx));
+            }
             LinkEvent::App(notification) => {
                 if self.sessions.apply(&notification) {
                     cx.notify();
@@ -298,6 +303,7 @@ impl Program {
             LinkEvent::Relist => {
                 self.list(cx);
                 Gecko::shared(cx).update(cx, Gecko::read_again);
+                Agents::shared(cx).update(cx, Agents::read_again);
                 cx.emit(Told::Relist);
             }
         }

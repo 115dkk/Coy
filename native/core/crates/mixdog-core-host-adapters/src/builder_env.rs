@@ -1,4 +1,4 @@
-//! `BuilderEnv`: the 21 inputs of `DefaultProviderBuilder`, from the process services
+//! `BuilderEnv`: the inputs of `DefaultProviderBuilder`, from the process services
 //! ([`builder_env`]). Each input is built the way Node's providers read it:
 //!
 //! - transports: the routed link and dialer over the one network-proxy policy;

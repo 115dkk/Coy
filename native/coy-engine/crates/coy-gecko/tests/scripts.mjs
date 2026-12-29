@@ -265,6 +265,7 @@ async function start(t, { setup } = {}) {
   own = !!mkdirSync(parent, { recursive: true });
   app = mkdtempSync(join(parent, 'test-'));
   cpSync(new URL('../app/', import.meta.url), app, { recursive: true });
+  cpSync(new URL('../../../../page-agent/page-agent.js', import.meta.url), join(app, 'actors', 'page-agent.js'));
   mkdirSync(profile);
   secure = setup?.({ app, profile });
   writeFileSync(frames, Buffer.alloc(16 * 1024 * 1024));
@@ -1162,5 +1163,41 @@ test('A folder needs confirmation, and a cancelled picker changes nothing', opti
   assert.equal(confirm.kind, 'confirm');
   send('answer', { id: confirm.id, accept: true, text: null });
   await title('dir2');
+  await end();
+});
+
+
+test('An agent keeps its refs in one document without painting for an absent desktop', options, async t => {
+  const { send, take, frames, messages, end } = await start(t);
+  send('open', { url: site + '/', agent: true, frames, ...size });
+  send('visible', { on: true, alone: true });
+  await take('facts', m => !m.loading && m.title === 'loaded');
+  let id = 0;
+  const ask = async request => {
+    send('ask', { id: ++id, text: JSON.stringify(request) });
+    const reply = await take('told', m => m.id === id);
+    assert(!reply.error, reply.error);
+    return JSON.parse(reply.text);
+  };
+  const { ok } = await ask({ do: 'snapshot', mode: 'full' });
+  const ref = ok.payload.elements.find(e => e.tag === 'input').ref;
+  const call = { do: 'call', name: 'connected', ref, snapshotId: ok.snapshotId };
+  assert.equal((await ask(call)).ok, true);
+  const probe = await ask({ do: 'evaluate', text: 'console.log("agent sample"); 1+2' });
+  assert.equal(probe.ok, 3);
+  assert(probe.events.some(m => m.text === 'agent sample'));
+  const quiet = await ask({ do: 'quiet' });
+  assert.equal(typeof quiet.ok.observation, 'string');
+  assert(!messages.some(m => m.type === 'frame'));
+  assert.deepEqual((await ask({ do: 'masks' })).ok.rects, []);
+  send('picture', { capture: 17 });
+  const fresh = await take('frame');
+  assert.equal(fresh.capture, 17);
+  send('seen', { number: fresh.number });
+  messages.length = 0;
+  send('reload');
+  await take('document', m => m.loaded);
+  await take('facts', m => !m.loading && m.title === 'loaded');
+  assert.equal((await ask(call)).no, 'staleSnapshot');
   await end();
 });

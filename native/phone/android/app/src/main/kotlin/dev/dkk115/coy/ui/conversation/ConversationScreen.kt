@@ -80,6 +80,7 @@ import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.WayOn
+import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.model.folderName
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.store.namedIn
@@ -108,6 +109,7 @@ import dev.dkk115.coy.ui.parts.ModelActions
 import dev.dkk115.coy.ui.parts.ModelChip
 import dev.dkk115.coy.ui.parts.ModelField
 import dev.dkk115.coy.ui.parts.ModelSheet
+import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.OffersAct
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.Renaming
@@ -185,6 +187,9 @@ data class Talk(
         }
 
     val working: Boolean get() = conversation?.about?.working == true
+
+    /** What goes on. The computer tells of a compaction a moment after the person has asked for it here. */
+    val doing: Doing? get() = conversation?.about?.doing ?: usage.compactingSince?.let { Doing(Work.Compacting, it) }
 
     /** The computer is there and no turn is at work: what was said can be changed. */
     val rests: Boolean get() = computer?.there == true && conversation?.about?.working == false
@@ -374,7 +379,17 @@ fun ConversationScreen(
         val now = remember(talk.cells, opened) { talk.cells.firstRow(opened.id) ?: opened }
         StepSheet(now, onClose = { step = null })
     }
-    if (uses) UsageSheet(about?.use, about?.cache, about?.plan, talk.usage, actions.usage) { uses = false }
+    if (uses) {
+        val usage =
+            actions.usage.copy(
+                compact = {
+                    // What comes of it is told where the conversation ends.
+                    following.follows = true
+                    actions.usage.compact()
+                },
+            )
+        UsageSheet(about?.use, about?.cache, about?.plan, talk.usage, usage) { uses = false }
+    }
     val progress = about?.progress
     if (plans && progress != null) ProgressSheet(progress, talk.computer?.there == true) { plans = false }
     goesOnIn?.let { turn ->
@@ -571,8 +586,8 @@ private fun Foot(
         val progress = talk.conversation?.about?.progress?.takeIf { room && !(asks && largeText) && roomForBoth }
         // While the person types there is room for one line, and the ring says that it works.
         // At a computer that is away nobody knows what goes on: the top says since when.
-        if (room && ask == null && talk.working && there && !(typing && progress != null)) {
-            WorkLine(talk.conversation?.about?.doing, Modifier.padding(top = 6.dp, bottom = 2.dp).widthIn(max = FOOT))
+        if (room && ask == null && (talk.working || talk.usage.compacting) && there && !(typing && progress != null)) {
+            WorkLine(talk.doing, Modifier.padding(top = 6.dp, bottom = 2.dp).widthIn(max = FOOT))
         }
         // Over the keyboard a large text has room for what is written and for little else.
         val waiting = if (room && !(typing && largeText)) talk.conversation?.about?.waiting.orEmpty() else emptyList()
@@ -593,6 +608,10 @@ private fun Foot(
             if (typing) AskStrip(ask, Modifier.padding(top = 6.dp)) { actions.request(ask.request.ref) } else AskPanel(ask, talk, actions)
         }
         HookOver(hooks, line = typing, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT))
+        talk.usage.uncompacted?.takeIf { !talk.usage.compacting }?.let {
+            val place = Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)
+            Notice(text(R.string.compact_failed), it.why, place, text(R.string.ok), actions.usage.uncompactedRead)
+        }
         talk.trouble?.let { TroubleOfFile(it, actions.sent.troubleRead, Modifier.padding(top = 8.dp, bottom = 2.dp).widthIn(max = FOOT)) }
         ReturnCard(talk.undo, talk.returns, there, actions.returns, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
         if (goal != null) GoalLine(goal, GoalAround(there, talk.rests && runs.isEmpty()), onGoal, Modifier.widthIn(max = FOOT))

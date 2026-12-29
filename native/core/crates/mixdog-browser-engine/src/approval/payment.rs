@@ -102,8 +102,16 @@ pub fn payment_evidence_expression(focused: bool) -> String {
 
 /// Focused/page-card expression with explicit `implicit_submit` mode (Enter vs Space activation).
 pub fn payment_evidence_expression_mode(focused: bool, implicit_submit: bool) -> String {
-    let mode = if focused { if implicit_submit { "null" } else { "'__focused_activate__'" } } else { "'__page_card__'" };
-    payment_evidence_source(mode)
+    payment_mode(focused, implicit_submit).0
+}
+
+fn payment_mode(focused: bool, implicit_submit: bool) -> (String, Value) {
+    let (mode, target) = match (focused, implicit_submit) {
+        (false, _) => ("'__page_card__'", "__page_card__".into()),
+        (true, false) => ("'__focused_activate__'", "__focused_activate__".into()),
+        (true, true) => ("null", Value::Null),
+    };
+    (payment_evidence_source(mode), target)
 }
 
 /// The function called on the element a ref names (click/activate semantics).
@@ -119,12 +127,20 @@ pub fn payment_evidence_ref_function_mode(implicit_submit: bool) -> String {
 
 /// The expression evaluated in a frame to inspect the control at frame-local viewport coordinates `(x, y)`.
 pub fn payment_evidence_point_expression(x: f64, y: f64) -> String {
-    let target = serde_json::json!({ "x": x, "y": y }).to_string();
-    payment_evidence_source(&target)
+    payment_point(x, y).0
+}
+
+fn payment_point(x: f64, y: f64) -> (String, Value) {
+    let target = serde_json::json!({ "x": x, "y": y });
+    (payment_evidence_source(&target.to_string()), target)
 }
 
 /// The expression evaluated in a frame to inspect the control addressed by a CSS selector.
 pub fn payment_evidence_selector_expression(selector: &str, nth: Option<u32>, implicit_submit: bool) -> String {
+    payment_selector(selector, nth, implicit_submit).0
+}
+
+fn payment_selector(selector: &str, nth: Option<u32>, implicit_submit: bool) -> (String, Value) {
     let mut obj = serde_json::Map::new();
     obj.insert("selector".to_owned(), Value::String(selector.to_owned()));
     if let Some(n) = nth.filter(|&n| n > 0) {
@@ -133,7 +149,8 @@ pub fn payment_evidence_selector_expression(selector: &str, nth: Option<u32>, im
     if implicit_submit {
         obj.insert("implicitSubmit".to_owned(), Value::Bool(true));
     }
-    payment_evidence_source(&Value::Object(obj).to_string())
+    let target = Value::Object(obj);
+    (payment_evidence_source(&target.to_string()), target)
 }
 
 /// What a frame or a ref answered; `None` for anything but the probe's own record.
@@ -145,10 +162,18 @@ fn parse_probe(value: Option<&Value>) -> Option<Probe> {
     serde_json::from_value::<Probe>(value?.clone()).ok()
 }
 
-async fn eval_payment_in_frame(host: &dyn BrowserHost, page_id: &str, expression: &str, frame: Option<FrameRef>, cancel: &CancellationToken) -> Option<Probe> {
+async fn eval_payment_in_frame(
+    host: &dyn BrowserHost,
+    page_id: &str,
+    (expression, target): &(String, Value),
+    frame: Option<FrameRef>,
+    cancel: &CancellationToken,
+) -> Option<Probe> {
     let params = HostBrowserPageEvalParams {
         page_id: page_id.to_owned(),
         expression: expression.to_owned(),
+        asset: Some("payment-evidence".into()),
+        asset_args: Some(vec![target.clone()]),
         frame,
         await_promise: None,
         return_by_value: Some(true),
@@ -280,7 +305,7 @@ pub enum RefPaymentRead {
 /// Reads a single ref target for [`probe_page_payment_with`] (directly, or through stale-ref recovery).
 #[async_trait]
 pub trait PaymentRefReader: Send {
-    async fn read_ref(&mut self, ref_id: &str, declaration: &str) -> RefPaymentRead;
+    async fn read_ref(&mut self, ref_id: &str, declaration: &str, implicit_submit: bool) -> RefPaymentRead;
 }
 
 struct DirectRefReader<'a> {
@@ -291,9 +316,9 @@ struct DirectRefReader<'a> {
 
 #[async_trait]
 impl PaymentRefReader for DirectRefReader<'_> {
-    async fn read_ref(&mut self, ref_id: &str, declaration: &str) -> RefPaymentRead {
+    async fn read_ref(&mut self, ref_id: &str, declaration: &str, implicit_submit: bool) -> RefPaymentRead {
         let ref_target = RefTarget { page_id: self.page_id, snapshot_id: snapshot_of_ref(ref_id), ref_id, expect: None };
-        match call_ref(self.host, &ref_target, declaration, Vec::new(), self.cancel).await {
+        match call_ref(self.host, &ref_target, ("payment-evidence", declaration), vec![implicit_submit.into()], self.cancel).await {
             Ok(value) => RefPaymentRead::Value(value),
             Err(_) => RefPaymentRead::Failed,
         }
@@ -330,12 +355,12 @@ pub async fn probe_page_payment_with(
     }
     let has_focused_submit = targets.iter().any(|t| matches!(t, PaymentTarget::Focused { implicit_submit: true }));
     let has_focused_activate = targets.iter().any(|t| matches!(t, PaymentTarget::Focused { implicit_submit: false }));
-    let mut focused_expressions: Vec<String> = Vec::new();
+    let mut focused_expressions = Vec::new();
     if has_focused_submit {
-        focused_expressions.push(payment_evidence_expression_mode(true, true));
+        focused_expressions.push(payment_mode(true, true));
     }
     if has_focused_activate {
-        focused_expressions.push(payment_evidence_expression_mode(true, false));
+        focused_expressions.push(payment_mode(true, false));
     }
     let needs_page_card_pass = focused_expressions.is_empty() && targets.iter().any(|t| matches!(t, PaymentTarget::Ref { .. } | PaymentTarget::Point { .. }));
     let mut frames: Vec<Option<FrameRef>> = Vec::with_capacity(1 + child_sessions.len());
@@ -374,7 +399,7 @@ pub async fn probe_page_payment_with(
         }
     }
     if needs_page_card_pass {
-        let page_card_expr = payment_evidence_expression(false);
+        let page_card_expr = payment_mode(false, true);
         for frame in &frames {
             match eval_payment_in_frame(host, page_id, &page_card_expr, frame.clone(), cancel).await {
                 Some(probe) => {
@@ -392,7 +417,7 @@ pub async fn probe_page_payment_with(
             PaymentTarget::Unresolved => target_failed = true,
             PaymentTarget::Ref { ref_id, implicit_submit } => {
                 let decl = if *implicit_submit { &submit_decl } else { &click_decl };
-                let read = match ref_reader.read_ref(ref_id, decl).await {
+                let read = match ref_reader.read_ref(ref_id, decl, *implicit_submit).await {
                     RefPaymentRead::Value(value) => Some(value),
                     RefPaymentRead::Failed => None,
                     RefPaymentRead::Abort => return None,
@@ -406,7 +431,7 @@ pub async fn probe_page_payment_with(
                 }
             }
             PaymentTarget::Selector { selector, nth, implicit_submit } => {
-                let expr = payment_evidence_selector_expression(selector, *nth, *implicit_submit);
+                let expr = payment_selector(selector, *nth, *implicit_submit);
                 let mut matched = false;
                 for frame in &frames {
                     match eval_payment_in_frame(host, page_id, &expr, frame.clone(), cancel).await {
@@ -429,7 +454,7 @@ pub async fn probe_page_payment_with(
                     target_failed = true;
                     continue;
                 }
-                let point_expr = payment_evidence_point_expression(*x, *y);
+                let point_expr = payment_point(*x, *y);
                 match eval_payment_in_frame(host, page_id, &point_expr, None, cancel).await {
                     Some(probe) => {
                         any_page_card |= probe.page_card_evidence;
@@ -437,7 +462,7 @@ pub async fn probe_page_payment_with(
                         if probe.in_iframe {
                             match resolve_point_in_child_frame(host, page_id, *x, *y, child_sessions, cancel).await {
                                 Some((frame, lx, ly)) => {
-                                    let inner_expr = payment_evidence_point_expression(lx, ly);
+                                    let inner_expr = payment_point(lx, ly);
                                     match eval_payment_in_frame(host, page_id, &inner_expr, Some(frame), cancel).await {
                                         Some(inner) if !inner.in_iframe && !inner.resolved.is_empty() => {
                                             any_page_card |= inner.page_card_evidence;

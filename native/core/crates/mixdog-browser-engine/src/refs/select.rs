@@ -117,12 +117,12 @@ impl RefActions {
         if wanted.is_empty() {
             return Err(RefError::Failed("custom dropdowns require exactly one non-empty value".into()));
         }
-        selection(self.call(ref_id, &custom_function(OPEN_CUSTOM), Vec::new()).await?, ref_id)?;
+        selection(self.call(ref_id, ("open-custom", &custom_function(OPEN_CUSTOM)), Vec::new()).await?, ref_id)?;
         let deadline = time::Instant::now() + self.dropdown_timeout;
         let pick = custom_function(PICK_CUSTOM);
         loop {
             throw_if_cancelled(&self.cancel).map_err(|_| cancelled())?;
-            let result = selection(self.edit(ref_id, &pick, vec![json!(wanted)]).await?, ref_id)?;
+            let result = selection(self.edit(ref_id, ("pick-custom", &pick), vec![json!(wanted)]).await?, ref_id)?;
             if let Some(values) = result.values {
                 return Ok(values);
             }
@@ -140,7 +140,7 @@ impl RefActions {
             return Err(RefError::Failed("select requires at least one value".into()));
         }
         let declaration = SELECT_NATIVE.replace(EDITABILITY_PLACEHOLDER, EDITABILITY_CHECK);
-        let result = selection(self.edit(ref_id, &declaration, vec![json!(values)]).await?, ref_id)?;
+        let result = selection(self.edit(ref_id, ("select-native", &declaration), vec![json!(values)]).await?, ref_id)?;
         if result.custom {
             return self.select_custom_ref(ref_id, values).await;
         }

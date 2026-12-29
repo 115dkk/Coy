@@ -57,7 +57,6 @@ keys! {
     BLOCK_THE_CALL => "Block the call",
     BLOCK_UNLESS_I_ASKED => "Block unless I asked",
     BOT_CHATS_ONLY => "Bot chats only",
-    BROWSE_WEBSITES_AND_COMPLETE_TASKS_USING_SIGNED => "Browse websites and complete tasks using signed-in sessions.",
     BUILDS_WHAT_PEOPLE_SEE_SCREENS_STYLES_AND => "Builds what people see: screens, styles and graphics.",
     BUILT_IN => "Built-in",
     BUILT_IN_AGENTS => "Built-in agents",
@@ -492,6 +491,7 @@ keys! {
     CANNOT_BE_CHECKED_NOW => "Can't be checked now",
     REFUSED => "Refused",
     KEPT_BY_THE_APP => "Kept by the app",
+    OPEN_AND_OPERATE_WEB_PAGES_IN_A => "Open and operate web pages in a tab beside the conversation.",
 }
 /// Only a known label returned by the core is a key. Other names are the person's own.
 pub(super) fn known(text: String) -> super::Say {

@@ -9,6 +9,26 @@ use url::{Host, Url};
 
 const LONGEST: u64 = 64 * 1024;
 
+/// A profile is not an address rule. All four web profiles use exactly the same rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Kind {
+    #[default]
+    Here,
+    Web,
+    Gecko,
+    Agent,
+    AgentGecko,
+}
+impl Kind {
+    pub fn shows(self) -> Shows {
+        if self == Self::Here { Shows::Here } else { Shows::Web }
+    }
+    pub fn agent(self) -> bool {
+        matches!(self, Self::Agent | Self::AgentGecko)
+    }
+}
+
 /// How to reach the core and who to be there. It holds the token, so it has no `Debug`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,8 +42,10 @@ pub struct Start {
     pub profile: PathBuf,
     /// Where the second engine finds Gecko. Servo needs no such folder.
     pub gecko: Option<PathBuf>,
-    /// Which of the two engines this one is (docs/adr/0030). A core that knows of one alone does not say.
-    #[serde(default)]
+    /// Keep the profile kind for attach, and use its address rule everywhere else.
+    #[serde(default, rename = "shows")]
+    pub(crate) kind: Kind,
+    #[serde(skip)]
     pub shows: Shows,
     /// The core's own version: it takes no client of another. Without it the core refuses this one.
     #[serde(default)]
@@ -31,6 +53,17 @@ pub struct Start {
 }
 
 impl Start {
+    pub fn fence_kind(&self) -> coy_engine_fence::Kind {
+        use coy_engine_fence::Kind as Fence;
+        match self.kind {
+            Kind::Here => Fence::Here,
+            Kind::Web => Fence::Web,
+            Kind::Gecko => Fence::Gecko,
+            Kind::Agent => Fence::Agent,
+            Kind::AgentGecko => Fence::AgentGecko,
+        }
+    }
+
     pub fn read(from: impl BufRead) -> Result<Self, String> {
         Self::of(&Self::line(from)?)
     }
@@ -43,7 +76,10 @@ impl Start {
 
     pub(crate) fn of(line: &str) -> Result<Self, String> {
         // Where and not what: the error's own text may quote the line, and the token with it.
-        serde_json::from_str(line).map_err(|error| format!("standard input has no start line of the core (column {})", error.column()))
+        let mut start: Self =
+            serde_json::from_str(line).map_err(|error| format!("standard input has no start line of the core (column {})", error.column()))?;
+        start.shows = start.kind.shows();
+        Ok(start)
     }
 
     /// The core listens on this computer. The token goes nowhere else.
@@ -92,6 +128,9 @@ mod tests {
     fn the_core_says_which_engine_this_is() {
         let of = |more: &str| Start::of(&format!("{{\"endpoint\":\"e\",\"token\":\"t\",\"hostId\":\"h\",\"profile\":\"/p\"{more}}}")).map(|start| start.shows);
         assert_eq!((of(""), of(",\"shows\":\"here\""), of(",\"shows\":\"web\"")), (Ok(Shows::Here), Ok(Shows::Here), Ok(Shows::Web)));
+        for name in ["web", "gecko", "agent", "agentGecko"] {
+            assert_eq!(of(&format!(r#","shows":"{name}""#)), Ok(Shows::Web));
+        }
         // What it does not know it does not take for one of the two.
         assert!(of(",\"shows\":\"all\"").is_err() && of(",\"shows\":null").is_err());
     }

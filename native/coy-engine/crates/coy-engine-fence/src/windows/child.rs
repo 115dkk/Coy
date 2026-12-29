@@ -81,6 +81,15 @@ pub fn start_child(own: &Grounds, command: &Command) -> io::Result<(Child, PipeR
     let other = denies_the_others(own.kind, ";GA");
     let rights = Rights::parse(&format!("D:(D;;GA;;;RC){other}(A;;GA;;;SY)(A;;GA;;;{})(A;;GA;;;{})(A;;GA;;;{name})", person.name, person.session))?;
     let tokens = person.tokens_for(own.kind, &name, &rights, true)?;
+    // Gecko cannot run our self check. Try its siblings with the child's token before creating it.
+    // SAFETY: the token is live and this thread reverts before continuing.
+    worked(unsafe { windows_sys::Win32::Security::ImpersonateLoggedOnUser(tokens.kept.as_raw_handle()) })?;
+    let reached = crate::bait::siblings(&own.others).into_iter().any(|attempt| attempt.worked);
+    // SAFETY: this thread just impersonated the child.
+    worked(unsafe { windows_sys::Win32::Security::RevertToSelf() })?;
+    if reached {
+        return Err(io::Error::other("the child can reach another engine's folder"));
+    }
     let place = Place::new(&person, own.kind)?;
     let job = job::new()?;
 

@@ -87,7 +87,10 @@ impl FakeCore {
         self.write(json!({"id": hello["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "initialized"}));
         let claim = self.read();
-        assert_eq!((&claim["method"], &claim["params"]), (&json!("host/claim"), &json!({"hostId": "engine-7", "serves": [ATTACH]})));
+        assert_eq!(claim["method"], "host/claim");
+        assert_eq!(claim["params"]["hostId"], "engine-7");
+        assert_eq!(claim["params"]["serves"][0], ATTACH);
+        assert_eq!(claim["params"]["serves"].as_array().unwrap().len(), 16);
         self.write(json!({"id": claim["id"], "result": {}}));
         assert_eq!(self.read(), json!({"method": "host/browser/pages", "params": {"count": 0}}));
     }
@@ -103,7 +106,9 @@ impl FakeCore {
             if frame["id"] == json!(id) {
                 return frame;
             }
-            self.pages.push(frame["params"]["count"].as_u64().unwrap());
+            if frame["method"] == "host/browser/pages" {
+                self.pages.push(frame["params"]["count"].as_u64().unwrap());
+            }
         }
     }
 

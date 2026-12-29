@@ -138,13 +138,12 @@ observed_facts!(
 impl Observed for HostBrowserRefMintResult {
     fn observe(&self, store: &FactsStore) {
         store.record(&self.facts);
-        // A minted ref is `<snapshot>-t<n>`: the snapshot it belongs to is the page's latest when that prefix is its id.
+        // The engine chooses the letter after the snapshot id.
         let Some(snapshot_id) = store.latest_snapshot_id(&self.facts.page_id) else { return };
-        let prefix = format!("{snapshot_id}-t");
         let minted: Vec<BrowserSnapshotElement> = self
             .matches
             .iter()
-            .filter(|found| found.ref_id.starts_with(&prefix))
+            .filter(|found| crate::actions::target::snapshot_of_ref(&found.ref_id) == snapshot_id)
             .map(|found| css_element(found.ref_id.clone(), found.role.clone(), found.name.clone()))
             .collect();
         store.register_minted(&self.facts.page_id, &snapshot_id, &minted);

@@ -24,7 +24,7 @@ use super::link::Engine;
 pub fn side_of(engine: Engine) -> Shows {
     match engine {
         Engine::Here => Shows::Here,
-        Engine::Web | Engine::Gecko => Shows::Web,
+        Engine::Web | Engine::Gecko | Engine::Agent | Engine::AgentGecko => Shows::Web,
     }
 }
 

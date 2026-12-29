@@ -1,0 +1,230 @@
+//! A step can be several turns. Keep the release separate even when the requested delay is zero.
+use super::*;
+use crate::keys::{self, ALT, CONTROL, META, SHIFT};
+use coy_frame_channel::InputEvent::{self, *};
+use std::collections::VecDeque;
+
+#[derive(Default)]
+pub(super) struct Batch {
+    events: VecDeque<InputEvent>,
+    releases: Vec<InputEvent>,
+    guard: Option<Value>,
+    delay: u64,
+    completed: usize,
+    keys: u32,
+    mouse: u32,
+}
+
+fn modifiers(step: &Value) -> Result<u8, Refusal> {
+    let mut bits = 0;
+    if step["modifiers"].is_null() {
+        return Ok(0);
+    }
+    for name in step["modifiers"].as_array().ok_or_else(|| Refusal::invalid("expected modifiers"))? {
+        bits |= match keys::name(name.as_str().unwrap_or_default()) {
+            "Shift" => SHIFT,
+            "Alt" => ALT,
+            "Meta" | "meta" | "command" => META,
+            "Control" => CONTROL,
+            _ => return Err(Refusal::invalid("unknown modifier")),
+        };
+    }
+    Ok(bits)
+}
+fn coord(v: &Value) -> Result<f32, Refusal> {
+    v.as_f64().filter(|x| x.abs() <= 1e8).map(|x| x as f32).ok_or_else(|| Refusal::invalid("expected a coordinate"))
+}
+
+impl Batch {
+    fn pressed(&mut self, event: &InputEvent) {
+        match event {
+            KeyDown { key, .. } => self.releases.push(KeyUp { key: key.clone(), modifiers: 0 }),
+            KeyUp { key, .. } => self.releases.retain(|e| !matches!(e, KeyUp {key:k,..} if k == key)),
+            PointerDown { x, y, button, .. } => self.releases.push(PointerUp { x: *x, y: *y, button: *button }),
+            PointerUp { button, .. } => self.releases.retain(|e| !matches!(e, PointerUp {button:b,..} if b == button)),
+            PointerMove { x, y } => {
+                for event in &mut self.releases {
+                    if let PointerUp { x: a, y: b, .. } = event {
+                        (*a, *b) = (*x, *y);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    pub fn release(&mut self, page: &mut impl Page, tell: &Tell) {
+        tell.sending(true);
+        for event in self.releases.drain(..).rev() {
+            page.input(event);
+        }
+        tell.sending(false);
+    }
+    pub fn done(&self, p: &Value) -> bool {
+        self.completed > 0 && p["steps"].as_array().is_some_and(|steps| steps.len() == self.completed)
+    }
+    pub fn result(&self, outcome: &str, start: Instant) -> Value {
+        json!({"outcome":outcome,"completedSteps":self.completed,"timing":{"keyEvents":self.keys,"mouseEvents":self.mouse,
+            "inputMs":start.elapsed().as_secs_f64()*1000.}})
+    }
+    fn key(&mut self, key: &str, modifiers: u8) -> Result<(), Refusal> {
+        let key = keys::name(key);
+        if key.is_empty() || key.len() > 128 {
+            return Err(Refusal::invalid("invalid key"));
+        }
+        if matches!(key, "Paste" | "Cut" | "Copy")
+            || (modifiers & (CONTROL | META) != 0 && matches!(key.to_ascii_lowercase().as_str(), "v" | "x" | "c" | "insert"))
+            || (modifiers & SHIFT != 0 && matches!(key, "Insert" | "Delete"))
+        {
+            return Err(Refusal::refused("clipboard commands are not available"));
+        }
+        let text = (key.chars().count() == 1 && modifiers & (CONTROL | META) == 0).then(|| key.into());
+        self.events.push_back(KeyDown { key: key.into(), text, modifiers });
+        self.events.push_back(KeyUp { key: key.into(), modifiers: 0 });
+        Ok(())
+    }
+    fn expand(&mut self, step: &Value, zoom: f32) -> Result<(), Refusal> {
+        self.delay = 0;
+        let bits = modifiers(step)?;
+        match step["op"].as_str() {
+            Some("type" | "insertText") => {
+                let text = step["text"].as_str().ok_or_else(|| Refusal::invalid("expected text"))?;
+                if step["op"] == "insertText" {
+                    self.events.push_back(ImeCommit { text: text.into() });
+                } else {
+                    self.delay = step["delayMs"].as_u64().unwrap_or(0);
+                    if text.len() > 65536 {
+                        return Err(Refusal::invalid("too many keys"));
+                    }
+                    for c in text.chars() {
+                        let mut bytes = [0; 4];
+                        self.key(
+                            match c {
+                                '\n' | '\r' => "Enter",
+                                '\t' => "Tab",
+                                _ => c.encode_utf8(&mut bytes),
+                            },
+                            0,
+                        )?;
+                    }
+                }
+            }
+            Some("press") => {
+                let count = step["repeat"].as_u64().unwrap_or(1);
+                if !(1..=10000).contains(&count) {
+                    return Err(Refusal::invalid("invalid repeat count"));
+                }
+                for _ in 0..count {
+                    self.key(step["key"].as_str().unwrap_or_default(), bits)?;
+                }
+            }
+            Some("pointer") => {
+                let (x, y) = (coord(&step["x"])? * zoom, coord(&step["y"])? * zoom);
+                let button = match step["button"].as_str().unwrap_or("left") {
+                    "left" => 0,
+                    "middle" => 1,
+                    "right" => 2,
+                    _ => return Err(Refusal::invalid("invalid button")),
+                };
+                let mut held = 0;
+                let names = [(CONTROL, "Control"), (ALT, "Alt"), (SHIFT, "Shift"), (META, "Meta")];
+                for (bit, name) in names {
+                    if bits & bit != 0 {
+                        held |= bit;
+                        self.events.push_back(KeyDown { key: name.into(), text: None, modifiers: held });
+                    }
+                }
+                let down = |clicks| PointerDown { x, y, button, clicks };
+                let up = || PointerUp { x, y, button };
+                let kind = step["kind"].as_str().unwrap_or_default();
+                if !step["hitGuard"].is_null() {
+                    self.guard = Some(step["hitGuard"].clone());
+                }
+                match kind {
+                    "move" | "hover" => self.events.push_back(PointerMove { x, y }),
+                    "wheel" => {
+                        let delta = |v: &Value| if v.is_null() { Ok(0.) } else { coord(v).map(|n| -n * zoom) };
+                        self.events.push_back(Scroll { x, y, dx: delta(&step["deltaX"])?, dy: delta(&step["deltaY"])? });
+                    }
+                    "click" | "tap" | "dblclick" => {
+                        self.events.extend([PointerMove { x, y }, down(1), up()]);
+                        if kind == "dblclick" {
+                            self.events.extend([down(2), up()]);
+                        }
+                    }
+                    "down" => self.events.push_back(down(1)),
+                    "up" => self.events.push_back(up()),
+                    "dragTo" | "swipe" => {
+                        let (tx, ty) = (coord(&step["toX"])? * zoom, coord(&step["toY"])? * zoom);
+                        self.events.extend([PointerMove { x, y }, down(1)]);
+                        for i in 1..=10 {
+                            let t = i as f32 / 10.;
+                            self.events.push_back(PointerMove { x: x + (tx - x) * t, y: y + (ty - y) * t });
+                        }
+                        self.events.push_back(PointerUp { x: tx, y: ty, button });
+                    }
+                    _ => return Err(Refusal::invalid("unknown pointer action")),
+                }
+                for (bit, name) in names.into_iter().rev() {
+                    if bits & bit != 0 {
+                        held &= !bit;
+                        self.events.push_back(KeyUp { key: name.into(), modifiers: held });
+                    }
+                }
+            }
+            _ => return Err(Refusal::invalid("unknown input step")),
+        }
+        Ok(())
+    }
+}
+
+impl Agent {
+    pub(super) fn input(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, answer: Option<Value>) -> Progress {
+        let steps = w.p["steps"].as_array().ok_or_else(|| Refusal::invalid("expected input steps"))?;
+        let zoom = self.facts["zoom"].as_f64().unwrap_or(1.) as f32;
+        let b = &mut w.batch;
+        if b.completed == steps.len() {
+            return Ok(Some(b.result("completed", w.start)));
+        }
+        if b.events.is_empty() {
+            b.expand(&steps[b.completed], zoom)?;
+        }
+        let approaching = matches!(b.events.front(), Some(PointerMove { .. })) && matches!(b.events.get(1), Some(PointerDown { .. }));
+        if let Some(guard) = &b.guard
+            && !approaching
+            && !matches!(b.events.front(), Some(KeyDown { .. }))
+        {
+            let step = &steps[b.completed];
+            if let Some(answer) = answer {
+                let same = |key: &str| answer["ok"][key].as_f64().zip(step[key].as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.5);
+                if !same("x") || !same("y") {
+                    return Ok(Some(b.result("hitGuard", w.start)));
+                }
+                b.guard = None;
+            } else {
+                let Ok(short) = script::element(guard, &self.snapshot) else { return Ok(Some(b.result("hitGuard", w.start))) };
+                let probe = json!({"do":"call","ref":short,"snapshotId":self.snapshot,"name":"ref-point-probe"});
+                return self.ask(w, v, probe);
+            }
+        }
+        let mut delay = 4;
+        if let Some(event) = b.events.pop_front() {
+            if matches!(event, KeyUp { .. }) {
+                delay = b.delay.clamp(4, 10000);
+            }
+            if matches!(event, KeyDown { .. } | KeyUp { .. } | ImeCommit { .. }) {
+                b.keys += 1;
+            } else {
+                b.mouse += 1;
+            }
+            b.pressed(&event);
+            v.tell.sending(true);
+            v.page.input(event);
+            v.tell.sending(false);
+        }
+        if b.events.is_empty() {
+            b.completed += 1;
+        }
+        w.next = Instant::now() + Duration::from_millis(delay);
+        Ok(None)
+    }
+}

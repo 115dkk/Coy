@@ -294,7 +294,7 @@ pub struct SteerInput {
     pub mode: SteerMode,
     /// A completion's execution provenance (`SteerEntry.execution`).
     pub execution: Option<Value>,
-    /// A steered entry's `submittedAt` and `messageId`; a merged group carries neither.
+    /// When a steered prompt was sent, and its `messageId`, which a merged group carries none of.
     pub submitted_at: Option<i64>,
     pub message_id: Option<String>,
     /// How many of the entry's images go without their original: the core's own count, taken from the entry as the input
@@ -550,6 +550,7 @@ mod cancel_tests {
             shown: Arc::new(watch::channel(false).0),
             titles: None,
             signals: Arc::default(),
+            prompt: Arc::new(crate::session::stop::PromptState::new(Default::default())),
             #[cfg(feature = "replay-settled")]
             replay_run: Default::default(),
         };
@@ -1383,6 +1384,8 @@ pub struct RunPort {
     pub(crate) titles: Option<Arc<super::session_title::TitleHooks>>,
     /// Event signals for active-turn prioritize (`turn/steer`) and durable queue enqueue.
     pub(crate) signals: Arc<super::control::RunSignals>,
+    /// The prompt that started the run, which a Stop may take back.
+    pub(crate) prompt: Arc<super::stop::PromptState>,
     /// The run a replay's settled signal counts this port's waits on (a tool's approval waits on the tool's task).
     #[cfg(feature = "replay-settled")]
     pub(crate) replay_run: mixdog_ai::transport::replay_bytes::Run,
@@ -1420,6 +1423,13 @@ impl RunPort {
     pub fn queue_durable_notified(&self) -> tokio::sync::futures::Notified<'_> {
         self.signals.queue_durable_notified()
     }
+
+    /// A tool call starts ahead of the commit of the message that names it: from here on no Stop takes the prompt back, as
+    /// after that commit. `false`: a Stop already took it, the turn leaves the conversation whole and the call must not start.
+    pub fn call_starts(&self) -> bool {
+        self.prompt.commit_unless_taken()
+    }
+
     fn mark_shown(&self) {
         self.shown.send_if_modified(|shown| !std::mem::replace(shown, true));
     }

@@ -20,7 +20,7 @@ use crate::approval::classify::step_kind;
 use crate::approval::classify::step_probes_payment;
 use crate::approval::inspect::InspectPoint;
 use crate::approval::inspect::InspectTarget;
-use crate::approval::inspect::approval_inspect_ref_function;
+use crate::approval::inspect::approval_inspect_ref_script;
 use crate::approval::inspect::inspect_step_targets;
 use crate::approval::inspect::parse_inspected_ref_value;
 use crate::approval::payment::PaymentProbe;
@@ -30,6 +30,7 @@ use crate::approval::payment::RefPaymentRead;
 use crate::approval::payment::probe_page_payment;
 use crate::approval::payment::probe_page_payment_with;
 use crate::refs::access::RefError;
+use crate::refs::access::RefScript;
 use crate::refs::access::RefTarget;
 use crate::refs::access::call_ref;
 use crate::refs::access::stale_ref_message;
@@ -95,6 +96,8 @@ pub(super) fn step_facts(step: &Value, fallback: &str) -> StepFacts {
     let (value, value_sensitive) = step_value(step);
     let sensitive = value_sensitive || step.get("sensitive") == Some(&Value::Bool(true));
     StepFacts {
+        personal: false,
+        script: text("script"),
         action: mixdog_js::js_to_lowercase(mixdog_js::js_trim(&text("action"))),
         submit: step.get("submit") == Some(&Value::Bool(true)),
         key: mixdog_js::js_trim(&text("key")).to_owned(),
@@ -151,8 +154,12 @@ fn inspect_target_of(value: &Value, action: &str, key: &str) -> Option<InspectTa
     let role = target.and_then(|t| t.get("role")).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
     let nth = target.and_then(|t| t.get("nth")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
     let exact = target.and_then(|t| t.get("exact")) == Some(&Value::Bool(true));
-    let use_active =
-        action == "press" && (is_enter_key(key) || is_space_key(key)) && ref_id.is_none() && selector.is_none() && name.is_none() && role.is_none();
+    let use_active = ((action == "press" && (is_enter_key(key) || is_space_key(key)))
+        || (action == "type" && (value["submit"] == true || value["text"].as_str().is_some_and(has_newline))))
+        && ref_id.is_none()
+        && selector.is_none()
+        && name.is_none()
+        && role.is_none();
     let point = if action == "click" && ref_id.is_none() && selector.is_none() && name.is_none() && role.is_none() {
         match (value.get("x").and_then(Value::as_f64), value.get("y").and_then(Value::as_f64)) {
             (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Some(InspectPoint { x, y }),
@@ -335,15 +342,16 @@ async fn call_ref_with_recovery(
     page: &PageCtx,
     mut recovery: Option<&mut RefRecoveryContext>,
     source_ref: &str,
-    declaration: &str,
+    (asset, declaration): RefScript<'_>,
+    args: Vec<Value>,
     with_expect: bool,
 ) -> Result<Option<Value>, RunError> {
     let run_once = |candidate: String| {
-        let decl = declaration.to_owned();
+        let args = args.clone();
         async move {
             let expect = with_expect.then(|| page.page_precondition());
             let ref_target = RefTarget { page_id: &page.page_id, snapshot_id: snapshot_of_ref(&candidate), ref_id: &candidate, expect: expect.as_ref() };
-            match call_ref(page.host(), &ref_target, &decl, Vec::new(), page.token()).await {
+            match call_ref(page.host(), &ref_target, (asset, declaration), args, page.token()).await {
                 Ok(value) => {
                     if value.get("stale") == Some(&Value::Bool(true)) {
                         Err(HostCallError::Failed { message: stale_ref_message(&candidate) })
@@ -383,8 +391,9 @@ struct RecoveringRefReader<'a> {
 
 #[async_trait]
 impl PaymentRefReader for RecoveringRefReader<'_> {
-    async fn read_ref(&mut self, ref_id: &str, declaration: &str) -> RefPaymentRead {
-        match call_ref_with_recovery(self.page, self.recovery.as_deref_mut(), ref_id, declaration, false).await {
+    async fn read_ref(&mut self, ref_id: &str, declaration: &str, implicit_submit: bool) -> RefPaymentRead {
+        let script = ("payment-evidence", declaration);
+        match call_ref_with_recovery(self.page, self.recovery.as_deref_mut(), ref_id, script, vec![implicit_submit.into()], false).await {
             Ok(Some(value)) => RefPaymentRead::Value(value),
             Ok(None) => RefPaymentRead::Failed,
             Err(err) => {
@@ -422,10 +431,9 @@ async fn inspect_targets_on_page(
     let mut eval_targets: Vec<InspectTarget> = Vec::new();
     let mut eval_indices: Vec<usize> = Vec::new();
     let grounding = page.visual_grounding();
-    let inspect_decl = approval_inspect_ref_function();
     for (idx, target) in targets.iter().enumerate() {
         if let Some(ref_id) = target.r#ref.as_deref() {
-            let value = call_ref_with_recovery(page, recovery.as_deref_mut(), ref_id, &inspect_decl, true).await?;
+            let value = call_ref_with_recovery(page, recovery.as_deref_mut(), ref_id, approval_inspect_ref_script(), Vec::new(), true).await?;
             out[idx] = match value.and_then(parse_inspected_ref_value) {
                 Some(dom) => Some(dom),
                 None => Some(StepDomFacts { resolved: false, unresolved: true, ..StepDomFacts::default() }),
@@ -494,7 +502,7 @@ fn should_inspect_dom(command: &Value, approval: &ApprovalCommand, confirmed: bo
         if step.action == "press" && (is_enter_key(&step.key) || is_space_key(&step.key)) {
             return true;
         }
-        if step.action == "type" && step.value.as_deref().is_some_and(has_newline) {
+        if step.action == "type" && (step.submit || step.value.as_deref().is_some_and(has_newline)) {
             return true;
         }
         raw.get("target").is_some_and(|t| !t.is_null())
@@ -755,6 +763,15 @@ impl Inner {
         let identity = page.map_or_else(|| session.to_owned(), |page| page.page_facts().document_id);
         let mut approval = approval_command(thread, command, &identity);
 
+        if self.agent_pages.load(Ordering::Relaxed) && crate::approval::requester::own_bot_of_session(session).is_empty() {
+            for step in std::iter::once(&mut approval.step).chain(&mut approval.steps).chain(&mut approval.fields) {
+                step.personal = true;
+            }
+            if approval.step.action == "evaluate" {
+                approval.step.script = self.ports.secrets.redact(session, &approval.step.script);
+            }
+        }
+
         // Enforce deny/invalid policy before touching the page.
         plan(&self.ports.approval_policy, &approval)?;
 
@@ -763,6 +780,16 @@ impl Inner {
             None => BoundTargets::default(),
         };
 
+        if approval.step.personal
+            && approval.step.submit
+            && !approval.fields.is_empty()
+            && approval
+                .fields
+                .iter()
+                .all(|field| field.dom.as_ref().is_some_and(|d| d.resolved && d.is_search_form && !d.has_credential_field && !d.is_delete_form))
+        {
+            approval.step.dom.clone_from(&approval.fields.last().unwrap().dom);
+        }
         let is_sequence = approval.step.action == "sequence" && !approval.steps.is_empty();
         let Some(asked) = plan(&self.ports.approval_policy, &approval)? else {
             if is_sequence {

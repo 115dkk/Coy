@@ -13,8 +13,8 @@ use std::time::Instant;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use mixdog_app_protocol_host::v2::browser_engine::BrowserScreenshotScale;
 use mixdog_app_protocol_host::v2::browser_engine::HostBrowserScreenshotResult;
+use mixdog_app_protocol_host::v2::browser_engine::{BrowserScreenshotCovered, BrowserScreenshotScale};
 
 use crate::port::BlobPort;
 use crate::port::FilePort;
@@ -41,6 +41,7 @@ pub struct CapturedScreenshot {
     pub full_page: bool,
     /// The page's own size and the scale applied, when the host delivered the whole page scaled down.
     pub scaled_from: Option<BrowserScreenshotScale>,
+    pub covered: Option<BrowserScreenshotCovered>,
     pub bytes: Bytes,
 }
 
@@ -119,8 +120,27 @@ pub async fn read_capture(result: &HostBrowserScreenshotResult, full_page: bool,
         height: result.height,
         full_page,
         scaled_from: result.scaled_from.clone(),
+        covered: result.covered,
         bytes,
     })
+}
+
+impl CapturedScreenshot {
+    pub(crate) fn describe_coverage(&self, text: &mut String) {
+        if let Some(BrowserScreenshotCovered { fields, frames }) = self.covered {
+            let mut parts = Vec::new();
+            if fields > 0 {
+                parts.push(format!("{fields} private field{}", if fields == 1 { "" } else { "s" }));
+            }
+            if frames > 0 {
+                parts.push(if frames == 1 { "1 frame of another site".into() } else { format!("{frames} frames of other sites") });
+            }
+            if !parts.is_empty() {
+                let verb = if matches!((fields, frames), (1, 0) | (0, 1)) { "is" } else { "are" };
+                text.push_str(&format!(" {} {verb} black in it.", parts.join(" and ")));
+            }
+        }
+    }
 }
 
 /// A frame may go to a file when it is not empty and not above the file budget (`frameImageFitsFileBudget`).
@@ -137,6 +157,7 @@ pub async fn attach_frame(
     frame_dir: &Path,
     capture: &CapturedScreenshot,
 ) -> Result<(), ReplyError> {
+    capture.describe_coverage(&mut reply.text);
     let length = capture.bytes.len();
     if output == ImageOutput::File
         && fits_file_budget(length)
@@ -245,7 +266,15 @@ mod tests {
     }
 
     fn capture(bytes: &[u8], full_page: bool) -> CapturedScreenshot {
-        CapturedScreenshot { mime_type: "image/png".into(), width: 1600, height: 1200, full_page, scaled_from: None, bytes: Bytes::copy_from_slice(bytes) }
+        CapturedScreenshot {
+            mime_type: "image/png".into(),
+            width: 1600,
+            height: 1200,
+            full_page,
+            scaled_from: None,
+            covered: None,
+            bytes: Bytes::copy_from_slice(bytes),
+        }
     }
 
     fn input<'a>(capture: &'a CapturedScreenshot, bound: Option<&'a RefSet>, latest: Option<&'a RefSet>, output: ImageOutput) -> ScreenshotInput<'a> {
@@ -299,6 +328,22 @@ mod tests {
         assert_eq!(small.bytes.as_ref(), b"png");
         let file = read_capture_for_output(&answer, false, &Stored(Err("size not needed".into())), ImageOutput::File).await.unwrap();
         assert_eq!(file.bytes.as_ref(), b"png");
+    }
+
+    #[tokio::test]
+    async fn covered_areas_are_explained_on_the_size_line() {
+        let refs = set("p-s1");
+        for (fields, frames, expected) in [
+            (1, 2, "1 private field and 2 frames of other sites are black in it."),
+            (0, 1, "1 frame of another site is black in it."),
+            (2, 0, "2 private fields are black in it."),
+        ] {
+            let wire = result(json!({"data":"YQ==","covered":{"fields":fields,"frames":frames}}));
+            let shot = read_capture(&wire, false, &Blobs(Err("unused".into()))).await.unwrap();
+            let mut reply = ToolReply::text("page");
+            attach_screenshot(&Frames::default(), &mut reply, input(&shot, Some(&refs), Some(&refs), ImageOutput::Inline)).await.unwrap();
+            assert!(reply.text.lines().any(|line| line.contains("4x3") && line.contains(expected)), "{}", reply.text);
+        }
     }
 
     #[tokio::test]

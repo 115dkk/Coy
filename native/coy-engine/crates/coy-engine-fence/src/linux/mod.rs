@@ -62,7 +62,7 @@ pub fn prepare() -> Result<(), Unfenced> {
 
 fn fence(own: &Grounds, around: Option<&Path>, port: Option<u16>) -> Result<String, Unfenced> {
     let version = landlock_version()?;
-    let scoped_kill = port.is_some() && own.kind == Kind::Gecko && version >= 6;
+    let scoped_kill = port.is_some() && matches!(own.kind, Kind::Gecko | Kind::AgentGecko) && version >= 6;
     let rules = rules(own, around, port, scoped_kill).map_err(|error| Unfenced(format!("the rules of Landlock cannot be made: {error}")))?;
     give_up_capabilities()?;
     let status = rules.restrict_self().map_err(|error| Unfenced(format!("Landlock does not take the rules: {error}")))?;
@@ -188,6 +188,7 @@ pub fn enter_child(own: &Grounds, programs: &Path, port: u16) -> Result<String, 
     let version = landlock_version()?;
     let how = fence(own, Some(programs), Some(port))?;
     if fs::File::open(bait.file()).is_ok()
+        || crate::bait::siblings(&own.others).into_iter().any(|attempt| attempt.worked)
         || Command::new("/bin/true").status().is_ok()
         || (version >= 4 && TcpStream::connect(other.local_addr().map_err(proof)?).is_ok())
         || UnixStream::connect_addr(&named.local_addr().map_err(proof)?).is_ok()

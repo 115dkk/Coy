@@ -271,12 +271,12 @@ impl Tool for ForeignShellTool {
         &self.spec
     }
 
-    fn bot_outbound_kind(&self, args: &JsonValue) -> Option<ActionKind> {
-        self.shell.outbound_as(args, self.posix, super::guard::gh_outbound_kind)
+    fn bot_outbound_kinds(&self, args: &JsonValue) -> Vec<ActionKind> {
+        self.shell.outbound_as(args, self.posix, super::guard::gh_outbound_kinds).unwrap_or_default()
     }
 
     fn outbound_question(&self, args: &JsonValue) -> Option<ActionKind> {
-        self.shell.outbound_as(args, self.posix, super::gh_effect::gh_question)
+        self.shell.outbound_as(args, self.posix, super::gh_effect::gh_question).flatten()
     }
 
     fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
@@ -977,12 +977,12 @@ impl Tool for ShellTool {
 
     /// A GitHub write the command runs with `gh` (a comment, a review, a merge or deletion) is outbound where a bot acts or a run
     /// owns the session; every other command, and any command of an interactive coding session, is not.
-    fn bot_outbound_kind(&self, args: &JsonValue) -> Option<ActionKind> {
-        self.outbound_as(args, false, super::guard::gh_outbound_kind)
+    fn bot_outbound_kinds(&self, args: &JsonValue) -> Vec<ActionKind> {
+        self.outbound_as(args, false, super::guard::gh_outbound_kinds).unwrap_or_default()
     }
 
     fn outbound_question(&self, args: &JsonValue) -> Option<ActionKind> {
-        self.outbound_as(args, false, super::gh_effect::gh_question)
+        self.outbound_as(args, false, super::gh_effect::gh_question).flatten()
     }
 
     fn command_line<'a>(&self, args: &'a JsonValue) -> Option<CommandLine<'a>> {
@@ -1015,11 +1015,11 @@ impl ShellTool {
         Some(CommandLine { text, languages, windows: config.windows, own_shell: true })
     }
 
-    /// `bot_outbound_kind` for the line of [`Self::command_line_as`].
-    fn outbound_as(&self, args: &JsonValue, posix: bool, read: fn(&str, &[bool]) -> Option<ActionKind>) -> Option<ActionKind> {
+    /// What `read` makes of the line of [`Self::command_line_as`], in the shells it may run in.
+    fn outbound_as<T>(&self, args: &JsonValue, posix: bool, read: fn(&str, &[bool]) -> T) -> Option<T> {
         let line = self.command_line_as(args, posix)?;
         let shells: Vec<bool> = line.languages.iter().map(|language| *language == ShellLanguage::PowerShell).collect();
-        read(line.text, &shells)
+        Some(read(line.text, &shells))
     }
 
     /// The call, its misuse guards reading the command as POSIX syntax when `posix` and a bash resolves (`requestedShellType`: a call a foreign

@@ -313,6 +313,9 @@ impl PageCtx {
 
     /// The session's download ledger as the host keeps it; a reply is still given when it cannot be read.
     pub(super) async fn session_downloads(&self) -> Vec<DownloadItem> {
+        if self.inner.agent_pages.load(std::sync::atomic::Ordering::Relaxed) {
+            return Vec::new();
+        }
         let params = HostBrowserDownloadsParams { session_id: self.session().to_owned(), op: BrowserDownloadsOp::List, since: None, id: None };
         self.host().downloads(params, self.token()).await.map(|answer| answer.items).unwrap_or_default()
     }
@@ -1092,6 +1095,9 @@ impl PageCtx {
     #[allow(clippy::result_large_err, reason = "Keep the canonical structured browser failure and reply by value without boxing or changing this API")]
     pub(super) async fn navigate_action(&self, action: Action, command: &Value, options: &ReplyOptions) -> Result<ToolReply, RunError> {
         self.invalidate();
+        if self.opened_url && action == Action::Navigate && command["url"].is_string() {
+            return self.settled(command, options).await;
+        }
         match self.moved(action, command).await? {
             NavigateOutcome::Refused(text) if action == Action::Back => Ok(ToolReply::text(text)),
             NavigateOutcome::Refused(text) => Err(RunError::Failed(text)),

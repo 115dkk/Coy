@@ -57,7 +57,7 @@ use super::gate::OUTBOUND_APPROVAL_REASON;
 use super::gate::PolicySettings;
 use super::gate::SessionFacts;
 use super::gate::decide;
-use super::gate::judged_kind;
+use super::gate::judged_kinds;
 use super::gate::unanswered_hook_ask;
 use super::grants::GrantStore;
 use super::grants::SESSION_GRANTED_DECISION;
@@ -190,6 +190,7 @@ pub struct Authorized {
     /// "Always allow" for a connector tool was chosen but could not be saved:
     /// this call runs, the next one asks again.
     pub allow_not_saved: bool,
+    pub auto_approved: bool,
 }
 
 #[cfg(feature = "policy-observer")]
@@ -286,7 +287,7 @@ fn not_approved(name: &str, detail: &str, ask_reason: &str) -> ToolError {
 async fn effect_of<'a>(tool: Option<&dyn Tool>, call: &JudgeCall<'_>, read: &'a mut Option<Option<Value>>) -> Option<&'a Value> {
     if read.is_none() {
         *read = Some(match tool {
-            Some(tool) => tool.effect(call.cwd, call.args).await,
+            Some(tool) => tool.effect(call.thread_id, call.cwd, call.args).await,
             None => None,
         });
     }
@@ -409,7 +410,7 @@ impl ToolPolicy {
                     HookAction::Allow => {}
                 }
             }
-            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false }, None));
+            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false, auto_approved: false }, None));
         }
 
         let mut allowed = listed(&rq.settings, resolved.as_deref(), &rq.args)?;
@@ -450,72 +451,100 @@ impl ToolPolicy {
         }
         let account = bound.as_ref().map(|bound| bound.label.as_str()).or_else(|| rq.account.filter(|_| call_name == name));
 
-        let kind = called.as_ref().and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &call_args));
-        let auto_approved = if rq.settings.auto_mode.enabled && !allowed {
+        let mut kinds = called.as_ref().map(|tool| judged_kinds(rq.facts, tool.as_ref(), &call_args)).unwrap_or_default();
+        let mut auto_approved = if rq.settings.auto_mode.enabled && !allowed {
             tokio::select! {
                 biased;
                 () = rq.cancel.cancelled() => return Err(cancelled()),
-                result = self.auto_approval(&rq, &call_name, &call_args, called.as_deref(), kind) => result?,
+                result = self.auto_approval(&rq, &call_name, &call_args, called.as_deref(), &kinds) => result?,
             }
         } else {
             false
         };
-        let asks = called.filter(|_| kind.is_some()).and_then(|tool| tool.outbound_question(&call_args));
+        let asks = called.filter(|_| !kinds.is_empty()).and_then(|tool| tool.outbound_question(&call_args));
         let cx = self.gate_cx(&rq, self.enricher.as_deref());
         let identity = self.connectors.tool_identity(&call_name);
-        let verdict = decide(
-            &cx,
-            &GateCall { name: &call_name, identity: &identity, args: &call_args, kind, asks, hook: decision.action, hook_reason: decision.reason.as_deref() },
-        )
-        .await
-        .map_err(|error| check_failed(name, &error.0))?;
-        #[cfg(feature = "policy-observer")]
-        let verdict = {
-            let mut verdict = verdict;
-            if let Some(observer) = &self.observer {
-                observer(&mut verdict);
-            }
-            verdict
-        };
-
         let mut outbound_approved = false;
-        match verdict {
-            GateVerdict::Run { remembered } => outbound_approved = remembered,
-            GateVerdict::Deny { rule, reason } => {
-                return Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: rule.name().into() }, &format!(" by hook: {reason}")));
-            }
-            // The allowed list is the person's own word for this very command, so it answers a hook's question, too.
-            GateVerdict::Ask(plan) if allowed => {
-                self.record_decision(&rq, &plan.audit, true, COMMAND_RULE_META, None, "").await.map_err(|error| check_failed(&call_name, &error))?;
-                outbound_approved = true;
-            }
-            // The judge answers this card only. It neither writes a grant nor
-            // stands in for the separate connector approval below.
-            GateVerdict::Ask(plan)
-                if auto_approved
-                    && decision.action != HookAction::Ask
-                    && kind.is_some_and(ActionKind::rememberable)
-                    && !rq.facts.run.is_some_and(|run| run.is_granted()) =>
-            {
-                self.record_decision(&rq, &plan.audit, true, "auto-mode", None, "").await.map_err(|error| check_failed(&call_name, &error))?;
-            }
-            GateVerdict::Ask(plan) => {
-                let AskPlan { reason, request, audit } = *plan;
-                let answer = self
-                    .ask(&rq, AskSpec { name: &call_name, args: &call_args, reason: &reason, request: Some(&request), audit: Some(&audit), account })
-                    .await?;
-                if let AskRequest::Outbound { card, .. } = &request {
+        let mut judged = false;
+        loop {
+            let verdict = decide(
+                &cx,
+                &GateCall {
+                    name: &call_name,
+                    identity: &identity,
+                    args: &call_args,
+                    kinds: &kinds,
+                    asks,
+                    hook: decision.action,
+                    hook_reason: decision.reason.as_deref(),
+                },
+            )
+            .await
+            .map_err(|error| check_failed(name, &error.0))?;
+            #[cfg(feature = "policy-observer")]
+            let verdict = {
+                let mut verdict = verdict;
+                if let Some(observer) = &self.observer {
+                    observer(&mut verdict);
+                }
+                verdict
+            };
+
+            match verdict {
+                GateVerdict::Run { remembered } => {
+                    outbound_approved |= remembered && !judged;
+                    break;
+                }
+                GateVerdict::Deny { rule, reason } => {
+                    return Err(denied(name, ToolErrorCode::DeniedByPolicy { rule: rule.name().into() }, &format!(" by hook: {reason}")));
+                }
+                // The allowed list is the person's own word for this very command, so it answers a hook's question, too.
+                GateVerdict::Ask(plan) if allowed => {
+                    self.record_decision(&rq, &plan.audit, true, COMMAND_RULE_META, None, "").await.map_err(|error| check_failed(&call_name, &error))?;
+                    outbound_approved = true;
+                    break;
+                }
+                GateVerdict::Ask(plan) => {
+                    // The judge answers the card of one action, never that of a deletion or a payment, and the rest of the call is
+                    // judged on. It neither writes a grant nor stands in for the separate connector approval below.
+                    if auto_approved
+                        && decision.action != HookAction::Ask
+                        && !rq.facts.run.is_some_and(|run| run.is_granted())
+                        && let AskRequest::Outbound { card, .. } = &plan.request
+                        && card.category.rememberable()
+                    {
+                        self.record_decision(&rq, &plan.audit, true, "auto-mode", None, "").await.map_err(|error| check_failed(&call_name, &error))?;
+                        judged = true;
+                        kinds.retain(|kind| *kind != card.category);
+                        if kinds.is_empty() {
+                            break;
+                        }
+                        continue;
+                    }
+                    let AskPlan { reason, request, audit } = *plan;
+                    let answer = self
+                        .ask(&rq, AskSpec { name: &call_name, args: &call_args, reason: &reason, request: Some(&request), audit: Some(&audit), account })
+                        .await?;
+                    let AskRequest::Outbound { card, .. } = &request else { break };
                     // The user approved this very call on the richer outbound card.
                     outbound_approved = true;
                     if let Some(edited) = &answer.edited_args {
-                        call_args = apply_edited_args(&call_args, edited, &card.editable);
+                        let updated = apply_edited_args(&call_args, edited, &card.editable);
+                        auto_approved &= updated == call_args;
+                        call_args = updated;
+                    }
+                    // The card of a deletion, or of a hook's ask, answers for the whole call; any other for the one action it
+                    // names, and the rest of the call is judged on.
+                    kinds.retain(|kind| *kind != card.category);
+                    if kinds.is_empty() || decision.action == HookAction::Ask || !card.category.rememberable() {
+                        break;
                     }
                 }
             }
         }
 
         let allow_not_saved = self.connector_approval(&rq, &call_name, &call_args, outbound_approved, account).await?;
-        Ok((Authorized { name: call_name, args: call_args, allow_not_saved }, bound.map(|bound| bound.binding)))
+        Ok((Authorized { name: call_name, args: call_args, allow_not_saved, auto_approved }, bound.map(|bound| bound.binding)))
     }
 
     async fn auto_approval(
@@ -524,10 +553,10 @@ impl ToolPolicy {
         name: &str,
         args: &Value,
         tool: Option<&dyn Tool>,
-        kind: Option<ActionKind>,
+        kinds: &[ActionKind],
     ) -> Result<bool, ToolError> {
         if let Some(tool) = tool
-            && kind.is_none()
+            && kinds.is_empty()
             && matches!(tool.stored().provenance(), Provenance::Builtin)
         {
             let spec = tool.spec();
@@ -542,7 +571,7 @@ impl ToolPolicy {
         // Both read once, within the time of the judge that needs them first.
         let (mut recent, mut effect) = (None, None);
         // A call that a person would be asked about goes straight to the judge that can answer for them.
-        if let Some(first) = settings.first.as_ref().filter(|_| kind.is_none()) {
+        if let Some(first) = settings.first.as_ref().filter(|_| kinds.is_empty()) {
             let screening = async {
                 let judge = self.judge.as_ref().ok_or(JudgeFailure::NotConfigured)?;
                 let recent_user_text = self.recent_user_text(rq.thread_id, &mut recent).await;
@@ -553,7 +582,7 @@ impl ToolPolicy {
                 Ok(answer) => {
                     self.first_judge_answered(rq.thread_id);
                     if first.passes(answer) {
-                        return Ok(false);
+                        return Ok(true);
                     }
                 }
                 Err(failure) => self.first_judge_failed(rq.thread_id, name, &failure).await,
@@ -647,7 +676,7 @@ impl ToolPolicy {
         let name = rq.name;
         let tool = self.session_refusal(&rq).await?;
         let allowed = listed(&rq.settings, tool.as_deref(), &rq.args)?;
-        let kind = tool.and_then(|tool| judged_kind(rq.facts, tool.as_ref(), &rq.args));
+        let kinds = tool.map(|tool| judged_kinds(rq.facts, tool.as_ref(), &rq.args)).unwrap_or_default();
         let asks = |reason: &str| denied(name, ToolErrorCode::DeniedByPolicy { rule: "asks-first".into() }, &format!(": it asks before it runs ({reason})"));
         let decision = self.run_hook(&rq).await?.unwrap_or_default();
         match decision.action {
@@ -658,8 +687,15 @@ impl ToolPolicy {
             HookAction::Ask => {
                 let cx = self.gate_cx(&rq, None);
                 let identity = self.connectors.tool_identity(name);
-                let call =
-                    GateCall { name, identity: &identity, args: &rq.args, kind, asks: None, hook: decision.action, hook_reason: decision.reason.as_deref() };
+                let call = GateCall {
+                    name,
+                    identity: &identity,
+                    args: &rq.args,
+                    kinds: &kinds,
+                    asks: None,
+                    hook: decision.action,
+                    hook_reason: decision.reason.as_deref(),
+                };
                 if let Some(reason) = unanswered_hook_ask(&cx, &call).await.map_err(|error| check_failed(name, &error.0))? {
                     return Err(asks(&reason));
                 }
@@ -667,7 +703,7 @@ impl ToolPolicy {
         }
         // Where a bot acts, an outbound or connector call may still ask; it is counted as asking.
         let acting = rq.facts.acting_bot.is_some() && !allowed;
-        if acting && kind.is_some() {
+        if acting && !kinds.is_empty() {
             return Err(asks(OUTBOUND_APPROVAL_REASON));
         }
         if acting && self.connectors.needs_approval(&rq.facts.connector_agent_id, name) {
@@ -935,7 +971,7 @@ mod tests {
     struct TestTool {
         spec: ToolSpec,
         kind: Option<ActionKind>,
-        bot_kind: Option<ActionKind>,
+        bot_kinds: Vec<ActionKind>,
     }
 
     #[async_trait]
@@ -956,12 +992,12 @@ mod tests {
             self.kind
         }
 
-        fn bot_outbound_kind(&self, _args: &Value) -> Option<ActionKind> {
-            self.bot_kind
+        fn bot_outbound_kinds(&self, _args: &Value) -> Vec<ActionKind> {
+            self.bot_kinds.clone()
         }
 
         fn outbound_question(&self, _args: &Value) -> Option<ActionKind> {
-            self.bot_kind.filter(|kind| *kind == ActionKind::Delete).map(|_| ActionKind::Merge)
+            self.bot_kinds.first().map(|kind| if *kind == ActionKind::Delete { ActionKind::Merge } else { *kind })
         }
 
         async fn call(&self, _ctx: &ToolContext, _args: Value) -> ToolOutcome {
@@ -989,13 +1025,13 @@ mod tests {
 
     impl Tools {
         fn with(mut self, name: &str, kind: Option<ActionKind>) -> Self {
-            self.0.push((name.into(), Arc::new(TestTool { spec: spec_of(name), kind, bot_kind: None })));
+            self.0.push((name.into(), Arc::new(TestTool { spec: spec_of(name), kind, bot_kinds: Vec::new() })));
             self
         }
 
         /// A tool whose calls are classified only where a bot acts or a run owns the session, as the shell's `gh` writes are.
-        fn with_bot(mut self, name: &str, kind: ActionKind) -> Self {
-            self.0.push((name.into(), Arc::new(TestTool { spec: spec_of(name), kind: None, bot_kind: Some(kind) })));
+        fn with_bot(mut self, name: &str, kinds: &[ActionKind]) -> Self {
+            self.0.push((name.into(), Arc::new(TestTool { spec: spec_of(name), kind: None, bot_kinds: kinds.to_vec() })));
             self
         }
     }
@@ -1200,6 +1236,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn browser_authorization_distinguishes_an_allow_from_no_judgment() {
+        for (flagged, decision, expected) in [(false, Err(JudgeFailure::Timeout), true), (true, Ok(allowed()), true), (true, Err(JudgeFailure::Timeout), false)]
+        {
+            let mut h = Harness::new(Tools::default().with("browser", None));
+            let args = json!({"action":"click"});
+            let off = h.run(&h.policy(None), &bot(), "browser", args.clone()).await.unwrap();
+            let (_, policy) = judged_twice(&mut h, Ok(Screening::Words { flagged }), decision);
+            Arc::make_mut(&mut h.settings.auto_mode).on_failure = JudgeFailurePolicy::Allow;
+            let on = h.run(&policy, &bot(), "browser", args.clone()).await.unwrap();
+            assert!(!off.auto_approved);
+            assert_eq!(on.auto_approved, expected, "only a judge's allow travels with the call");
+            let (_, refusal) = judged(&mut h, Ok(JudgeDecision::HardDeny(denial())));
+            assert!(h.run(&refusal, &bot(), "browser", args).await.is_err());
+        }
+    }
+
+    #[tokio::test]
     async fn only_what_the_first_judge_flags_reaches_the_second() {
         for (answer, passes) in [
             (Screening::Words { flagged: false }, true),
@@ -1231,7 +1284,7 @@ mod tests {
             fn spec(&self) -> &ToolSpec {
                 &self.0
             }
-            async fn effect(&self, cwd: &Path, args: &Value) -> Option<Value> {
+            async fn effect(&self, _: &ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
                 *self.1.lock().unwrap() += 1;
                 Some(json!({ "sends": cwd.join(args["file"].as_str()?) }))
             }
@@ -1460,7 +1513,7 @@ mod tests {
             spec.annotations.read_only_hint = Some(true);
             spec.annotations.open_world_hint = Some(name == "web_fetch");
             let kind = (name == "outbound").then_some(ActionKind::Comment);
-            tools.0.push((name.into(), Arc::new(TestTool { spec, kind, bot_kind: None })));
+            tools.0.push((name.into(), Arc::new(TestTool { spec, kind, bot_kinds: Vec::new() })));
         }
         let mut h = Harness::new(tools);
         h.cwd = dir.path().to_owned();
@@ -1559,6 +1612,34 @@ mod tests {
         let schedule = SessionFacts { run: Some(RunKind::Schedule), ..bot() };
         let err = h.run(&policy, &schedule, "mcp__shop__buy", json!({})).await.unwrap_err();
         assert_eq!(err.code, ToolErrorCode::DeniedByPolicy { rule: "run-forbidden".into() });
+    }
+
+    /// A command that does several things on GitHub is weighed by the judge once. Its word answers the card of each action that may be
+    /// remembered; a deletion among them is asked of a person, and the allowed list answers for the whole line.
+    #[tokio::test]
+    async fn auto_mode_answers_each_action_of_a_command_but_never_its_deletion() {
+        use ActionKind::{Comment, Delete, Review};
+        let decisions = |h: &Harness| h.store.audit().into_iter().map(|entry| entry.decision).collect::<Vec<_>>();
+        let mut h = Harness::new(Tools::default().with_bot("shell", &[Comment, Review]));
+        let (judge, policy) = judged(&mut h, Ok(allowed()));
+        h.run(&policy, &bot(), "shell", json!({})).await.expect("the judge answers both");
+        assert_eq!((judge.calls.lock().unwrap().len(), decisions(&h)), (1, vec!["auto-mode".to_owned(), "auto-mode".into()]));
+        assert!(h.asks().is_empty());
+
+        let mut h = Harness::new(Tools::default().with_bot("shell", &[Delete, Comment]));
+        let (_, policy) = judged(&mut h, Ok(allowed()));
+        h.answer(decided(false, None));
+        h.run(&policy, &bot(), "shell", json!({})).await.expect_err("a person refuses the deletion");
+        assert_eq!((h.asks().len(), decisions(&h)), (1, vec!["deny".to_owned()]));
+
+        // A grant for one action and the judge's word for the other leave the connector's own question standing.
+        let mut h = Harness::new(Tools::default().with_bot("shell", &[Comment, Review]));
+        Arc::get_mut(&mut h.connectors).unwrap().needs.push("shell".into());
+        h.store.set_mode("mailer", &GrantKey::Kind(Comment), PermissionMode::Allow);
+        let (_, policy) = judged(&mut h, Ok(allowed()));
+        h.answer(decided(false, None));
+        h.run(&policy, &bot(), "shell", json!({})).await.expect_err("the connector asks");
+        assert_eq!(h.asks().len(), 1);
     }
 
     #[tokio::test]
@@ -1945,7 +2026,33 @@ mod tests {
         assert_eq!(decisions, ["run-allowed", "run-forbidden"]);
     }
 
-    /// A GitHub write run through the shell, with the kind `ShellTool::bot_outbound_kind` gives it (a comment, a review, a merge or
+    /// Regression: a permission for comments let a command that also reviews pass. Each action without a permission has its own
+    /// card, which stores its own answer; a refused one refuses the command, and a deletion's card answers for all of it.
+    #[tokio::test]
+    async fn the_gate_asks_about_each_action_of_a_command_that_is_not_allowed() {
+        use ActionKind::{Comment, Delete, Review};
+        let args = json!({"command": "gh pr comment 7 -b hi; gh pr review 7 --approve"});
+        let shell = |kinds: &[ActionKind]| Harness::new(Tools::default().with_bot("shell", kinds));
+        let categories = |h: &Harness| h.asks().iter().map(|ask| ask.payload["outbound"]["category"].clone()).collect::<Vec<_>>();
+        let h = shell(&[Comment, Review]);
+        h.answer(decided(true, Some(ApprovalRemember::Agent)));
+        h.answer(decided(true, None));
+        h.run(&h.policy(None), &bot(), "shell", args.clone()).await.expect("both approved");
+        assert_eq!(categories(&h), ["comment", "review"]);
+        h.answer(decided(false, None));
+        h.run(&h.policy(None), &bot(), "shell", args.clone()).await.expect_err("the review is refused");
+        assert_eq!(categories(&h), ["comment", "review", "review"], "the comment is allowed for this agent");
+        let h = shell(&[Delete, Comment, Review]);
+        h.answer(decided(true, None));
+        h.run(&h.policy(None), &bot(), "shell", args.clone()).await.expect("approved");
+        assert_eq!(categories(&h), ["merge"]);
+        let h = shell(&[Comment, Review]);
+        let schedule = SessionFacts { run: Some(RunKind::Schedule), ..bot() };
+        h.run(&h.policy(None), &schedule, "shell", args).await.expect("the run's grant covers both");
+        assert!(h.asks().is_empty());
+    }
+
+    /// A GitHub write run through the shell, with the kind `ShellTool::bot_outbound_kinds` gives it (a comment, a review, a merge or
     /// deletion): a schedule or webhook run comments and reviews without a card, inside the bot's permissions, and never merges
     /// or deletes; a bot acting in a conversation is asked before each; a coding Lead's command runs as any command does.
     #[tokio::test]
@@ -1953,7 +2060,7 @@ mod tests {
         let args = json!({"command": "gh pr merge 7"});
         let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
         for kind in [ActionKind::Comment, ActionKind::Review, ActionKind::Delete] {
-            let shell = || Harness::new(Tools::default().with_bot("shell", kind));
+            let shell = || Harness::new(Tools::default().with_bot("shell", &[kind]));
             for run in [RunKind::Schedule, RunKind::Webhook] {
                 let h = shell();
                 let unattended = SessionFacts { run: Some(run), ..bot() };
@@ -1992,13 +2099,13 @@ mod tests {
     #[tokio::test]
     async fn a_coding_leads_gh_write_is_judged_as_any_shell_command() {
         let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
-        let tool = TestTool { spec: spec_of("shell"), kind: None, bot_kind: Some(ActionKind::Delete) };
+        let tool = TestTool { spec: spec_of("shell"), kind: None, bot_kinds: vec![ActionKind::Delete] };
         let merge = json!({"command": "gh pr merge 7"});
-        assert_eq!(judged_kind(&lead, &tool, &merge), None, "an interactive Lead's call is unclassified");
+        assert!(judged_kinds(&lead, &tool, &merge).is_empty(), "an interactive Lead's call is unclassified");
         for facts in [bot(), SessionFacts { run: Some(RunKind::Schedule), ..lead.clone() }, SessionFacts { run: Some(RunKind::Room), ..bot() }] {
-            assert_eq!(judged_kind(&facts, &tool, &merge), Some(ActionKind::Delete), "{facts:?}");
+            assert_eq!(judged_kinds(&facts, &tool, &merge), [ActionKind::Delete], "{facts:?}");
         }
-        let h = Harness::new(Tools::default().with_bot("shell", ActionKind::Delete));
+        let h = Harness::new(Tools::default().with_bot("shell", &[ActionKind::Delete]));
         let hook: Arc<dyn PreToolHook> =
             Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, reason: Some("shell needs a look".into()), ..HookDecision::default() }))));
         h.answer(decided(true, Some(ApprovalRemember::Always)));
@@ -2142,7 +2249,7 @@ mod tests {
             parallel_safe: true,
             exclusive_with: Vec::new(),
         };
-        let run: Arc<dyn Tool> = Arc::new(TestTool { spec, kind: None, bot_kind: None });
+        let run: Arc<dyn Tool> = Arc::new(TestTool { spec, kind: None, bot_kinds: Vec::new() });
         let edit: Arc<dyn Tool> = Arc::new(crate::fs::EditTool::new());
         let patch: Arc<dyn Tool> = Arc::new(crate::fs::ApplyPatchTool::new());
         let write: Arc<dyn Tool> = Arc::new(crate::fs::WriteTool::new());
@@ -2240,8 +2347,8 @@ mod tests {
         fn spec(&self) -> &ToolSpec {
             &self.spec
         }
-        fn bot_outbound_kind(&self, _args: &Value) -> Option<ActionKind> {
-            self.kind
+        fn bot_outbound_kinds(&self, _args: &Value) -> Vec<ActionKind> {
+            self.kind.into_iter().collect()
         }
         fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {
             Some(CommandLine { text: args.get("command")?.as_str()?, languages: self.languages, windows: false, own_shell: self.own_shell })

@@ -1,3 +1,5 @@
+mod agent_pages;
+
 use std::path::Path;
 
 use bytes::Bytes;
@@ -317,6 +319,7 @@ async fn the_document_revision_of_a_page_is_read_from_the_host_now_and_unknown_w
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        opened_url: false,
     };
     assert_eq!(page.document_revision(&CancellationToken::new()).await, Some(7));
     assert_eq!(page.document_revision(&CancellationToken::new()).await, None);
@@ -392,6 +395,7 @@ fn page_ctx(engine: &BrowserEngine, page: &str) -> PageCtx {
         user_wait: UserWait::new(),
         timer: Arc::new(CommandTimer::start(0.0)),
         background: false,
+        opened_url: false,
     }
 }
 
@@ -862,6 +866,89 @@ fn asked_of(host: &FakeHost) -> Vec<String> {
 const ASKING_SESSIONS: [&str; 4] = ["sess_home_ann", "sess_rmem_room01_ann", "sess_task", "s1"];
 
 #[tokio::test]
+async fn personal_web_scripts_ask_as_uncertain_submits() {
+    let host = Arc::new(FakeHost::scripted(vec![resolved("p1")]));
+    let approvals = Asked::answering(false);
+    let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(None, None, None, is_action));
+    engine.use_agent_pages();
+    let script = format!("// https://a.test/?token=hide_this\n{}", "한".repeat(4100));
+    let _ = run_in(&engine, "s1", "evaluate", json!({"script":script})).await;
+    let prompts = approvals.prompts();
+    let prompt = prompts.first().expect("ask before running the script");
+    assert_eq!(prompt.action, "evaluate");
+    assert_eq!(prompt.submit_risk, crate::types::SubmitRisk::Uncertain);
+    assert_eq!(prompt.kinds, [BrowserApprovalRememberKind::Submit]);
+    assert_eq!(prompt.target.chars().count(), 4000);
+    assert!(prompt.target.ends_with('…') && !prompt.target.contains("hide_this") && prompt.target.contains('한'));
+    host.finish().unwrap();
+}
+
+#[tokio::test]
+async fn personal_web_only_skips_enter_in_a_known_search_field() {
+    for search in [false, true] {
+        let inspect =
+            Expect::ok("host/browser/page/eval", json!({"value":[{"elementKey":"k1","resolved":true,"isSearchForm":search}],"facts":page_facts("p1",2)}));
+        let payment = Expect::ok(
+            "host/browser/page/eval",
+            json!({"value":{"pageCardEvidence":false,"resolved":[{"index":0,"commitLabel":false,"payLabel":false}]},"facts":page_facts("p1",2)}),
+        );
+        let host = Arc::new(FakeHost::scripted(vec![resolved("p1"), inspect, payment]));
+        let approvals = Asked::answering(false);
+        let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(None, None, None, is_action));
+        engine.use_agent_pages();
+        let _ = run_in(&engine, "s1", "press", json!({"key":"Enter"})).await;
+        assert_eq!(approvals.prompts().is_empty(), search);
+    }
+}
+
+#[tokio::test]
+async fn personal_web_buttons_and_links_are_distinguished_by_inspection() {
+    for (label, link, submit, search, ask) in [
+        ("Delete", false, false, false, true),
+        ("Apply", false, false, false, true),
+        ("Cancel order", false, false, false, true),
+        ("Cancel", false, false, false, false),
+        ("Save", false, false, false, true),
+        ("회원 탈퇴", false, false, false, true),
+        ("退会する", false, false, false, true),
+        ("取消订阅", false, false, false, true),
+        ("取消訂閱", false, false, false, true),
+        ("Löschen", false, false, false, true),
+        ("Eliminar", false, false, false, true),
+        ("Supprimer", false, false, false, true),
+        ("Remover", false, false, false, true),
+        ("Next post", true, false, false, false),
+        ("The Washington Post", true, false, false, false),
+        ("Reply", true, false, false, false),
+        ("Search", false, true, false, true),
+        ("Search", false, true, true, false),
+    ] {
+        let inspected = Expect::ok(
+            "host/browser/ref/call",
+            json!({"value":{"resolved":true,"elementKey":"k1","text":label,
+            "isButtonLike":!link,"isNavigatingLink":link,"isSubmitControl":submit,"isSearchForm":search},"facts":page_facts("p1",2)}),
+        );
+        let mut calls = vec![resolved("p1"), inspected];
+        if !link {
+            calls.extend(no_payment_evidence());
+        }
+        let host = Arc::new(FakeHost::scripted(calls));
+        let approvals = Asked::answering(false);
+        let engine = engine_asking(&host, &approvals, ActionPolicy::from_env(None, None, None, is_action));
+        engine.use_agent_pages();
+        let outcome = run_in(&engine, "s1", "click", json!({"ref":"p1-s1-e1"})).await;
+        if !ask {
+            assert!(outcome.unwrap_err().message_for_model.contains("not from the latest snapshot"), "{label}");
+        }
+        host.finish().unwrap();
+        assert_eq!(!approvals.prompts().is_empty(), ask, "{label}, search={search}");
+        if label == "Delete" {
+            assert_eq!(approvals.prompts()[0].submit_risk, crate::types::SubmitRisk::Delete);
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_submit_is_handed_to_the_approval_port_before_anything_is_dispatched_on_a_loopback_page_too_from_every_session() {
     for session in ASKING_SESSIONS {
         let inspected =
@@ -1013,6 +1100,10 @@ async fn releasing_a_session_ends_the_persons_hold_on_its_pages() {
     let hold = engine.inner.ports.hold.clone();
     hold.on_user_input(UserInputParams { page_id: "p1".into(), seq: 1, held: true, until: None, reason: BrowserUserInputReason::Pointer });
     let key = QueueKey::new("session:s1:foreground", Some("p1".into()));
+    assert!(hold.holds(&key));
+    engine.page_moved("p1");
+    assert!(!hold.holds(&key));
+    hold.on_user_input(person("p1", true));
     assert!(hold.holds(&key));
     engine.forget_session(&thread()).await;
     assert!(!hold.holds(&key));
@@ -1256,6 +1347,14 @@ async fn forgetting_a_session_drops_page_slots_facts_and_download_reports() {
 }
 
 #[test]
+fn a_missing_page_never_suggests_a_hidden_tab() {
+    let RunError::Failed(text) = RunError::from(HostCallError::PageGone) else { panic!() };
+    for line in [text, list_tabs_text(&[], None)] {
+        assert!(!line.contains("background:true"), "{line}");
+    }
+}
+
+#[test]
 fn a_selector_match_the_snapshot_did_not_list_joins_the_snapshots_ref_set() {
     let store = FactsStore::default();
     let result: HostBrowserSnapshotResult = serde_json::from_value(serde_json::json!({
@@ -1267,15 +1366,16 @@ fn a_selector_match_the_snapshot_did_not_list_joins_the_snapshots_ref_set() {
     let covered = store.snapshot("p1", "p1-s1").expect("observed").refs.covered_elements;
     // The host minted `p1-s1-t1` for a match the snapshot did not list; the one it listed keeps its own place.
     let minted: HostBrowserRefMintResult = serde_json::from_value(serde_json::json!({
-        "count": 2, "facts": page_facts("p1", 3),
-        "matches": [{"ref": "p1-s1-e1", "role": "button", "name": "Go"}, {"ref": "p1-s1-t1", "role": "div", "name": "card"}],
+        "count": 3, "facts": page_facts("p1", 3),
+        "matches": [{"ref":"p1-s1-e9","role":"button","name":"More"}, {"ref": "p1-s1-e1", "role": "button", "name": "Go"}, {"ref": "p1-s1-t1", "role": "div", "name": "card"}],
     }))
     .expect("mint");
     minted.observe(&store);
     let joined = store.snapshot("p1", "p1-s1").expect("still observed").refs.clone();
     let found = joined.get("p1-s1-t1").expect("the minted ref joined");
     assert_eq!((found.role.as_str(), found.name.as_str(), found.url.as_str()), ("div", "card", "https://a.test/"));
-    assert_eq!((joined.len(), joined.covered_elements, joined.document_id.as_str()), (2, covered, "p1:1"));
+    assert_eq!((joined.len(), joined.covered_elements, joined.document_id.as_str()), (3, covered, "p1:1"));
+    assert!(joined.get("p1-s1-e9").is_some());
     // A ref of another snapshot is not this one's.
     store.register_minted("p1", "p1-s9", &[crate::refs::target_resolve::css_element("p1-s9-t1".into(), "div".into(), "x".into())]);
     assert!(store.snapshot("p1", "p1-s1").expect("kept").refs.get("p1-s9-t1").is_none());

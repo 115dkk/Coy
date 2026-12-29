@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use coy_phone_core::presentation::compaction::NotCompacted;
 use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
     AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
@@ -1605,7 +1606,7 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
     let writes = tokio::spawn(async move {
         phone.rename("a", " \n ").await.unwrap();
         for refused in [false, true] {
-            for result in [phone.compact("a").await, phone.rename("b", "  New name\t").await] {
+            for result in [phone.compact("a").await.map(|failed| assert_eq!(failed, None)), phone.rename("b", "  New name\t").await] {
                 if refused {
                     assert_eq!(result, Err(PhoneError::Refused { code: Some("busy".into()), message: "Try later".into() }));
                 } else {
@@ -1633,6 +1634,33 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
         }
     }
     soon("both writes", writes).await.unwrap();
+}
+
+/// The core answers at the end, and one that failed as it does one that was done. The session's own status knows nothing of it.
+#[tokio::test]
+async fn a_compaction_is_work_until_it_ends_and_says_when_it_failed() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    let error = "Compact failed on Anthropic OAuth claude: Overloaded";
+    for (at, answer, outcome) in [
+        (2, json!({ "changed": true }), None),
+        (4, json!({ "changed": false, "error": error }), Some(NotCompacted { why: Some("Overloaded".into()) })),
+        (6, json!({ "changed": false, "error": "Session \"a\" closed: runtime abort (reason=user-cancel)" }), None),
+    ] {
+        let compacting = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.compact("a").await }
+        });
+        let call = core.asked("thread/compact/start").await;
+        let status = json!({ "active": true, "verb": "Compacting conversation", "startedAt": 7, "mode": "compacting" });
+        core.tell("a", at, "thread/runtime/updated", json!({ "value": { "busy": false, "commandBusy": true, "commandStatus": status } }));
+        app.until("the compaction", |app| app.state.working).await;
+        assert!(app.state.activity.as_ref().unwrap().compacts() && !compacting.is_finished());
+        assert!(!phone.sessions().items[0].working, "nobody is told that a turn has ended");
+        core.tell("a", at + 1, "thread/runtime/updated", json!({ "value": { "busy": false, "commandBusy": false, "commandStatus": null } }));
+        core.answer(&call, answer);
+        assert_eq!(soon("its end", compacting).await.unwrap().unwrap(), outcome);
+        app.until("rest", |app| !app.state.working && app.state.activity.is_none()).await;
+    }
 }
 
 #[tokio::test]
@@ -1876,6 +1904,43 @@ async fn the_same_handoff_tool_can_ask_for_a_secret_or_a_takeover() {
         assert_eq!(app.requests[at].kind, RequestKind::AtTheCore { what });
         assert_eq!(phone.answer(kind, Answer::Allow).await, Err(PhoneError::WrongAnswer));
     }
+}
+
+#[tokio::test]
+async fn what_an_agent_sends_from_a_page_can_be_allowed() {
+    let (_net, phone, mut app, core) = online().await;
+    let asks = |id: &str, order: u64, request: Value| {
+        json!({ "id": id, "method": "item/browser/requestApproval", "params": { "threadId": "a", "order": order, "requestedAt": 5, "action": "click",
+            "request": request } })
+    };
+    let post = json!({ "url": "https://a.test/new", "pageTitle": "New post", "target": "Post", "reason": "It posts.",
+        "formFields": [{ "label": "Text", "value": "Hello" }, { "label": "Tag", "value": "news" }], "remember": { "kinds": ["post"], "session": true } });
+    core.conn.server_send(&asks("1", 1, post));
+    let upload = json!({ "url": "https://a.test/up", "files": [{ "name": "b.pdf", "path": "/w/b.pdf", "size": 3, "outside": false }] });
+    core.conn.server_send(&asks("2", 2, upload));
+    core.conn.server_send(&asks("3", 3, json!({ "url": "https://a.test/pay", "target": "Pay", "payment": true })));
+    let mut script = asks("4", 4, json!({ "url": "https://a.test/", "target": "fetch('/x')" }));
+    script["params"]["action"] = json!("evaluate");
+    core.conn.server_send(&script);
+    app.until("the requests", |app| app.requests.len() == 4).await;
+    let about = app.requests.iter().map(|request| match &request.kind {
+        RequestKind::Tool { tool, target, lasting, .. } => (tool.as_str(), target.as_deref().unwrap_or_default(), *lasting),
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        about.collect::<Vec<_>>(),
+        [
+            ("browser:send", "https://a.test/new\nText: Hello\nTag: news", Some(ApprovalRemember::Session)),
+            ("browser:upload", "https://a.test/up\nb.pdf: /w/b.pdf", None),
+            ("browser:pay", "https://a.test/pay\nPay", None),
+            ("browser:script", "https://a.test/\nfetch('/x')", None),
+        ]
+    );
+    assert_eq!(phone.answer("3", Answer::AllowAlways).await, Err(PhoneError::WrongAnswer), "a payment is allowed one at a time");
+    let mut core = core;
+    let answering = tokio::spawn(async move { phone.answer("1", Answer::AllowAlways).await });
+    assert_eq!(core.asked("").await, json!({ "id": "1", "result": { "approved": true, "remember": "session" } }));
+    answering.abort();
 }
 
 #[tokio::test]

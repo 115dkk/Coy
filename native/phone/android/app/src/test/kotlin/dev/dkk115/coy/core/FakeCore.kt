@@ -60,7 +60,7 @@ class FakeCore {
     var onSkills: suspend (Here) -> List<SkillName> = { emptyList() }
     var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
-    var onCompact: suspend () -> Unit = {}
+    var onCompact: suspend () -> NotCompacted? = { null }
     var onSize: suspend (Long) -> Unit = {}
 
     var onHookChange: suspend (String) -> HookFailure? = { null }
@@ -291,9 +291,9 @@ class FakeCore {
             return onSearch(words)
         }
 
-        override suspend fun compact(session: String) {
+        override suspend fun compact(session: String): NotCompacted? {
             asked += "compact $session"
-            onCompact()
+            return onCompact()
         }
 
         override suspend fun renameConversation(session: String, title: String) {
@@ -519,12 +519,13 @@ class FakeCore {
             ultracode: Boolean? = null,
             runs: List<Run> = emptyList(),
             cache: CacheView? = null,
+            doing: Doing? = null,
         ) = ConversationState(
             null,
             null,
             "A title",
             working,
-            null,
+            doing,
             waiting,
             model?.provider,
             model?.model,

@@ -114,6 +114,10 @@ class WordsTest {
         assertEquals("a program's own line", "실패 | Done \u00b7 no", ko.outcome(tool("shell", outcome = "Failed \u00b7 Done \u00b7 no")).apart())
         assertEquals("a.rs | +3줄 | -1줄", ko.outcome(tool("apply_patch", outcome = "Updated a.rs \u00b7 +3 lines \u00b7 -1 line")).apart())
         assertEquals("Done", ko.outcome(tool("shell", outcome = "Done")).apart())
+        assertEquals("완료", ko.outcome(tool("handoff_user", outcome = "User pressed Done; page now at https://a.test/")).apart())
+        assertEquals("건너뜀", ko.outcome(tool("handoff_user", outcome = "user_skipped")).apart())
+        val denied = "Failed \u00b7 tool \"browser\" was not approved: denied by user. Do not retry it"
+        assertEquals("거절됨", ko.outcome(tool("browser", outcome = denied)).apart())
         assertEquals("a.rs:10-29", ko.summary(tool("read", summary = "a.rs \u00b7 lines 10-29")).apart())
         assertEquals("needle | src", ko.summary(tool("grep", summary = "pattern: needle \u00b7 path: src")).apart())
         assertEquals("ls -la \u00b7 lines 3", ko.summary(tool("bash", summary = "ls -la \u00b7 lines 3")).apart())

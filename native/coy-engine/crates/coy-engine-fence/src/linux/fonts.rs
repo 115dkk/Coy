@@ -80,7 +80,7 @@ fn element(xml: &mut String, tag: &str, path: &Path) {
 pub fn write(cache: &Path, kind: Kind) -> io::Result<PathBuf> {
     let mut xml = String::from("<fontconfig>\n");
     element(&mut xml, "include", &original());
-    if kind == Kind::Gecko {
+    if matches!(kind, Kind::Gecko | Kind::AgentGecko) {
         let person = personal();
         if let Some(folder) = &person.config {
             element(&mut xml, "include", &folder.join("fonts.conf"));

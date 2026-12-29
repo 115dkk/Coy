@@ -582,12 +582,35 @@ fn cause(strings: &Strings, text: &str) -> Option<String> {
     known(text).or_else(|| known(text.rsplit_once(": ")?.1))
 }
 
+/// Whether the person has said no to a call, by what the core tells the agent then (`not_approved` in policy/pipeline.rs).
+fn was_denied(text: &str) -> bool {
+    text.strip_prefix("tool \"").and_then(|rest| rest.split_once("\" was not approved: ")).is_some_and(|(_, why)| why.starts_with("denied by user"))
+}
+
+/// What became of a step that the person was to do, by how the core begins to tell the agent (`takeover_outcome` in handoff.rs).
+const HANDED: [(&str, &str); 6] = [
+    ("User pressed Done", "Done"),
+    ("User chose a saved login", "Done"),
+    ("entered", "Done"),
+    ("user_skipped", "Skipped"),
+    ("expired", "Expired"),
+    ("blocked", "Unavailable"),
+];
+
 /// A card's outcome by its facts: the state or the measure that the model begins it with. What a tool said stays as it is.
 pub fn outcome(strings: &Strings, tool: &str, text: &str) -> Vec<String> {
     // A command and another program's tool may print what the model would say: only what stands around their output is the model's.
     let printed = is_shell(&plain(tool)) || tool.starts_with("mcp__");
     let name = plain(tool);
+    if name == "handoff_user"
+        && let Some((_, word)) = HANDED.iter().find(|(start, _)| text.starts_with(start))
+    {
+        return vec![strings.t(word).into_owned()];
+    }
     let parts: Vec<&str> = text.split(WIRE).collect();
+    if parts.last().is_some_and(|part| was_denied(part)) {
+        return vec![strings.t("Denied").into_owned()];
+    }
     let stopped = STATES.iter().any(|(word, _)| *word == parts[0]);
     let worded = |at: usize, part: &str| {
         if let Some((_, key)) = STATES.iter().find(|(word, _)| *word == part) {
@@ -801,6 +824,15 @@ mod tests {
         assert_eq!(header(&ko, "Skill", "Loaded pdf, docx"), "pdf, docx 불러옴");
         assert_eq!(header(&ko, "shell", "Started Shell"), "백그라운드 작업");
         assert_eq!(header(&ko, "handoff_user", "Asked 1 user"), "사용자에게 넘기기");
+        let outcomes = [("User pressed Done; page now at https://a.test/", "완료"), ("user_skipped", "건너뜀"), ("expired", "만료됨"), ("Failed", "실패")];
+        for (told, shown) in outcomes {
+            assert_eq!(outcome(&ko, "handoff_user", told), [shown]);
+        }
+        assert_eq!(outcome(&Strings::new(Locale::En), "handoff_user", "user_skipped"), ["Skipped"]);
+        let denied = "tool \"browser\" was not approved: denied by user. Do not retry it";
+        for told in [denied.to_owned(), format!("Failed{WIRE}{denied}")] {
+            assert_eq!(outcome(&ko, "browser", &told), ["거절됨"]);
+        }
         assert_eq!(header(&ko, "task", "Check result"), "결과 확인");
         for strings in [&ko, &Strings::new(Locale::En)] {
             assert_eq!(summary(strings, "task", "npm test \u{b7} a"), ["npm test \u{b7} a"], "a command is a command");

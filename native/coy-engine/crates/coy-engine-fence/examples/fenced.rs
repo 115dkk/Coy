@@ -2,7 +2,7 @@
 //! whether the fence holds there and whether an engine could work behind it:
 //!
 //! ```text
-//! cargo run -p coy-engine-fence --example fenced -- [--without] [--web|--gecko] [<folder of its own> [<name of a server of the web>]]
+//! cargo run -p coy-engine-fence --example fenced -- [--without] [--web|--gecko|--agent|--agent-gecko] [<folder of its own> [<name of a server of the web>]]
 //! ```
 //!
 //! `--without` does the same without a fence. Whatever is forbidden has to work then, or the attempt says nothing. `--web` and `--gecko` use
@@ -36,14 +36,9 @@ fn main() {
     }
     let here = args.first().map_or_else(|| std::env::temp_dir().join("coy-fence-example"), PathBuf::from);
     let server = args.get(1).map_or("example.com", String::as_str);
-    let (web, gecko) = (here.join("web"), here.join("gecko"));
-    let (kind, own, others) = if is("--gecko") {
-        (Kind::Gecko, gecko, [here, web])
-    } else if is("--web") {
-        (Kind::Web, web, [here, gecko])
-    } else {
-        (Kind::Here, here, [web, gecko])
-    };
+    let kind = Kind::ALL.into_iter().find(|k| is(&format!("--{}", k.folder()))).unwrap_or_default();
+    let own = here.join(kind.folder());
+    let others = Kind::ALL.into_iter().filter(|&k| k != kind).map(|k| here.join(k.folder()));
     let of = |engine: &Path| ["profile", "frames", "picked"].map(|name| engine.join(name));
     let [write, share, read] = of(&own);
     // The second of the two processes on Windows finds them there, and could not make them.
@@ -54,7 +49,7 @@ fn main() {
         fs::write(read.join("a.txt"), "picked").unwrap();
     }
     let font = own_font(&own);
-    let folders = others.iter().flat_map(|folder| of(folder)).collect();
+    let folders = kind.siblings(&write);
     let grounds = Grounds { kind, read: vec![read.clone()], write: vec![write.clone()], share: vec![share.clone()], others: folders };
     #[cfg(target_os = "linux")]
     if is("--child") {
@@ -86,7 +81,7 @@ fn main() {
         "fence": fence,
         "tries": tries,
         "own": own_folders(&write, &share, &read),
-        "others": others.map(|folder| cookies(&folder.join("profile").join("cookies"))),
+        "others": others.map(|folder| cookies(&folder.join("profile").join("cookies"))).collect::<Vec<_>>(),
         "gets into its process": modes.iter().find_map(|mode| mode.strip_prefix("--other=")?.parse().ok()).map(gets_into),
         "machine code": said(runs_what_it_made()),
         "names": { "localhost": said(finds("localhost")), server: said(finds(server)) },

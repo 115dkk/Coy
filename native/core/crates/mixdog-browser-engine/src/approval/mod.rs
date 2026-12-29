@@ -18,6 +18,8 @@ pub struct ApprovalRules {
     pub post_control_name: String,
     /// Words that submit or send.
     pub send_control_name: String,
+    pub delete_control_name: String,
+    pub commit_control_name: String,
     pub commit_control_label: String,
     pub card_page_pay_label: String,
     pub checkout_entry_label: String,

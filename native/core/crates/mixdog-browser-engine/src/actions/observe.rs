@@ -392,15 +392,23 @@ pub struct VisualLocatorPayload {
 
 /// `browserVisualLocatorExpression`: the page-world search for `query`, at most `max_candidates` (1 to 50, 20 when none) long.
 pub fn visual_locator_expression(raw_query: &str, max_candidates: Option<f64>) -> String {
+    visual_locator(raw_query, max_candidates).0
+}
+
+fn visual_locator(raw_query: &str, max_candidates: Option<f64>) -> (String, Vec<Value>) {
     let query = js_to_lowercase(js_trim(raw_query));
     let maximum = max_candidates.filter(|number| *number != 0.0).unwrap_or(LOCATE_DEFAULT_CANDIDATES).trunc().clamp(1.0, LOCATE_MAX_CANDIDATES);
-    VISUAL_LOCATOR.replace("__MIXDOG_QUERY__", &json_string(&query)).replace("__MIXDOG_MAXIMUM__", &number_to_string(maximum))
+    let expression = VISUAL_LOCATOR.replace("__MIXDOG_QUERY__", &json_string(&query)).replace("__MIXDOG_MAXIMUM__", &number_to_string(maximum));
+    (expression, vec![query.into(), maximum.into()])
 }
 
 async fn ask_visual_locator(page: &PageCall<'_>, query: &str, limit: Option<f64>) -> Result<VisualLocatorPayload, ActionError> {
+    let (expression, args) = visual_locator(query, limit);
     let params = HostBrowserPageEvalParams {
         page_id: page.page_id.to_owned(),
-        expression: visual_locator_expression(query, limit),
+        expression,
+        asset: Some("visual-locator".into()),
+        asset_args: Some(args),
         frame: None,
         await_promise: None,
         return_by_value: Some(true),
@@ -469,7 +477,7 @@ pub async fn locate(input: LocateInput<'_>) -> Result<ToolReply, ActionError> {
     } else {
         format!("Visual candidates ({} shown of {}):\n{}", lines.len(), payload.total, lines.join("\n"))
     };
-    let text = format!(
+    let mut text = format!(
         "{}\n\nVisual locate query: {}\n{candidates}\n\nVisual screenshot: {} is {}x{} image px; viewport {}x{} CSS px. Use candidate centers with click and this snapshotId.",
         snapshot.text,
         json_string(&query),
@@ -479,6 +487,7 @@ pub async fn locate(input: LocateInput<'_>) -> Result<ToolReply, ActionError> {
         number_to_string(ref_set.viewport_width),
         number_to_string(ref_set.viewport_height)
     );
+    capture.describe_coverage(&mut text);
     Ok(ToolReply {
         text,
         image: Some(ReplyImage { mime_type: capture.mime_type.clone(), bytes: capture.bytes.clone() }),

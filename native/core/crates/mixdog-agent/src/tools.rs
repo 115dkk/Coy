@@ -1234,7 +1234,7 @@ pub async fn run_nested(
         approvals: Arc::clone(&ctx.approvals),
         files: Arc::clone(&ctx.files),
         processes: Arc::clone(&ctx.processes),
-        options: CallOptions { connector_account: target.connector_account.clone(), ..ctx.options.clone() },
+        options: CallOptions { connector_account: target.connector_account.clone(), auto_approved: target.auto_approved, ..ctx.options.clone() },
         review: ctx.review.clone(),
     };
     let mut args = target.args.clone();
@@ -1345,6 +1345,7 @@ fn tool_context(
         processes: Arc::clone(&env.tool_env.processes),
         options: CallOptions {
             connector_account: target.connector_account.clone(),
+            auto_approved: target.auto_approved,
             notify: env.tool_env.notify.clone(),
             edit_occurrence,
             // Only `shell` asks which tools replace what it would run.

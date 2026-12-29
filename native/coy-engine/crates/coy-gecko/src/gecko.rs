@@ -12,7 +12,10 @@ use sha2::{Digest, Sha256};
 use crate::link::Link;
 
 macro_rules! app {
-    ($($file:literal),+ $(,)?) => { &[$(($file, include_bytes!(concat!("../app/", $file)) as &[u8])),+] };
+    ($($file:literal),+ $(,)?) => { &[
+        ("actors/page-agent.js", include_bytes!("../../../../page-agent/page-agent.js") as &[u8]),
+        $(($file, include_bytes!(concat!("../app/", $file)) as &[u8])),+
+    ] };
 }
 const APP: &[(&str, &[u8])] = app![
     "application.ini",
@@ -166,8 +169,8 @@ fn frames(profile: &Path) -> io::Result<PathBuf> {
     Ok(folder)
 }
 
-fn grounds(profile: &Path, shared: &Path) -> Grounds {
-    Grounds { kind: Kind::Gecko, read: vec![profile.with_file_name("picked")], write: vec![profile.into()], share: vec![shared.into()], others: vec![] }
+fn grounds(profile: &Path, shared: &Path, kind: Kind) -> Grounds {
+    Grounds { kind, read: vec![profile.with_file_name("picked")], write: vec![profile.into()], share: vec![shared.into()], others: kind.siblings(profile) }
 }
 
 // The system names from the core's given(). The temporary folders are still the profile's own.
@@ -210,7 +213,7 @@ pub struct Child {
 }
 
 impl Child {
-    pub fn start(folder: &Path, profile: &Path, link: &Link) -> Result<(Self, String), EngineError> {
+    pub fn start(folder: &Path, profile: &Path, kind: Kind, link: &Link) -> Result<(Self, String), EngineError> {
         let failed = |error| EngineError(format!("Gecko could not start behind its fence: {error}"));
         // NSS changes the mode of a new database by path. Make both private to begin with, so no process needs chmod.
         #[cfg(target_os = "linux")]
@@ -250,7 +253,7 @@ impl Child {
             if let Some(path) = std::env::var_os("FONTCONFIG_PATH") {
                 command.env("FONTCONFIG_PATH", path);
             }
-            match fonts::write(&cache, Kind::Gecko) {
+            match fonts::write(&cache, kind) {
                 Ok(file) => {
                     command.env("FONTCONFIG_FILE", file);
                 }
@@ -261,7 +264,7 @@ impl Child {
         for key in ["TMPDIR", "TEMP", "TMP"] {
             command.env(key, profile.join("own-temp"));
         }
-        let (child, how, log) = launch(command, profile, usage, shared).map_err(failed)?;
+        let (child, how, log) = launch(command, profile, usage, shared, kind).map_err(failed)?;
         std::thread::Builder::new().spawn(move || log_lines(log)).map_err(failed)?;
         Ok((child, how))
     }
@@ -306,8 +309,8 @@ fn log_lines(mut stream: BufReader<io::PipeReader>) {
 type Launched = (Child, String, BufReader<io::PipeReader>);
 
 #[cfg(windows)]
-fn launch(command: Command, profile: &Path, usage: fs::File, shared: PathBuf) -> io::Result<Launched> {
-    let (process, log) = coy_engine_fence::start_child(&grounds(profile, &shared), &command)?;
+fn launch(command: Command, profile: &Path, usage: fs::File, shared: PathBuf, kind: Kind) -> io::Result<Launched> {
+    let (process, log) = coy_engine_fence::start_child(&grounds(profile, &shared, kind), &command)?;
     Ok((
         Child { process, _application: usage, frames: shared },
         "low level, restricted token with the person's name, private desktop and job".into(),
@@ -316,12 +319,12 @@ fn launch(command: Command, profile: &Path, usage: fs::File, shared: PathBuf) ->
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn launch(_: Command, _: &Path, _: fs::File, _: PathBuf) -> io::Result<Launched> {
+fn launch(_: Command, _: &Path, _: fs::File, _: PathBuf, _: Kind) -> io::Result<Launched> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_os = "linux")]
-fn launch(command: Command, _: &Path, usage: fs::File, shared: PathBuf) -> io::Result<Launched> {
+fn launch(command: Command, _: &Path, usage: fs::File, shared: PathBuf, kind: Kind) -> io::Result<Launched> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     let (reader, writer) = io::pipe()?;
@@ -332,6 +335,7 @@ fn launch(command: Command, _: &Path, usage: fs::File, shared: PathBuf) -> io::R
         .args(command.get_args())
         .env_clear()
         .env("COY_GECKO_FRAMES", &shared)
+        .env("COY_GECKO_KIND", kind.folder())
         .envs(command.get_envs().filter_map(|(k, v)| Some((k, v?))))
         .current_dir("/")
         .process_group(0)
@@ -397,7 +401,12 @@ pub fn exec(parent: &str, program: &Path, arguments: &[std::ffi::OsString]) -> R
     let profile = Path::new(arguments.last().ok_or("no profile")?);
     let port = std::env::var("COY_GECKO_AT").ok().and_then(|a| a.parse::<std::net::SocketAddr>().ok()).ok_or("no listener")?.port();
     let shared = PathBuf::from(std::env::var_os("COY_GECKO_FRAMES").ok_or("no frame folder")?);
-    let mut own = grounds(profile, &shared);
+    let kind = match std::env::var("COY_GECKO_KIND").as_deref() {
+        Ok("agent-gecko") => Kind::AgentGecko,
+        Ok("gecko") => Kind::Gecko,
+        _ => return Err("no Gecko kind".into()),
+    };
+    let mut own = grounds(profile, &shared, kind);
     let fonts = std::env::var("COY_GECKO_FONTS").map_err(|error| error.to_string())?;
     let paths: Vec<PathBuf> = serde_json::from_str(&fonts).map_err(|error| error.to_string())?;
     own.read.extend(paths.into_iter().filter(|path| path.exists()));
@@ -449,7 +458,7 @@ mod tests {
         let previous = frames(&profile).unwrap();
         let shared = frames(&profile).unwrap();
         assert!(shared.is_dir() && !previous.exists() && other.exists());
-        let own = grounds(&profile, &shared);
+        let own = grounds(&profile, &shared, Kind::Gecko);
         assert_eq!(own.kind, Kind::Gecko);
         assert_eq!(own.share, [shared]);
         fs::remove_dir_all(place).unwrap();

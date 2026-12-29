@@ -26,6 +26,7 @@ use mixdog_rt::CancelView;
 use serde_json::Value;
 
 use super::access::RefError;
+use super::access::RefScript;
 use super::access::RefTarget;
 use super::access::call_ref;
 use super::access::edit_ref;
@@ -64,15 +65,15 @@ pub struct RefActions {
 }
 
 impl RefActions {
-    /// `callRef` on this page: `declaration` runs with the element as `this`.
-    pub(super) async fn call(&self, ref_id: &str, declaration: &str, args: Vec<Value>) -> Result<Value, RefError> {
+    /// `callRef` on this page: `script` runs with the element as `this`.
+    pub(super) async fn call(&self, ref_id: &str, script: RefScript<'_>, args: Vec<Value>) -> Result<Value, RefError> {
         let target = self.target(ref_id);
-        call_ref(&*self.host, &target, declaration, args, self.cancel.token()).await
+        call_ref(&*self.host, &target, script, args, self.cancel.token()).await
     }
 
     /// [`Self::call`] for a function that changes what the element holds: the host counts it as the agent's edit (`edit_ref`).
-    pub(super) async fn edit(&self, ref_id: &str, declaration: &str, args: Vec<Value>) -> Result<Value, RefError> {
-        edit_ref(&*self.host, &self.target(ref_id), declaration, args, self.cancel.token()).await
+    pub(super) async fn edit(&self, ref_id: &str, script: RefScript<'_>, args: Vec<Value>) -> Result<Value, RefError> {
+        edit_ref(&*self.host, &self.target(ref_id), script, args, self.cancel.token()).await
     }
 
     pub(super) fn target<'a>(&'a self, ref_id: &'a str) -> RefTarget<'a> {
@@ -222,7 +223,7 @@ pub(crate) mod tests {
             Expect::ok("host/browser/ref/call", json!({"value": true, "facts": page_facts("p1", 4)}))
                 .with_params(json!({"snapshotId": "p1-s2", "ref": "p1-s2-t3"})),
         ]));
-        assert_eq!(actions(host.clone()).call("p1-s2-t3", "function(){return true}", Vec::new()).await, Ok(json!(true)));
+        assert_eq!(actions(host.clone()).call("p1-s2-t3", ("connected", "function(){return true}"), Vec::new()).await, Ok(json!(true)));
         host.finish().expect("one call");
     }
 

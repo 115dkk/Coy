@@ -41,6 +41,8 @@ pub trait Engine {
 
 /// One page. Dropping it closes it. What it has to say it says to the [`Tell`] it was opened with.
 pub trait Page {
+    /// The answer comes by Tell::told, even if the document has gone away.
+    fn ask(&mut self, id: u64, script: crate::Ask);
     /// Only for an address that this engine shows.
     fn navigate(&mut self, url: &Url);
     fn back(&mut self);
@@ -73,13 +75,17 @@ pub trait Page {
     fn leave(&mut self, id: u64);
     /// Paints into the frame channel if there is something new. Only a page that is visible is asked.
     fn paint(&mut self, frames: &mut FrameWriter) -> Result<Painted, EngineError>;
+    /// Publish a new frame for this request, even on a still page. Never reuse a previous publication.
+    fn capture(&mut self, _id: u64, frames: &mut FrameWriter) -> Result<Painted, EngineError> {
+        self.paint(frames)
+    }
     /// How long after a turn of its engine the page wants the next, although nothing wakes the program: while it moves. None lets the program
     /// sleep.
     fn pace(&self) -> Option<Duration>;
 }
 
 /// A page's size in device pixels, and how many of them make a logical one.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Size {
     pub width: u32,
     pub height: u32,
@@ -154,6 +160,12 @@ pub struct Tell(Rc<Told>);
 struct Told {
     /// By this every address is judged.
     shows: Shows,
+    script: Option<crate::agent::script::Script>,
+    answers: RefCell<Vec<(u64, Result<String, String>)>>,
+    document: Cell<u64>,
+    load: Cell<u64>,
+    desktop: Cell<bool>,
+    agent_input: Cell<bool>,
     facts: RefCell<Facts>,
     changed: Cell<bool>,
     said: RefCell<Vec<ToDesktop>>,
@@ -165,6 +177,53 @@ impl Tell {
     /// For a page of the engine that shows this.
     pub fn of(shows: Shows) -> Self {
         Self(Rc::new(Told { shows, ..Told::default() }))
+    }
+
+    pub(crate) fn agent(shows: Shows) -> Result<Self, EngineError> {
+        Ok(Self(Rc::new(Told { shows, script: Some(crate::agent::script::Script::new(shows == Shows::Web)?), ..Told::default() })))
+    }
+
+    pub fn installation(&self) -> Option<String> {
+        self.0.script.as_ref().map(|s| s.install())
+    }
+    pub fn alone(&self) -> bool {
+        self.0.script.is_some() && !self.0.desktop.get()
+    }
+    pub fn agent_input(&self) -> bool {
+        self.0.agent_input.get()
+    }
+    pub(crate) fn sending(&self, on: bool) {
+        self.0.agent_input.set(on);
+    }
+    pub(crate) fn desktop(&self, on: bool) {
+        self.0.desktop.set(on);
+    }
+    pub(crate) fn script(&self, request: &serde_json::Value) -> crate::Ask {
+        self.0.script.as_ref().expect("only agents ask").ask(request)
+    }
+    pub fn told(&self, id: u64, answer: Result<String, String>) {
+        let mut answers = self.0.answers.borrow_mut();
+        if answers.len() < 16 {
+            answers.push((id, answer));
+        }
+    }
+    pub(crate) fn answers(&self) -> Vec<(u64, Result<String, String>)> {
+        self.0.answers.take()
+    }
+
+    /// A history push can leave even the address unchanged.
+    pub fn document(&self, loaded: bool) {
+        if self.0.script.is_none() {
+            return;
+        }
+        self.0.document.set(self.0.document.get() + 1);
+        if loaded {
+            self.0.load.set(self.0.load.get() + 1);
+        }
+        self.0.changed.set(true);
+    }
+    pub(crate) fn generation(&self) -> (u64, u64) {
+        (self.0.document.get(), self.0.load.get())
     }
 
     /// Changes what is known of the page: its address once it is there, title, icon, history and whether it loads.
@@ -296,7 +355,7 @@ impl Tell {
 
     /// Whether there is something to take.
     pub(crate) fn waits(&self) -> bool {
-        self.0.changed.get() || !self.0.said.borrow().is_empty()
+        self.0.changed.get() || !self.0.said.borrow().is_empty() || !self.0.answers.borrow().is_empty()
     }
 
     /// The facts if they have changed, and everything else since the last time. The host takes it, and whoever drives a page without one.

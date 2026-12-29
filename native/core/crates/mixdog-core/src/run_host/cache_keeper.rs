@@ -243,7 +243,8 @@ impl CacheKeeper {
     /// [`Self::status`] as clients read it, with what the core does about the entry.
     pub fn shown(&self, thread: &ThreadId, header: &Header) -> CacheStatus {
         let status = self.status(thread, header);
-        CacheStatus { keep: self.keep(thread, header, &status), ..wire(&status) }
+        let refreshed = Some(self.parts.touches.refreshed(thread.as_str())).filter(|count| *count > 0);
+        CacheStatus { keep: self.keep(thread, header, &status), refreshed, ..wire(&status) }
     }
 
     /// [`Self::shown`] for a caller that sends it to the thread's clients itself; `None` for a conversation this is not told of.
@@ -474,6 +475,7 @@ fn wire(status: &Status) -> CacheStatus {
         },
         gone_why,
         keep: None,
+        refreshed: None,
     }
 }
 

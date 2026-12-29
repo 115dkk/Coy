@@ -34,6 +34,59 @@ pub enum Kind {
     Here,
     Web,
     Gecko,
+    Agent,
+    AgentGecko,
+}
+
+impl Kind {
+    pub const ALL: [Self; 5] = [Self::Here, Self::Web, Self::Gecko, Self::Agent, Self::AgentGecko];
+
+    pub fn folder(self) -> &'static str {
+        match self {
+            Self::Here => "",
+            Self::Web => "web",
+            Self::Gecko => "gecko",
+            Self::Agent => "agent",
+            Self::AgentGecko => "agent-gecko",
+        }
+    }
+
+    fn root(self, profile: &std::path::Path) -> Option<&std::path::Path> {
+        let parent = profile.parent()?;
+        // A trial may run outside the core's tree. Never change unrelated folders there.
+        if self == Self::Here {
+            Some(parent)
+        } else if parent.ends_with(self.folder()) {
+            parent.parent()
+        } else {
+            None
+        }
+    }
+
+    pub fn siblings(self, profile: &std::path::Path) -> Vec<PathBuf> {
+        let Some(root) = self.root(profile) else { return vec![] };
+        Self::ALL
+            .into_iter()
+            .filter(|&other| other != self)
+            .flat_map(|other| {
+                let base = root.join(other.folder());
+                ["profile", "frames", "picked"].map(|name| base.join(name))
+            })
+            .collect()
+    }
+}
+
+/// Windows junctions can point elsewhere without being symbolic links.
+pub fn linked(folder: &std::path::Path) -> std::io::Result<bool> {
+    let about = std::fs::symlink_metadata(folder)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        Ok(about.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    }
+    #[cfg(not(windows))]
+    Ok(about.is_symlink())
 }
 
 /// The folders that this engine may reach beside what every engine needs. Each has to exist.
@@ -50,7 +103,7 @@ pub struct Grounds {
     /// It makes files there that another program has in its memory too. It may do what it likes but make one shorter: whoever has the file in its
     /// memory is ended by the system when it reads a part that is gone.
     pub share: Vec<PathBuf>,
-    /// The folders of the other engines. The fence does nothing to them, and they need not exist. The process tries to get into those that do.
+    /// The folders of the other engines. Windows adds missing denials before launch. The process tries every folder.
     pub others: Vec<PathBuf>,
 }
 

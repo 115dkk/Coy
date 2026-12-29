@@ -122,7 +122,7 @@ impl Drop for Process {
 }
 
 pub struct Session<'a> {
-    server: &'a Server,
+    pub(super) server: &'a Server,
     pub data: &'a Data,
     profile: PathBuf,
     frames: PathBuf,

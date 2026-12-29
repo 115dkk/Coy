@@ -136,7 +136,7 @@ impl RefActions {
     /// `listSelectOptions`: what a control offers, without choosing anything. A custom dropdown puts its options in the page
     /// once it is open, where a snapshot already sees them.
     pub async fn list_select_options(&self, ref_id: &str) -> Result<SelectOptions, RefError> {
-        let report = checked_ref_result(self.call(ref_id, READ_SELECT_OPTIONS, Vec::new()).await?, ref_id)?;
+        let report = checked_ref_result(self.call(ref_id, ("read-select-options", READ_SELECT_OPTIONS), Vec::new()).await?, ref_id)?;
         let report: OptionsReport = serde_json::from_value(report).unwrap_or_default();
         if report.custom {
             return Err(RefError::Failed(format!(
@@ -148,7 +148,7 @@ impl RefActions {
 
     /// `checkedRefState`.
     pub async fn checked_ref_state(&self, ref_id: &str) -> Result<CheckedState, RefError> {
-        let report = checked_ref_result(self.call(ref_id, READ_CHECKED, Vec::new()).await?, ref_id)?;
+        let report = checked_ref_result(self.call(ref_id, ("read-checked", READ_CHECKED), Vec::new()).await?, ref_id)?;
         let report: CheckedReport = serde_json::from_value(report).unwrap_or_default();
         Ok(CheckedState { checked: report.checked, radio: report.radio })
     }

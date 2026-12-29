@@ -1,0 +1,404 @@
+//! Page actions run in order. Reads can overlap, and stop, dialog answer, sync and close can still come through.
+mod facts;
+mod input;
+mod picture;
+pub(crate) mod script;
+mod wait;
+
+use crate::{
+    Page, Size, Tell,
+    core::{ATTACH, Core, INVALID_PARAMS, Refusal},
+};
+use coy_frame_channel::FrameWriter;
+use coy_page_link::{Dialog, Shows};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+use url::Url;
+
+pub const SERVES: &[&str] = &[
+    ATTACH,
+    "host/browser/pages/close",
+    "host/browser/page/navigate",
+    "host/browser/page/stop",
+    "host/browser/page/eval",
+    "host/browser/page/read",
+    "host/browser/page/domQuiet",
+    "host/browser/page/renderCheckpoint",
+    "host/browser/page/dialog/answer",
+    "host/browser/page/sync",
+    "host/browser/snapshot",
+    "host/browser/revision",
+    "host/browser/ref/call",
+    "host/browser/ref/mint",
+    "host/browser/input/batch",
+    "host/browser/screenshot",
+];
+pub const SIZE: Size = Size { width: 1280, height: 800, scale: 1. };
+const TICK: Duration = Duration::from_millis(20);
+const LIMIT: Duration = Duration::from_secs(10);
+type Reply = Result<Value, Refusal>;
+type Progress = Result<Option<Value>, Refusal>;
+
+impl Refusal {
+    pub fn new(code: i64, message: impl Into<String>) -> Self {
+        Self { code, message: message.into(), data: Value::Null }
+    }
+    pub fn gone() -> Self {
+        Self::new(-32011, "the page is gone")
+    }
+    fn stale() -> Self {
+        Self::new(-32013, "take a new snapshot")
+    }
+    fn failed(why: impl Into<String>) -> Self {
+        Self::new(-32000, why)
+    }
+    fn invalid(why: impl Into<String>) -> Self {
+        Self::new(INVALID_PARAMS, why)
+    }
+    fn refused(why: &str) -> Self {
+        Self { data: json!({"reason":why}), ..Self::new(-32015, why) }
+    }
+}
+
+pub struct View<'a, P> {
+    pub page: &'a mut P,
+    pub tell: &'a Tell,
+    pub frames: &'a mut FrameWriter,
+    pub dialogs: &'a mut Vec<Dialog>,
+    pub shows: Shows,
+    pub blocked: bool,
+}
+
+#[derive(Default)]
+pub struct Agent {
+    pub size: Size,
+    pub facts: Value,
+    seq: u64,
+    document: u64,
+    pending_facts: Option<usize>,
+    generation: (u64, u64),
+    snapshot: Value,
+    dialogs: Vec<(u64, Value)>,
+    attached: bool,
+    buttons: std::collections::BTreeSet<u8>,
+    owned: std::collections::BTreeSet<u64>,
+    pub gone: Vec<u64>,
+    hold: Option<(Instant, &'static str)>,
+    dismiss: Option<Instant>,
+    out: Vec<Value>,
+    running: Vec<Work>,
+    queue: VecDeque<Work>,
+    control: VecDeque<Work>,
+    serial: u64,
+    console: u64,
+}
+
+struct Work {
+    id: Value,
+    method: String,
+    p: Value,
+    start: Instant,
+    next: Instant,
+    end: Instant,
+    waiting: Option<u64>,
+    interrupted: bool,
+    sent_in: Value,
+    capture: Option<picture::Capture>,
+    batch: input::Batch,
+    wait: wait::Wait,
+}
+const WAIT: Duration = Duration::from_secs(20);
+const QUEUE: usize = 16;
+
+impl Work {
+    fn reads(&self) -> bool {
+        matches!(self.method.as_str(), "snapshot" | "revision" | "page/read" | "page/domQuiet" | "page/renderCheckpoint" | "screenshot")
+    }
+    fn start(&mut self, now: Instant) {
+        self.end = now + (self.end - self.start);
+        self.start = now;
+        self.next = now;
+    }
+
+    fn new(id: Value, method: &str, p: Value) -> Self {
+        let start = Instant::now();
+        let timeout = p["timeoutMs"].as_u64().map(Duration::from_millis).unwrap_or(LIMIT).min(LIMIT);
+        Self {
+            id,
+            method: method.trim_start_matches("host/browser/").into(),
+            p,
+            start,
+            next: start,
+            end: start + timeout,
+            waiting: None,
+            interrupted: false,
+            sent_in: Value::Null,
+            capture: None,
+            batch: input::Batch::default(),
+            wait: wait::Wait::default(),
+        }
+    }
+}
+
+impl Agent {
+    pub fn request(&mut self, core: &mut Core, id: Value, method: &str, p: Value) {
+        if let Err(error) = self.begin(id.clone(), method, p) {
+            core.answer(&id, Err(error));
+        }
+    }
+    pub(crate) fn begin(&mut self, id: Value, method: &str, p: Value) -> Result<(), Refusal> {
+        let w = Work::new(id, method, p);
+        if self.queue.len() + self.control.len() >= QUEUE {
+            return Err(Refusal::failed("the page request queue is full"));
+        }
+        if matches!(w.method.as_str(), "page/stop" | "page/dialog/answer" | "page/sync") {
+            self.control.push_back(w);
+        } else {
+            self.queue.push_back(w);
+        }
+        Ok(())
+    }
+    pub fn cancel(&mut self, id: &Value, page: &mut impl Page, tell: &Tell) {
+        self.queue.retain(|w| w.id != *id);
+        self.control.retain(|w| w.id != *id);
+        if let Some(at) = self.running.iter().position(|w| w.id == *id) {
+            self.running.remove(at).batch.release(page, tell);
+        }
+    }
+    pub fn close(&mut self, core: &mut Core) {
+        for w in self.running.drain(..).chain(self.queue.drain(..)).chain(self.control.drain(..)) {
+            core.answer(&w.id, Err(Refusal::gone()));
+        }
+    }
+    pub fn busy(&self) -> bool {
+        !self.running.is_empty() || !self.queue.is_empty() || !self.control.is_empty()
+    }
+    fn ready(&self, w: &Work) -> bool {
+        // A snapshot retires refs and a picture needs a private copy of the pixels.
+        self.running.len() < QUEUE
+            && self
+                .running
+                .iter()
+                .all(|active| w.reads() && active.reads() && (active.method != w.method || !matches!(w.method.as_str(), "snapshot" | "screenshot")))
+    }
+    pub fn due(&self) -> Option<Instant> {
+        let front = self.queue.front().map(|w| if self.ready(w) { w.start } else { w.start + WAIT });
+        [front, self.control.front().map(|w| w.start), self.dismiss, self.hold.map(|h| h.0)]
+            .into_iter()
+            .flatten()
+            .chain(self.running.iter().map(|w| w.end.min(w.next)))
+            .min()
+    }
+    pub fn turn(&mut self, v: &mut View<'_, impl Page>) -> Vec<(Value, Reply)> {
+        let now = Instant::now();
+        if let Some((_, reason)) = self.hold.take_if(|(at, _)| *at <= now) {
+            self.notify_user(reason, false, None);
+        }
+        if self.dismiss.is_some_and(|at| at <= now)
+            && let Some(dialog) = v.dialogs.first()
+        {
+            let id = dialog.id;
+            v.dialogs.remove(0);
+            self.gone.push(id);
+            self.closed_dialog(id, false, true);
+            v.page.answer(id, false, None);
+        }
+        let mut replies = Vec::new();
+        while let Some(w) = self.control.pop_front() {
+            let result = self.control(&w, v);
+            replies.push((w.id, self.with_facts(result)));
+        }
+        while let Some(front) = self.queue.front() {
+            let expired = now.duration_since(front.start) > WAIT;
+            if !expired && !self.ready(front) {
+                break;
+            }
+            let mut w = self.queue.pop_front().expect("front present");
+            if expired {
+                replies.push((w.id, Err(Refusal::failed("the page request waited too long"))));
+            } else {
+                w.start(now);
+                self.running.push(w);
+            }
+        }
+        let mut answers = v.tell.answers();
+        for mut w in std::mem::take(&mut self.running) {
+            let answer = answers.iter().position(|(id, _)| Some(*id) == w.waiting).map(|at| answers.swap_remove(at).1);
+            let reply = match self.advance(&mut w, v, answer) {
+                Ok(None) => {
+                    self.running.push(w);
+                    continue;
+                }
+                Ok(Some(value)) => {
+                    let edited = w.p["edits"] == true
+                        && (value["outcome"] == "completed"
+                            || (w.method == "ref/call"
+                                && value["exception"].is_null()
+                                && value["value"]["error"].is_null()
+                                && value["value"]["unchanged"] != true));
+                    if edited && self.facts["actor"] != "agent" {
+                        self.facts["actor"] = json!("agent");
+                        self.changed();
+                    }
+                    self.with_facts(Ok(value))
+                }
+                Err(error) => Err(error),
+            };
+            if w.method == "input/batch" && !reply.as_ref().is_ok_and(|value| value["outcome"] == "completed") {
+                w.batch.release(v.page, v.tell);
+            }
+            replies.push((w.id, reply));
+        }
+        replies
+    }
+    fn with_facts(&self, reply: Reply) -> Reply {
+        reply.map(|mut value| {
+            value["facts"] = self.facts.clone();
+            value
+        })
+    }
+    fn control(&mut self, w: &Work, v: &mut View<'_, impl Page>) -> Reply {
+        self.check(&w.p, w.method == "page/dialog/answer")?;
+        match w.method.as_str() {
+            "page/sync" => Ok(json!({"consoleFloor":self.console})),
+            "page/stop" => {
+                v.page.stop();
+                Ok(json!({}))
+            }
+            _ => {
+                let Some(dialog) = v.dialogs.first() else { return Ok(json!({"answered":false})) };
+                let id = dialog.id;
+                if self.owned.contains(&id) {
+                    return Err(Refusal::refused("the person has begun answering this dialog"));
+                }
+                let accept = w.p["accept"].as_bool().ok_or_else(|| Refusal::invalid("expected accept"))?;
+                v.dialogs.remove(0);
+                self.gone.push(id);
+                self.closed_dialog(id, accept, false);
+                v.page.answer(id, accept, w.p["promptText"].as_str().map(str::to_owned));
+                Ok(json!({"answered":true}))
+            }
+        }
+    }
+    fn ask(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, request: Value) -> Progress {
+        self.serial += 1;
+        w.waiting = Some(self.serial);
+        w.sent_in = self.facts["documentId"].clone();
+        w.next = w.end;
+        v.page.ask(self.serial, v.tell.script(&request));
+        Ok(None)
+    }
+    fn advance(&mut self, w: &mut Work, v: &mut View<'_, impl Page>, answer: Option<Result<String, String>>) -> Progress {
+        let now = Instant::now();
+        let input = w.method == "input/batch";
+        if input && w.interrupted {
+            return Ok(Some(w.batch.result("userInput", w.start)));
+        }
+        if input && w.batch.done(&w.p) && self.dialogs.is_empty() && !v.blocked && self.facts["fault"].is_null() {
+            return Ok(Some(w.batch.result("completed", w.start)));
+        }
+        if v.blocked {
+            return Err(Refusal::failed("the page is unavailable"));
+        }
+        if !self.facts["fault"].is_null() && w.method != "page/navigate" {
+            return Err(Refusal::failed(self.facts["fault"].as_str().unwrap_or("the page could not load")));
+        }
+        if self.facts["crashed"] == true && w.method != "page/navigate" {
+            return Err(Refusal::failed("the page stopped responding"));
+        }
+        if !self.dialogs.is_empty() {
+            if input && w.waiting.is_none() && w.p["stopOnDialog"] == false && now < w.end {
+                w.next = now + TICK;
+                return Ok(None);
+            }
+            if input {
+                return Ok(Some(w.batch.result("dialog", w.start)));
+            }
+            return Err(Refusal { data: json!({"dialog":self.facts["pendingDialog"]}), ..Refusal::new(-32014, "a dialog is open") });
+        }
+        if now >= w.end {
+            if let Some(result) = w.wait.result.take() {
+                return Ok(Some(result));
+            }
+            if input && w.waiting.is_none() {
+                return Ok(Some(w.batch.result("cancelled", w.start)));
+            }
+            if w.waiting.is_none() || now.duration_since(w.start) < LIMIT {
+                match w.method.as_str() {
+                    "page/domQuiet" => return Ok(Some(json!({"quiet":false,"mutations":w.wait.mutations}))),
+                    "page/renderCheckpoint" => return Ok(Some(json!({"reached":false}))),
+                    _ => {}
+                }
+            }
+            return Err(Refusal::failed("the page did not answer in time"));
+        }
+        if answer.is_none() && now < w.next {
+            return Ok(None);
+        }
+        if !w.wait.navigating && w.wait.result.is_none() && w.wait.script.is_none() && (w.waiting.is_none() || input) {
+            self.check(&w.p, input || w.method == "page/navigate")?;
+            if self.hold.is_some() && matches!(w.method.as_str(), "page/navigate" | "page/eval" | "ref/call" | "input/batch") {
+                return Err(Refusal { data: json!({"until":null}), ..Refusal::new(-32012, "the person holds the page") });
+            }
+        }
+        let answer = if let Some(answer) = answer {
+            w.waiting = None;
+            if w.sent_in != self.facts["documentId"] && !matches!(w.method.as_str(), "page/eval" | "ref/call") {
+                if matches!(w.method.as_str(), "page/domQuiet" | "page/renderCheckpoint" | "page/navigate") {
+                    w.wait.sample = None;
+                    w.next = now + TICK;
+                    return Ok(None);
+                }
+                return Err(Refusal::failed("the document changed before the page answered"));
+            }
+            let text = answer.map_err(Refusal::failed)?;
+            let mut response: Value = serde_json::from_str(&text).map_err(|_| Refusal::failed("the page did not answer with JSON"))?;
+            if !response.is_object() {
+                return Err(Refusal::failed("invalid page response"));
+            }
+            self.events(response["events"].take());
+            if w.p["asset"].is_null() && matches!(w.method.as_str(), "page/eval" | "ref/call") {
+                w.wait.script = response.get("pending").map(|id| (id.clone(), w.sent_in.clone()));
+                if w.wait.script.is_some() {
+                    w.next = now + TICK;
+                    return Ok(None);
+                }
+            }
+            Some(response)
+        } else {
+            None
+        };
+        if let Some((id, document)) = w.wait.script.clone() {
+            if document != self.facts["documentId"] {
+                return Err(Refusal::failed("the page went on before the script ended"));
+            }
+            return self.ask(w, v, json!({"do":"settled","id":id}));
+        }
+        match w.method.as_str() {
+            "page/navigate" | "page/renderCheckpoint" | "page/domQuiet" => self.wait(w, v, answer),
+            "page/eval" if w.p["checkUnchanged"] == true => self.checked_eval(w, v, answer),
+            "input/batch" => self.input(w, v, answer),
+            "screenshot" => self.picture(w, v, answer),
+            _ => {
+                if let Some(answer) = answer {
+                    let result = script::answer(&w.method, &w.p, answer, &mut self.snapshot, &self.facts["documentId"])?;
+                    return Ok(Some(result));
+                }
+                let request = script::request(&w.method, &w.p, &self.snapshot)?;
+                self.ask(w, v, request)
+            }
+        }
+    }
+    fn events(&mut self, items: Value) {
+        for item in items.as_array().into_iter().flatten().take(32) {
+            let Some(text) = item["text"].as_str() else { continue };
+            self.console += 1;
+            if item["kind"] == "exception" {
+                self.event("Runtime.exceptionThrown", json!({"exceptionDetails":{"text":text}}));
+            } else {
+                self.event("Runtime.consoleAPICalled", json!({"type":item["kind"],"args":[{"type":"string","value":text}]}));
+            }
+        }
+    }
+}

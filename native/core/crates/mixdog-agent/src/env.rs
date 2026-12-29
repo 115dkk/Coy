@@ -603,6 +603,13 @@ pub trait RunObserver: Send + Sync {
         0
     }
 
+    /// `call` (`execution` as it runs: a bridged call as its target) is about to start while the response naming it still
+    /// streams, so no message of the turn holds it yet: a turn cut from here on is closed with the call and one result of it.
+    /// `false`: the turn was already taken back whole, and the call must not start.
+    fn streamed_call_starts(&self, _call: &ToolCall, _execution: &ToolCall) -> bool {
+        true
+    }
+
     /// The early result of an eager call issued in send `generation`, which may settle after a later send began.
     fn early_result_of(&self, _generation: u64, message: AgentMessage) {
         self.event(RunEvent::EarlyResult(message));
@@ -1176,11 +1183,12 @@ pub struct GateCall {
     /// call made outside a run (the turn's folder is used then).
     pub cwd: Option<std::path::PathBuf>,
     pub connector_account: Option<mixdog_core_api::domain::tool::ConnectorAccountBinding>,
+    pub auto_approved: bool,
 }
 
 impl GateCall {
     pub fn new(name: impl Into<String>, args: JsonValue) -> Self {
-        Self { name: name.into(), args, schema_name: None, cwd: None, connector_account: None }
+        Self { name: name.into(), args, schema_name: None, cwd: None, connector_account: None, auto_approved: false }
     }
 
     /// The call with the folder it was prepared in.
@@ -1734,11 +1742,13 @@ impl PolicyGate {
                     }));
                 }
                 let args = authorized.args;
-                if authorized.name == call.name && args == call.args && connector_account.is_none() {
+                let auto_approved = authorized.auto_approved && authorized.name == "browser";
+                if !auto_approved && authorized.name == call.name && args == call.args && connector_account.is_none() {
                     GateDecision::Allow
                 } else {
                     let mut rewritten = GateCall::new(authorized.name, args);
                     rewritten.connector_account = connector_account;
+                    rewritten.auto_approved = auto_approved;
                     GateDecision::Rewrite(rewritten)
                 }
             }

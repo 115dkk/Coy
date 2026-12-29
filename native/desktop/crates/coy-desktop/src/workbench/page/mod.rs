@@ -15,6 +15,7 @@
 //! - `address.rs` reads and writes addresses, and finds out whether anybody answers at one. `field.rs` is the field that has them.
 //! - `leads.rs` says whose an address is, and what becomes of one that a page's own engine does not show. `engines.rs` says which of the two that
 //!   show the web has a site. `stations.rs` has the way back over a change of engines, `known.rs` the sites that do not work here.
+//! - `agents.rs` knows the pages that agents have open, and `agent_tab.rs` has what is different about a tab with one of them (docs/adr/0055).
 //! - `gecko.rs` knows how it stands with the Gecko engine, which is downloaded when somebody first wants it, and `turn.rs` asks for that and has
 //!   the button for the other engine. `missing.rs` has the words for a page that could not be loaded.
 //!
@@ -22,6 +23,8 @@
 //! asked for meanwhile.
 
 mod address;
+mod agent_tab;
+pub mod agents;
 mod bars;
 mod choice;
 mod dialog;
@@ -73,6 +76,7 @@ use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 use crate::working_mark::WorkingMark;
 pub use address::{in_code, in_output};
+use agents::Agents;
 use bars::{Bars, Shade};
 use choice::List;
 use dialog::Asked;
@@ -136,7 +140,7 @@ pub(super) fn set_core(core: Option<&Core>, cx: &mut App) {
     let offered = core.is_some_and(link::is_offered);
     cx.default_global::<Known>().offered = offered;
     if offered {
-        let engines = [Engine::Here, Engine::Web, Engine::Gecko];
+        let engines = [Engine::Here, Engine::Web, Engine::Gecko, Engine::Agent, Engine::AgentGecko];
         SWEPT.call_once(|| engines.into_iter().filter_map(folders).for_each(|folders| picked::sweep(folders.picked())));
     }
 }
@@ -151,6 +155,8 @@ fn folders_in(data: &Path, engine: Engine) -> Option<Folders> {
     match engine {
         // As the core lays them out, beside the profile that it names to the program.
         Engine::Gecko => Folders::beside(&data.join("engine").join("gecko").join("profile")),
+        Engine::Agent => Folders::beside(&data.join("engine").join("agent").join("profile")),
+        Engine::AgentGecko => Folders::beside(&data.join("engine").join("agent-gecko").join("profile")),
         Engine::Here | Engine::Web => Some(Folders::of(data, side_of(engine))),
     }
 }
@@ -181,7 +187,11 @@ fn key(url: Option<Url>, cx: &mut App) -> DocumentKey {
     DocumentKey::Page { id }
 }
 
+/// Where a tab is, to come back to it when Coy starts again. A page of an agent comes back by its agent or not at all.
 pub(super) fn address_of<'a>(id: &SharedString, cx: &'a App) -> Option<&'a Url> {
+    if agents::tab_of(id).is_some() {
+        return None;
+    }
     cx.try_global::<Known>()?.at.get(id)?.as_ref()
 }
 
@@ -213,7 +223,9 @@ pub fn follow(link: &str, elsewhere: bool, window: &mut Window, cx: &mut App) {
 pub fn open_tab(url: Url, window: &mut Window, cx: &mut App) {
     let Some(folder) = super::here(cx) else { return cx.open_url(url.as_str()) };
     let known = &cx.global::<Known>().at;
-    let is_it = |key: &&DocumentKey| matches!(key, DocumentKey::Page { id } if known.get(id).is_some_and(|at| at.as_ref() == Some(&url)));
+    // That an agent looks at the page already is no reason to look at it with them.
+    let theirs = |key: &DocumentKey| !agents::is_agents(key);
+    let is_it = |key: &&DocumentKey| theirs(key) && matches!(key, DocumentKey::Page { id } if known.get(id).is_some_and(|at| at.as_ref() == Some(&url)));
     match super::open_documents(cx).iter().find(is_it).cloned() {
         Some(open) => super::open(&folder, Open::keep(open), window, cx),
         None => start(&folder, Some(url), window, cx),
@@ -309,6 +321,8 @@ struct Linked {
 
 pub struct PageDocument {
     id: SharedString,
+    /// The tab is an agent's, by the core's name for it. The page in it is the agent's own, whichever engine has it.
+    agents: Option<String>,
     folder: Folder,
     core: Option<Core>,
     state: State,
@@ -387,18 +401,21 @@ pub struct PageDocument {
     held: u8,
     hovered: bool,
     modifiers: Modifiers,
-    _hears: [Subscription; 6],
+    _hears: Vec<Subscription>,
 }
 
 impl PageDocument {
     fn new(folder: Folder, id: SharedString, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> PageDocument {
-        let url = cx.default_global::<Known>().at.entry(id.clone()).or_default().clone();
+        let agents = agents::tab_of(&id).map(str::to_owned);
+        let theirs = agents.as_deref().and_then(|tab| agents::known(tab, cx));
+        let (begins_at, engine, page) = theirs.map(|page| (Url::parse(&page.url).ok(), page.engine, Some(page.page_id.clone()))).unwrap_or_default();
+        let url = cx.default_global::<Known>().at.entry(id.clone()).or_insert(begins_at).clone();
         let text = url.as_ref().map(|url| address::shown(url.as_str())).unwrap_or_default();
         let label = t(cx, "Address");
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(label).default_value(text));
         let focus = cx.focus_handle().tab_index(0).tab_stop(true);
         let gecko = Gecko::shared(cx);
-        let _hears = [
+        let hears = [
             cx.subscribe_in(&field, window, |this, _, event: &InputEvent, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.typed(window, cx),
                 InputEvent::Blur => {
@@ -420,20 +437,26 @@ impl PageDocument {
                 }
             }),
         ];
+        let mut hears = Vec::from(hears);
+        if agents.is_some() {
+            let all = Agents::shared(cx);
+            hears.push(cx.observe_in(&all, window, |this, _, window, cx| this.agent_changes(window, cx)));
+        }
         // Whoever opens a tab for an address wants to go there.
         let mut hand = Hand::default();
         url.iter().for_each(|url| hand.leads_to(url));
         PageDocument {
+            page,
             id,
+            agents,
             folder,
             core,
             state: if url.is_some() { State::Comes { slow: false } } else { State::Blank },
             url,
-            engine: Engine::default(),
+            engine,
             facts: Facts::default(),
             icon: None,
             link: None,
-            page: None,
             stay: None,
             asks_core: false,
             begun: false,
@@ -477,7 +500,7 @@ impl PageDocument {
             held: 0,
             hovered: false,
             modifiers: Modifiers::none(),
-            _hears,
+            _hears: hears,
         }
     }
 
@@ -530,6 +553,10 @@ impl PageDocument {
 
     /// The person leads the tab to an address. Another site gets the engine that is its own, and not the one that the tab has been with.
     fn leads_on(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agents.is_some() {
+            // What its engine does not show is for a tab of the person's own.
+            return if side_of(self.engine).takes(&url) { self.leads_to(url, window, cx) } else { start(&self.folder, Some(url), window, cx) };
+        }
         if self.url.as_ref().is_none_or(|now| now.host() != url.host()) {
             self.engine = Engine::default();
         }
@@ -552,7 +579,7 @@ impl PageDocument {
         self.line = None;
         if self.link.is_none() {
             // The page that the engine may have still is at another address.
-            self.page = None;
+            self.page = self.of_agent(cx).map(|page| page.page_id.clone());
         }
         self.is_at(url, window, cx);
         self.load_from(passing, window, cx);
@@ -616,6 +643,13 @@ impl PageDocument {
             self.leave_core();
         }
         (self.coming, self.checking, self.asks) = (None, None, false);
+        if self.agents.is_some() {
+            // It is there already, and whether it can be loaded the agent finds out as well.
+            if !self.is_there() {
+                self.comes(cx);
+            }
+            return self.enter(&url, passing, window, cx);
+        }
         self.engine = self.engine_for(&url, cx);
         if let Some(site) = self.unfit(&url, cx) {
             return self.stands(State::Unfit(site), cx);
@@ -672,6 +706,9 @@ impl PageDocument {
 
     /// The engine that is to show an address in this tab.
     fn engine_for(&self, url: &Url, cx: &App) -> Engine {
+        if self.agents.is_some() {
+            return self.engine;
+        }
         let stands = Gecko::stands(cx);
         let tab = engines::Tab {
             engine: self.engine,
@@ -736,6 +773,10 @@ impl PageDocument {
 
     /// The page wants to go where its engine does not.
     fn wants_to_go(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        if self.agents.is_some() {
+            // The tab stays with the agent's page. The person can have the other one in a tab of their own.
+            return self.tell(if engine_of(&url, web_is_open()).is_some() { Line::Wants(url) } else { Line::Outside(url) }, cx);
+        }
         let (Some(from), now) = (self.link.as_ref().map(|link| side_of(link.engine)), Instant::now()) else { return };
         // It says so once more while it is found out whether anybody answers there.
         if self.asks && self.url.as_ref() == Some(&url) {
@@ -1061,6 +1102,8 @@ impl PageDocument {
         let cleared = cx.default_global::<Known>().clears.is_some_and(|at| at.elapsed() < CLEARS);
         match end {
             End::WithTheCore => self.load(window, cx),
+            // If the agent has closed its page, the core says so in a moment, and the tab goes. Else the page is there still.
+            End::Alone if self.agents.is_some() => self.load(window, cx),
             // With Gecko go its pages, and none of them has crashed.
             End::Alone if cleared || self.engine == Engine::Gecko && !Gecko::stands(cx).may_be_ready() => {
                 // The one it had is gone with the engine.
@@ -1249,6 +1292,7 @@ impl PageDocument {
             .child(button("back", Icon::new(IconName::ArrowLeft), "Back", self.can_travel(true), |this, window, cx| this.travel(true, window, cx), cx))
             .child(button("forward", Icon::new(IconName::ArrowRight), "Forward", self.can_travel(false), |this, window, cx| this.travel(false, window, cx), cx))
             .child(load)
+            .children(self.agent_sign(app, cx))
             .child(self.address_field(app, window, cx))
             .children(self.size_buttons(app, cx))
             .children(self.turn_button(app, cx))
@@ -1483,6 +1527,11 @@ impl Focusable for PageDocument {
 
 impl Document for PageDocument {
     fn title(&self, cx: &App) -> SharedString {
+        // Before the tab is shown for the first time its engine has told nothing here.
+        let known = self.of_agent(cx).filter(|_| self.link.is_none()).map(agents::title).filter(|title| !title.is_empty());
+        if let Some(title) = known {
+            return title;
+        }
         let title = one_line(&self.facts.title);
         // A page that did not come has no title, and the one before it is not meant.
         if self.is_there() && !title.is_empty() {
@@ -1492,16 +1541,17 @@ impl Document for PageDocument {
     }
 
     fn icon(&self, _: &App) -> Icon {
-        Icon::new(IconName::Globe)
+        Icon::new(if self.agents.is_some() { IconName::Bot } else { IconName::Globe })
     }
 
     fn sign(&self, cx: &App) -> Option<AnyElement> {
         let loads = self.asks || self.bringing.is_some() || matches!(self.state, State::Comes { .. }) || self.facts.loading && self.is_there();
         let loads = self.shown && loads;
-        if loads {
+        if loads || self.agent_works(cx) {
             return Some(WorkingMark::new(AppTheme::global(cx).text_muted).with_size(Size::Size(px(15.))).into_any_element());
         }
-        let icon = self.icon.clone().filter(|_| self.is_there())?;
+        // Whose the tab is says more than whose the page is.
+        let icon = self.icon.clone().filter(|_| self.is_there() && self.agents.is_none())?;
         Some(img(icon).size(px(15.)).flex_none().rounded(px(2.)).into_any_element())
     }
 
@@ -1515,7 +1565,10 @@ impl Document for PageDocument {
     }
 
     fn closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.say(ToEngine::Close);
+        match self.agents.clone() {
+            Some(tab) => self.agents_tab_goes(&tab, window, cx),
+            None => self.say(ToEngine::Close),
+        }
         (self.coming, self.checking, self.link) = (None, None, None);
         self.leave_core();
         self.forget_picking(None);
@@ -1604,7 +1657,7 @@ impl Render for PageDocument {
                     .w_full()
                     .overflow_hidden()
                     .border_t_1()
-                    .border_color(app.border_muted)
+                    .border_color(if self.agent_works(cx) { app.status_running } else { app.border_muted })
                     .child(face)
                     .children(slow)
                     .children(self.dialog(&app, cx)),

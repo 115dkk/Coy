@@ -517,6 +517,8 @@ pub struct ConnectorAccountBinding {
 pub struct CallOptions {
     /// Trusted approval binding, never part of model arguments or a hook rewrite.
     pub connector_account: Option<ConnectorAccountBinding>,
+    /// A judge allowed this exact call, not a standing grant.
+    pub auto_approved: bool,
     /// Set only in a worker's turn (`AgentTurn.hooks.notify`): background work this call starts
     /// reports its completion here first.
     pub notify: Option<ToolNotify>,
@@ -771,15 +773,16 @@ pub trait Tool: Send + Sync {
         None
     }
 
-    /// The action kind this call performs outside the machine where a bot acts or a run owns the session (a schedule, a
-    /// webhook, a room), the only sessions the policy judges it in; an interactive coding session's call stays unclassified.
-    fn bot_outbound_kind(&self, _args: &JsonValue) -> Option<ActionKind> {
-        None
+    /// Every action kind this call performs outside the machine where a bot acts or a run owns the session (a schedule, a
+    /// webhook, a room), each once and a deletion first: the only sessions the policy judges it in; an interactive coding
+    /// session's call stays unclassified.
+    fn bot_outbound_kinds(&self, _args: &JsonValue) -> Vec<ActionKind> {
+        Vec::new()
     }
 
     /// What the call would do, in the core's own words and facts, where its name and arguments do not show it: a judge that weighs
     /// the call before it runs (auto mode) reads it beside them. It looks and changes nothing, and it asks nobody.
-    async fn effect(&self, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
+    async fn effect(&self, _thread: &ThreadId, _cwd: &std::path::Path, _args: &JsonValue) -> Option<JsonValue> {
         None
     }
 
@@ -789,7 +792,7 @@ pub trait Tool: Send + Sync {
         None
     }
 
-    /// What the card asks about a call [`Self::bot_outbound_kind`] classified, where that says more than the kind it is judged by.
+    /// What the card asks about a call [`Self::bot_outbound_kinds`] classified, where that says more than the kind it is judged by.
     fn outbound_question(&self, _args: &JsonValue) -> Option<ActionKind> {
         None
     }

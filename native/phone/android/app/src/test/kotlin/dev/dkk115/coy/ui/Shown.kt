@@ -779,6 +779,26 @@ class Shown(internal val korean: Boolean) {
         "notes",
     )
 
+    /** What an agent is about to post from a page. */
+    fun requestPage() = ask(
+        Request(
+            "p1",
+            "notes",
+            RequestKind.Tool(
+                "browser:send",
+                "https://forum.example.com/t/218/reply\n" + say("답글: 0.20.0에서 고쳐졌습니다. 업데이트한 뒤 다시 시도해 보세요.", "Antwort: In 0.20.0 behoben."),
+                Lasting.SESSION,
+                null,
+                null,
+            ),
+            say("문의 글에 답글을 올립니다.", "Antwortet auf die Anfrage."),
+            null,
+            NOW - MINUTE,
+            null,
+        ),
+        "notes",
+    )
+
     private fun talk(rows: List<RowItem>, state: ConversationState, outgoing: List<Outgoing> = emptyList()): Talk {
         listed()
         cores.follow(home)
@@ -883,10 +903,15 @@ class Shown(internal val korean: Boolean) {
             """,
         ).trimIndent()
 
-    fun talkDone(): Talk {
+    fun talkDone(): Talk = ended(state(working = false))
+
+    /** Nothing runs but a summary of what was said, which the person has asked for. */
+    fun talkCompacting(): Talk = ended(state(working = true, doing = Doing("compacting", NOW - 12_000, null, false, null)))
+
+    private fun ended(state: ConversationState): Talk {
         online()
         pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
-        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1", files = 2)), state(working = false))
+        return talk(listOf(person("u1", ask)) + steps + listOf(reply("a1", answer), end("e1", files = 2)), state)
     }
 
     fun talkWorking(): Talk {

@@ -100,7 +100,6 @@ pub fn tools(s: Services) -> Vec<Arc<dyn Tool>> {
         // Whether a phone is paired or not: the list of a session's tools does not move with it.
         Arc::new(SendToPhoneTool::new(s.send_to_phone)),
         Arc::new(BrowserTool::browser(s.host.clone())),
-        Arc::new(BrowserTool::devtools(s.host.clone())),
         Arc::new(VisualizeTool::new(s.host, s.pending).with_data_dir(s.data_dir).with_owner_opens(s.owner_opens)),
         Arc::new(TerminalTool::new(s.terminals, s.command_policy)),
     ];
