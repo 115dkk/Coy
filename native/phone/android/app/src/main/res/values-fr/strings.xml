@@ -1478,6 +1478,10 @@
     <string name="other_version">La version de Coy sur %1$s est différente</string>
     <string name="other_version_why">L’ordinateur utilise la version %1$s et l’application, la version %2$s. Les versions doivent être identiques pour se connecter.</string>
     <string name="own_answer">Saisissez votre propre réponse</string>
+    <string name="page_answer">Répondre à la question de la page</string>
+    <string name="page_asks">La page pose la question suivante et l’agent s’apprête à répondre par l’affirmative.</string>
+    <string name="page_is_shared">L’agent s’apprête à envoyer ceci depuis l’onglet que vous avez partagé.</string>
+    <string name="page_is_shared_pays">L’agent s’apprête à payer dans l’onglet que vous avez partagé.</string>
     <string name="page_pay">Payer dans le navigateur</string>
     <string name="page_script">Exécuter un script dans le navigateur</string>
     <string name="page_send">Envoyer dans le navigateur</string>

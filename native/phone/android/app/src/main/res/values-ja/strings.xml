@@ -1394,6 +1394,10 @@
     <string name="other_version">%1$s の Coy とバージョンが異なります</string>
     <string name="other_version_why">コンピューターは %1$s、アプリは %2$s です。接続するにはバージョンを揃えてください。</string>
     <string name="own_answer">自分で入力</string>
+    <string name="page_answer">ページ上の質問への回答</string>
+    <string name="page_asks">ページに次の質問が表示されています。エージェントは同意しようとしています。</string>
+    <string name="page_is_shared">エージェントが、あなたが共有したタブから次の内容を送信しようとしています。</string>
+    <string name="page_is_shared_pays">エージェントが、あなたが共有したタブで支払おうとしています。</string>
     <string name="page_pay">ブラウザーでの支払い</string>
     <string name="page_script">ブラウザーでのスクリプト実行</string>
     <string name="page_send">ブラウザーでの送信</string>

@@ -1394,6 +1394,10 @@
     <string name="other_version">%1$s đang dùng phiên bản Coy khác</string>
     <string name="other_version_why">Máy tính dùng phiên bản %1$s, còn ứng dụng dùng phiên bản %2$s. Hai phiên bản phải giống nhau thì mới kết nối được.</string>
     <string name="own_answer">Nhập câu trả lời của bạn</string>
+    <string name="page_answer">Trả lời câu hỏi của trang</string>
+    <string name="page_asks">Trang đưa ra câu hỏi sau và Agent sắp trả lời đồng ý.</string>
+    <string name="page_is_shared">Agent sắp gửi nội dung này từ thẻ mà bạn đã chia sẻ.</string>
+    <string name="page_is_shared_pays">Agent sắp thanh toán trên thẻ mà bạn đã chia sẻ.</string>
     <string name="page_pay">Thanh toán trong trình duyệt</string>
     <string name="page_script">Chạy tập lệnh trong trình duyệt</string>
     <string name="page_send">Gửi trong trình duyệt</string>

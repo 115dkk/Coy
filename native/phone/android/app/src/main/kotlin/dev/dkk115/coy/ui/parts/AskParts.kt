@@ -91,10 +91,19 @@ internal const val DELETION_QUESTION =
     "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses " +
         "the computer. This cannot be undone."
 
+/** What stands always in the same words, those of the page from requests.rs among them. */
+internal val FIXED =
+    mapOf(
+        SECRET_QUESTION to R.string.send_secret,
+        "The page asks this, and the agent is about to agree." to R.string.page_asks,
+        "The agent is about to send this from the tab that you shared." to R.string.page_is_shared,
+        "The agent is about to pay in the tab that you shared." to R.string.page_is_shared_pays,
+    )
+
 /** Why something is asked. What an agent or a rule says for it stays as it is. */
 fun Resources.why(request: Request): String? {
     val reason = request.reason
-    if (reason == SECRET_QUESTION) return text(R.string.send_secret)
+    FIXED[reason]?.let { return text(it) }
     val (before, after) = DELETION_QUESTION.split("{{days}}")
     val days = reason?.removeSurrounding(before, after)?.takeIf { it.toIntOrNull() != null } ?: return reason
     return text(Say(DELETION_QUESTION, mapOf("days" to days)))
@@ -106,10 +115,17 @@ val Asks.icon: ImageVector
             is Asks.Leave -> {
                 when (Action.of(tool)) {
                     Action.Command -> Icons.Terminal
+
                     Action.Edit -> Icons.Pencil
-                    Action.Network, Action.PageSend, Action.PageUpload, Action.PagePay, Action.PageScript -> Icons.Globe
+
+                    Action.Network,
+                    Action.PageSend, Action.PageUpload, Action.PagePay, Action.PageScript, Action.PageAnswer,
+                    -> Icons.Globe
+
                     Action.Phone -> Icons.Phone
+
                     Action.Setup -> Icons.Sliders
+
                     null -> Icons.Plug
                 }
             }

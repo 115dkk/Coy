@@ -1394,6 +1394,10 @@
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
+    <string name="page_answer">回答网页提出的问题</string>
+    <string name="page_asks">网页提出了以下问题，代理即将表示同意。</string>
+    <string name="page_is_shared">代理即将从您共享的标签页发送以下内容。</string>
+    <string name="page_is_shared_pays">代理即将在您共享的标签页中付款。</string>
     <string name="page_pay">在浏览器中付款</string>
     <string name="page_script">在浏览器中运行脚本</string>
     <string name="page_send">在浏览器中发送</string>
