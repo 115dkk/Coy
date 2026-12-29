@@ -19,10 +19,10 @@ use net::failed_load::{self, FailedLoad, Fault, Reason};
 use servo::{
     ClipboardAction, ClipboardDelegate, CompositionEvent, CompositionState, ContextMenu, ContextMenuAction, ContextMenuItem, CreateNewWebViewRequest, Cursor,
     DeviceIntRect, DeviceIntSize, DevicePoint, EmbedderControl, EmbedderControlId, EventLoopWaker, FilePicker, FilterPattern, Image, ImeEvent, InputEvent,
-    JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, NavigationRequest, Opts,
-    PixelFormat, Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup, Servo, ServoBuilder, SimpleDialog,
-    SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
-    WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
+    InputEventId, InputEventResult, JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent,
+    MouseMoveEvent, NavigationRequest, Opts, PixelFormat, Preferences, RenderingContext, SelectElement, SelectElementOption, SelectElementOptionOrOptgroup,
+    Servo, ServoBuilder, SimpleDialog, SoftwareRenderingContext, StringRequest, TraversalId, UserContentManager, UserScript, WebResourceLoad,
+    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WebViewId, WebViewPoint, WheelDelta, WheelEvent, WheelMode,
 };
 use url::Url;
 
@@ -361,7 +361,7 @@ impl ServoPage {
     }
 
     fn compose(&self, state: CompositionState, data: String) {
-        self.view.notify_input_event(InputEvent::Ime(ImeEvent::Composition(CompositionEvent { state, data })));
+        self.sends(InputEvent::Ime(ImeEvent::Composition(CompositionEvent { state, data })));
     }
 
     fn key(&self, state: KeyState, key: &str, text: Option<String>, held: u8) {
@@ -379,7 +379,11 @@ impl ServoPage {
         for (bit, modifier) in [(CONTROL, Modifiers::CONTROL), (ALT, Modifiers::ALT), (SHIFT, Modifiers::SHIFT), (META, Modifiers::META)] {
             event.event.modifiers.set(modifier, held & bit != 0);
         }
-        self.view.notify_input_event(InputEvent::Keyboard(event));
+        self.sends(InputEvent::Keyboard(event));
+    }
+
+    fn sends(&self, event: InputEvent) {
+        self.seen.unhandled.set(Some(self.view.notify_input_event(event)));
     }
 }
 
@@ -512,7 +516,11 @@ impl Page for ServoPage {
             }
             Wire::Resize { .. } | Wire::Ping { .. } | Wire::DialogEdit { .. } => return,
         };
-        self.view.notify_input_event(event);
+        self.sends(event);
+    }
+
+    fn settled(&self) -> bool {
+        self.seen.unhandled.get().is_none()
     }
 
     fn visible(&mut self, on: bool) {
@@ -535,7 +543,7 @@ impl Page for ServoPage {
         pasted.retain(|(at, _)| at.elapsed() < PASTES);
         pasted.push_back((Instant::now(), text));
         drop(pasted);
-        self.view.notify_input_event(InputEvent::EditingAction(ClipboardAction::Paste));
+        self.sends(InputEvent::EditingAction(ClipboardAction::Paste));
     }
 
     fn answer(&mut self, id: u64, accept: bool, text: Option<String>) {
@@ -735,6 +743,9 @@ struct Seen {
     left: RefCell<Vec<Left>>,
     /// The field that takes text.
     field: Cell<Option<EmbedderControlId>>,
+    /// The last event that the page was sent, until Servo says that it was handled. Servo handles them in order, and may drop a movement of the
+    /// pointer that another follows.
+    unhandled: Cell<Option<InputEventId>>,
     /// What a person has pasted, each for the one time Servo asks for it.
     pasted: RefCell<VecDeque<(Instant, String)>>,
     windows: RefCell<Vec<(WebView, Rc<NewWindow>)>>,
@@ -768,6 +779,7 @@ impl Seen {
         self.scroll.borrow_mut().starts_over();
         self.asked.take();
         self.begun.take();
+        self.unhandled.set(None);
         self.pasted.take();
         self.windows.take();
         for (number, ..) in self.dialogs.take() {
@@ -878,6 +890,12 @@ impl Seen {
 impl WebViewDelegate for Seen {
     fn notify_new_frame_ready(&self, _: WebView) {
         self.ready.set(true);
+    }
+
+    fn notify_input_event_handled(&self, _: WebView, event: InputEventId, _: InputEventResult) {
+        if self.unhandled.get() == Some(event) {
+            self.unhandled.set(None);
+        }
     }
 
     fn notify_animating_changed(&self, _: WebView, moves: bool) {

@@ -1,5 +1,5 @@
 //! Pages without an engine.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -161,6 +161,8 @@ impl Engine for StandIn {
             #[cfg(test)]
             input: self.input.clone(),
             tell,
+            touched: None,
+            early: Cell::default(),
             history: Vec::new(),
             at: 0,
             size: Size { width: 1, height: 1, scale: 1. },
@@ -238,6 +240,10 @@ struct State {
     answer: String,
     dirty: bool,
     visible: bool,
+    /// When the last event came.
+    touched: Option<Instant>,
+    /// How many questions the page at `/arriving` could not answer yet.
+    early: Cell<u8>,
 }
 
 impl Page for Sheet {
@@ -249,10 +255,19 @@ impl Page for Sheet {
             return;
         }
         let value = match req["do"].as_str() {
+            // Its first questions come while there is no document yet.
+            Some(_) if state.history[state.at].path() == "/arriving" && state.early.get() < 3 => {
+                state.early.set(state.early.get() + 1);
+                return state.tell.told(id, Err("no document".into()));
+            }
             Some("snapshot") => json!({"snapshotId":"s1","payload":{"elements":[{"ref":"e1"}]},"revision":1,"warnings":[]}),
             Some("mint") => json!({"count":1,"matches":[{"ref":"e1","role":"button","name":"Next"}]}),
             Some("revision") => json!({"revision":1,"observation":"one"}),
             Some("quiet") if !state.visible => json!({"render":0,"observation":"still"}),
+            Some("call") if req["name"] == "ref-point-probe" => {
+                let moves = state.history[state.at].path() == "/moving";
+                json!({"x":if moves { id * 10 } else { 5 },"y":8})
+            }
             Some("masks") if state.history[state.at].path() == "/no-masks" => json!(null),
             Some("masks") if state.history[state.at].path() == "/moving" => {
                 json!({"rects":[
@@ -323,7 +338,18 @@ impl Page for Sheet {
         if let Some(sink) = &self.0.borrow().input {
             let _ = sink.send(event.clone());
         }
-        self.0.borrow_mut().input(event);
+        let mut state = self.0.borrow_mut();
+        state.touched = Some(Instant::now());
+        state.input(event);
+    }
+    /// The page at `/slow` takes a while for each event, and the one at `/stuck` never gets to it.
+    fn settled(&self) -> bool {
+        let state = self.0.borrow();
+        state.touched.is_none_or(|at| match state.history[state.at].path() {
+            "/slow" => at.elapsed() >= LOAD,
+            "/stuck" => false,
+            _ => true,
+        })
     }
     fn visible(&mut self, on: bool) {
         self.0.borrow_mut().visible = on;

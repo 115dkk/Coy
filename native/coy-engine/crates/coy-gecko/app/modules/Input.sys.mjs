@@ -160,7 +160,7 @@ export class Input {
     }
   }
 
-  pointer({ kind, x, y, button = 0, clicks, modifiers: bits, agent }) {
+  pointer({ kind, x, y, button = 0, clicks, modifiers: bits, agent, number }) {
     if (kind === 'down') {
       if (!this.focused) this.focus(true);
       if (!agent) watchCopy(this.page);
@@ -176,7 +176,8 @@ export class Input {
     // APZ hits the surface of an out-of-process frame. Synchronous dispatch
     // would send the event to the iframe element in its parent instead.
     const options = { isAsyncEnabled: true };
-    win.synthesizeMouseEvent(`mouse${kind}`, x, y, event, options);
+    const { page } = this;
+    win.synthesizeMouseEvent(`mouse${kind}`, x, y, event, options, number ? () => page.send('handled', { number }) : undefined);
     if (button === 2 && kind === (Services.appinfo.OS === 'WINNT' ? 'up' : 'down')) {
       win.synthesizeMouseEvent('contextmenu', x, y, { ...event, clickCount: 0 }, options);
     }

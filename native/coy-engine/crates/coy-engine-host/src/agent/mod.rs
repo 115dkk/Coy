@@ -46,6 +46,8 @@ pub const SERVES: &[&str] = &[
 pub const SIZE: Size = Size { width: 1280, height: 800, scale: 1. };
 const TICK: Duration = Duration::from_millis(20);
 const LIMIT: Duration = Duration::from_secs(10);
+/// How long a page may take to handle an event before the agent goes on without it. A page that has gone on to another handles it no more.
+const HANDLED: Duration = Duration::from_secs(1);
 type Reply = Result<Value, Refusal>;
 type Progress = Result<Option<Value>, Refusal>;
 
@@ -434,6 +436,10 @@ impl Agent {
             return Ok(Some(w.batch.result("userInput", w.start)));
         }
         if input && w.batch.done(&w.p) && self.dialogs.is_empty() && !v.blocked && self.facts["fault"].is_null() {
+            if w.batch.waits(v.page, now) {
+                w.next = now + input::BEAT;
+                return Ok(None);
+            }
             return Ok(Some(w.batch.result("completed", w.start)));
         }
         if v.blocked {
@@ -469,7 +475,7 @@ impl Agent {
                     _ => {}
                 }
             }
-            return Err(Refusal::failed("the page did not answer in time"));
+            return Err(Refusal::failed(w.wait.why.take().unwrap_or_else(|| "the page did not answer in time".into())));
         }
         if answer.is_none() && now < w.next {
             return Ok(None);
@@ -485,12 +491,17 @@ impl Agent {
         }
         let answer = if let Some(answer) = answer {
             w.waiting = None;
-            if w.sent_in != self.facts["documentId"] && !matches!(w.method.as_str(), "page/eval" | "ref/call") {
-                if matches!(w.method.as_str(), "page/domQuiet" | "page/renderCheckpoint" | "page/navigate") {
-                    w.wait.sample = None;
-                    w.next = now + TICK;
-                    return Ok(None);
-                }
+            let replaced = w.sent_in != self.facts["documentId"];
+            let waits = matches!(w.method.as_str(), "page/domQuiet" | "page/renderCheckpoint" | "page/navigate");
+            // The document gave way to the next one in between, of which the engine may not have told yet. Who only looks, looks again.
+            let looks = waits || matches!(w.method.as_str(), "snapshot" | "revision" | "page/read");
+            if looks && (replaced || (answer.is_err() && (waits || now.duration_since(w.start) < HANDLED))) {
+                w.wait.why = answer.err();
+                w.wait.sample = None;
+                w.next = now + TICK;
+                return Ok(None);
+            }
+            if replaced && !matches!(w.method.as_str(), "page/eval" | "ref/call") {
                 return Err(Refusal::failed("the document changed before the page answered"));
             }
             let text = answer.map_err(Refusal::failed)?;
@@ -522,7 +533,11 @@ impl Agent {
             "input/batch" => self.input(w, v, answer),
             "screenshot" => self.picture(w, v, answer),
             _ => {
-                if let Some(answer) = answer {
+                if let Some(mut answer) = answer {
+                    if w.method == "ref/call" && !w.wait.rests(&w.p, &mut answer) {
+                        w.next = now + TICK;
+                        return Ok(None);
+                    }
                     let result = script::answer(&w.method, &w.p, answer, &mut self.snapshot, &self.facts["documentId"])?;
                     return Ok(Some(result));
                 }

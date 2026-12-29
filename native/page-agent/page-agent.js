@@ -995,6 +995,10 @@
   function center(el) {
     if (reveal) reveal(el, { block: 'center', inline: 'center', behavior: 'instant' });
   }
+  /** Into view, with the frames that it is in. */
+  function bring(el) {
+    for (let node = el; node; node = frameOf(node.ownerDocument)) center(node);
+  }
   function edited(el, text) {
     const event =
       text != null && InputEvent
@@ -1137,7 +1141,14 @@
     }
     return hit;
   }
+  /** The page stays where it is as long as the element can be pressed there. */
   function point(el) {
+    const found = pointNow(el);
+    if (found.error !== 'covered') return found;
+    bring(el);
+    return pointNow(el);
+  }
+  function pointNow(el) {
     if (disabled(el)) return { error: 'disabled' };
     const candidates = [el];
     if (el.labels) for (let i = 0; i < el.labels.length; i++) push(candidates, el.labels[i]);
@@ -1678,6 +1689,7 @@
       case 'scroll-within-ref':
         return scrollBy(el, args[0], args[1]);
       case 'ref-rect': {
+        bring(el);
         const { x, y, width, height } = geometry(el);
         return width && height && visible(el, false) ? { x, y, width, height } : { error: 'not-visible' };
       }

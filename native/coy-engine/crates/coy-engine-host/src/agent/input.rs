@@ -4,33 +4,113 @@ use crate::keys::{self, ALT, CONTROL, META, SHIFT};
 use coy_frame_channel::InputEvent::{self, *};
 use std::collections::VecDeque;
 
+/// Between two events at the least.
+pub(super) const BEAT: Duration = Duration::from_millis(4);
+
 #[derive(Default)]
 pub(super) struct Batch {
     events: VecDeque<InputEvent>,
     releases: Vec<InputEvent>,
     guard: Option<Value>,
+    sent: Option<Instant>,
     delay: u64,
     completed: usize,
     keys: u32,
     mouse: u32,
 }
 
+/// The bits of the modifiers that the runner names, in the words that it takes from a model as well.
+fn modifier(name: &str) -> Option<u8> {
+    Some(match name.trim_matches(' ').to_ascii_lowercase().as_str() {
+        "shift" => SHIFT,
+        "alt" | "option" => ALT,
+        "meta" | "command" | "cmd" => META,
+        "control" | "ctrl" => CONTROL,
+        // The shortcut key of the computer that the page is on.
+        "controlormeta" => SHORTCUT,
+        _ => return None,
+    })
+}
+const SHORTCUT: u8 = if cfg!(target_os = "macos") { META } else { CONTROL };
+
 fn modifiers(step: &Value) -> Result<u8, Refusal> {
-    let mut bits = 0;
     if step["modifiers"].is_null() {
         return Ok(0);
     }
-    for name in step["modifiers"].as_array().ok_or_else(|| Refusal::invalid("expected modifiers"))? {
-        bits |= match keys::name(name.as_str().unwrap_or_default()) {
-            "Shift" => SHIFT,
-            "Alt" => ALT,
-            "Meta" | "meta" | "command" => META,
-            "Control" => CONTROL,
-            _ => return Err(Refusal::invalid("unknown modifier")),
-        };
-    }
-    Ok(bits)
+    let names = step["modifiers"].as_array().ok_or_else(|| Refusal::invalid("expected modifiers"))?;
+    names.iter().try_fold(0, |bits, name| Ok(bits | name.as_str().and_then(modifier).ok_or_else(|| Refusal::invalid("unknown modifier"))?))
 }
+
+/// What a model may press: one character, or a key by its name, behind the modifiers that are held (`Control+Shift+p`, `Enter`, `+`). The core reads
+/// the same name to ask the person before Enter and Space, and strips what JavaScript calls white space. No more than that may be stripped here.
+fn chord(raw: &str) -> Result<(String, u8), Refusal> {
+    let unknown = || {
+        Refusal::invalid(format!(
+            "unsupported key {raw:?}; use a character, F1 to F24, or one of {}, with Control, Alt, Shift or Meta before it (Control+a)",
+            NAMED.join(", ")
+        ))
+    };
+    let raw = if raw == " " { "Space" } else { raw.trim_matches(' ') };
+    let (held, key) = match raw.strip_suffix('+') {
+        Some(held) => (held.strip_suffix('+').unwrap_or(held), "+"),
+        None => raw.rsplit_once('+').unwrap_or(("", raw)),
+    };
+    let mut bits = 0;
+    for name in held.split('+').filter(|name| !name.trim_matches(' ').is_empty()) {
+        bits |= modifier(name).ok_or_else(unknown)?;
+    }
+    let key = key.trim_matches(' ');
+    let mut letters = key.chars();
+    if let (Some(letter), None) = (letters.next(), letters.next())
+        && !letter.is_control()
+    {
+        // As on a keyboard: a letter with Shift is its capital, and `Control+A` names the key and no Shift. Which sign another key has with Shift
+        // depends on the keyboard.
+        let letter = match bits {
+            0 => letter.into(),
+            held if held & SHIFT != 0 => letter.to_uppercase().collect(),
+            _ => letter.to_lowercase().collect(),
+        };
+        return Ok((letter, bits));
+    }
+    let lower = key.to_ascii_lowercase();
+    let known = NAMED.iter().find(|name| name.eq_ignore_ascii_case(key)).copied().or(match lower.as_str() {
+        "return" | "numpadenter" => Some("Enter"),
+        "spacebar" => Some("Space"),
+        "esc" => Some("Escape"),
+        "up" => Some("ArrowUp"),
+        "down" => Some("ArrowDown"),
+        "left" => Some("ArrowLeft"),
+        "right" => Some("ArrowRight"),
+        _ => None,
+    });
+    match known {
+        Some("Space") => Ok((" ".into(), bits)),
+        Some(name) => Ok((name.into(), bits)),
+        None => {
+            let name = keys::name(&lower);
+            if name.starts_with('F') && name != lower { Ok((name.into(), bits)) } else { Err(unknown()) }
+        }
+    }
+}
+const NAMED: [&str; 15] = [
+    "Enter",
+    "Tab",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "Insert",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
+    "Space",
+];
+
 fn coord(v: &Value) -> Result<f32, Refusal> {
     v.as_f64().filter(|x| x.abs() <= 1e8).map(|x| x as f32).ok_or_else(|| Refusal::invalid("expected a coordinate"))
 }
@@ -60,6 +140,10 @@ impl Batch {
             page.input(event);
         }
         tell.sending(false);
+    }
+    /// The page has yet to handle the last event.
+    pub(super) fn waits(&self, page: &impl Page, now: Instant) -> bool {
+        self.sent.is_some_and(|at| now.duration_since(at) < HANDLED) && !page.settled()
     }
     pub fn done(&self, p: &Value) -> bool {
         self.completed > 0 && p["steps"].as_array().is_some_and(|steps| steps.len() == self.completed)
@@ -115,8 +199,9 @@ impl Batch {
                 if !(1..=10000).contains(&count) {
                     return Err(Refusal::invalid("invalid repeat count"));
                 }
+                let (key, held) = chord(step["key"].as_str().unwrap_or_default())?;
                 for _ in 0..count {
-                    self.key(step["key"].as_str().unwrap_or_default(), bits)?;
+                    self.key(&key, bits | held)?;
                 }
             }
             Some("pointer") => {
@@ -195,6 +280,10 @@ impl Agent {
             && !approaching
             && !matches!(b.events.front(), Some(KeyDown { .. }))
         {
+            if answer.is_none() && b.waits(v.page, Instant::now()) {
+                w.next = Instant::now() + BEAT;
+                return Ok(None);
+            }
             let step = &steps[b.completed];
             if let Some(answer) = answer {
                 let same = |key: &str| answer["ok"][key].as_f64().zip(step[key].as_f64()).is_some_and(|(a, b)| (a - b).abs() < 0.5);
@@ -208,10 +297,10 @@ impl Agent {
                 return self.ask(w, v, probe);
             }
         }
-        let mut delay = 4;
+        let mut delay = BEAT;
         if let Some(event) = b.events.pop_front() {
             if matches!(event, KeyUp { .. }) {
-                delay = b.delay.clamp(4, 10000);
+                delay = Duration::from_millis(b.delay.min(10000)).max(BEAT);
             }
             if matches!(event, KeyDown { .. } | KeyUp { .. } | ImeCommit { .. }) {
                 b.keys += 1;
@@ -223,11 +312,12 @@ impl Agent {
             v.tell.sending(true);
             v.page.input(event);
             v.tell.sending(false);
+            b.sent = Some(Instant::now());
         }
         if b.events.is_empty() {
             b.completed += 1;
         }
-        w.next = Instant::now() + Duration::from_millis(delay);
+        w.next = Instant::now() + delay;
         Ok(None)
     }
 }

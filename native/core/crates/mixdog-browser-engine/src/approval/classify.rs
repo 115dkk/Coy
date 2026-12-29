@@ -271,12 +271,14 @@ pub fn is_enter_key(raw: &str) -> bool {
     matches!(js_to_lowercase(last).as_str(), "enter" | "return" | "numpadenter")
 }
 
-/// True for a plain Space key (`" "`, `"Space"`, `"Spacebar"`) which activates a focused button/control.
+/// True for the Space key (`" "`, `"Space"`, `"Spacebar"`) which activates a focused button/control, with whatever is held: a button does not
+/// ask about Shift.
 pub fn is_space_key(raw: &str) -> bool {
     if raw == " " {
         return true;
     }
-    matches!(js_to_lowercase(js_trim(raw)).as_str(), "space" | "spacebar")
+    let last = raw.rsplit('+').next().map(js_trim).unwrap_or_default();
+    matches!(js_to_lowercase(last).as_str(), "space" | "spacebar")
 }
 
 /// True when typed text contains a newline (`\n` or `\r`) which dispatches Enter.
@@ -1863,7 +1865,8 @@ mod tests {
         assert!(is_space_key(" "));
         assert!(is_space_key("Space"));
         assert!(is_space_key("spacebar"));
-        assert!(!is_space_key("Shift+Space"));
+        assert!(is_space_key("Shift+Space"));
+        assert!(!is_space_key("Space+a"));
         assert!(!is_space_key("Enter"));
 
         let space_with = |dom: Option<StepDomFacts>| StepFacts { action: "press".into(), key: "Space".into(), dom, ..Default::default() };
