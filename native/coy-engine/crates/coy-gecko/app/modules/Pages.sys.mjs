@@ -309,14 +309,16 @@ class Page {
     this.working = on;
     this.browser.docShellIsActive = this.visible || on;
     if (on && input && !this.restore) {
-      this.restore = { win: Services.focus.activeWindow, focused: this.input.focused };
+      const win = Services.focus.activeWindow;
+      this.restore = { win, page: [...this.owner.pages.values()].find(page => page.win === win), focused: this.input.focused };
       this.input.focus(true);
     } else if ((!on || !input) && this.restore) {
-      const { win, focused } = this.restore;
+      const { win, page, focused } = this.restore;
       this.restore = null;
       const returnTo = Services.focus.activeWindow === this.win && win && win !== this.win && !win.closed;
       if (!focused) this.input.focus(false);
-      if (returnTo) win.focus();
+      if (returnTo && page?.input?.focused) page.input.focus(true);
+      else if (returnTo) win.focus();
     }
     if (!on && !this.visible) this.frames.visible(false);
   }

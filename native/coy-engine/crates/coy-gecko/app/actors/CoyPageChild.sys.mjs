@@ -233,6 +233,7 @@ export class CoyPageChild extends JSWindowActorChild {
       }
       return name === 'share' ? true : this.agent(data.text);
     }
+    if (name === 'focused') return this.document.hasFocus();
     if (name === 'gesture') return this.document.hasValidTransientUserGestureActivation && this.document.hasFocus();
     if (name !== 'scrollTo' || !this.top) return;
     const win = this.contentWindow;
