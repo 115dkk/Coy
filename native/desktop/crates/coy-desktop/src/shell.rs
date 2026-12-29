@@ -38,6 +38,7 @@ use crate::network;
 use crate::notices;
 use crate::notifications;
 use crate::outbox::Outbox;
+use crate::own_browsers::{self, OwnBrowsers};
 use crate::prefs::Prefs;
 use crate::program::{Listing, Program, Told};
 use crate::project::{self, Chosen, Folders, Place, Start};
@@ -51,6 +52,7 @@ use crate::task_folder::{chip, rules::works_in};
 use crate::theme::{self, AppTheme};
 use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
+use crate::widgets;
 use crate::windows;
 use crate::wizard::{WizardEvent, WizardView};
 use crate::workbench::side::{BAND, band_button};
@@ -248,10 +250,14 @@ impl Shell {
         subscriptions.extend(follows);
         let (automations, follows) = Self::follow_automations(window, cx);
         subscriptions.extend(follows);
+        // What stands over the message field goes by both.
+        let (own, agents) = (OwnBrowsers::shared(cx), workbench::page::agents::Agents::shared(cx));
         subscriptions.extend([
             appearance,
             front,
             cx.subscribe_in(&program, window, |shell, _, told: &Told, window, cx| shell.hear(told, window, cx)),
+            cx.observe(&own, |_, _, cx| cx.notify()),
+            cx.observe(&agents, |_, _, cx| cx.notify()),
             cx.observe_self(Self::tell_screen),
             cx.observe_window_bounds(window, |shell, window, _| shell.stood = Some(window.inner_window_bounds().into())),
             cx.on_release(Self::go),
@@ -505,7 +511,7 @@ impl Shell {
     }
 
     /// Shows the open conversation, whose composer gets the keys back from Settings or the automations.
-    fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn show_conversation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let composer = self.tabs.get(self.active).filter(|_| self.page != Page::Sessions).map(|tab| tab.composer.clone());
         self.show_page(Page::Sessions, cx);
         if let Some(composer) = composer {
@@ -1927,7 +1933,10 @@ impl Shell {
         let strings = cx.global::<I18n>().0;
         let can_answer = self.may_answer(approval);
         let plate = approval::plate(&strings, approval);
-        let buttons = approval::choices(&strings, approval).into_iter().enumerate().map(|(index, choice)| {
+        // A tab of the person's own browser cannot be brought here.
+        let elsewhere = |act: &Act| matches!(act, Act::Open(tab) if own_browsers::has(tab, cx));
+        let choices: Vec<_> = approval::choices(&strings, approval).into_iter().filter(|choice| !elsewhere(&choice.act)).collect();
+        let buttons = choices.into_iter().enumerate().map(|(index, choice)| {
             let approval = approval.clone();
             let act = choice.act.clone();
             div()
@@ -1959,21 +1968,7 @@ impl Shell {
                 .child(choice.label)
         });
         let preview = approval::preview(approval);
-        v_flex()
-            .w_full()
-            .p(px(16.))
-            .gap(px(12.))
-            .rounded(app.radius_xl)
-            .border_1()
-            .border_color(app.border_muted)
-            .bg(app.popup_bg)
-            .shadow(vec![
-                BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(12.)), blur_radius: px(28.), spread_radius: px(0.), inset: false },
-                BoxShadow { color: hsla(0., 0., 0., 0.16), offset: point(px(0.), px(2.)), blur_radius: px(6.), spread_radius: px(0.), inset: false },
-            ])
-            .text_size(app.font_ui)
-            .line_height(app.line_ui)
-            .text_color(app.text)
+        widgets::asking_card(app)
             .child(div().text_size(app.font_body).line_height(px(22.)).font_weight(fonts::TITLE).child(approval::title(&strings, approval)))
             .child(div().text_color(app.text_muted).child(approval::text(&strings, approval)))
             .when(plate.is_some() || preview.is_some(), |card| {
@@ -2035,6 +2030,8 @@ impl Shell {
         });
         // One thing is asked at a time.
         let command = tab.thread_id.as_deref().filter(|_| approval.is_none()).and_then(|thread| self.command_card(thread)).cloned();
+        let offer = own_browsers::offer(tab.thread_id.as_deref(), app, cx).filter(|_| approval.is_none() && command.is_none());
+        let own_tabs = tab.thread_id.as_deref().map(|thread| own_browsers::shared_tabs(thread, app, cx)).unwrap_or_default();
         let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
         let automation = tab.thread_id.as_deref().and_then(|thread| self.automation_line(thread, app, cx));
         let gone = tab.thread_id.as_deref().and_then(|thread| self.gone_band(thread, app, cx));
@@ -2083,11 +2080,13 @@ impl Shell {
                             }))
                         })
                         .children(command.map(|card| div().pt(px(8.)).child(card)))
+                        .children(offer.map(|card| div().pt(px(8.)).child(card)))
                         // Nothing waits for it, so what does stands above it.
                         .child(tab.composer.read(cx).folder_card().clone())
                         .children(undo)
                         .children(automation)
                         .children(gone)
+                        .children(own_tabs)
                         .child(tab.composer.clone()),
                 ),
             )

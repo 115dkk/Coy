@@ -8,15 +8,10 @@
 // before something is sent. The site is behind a proxy of this script. Only the far end of the connection to the model is a fixture. It takes no
 // window and no display.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { connect } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { withCore } from './bundle-core.mjs';
+import { listens, scriptedAgent } from './lib/scripted-agent.mjs';
 
 const { values } = parseArgs({ options: { bundle: { type: 'string' }, only: { type: 'string' } } });
 assert(values.bundle, 'usage: node scripts/check-bundle-agent.mjs --bundle <dir> [--only here|web]');
@@ -104,18 +99,6 @@ const steps = (origin) => [
   ['close_tab', { all: true }, /./],
 ];
 
-// Mutations require UUIDv7. Keep the random tail and variant, replacing the timestamp and version.
-function opId() {
-  const ms = Date.now().toString(16).padStart(12, '0');
-  return `${ms.slice(0, 8)}-${ms.slice(8)}-7${randomUUID().slice(15)}`;
-}
-
-async function listens(handler) {
-  const server = createServer(handler).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return server;
-}
-
 const HOST = 'agent.example.com';
 const site = await listens((request, response) => {
   // A proxy is asked with the whole address.
@@ -136,105 +119,11 @@ site.on('connect', (request, socket, first) => {
   socket.on('error', () => inside.destroy());
 });
 
-const { promise: failed, reject: fail } = Promise.withResolvers();
-failed.catch(() => {});
+const agent = await scriptedAgent();
 
-const words = (content) =>
-  typeof content === 'string' ? content : content.map((part) => part.text ?? `[${part.type}]`).join('\n');
-
-/** By the prompt of its turn: what the agent does, and what came back of each step. */
-const turns = new Map();
-const model = await listens(async (request, response) => {
-  try {
-    let text = '';
-    for await (const chunk of request) text += chunk;
-    if (request.method !== 'POST') return response.end(JSON.stringify({ data: [{ id: 'fixture' }] }));
-    const { messages } = JSON.parse(text);
-    const asked = messages.filter(({ role }) => role === 'user').map(({ content }) => words(content));
-    const { todo, answers } = [...turns].find(([prompt]) => asked.some((said) => said.includes(prompt)))[1];
-    const done = messages.filter(({ role }) => role === 'tool');
-    const last = messages.at(-1);
-    // A picture comes in a message of its own after the answer.
-    if (done.length)
-      answers[done.length - 1] = words(done.at(-1).content) + (last.role === 'user' ? words(last.content) : '');
-    const [action, input] = todo[done.length] ?? [];
-    // The browser is one of the tools that a model gets on demand.
-    const call = action && {
-      name: 'call_tool',
-      arguments: JSON.stringify({ name: 'browser', arguments: { action, input } }),
-    };
-    const delta = call
-      ? { tool_calls: [{ index: 0, id: `call_${done.length}`, type: 'function', function: call }] }
-      : { content: 'Done.' };
-    response.writeHead(200, { 'content-type': 'text/event-stream' });
-    for (const choice of [
-      { delta: { role: 'assistant', ...delta }, finish_reason: null },
-      { delta: {}, finish_reason: call ? 'tool_calls' : 'stop' },
-    ])
-      response.write(`data: ${JSON.stringify({ model: 'fixture', choices: [{ index: 0, ...choice }] })}\n\n`);
-    response.end('data: [DONE]\n\n');
-  } catch (error) {
-    response.writeHead(400).end();
-    fail(error);
-  }
-});
-
-const project = mkdtempSync(join(tmpdir(), 'coy-agent-page-'));
-
-async function use({ call, hears, answer, signal }, provider, name, origin) {
-  const began = Date.now();
-  const ask = async (method, params) => {
-    const { result, error } = await call(method, params);
-    assert(!error, `${method}: ${JSON.stringify(error)}`);
-    return result;
-  };
-  if (!provider.id) {
-    const input = {
-      schemaVersion: 2,
-      name: 'Local',
-      protocol: 'openai-chat',
-      baseURL: `http://127.0.0.1:${model.address().port}/v1`,
-      auth: 'none',
-      modelOverrides: { fixture: { manual: true } },
-    };
-    Object.assign(provider, await ask('account/saveCustomProvider', { opId: opId(), input }));
-    const defaultRoute = { provider: provider.id, model: 'fixture' };
-    await ask('config/completeOnboarding', { opId: opId(), payload: { defaultRoute } });
-  }
-  const { thread } = await ask('thread/start', {
-    opId: opId(),
-    kind: 'task',
-    projectPath: project,
-    draft: { projectPath: project },
-    session: { toolProfile: 'interactive' },
-  });
-  await ask('thread/resume', { threadId: thread.id, window: { lastItems: 512 } });
-  /** What the person was asked about, and allowed once. */
-  const allowed = [];
-  const ended = hears(({ id, method, params }) => {
-    if (method === 'item/browser/requestApproval') {
-      allowed.push(params.action);
-      answer(id, { approved: true });
-    }
-    return method === 'turn/completed' && params.threadId === thread.id && params.turn;
-  });
-  const [prompt, at] = [`Use the page ${name}.`, Date.now()];
-  const [todo, answers] = [steps(origin), []];
-  turns.set(prompt, { todo, answers });
-  const options = { displayText: prompt, submittedAt: at, clientSubmissionId: `coy-desktop-${at}` };
-  await ask('turn/start', { opId: opId(), threadId: thread.id, input: { prompt, options } });
-  const late = new Promise((_, reject) => {
-    const end = () => reject(new Error(`no end after ${answers.length} steps: ${answers.at(-1)}`));
-    signal.addEventListener('abort', end, { once: true });
-  });
-  const turn = await Promise.race([ended, failed, late]);
-  assert.equal(turn.status, 'completed', JSON.stringify(turn.error));
-  const wrong = todo.flatMap(([action, input, expected], step) => {
-    const got = answers[step] ?? 'nothing';
-    if (expected.test(got) && (!got.startsWith('Error') || expected.source.startsWith('^Error'))) return [];
-    return [`${action} ${JSON.stringify(input)}\n  expected ${expected}, got: ${got.slice(0, 1500)}`];
-  });
-  assert.equal(wrong.length, 0, `${name}: ${wrong.length} of ${todo.length} steps failed\n${wrong.join('\n')}`);
+async function use(core, name, origin) {
+  const [began, todo] = [Date.now(), steps(origin)];
+  const allowed = await agent.use(core, await agent.begin(core), name, todo);
   // Pages of this computer are free. On the web the model's script waits for the person.
   assert.deepEqual([...new Set(allowed)], name === 'here' ? [] : ['evaluate'], `asked about ${allowed}`);
   return `${name}: ${todo.length} steps, ${((Date.now() - began) / 1000).toFixed(1)} s`;
@@ -253,15 +142,13 @@ try {
   const wanted = places.filter(([name]) => !values.only || name === values.only);
   assert(wanted.length, `unknown: ${values.only}`);
   const said = await withCore({ bundle: values.bundle, engine: 'coy-engine', seconds: 240, env }, async (core) => {
-    const [provider, results] = [{}, []];
-    for (const [name, origin] of wanted) results.push(await use(core, provider, name, origin));
+    const results = [];
+    for (const [name, origin] of wanted) results.push(await use(core, name, origin));
     return results;
   });
   console.log(`agent OK with the packed engine: ${said.join('; ')}`);
 } finally {
-  for (const server of [site, model]) {
-    server.closeAllConnections();
-    server.close();
-  }
-  rmSync(project, { recursive: true, force: true, maxRetries: 5 });
+  site.closeAllConnections();
+  site.close();
+  agent.close();
 }

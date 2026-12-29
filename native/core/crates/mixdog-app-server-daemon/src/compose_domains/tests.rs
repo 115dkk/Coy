@@ -412,6 +412,20 @@ const COMPOSED_BY_REAL_CORE: &[(&str, &[&str])] = &[
         &["host/browser/events", "host/browser/page/facts", "host/browser/page/shareEnded", "host/browser/userInput"],
     ),
     (
+        "browser_link::BrowserLink",
+        &[
+            "browser/link/forget",
+            "browser/link/join",
+            "browser/link/list",
+            "browser/link/set",
+            "browser/link/answer",
+            "browser/link/stop",
+            "host/browser/link/opened",
+            "host/browser/link/offer",
+            "host/browser/link/withdraw",
+        ],
+    ),
+    (
         "engine_process::EngineSupervisor",
         &[
             "browser/agentPages/list",

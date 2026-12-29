@@ -23,6 +23,7 @@ use mixdog_app_protocol::ErrorData;
 use mixdog_app_protocol::JsonRpcMessage;
 use mixdog_app_protocol::JsonRpcRequest;
 use mixdog_app_protocol::RequestId;
+use mixdog_app_protocol::v2::browser_link;
 use mixdog_core_api::ConnectionSink;
 use mixdog_core_api::CoreError;
 use mixdog_core_api::Lane;
@@ -72,6 +73,26 @@ const REQUESTS: &[&str] = &[
     "screenshot",
 ];
 
+// These names come from the token table, not from initialize or host/claim.
+fn outside(host: &HostId) -> bool {
+    host.as_str().starts_with(browser_link::HOST_PREFIX)
+}
+
+fn notifications(host: &HostId) -> &'static [&'static str] {
+    if outside(host) {
+        &[
+            "host/browser/link/opened",
+            "host/browser/link/offer",
+            "host/browser/link/withdraw",
+            "host/browser/page/facts",
+            "host/browser/userInput",
+            "host/browser/page/shareEnded",
+        ]
+    } else {
+        &["host/browser/page/facts", "host/browser/events", "host/browser/userInput", "host/browser/page/shareEnded"]
+    }
+}
+
 fn listed(said: &Value, host: &HostId) -> Option<HashSet<String>> {
     if *said != json!({"hostId":host,"serves":said["serves"]}) {
         return None;
@@ -83,14 +104,19 @@ fn listed(said: &Value, host: &HostId) -> Option<HashSet<String>> {
     let mut methods = HashSet::new();
     for name in names {
         let method = name.as_str()?;
-        if method != ENGINE_ATTACH.as_str() && !REQUESTS.contains(&method.strip_prefix("host/browser/")?) {
+        if outside(host) {
+            if !browser_link::REQUESTS.contains(&method) {
+                return None;
+            }
+        } else if method != ENGINE_ATTACH.as_str() && !REQUESTS.contains(&method.strip_prefix("host/browser/")?) {
             return None;
         }
         if !methods.insert(method.to_owned()) {
             return None;
         }
     }
-    methods.contains(ENGINE_ATTACH.as_str()).then_some(methods)
+    let required = if outside(host) { "host/browser/page/share" } else { ENGINE_ATTACH.as_str() };
+    methods.contains(required).then_some(methods)
 }
 
 type Serves = Arc<OnceLock<HashSet<String>>>;
@@ -107,9 +133,10 @@ pub(crate) struct Engine {
 }
 
 /// `params` of its `initialize`. Its `version` is judged as any client's.
-fn greeting(version: &Value) -> Value {
+fn greeting(host: &HostId, version: &Value) -> Value {
+    let name = if outside(host) { "coy-browser" } else { "coy-engine" };
     json!({
-        "clientInfo": { "name": "coy-engine", "version": version, "kind": "cli" },
+        "clientInfo": { "name": name, "version": version, "kind": "cli" },
         "capabilities": { "host": { "browserEngine": { "version": 1, "features": [] } } },
     })
 }
@@ -130,7 +157,7 @@ impl Shared {
         match message {
             JsonRpcMessage::Request(request) => {
                 let said = request.params.as_ref().unwrap_or(&Value::Null);
-                if request.method == INITIALIZE && *said == greeting(&said["clientInfo"]["version"]) {
+                if request.method == INITIALIZE && *said == greeting(&engine.host, &said["clientInfo"]["version"]) {
                     return self.greet(conn, request);
                 }
                 if request.method == CLAIM
@@ -147,15 +174,16 @@ impl Shared {
                 };
             }
             JsonRpcMessage::Notification(told) => {
+                if outside(&engine.host) && super::free_text::refused(super::free_text::Kind::Notification, &told.method, &told.lone_surrogates).is_some() {
+                    return Inbound::Continue;
+                }
                 let said = told.params.unwrap_or_default();
-                if told.method == PAGES.as_str() && said["count"].is_u64() && said == json!({ "count": said["count"] }) {
+                if !outside(&engine.host) && told.method == PAGES.as_str() && said["count"].is_u64() && said == json!({ "count": said["count"] }) {
                     if let Some(domain) = self.core.domain_for(PAGES.as_str()) {
                         let _ = domain.notify(PAGES, said, conn.id);
                     }
-                } else if engine.serves.get().is_some_and(|methods| methods.len() > 1)
-                    && let Some(method) = ["host/browser/page/facts", "host/browser/events", "host/browser/userInput", "host/browser/page/shareEnded"]
-                        .into_iter()
-                        .find(|name| *name == told.method)
+                } else if engine.serves.get().is_some_and(|methods| outside(&engine.host) || methods.len() > 1)
+                    && let Some(&method) = notifications(&engine.host).iter().find(|&&name| name == told.method)
                 {
                     if let Some(domain) = self.core.domain_for(method) {
                         let _ = domain.notify(Method(method), said, conn.id);
@@ -197,10 +225,17 @@ impl Shared {
         } else if let Err(error) = self.lifecycle_gate(method_index()[CLAIM]) {
             self.reject_core(conn, id, &error);
         } else {
-            let _ = engine.serves.set(methods.clone());
+            let first = engine.serves.set(methods.clone()).is_ok();
             // The answer goes first: once the claim stands, the engine may be asked for a page.
             let _ = conn.sink.send_control(response_frame(id, &json!({})));
             self.outgoing.claim(engine.host.clone(), conn, Some(methods), None);
+            // Record the connection before the first offer, even when it follows the claim in the same read.
+            if first
+                && outside(&engine.host)
+                && let Some(domain) = self.core.domain_for("host/browser/link/offer")
+            {
+                let _ = domain.notify(Method("browser/link/claimed"), json!(engine.host), conn.id);
+            }
         }
     }
 
@@ -244,5 +279,25 @@ impl ConnectionSink for Told {
 
     fn open_lane(&self, _: SubscriptionId, _: Arc<dyn LaneRecovery>) -> Result<(Arc<dyn Lane>, LaneRelease), SinkClosed> {
         Err(SinkClosed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_cannot_claim_even_one_extra_method() {
+        let host = HostId::from(format!("{}test", browser_link::HOST_PREFIX));
+        let claim = |methods: &[&str]| listed(&json!({"hostId":host, "serves":methods}), &host);
+        assert!(claim(browser_link::REQUESTS).is_some());
+        assert!(claim(&["host/browser/page/share"]).is_some());
+        assert!(claim(&["host/browser/page/eval"]).is_none());
+        for extra in [ENGINE_ATTACH.as_str(), "host/browser/screenshot", "host/browser/pages/close", "host/browser/page/share"] {
+            assert!(claim(&["host/browser/page/share", extra]).is_none());
+        }
+        assert!(!notifications(&host).contains(&PAGES.as_str()));
+        assert!(!notifications(&host).contains(&"host/browser/events"));
+        assert!(!notifications(&HostId::from("engine")).contains(&"host/browser/link/offer"));
     }
 }

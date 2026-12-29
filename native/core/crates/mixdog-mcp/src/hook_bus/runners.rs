@@ -46,6 +46,7 @@ use super::output::HandlerRun;
 use super::output::MAX_BUFFER_BYTES;
 use super::output::handler_timeout;
 use super::rules::shell_kind;
+use crate::hooks::Dialect;
 use crate::hooks::HookHandler;
 
 /// Variables a user command must not inherit from the host (runtime root, daemon identity,
@@ -53,16 +54,20 @@ use crate::hooks::HookHandler;
 const SCRUBBED_ENV: [&str; 8] =
     ["COY_ROOT", "NODE_ENV", "COY_DAEMON_HOST", "COY_WORKER_MODE", "COY_DAEMON_SPAWNED_FOR", "COY_SUPERVISOR_PID", "COY_SERVER_PID", "ELECTRON_RUN_AS_NODE"];
 
-fn resolve_placeholders(text: &str, project: &str, plugin_data: &str, plugin_root: &str) -> String {
+fn resolve_placeholders(text: &str, dialect: Dialect, project: &str, plugin_data: &str, plugin_root: &str) -> String {
     let mut out = text.to_owned();
-    for (names, value) in [
-        (["CLAUDE_PROJECT_DIR", "COY_PROJECT_DIR"], project),
-        (["CLAUDE_PLUGIN_ROOT", "COY_PLUGIN_ROOT"], plugin_root),
-        (["CLAUDE_PLUGIN_DATA", "COY_PLUGIN_DATA"], plugin_data),
-    ] {
-        for name in names {
-            out = out.replace(&format!("${{{name}}}"), value);
-        }
+    // Codex's own names: in the line of another hook they may be variables of its shell.
+    let of_codex: &[(&str, &str)] = if dialect == Dialect::Codex { &[("PLUGIN_ROOT", plugin_root), ("PLUGIN_DATA", plugin_data)] } else { &[] };
+    let everywhere = [
+        ("CLAUDE_PROJECT_DIR", project),
+        ("COY_PROJECT_DIR", project),
+        ("CLAUDE_PLUGIN_ROOT", plugin_root),
+        ("COY_PLUGIN_ROOT", plugin_root),
+        ("CLAUDE_PLUGIN_DATA", plugin_data),
+        ("COY_PLUGIN_DATA", plugin_data),
+    ];
+    for (name, value) in everywhere.iter().chain(of_codex) {
+        out = out.replace(&format!("${{{name}}}"), value);
     }
     out
 }
@@ -85,7 +90,7 @@ fn spawn_spec(
 ) -> Result<HookCommand, (NotStarted, String)> {
     let raw = &handler.raw;
     let line = raw.get("command").and_then(Value::as_str).ok_or_else(|| (NotStarted::Incomplete("command"), "command handler has no command".into()))?;
-    let expand = |text: &str| resolve_placeholders(text, project, plugin_data, plugin_root);
+    let expand = |text: &str| resolve_placeholders(text, handler.dialect, project, plugin_data, plugin_root);
     if let Some(args) = raw.get("args").and_then(Value::as_array) {
         let args = args.iter().map(|a| expand(&value_to_string(a))).collect();
         return Ok(HookCommand { program: expand(line), args, bin: None });
@@ -97,7 +102,7 @@ fn spawn_spec(
         match shell {
             Ok(Some(shell)) => {
                 let [project, plugin_data, plugin_root] = [project, plugin_data, plugin_root].map(|path| path.replace('\\', "/"));
-                let command = resolve_placeholders(line, &project, &plugin_data, &plugin_root);
+                let command = resolve_placeholders(line, handler.dialect, &project, &plugin_data, &plugin_root);
                 return Ok(HookCommand { program: shell.bash.to_string_lossy().into_owned(), args: vec!["-c".into(), command], bin: Some(shell.bin) });
             }
             Err(error) if raw["shell"] == "bash" => return Err((NotStarted::BashUnavailable, format!("Coy could not prepare its bash: {error}"))),
@@ -276,19 +281,19 @@ mod tests {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Dialect::Coy,
             untrusted: false,
         };
         let spec = |handler: &HookHandler, shell| spawn_spec(handler, r"C:\work", r"C:\data", r"C:\plugin", true, shell);
-        for claude in [false, true] {
-            handler.claude = claude;
+        for dialect in [Dialect::Coy, Dialect::Codex, Dialect::Claude] {
+            handler.dialect = dialect;
             for choice in [None, Some("powershell"), Some("bash")] {
                 handler.raw.as_object_mut().unwrap().remove("shell");
                 if let Some(name) = choice {
                     handler.raw["shell"] = name.into();
                 }
                 let command = spec(&handler, Ok(Some(shell.clone()))).unwrap();
-                if choice == Some("bash") || (claude && choice.is_none()) {
+                if choice == Some("bash") || (dialect == Dialect::Claude && choice.is_none()) {
                     assert_eq!(command.program, shell.bash.to_string_lossy());
                     assert_eq!(command.args, ["-c", "C:/work C:/plugin C:/data"]);
                     assert_eq!(command.bin.as_ref(), Some(&bin));
@@ -319,6 +324,16 @@ mod tests {
     }
 
     #[test]
+    fn codexs_names_for_the_plugins_folders_are_known_in_its_own_plugins_alone() {
+        let line = "${PLUGIN_ROOT}/guard ${PLUGIN_DATA} ${CLAUDE_PLUGIN_ROOT}";
+        let resolved = |dialect| resolve_placeholders(line, dialect, "/work", "/data", "/plugin");
+        assert_eq!(resolved(Dialect::Codex), "/plugin/guard /data /plugin");
+        for dialect in [Dialect::Coy, Dialect::Claude] {
+            assert_eq!(resolved(dialect), "${PLUGIN_ROOT}/guard ${PLUGIN_DATA} /plugin");
+        }
+    }
+
+    #[test]
     fn a_bash_layout_error_reaches_the_hook_log() {
         let handler = HookHandler {
             raw: serde_json::json!({"type": "command", "command": "guard", "shell": "bash"}),
@@ -326,7 +341,7 @@ mod tests {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: true,
+            dialect: Dialect::Claude,
             untrusted: false,
         };
         let (why, error) = spawn_spec(&handler, "", "", "", true, Err("cannot make hard links".into())).unwrap_err();
@@ -402,7 +417,7 @@ mod tests {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Dialect::Coy,
             untrusted: false,
         };
         let run = run_http(&handler, &serde_json::json!({"ok": true}), "PreToolUse").await;
@@ -426,7 +441,7 @@ mod tests {
             plugin_root: None,
             plugin_id: None,
             plugin_data: None,
-            claude: false,
+            dialect: Dialect::Coy,
             untrusted: false,
         };
         let dir = std::env::temp_dir();
@@ -449,8 +464,15 @@ mod tests {
     }
 
     async fn run_hook(runner: &CommandRunner, raw: Value, payload: &Value) -> HandlerRun {
-        let handler =
-            HookHandler { raw, source: std::path::PathBuf::new(), plugin_root: None, plugin_id: None, plugin_data: None, claude: false, untrusted: false };
+        let handler = HookHandler {
+            raw,
+            source: std::path::PathBuf::new(),
+            plugin_root: None,
+            plugin_id: None,
+            plugin_data: None,
+            dialect: Dialect::Coy,
+            untrusted: false,
+        };
         let dir = std::env::temp_dir();
         let ctx = CommandContext { project_dir: &dir, project_exists: true, plugin_data_dir: &dir, payload, event: "Stop", report_detached: None };
         runner.run(&handler, &ctx).await
@@ -539,14 +561,18 @@ impl CommandRunner {
             }
         }
         let Some(cwd) = AbsPath::new(&cwd) else { return HandlerRun::spawn_failed("the hook working directory is not absolute") };
-        let mut set = vec![
+        let mut set = Vec::new();
+        if handler.dialect == Dialect::Codex {
+            set.extend([("PLUGIN_ROOT".to_owned(), plugin_root.clone()), ("PLUGIN_DATA".to_owned(), plugin_data.clone())]);
+        }
+        set.extend([
             ("COY_PROJECT_DIR".to_owned(), project.clone()),
             ("COY_PLUGIN_ROOT".to_owned(), plugin_root.clone()),
             ("COY_PLUGIN_DATA".to_owned(), plugin_data.clone()),
             ("CLAUDE_PROJECT_DIR".to_owned(), project),
             ("CLAUDE_PLUGIN_ROOT".to_owned(), plugin_root),
             ("CLAUDE_PLUGIN_DATA".to_owned(), plugin_data),
-        ];
+        ]);
         if let Some(bin) = bin {
             set.push(shell_path(&bin, std::env::vars_os()));
         }

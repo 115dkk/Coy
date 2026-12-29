@@ -297,6 +297,59 @@
       ],
       "type": "object"
     },
+    "HostBrowserLinkOfferParams": {
+      "properties": {
+        "always": {
+          "default": false,
+          "type": "boolean"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkOpenedParams": {
+      "properties": {
+        "pageId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId",
+        "title",
+        "url"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkWithdrawParams": {
+      "properties": {
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
+      ],
+      "type": "object"
+    },
     "HostBrowserPageFactsParams": {
       "description": "`host/browser/page/facts` (host to core notification).",
       "properties": {
@@ -2424,6 +2477,60 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserEventsParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/link/opened"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkOpenedParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/link/offer"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkOfferParams"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "method": {
+          "enum": [
+            "host/browser/link/withdraw"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkWithdrawParams"
         }
       },
       "required": [

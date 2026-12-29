@@ -37,8 +37,9 @@ Full license texts live in `LICENSES/`:
   downloads Mozilla's own build of it, unchanged, when somebody first wants it.
   Gecko is made by Mozilla and is under the Mozilla Public License 2.0. Its
   source is at
-  <https://github.com/mozilla-firefox/firefox>. Two crates of Servo's are
-  changed (see servo-fonts and servo-net below). The text of the Mozilla Public License is in it.
+  <https://github.com/mozilla-firefox/firefox>. Three crates of Servo's are
+  changed (see servo-fonts, servo-net and servo-script below). The text of the
+  Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
   and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:
   Microsoft's Visual C++ runtime, unchanged and under Microsoft's terms for the
@@ -241,6 +242,24 @@ load connects to (`address_rule.rs`, new; `connector.rs`, `websocket_loader.rs`,
 `lib.rs`), and what is told of a request that was redirected names the address
 that the redirect leads to (`request_interceptor.rs`). The crate's tests are not
 vendored.
+
+### servo-script 0.9.0 — The Servo Project Developers
+
+<https://github.com/servo/servo>
+
+The crate is vendored and compiled into the browser engine (`coy-engine`) as the
+part of Servo that has the pages' elements and runs their scripts. It is under
+the Mozilla Public License 2.0, which each of its files names and which covers
+Coy's changes to it too; the text is `LICENSES/MPL-2.0.txt`. The source of what a
+release contains is this folder at the release's tag:
+
+- `native/coy-engine/vendor/servo-script/`
+
+Statement of changes (listed in `native/coy-engine/vendor/README.md` and marked
+`Coy:` in the source): a cursor in an empty field is not a selection of
+everything, and a placeholder is never painted as selected
+(`dom/html/form_controls/text_input.rs`,
+`dom/html/form_controls/input_type/text_input_widget.rs`).
 
 ### tokio 1.54.1 — Copyright (c) Tokio Contributors
 

@@ -24,6 +24,11 @@ assert(statSync(desktop).isFile(), `missing ${desktop}`);
 // On Windows also what listens for phones (docs/adr/0051).
 for (const name of ['coyd', 'coy', 'coy-askpass', ...(exe ? ['coy-port'] : [])])
   assert(statSync(join(bundle, 'core', `${name}${exe}`)).isFile(), `missing core/${name}${exe}`);
+// The add-on that the core gives to the person's own browsers (docs/adr/0056).
+for (const browser of ['chrome', 'firefox']) {
+  const { version } = JSON.parse(readFileSync(join(bundle, 'core', 'browser-extension', browser, 'manifest.json')));
+  assert.match(version, /^\d+\.\d+\.\d+$/, `the add-on for ${browser} says ${version}`);
+}
 // The licences ask for these beside the program: the crates' notices, and the fonts' licence with their copyright lines.
 for (const name of ['LICENSE', 'NOTICE.md', 'licenses/rust-crates-NOTICE.txt', 'licenses/desktop-fonts-OFL-1.1.txt'])
   assert(statSync(join(bundle, name)).size > 0, `empty ${name}`);

@@ -12,6 +12,7 @@
       "src/**",
       "scripts/**",
       "packages/**",
+      "native/browser-extension/src/**",
       "benchmarks/token-lang/**",
       "!**/vendor",
       "!**/native/mixdog-graph/tests",

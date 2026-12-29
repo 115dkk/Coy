@@ -9,6 +9,8 @@
   const { isArray } = Array;
   const { min, max, round, floor, random } = Math;
   const { isFinite: finite, isInteger } = Number;
+  // Firefox content scripts see the page's window through Xrays, which hide some built-in methods.
+  const realm = options?.isolated ? globalThis : window;
   const {
     String: str,
     RegExp: Pattern,
@@ -20,7 +22,7 @@
     Function: Compile,
     parseFloat: decimal,
     decodeURIComponent: decode,
-  } = window;
+  } = realm;
   const now = performance.now.bind(performance);
   const push = bind(Array.prototype.push);
   const pop = bind(Array.prototype.pop);
@@ -42,7 +44,7 @@
   const test = (pattern, value) => exec(pattern, value) !== null;
   const own = bind(Object.prototype.hasOwnProperty);
   const invoke = Reflect.apply;
-  const then = bind(window.Promise.prototype.then);
+  const then = bind(realm.Promise.prototype.then);
   const add = bind(EventTarget.prototype.addEventListener);
   const remove = bind(EventTarget.prototype.removeEventListener);
   const disconnect = MutationObserver && bind(MutationObserver.prototype.disconnect);
@@ -506,7 +508,8 @@
         }
         end(list);
         drop(watchers, root);
-        if (root.nodeType === 9) drop(pages, root);
+        // A navigated frame can be a dead wrapper in Firefox. WeakMap.delete needs no property access.
+        drop(pages, root);
       }
       kept = here;
     }

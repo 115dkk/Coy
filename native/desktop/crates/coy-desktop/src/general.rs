@@ -25,6 +25,7 @@ use crate::context_settings::ContextSizes;
 use crate::gecko_settings;
 use crate::model_picker::{Models, Names};
 use crate::network::NetworkGroup;
+use crate::own_browsers::{self, OwnBrowsers};
 use crate::prefs::Prefs;
 use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
@@ -89,6 +90,8 @@ impl GeneralPanel {
         standby::follow(cx).into_iter().for_each(Subscription::detach);
         let gecko = Gecko::shared(cx);
         cx.observe(&gecko, |_, _, cx| cx.notify()).detach();
+        let own = OwnBrowsers::shared(cx);
+        cx.observe(&own, |_, _, cx| cx.notify()).detach();
         // The sites that open with Gecko are among them.
         cx.observe_global::<Prefs>(|_, cx| cx.notify()).detach();
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
@@ -201,6 +204,8 @@ impl GeneralPanel {
         self.sizes.update(cx, |sizes, cx| sizes.read(cx));
         self.folders.update(cx, |folders, cx| folders.read(cx));
         self.agents.update(cx, |agents, cx| agents.read(cx));
+        // A browser may have been installed since.
+        OwnBrowsers::shared(cx).update(cx, OwnBrowsers::read_again);
     }
 
     fn clear_site_data(&mut self, cx: &mut Context<Self>) {
@@ -332,6 +337,7 @@ impl Render for GeneralPanel {
             .children(self.shell.clone())
             .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail], &app))
             .children(web)
+            .children(own_browsers::settings(&app, cx))
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(self.sizes.clone())
             .child(widgets::group(t(cx, settings_words::COMPACTION), None, compaction, &app))

@@ -217,6 +217,7 @@ crate::notification_definitions! {
     ThreadRemoteUpdated => "thread/remote/updated" (ThreadSectionParams<bool>) @thread,
     ThreadSetupUiRequestUpdated => "thread/setupUiRequest/updated" (ThreadSectionParams<Option<SetupUiRequest>>) @thread,
     /// The current agent tabs, for local desktops only.
+    BrowserLinkChanged => "browser/link/changed" (crate::v2::browser_link::BrowserLinks) @connection,
     BrowserAgentPagesChanged => "browser/agentPages/changed" (crate::v2::browser_surface::BrowserAgentPages) @connection,
     /// Section `roomView`: a group room log's view while the room runs (`decorateRoomSnapshot`).
     ThreadRoomViewUpdated => "thread/roomView/updated" (ThreadSectionParams<Option<ThreadRoomView>>) @thread,
@@ -440,6 +441,15 @@ pub enum ClientNotification {
     #[serde(rename = "host/browser/events")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/events"))]
     HostBrowserEvents(crate::v2::browser_engine::HostBrowserEventsParams),
+    #[serde(rename = "host/browser/link/opened")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/link/opened"))]
+    HostBrowserLinkOpened(crate::v2::browser_link::HostBrowserLinkOpenedParams),
+    #[serde(rename = "host/browser/link/offer")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/link/offer"))]
+    HostBrowserLinkOffer(crate::v2::browser_link::HostBrowserLinkOfferParams),
+    #[serde(rename = "host/browser/link/withdraw")]
+    #[cfg_attr(feature = "codegen", ts(rename = "host/browser/link/withdraw"))]
+    HostBrowserLinkWithdraw(crate::v2::browser_link::HostBrowserLinkWithdrawParams),
     /// The engine stopped sharing a page that left its site or closed.
     #[serde(rename = "host/browser/page/shareEnded")]
     #[cfg_attr(feature = "codegen", ts(rename = "host/browser/page/shareEnded"))]
@@ -530,6 +540,9 @@ pub static CLIENT_NOTIFICATIONS: &[crate::common::NotificationSpec] = &[
     crate::common::NotificationSpec { method: "host/browser/page", params: "HostBrowserPageParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/frame", params: "HostBrowserFrameParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/events", params: "HostBrowserEventsParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/link/opened", params: "HostBrowserLinkOpenedParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/link/offer", params: "HostBrowserLinkOfferParams", delivery: None },
+    crate::common::NotificationSpec { method: "host/browser/link/withdraw", params: "HostBrowserLinkWithdrawParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/page/shareEnded", params: "HostBrowserPageShareEndedParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/page/facts", params: "HostBrowserPageFactsParams", delivery: None },
     crate::common::NotificationSpec { method: "host/browser/userInput", params: "HostBrowserUserInputParams", delivery: None },

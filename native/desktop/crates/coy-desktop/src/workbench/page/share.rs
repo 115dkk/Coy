@@ -27,7 +27,7 @@ const STOP: &str = "Stop sharing this tab";
 const NO_SESSION: &str = "Start a session to share this tab with it.";
 const SHARED: &str = "Shared with this session";
 const SHARED_ELSEWHERE: &str = "Shared with another session";
-pub(super) const MEANS: &str = "While this tab is on {{site}}, the agent can see it and work in it with your sign-ins.";
+pub(crate) const MEANS: &str = "While this tab is on {{site}}, the agent can see it and work in it with your sign-ins.";
 pub(super) const ENDED: &str = "This tab is no longer shared. Sharing ends when the tab leaves {{site}}.";
 const REFUSED: &str = "This tab could not be shared.";
 const FULL: &str = "A session can have up to 4 shared tabs. Stop sharing another tab first.";
@@ -46,7 +46,7 @@ pub(super) fn site(url: &Url) -> Option<String> {
 }
 
 /// The sentence for a share that the core has refused, or that was over at once.
-fn why_not(error: Option<&ClientError>) -> &'static str {
+pub(crate) fn why_not(error: Option<&ClientError>) -> &'static str {
     let Some(ClientError::Rpc(error)) = error else { return REFUSED };
     match error.data.as_ref().and_then(|data| data["reason"].as_str()) {
         Some("full") => FULL,

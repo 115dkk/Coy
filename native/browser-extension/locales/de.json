@@ -1,0 +1,16 @@
+{
+  "about": "Einen Tab mit einer Sitzung von Coy auf diesem Computer teilen.",
+  "share": "Diesen Tab teilen",
+  "means": "Sobald Sie in Coy zustimmen, kann der Agent diese Seite sehen und mit Ihren Anmeldungen darin arbeiten.",
+  "waits": "Nehmen Sie den Tab in Coy an.",
+  "cancel": "Abbrechen",
+  "shared": "Mit Coy geteilt",
+  "works": "Agent arbeitet",
+  "stop": "Nicht mehr teilen",
+  "cannot": "Diese Seite kann nicht geteilt werden.",
+  "absent": "Starten Sie Coy auf diesem Computer.",
+  "off": "Schalten Sie diesen Browser in Coy unter Einstellungen, Allgemein ein.",
+  "outdated": "Die Versionen von Coy und der Erweiterung passen nicht zusammen. Aktualisieren Sie beide.",
+  "lost": "Der Tab war nicht erreichbar. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
+  "always": "Coy darf diese Website künftig selbst öffnen, auch wenn der Browser geschlossen ist"
+}

@@ -3,6 +3,7 @@
 //! as its own program run on the `coyd` beside it (`handoff`), as this program holds no core.
 
 mod argv;
+mod browser_link;
 mod dispatch;
 mod handoff;
 mod interactive;
@@ -10,6 +11,9 @@ mod interactive;
 fn main() {
     mixdog_rt::set_app_version(env!("CARGO_PKG_VERSION"));
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(code) = browser_link::run(&args) {
+        std::process::exit(code);
+    }
     // A helper's line is its own grammar's, handed on with its words as the OS gave them.
     if args.first().and_then(|word| word.to_str()).is_some_and(|word| mixdog_launch::command::HELPER_SUBCOMMANDS.contains(&word)) {
         std::process::exit(handoff::hand_off(&args, false));

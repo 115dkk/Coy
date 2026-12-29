@@ -65,6 +65,7 @@ pub trait BrowserToolRunner: Send + Sync {
 
 pub struct BrowserEngineService {
     sink: Arc<dyn EngineSink>,
+    links: Option<Arc<crate::browser_link::BrowserLink>>,
     pages: Option<Arc<crate::agent_pages::AgentPages>>,
     claimants: Arc<dyn ClaimantProbe>,
     /// The connection whose notifications the sink holds now.
@@ -79,6 +80,7 @@ impl BrowserEngineService {
             sink,
             claimants,
             pages: None,
+            links: None,
             current: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
             hook: None,
@@ -93,6 +95,11 @@ impl BrowserEngineService {
         if crate::dev_computer::test_hooks_enabled(env) {
             self.hook = Some(runner);
         }
+        self
+    }
+
+    pub(crate) fn with_links(mut self, links: Arc<crate::browser_link::BrowserLink>) -> Self {
+        self.links = Some(links);
         self
     }
 
@@ -140,7 +147,11 @@ impl DomainService for BrowserEngineService {
             if let Some(pages) = &self.pages
                 && let Ok(ended) = serde_json::from_value::<mixdog_app_protocol::v2::browser_engine::HostBrowserPageShareEndedParams>(params)
             {
-                pages.share_ended(from, &ended.page_id);
+                if let Some(links) = &self.links {
+                    links.ended(from, &ended.page_id);
+                } else {
+                    pages.share_ended(from, &ended.page_id);
+                }
             }
             return Admit::Accepted;
         }

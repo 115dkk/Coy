@@ -1434,6 +1434,10 @@ impl ComposedCore {
         &self.real.local_dialer
     }
 
+    pub(crate) async fn start_browser_link(&self) {
+        self.real.browser_link.start().await;
+    }
+
     pub fn page_engine(&self) -> &crate::engine_process::ComposedEngine {
         &self.real.page_engine
     }

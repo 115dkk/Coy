@@ -341,13 +341,38 @@
       ],
       "type": "object"
     },
+    "Browser": {
+      "enum": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "type": "string"
+    },
     "BrowserAgentPage": {
       "properties": {
         "active": {
           "type": "boolean"
         },
+        "browser": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Browser"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "engine": {
-          "$ref": "#/definitions/BrowserSurfaceEngine"
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserSurfaceEngine"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "leadThreadId": {
           "description": "The conversation of the person that `threadId` works for, or is.",
@@ -387,7 +412,6 @@
       },
       "required": [
         "active",
-        "engine",
         "leadThreadId",
         "pageId",
         "tabId",
@@ -409,6 +433,92 @@
       },
       "required": [
         "pages"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkOffer": {
+      "properties": {
+        "always": {
+          "type": "boolean"
+        },
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "offerId": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "always",
+        "browser",
+        "offerId",
+        "origin",
+        "title"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkStatus": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "found": {
+          "type": "boolean"
+        },
+        "joined": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "browser",
+        "found",
+        "joined",
+        "on",
+        "sites"
+      ],
+      "type": "object"
+    },
+    "BrowserLinks": {
+      "properties": {
+        "browsers": {
+          "items": {
+            "$ref": "#/definitions/BrowserLinkStatus"
+          },
+          "type": "array"
+        },
+        "offers": {
+          "items": {
+            "$ref": "#/definitions/BrowserLinkOffer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "browsers",
+        "offers"
       ],
       "type": "object"
     },
@@ -11707,6 +11817,24 @@
     },
     {
       "description": "The current agent tabs, for local desktops only.",
+      "properties": {
+        "method": {
+          "enum": [
+            "browser/link/changed"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/BrowserLinks"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "properties": {
         "method": {
           "enum": [

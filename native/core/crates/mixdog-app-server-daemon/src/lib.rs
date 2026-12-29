@@ -42,6 +42,7 @@ pub mod agent_pages;
 pub mod boot;
 pub mod boot_coordinator;
 pub mod browser_engine_service;
+mod browser_link;
 pub mod catalog;
 pub mod catalog_index_section;
 pub mod channel_router;
