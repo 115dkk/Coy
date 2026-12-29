@@ -137,6 +137,10 @@ mod facts;
 mod page_commands;
 mod page_ctx;
 mod shared;
+pub const OUTSIDE_TAB: &str = concat!(
+    "This tab is in the person's own browser. Only snapshot, read, scroll, click on an element and fill work there. ",
+    "Ask the person, or use a tab of your own."
+);
 
 use directory::Directory;
 use errors::RunError;
@@ -604,19 +608,31 @@ impl Inner {
             }
         }
         let open = match action {
-            Action::Open => Some(BrowserOpenSpec { url: None, reveal: !background }),
+            Action::Open if command["own"] == true => {
+                if !self.agent_pages.load(Ordering::Relaxed) || !tab.is_empty() {
+                    return Err(RunError::Failed("Use own:true only for a new tab in the person's browser.".into()));
+                }
+                let url = command["url"].as_str().ok_or_else(|| RunError::Failed("open with own:true needs a URL.".into()))?;
+                Some(BrowserOpenSpec { own: Some(true), url: Some(url.into()), reveal: false })
+            }
+            Action::Open => Some(BrowserOpenSpec { own: None, url: None, reveal: !background }),
             Action::Navigate => {
                 let url = if self.agent_pages.load(Ordering::Relaxed) {
                     navigation::opening_url(&command, &self.ports.urls, wall_clock_ms()).map_err(RunError::Failed)?
                 } else {
                     None
                 };
-                Some(BrowserOpenSpec { url, reveal: false })
+                Some(BrowserOpenSpec { own: None, url, reveal: false })
             }
             _ => None,
         };
         let opening_url = open.as_ref().and_then(|spec| spec.url.clone());
         let (descriptor, placement, _lease) = self.resolve_page(session, open, background_asked, &tab, &ctx.cancel).await?;
+        let app_window = descriptor.opened == Some(true);
+        let allowed = app_window && (action == Action::Open && command["own"] == true || action == Action::Navigate && opening_url.is_some());
+        if descriptor.outside == Some(true) && !allowed && !shared::supported(action, &command) {
+            return Err(RunError::Failed(OUTSIDE_TAB.into()));
+        }
         if descriptor.shared == Some(true) {
             shared::check(action, &command, &descriptor.facts.url, opening_url.as_deref()).map_err(|reason| RunError::Failed(reason.into()))?;
         }
@@ -651,6 +667,9 @@ impl Inner {
             shared: descriptor.shared == Some(true),
             opened_url: opening_url.is_some() && descriptor.created,
         };
+        if app_window && action == Action::Open {
+            return Ok(ToolReply::text(format!("Opened tab {page_id} in the person's browser.")));
+        }
         let _action = if page.shared && !observation { Some(shared::action(&page).await?) } else { None };
         let hints = SignInHints::of(&command);
         let worked = async {
@@ -730,7 +749,12 @@ impl Inner {
         match action {
             Action::ListTabs => {
                 let listed = self.list_pages(session, cancel).await?;
-                Ok(ToolReply::text(list_tabs_text(&listed.pages, listed.active_page_id.as_deref())))
+                let mut text = list_tabs_text(&listed.pages, listed.active_page_id.as_deref());
+                if let Some(sites) = listed.own_sites {
+                    text.push('\n');
+                    text.push_str(&sites);
+                }
+                Ok(ToolReply::text(text))
             }
             Action::CloseTab => {
                 let all = truthy(command.get("all"));
@@ -753,7 +777,7 @@ impl Inner {
                 let mut targets: Vec<(String, String)> = Vec::new();
                 if all {
                     for page in &listed.pages {
-                        if page.shared != Some(true) && (page.background || self.agent_pages.load(Ordering::Relaxed)) {
+                        if (page.shared != Some(true) || page.opened == Some(true)) && (page.background || self.agent_pages.load(Ordering::Relaxed)) {
                             targets.push((page.page_id.clone(), page.tab_id.clone()));
                         }
                     }
@@ -767,7 +791,7 @@ impl Inner {
                         }) else {
                             return Err(RunError::Failed(unknown_background_tab(wanted)));
                         };
-                        if found.shared == Some(true) {
+                        if found.shared == Some(true) && found.opened != Some(true) {
                             return Err(RunError::Failed("This tab belongs to the person. Only the person can close it.".into()));
                         }
                         // Only the pane's own visible tab stays with the panel; a tab the person opened with "+" closes like any other.

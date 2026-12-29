@@ -101,6 +101,15 @@ if (run === 'agent') {
   };
 }
 
+// For the step `hint` alone: the other runs count and name the fields that they find.
+if (run === '1') {
+  const hint = document.createElement('input');
+  hint.id = 'hint';
+  hint.placeholder = 'oooooo';
+  hint.style.top = '500px';
+  document.body.append(hint);
+}
+
 if (run === 'share') {
   const password = document.createElement('input');
   password.type = 'password';

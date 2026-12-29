@@ -46,6 +46,18 @@ _Avoid_: texture share, video stream
 The loopback connection between `coy-engine` and the desktop for one view, beside its Frame channel: addresses, title, dialogs and clipboard text as messages, and the bell that says the Frame channel holds input. Its address and one-time token are what the core's answer to `browser/surface/attach` carries.
 _Avoid_: socket, control channel
 
+**Shared tab**:
+A tab that a person has handed to one session, of one origin, until either side ends it: in Coy's page view (ADR 0055) or in their own Chrome, Edge or Firefox (ADR 0056).
+_Avoid_: takeover, remote control
+
+**Add-on**:
+Coy's browser extension. It offers a tab as a shared tab, and in Chrome and Edge closes the window that Coy has opened. `coy` carries its messages to the core.
+_Avoid_: plugin (that is a Claude Code plugin)
+
+**Allowed site**:
+An origin that Coy may open by itself in the person's own Chrome or Edge, because they have ticked it when they shared a tab of it. The settings list them.
+_Avoid_: whitelist, trusted site
+
 ### Harness
 
 **Harness profile**:

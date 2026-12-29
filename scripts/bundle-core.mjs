@@ -106,6 +106,7 @@ async function hear({ address, token }, enough, signal) {
 
 /**
  * Starts the core of a bundle and hands `work` what it needs. Afterwards the core has to stop cleanly.
+ * `env` is what the core runs with, for another program that is to find it.
  * `fence()` is what the engine that was started says of its fence: without one it goes on all the same, and nobody would notice (ADR 0029).
  */
 export async function withCore({ bundle, engine, seconds, env = {} }, work) {
@@ -118,8 +119,9 @@ export async function withCore({ bundle, engine, seconds, env = {} }, work) {
   for (const dir of [paths.runtimeRoot, paths.home, paths.appData, paths.localAppData, paths.tmp])
     mkdirSync(dir, { recursive: true });
   // What the engine says on its standard error is the core's log, of which only warnings are shown unless it is asked for more.
+  const around = isolatedEnv(paths, { COY_DAEMON_SKIP_MEMORY: '1', RUST_LOG: 'warn,helper=info', ...env });
   const child = spawn(join(core, `coyd${exe}`), ['serve'], {
-    env: isolatedEnv(paths, { COY_DAEMON_SKIP_MEMORY: '1', RUST_LOG: 'warn,helper=info', ...env }),
+    env: around,
     cwd: paths.root,
     windowsHide: true,
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -148,6 +150,7 @@ export async function withCore({ bundle, engine, seconds, env = {} }, work) {
       answer: (id, result) => socket.send(JSON.stringify({ id, result })),
       capabilities,
       fence,
+      env: around,
       signal,
       hear: (page, enough) => hear(page, enough, signal),
     });

@@ -136,7 +136,7 @@ fn contracts() -> Vec<Contract> {
         row("list_tabs", vec![], &[]),
         row("close_tab", vec!["tab", "tabs", "all"], &[]),
         row("downloads", vec!["downloadId", "wait", "attach", "timeoutMs"], &[]),
-        row("open", page, &[]),
+        row("open", pt(&["own", "url"]), &[]),
         row("hide", vec![], &[]),
     ]
 }
@@ -336,6 +336,15 @@ fn action_rules(action: &str, input: &Map<String, Value>) -> Result<(), String> 
 }
 
 fn navigate_rule(action: &str, input: &Map<String, Value>) -> Result<(), String> {
+    if action == "open" {
+        let own = input.get("own") == Some(&Value::Bool(true));
+        if own && (!has_value(input, "url") || input.contains_key("tab")) {
+            return Err("open with own:true needs a url and no tab".into());
+        }
+        if !own && input.contains_key("url") {
+            return Err("open with a url requires own:true".into());
+        }
+    }
     if action == "navigate" && !has_value(input, "url") && input.get("reload") != Some(&Value::Bool(true)) {
         return Err("browser action \"navigate\" requires input.url or input.reload=true".to_owned());
     }
@@ -859,6 +868,19 @@ mod tests {
 
     fn check(tool: &str, args: Value) -> Result<BrowserCall, String> {
         validate(tool, &args, &Map::new())
+    }
+
+    #[test]
+    fn own_belongs_to_open_with_an_address_only() {
+        let args = json!({"action":"open","input":{"own":true,"url":"https://a.test"}});
+        assert!(check("browser", args).is_ok());
+        for args in [
+            json!({"action":"open","input":{"own":true}}),
+            json!({"action":"open","input":{"url":"https://a.test"}}),
+            json!({"action":"navigate","input":{"own":true,"url":"https://a.test"}}),
+        ] {
+            assert!(check("browser", args).is_err());
+        }
     }
 
     #[test]

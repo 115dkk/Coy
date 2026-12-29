@@ -44,3 +44,31 @@ pub(super) fn target(page: &PageCtx, dialog: &BrowserPendingDialog, command: &Va
     }
     text
 }
+
+// Check the whole sequence before a first gesture or an approval can reach the person.
+pub(super) fn supported(action: Action, command: &Value) -> bool {
+    if command["includeScreenshot"] == true {
+        return false;
+    }
+    match action {
+        Action::Snapshot => matches!(crate::actions::observe::plan_snapshot(command), Ok(crate::actions::observe::SnapshotPlan::Semantic)),
+        Action::Read | Action::Fill => true,
+        Action::Scroll => ["snapshotId", "x", "y"].iter().all(|key| command.get(key).is_none()),
+        Action::Click => {
+            (!command["ref"].is_null() || !command["target"].is_null())
+                && (command["button"].is_null() || command["button"] == "left")
+                && (command["pointer"].is_null() || command["pointer"] == "mouse")
+                && (command["modifiers"].is_null() || command["modifiers"].as_array().is_some_and(Vec::is_empty))
+                && (command["doubleClick"].is_null() || command["doubleClick"] == false)
+        }
+        Action::Sequence => command["steps"].as_array().is_some_and(|steps| {
+            steps.iter().all(|step| {
+                step["action"]
+                    .as_str()
+                    .and_then(|name| Action::parse(&name.trim().to_ascii_lowercase()))
+                    .is_some_and(|action| action != Action::Sequence && supported(action, step))
+            })
+        }),
+        _ => false,
+    }
+}

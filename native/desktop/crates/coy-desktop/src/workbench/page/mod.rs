@@ -40,7 +40,7 @@ mod link;
 mod menu;
 mod missing;
 mod picked;
-mod share;
+pub(crate) mod share;
 mod sheet;
 mod stations;
 pub mod turn;
@@ -422,7 +422,8 @@ impl PageDocument {
     fn new(folder: Folder, id: SharedString, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) -> PageDocument {
         let agents = agents::tab_of(&id).map(str::to_owned);
         let theirs = agents.as_deref().and_then(|tab| agents::known(tab, cx));
-        let (begins_at, engine, page) = theirs.map(|page| (Url::parse(&page.url).ok(), page.engine, Some(page.page_id.clone()))).unwrap_or_default();
+        let (begins_at, engine, page) =
+            theirs.map(|page| (Url::parse(&page.url).ok(), page.engine.unwrap_or_default(), Some(page.page_id.clone()))).unwrap_or_default();
         let url = cx.default_global::<Known>().at.entry(id.clone()).or_insert(begins_at).clone();
         let text = url.as_ref().map(|url| address::shown(url.as_str())).unwrap_or_default();
         let label = t(cx, "Address");
@@ -1536,7 +1537,7 @@ fn picture_of(address: &str) -> Option<Arc<Image>> {
 }
 
 /// A title may have line breaks and be long; the tab cuts it.
-fn one_line(title: &str) -> SharedString {
+pub(crate) fn one_line(title: &str) -> SharedString {
     title.split_whitespace().collect::<Vec<_>>().join(" ").into()
 }
 

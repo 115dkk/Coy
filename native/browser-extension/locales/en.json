@@ -1,0 +1,16 @@
+{
+  "about": "Share a tab with a session of Coy on this computer.",
+  "share": "Share this tab",
+  "means": "Accept it in Coy. The agent can then see this page and work in it with your sign-ins.",
+  "waits": "Accept the tab in Coy.",
+  "cancel": "Cancel",
+  "shared": "Shared with Coy",
+  "works": "Agent at work",
+  "stop": "Stop sharing",
+  "cannot": "This page cannot be shared.",
+  "absent": "Start Coy on this computer.",
+  "off": "Turn on this browser in Coy, Settings, General.",
+  "outdated": "Coy and the extension are of different versions. Update both.",
+  "lost": "This tab could not be reached. Reload it and try again.",
+  "always": "Let Coy open this site by itself from now on, also when the browser is closed"
+}

@@ -408,6 +408,7 @@ pub async fn attach(booting: Booting, core: Arc<ComposedCore>, outgoing: Arc<mix
         WebSocketListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), running.hub.clone(), BearerAuth::new(&token), ListenerOrigin::SshTunnel).await?;
     // Before the listener accepts, so that no client asks for a page of an engine that has no way in.
     core.page_engine().door.open(rpc.local_addr().port(), engines, running.hub.clone());
+    core.start_browser_link().await;
     discovery.set_rpc_port(rpc.local_addr().port());
     discovery.set_ssh_rpc_port(ssh_rpc.local_addr().port());
     discovery.set_model_proxy(mixdog_ai::service::admin_models::model_proxy_client_mode(&|name| std::env::var(name).ok()));

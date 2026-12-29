@@ -106,6 +106,12 @@ impl Agents {
         .detach();
     }
 
+    /// The tabs of the person's own browsers that are shared with this conversation (docs/adr/0056).
+    pub fn of_own_browsers<'a>(thread: &'a str, cx: &'a App) -> impl Iterator<Item = &'a AgentPage> {
+        let pages = cx.try_global::<Shared>().and_then(|shared| shared.0.as_ref()?.read(cx).pages.as_ref());
+        pages.into_iter().flatten().filter(move |page| page.browser.is_some() && page.shared.is_some() && is_of(page, thread))
+    }
+
     /// The page that is in this tab now.
     pub fn page_in(&self, tab: &str) -> Option<&AgentPage> {
         self.pages.as_ref()?.iter().find(|known| known.tab_id == tab)
@@ -148,10 +154,13 @@ impl Agents {
     }
 }
 
+fn is_of(page: &AgentPage, thread: &str) -> bool {
+    page.lead_thread_id == thread || page.thread_id == thread
+}
+
 fn nowhere_shown(pages: &[AgentPage], thread: &str, tabs: &HashMap<String, WindowId>) -> Vec<String> {
     // The conversation of an agent itself can be looked at, too. A tab of the person that is shared is where it was.
-    let belongs = |page: &&AgentPage| page.shared.is_none() && (page.lead_thread_id == thread || page.thread_id == thread);
-    pages.iter().filter(belongs).map(|page| page.tab_id.clone()).filter(|tab| !tabs.contains_key(tab)).collect()
+    pages.iter().filter(|page| page.shared.is_none() && is_of(page, thread)).map(|page| page.tab_id.clone()).filter(|tab| !tabs.contains_key(tab)).collect()
 }
 
 /// The page that is in a tab of an agent, for whoever only looks.
@@ -162,7 +171,7 @@ pub fn known<'a>(tab: &str, cx: &'a App) -> Option<&'a AgentPage> {
 /// What the core knows of a tab of the person, if they share it.
 pub fn shared_page<'a>(page_id: &str, engine: Engine, cx: &'a App) -> Option<&'a AgentPage> {
     let pages = cx.try_global::<Shared>()?.0.as_ref()?.read(cx).pages.as_ref()?;
-    pages.iter().find(|known| known.shared.is_some() && known.page_id == page_id && known.engine == engine)
+    pages.iter().find(|known| known.shared.is_some() && known.page_id == page_id && known.engine == Some(engine))
 }
 
 pub fn title(page: &AgentPage) -> SharedString {

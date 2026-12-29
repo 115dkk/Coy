@@ -9,6 +9,16 @@ pub const SMALL: (u32, u32) = (1280, 900);
 pub const LARGE: (u32, u32) = (2560, 1800);
 const CORNERS: [[u8; 4]; 4] = [[224, 35, 69, 255], [41, 184, 92, 255], [39, 82, 206, 255], [249, 173, 24, 255]];
 
+/// The empty field of the fixture with the faint words in it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Hint {
+    pub focused: bool,
+    /// Pixels of the letters, and those in one of the colours that Servo gives a selection.
+    pub letters: usize,
+    pub selected: usize,
+    pub cursor: bool,
+}
+
 #[derive(Default)]
 pub struct Picture {
     pub size: (u32, u32),
@@ -62,6 +72,20 @@ impl Picture {
     /// The mark that lies far to the right in the fixture, when the page shows this place in its left upper corner.
     pub fn far(&self, x: u32, y: u32) -> bool {
         self.pixel(1700u32.saturating_sub(x), 1440u32.saturating_sub(y)) == [138, 75, 8, 255]
+    }
+
+    pub fn hint(&self) -> Hint {
+        let field = || (500..548).flat_map(|y| (100..400).map(move |x| (x, y)));
+        let count = |is: fn([u8; 4]) -> bool| field().filter(|&(x, y)| is(self.pixel(x, y))).count();
+        // The letters are lower than the cursor, which stands before the first of them.
+        let dark = |x, y| self.pixel(x, y)[0] < 170;
+        let run = |x| (500..548).fold((0, 0), |(now, best): (u32, u32), y| if dark(x, y) { (now + 1, best.max(now + 1)) } else { (0, best) }).1;
+        Hint {
+            focused: self.pixel(90, 505) == [214, 255, 240, 255],
+            letters: count(|[r, ..]| r < 170),
+            selected: count(|p| p == [176, 214, 255, 255] || p == [200, 200, 200, 255]),
+            cursor: (97..105).any(|x| run(x) >= 18),
+        }
     }
 
     pub fn text(&self) -> bool {

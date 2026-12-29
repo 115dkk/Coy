@@ -194,7 +194,10 @@ pub struct BrowserAgentPage {
     pub tab_id: String,
     /// The page as its engine knows it. A desktop attaches to it, and closes it by this name.
     pub page_id: String,
-    pub engine: BrowserSurfaceEngine,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<BrowserSurfaceEngine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<super::browser_link::Browser>,
     pub thread_id: String,
     /// The conversation of the person that `threadId` works for, or is.
     pub lead_thread_id: String,

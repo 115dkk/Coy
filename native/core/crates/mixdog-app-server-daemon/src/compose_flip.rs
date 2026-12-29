@@ -1105,6 +1105,7 @@ pub struct Real {
     pub local_dialer: Arc<crate::domain_seams::remote::LateDialer>,
     /// The engine host's supervisor: `serving::attach` tells it where the core listens.
     pub page_engine: crate::engine_process::ComposedEngine,
+    pub(crate) browser_link: Arc<crate::browser_link::BrowserLink>,
     /// The remote access runtime and the one device registry: `serving::attach` opens the relay with them, and `CoreHandle::connection_opened` records local clients in the registry.
     pub remote: crate::domain_seams::remote::BuiltRemote,
     /// Ends the idle-time maintenance schedule (cancelled by the first stop step; awaiting `maintenance_loop` is the end of the schedule).
@@ -6921,8 +6922,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     .with_pages(agent_pages.clone());
     #[cfg(feature = "test-hooks")]
     let browser_engine = browser_engine.with_test_hook(&*b.env, Arc::new(crate::compose_browser_engine::EngineToolRunner(engine_tool_host.clone())));
-    let browser_engine = Arc::new(browser_engine);
-    builder.register(browser_engine.clone())?;
+
     // browser/surface/{attach,close}, host/browser/pages: the pages of the engine hosts the core starts itself, for this computer's desktop.
     let page_engine = crate::engine_process::ComposedEngine::new(
         &b.outgoing,
@@ -6935,6 +6935,17 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     .await;
     agent_pages.bind(page_engine.supervisor.clone(), &bridge_engine, thread_callers, close_requested.clone());
     builder.register(page_engine.supervisor.clone())?;
+    let links = crate::browser_link::BrowserLink::new(
+        config.clone(),
+        page_engine.door.clone(),
+        b.outgoing.clone(),
+        agent_pages.clone(),
+        crate::browser_link::BrowserLink::system(&b.data_dir, &b.core_program),
+        b.tokens.maintenance_io,
+    );
+    builder.register(links.clone())?;
+    let browser_engine = Arc::new(browser_engine.with_links(links.clone()));
+    builder.register(browser_engine.clone())?;
     // The desktop's loopback browser bridge runs each command it accepts through the same engine and host commands (browser/bridge/*).
     builder.register(Arc::new(mixdog_tools::desktop::browser_bridge_run::BrowserBridgeRun::new(
         bridge_host,
@@ -6974,6 +6985,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             .with_owner(composed.host.clone())
             .with_owner(composed.client.clone())
             .with_owner(composed.setup_requests.clone())
+            .with_owner(links.clone())
             .with_owner(page_engine.supervisor.clone()),
         )
         .map_err(|_| ComposeError::AlreadyBound("connection owners"))?;
@@ -7066,6 +7078,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         connection_owners,
         local_dialer: late_dialer.clone(),
         page_engine,
+        browser_link: links,
         remote: built_remote,
         directory,
         agent_dispatch,

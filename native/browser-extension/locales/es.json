@@ -1,0 +1,16 @@
+{
+  "about": "Comparta una pestaña con una sesión de Coy en este equipo.",
+  "share": "Compartir esta pestaña",
+  "means": "Cuando lo acepte en Coy, el agente podrá ver esta página y trabajar en ella con sus sesiones iniciadas.",
+  "waits": "Acepte la pestaña en Coy.",
+  "cancel": "Cancelar",
+  "shared": "Compartida con Coy",
+  "works": "Agente trabajando",
+  "stop": "Dejar de compartir",
+  "cannot": "Esta página no se puede compartir.",
+  "absent": "Inicie Coy en este equipo.",
+  "off": "Active este navegador en Coy, en Configuración, General.",
+  "outdated": "Las versiones de Coy y de la extensión no coinciden. Actualice las dos.",
+  "lost": "No se pudo acceder a la pestaña. Recargue la página e inténtelo de nuevo.",
+  "always": "Permitir que Coy abra este sitio por sí mismo a partir de ahora, también con el navegador cerrado"
+}

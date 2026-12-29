@@ -270,6 +270,11 @@ pub fn show_session(thread: &str, token: Option<String>, cx: &mut App) {
     show_and(token, cx, move |shell, window, cx| shell.come_to(thread, window, cx));
 }
 
+/// Brings the conversation before the person that is open in the window in front, in place of the settings or the automations.
+pub fn show_conversation(cx: &mut App) {
+    show_and(None, cx, Shell::show_conversation);
+}
+
 /// Brings a new task before the person.
 pub fn begin_a_task(token: Option<String>, cx: &mut App) {
     show_and(token, cx, Shell::begin_a_task);

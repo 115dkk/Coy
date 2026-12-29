@@ -152,7 +152,9 @@ jobs:
           NODE_CORE='core/(Cargo\.toml|\.cargo/config\.toml|\.config/nextest\.toml|(crates|build-support)/.*\.rs|crates/.*/Cargo\.toml|crates/mixdog-testkit/parity/sample\.json)'
           NODE_TOOLS='mixdog-(computer|graph|patch|secure-desktop|spawn)/(Cargo\.toml|.*\.rs)'
           NODE_PAGE='core/crates/mixdog-office-author/assets/page/([^/]+\.test\.mjs|pptx-html-measure\.js)'
-          NODE_NATIVE="native/(${NODE_CORE}|${NODE_TOOLS}|${NODE_PAGE}|.*/Cargo\.lock|desktop/rust-toolchain\.toml)$"
+          # The browser add-on is packed and tested by scripts/browser-extension. The core has the ids that it goes by.
+          NODE_ADDON='browser-extension/.*|core/crates/mixdog-app-protocol-host/src/v2/browser_link_ids\.json'
+          NODE_NATIVE="native/(${NODE_CORE}|${NODE_TOOLS}|${NODE_PAGE}|${NODE_ADDON}|.*/Cargo\.lock|desktop/rust-toolchain\.toml)$"
           RUNTIME_RE="^(\.github/|scripts/|src/|packages/|${MANIFESTS}|${NODE_NATIVE})"
           # The patch, graph and spawn programs embed the CLI's icon on Windows (their build.rs).
           ICON="native/core/crates/mixdog-cli/assets/mixdog\.ico$"

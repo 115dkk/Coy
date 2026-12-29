@@ -1466,13 +1466,38 @@
       ],
       "type": "object"
     },
+    "Browser": {
+      "enum": [
+        "chrome",
+        "edge",
+        "firefox"
+      ],
+      "type": "string"
+    },
     "BrowserAgentPage": {
       "properties": {
         "active": {
           "type": "boolean"
         },
+        "browser": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Browser"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "engine": {
-          "$ref": "#/definitions/BrowserSurfaceEngine"
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BrowserSurfaceEngine"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "leadThreadId": {
           "description": "The conversation of the person that `threadId` works for, or is.",
@@ -1512,7 +1537,6 @@
       },
       "required": [
         "active",
-        "engine",
         "leadThreadId",
         "pageId",
         "tabId",
@@ -1774,6 +1798,190 @@
       "required": [
         "isError",
         "text"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkAnswerParams": {
+      "properties": {
+        "offerId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "offerId"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkForgetParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser",
+        "origin"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkJoinParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "protocol": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "browser",
+        "protocol",
+        "version"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkJoinResult": {
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "hostId": {
+          "type": "string"
+        },
+        "token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "hostId",
+        "token"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkOffer": {
+      "properties": {
+        "always": {
+          "type": "boolean"
+        },
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "offerId": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "always",
+        "browser",
+        "offerId",
+        "origin",
+        "title"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkSetParams": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "browser",
+        "on"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkStatus": {
+      "properties": {
+        "browser": {
+          "$ref": "#/definitions/Browser"
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "found": {
+          "type": "boolean"
+        },
+        "joined": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "sites": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "browser",
+        "found",
+        "joined",
+        "on",
+        "sites"
+      ],
+      "type": "object"
+    },
+    "BrowserLinkStopParams": {
+      "properties": {
+        "pageId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pageId"
+      ],
+      "type": "object"
+    },
+    "BrowserLinks": {
+      "properties": {
+        "browsers": {
+          "items": {
+            "$ref": "#/definitions/BrowserLinkStatus"
+          },
+          "type": "array"
+        },
+        "offers": {
+          "items": {
+            "$ref": "#/definitions/BrowserLinkOffer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "browsers",
+        "offers"
       ],
       "type": "object"
     },
@@ -32447,6 +32655,54 @@
       },
       "result": {
         "$ref": "#/definitions/GeckoStatus"
+      }
+    },
+    "browser/link/answer": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkAnswerParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserSurfaceShareResult"
+      }
+    },
+    "browser/link/forget": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkForgetParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserLinks"
+      }
+    },
+    "browser/link/join": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkJoinParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserLinkJoinResult"
+      }
+    },
+    "browser/link/list": {
+      "params": {
+        "$ref": "#/definitions/ConnectionsNoParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserLinks"
+      }
+    },
+    "browser/link/set": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkSetParams"
+      },
+      "result": {
+        "$ref": "#/definitions/BrowserLinks"
+      }
+    },
+    "browser/link/stop": {
+      "params": {
+        "$ref": "#/definitions/BrowserLinkStopParams"
+      },
+      "result": {
+        "$ref": "#/definitions/EmptyResult"
       }
     },
     "browser/screenDisplays": {

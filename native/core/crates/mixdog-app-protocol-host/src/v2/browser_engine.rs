@@ -257,6 +257,11 @@ pub struct PageDescriptor {
     /// A person's tab must be named explicitly, never chosen as the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<bool>,
+    /// The runner must check the action before it starts a multi-request gesture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<bool>,
     pub facts: PageFacts,
 }
 
@@ -622,6 +627,8 @@ pub struct BrowserTabSelector {
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct BrowserOpenSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub reveal: bool,
 }
@@ -692,6 +699,8 @@ pub struct HostBrowserPagesListParams {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct HostBrowserPagesListResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_sites: Option<String>,
     pub pages: Vec<PageDescriptor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_page_id: Option<String>,

@@ -1,0 +1,16 @@
+{
+  "about": "Chia sẻ một thẻ với phiên của Coy trên máy tính này.",
+  "share": "Chia sẻ thẻ này",
+  "means": "Sau khi bạn chấp nhận trong Coy, agent có thể xem trang này và thao tác bằng các tài khoản bạn đã đăng nhập.",
+  "waits": "Hãy chấp nhận thẻ trong Coy.",
+  "cancel": "Hủy",
+  "shared": "Đang chia sẻ với Coy",
+  "works": "Agent đang làm việc",
+  "stop": "Dừng chia sẻ",
+  "cannot": "Không thể chia sẻ trang này.",
+  "absent": "Hãy khởi động Coy trên máy tính này.",
+  "off": "Hãy bật trình duyệt này trong Coy, mục Cài đặt, Chung.",
+  "outdated": "Phiên bản của Coy và tiện ích không khớp. Hãy cập nhật cả hai.",
+  "lost": "Không thể kết nối với thẻ. Hãy tải lại trang rồi thử lại.",
+  "always": "Từ nay cho phép Coy tự mở trang này, cả khi trình duyệt đã đóng"
+}

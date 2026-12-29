@@ -127,6 +127,16 @@ crate::server_request_definitions! {
         result: HostBrowserPageDialogAnswerResult,
         requires: Some("host.browserEngine"),
     },
+    HostBrowserLinkSites => "host/browser/link/sites" {
+        params: crate::v2::browser_link::HostBrowserLinkSitesParams,
+        result: crate::v2::feed::EmptyResult,
+        requires: Some("host.browserEngine"),
+    },
+    HostBrowserLinkClose => "host/browser/link/close" {
+        params: HostBrowserPageUnshareParams,
+        result: crate::v2::feed::EmptyResult,
+        requires: Some("host.browserEngine"),
+    },
     /// Share a person's tab for as long as it stays at this origin.
     HostBrowserPageShare => "host/browser/page/share" {
         params: HostBrowserPageShareParams,
