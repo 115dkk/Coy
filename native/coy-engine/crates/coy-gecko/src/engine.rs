@@ -182,10 +182,11 @@ impl Engine for Gecko {
             questions: RefCell::default(),
             elsewhere: Cell::default(),
             handled: Cell::default(),
+            typed: Cell::default(),
         });
         self.pages.retain(|_, page| page.strong_count() != 0);
         self.pages.insert(id, Rc::downgrade(&view));
-        Ok(Tab { view, modifiers: 0, clicks: 0, pressed: 0 })
+        Ok(Tab { view, modifiers: 0, clicks: 0, pressed: 0, typed: 0 })
     }
 
     fn connects(&mut self, url: &Url) -> Result<(), EngineError> {
@@ -251,8 +252,9 @@ struct View {
     capture: Cell<Option<u64>>,
     last: Cell<u64>,
     elsewhere: Cell<bool>,
-    /// The last of the agent's pointer events that the page has handled.
+    /// The last of the agent's pointer events that the page has handled, and the last of its keys.
     handled: Cell<u64>,
+    typed: Cell<u64>,
     questions: RefCell<HashMap<u64, u64>>,
 }
 
@@ -338,6 +340,7 @@ impl View {
                 }
             }
             Body::Handled { number } => self.handled.set(self.handled.get().max(number)),
+            Body::Typed { number } => self.typed.set(self.typed.get().max(number)),
             Body::Copied { text } => tell.copied(text),
             Body::Dialog { id, kind, message, value } => ask(id, tell.dialog(kind, message, value)),
             Body::Choice { id, x, y, width, height, multiple, rows } => ask(id, tell.choice(Choice { id, x, y, width, height, multiple, rows }).0),
@@ -373,8 +376,9 @@ pub struct Tab {
     view: Rc<View>,
     modifiers: u8,
     clicks: u8,
-    /// The number of the agent's last pointer event.
+    /// The number of the agent's last pointer event, and that of its last key.
     pressed: u64,
+    typed: u64,
 }
 
 impl Drop for Tab {
@@ -515,15 +519,20 @@ impl Page for Tab {
         };
         let agent = self.view.tell.agent_input();
         message["agent"] = json!(agent);
-        // A key takes the way of a question and arrives before it. The pointer takes another, through the compositor.
-        if agent && message["type"] == "pointer" {
-            self.pressed += 1;
-            message["number"] = json!(self.pressed);
+        // The pointer goes through the compositor, and a key straight to the page. So the one says nothing about the other.
+        let last = match message["type"].as_str() {
+            Some("pointer") if agent => Some(&mut self.pressed),
+            Some("key") if agent => Some(&mut self.typed),
+            _ => None,
+        };
+        if let Some(last) = last {
+            *last += 1;
+            message["number"] = json!(*last);
         }
         self.view.say(message);
     }
     fn settled(&self) -> bool {
-        self.view.handled.get() >= self.pressed
+        self.view.handled.get() >= self.pressed && self.view.typed.get() >= self.typed
     }
 }
 #[cfg(test)]

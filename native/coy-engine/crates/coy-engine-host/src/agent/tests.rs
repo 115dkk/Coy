@@ -520,3 +520,23 @@ fn a_long_text_is_typed_well_within_the_time_of_a_request() {
     assert_eq!(events.len(), 2 * text.len());
     assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
 }
+
+#[test]
+fn what_a_page_has_yet_to_handle_stays_one_burst() {
+    let (tx, rx) = mpsc::channel();
+    let (_host, mut core) = host(LIMITS, move |_| {
+        let mut engine = StandIn::default();
+        engine.input = Some(tx.clone());
+        engine
+    });
+    let mut typed = |path: &str, length: usize| {
+        let page = core.attach(json!({"agent":true,"url":format!("http://127.0.0.1:1{path}")}))["pageId"].clone();
+        let facts = ask(&mut core, &page, "page/sync", json!({}))["facts"].clone();
+        let steps = json!([{"op":"type","text":"a".repeat(length)}]);
+        let expect = json!({"documentId":facts["documentId"]});
+        let result = ask(&mut core, &page, "input/batch", json!({"steps":steps,"expect":expect,"timeoutMs":2500}));
+        (result["outcome"].clone(), rx.try_iter().filter(|event| matches!(event, InputEvent::KeyDown { .. })).count())
+    };
+    assert_eq!(typed("/slow", 100), (json!("completed"), 100));
+    assert_eq!(typed("/stuck", 100), (json!("cancelled"), 32));
+}

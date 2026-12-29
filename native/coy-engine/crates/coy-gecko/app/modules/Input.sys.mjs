@@ -227,7 +227,6 @@ export class Input {
     }
   }
 
-  // A second chrome window may have taken focus while this tab still has its caret.
   /**
    * The process of a page hears a moment later than this one that its window is the active one. A paste or a composition that arrives there before
    * is lost without a word, so everything waits until the page says that it has the focus.
@@ -260,10 +259,34 @@ export class Input {
     }
   }
 
+  // A second chrome window may have taken focus while this tab still has its caret.
   activate() {
     if (!this.page) return false;
     if (!this.focused || Services.focus.activeWindow !== this.page.win) this.focus(true);
     return Services.focus.activeWindow === this.page.win;
+  }
+
+  /**
+   * Tells when the page has handled the agent's key of this number and all before it. A question takes the way of a key and arrives after it. One is on
+   * its way at a time, however many keys come meanwhile.
+   */
+  async typed(number) {
+    const asks = this.last !== undefined;
+    this.last = number;
+    if (asks) return;
+    for (let asked; this.page && asked !== this.last;) {
+      asked = this.last;
+      try {
+        // The keys go to the document that has the focus, which can be one of another site inside the page.
+        const top = this.page.browser.browsingContext;
+        const focused = Services.focus.focusedContentBrowsingContext;
+        await (focused?.top === top ? focused : top).currentWindowGlobal.getActor('CoyPage').sendQuery('typed');
+      } catch {
+        // The document is gone, or is one that has no actor. It handles no more.
+      }
+      this.page?.send('typed', { number: asked });
+    }
+    this.last = undefined;
   }
 
   edit(edit) {
@@ -326,7 +349,9 @@ export class Input {
           win.WheelEvent.DOM_DELTA_PIXEL, mouseModifiers(message.modifiers), 0, 0, 0);
       case 'key':
         if (message.down) this.page.frames?.keyInput();
-        return this.key(message);
+        this.key(message);
+        if (message.number) this.typed(message.number);
+        return;
       case 'compose':
         if (this.attach()) compose(this.tip, text, message.selection);
         break;

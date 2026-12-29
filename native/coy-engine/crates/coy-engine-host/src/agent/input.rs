@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 
 /// Between two events at the least.
 pub(super) const BEAT: Duration = Duration::from_millis(4);
-/// Of a text that is typed without a pause so many events go at once, and the next as soon as the page has handled them. One by one, a page of text
-/// took longer than a request may.
+/// Of a text that is typed without a pause so many events go at once, and the next as soon as the page has handled them, however long it takes: what a
+/// slow page has yet to handle cannot be taken back when the person stops the agent. One by one, a page of text took longer than a request may.
 const BURST: usize = 64;
 
 #[derive(Default)]
@@ -301,12 +301,12 @@ impl Agent {
             }
         }
         let mut delay = BEAT;
-        let types = steps[b.completed]["op"] == "type" && b.delay == 0;
-        if types && b.waits(v.page, Instant::now()) {
+        let types = steps[b.completed]["op"] == "type";
+        if types && b.sent.is_some() && !v.page.settled() {
             w.next = Instant::now() + BEAT;
             return Ok(None);
         }
-        for _ in 0..if types { BURST } else { 1 } {
+        for _ in 0..if types && b.delay == 0 { BURST } else { 1 } {
             let Some(event) = b.events.pop_front() else { break };
             if matches!(event, KeyUp { .. }) {
                 delay = Duration::from_millis(b.delay.min(10000)).max(BEAT);
