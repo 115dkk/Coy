@@ -87,6 +87,7 @@ pub mod session_search;
 pub mod settings;
 mod setup;
 pub mod shell;
+pub mod sign_ins;
 pub mod silent;
 pub mod skills;
 pub mod small_window;

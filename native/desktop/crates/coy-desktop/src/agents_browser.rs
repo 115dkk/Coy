@@ -66,6 +66,10 @@ impl AgentsBrowser {
         cx.notify();
     }
 
+    pub fn is_cleared(&self) -> bool {
+        self.cleared
+    }
+
     /// The page comes on the screen, or an agent that sets Coy up has changed something.
     pub fn read(&mut self, cx: &mut Context<Self>) {
         self.cleared = false;

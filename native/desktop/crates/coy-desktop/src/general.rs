@@ -30,6 +30,7 @@ use crate::prefs::Prefs;
 use crate::prompt_cache::CacheGroup;
 use crate::prompt_rail;
 use crate::retention::SessionsGroup;
+use crate::sign_ins::SignIns;
 use crate::standby;
 use crate::strings::t;
 use crate::task_folder::list::TaskFolders;
@@ -76,6 +77,8 @@ pub struct GeneralPanel {
     network: Option<Entity<NetworkGroup>>,
     /// Made when the page is first drawn, where the core goes by it.
     shell: Option<Entity<ShellGroup>>,
+    /// Made when the page is first drawn, where there are page tabs.
+    sign_ins: Option<Entity<SignIns>>,
     /// Made when the page is first drawn.
     sessions: Option<Entity<SessionsGroup>>,
     folders: Entity<TaskFolders>,
@@ -97,8 +100,15 @@ impl GeneralPanel {
         let sizes = cx.new(|cx| ContextSizes::new(None, cx));
         let folders = cx.new(|cx| TaskFolders::new(None, cx));
         let agents = cx.new(|cx| AgentsBrowser::new(None, cx));
-        cx.observe(&agents, |_, _, cx| cx.notify()).detach();
-        let (about, network, shell, sessions) = (None, None, None, None);
+        cx.observe(&agents, |panel, agents, cx| {
+            // What was taken over from Firefox for them went with the rest.
+            if agents.read(cx).is_cleared() {
+                panel.read_sign_ins(cx);
+            }
+            cx.notify();
+        })
+        .detach();
+        let (about, network, shell, sign_ins, sessions) = (None, None, None, None, None);
         let mut panel = GeneralPanel {
             core: None,
             data: SiteData::Kept,
@@ -110,6 +120,7 @@ impl GeneralPanel {
             about,
             network,
             shell,
+            sign_ins,
             sessions,
             folders,
             following: None,
@@ -127,6 +138,9 @@ impl GeneralPanel {
         }
         if let Some(shell) = &self.shell {
             shell.update(cx, |shell, cx| shell.set_core(core.clone(), cx));
+        }
+        if let Some(sign_ins) = &self.sign_ins {
+            sign_ins.update(cx, |sign_ins, cx| sign_ins.set_core(core.clone(), cx));
         }
         if let Some(sessions) = &self.sessions {
             sessions.update(cx, |sessions, cx| sessions.set_core(core.clone(), cx));
@@ -180,6 +194,12 @@ impl GeneralPanel {
         self.read_about(cx);
     }
 
+    fn read_sign_ins(&self, cx: &mut Context<Self>) {
+        if let Some(sign_ins) = &self.sign_ins {
+            sign_ins.update(cx, |sign_ins, cx| sign_ins.read(cx));
+        }
+    }
+
     fn read_about(&mut self, cx: &mut Context<Self>) {
         if let Some(about) = &self.about {
             about.update(cx, |about, cx| about.read_again(cx));
@@ -196,6 +216,9 @@ impl GeneralPanel {
         }
         if let Some(shell) = &self.shell {
             shell.update(cx, |shell, cx| shell.shown(cx));
+        }
+        if let Some(sign_ins) = &self.sign_ins {
+            sign_ins.update(cx, |sign_ins, cx| sign_ins.shown(cx));
         }
         self.compaction(None, cx);
         standby::read_again(cx);
@@ -218,7 +241,10 @@ impl GeneralPanel {
             let _ = this.update(cx, |panel, cx| {
                 panel.data = SiteData::Kept;
                 match answer {
-                    Some(Ok(())) => panel.data = SiteData::Gone,
+                    Some(Ok(())) => {
+                        panel.data = SiteData::Gone;
+                        panel.read_sign_ins(cx);
+                    }
                     Some(Err(error)) => {
                         log::warn!("the data of sites: {error}");
                         panel.error = Some(error_text(&error).into());
@@ -325,6 +351,13 @@ impl Render for GeneralPanel {
         if self.shell.is_none() && command_shell::is_offered() {
             self.shell = Some(cx.new(|cx| ShellGroup::new(core.clone(), window, cx)));
         }
+        if self.sign_ins.is_none() && web.is_some() {
+            let sign_ins = cx.new(|cx| SignIns::new(core.clone(), window, cx));
+            // Whether it has anything to show is asked here.
+            cx.observe(&sign_ins, |_, _, cx| cx.notify()).detach();
+            self.sign_ins = Some(sign_ins);
+        }
+        let sign_ins = self.sign_ins.clone().filter(|sign_ins| sign_ins.read(cx).is_there());
         let sessions = self.sessions.get_or_insert_with(|| cx.new(|cx| SessionsGroup::new(core, window, cx))).clone();
         v_flex()
             .w_full()
@@ -337,6 +370,7 @@ impl Render for GeneralPanel {
             .children(self.shell.clone())
             .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail], &app))
             .children(web)
+            .children(sign_ins)
             .children(own_browsers::settings(&app, cx))
             .children((!self.cache.read(cx).is_empty()).then(|| self.cache.clone()))
             .child(self.sizes.clone())

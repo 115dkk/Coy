@@ -87,6 +87,7 @@ on:
       - scripts/check-bundle-agent.mjs
       - scripts/check-bundle-page.mjs
       - scripts/check-bundle-shell.mjs
+      - scripts/check-bundle-signins.mjs
       - scripts/lib/scripted-agent.mjs
       - scripts/browser-extension/**
       - native/browser-extension/**
@@ -946,6 +947,13 @@ jobs:
             program="$(command -v "$browser")" || { echo "::error::The runner has no $browser."; exit 1; }
             xvfb-run -a node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
           done
+      # The runner's Firefox signs in at a site, and the packed core takes that over into the packed engine (docs/adr/0057).
+      - name: Take a sign-in over from Firefox (Linux)
+        if: runner.os == 'Linux'
+        env:
+          KEY: ${{ matrix.key }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: node scripts/check-bundle-signins.mjs --bundle "dist/coy-${VERSION}-${KEY}" --program "$(command -v firefox)"
       # As somebody has it who wants it for the first time: from Mozilla's server to a page of the web (docs/adr/0040).
       - name: Download the Gecko engine with the packed core and open a page of the web with it
         env:
