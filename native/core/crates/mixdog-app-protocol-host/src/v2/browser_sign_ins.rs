@@ -19,18 +19,12 @@ pub enum BrowserSignInTarget {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct BrowserSignIn {
     /// The registrable domain, as `github.com`.
     pub site: String,
     pub targets: Vec<BrowserSignInTarget>,
     /// When it was taken last, in milliseconds since 1970.
     pub at: i64,
-    /// An engine that had pages open has it in memory and has not written it yet. It stays so when that engine did not end well: then the
-    /// site has to be taken again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "codegen", ts(as = "Option<bool>"))]
-    pub pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,7 +103,8 @@ impl std::fmt::Debug for HostBrowserSignInCookie {
     }
 }
 
-/// `host/browser/signIns/put` (core to engine): names no page, and is answered without one.
+/// `host/browser/signIns/put` (core to engine): names no page, and is answered without one. An engine answers once it has written the cookies
+/// down, so that they are there however its program ends.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -125,7 +120,7 @@ pub struct HostBrowserSignInsPutResult {
     pub put: u32,
 }
 
-/// `host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go.
+/// `host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go. Answered as the other is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -145,18 +140,5 @@ mod tests {
         assert_eq!(serde_json::to_value(&cookie).unwrap(), wire, "what a site has not said is left out");
         let printed = format!("{:?}", HostBrowserSignInsPutParams { cookies: vec![cookie] });
         assert!(!printed.contains("secret") && !printed.contains("4711"), "{printed}");
-    }
-
-    #[test]
-    fn a_row_says_that_it_is_pending_only_while_it_is() {
-        let mut row = json!({"site":"a.test", "targets":["agents", "person"], "at":5});
-        for pending in [false, true] {
-            if pending {
-                row["pending"] = json!(true);
-            }
-            let read: BrowserSignIn = serde_json::from_value(row.clone()).unwrap();
-            assert_eq!(read.pending, pending);
-            assert_eq!(serde_json::to_value(read).unwrap(), row);
-        }
     }
 }

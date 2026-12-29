@@ -674,7 +674,6 @@
   "Import again": "Volver a importar",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Se han importado las cookies de {{site}}. Abre el sitio para comprobar si tienes la sesión iniciada.",
   "{{place}}, imported {{time}}": "{{place}}, última importación: {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "Aún no se ha guardado. Cierra todas las páginas abiertas. Si no hay ninguna abierta, vuelve a importar el inicio de sesión.",
   "Delete the sign-in of {{site}}": "Eliminar el inicio de sesión de {{site}}",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}: se borrarán las cookies y los datos de este sitio.",
   "The sign-in could not be deleted.": "No se pudo eliminar el inicio de sesión.",

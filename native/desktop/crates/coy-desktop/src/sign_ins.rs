@@ -44,7 +44,6 @@ const IMPORTING: &str = "Importing…";
 const AGAIN: &str = "Import again";
 const IS_HERE: &str = "The cookies of {{site}} are here now. Open the site to see whether you are signed in.";
 const SINCE: &str = "{{place}}, imported {{time}}";
-const NOT_SAVED: &str = "Not saved yet. Close all open pages. If none is open, import it again.";
 
 const DELETE: &str = "Delete the sign-in of {{site}}";
 const DELETES: &str = "Deletes the cookies and site data of this site from {{place}}.";
@@ -264,7 +263,7 @@ impl SignIns {
         let comes = self.doing == Some(Doing::Again(row.site.clone()));
         let place = t(cx, place(&row.targets));
         let time = local_time(&cx.global::<I18n>().0, row.at).map(|at| at.full).unwrap_or_default();
-        let help = if row.pending { t(cx, NOT_SAVED) } else { t_with(cx, SINCE, &[("place", Arg::Str(&place)), ("time", Arg::Str(&time))]) };
+        let help = t_with(cx, SINCE, &[("place", Arg::Str(&place)), ("time", Arg::Str(&time))]);
         let again = widgets::button(("sign-in-again", at), t(cx, if comes { IMPORTING } else { AGAIN }), Look::Plain, ready, app).when(ready, |button| {
             let row = row.clone();
             button.on_click(cx.listener(move |this, _, window, cx| {

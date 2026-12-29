@@ -674,7 +674,6 @@
   "Import again": "Réimporter",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Les cookies de {{site}} ont été importés. Ouvrez le site pour vérifier si vous êtes connecté.",
   "{{place}}, imported {{time}}": "{{place}}, dernière importation : {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "La connexion n’est pas encore enregistrée. Fermez toutes les pages ouvertes. Si aucune page n’est ouverte, réimportez la connexion.",
   "Delete the sign-in of {{site}}": "Supprimer la connexion à {{site}}",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}} : les cookies et les données de ce site seront supprimés.",
   "The sign-in could not be deleted.": "Impossible de supprimer la connexion.",

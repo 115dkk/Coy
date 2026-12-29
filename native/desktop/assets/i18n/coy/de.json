@@ -674,7 +674,6 @@
   "Import again": "Erneut importieren",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Die Cookies von {{site}} wurden importiert. Öffnen Sie die Website, um zu prüfen, ob Sie angemeldet sind.",
   "{{place}}, imported {{time}}": "{{place}}, importiert am {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "Noch nicht gespeichert. Schließen Sie alle offenen Seiten. Wenn keine Seite geöffnet ist, importieren Sie die Anmeldung erneut.",
   "Delete the sign-in of {{site}}": "Anmeldung bei {{site}} löschen",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}: Die Cookies und Websitedaten dieser Website werden gelöscht.",
   "The sign-in could not be deleted.": "Die Anmeldung konnte nicht gelöscht werden.",

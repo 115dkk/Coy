@@ -103,8 +103,7 @@ const LEAVE: Duration = Duration::from_secs(5);
 /// this long lies in between.
 const THROWS: usize = 10;
 const BETWEEN: Duration = Duration::from_millis(200);
-/// How long an engine has when the core ends. Servo writes the cookies of its pages at its own end and not before, so whoever has signed in on a page
-/// that is still open would be signed out by the next start.
+/// How long an engine has when the core ends, to write what its pages have stored since it last did.
 const PARTING: Duration = Duration::from_secs(2);
 /// The longest the core's own end waits for the engine's.
 const STOP: Duration = Duration::from_secs(3);
@@ -177,9 +176,6 @@ pub trait Launcher: Send + Sync {
 pub trait Started: Send {
     /// Completes once the program has ended, with what it said last. Dropping the future loses nothing.
     async fn ended(&mut self) -> String;
-    /// Whether it ended by itself and says that it did all it had to: only then has Servo written the cookies of its pages. Asked when it has
-    /// ended.
-    fn went_well(&self) -> bool;
     fn kill(&self);
 }
 
@@ -270,8 +266,6 @@ struct Run {
     /// Its connection is gone.
     lost: CancellationToken,
     retired: CancellationToken,
-    /// It had the time to write what its pages have stored ([`Started::went_well`]).
-    wrote: AtomicBool,
     /// It has heard what it is to forget before anything else is asked of it (`errand.rs`).
     prepared: tokio::sync::OnceCell<()>,
 }
@@ -292,12 +286,7 @@ impl Usage {
     /// Nobody asks, and there is no page by the word of the desktops or by the engine's. Either is enough: an engine may say for ever that
     /// it has one, and a desktop may forget to say that one is gone.
     fn unused(&self) -> bool {
-        self.unused_but_for(0)
-    }
-
-    /// The same with this many who ask.
-    fn unused_but_for(&self, asking: usize) -> bool {
-        self.asking == asking && self.agents.is_empty() && (self.held.is_empty() || self.pages == Some(0))
+        self.asking == 0 && self.agents.is_empty() && (self.held.is_empty() || self.pages == Some(0))
     }
 
     fn ends_at(&self) -> Option<Instant> {
@@ -316,7 +305,6 @@ impl Run {
             used: Notify::new(),
             lost: CancellationToken::new(),
             retired: CancellationToken::new(),
-            wrote: AtomicBool::new(false),
             prepared: tokio::sync::OnceCell::new(),
         })
     }
@@ -708,10 +696,6 @@ impl EngineSupervisor {
             installer.stop();
         }
         tokio::join!(self.here.end(), self.web.end(), self.gecko.end(), self.agent.end(), self.agent_gecko.end());
-        // What they have written with their last breath is noted before the core is gone.
-        if let Some(sign_ins) = self.sign_ins.get().and_then(std::sync::Weak::upgrade) {
-            sign_ins.settled().await;
-        }
     }
 }
 
@@ -902,22 +886,18 @@ impl Inner {
                 biased;
                 () = self.stop.cancelled() => {
                     self.door.close(connection);
-                    self.gone(run, &mut *program).await;
+                    self.gone(&mut *program).await;
                     return End::Wanted(NoPage::NotServing);
                 }
                 () = run.retired.cancelled() => {
                     self.door.close(connection);
                     return killed(&mut *program).await;
                 }
-                words = program.ended() => {
-                    // It has seen the end of its connection before this core did.
-                    run.wrote.store(program.went_well(), Ordering::Relaxed);
-                    return End::Later(words);
-                }
-                () = run.lost.cancelled() => return End::Later(self.gone(run, &mut *program).await),
+                words = program.ended() => return End::Later(words),
+                () = run.lost.cancelled() => return End::Later(self.gone(&mut *program).await),
                 _ = run.reached(|phase| matches!(phase, Phase::Leaving)) => {
                     self.door.close(connection);
-                    self.gone(run, &mut *program).await;
+                    self.gone(&mut *program).await;
                     return End::Wanted(NoPage::NotServing);
                 }
                 () = run.unused() => self.dismiss(run),
@@ -944,12 +924,9 @@ impl Inner {
     }
 
     /// Waits for the end of a program that has no connection any more, and kills it when it does not come.
-    async fn gone(&self, run: &Run, program: &mut dyn Started) -> String {
+    async fn gone(&self, program: &mut dyn Started) -> String {
         tokio::select! {
-            words = program.ended() => {
-                run.wrote.store(program.went_well(), Ordering::Relaxed);
-                return words;
-            }
+            words = program.ended() => return words,
             () = sleep(LEAVE) => {}
             () = async {
                 self.stop.cancelled().await;

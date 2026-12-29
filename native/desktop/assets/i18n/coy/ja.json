@@ -674,7 +674,6 @@
   "Import again": "再インポート",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "{{site}} の Cookie をインポートしました。サイトを開いて、サインインしているか確認してください。",
   "{{place}}, imported {{time}}": "{{place}}、{{time}}にインポート",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "まだ保存されていません。開いているページをすべて閉じてください。開いているページがない場合は、もう一度インポートしてください。",
   "Delete the sign-in of {{site}}": "{{site}} のサインイン情報を削除",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}から、このサイトの Cookie とサイトデータを削除します。",
   "The sign-in could not be deleted.": "サインイン情報を削除できませんでした。",

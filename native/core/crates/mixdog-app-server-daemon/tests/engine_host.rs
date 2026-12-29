@@ -171,10 +171,6 @@ impl Started for Engine {
         "the engine's last words".to_owned()
     }
 
-    fn went_well(&self) -> bool {
-        *self.gone.borrow()
-    }
-
     fn kill(&self) {
         self.task.abort();
     }

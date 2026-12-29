@@ -2011,10 +2011,6 @@
           "format": "int64",
           "type": "integer"
         },
-        "pending": {
-          "description": "An engine that had pages open has it in memory and has not written it yet. It stays so when that engine did not end well: then the site has to be taken again.",
-          "type": "boolean"
-        },
         "site": {
           "description": "The registrable domain, as `github.com`.",
           "type": "string"

@@ -674,7 +674,6 @@
   "Import again": "Importa di nuovo",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "I cookie di {{site}} sono stati importati. Apri il sito per verificare se hai effettuato l’accesso.",
   "{{place}}, imported {{time}}": "{{place}}, ultima importazione: {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "L’accesso non è ancora stato salvato. Chiudi tutte le pagine aperte. Se non ci sono pagine aperte, importa di nuovo l’accesso.",
   "Delete the sign-in of {{site}}": "Elimina l’accesso a {{site}}",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}: verranno eliminati i cookie e i dati di questo sito.",
   "The sign-in could not be deleted.": "Impossibile eliminare l’accesso.",

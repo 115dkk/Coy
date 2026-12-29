@@ -17,9 +17,9 @@ Firefox keeps its cookies in a file that is open to the person's own account. No
 5. **What a cookie holds is shown to nobody.** The values go from the core to the engine over the engine's own connection. They are in no answer, no event, no error and no log, and neither are the names of the cookies. What an engine says when it fails is not passed on, for it could quote.
 6. **Firefox's folder is only read.** The core copies the database, and the file beside it with what was written last, into a folder that the person alone can open. It reads the copy and deletes it, however that ends. A copy that a killed core has left goes at the next start.
 7. **An engine is asked something that names no page.** This changes ADR 0055, decision 7, by which an engine answers for a page alone. `host/browser/signIns/put` and `host/browser/signIns/forget` go to an engine of the web, before any page is open. The engine for this computer does not take them. They are not in the interface of the agents' runner, and the core turns down whatever that interface does not name.
-8. **It counts once it lasts.** Servo writes its cookies when it ends, and only when it ends well. So the core starts an engine that does not run, gives it the cookies, ends it, and notes the site when that went well. An engine with pages open keeps them, and the row says `pending` until that engine has ended well. If it does not, the row goes on saying it, and the person takes the site over again. Gecko writes by itself.
+8. **It counts once it is on the disk.** An engine answers when it has written the cookies down, and the core notes the site then. So a sign-in that was taken over is there however the engine ends, also when the computer goes off. Servo 0.9 wrote its cookies when it ended well and at no other time. Coy's copy of its network part writes them when it is asked to, and else within five seconds of a change (`native/coy-engine/vendor/README.md`). Gecko writes by itself at once.
 9. **What an engine may have can be seen and taken away.** If one engine has taken the cookies and the next fails, the person hears that it failed and still gets the row.
-10. **A site that was taken away stays away.** An engine with pages open forgets in memory, and if it is killed then, the old file counts again. So the core keeps a note, and tells the next program before its first page. The note goes when the engine has written it down.
+10. **A site that was taken away stays away.** An engine that could not be told may still have it. So the core keeps a note, and tells the next program before its first page. The note goes when an engine has answered.
 11. **The core's note is a file of its own** (`sign-ins/taken.json`): site, engine, time. It is not in the settings, which other programs read. Where all data of an engine are cleared, its rows go too.
 
 ## What does not work
@@ -37,12 +37,12 @@ Firefox keeps its cookies in a file that is open to the person's own account. No
 - **All sites at once.** One press, and what many ask for. Whoever then gets hold of an agent has the person's whole life on the web.
 - **A list to choose from, on the screen alone.** Easier than typing. But it would show the person's history to whoever looks at the screen, and it would be one more place that has it.
 - **The add-on reads the cookies.** It would need the permission `cookies` for the site, in each browser, and would have to run. The file is there also when Firefox is closed.
-- **Ending an engine that has pages, to be sure at once.** The person or an agent would lose what is open.
+- **Ending an engine so that it writes.** This was built first, on the release of Servo as it is. An engine without pages was ended after it had taken the cookies. One with pages open could not be, for the person or an agent would lose what is open, so the row said that nothing was saved yet, and a computer that went off lost it. It took more code than writing does, and it repaired nothing for whoever signs in on a page by hand.
 
 ## Consequences
 
 ADR 0056 says of taking over cookies that it would be every site at once. That holds for a browser's whole store, and here it is one site that the person has named.
 
-A clean end can now be told from another: the program says it with its exit code. When the core ends, its engines get two seconds to end well. Until now it killed them at once, and whoever had signed in on a page that was still open was signed out after the next start, by hand or taken over. An engine that needs longer is killed, and a site that was `pending` then has to be taken over again.
+Whoever signs in on a page by hand stays signed in as well. Until now the core killed its engines at its own end, and with them went every cookie that had come since they started: the person was signed out after the next start if a page had been open. The engines get two seconds now to end well, and one that is killed has lost five seconds at most.
 
 Servo 0.9 keeps 150 cookies of a site. The ones used last go in last, so they stay.

@@ -675,7 +675,6 @@
   "Import again": "Nhập lại",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Đã nhập cookie của {{site}}. Mở trang web để kiểm tra xem bạn đã đăng nhập chưa.",
   "{{place}}, imported {{time}}": "{{place}}, lần nhập gần nhất: {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "Chưa lưu thông tin đăng nhập. Hãy đóng tất cả các trang đang mở. Nếu không có trang nào đang mở, hãy nhập lại.",
   "Delete the sign-in of {{site}}": "Xóa thông tin đăng nhập của {{site}}",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}: Cookie và dữ liệu của trang web này sẽ bị xóa.",
   "The sign-in could not be deleted.": "Không thể xóa thông tin đăng nhập.",

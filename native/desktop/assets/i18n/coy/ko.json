@@ -689,7 +689,6 @@
   "Import again": "다시 가져오기",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "{{site}}의 쿠키를 가져왔습니다. 사이트를 열어 로그인 상태를 확인하세요.",
   "{{place}}, imported {{time}}": "{{place}}, {{time}}에 가져옴",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "아직 저장되지 않았습니다. 열린 페이지를 모두 닫으세요. 열린 페이지가 없으면 다시 가져오세요.",
   "Delete the sign-in of {{site}}": "{{site}} 로그인 삭제",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}에 저장된 이 사이트의 쿠키와 사이트 데이터를 삭제합니다.",
   "The sign-in could not be deleted.": "로그인을 삭제하지 못했습니다.",

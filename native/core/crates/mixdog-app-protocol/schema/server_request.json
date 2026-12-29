@@ -1728,7 +1728,7 @@
       "type": "object"
     },
     "HostBrowserSignInsForgetParams": {
-      "description": "`host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go.",
+      "description": "`host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go. Answered as the other is.",
       "properties": {
         "site": {
           "type": "string"
@@ -1740,7 +1740,7 @@
       "type": "object"
     },
     "HostBrowserSignInsPutParams": {
-      "description": "`host/browser/signIns/put` (core to engine): names no page, and is answered without one.",
+      "description": "`host/browser/signIns/put` (core to engine): names no page, and is answered without one. An engine answers once it has written the cookies down, so that they are there however its program ends.",
       "properties": {
         "cookies": {
           "items": {

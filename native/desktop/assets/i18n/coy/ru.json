@@ -674,7 +674,6 @@
   "Import again": "Импортировать снова",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "Файлы cookie с сайта {{site}} импортированы. Откройте сайт и проверьте, вошли ли вы в аккаунт.",
   "{{place}}, imported {{time}}": "{{place}}, последний импорт: {{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "Данные ещё не сохранены. Закройте все открытые страницы. Если открытых страниц нет, повторите импорт.",
   "Delete the sign-in of {{site}}": "Удалить данные для входа на {{site}}",
   "Deletes the cookies and site data of this site from {{place}}.": "{{place}}: файлы cookie и данные этого сайта будут удалены.",
   "The sign-in could not be deleted.": "Не удалось удалить данные для входа.",

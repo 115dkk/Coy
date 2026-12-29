@@ -81,6 +81,26 @@ async function until(what, holds, seconds = 60) {
   assert.fail(`never: ${what}`);
 }
 
+/** Ends the core's engine with all below it, as a computer does that goes off: nothing of it can write any more. */
+function killEngine(core) {
+  const parents = [];
+  for (const name of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const stat = readFileSync(`/proc/${name}/stat`, 'latin1');
+      parents.push([Number(name), Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])]);
+    } catch {}
+  }
+  const below = (pid) => parents.filter(([, parent]) => parent === pid).flatMap(([child]) => [child, ...below(child)]);
+  const isEngine = (pid) => readFileSync(`/proc/${pid}/cmdline`, 'latin1').includes('coy-engine');
+  const engines = below(core).filter(isEngine);
+  assert(engines.length, 'no engine runs');
+  for (const pid of new Set(engines.flatMap((engine) => [engine, ...below(engine)]))) {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  }
+}
+
 /** The profiles that it has made, once it has written into them. */
 function profiles(home) {
   const roots = ['.config/mozilla/firefox', '.mozilla/firefox'].map((dir) => join(home, dir));
@@ -149,24 +169,20 @@ try {
     assert.equal(await refused('example.org'), 'nothing');
     assert.equal(await refused('co.kr'), 'badSite');
     const [row, ...more] = (await read()).taken;
-    assert.deepEqual([row.site, row.targets, row.pending, more], [SITE, ['agents'], undefined, []]);
+    assert.deepEqual([row.site, row.targets, more], [SITE, ['agents'], []]);
 
-    // No engine ran, so it was started for the cookie and has ended. The one that shows the page has it from the disk.
     const thread = await agent.begin(core);
     const page = ['navigate', { url: `${origin}/` }];
     await agent.use(core, thread, 'signed in', [[...page, signedIn]]);
 
-    // Taken away while the page is open, and taken over once more. The engine writes that down when it ends.
+    // Taken away while the page is open, and taken over once more. Both are on the disk when the core answers.
     await ask('browser/signIns/forget', { site: SITE, target: 'agents' });
+    killEngine(core.pid);
     assert.deepEqual((await read()).taken, []);
     await agent.use(core, thread, 'signed out', [[...page, signedOut]]);
     await ask('browser/signIns/take', { site: SITE, targets: ['agents'] });
-    assert.equal((await read()).taken[0].pending, true, 'the engine with the page has not written it yet');
-    await agent.use(core, thread, 'again', [
-      [...page, signedIn],
-      ['close_tab', { all: true }, /./],
-    ]);
-    await until('written down', async () => !(await read()).taken[0].pending);
+    killEngine(core.pid);
+    assert.equal((await read()).taken.length, 1);
     await agent.use(core, thread, 'from the disk', [
       [...page, signedIn],
       ['close_tab', { all: true }, /./],

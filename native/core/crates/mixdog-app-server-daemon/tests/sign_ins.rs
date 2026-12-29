@@ -43,7 +43,7 @@ async fn the_desktop_takes_a_sign_in_over_and_gives_it_back() {
     assert_eq!(taken["result"], json!({ "site": "a.test", "cookies": 1, "targets": ["agents"] }), "{taken}");
     assert_eq!((harness.starts(), &harness.line(1).await["shows"]), (1, &json!("agent")));
     let rows = desktop.call(READ, json!({})).await["result"]["taken"].clone();
-    assert!(rows[0]["at"].is_i64() && rows[0].get("pending").is_none(), "{rows}");
+    assert!(rows[0]["at"].is_i64(), "{rows}");
     assert_eq!((&rows[0]["site"], &rows[0]["targets"]), (&json!("a.test"), &json!(["agents"])));
     assert_eq!(desktop.call(FORGET, json!({ "site": "a.test", "target": "agents" })).await["result"], json!({}));
     assert_eq!(desktop.call(READ, json!({})).await["result"]["taken"], json!([]));

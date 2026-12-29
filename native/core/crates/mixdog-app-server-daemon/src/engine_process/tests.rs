@@ -99,11 +99,6 @@ impl Started for Child {
         self.0.ended.subscribe().wait_for(Option::is_some).await.unwrap().clone().unwrap()
     }
 
-    fn went_well(&self) -> bool {
-        // `World::close` ends it so.
-        self.0.ended.borrow().as_deref() == Some("")
-    }
-
     fn kill(&self) {
         self.0.killed.store(true, Ordering::SeqCst);
         self.0.end("killed");
@@ -740,9 +735,6 @@ async fn the_cores_end_waits_three_seconds_at_most() {
     impl Started for Unkillable {
         async fn ended(&mut self) -> String {
             std::future::pending().await
-        }
-        fn went_well(&self) -> bool {
-            false
         }
         fn kill(&self) {}
     }

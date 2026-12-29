@@ -5,8 +5,8 @@
 //! the log. Only the desktop's window on this computer asks for any of this.
 //!
 //! What was taken over is noted in a file of its own and not in the settings, which others read. The note says which engine has which site.
-//! It is made when the engine has kept the cookies, and where one failed that may have them all the same: what an engine knows can always
-//! be seen here and taken away again.
+//! It is made when the engine has written the cookies down, and where one failed that may have them all the same: what an engine knows can
+//! always be seen here and taken away again.
 
 pub mod firefox;
 mod record;
@@ -19,7 +19,6 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
 use std::sync::Weak;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_app_protocol::v2::browser_sign_ins::BrowserSignInTarget;
@@ -48,19 +47,14 @@ use mixdog_rt::CancellationToken;
 use mixdog_rt::MaintenanceIo;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::now_ms;
-use mixdog_rt::time::timeout;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
-use tokio::sync::watch;
 
 use crate::engine_process::EngineSupervisor;
-use crate::engine_process::errand::Disk;
-use crate::engine_process::errand::Ending;
 use crate::engine_process::errand::FORGET;
 use crate::engine_process::errand::PUT;
-use crate::engine_process::errand::is_gecko;
 use firefox::Cookie;
 use firefox::Places;
 use record::Record;
@@ -71,8 +65,6 @@ const FORGET_SITE: &str = "browser/signIns/forget";
 /// Below the core's data folder: the note, and for as long as it is read a copy of Firefox's cookies.
 const FOLDER: &str = "sign-ins";
 const NOTE: &str = "taken.json";
-/// The longest the core's own end waits for the note.
-const SETTLES: Duration = Duration::from_secs(1);
 
 /// Why nothing was taken over. The desktop has the words for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +76,7 @@ pub(crate) enum Refused {
     Nothing,
     /// Another one is being taken over.
     Busy,
-    /// An engine did not take it, or did not end well, so that nothing is on the disk.
+    /// An engine did not take it, or did not say so.
     Engine,
 }
 
@@ -117,17 +109,6 @@ pub struct SignIns {
     record: Mutex<Record>,
     /// The site that is being taken over. A program that starts for it is not told to forget it.
     taking: Mutex<Option<String>>,
-    /// How many wait for an engine's end to note what it has written.
-    waiting: watch::Sender<usize>,
-}
-
-/// One of them.
-struct Waits(Arc<SignIns>);
-
-impl Drop for Waits {
-    fn drop(&mut self) {
-        self.0.waiting.send_modify(|waiting| *waiting -= 1);
-    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -155,7 +136,6 @@ impl SignIns {
             writing: Semaphore::new(1),
             record: Mutex::new(record),
             taking: Mutex::default(),
-            waiting: watch::Sender::new(0),
         });
         let _ = engines.sign_ins.set(Arc::downgrade(&this));
         this
@@ -167,25 +147,9 @@ impl SignIns {
         locked(&self.record).to_forget(engine).filter(|site| Some(*site) != taking.as_deref()).map(str::to_owned).collect()
     }
 
-    fn waits(&self) -> Option<Waits> {
-        let this = self.weak.upgrade()?;
-        this.waiting.send_modify(|waiting| *waiting += 1);
-        Some(Waits(this))
-    }
-
-    /// All engines have ended with the core: returns when what they have written is noted, and after [`SETTLES`] at the latest.
-    pub(crate) async fn settled(&self) {
-        let _ = timeout(SETTLES, self.waiting.subscribe().wait_for(|waiting| *waiting == 0)).await;
-    }
-
-    /// The engine has forgotten these. It lasts once `ending` says so.
-    pub(crate) fn told(&self, engine: BrowserSurfaceEngine, sites: Vec<String>, ending: Ending) {
-        let Some(this) = self.waits() else { return };
-        mixdog_rt::spawn("sign-ins-forgotten", TaskClass::Work, async move {
-            if is_gecko(engine) || ending.wrote().await {
-                let _ = this.0.change(|record| sites.iter().for_each(|site| record.forgotten(site, engine))).await;
-            }
-        });
+    /// The engine has forgotten these.
+    pub(crate) async fn told(&self, engine: BrowserSurfaceEngine, sites: Vec<String>) {
+        let _ = self.change(|record| sites.iter().for_each(|site| record.forgotten(site, engine))).await;
     }
 
     /// Waits until nobody else changes what the engines know of sites.
@@ -267,19 +231,11 @@ impl SignIns {
                 let params = serde_json::to_value(params).map_err(|_| Refused::Engine)?;
                 let errand = self.engines.errand(engine, PUT, params).await;
                 let count = errand.answer.and_then(|answer| serde_json::from_value::<HostBrowserSignInsPutResult>(answer).ok()).map(|has| has.put);
-                let at = now_ms();
-                let kept = matches!(errand.disk, Disk::Yes | Disk::AtTheEnd(_));
                 // One that did not answer as it should may have them all the same.
-                let mut noted = Ok(());
-                if !matches!(errand.disk, Disk::No) && count != Some(0) {
-                    let written = !matches!(errand.disk, Disk::AtTheEnd(_));
-                    noted = self.change(|record| record.took(site, engine, at, written)).await;
+                if errand.asked && count != Some(0) {
+                    self.change(|record| record.took(site, engine, now_ms())).await?;
                 }
-                if let Disk::AtTheEnd(ending) = errand.disk {
-                    self.when_written(ending, site.to_owned(), engine, at);
-                }
-                noted?;
-                let Some(count) = count.filter(|count| *count > 0 && kept) else {
+                let Some(count) = count.filter(|count| *count > 0) else {
                     tracing::warn!(?engine, "a browser engine did not keep a sign-in that was taken over");
                     return Err(Refused::Engine.into());
                 };
@@ -289,17 +245,8 @@ impl SignIns {
         Ok(lowest)
     }
 
-    fn when_written(&self, ending: Ending, site: String, engine: BrowserSurfaceEngine, at: i64) {
-        let Some(this) = self.waits() else { return };
-        mixdog_rt::spawn("sign-ins-written", TaskClass::Work, async move {
-            if ending.wrote().await {
-                let _ = this.0.change(|record| record.wrote(&site, engine, at)).await;
-            }
-        });
-    }
-
-    /// The engines that are there forget the site now. One that cannot, or whose memory is all that has changed, is told again before its next
-    /// page. So nobody who has pressed the cross meets the sign-in again.
+    /// The engines that are there forget the site now. One that cannot is told again before its next page. So nobody who has pressed the cross
+    /// meets the sign-in again.
     pub(crate) async fn forget(self: &Arc<Self>, wanted: BrowserSignInsForgetParams) -> Result<(), CoreError> {
         let site = site::named(&wanted.site).map_err(Refused::BadSite)?;
         let this = self.clone();
@@ -309,11 +256,8 @@ impl SignIns {
             // An engine is told even if the note cannot be written.
             let mut noted = this.change(|record| record.forget(&site, wanted.target, &there)).await;
             for engine in there {
-                let errand = this.engines.errand(engine, FORGET, json!({ "site": site })).await;
-                match (errand.answer, errand.disk) {
-                    (Some(_), Disk::Yes) => noted = this.change(|record| record.forgotten(&site, engine)).await,
-                    (Some(_), Disk::AtTheEnd(ending)) => this.told(engine, vec![site.clone()], ending),
-                    _ => {}
+                if this.engines.errand(engine, FORGET, json!({ "site": site })).await.answer.is_some() {
+                    noted = this.change(|record| record.forgotten(&site, engine)).await;
                 }
             }
             noted

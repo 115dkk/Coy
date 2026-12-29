@@ -1,11 +1,9 @@
 //! What the core asks of an engine that names no page: to take the cookies of a site, and to forget one (ADR 0057).
 //!
-//! Servo writes its cookies at its end, and only when it ends well. So a program that nobody else uses is ended as soon as it has answered,
-//! and what it was asked counts when that went well. One with pages open stays, and [`Disk::AtTheEnd`] waits for its own end. Gecko writes by
-//! itself. The same order does it no harm.
+//! An engine answers once it has written what it was asked, so its answer lasts however its program ends. A program that was started for this
+//! ends like any other that nobody uses.
 //!
-//! What a running Servo has forgotten is back when that program is killed, and at the core's end it is. So whatever an engine still has to
-//! forget is told to the next program before it is asked for a page ([`EngineSupervisor::prepare`]).
+//! What an engine could not be told to forget is told to the next program before it is asked for a page ([`EngineSupervisor::prepare`]).
 
 use super::*;
 
@@ -15,32 +13,8 @@ pub(crate) const FORGET: Method = Method("host/browser/signIns/forget");
 pub(crate) struct Errand {
     /// None: the engine could not be asked, or did not do it. Its own words are not passed on, for they could quote what it was given.
     pub answer: Option<Value>,
-    pub disk: Disk,
-}
-
-/// Whether the engine's profile has what the engine was asked to do.
-pub(crate) enum Disk {
-    No,
-    Yes,
-    /// Pages are open there, and Servo writes at its end.
-    AtTheEnd(Ending),
-    /// Gecko was asked and then did not do as it should. It may have written.
-    Perhaps,
-}
-
-/// An engine that runs on.
-pub(crate) struct Ending(Arc<Run>);
-
-impl Ending {
-    /// Waits for its end, and says whether it has written.
-    pub async fn wrote(self) -> bool {
-        self.0.over().await;
-        self.0.wrote.load(Ordering::Relaxed)
-    }
-}
-
-pub(crate) fn is_gecko(kind: BrowserSurfaceEngine) -> bool {
-    matches!(kind, BrowserSurfaceEngine::Gecko | BrowserSurfaceEngine::AgentGecko)
+    /// It was asked, and may have done it without an answer.
+    pub asked: bool,
 }
 
 impl EngineSupervisor {
@@ -58,10 +32,11 @@ impl EngineSupervisor {
         there
     }
 
-    /// Asks the engine that runs, or one started for it, and sees to it that the answer lasts.
+    /// Asks the engine that runs, or one started for it.
     pub(crate) async fn errand(&self, kind: BrowserSurfaceEngine, method: Method, params: Value) -> Errand {
         let engine = self.engine(kind);
-        let refused = Errand { answer: None, disk: Disk::No };
+        let refused = Errand { answer: None, asked: false };
+        // Held until the answer is there: nobody sends the program away before.
         let (asking, connection) = loop {
             let name_servers = engine.launcher.name_servers().await;
             let asking = match engine.join(name_servers) {
@@ -97,25 +72,7 @@ impl EngineSupervisor {
                 (None, true)
             }
         };
-        if !engine.sends_away(asking) && !run.lost.is_cancelled() {
-            let disk = match (is_gecko(kind), &answer) {
-                _ if !asked => Disk::No,
-                (false, _) => Disk::AtTheEnd(Ending(run)),
-                (true, Some(_)) => Disk::Yes,
-                (true, None) => Disk::Perhaps,
-            };
-            return Errand { answer, disk };
-        }
-        run.over().await;
-        let disk = match asked {
-            false => Disk::No,
-            true if run.wrote.load(Ordering::Relaxed) => Disk::Yes,
-            // It had written before it answered, however it ended then.
-            true if is_gecko(kind) && answer.is_some() => Disk::Yes,
-            true if is_gecko(kind) => Disk::Perhaps,
-            true => Disk::No,
-        };
-        Errand { answer, disk }
+        Errand { answer, asked }
     }
 
     /// Tells a program that has just started what it still has to forget. Whoever is the first to use it waits for that, and so do all others.
@@ -133,7 +90,7 @@ impl EngineSupervisor {
                     }
                 }
                 if !told.is_empty() {
-                    sign_ins.told(engine.kind, told, Ending(run.clone()));
+                    sign_ins.told(engine.kind, told).await;
                 }
             })
             .await;
@@ -164,17 +121,5 @@ impl EngineSupervisor {
             Ok(())
         });
         cleared.await.unwrap_or(Err(NoPage::NotServing))
-    }
-}
-
-impl Inner {
-    /// Ends the program if the one who asks is the only one that uses it. Decided under the lock that [`Self::join`] takes.
-    fn sends_away(&self, asking: Asking) -> bool {
-        let _state = locked(&self.state);
-        let alone = locked(&asking.0.usage).unused_but_for(1);
-        if alone {
-            asking.0.leaves();
-        }
-        alone
     }
 }

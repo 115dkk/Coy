@@ -674,7 +674,6 @@
   "Import again": "重新导入",
   "The cookies of {{site}} are here now. Open the site to see whether you are signed in.": "已导入 {{site}} 的 Cookie。请打开网站，确认是否已登录。",
   "{{place}}, imported {{time}}": "{{place}}，导入时间：{{time}}",
-  "Not saved yet. Close all open pages. If none is open, import it again.": "尚未保存。请关闭所有已打开的网页。如果没有打开的网页，请重新导入。",
   "Delete the sign-in of {{site}}": "删除 {{site}} 的登录信息",
   "Deletes the cookies and site data of this site from {{place}}.": "将从{{place}}中删除此网站的 Cookie 和网站数据。",
   "The sign-in could not be deleted.": "无法删除登录信息。",

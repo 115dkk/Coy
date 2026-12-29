@@ -720,12 +720,7 @@ site: string, targets: Array<BrowserSignInTarget>,
 /**
  * When it was taken last, in milliseconds since 1970.
  */
-at: bigint,
-/**
- * An engine that had pages open has it in memory and has not written it yet. It stays so when that engine did not end well: then the
- * site has to be taken again.
- */
-pending?: boolean, };
+at: bigint, };
 
 export type BrowserSignInOp = "beforeAction" | "afterCommand";
 
@@ -3115,12 +3110,13 @@ export type HostBrowserSignInResult = { note?: string, line?: string,
 facts?: PageFacts, };
 
 /**
- * `host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go.
+ * `host/browser/signIns/forget` (core to engine): the cookies and the storage of the site and of all below it go. Answered as the other is.
  */
 export type HostBrowserSignInsForgetParams = { site: string, };
 
 /**
- * `host/browser/signIns/put` (core to engine): names no page, and is answered without one.
+ * `host/browser/signIns/put` (core to engine): names no page, and is answered without one. An engine answers once it has written the cookies
+ * down, so that they are there however its program ends.
  */
 export type HostBrowserSignInsPutParams = { cookies: Array<HostBrowserSignInCookie>, };
 

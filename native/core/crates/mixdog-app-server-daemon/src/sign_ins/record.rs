@@ -17,7 +17,7 @@ pub(super) const TARGETS: [BrowserSignInTarget; 2] = [BrowserSignInTarget::Agent
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct Record {
     sites: Vec<Taken>,
-    /// Taken away again, while the engine could not write that down.
+    /// Taken away again, while the engine could not be told.
     to_forget: Vec<Mark>,
 }
 
@@ -31,8 +31,6 @@ struct Taken {
 struct Has {
     engine: BrowserSurfaceEngine,
     at: i64,
-    /// False while an engine with pages open has it in memory alone.
-    written: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +65,6 @@ impl Record {
             site: taken.site.clone(),
             targets: TARGETS.into_iter().filter(|target| taken.engines.iter().any(|has| target_of(has.engine) == *target)).collect(),
             at: taken.engines.iter().map(|has| has.at).max().unwrap_or_default(),
-            pending: taken.engines.iter().any(|has| !has.written),
         };
         self.sites.iter().map(row).collect()
     }
@@ -76,22 +73,15 @@ impl Record {
         self.to_forget.iter().filter(move |mark| mark.engine == engine).map(|mark| mark.site.as_str())
     }
 
-    pub fn took(&mut self, site: &str, engine: BrowserSurfaceEngine, at: i64, written: bool) {
+    pub fn took(&mut self, site: &str, engine: BrowserSurfaceEngine, at: i64) {
         self.forgotten(site, engine);
-        let has = Has { engine, at, written };
+        let has = Has { engine, at };
         match self.sites.iter_mut().find(|taken| taken.site == site) {
             Some(taken) => {
                 taken.engines.retain(|has| has.engine != engine);
                 taken.engines.push(has);
             }
             None => self.sites.push(Taken { site: site.to_owned(), engines: vec![has] }),
-        }
-    }
-
-    /// The engine has written what it took at that time. If it was given the site again since then, that is not said of the second time.
-    pub fn wrote(&mut self, site: &str, engine: BrowserSurfaceEngine, at: i64) {
-        for taken in self.sites.iter_mut().filter(|taken| taken.site == site) {
-            taken.engines.iter_mut().filter(|has| has.engine == engine && has.at == at).for_each(|has| has.written = true);
         }
     }
 
