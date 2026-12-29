@@ -107,6 +107,29 @@ pub fn card(rows: Vec<AnyElement>, app: &AppTheme) -> Div {
     v_flex().w_full().px(px(20.)).rounded(app.radius_lg).bg(app.bg_layer_1).border_1().border_color(app.border_muted).children(rows)
 }
 
+/// The card over the message field in which the person is asked something.
+pub fn asking_card(app: &AppTheme) -> Div {
+    let shadow = |y: f32, blur: f32, dark: f32| BoxShadow {
+        color: hsla(0., 0., 0., dark),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    v_flex()
+        .w_full()
+        .p(px(16.))
+        .gap(px(12.))
+        .rounded(app.radius_xl)
+        .border_1()
+        .border_color(app.border_muted)
+        .bg(app.popup_bg)
+        .shadow(vec![shadow(12., 28., 0.28), shadow(2., 6., 0.16)])
+        .text_size(app.font_ui)
+        .line_height(app.line_ui)
+        .text_color(app.text)
+}
+
 /// A row (`.settings-resource`): the title with its pills and meta line on the left, the actions on the right; a
 /// hairline under every row but the last.
 pub fn row(title: impl Into<SharedString>, pills: Vec<AnyElement>, meta: Option<SharedString>, actions: Vec<AnyElement>, last: bool, app: &AppTheme) -> Div {

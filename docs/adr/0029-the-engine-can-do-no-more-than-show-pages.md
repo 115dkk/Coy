@@ -73,3 +73,5 @@ To be solved before the web is opened:
 ## Amended: pages of agents (2026-12-28)
 
 The engine answers more than it did, and can still ask for nothing. Its list in decision 1 grows by the notifications about a page that the core opened for an agent: where the page is, that the person has touched it, that a script of it asks something ([ADR 0055](0055-agents-browse-in-tabs-of-their-own.md)). One about any other page is dropped. The agents' pages of the web are in a process and a profile of their own, so a page that takes that engine over sees none of the person's.
+
+There is a second kind of such a connection since [ADR 0056](0056-a-person-shares-a-tab-of-their-own-browser.md): the add-on in the person's own browser, which joins through `coy`. The core tells the two apart by the token that it has made, and never by what a connection says of itself. The add-on's list is a different one. It shows no pages, counts none, and can offer a tab, which an engine cannot.

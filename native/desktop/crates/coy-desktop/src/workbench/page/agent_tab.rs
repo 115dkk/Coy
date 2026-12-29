@@ -33,7 +33,8 @@ impl PageDocument {
     }
 
     pub(super) fn agent_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((page, engine, url)) = self.of_agent(cx).map(|page| (page.page_id.clone(), page.engine, Url::parse(&page.url).ok())) else { return };
+        let known = self.of_agent(cx).and_then(|page| Some((page.page_id.clone(), page.engine?, Url::parse(&page.url).ok())));
+        let Some((page, engine, url)) = known else { return };
         if self.page.as_ref() != Some(&page) {
             // The engine that had it closes it, and that is no crash.
             self.forget_picture();
