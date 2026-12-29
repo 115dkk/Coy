@@ -2111,6 +2111,13 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let hook_log = crate::domain_seams::hook_status::HookEventLog::new(startup_cwd.clone());
     let hook_status = crate::domain_seams::hook_status::HookStatus::new(b.data_dir.clone(), b.tokens.maintenance_io, hook_log.clone(), hook_log.clone());
     let McpParts { hub, hook_bus } = build_mcp(&b.tokens, &b.data_dir, b.process_manager.clone(), hook_log.clone());
+    if let Some(layout) = hook_bus.shell_layout() {
+        let _ = b.configured_shell.layout.set(layout.clone());
+        // Not `get`: that makes the person's copy of the shell, which the first command or hook waits for and not the start of the core.
+        if let Ok(probe) = b.tokens.maintenance_io.submit(&b.cancel, move |_| layout.shipped()) {
+            let _ = b.configured_shell.available.set(probe.await.unwrap_or(false));
+        }
+    }
     // The one `DesktopNotices` (the `notice` section): the sessions report turn ends and failed saves, the connector hub its sign-in problems (flip-gaps-ai-3).
     let desktop_notices = mixdog_core_domains::notify::desktop_notice::DesktopNotices::new(state.publisher.clone());
     hub.set_sign_in_notices(Arc::new(mixdog_core::run_host::desktop_notices::ConnectorDesktopNotices(desktop_notices.clone())));
@@ -4305,7 +4312,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             }),
             surface_generation: surface_generation.clone(),
         })
-        .map_err(ComposeError::SurfaceVariant)?, // fallible: a `git`/`task` tool without the Lead text is refused (`VariantError`)
+        .map_err(ComposeError::SurfaceVariant)?
+        .with_shell(b.configured_shell.clone()), // fallible: a `git`/`task` tool without the Lead text is refused (`VariantError`)
     );
     // The one context world: the manual compaction and `thread/contextStatus` read it.
     let context_world = Arc::new(mixdog_core::run_host::context_world::LiveContextWorld {
@@ -5638,7 +5646,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         b.tokens.maintenance_io,
         b.tokens.interactive_io,
     )))?;
-    builder.register(Arc::new(mixdog_tools::policy::command_rules::CommandRulesService(mixdog_tools::policy::command_rules::Reading::of_this_computer())))?; // `commandRules/check`
+    builder.register(Arc::new(mixdog_tools::policy::command_rules::CommandRulesService(Arc::new({
+        let shell = b.configured_shell.clone();
+        move || mixdog_tools::policy::command_rules::Reading::configured(cfg!(windows), &shell.get())
+    }))))?;
     builder.register(Arc::new(mixdog_tools::orch::status::ToolsService::new(tool_surface.clone())))?; // `tools/*`
     let scm_service = mixdog_scm::service::ScmService::new(
         scm.clone(),

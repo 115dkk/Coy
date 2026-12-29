@@ -104,7 +104,10 @@ impl ProcessManager for FakeProcesses {
         if self.fail_spawn.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(ProcessError::Io { os_code: Some(2) });
         }
-        let CommandSpec::Shell { script, .. } = &request.command else { unreachable!() };
+        let script = match &request.command {
+            CommandSpec::Shell { script, .. } => script,
+            CommandSpec::Argv { args, .. } => args.last().unwrap(),
+        };
         let (tx, rx) = mpsc::unbounded_channel();
         let mut seq = 0;
         self.seen.lock().unwrap().push((request.command.clone(), request.env.clone()));
@@ -736,3 +739,4 @@ mod stops_and_reaps;
 mod task_tool;
 mod temp_folder;
 mod undo_provenance_tests;
+mod windows_bash;

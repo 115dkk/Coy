@@ -346,7 +346,8 @@ impl PromptRebuild for ComposedPrompt {
         };
         // The stamp of the profile the prompt is composed from. An agent's own session keeps no stamp.
         let stamp = owned.agent.clone().filter(|_| !owned.owner_is_agent).map(|agent| (agent, owned.agent_mode));
-        let wants = SourceWants { profile_revision: stamp.clone(), ..session_prompt_wants(&owned.input()) };
+        let wants =
+            SourceWants { shell: super::session_shell::kind(&owned.request.header), profile_revision: stamp.clone(), ..session_prompt_wants(&owned.input()) };
         let assemble = Arc::new(move |paths: PromptPaths<'_>, sources: &RealSources<'_>| {
             let profile_revision = stamp.as_ref().map(|(agent, mixy)| sources.agent_profile_revision(agent, *mixy)).unwrap_or_default();
             let mut prompt = compose_session_prompt(&owned.input(), &paths, sources);

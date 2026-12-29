@@ -908,7 +908,7 @@ impl HostRunParts {
     /// whatever the session's exposure (`isRegisteredMcpTool`).
     fn surface_tools(&self, set: ToolSet, header: &Header, surface: &mixdog_tools::policy::SessionSurface) -> ToolSet {
         let scope = super::session_tools::header_scope(header).map(str::to_owned);
-        with_surface_registry(set, self.services.resolver.clone(), scope, surface)
+        with_surface_registry(set, super::session_shell::registry(header, &self.services.resolver), scope, surface)
     }
 
     /// The tools a run of `thread` calls on `surface`: the session's own, behind them the registry ([`Self::surface_tools`]).
@@ -1158,7 +1158,7 @@ impl HostRunParts {
     ) -> GateBuilder {
         let s = &self.services;
         let thread = input.thread;
-        let (policy, connectors, resolver) = (s.policy.clone(), s.connectors.clone(), s.resolver.clone());
+        let (policy, connectors, resolver) = (s.policy.clone(), s.connectors.clone(), super::session_shell::registry(input.header, &s.resolver));
         let grants = directory.grants(thread);
         let session = Arc::new(SessionGate::new(thread.clone(), directory.live_header(thread), input.surface_rx.clone(), s.gate_env.clone()));
         let (thread, cwd) = (thread.clone(), cwd.to_path_buf());

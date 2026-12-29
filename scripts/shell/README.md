@@ -15,6 +15,8 @@ Each case runs twice in fresh directories, with 25 seconds per attempt. We compa
 
 Timings (median of 40 starts, 200 external calls, 50 five-stage pipelines) and Windows probes are observations, not gates. Compare killing just the shell with closing its job, then check Ctrl+Break traps and status (73 for INT or TERM). CP949 bytes for `한글` are `C7-D1-B1-DB`.
 
+Here a script runs by itself. Coy also puts a search for `tool.cmd` in front of an agent's command, so `windows/cmd_lookup.sh` fails here and an agent's `npm` works. `scripts/check-bundle-shell.mjs` tries that with a packed core.
+
 ## What Coy brings along
 
 `node scripts/shell/tools.mjs --out <folder>` builds it on Linux: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [GoAWK](https://github.com/benhoyt/goawk), [jq](https://github.com/jqlang/jq) and [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools. awk and jq are changed in one place each, so that they end their lines with LF as scripts for Bash expect. The folder is the root that the shell sees: its `etc/fstab` makes `/tmp` the person's temporary folder, and `shell.json` names the hard links that whoever unpacks it has to make.

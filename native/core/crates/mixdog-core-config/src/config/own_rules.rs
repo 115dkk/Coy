@@ -39,9 +39,10 @@ fn put_over(saved: &mut Value, changes: &Value) {
 }
 
 /// The first rule of a list that `changes` names which does not read.
-fn misread(changes: &Value, next: &Value) -> Option<ConfigError> {
+fn misread(changes: &Value, next: &Value, doc: &super::Doc) -> Option<ConfigError> {
     let named = |rule: &&IgnoredRule| !changes[key(rule.list)].is_null();
-    let (_, ignored) = read_rules(next, Reading::of_this_computer());
+    let shell = doc.get("agent").and_then(|a| a["shell"]["command"].as_str()).unwrap_or_default();
+    let (_, ignored) = read_rules(next, Reading::configured(cfg!(windows), shell.trim()));
     let IgnoredRule { list, index, why } = ignored.iter().find(named)?.clone();
     let place = index.map(|index| format!(".{index}")).unwrap_or_default();
     let expected = match why {
@@ -82,7 +83,7 @@ pub async fn change(config: &Config, section: &'static str, changes: &Value) -> 
             let mut next = doc.get(section).cloned().unwrap_or(Value::Null);
             put_over(&mut next, &changes);
             if section == command_rules::SECTION
-                && let Some(refused) = misread(&changes, &next)
+                && let Some(refused) = misread(&changes, &next, doc)
             {
                 return Err(refused);
             }

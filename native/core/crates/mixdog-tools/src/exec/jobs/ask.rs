@@ -596,7 +596,10 @@ impl ExecRuntime {
             }
             let ended = exit.is_some() || text.ended();
             let (mut lines, unsettled) = text.take(ended);
-            if let Some(code) = ended.then(|| take_last_exit_code(&mut lines)).flatten() {
+            if ended
+                && job.kind.powershell()
+                && let Some(code) = take_last_exit_code(&mut lines)
+            {
                 job.state().last_exit_code = Some(code);
             }
             if !lines.is_empty() {

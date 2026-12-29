@@ -46,6 +46,7 @@ use regex::Regex;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use super::ShellKind;
 use super::admission::LocalShellAdmission;
 use super::admission::ShellAdmission;
 use super::benign::split_outputs_as;
@@ -321,6 +322,9 @@ pub struct IoLanes {
 /// when first needed and kept until the setting changes (`setConfiguredShell` clears it), so a
 /// PATH or install change is seen after a setting change, as in Node.
 pub trait ShellSource: Send + Sync {
+    fn layout(&self) -> Option<Arc<super::own_shell::ShellLayout>> {
+        None
+    }
     /// `getConfiguredShell()`.
     fn configured(&self) -> String;
     /// The kept default program, `None` after a setting change (or before the first use).
@@ -375,9 +379,9 @@ pub struct ExecConfig {
     pub shell: Arc<dyn ShellSource>,
     /// Tells whether a Node script body compiles as CommonJS (see [`super::hoist::ScriptSyntax`]).
     pub script_syntax: Arc<dyn super::hoist::ScriptSyntax>,
-    /// The host is Windows (PowerShell hints, `Path` casing, UTF-8 Python variables).
+    /// The host is Windows (`Path` casing, UTF-8 Python variables).
     pub windows: bool,
-    /// The default shell is PowerShell (the wmic rewrite applies).
+    /// The default for old sessions and hosts without a session binding.
     pub powershell: bool,
     /// PowerShell commands run in a warm standby when one is parked ([`super::standby`]); the process manager must hand
     /// processes over (`ProcessManager::claim`).
@@ -900,7 +904,7 @@ mod tests {
             command: "echo hi".into(),
             written: None,
             description: None,
-            powershell: false,
+            kind: ShellKind::Posix,
             cwd: dir.to_string_lossy().into_owned(),
             owner: ThreadId::from("t1"),
             handle: ProcessHandle(id.into()),
@@ -988,7 +992,7 @@ mod tests {
         assert!(card.contains("Shell task completed (exit 0): Log in with [redacted]"), "{card}");
         assert_eq!(mixdog_protocol::text_class::completion_note(&card).unwrap(), note);
         assert_eq!(job.label(), "Log in with [redacted]");
-        assert_eq!(runtime.title(&job.owner, Some(" \n"), "npm test"), "npm test", "a blank description says nothing");
+        assert_eq!(runtime.title(job.kind, &job.owner, Some(" \n"), "npm test"), "npm test", "a blank description says nothing");
         assert_eq!(job.background_record(0, 0, None)["command"], "echo hi");
     }
 

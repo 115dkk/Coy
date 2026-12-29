@@ -253,3 +253,32 @@ async fn instruction_files_are_not_included_twice() {
     assert_eq!(overlap_global.matches("codex global rule").count(), 1, "{overlap_global}");
     assert_eq!(overlap_global.matches("home repo root").count(), 1, "{overlap_global}");
 }
+
+#[tokio::test]
+async fn the_shell_name_comes_from_the_session_not_the_platform() {
+    let tokens = mixdog_rt::testing::tokens();
+    on_lane(tokens.interactive_io, &CancellationToken::new(), move |lane| {
+        let observed = StartupObservations::new(Arc::new(Frozen));
+        let host = HostFacts {
+            plugin_root: Path::new("."),
+            data_dir: Path::new("."),
+            home_dir: Path::new("."),
+            path_env: "",
+            locale: "en-US",
+            instruction_files_forced_off: false,
+            stored_instruction_files: None,
+        };
+        for (command, expected) in [("", "PowerShell"), ("coy-bash", "Bash")] {
+            let shell = mixdog_tools::exec::ShellKind::configured(true, command);
+            let wants = SourceWants { shell, shell_tools: true, ..Default::default() };
+            read_then(lane, host, &observed, wants, |sources| {
+                assert_eq!(sources.shell_name(), expected);
+                if cfg!(windows) && expected == "Bash" {
+                    assert!(sources.shell_tools_line().split(';').next().unwrap().contains("jq"));
+                }
+            });
+        }
+    })
+    .await
+    .unwrap();
+}

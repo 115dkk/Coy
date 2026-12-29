@@ -1,8 +1,8 @@
 //! Settings, General, Running commands: the shell that agents run commands with. The core takes one by itself, or the one that the person has
 //! named. It writes down whatever it is told, so a program is tried here first, and one that does not work leaves the choice as it was.
 //!
-//! The core goes by the choice on Windows alone, and there takes nothing but PowerShell. Elsewhere it always runs the bash that it finds
-//! (`chosen_shell` in the core's `shell_choice.rs`), and so there is no such group there.
+//! The core goes by the choice on Windows alone, and there takes a PowerShell or the bash that Coy brings along (docs/adr/0054). Elsewhere it
+//! always runs the bash that it finds (`chosen_shell` in the core's `shell_choice.rs`), and so there is no such group there.
 
 use coy_presentation::settings::words as settings_words;
 use std::path::Path;
@@ -41,7 +41,13 @@ const NOT_THERE: &str = "There is no program at this path.";
 const FOLDER: &str = "This is a folder. Enter the path of the program in it.";
 const CANNOT_RUN: &str = "This file cannot be run as a program.";
 const NO_SHELL: &str = "This program does not run commands.";
-const ONLY_POWERSHELL: &str = "Only PowerShell can be used on Windows. Enter the path of pwsh.exe or powershell.exe.";
+const ONLY_POWERSHELL: &str = "Enter the path of pwsh.exe or powershell.exe. For Bash, choose Coy's Bash in the list.";
+const COYS_BASH: &str = "Coy's Bash";
+const ITS_TOOLS: &str = "Included in Coy, with grep, find, sed, awk and other Unix tools.";
+const NEW_SESSIONS: &str = "A change between PowerShell and Bash applies to new sessions.";
+
+/// What the core calls the bash that Coy brings along.
+const COY_BASH: &str = "coy-bash";
 
 /// How long a shell may take to run nothing. An old computer needs seconds for its first PowerShell.
 const LONGEST: Duration = Duration::from_secs(20);
@@ -123,6 +129,8 @@ fn refusal(program: &str, windows: bool) -> Option<&'static str> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Choice {
     Automatic,
+    /// The bash that Coy brings along.
+    Coys,
     /// One that was found, by its path.
     Found(String),
     Own,
@@ -159,23 +167,29 @@ impl SelectItem for Item {
 struct Held {
     command: String,
     effective: String,
+    /// This Coy has a bash of its own.
+    has_bash: bool,
 }
 
 impl Held {
     fn read(answer: &Value) -> Held {
         let text = |key: &str| answer[key].as_str().unwrap_or_default().to_owned();
-        Held { command: text("command"), effective: text("effective") }
+        let has_bash = answer["coyBashAvailable"] == true || !cfg!(windows) && is_offered();
+        Held { command: text("command"), effective: text("effective"), has_bash }
     }
 
     fn choice(&self, found: &[String]) -> Choice {
         if self.command.is_empty() {
             return Choice::Automatic;
         }
+        if self.command == COY_BASH {
+            return Choice::Coys;
+        }
         let same = found.iter().find(|path| path.eq_ignore_ascii_case(&self.command));
         same.map_or(Choice::Own, |path| Choice::Found(path.clone()))
     }
 
-    /// What agents run commands with now.
+    /// What agents run commands with now: a path, or the name of Coy's own.
     fn in_use<'a>(&'a self, found: &'a [String]) -> &'a str {
         if self.effective.is_empty() { found.first().map_or("", String::as_str) } else { &self.effective }
     }
@@ -306,8 +320,9 @@ impl ShellGroup {
         let found = Some(&self.found).filter(|found| found.len() > 1).into_iter().flatten().map(named);
         let automatic = Item { choice: Choice::Automatic, name: t(cx, AUTOMATIC), path: self.found.first().map(|path| path.clone().into()) };
         let own = Item { choice: Choice::Own, name: t(cx, OWN), path: None };
-        let items: Vec<_> = [automatic].into_iter().chain(found).chain([own]).collect();
         let held = self.held.clone().unwrap_or_default();
+        let coys = (held.has_bash || held.command == COY_BASH).then(|| Item { choice: Choice::Coys, name: t(cx, COYS_BASH), path: Some(t(cx, ITS_TOOLS)) });
+        let items: Vec<_> = [automatic].into_iter().chain(coys).chain(found).chain([own]).collect();
         let choice = if self.entering { Choice::Own } else { held.choice(&self.found) };
         if choice == Choice::Own && !self.entering && self.path.read(cx).value() != held.command {
             self.path.update(cx, |path, cx| path.set_value(held.command, window, cx));
@@ -325,6 +340,7 @@ impl ShellGroup {
         self.entering = choice == Choice::Own;
         match choice {
             Choice::Automatic => self.save(String::new(), window, cx),
+            Choice::Coys => self.save(COY_BASH.to_owned(), window, cx),
             Choice::Found(path) => self.save(path, window, cx),
             Choice::Own => {
                 self.path.update(cx, |path, cx| path.focus(window, cx));
@@ -343,11 +359,11 @@ impl ShellGroup {
         self.save(typed, window, cx);
     }
 
-    /// Tries `program` and saves it if it works. Empty, there is nothing to try.
+    /// Tries `program` and saves it if it works. There is nothing to try where the core chooses, or has it itself.
     fn save(&mut self, program: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.clone().filter(|_| !self.busy) else { return };
         (self.busy, self.refused, self.trouble) = (true, None, None);
-        let tried = (!program.is_empty()).then(|| {
+        let tried = (!program.is_empty() && program != COY_BASH).then(|| {
             let program = program.clone();
             cx.background_spawn(async move { refusal(&program, cfg!(windows)) })
         });
@@ -401,11 +417,14 @@ impl ShellGroup {
         let ready = self.core.is_some() && !self.busy;
         let select = Select::new(&self.list).id("command-shell").accessibility_label(t(cx, SHELL)).menu_width(px(440.)).disabled(!ready);
         let select = div().w(px(240.)).max_w_full().child(select);
-        let in_use = t_with(cx, IN_USE, &[("path", Arg::Str(held.in_use(&self.found)))]);
+        let used = held.in_use(&self.found);
+        let used = if used == COY_BASH { t(cx, COYS_BASH) } else { SharedString::from(used.to_owned()) };
+        let in_use = t_with(cx, IN_USE, &[("path", Arg::Str(&used))]);
         // Why one that was found is not taken stands below it, for there is no field then.
         let refused = |here: bool, cx: &App| self.refused.filter(|_| here).map(|why| widgets::muted(t(cx, why), app).text_color(app.danger));
-        let words =
-            v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, SHELL), app)).child(widgets::muted(in_use, app)).children(refused(!own, cx));
+        let when = held.has_bash.then(|| widgets::muted(t(cx, NEW_SESSIONS), app));
+        let words = v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title(t(cx, SHELL), app)).child(widgets::muted(in_use, app));
+        let words = words.children(when).children(refused(!own, cx));
         let row = h_flex().w_full().flex_wrap().py(px(14.)).gap_x(px(24.)).gap_y(px(8.)).when(own, |row| row.border_b_1().border_color(app.border_muted));
         let mut rows = vec![row.child(words).child(select).into_any_element()];
         if own {
@@ -440,8 +459,8 @@ impl Render for ShellGroup {
 #[cfg(test)]
 mod tests {
     use super::{
-        AUTOMATIC, CANNOT_RUN, Choice, FOLDER, GROUP, Held, IN_USE, NO_PATH, NO_SHELL, NOT_THERE, ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, installed,
-        is_powershell, refusal, stem, unquoted,
+        AUTOMATIC, CANNOT_RUN, COY_BASH, COYS_BASH, Choice, FOLDER, GROUP, Held, IN_USE, ITS_TOOLS, NEW_SESSIONS, NO_PATH, NO_SHELL, NOT_THERE,
+        ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, installed, is_powershell, refusal, stem, unquoted,
     };
     use crate::strings::tests::untranslated;
 
@@ -464,16 +483,17 @@ mod tests {
         std::fs::write(newer.path().join("pwsh.exe"), "").unwrap();
         let both = look();
         assert_eq!(both.iter().map(|path| stem(path)).collect::<Vec<_>>(), ["pwsh", "powershell"]);
-        let held = |command: &str| Held { command: command.into(), effective: command.into() };
+        let held = |command: &str| Held { command: command.into(), effective: command.into(), has_bash: true };
         assert_eq!((held("").choice(&both), held("").in_use(&both)), (Choice::Automatic, both[0].as_str()));
         assert_eq!(held(&both[1].to_uppercase()).choice(&both), Choice::Found(both[1].clone()));
         assert_eq!(held("D:\\tools\\pwsh.exe").choice(&both), Choice::Own);
-        let named = Held { command: String::new(), effective: "pwsh".into() };
+        assert_eq!((held(COY_BASH).choice(&both), held(COY_BASH).in_use(&both)), (Choice::Coys, COY_BASH));
+        let named = Held { command: String::new(), effective: "pwsh".into(), has_bash: false };
         assert_eq!((named.choice(&both), named.in_use(&both)), (Choice::Automatic, "pwsh"), "a variable names it");
     }
 
     #[test]
-    fn windows_takes_powershell_alone() {
+    fn by_its_path_windows_takes_powershell_alone() {
         for program in ["C:\\Program Files\\Git\\bin\\bash.exe", "cmd.exe", "C:\\Windows\\System32"] {
             assert_eq!(refusal(program, true), Some(ONLY_POWERSHELL), "{program}");
         }
@@ -517,12 +537,15 @@ mod tests {
         assert!(choice.contains("if !windows {\n        return default_program.to_owned();"), "elsewhere the choice counts now, too: is_offered");
         let settings = core("mixdog-core-config/src/config/settings.rs").unwrap();
         assert!(settings.contains("if stem != \"powershell\" && stem != \"pwsh\""), "Windows takes others now");
+        let kind = core("mixdog-tools/src/exec/shell_kind.rs").unwrap();
+        assert!(kind.contains(&format!("\"{COY_BASH}\"")), "the core has another name for it");
     }
 
     #[test]
     fn its_words_are_in_the_catalogs() {
         let words = [GROUP, SHELL, IN_USE, AUTOMATIC, OWN, PATH, NO_PATH, NOT_THERE, FOLDER, CANNOT_RUN, NO_SHELL, ONLY_POWERSHELL];
-        let others = ["Browse…", "Apply", "Checking…", UNREAD, "The setting could not be saved.", "Folder browsing is unavailable."];
+        let others =
+            [COYS_BASH, ITS_TOOLS, NEW_SESSIONS, "Browse…", "Apply", "Checking…", UNREAD, "The setting could not be saved.", "Folder browsing is unavailable."];
         assert_eq!(untranslated(words.into_iter().chain(others)), [] as [String; 0]);
     }
 }

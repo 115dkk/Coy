@@ -43,6 +43,11 @@ impl ShellLayout {
         Self { shipped, data, cache: Mutex::new(LayoutCache::Empty) }
     }
 
+    /// Blocking. Whether this copy of Coy came with a shell.
+    pub fn shipped(&self) -> bool {
+        fs::is_file(&Unlaned, self.shipped.join("shell.json"))
+    }
+
     /// Blocking. A drive without hard links should not pay for another copy on every hook.
     pub fn get(&self) -> io::Result<Option<OwnShell>> {
         self.get_with_clock(Instant::now)

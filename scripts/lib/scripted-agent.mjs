@@ -1,5 +1,6 @@
-// An agent whose model is a list of steps, for the checks of packed programs (check-bundle-agent.mjs, browser-extension/check.mjs). Every action of
-// its browser tool goes from the model through the core to a page and back. Only the far end of the connection to the model is a fixture.
+// An agent whose model is a list of steps, for the checks of packed programs (check-bundle-agent.mjs, check-bundle-shell.mjs,
+// browser-extension/check.mjs). Every action goes from the model through the core to a page or a shell and back. Only the far end of the connection
+// to the model is a fixture.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -35,7 +36,14 @@ function wrong(todo, answers) {
   });
 }
 
-export async function scriptedAgent() {
+/** The browser is one of the tools that a model gets on demand. */
+const inBrowser = (action, input) => ({
+  name: 'call_tool',
+  arguments: JSON.stringify({ name: 'browser', arguments: { action, input } }),
+});
+
+/** `callOf` makes the model's call of a step; `heard` gets each request that the core makes of the model. */
+export async function scriptedAgent({ callOf = inBrowser, heard = () => {} } = {}) {
   const { promise: failed, reject: fail } = Promise.withResolvers();
   failed.catch(() => {});
   /** By the prompt of its turn: what the agent does, and what came back of each step. */
@@ -45,9 +53,11 @@ export async function scriptedAgent() {
       let text = '';
       for await (const chunk of request) text += chunk;
       if (request.method !== 'POST') return response.end(JSON.stringify({ data: [{ id: 'fixture' }] }));
-      const { messages } = JSON.parse(text);
+      const said = JSON.parse(text);
+      heard(said);
+      const { messages } = said;
       const asked = messages.filter(({ role }) => role === 'user').map(({ content }) => words(content));
-      const { todo, answers } = [...turns].findLast(([prompt]) => asked.some((said) => said.includes(prompt)))[1];
+      const { todo, answers } = [...turns].findLast(([prompt]) => asked.some((words) => words.includes(prompt)))[1];
       // A conversation goes on from its earlier turns.
       const since = messages.findLastIndex(
         ({ role, content }) => role === 'user' && /Use the page/.test(words(content))
@@ -58,11 +68,7 @@ export async function scriptedAgent() {
       if (done.length)
         answers[done.length - 1] = words(done.at(-1).content) + (last.role === 'user' ? words(last.content) : '');
       const [action, input] = todo[done.length] ?? [];
-      // The browser is one of the tools that a model gets on demand.
-      const call = action && {
-        name: 'call_tool',
-        arguments: JSON.stringify({ name: 'browser', arguments: { action, input } }),
-      };
+      const call = action && callOf(action, input);
       const delta = call
         ? { tool_calls: [{ index: 0, id: `call_${done.length}`, type: 'function', function: call }] }
         : { content: 'Done.' };
@@ -148,5 +154,5 @@ export async function scriptedAgent() {
     model.close();
     rmSync(project, { recursive: true, force: true, maxRetries: 5 });
   }
-  return { begin, use, close };
+  return { begin, use, close, project };
 }

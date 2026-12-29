@@ -10,6 +10,8 @@ const seen = new Set();
 const strays = new Map();
 /** When an app window came up, by its id. One that was there before cannot be what Coy has just opened. */
 const born = new Map();
+/** App windows that are looked at again in a moment. */
+const awaited = new Set();
 let sites = null;
 let question = null;
 
@@ -277,9 +279,12 @@ async function drop(pageId, close) {
 /** A site that has signed the person out leads elsewhere. The core hears that there is such a window, never where it is. */
 async function stray(tab) {
   const { windowId, id } = tab;
-  const recent = () => Date.now() - (born.get(windowId) ?? 0) < 30000;
-  if (tab.status !== 'complete' || tab.incognito || seen.has(windowId) || !recent()) return;
+  // Of two windows the core would not know which one is the person's own.
+  const told = () => [...strays.values()].some((w) => w.windowId === windowId);
+  const recent = () => Date.now() - (born.get(windowId) ?? 0) < 30000 && !told();
+  if (tab.incognito || seen.has(windowId) || !recent()) return;
   if (!(await api.permissions.getAll()).origins?.length) return;
+  if (tab.status !== 'complete') return again(windowId);
   if ((await appTab(windowId))?.id !== id || seen.has(windowId) || tabs.has(id) || !recent()) return;
   born.delete(windowId);
   hold(random(), { tabId: id, windowId });
@@ -437,6 +442,15 @@ async function announce(s) {
     end(s, 'left');
   }
 }
+/** A Chromium that is just coming up does not always tell that a page has loaded, and then nothing else would lead here. */
+async function again(windowId) {
+  if (awaited.has(windowId)) return;
+  awaited.add(windowId);
+  await sleep(500);
+  awaited.delete(windowId);
+  const tab = await appTab(windowId);
+  if (tab) consider(tab);
+}
 async function consider(tab) {
   const { windowId, id } = tab;
   const origin = site(tab.url);
@@ -460,17 +474,20 @@ if (!firefox) {
   const scan = async (starts) => {
     const windows = await api.windows.getAll({ populate: true, windowTypes: ['app', 'normal', 'popup'] });
     for (const w of windows) {
-      if (w.type !== 'app' || w.tabs?.length !== 1) continue;
+      if (w.type !== 'app') continue;
       // A browser that shows this window alone has come up with it. Nobody installs an add-on from there.
       if (starts || windows.length === 1) born.set(w.id, Date.now());
-      consider(w.tabs[0]);
+      if (w.tabs?.length === 1) consider(w.tabs[0]);
+      else again(w.id);
     }
   };
   // Coy may have started the browser. An add-on from a folder on the command line is installed anew each time, and hears of no start.
   api.runtime.onStartup.addListener(() => scan(true));
   api.runtime.onInstalled.addListener(() => scan(false));
   api.windows.onCreated.addListener((w) => {
-    if (w.type === 'app') born.set(w.id, Date.now());
+    if (w.type !== 'app') return;
+    born.set(w.id, Date.now());
+    again(w.id);
   }, app);
   api.windows.onRemoved.addListener((id) => {
     seen.delete(id);

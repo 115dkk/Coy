@@ -343,6 +343,10 @@ fn has_matching_handlers(config: &HookConfig, common: &HookCommon, event: &str, 
 }
 
 impl HookBus {
+    pub fn shell_layout(&self) -> Option<Arc<mixdog_tools::exec::own_shell::ShellLayout>> {
+        self.commands.shell.clone()
+    }
+
     pub fn new(
         data_dir: PathBuf,
         maintenance: MaintenanceIo,

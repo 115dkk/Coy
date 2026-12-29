@@ -225,10 +225,18 @@ impl World {
     /// The next start over the same files: its Goal recovery, with every run completing at once and the Goal paused by the first.
     fn restart(&self) -> (RecoverySummary, Arc<SessionDirectory>) {
         let (runs, goals) = (self.runs.clone(), self.rig.goals.clone());
+        let turns = number(&self.stored_goal(), "turnCount");
         self.rig.set_script(Arc::new(move |run| {
             let (runs, goals) = (runs.clone(), goals.clone());
             Box::pin(async move {
                 run.port.input_durable().await.expect("input durable");
+                // The core counts the turn beside the run, and counts none of a paused Goal. No model is as fast as this script.
+                for _ in 0..5_000 {
+                    if goals.stored_goal(&run.thread).await.expect("read").is_some_and(|goal| number(&goal, "turnCount") > turns) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
                 goals.goal_control(&run.thread, json!({ "action": "pause" })).await.expect("pause");
                 runs.started.lock().unwrap().push(source(&run.input_body, &run.input.prompt));
                 runs.moved.notify_waiters();

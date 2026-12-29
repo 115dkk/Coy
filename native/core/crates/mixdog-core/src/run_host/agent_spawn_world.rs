@@ -212,6 +212,9 @@ async fn build_child_header(
     // The scope of the runtime that spawns it (`spawn-plan.mjs:108`, `rt.mcpScopeId`): the child shares
     // its creator's servers, and the creator's close releases them.
     let creator = directory.stored_header(&ThreadId::from(parent)).await;
+    if let Some(parent) = &creator {
+        super::session_shell::kind(parent).stamp(&mut header);
+    }
     let creator_scope = creator.as_ref().and_then(|creator| creator.get("mcpScopeId").cloned());
     header.insert("mcpScopeId".into(), creator_scope.filter(Value::is_string).unwrap_or(Value::Null));
     inherit_isolation(&mut header, creator.as_ref(), spec)?;

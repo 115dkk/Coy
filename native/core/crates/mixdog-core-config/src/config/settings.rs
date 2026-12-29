@@ -11,6 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mixdog_tools::exec::ShellKind;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -43,6 +44,9 @@ pub trait SettingsEffects: Send + Sync {
     /// whose reading of the stored setting is then the answer).
     fn configured_shell(&self) -> Option<String> {
         None
+    }
+    fn coy_bash_available(&self) -> bool {
+        false
     }
     /// `noteCacheWarmingEnabled(enabled)`: off cancels every armed chain.
     fn note_cache_warming_enabled(&self, enabled: bool);
@@ -300,7 +304,7 @@ impl Settings {
     /// `normalizeSystemShellConfig(config.shell)`.
     pub fn system_shell(&self) -> Value {
         let command = self.effects.configured_shell().unwrap_or_else(|| Self::stored_shell_command(&self.config.agent()));
-        shell_config(command, &*self.env)
+        shell_config(command, &self.env, cfg!(windows), self.effects.coy_bash_available())
     }
 
     /// `normalizeSystemShellConfig(config.shell).command`: the command the agent config stores, trimmed, which boot and every
@@ -317,7 +321,7 @@ impl Settings {
             Value::Object(map) => map.get("command").cloned(),
             _ => None,
         };
-        let command = shell_command(raw.as_ref())?;
+        let command = shell_command(raw.as_ref(), cfg!(windows), self.effects.coy_bash_available())?;
         let before = self.config.agent();
         let mut after = before.clone();
         let shell = if command.is_empty() {
@@ -614,7 +618,7 @@ fn normalize_bot_order(value: Option<&Value>) -> Option<Vec<String>> {
 }
 
 /// `normalizeSystemShellConfig`, over the command in use.
-fn shell_config(command: String, env: &(dyn Fn(&str) -> Option<String> + Send + Sync)) -> Value {
+fn shell_config(command: String, env: &SettingsEnv, windows: bool, available: bool) -> Value {
     let env_command = env("COY_SHELL").map(|v| mixdog_js::js_trim(&v).to_owned()).unwrap_or_default();
     let source = if !command.is_empty() {
         "config"
@@ -624,11 +628,12 @@ fn shell_config(command: String, env: &(dyn Fn(&str) -> Option<String> + Send + 
         "auto"
     };
     let effective = if !command.is_empty() { command.clone() } else { env_command };
-    json!({ "command": command, "effective": effective, "source": source })
+    let kind = ShellKind::configured(windows, &command);
+    json!({ "command": command, "effective": effective, "source": source, "kind": kind.key(), "coyBashAvailable": windows && available })
 }
 
-/// `normalizeSystemShellCommand`: `auto` and quotes are dropped; on Windows only PowerShell.
-fn shell_command(value: Option<&Value>) -> Result<String, ToolModulesError> {
+/// `normalizeSystemShellCommand`: `auto` and quotes are dropped; Windows accepts PowerShell paths or the name of our own bash.
+fn shell_command(value: Option<&Value>, windows: bool, available: bool) -> Result<String, ToolModulesError> {
     let text = clean(value);
     let text = if text.eq_ignore_ascii_case("auto") { String::new() } else { text };
     let chars: Vec<char> = text.chars().collect();
@@ -641,11 +646,14 @@ fn shell_command(value: Option<&Value>) -> Result<String, ToolModulesError> {
     if command.is_empty() {
         return Ok(command);
     }
-    if cfg!(windows) {
+    if command == ShellKind::COY_BASH {
+        return if windows && available { Ok(command) } else { Err(failed("coy-bash is not available in this copy of Coy")) };
+    }
+    if windows {
         let stem = command.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
         let stem = stem.strip_suffix(".exe").unwrap_or(&stem);
         if stem != "powershell" && stem != "pwsh" {
-            return Err(failed("system shell command must be powershell.exe or pwsh on Windows"));
+            return Err(failed("system shell command must be powershell.exe, pwsh or coy-bash on Windows"));
         }
     }
     Ok(command)

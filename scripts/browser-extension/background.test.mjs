@@ -958,6 +958,44 @@ for (const trigger of ['onStartup', 'onInstalled'])
     );
   });
 
+for (const from of ['onCreated', 'onInstalled'])
+  test(`${from}: a window that has loaded without a word from the browser is found all the same`, async (t) => {
+    const b = setup(t);
+    b.grants.add(match);
+    b.apps.add(b.tab.windowId);
+    await b.rpc('link/sites', { origins: [origin] });
+    const { url } = b.tab;
+    Object.assign(b.tab, { url: undefined, status: 'loading' });
+    if (from === 'onCreated') b.windows.onCreated.fire(await b.windows.get(b.tab.windowId));
+    else b.runtime.onInstalled.fire();
+    await sleep(600);
+    assert.deepEqual(b.notices('link/opened'), [], 'it still loads');
+    b.tab.status = 'complete';
+    await sleep(600);
+    b.tab.url = url;
+    b.tabs.onUpdated.fire(b.tab.id, {}, b.tab);
+    await sleep(600);
+    assert.deepEqual(
+      b.notices('link/opened').map((o) => o.url),
+      ['', url]
+    );
+  });
+
+test('a window is told once, also when the browser speaks of it again after it was told', async (t) => {
+  const b = setup(t);
+  b.grants.add(match);
+  b.apps.add(b.tab.windowId);
+  await b.rpc('link/sites', { origins: [origin] });
+  b.tab.url = undefined;
+  for (const again of [false, true]) {
+    if (again) b.runtime.onInstalled.fire();
+    else b.windows.onCreated.fire(await b.windows.get(b.tab.windowId));
+    b.tabs.onUpdated.fire(b.tab.id, { status: 'complete' }, b.tab);
+    await sleep(600);
+    assert.equal(b.notices('link/opened').length, 1);
+  }
+});
+
 test('a sign-in that comes back is announced as the site, and its window stays', async (t) => {
   const b = setup(t);
   b.grants.add(match);
