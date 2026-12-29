@@ -245,6 +245,24 @@ async fn one_window_that_leads_elsewhere_is_told_from_the_site_that_comes_later_
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_page_of_an_opening_that_was_given_up_is_closed_when_it_comes_after_all() {
+    let (link, _starts, _dir) = fixture().await;
+    let site = "https://a.test";
+    let from = ConnectionId(1);
+    for (after, closes) in [(59, true), (60, false)] {
+        assert!(link.lock().opened(from, app(site)).is_none(), "nobody has asked for it");
+        let mut open = std::pin::pin!(link.open("lead", "lead", site));
+        assert!(futures::poll!(&mut open).is_pending());
+        tokio::time::advance(Duration::from_secs(25)).await;
+        assert!(open.await.unwrap_err().to_string().contains("did not answer"));
+        tokio::time::advance(Duration::from_secs(after)).await;
+        assert!(link.lock().opened(from, app("https://b.test")).is_none());
+        assert_eq!(link.lock().opened(from, app(site)).is_some(), closes);
+        assert!(link.lock().opened(from, app(site)).is_none(), "one window for one opening");
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_browser_without_its_extension_is_not_started_again_and_again() {
     let (link, starts, _dir) = fixture().await;
     let site = "https://a.test";

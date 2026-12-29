@@ -9,6 +9,8 @@ use tokio::sync::oneshot;
 const LIMIT: Duration = Duration::from_secs(25);
 /// A browser whose add-on has not answered is not started again for so long, or its windows would pile up.
 const SILENCE: Duration = Duration::from_secs(1800);
+/// A page that comes after its opening has been given up is closed for so long.
+const LATE: Duration = Duration::from_secs(60);
 
 pub(super) struct Request {
     browser: Browser,
@@ -42,33 +44,45 @@ impl Registry {
         }
     }
 
-    pub(super) fn opened(&mut self, from: ConnectionId, p: HostBrowserLinkOpenedParams) {
-        let Some(host) = self.hosts.iter().find(|h| h.from == Some(from)) else { return };
+    /// The window that nobody waits for any more, to be closed.
+    pub(super) fn opened(&mut self, from: ConnectionId, p: HostBrowserLinkOpenedParams) -> Option<(ConnectionId, String)> {
+        let host = self.hosts.iter().find(|h| h.from == Some(from))?;
         if !self.enabled(host.browser) || !self.fresh(from, &p.page_id, &p.url, &p.title) {
-            return;
+            return None;
         }
         let browser = host.browser;
-        let Some(r) = self.requests.iter_mut().find(|r| r.browser == browser && !r.revoked.is_cancelled()) else { return };
+        self.late.retain(|(_, _, at)| at.elapsed() < LATE);
+        let Some(r) = self.requests.iter_mut().find(|r| r.browser == browser && !r.revoked.is_cancelled()) else {
+            let site = origin(&p.url)?;
+            let index = self.late.iter().position(|(b, s, _)| *b == browser && *s == site)?;
+            self.late.remove(index);
+            return Some((from, p.page_id));
+        };
         // No address: the add-on may not see it. The site may still come, for example after a sign-in that needs nobody.
         if p.url.is_empty() {
             r.strays.push((from, p.page_id));
-            return;
+            return None;
         }
-        let Some(site) = origin(&p.url) else { return };
-        let Some(tx) = r.answer.take() else { return };
+        let site = origin(&p.url)?;
+        let tx = r.answer.take()?;
         if site != r.site {
             r.strays = vec![(from, p.page_id)];
             let _ = tx.send(Err(format!("The site went to {site}, which the person has not allowed. They may be signed out.")));
-            return;
+            return None;
         }
         let key = (from, p.page_id);
         r.claimed = Some(key.clone());
         let _ = tx.send(Ok(key));
+        None
     }
 
     /// The window of an opening that has failed. With two of them nobody knows which one is the person's own.
     fn stray(&mut self, browser: Browser) -> Option<(ConnectionId, String)> {
-        let strays = std::mem::take(&mut self.requests.iter_mut().find(|r| r.browser == browser)?.strays);
+        let request = self.requests.iter_mut().find(|r| r.browser == browser)?;
+        let strays = std::mem::take(&mut request.strays);
+        if strays.is_empty() {
+            self.late.push((browser, request.site.clone(), Instant::now()));
+        }
         if strays.is_empty() && !self.hosts.iter().any(|h| h.browser == browser && h.from.is_some()) {
             self.silent.insert(browser, Instant::now());
         }
@@ -195,12 +209,16 @@ impl BrowserLink {
             (Some(_), true) => "The site went to another address, which the person has not allowed. They may be signed out.".into(),
             (None, true) => format!("{browser:?} has started, but its Coy extension did not answer."),
         };
-        if let (Some((from, page)), Some(link)) = (stray, self.weak.upgrade()) {
-            mixdog_rt::spawn("browser-link-stray", TaskClass::Work, async move {
-                let close = link.outgoing.ask_engine(from, Method("host/browser/link/close"), json!({"pageId":page}));
-                let _ = timeout(Duration::from_secs(5), close).await;
-            });
-        }
+        self.close(stray);
         reason
+    }
+
+    /// The add-on leaves a window alone that the person is at.
+    pub(super) fn close(&self, window: Option<(ConnectionId, String)>) {
+        let (Some((from, page)), Some(link)) = (window, self.weak.upgrade()) else { return };
+        mixdog_rt::spawn("browser-link-stray", TaskClass::Work, async move {
+            let close = link.outgoing.ask_engine(from, Method("host/browser/link/close"), json!({"pageId":page}));
+            let _ = timeout(Duration::from_secs(5), close).await;
+        });
     }
 }

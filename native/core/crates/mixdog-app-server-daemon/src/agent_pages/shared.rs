@@ -287,7 +287,9 @@ impl AgentPages {
         revoked: &CancellationToken,
     ) -> Result<String, HostError> {
         let link = Link { connection: from, engine: None, physical: page, offset: 0 };
-        let result = self.lend_tab(Holder::Opened(browser), link, site, session, || !revoked.is_cancelled()).await.map_err(Self::open_refusal)?;
+        // It waits for shares of other sessions too. Dropping it closes the window.
+        let lent = self.lend_tab(Holder::Opened(browser), link, site, session, || !revoked.is_cancelled());
+        let result = timeout(Duration::from_secs(20), lent).await.map_err(|_| gone())?.map_err(Self::open_refusal)?;
         result["pageId"].as_str().map(str::to_owned).ok_or_else(gone)
     }
 

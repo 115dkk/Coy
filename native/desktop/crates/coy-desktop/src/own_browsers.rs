@@ -74,7 +74,8 @@ fn way_in(browser: Browser) -> &'static str {
         Browser::Chrome => "Open chrome://extensions in Chrome, turn on Developer mode, choose Load unpacked and select the extension folder.",
         Browser::Edge => "Open edge://extensions in Edge, turn on developer mode and load the extension folder there.",
         Browser::Firefox => {
-            "Open about:debugging#/runtime/this-firefox in Firefox and load manifest.json from the extension folder as a temporary add-on. Load it again after each restart of Firefox."
+            "Open about:debugging#/runtime/this-firefox in Firefox and load manifest.json from the extension folder as a temporary add-on. \
+             Load it again after each restart of Firefox."
         }
     }
 }

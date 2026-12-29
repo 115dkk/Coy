@@ -78,6 +78,8 @@ function setup(t, kind = 'chrome') {
   const apps = new Set();
   const person = { at: null, idle: 'idle' };
   const windows = {
+    onCreated: event(),
+    onFocusChanged: event(),
     onRemoved: event(),
     async get(id) {
       return {
@@ -87,7 +89,10 @@ function setup(t, kind = 'chrome') {
         tabs: [...active.values()].filter((t) => t.windowId === id),
       };
     },
-    getAll: async () => Promise.all([...apps].map((id) => windows.get(id))),
+    getAll: async () => {
+      const ids = new Set([...active.values()].map((t) => t.windowId));
+      return Promise.all([...ids].map((id) => windows.get(id)));
+    },
   };
   const tabs = {
     onUpdated: event(),
@@ -266,6 +271,7 @@ function setup(t, kind = 'chrome') {
     commands,
     advance,
     apps,
+    windows,
     person,
     closed,
     runtime,
@@ -861,40 +867,51 @@ for (const shared of [false, true])
     assert.deepEqual(closed, shared ? [tab.id] : []);
   });
 
-for (const [how, person, gone] of [
-  ['nobody is there', {}, true],
-  ['the person is at another window', { at: 9, idle: 'active' }, true],
-  ['the person is at it', { at: 1, idle: 'active' }, false],
+const away = { at: 9, idle: 'active' };
+for (const [how, person, met, gone] of [
+  ['nobody is there', {}, false, true],
+  ['the person has never had it before them', away, false, true],
+  ['the person has gone from it to look for a code', away, true, false],
+  ['the person is at it', { at: 1, idle: 'active' }, false, false],
 ]) {
+  const visit = async (b) => {
+    if (met) b.windows.onFocusChanged.fire(b.tab.windowId);
+    b.windows.onFocusChanged.fire(9);
+    await sleep(5);
+  };
   test(`a window that leads elsewhere is told without its address, and goes when ${how}: ${gone}`, async (t) => {
     const b = setup(t);
     Object.assign(b.person, person);
     b.grants.add(match);
     b.apps.add(b.tab.windowId);
     await b.rpc('link/sites', { origins: [origin] });
-    const away = { ...b.tab, url: undefined, status: 'loading' };
-    b.active.set(b.tab.id, away);
+    const login = { ...b.tab, url: undefined, status: 'loading' };
+    b.active.set(b.tab.id, login);
     const update = async () => {
-      b.tabs.onUpdated.fire(away.id, { status: away.status }, away);
+      b.tabs.onUpdated.fire(login.id, { status: login.status }, login);
       await sleep(5);
     };
+    b.windows.onCreated.fire(await b.windows.get(b.tab.windowId));
     await update();
     assert.deepEqual(b.notices('link/opened'), []);
-    away.status = 'complete';
+    login.status = 'complete';
     await update();
     await update();
+    await visit(b);
     const [told, ...more] = b.notices('link/opened');
     assert.deepEqual([told.url, told.title, more], ['', '', []]);
     await b.rpc('link/close', { pageId: told.pageId });
-    assert.deepEqual(b.closed, gone ? [away.id] : []);
+    assert.deepEqual(b.closed, gone ? [login.id] : []);
     await b.rpc('link/close', { pageId: told.pageId }, -32011);
   });
   test(`a shared app that has left its site goes after a while when ${how}: ${gone}`, async (t) => {
-    const { take, update, tab, advance, closed, person: here } = await opening(t);
-    Object.assign(here, person);
+    const b = await opening(t);
+    const { take, update, tab, advance, closed } = b;
+    Object.assign(b.person, person);
     await take();
     tab.url = 'https://login.test/';
     update();
+    await visit(b);
     advance(39000);
     await sleep(5);
     assert.deepEqual(closed, []);
@@ -904,13 +921,51 @@ for (const [how, person, gone] of [
   });
 }
 
-test('a sign-in that comes back is announced as the site, and a window of the person is never closed for it', async (t) => {
+test('a web app of the person that was there before is not taken for what Coy has opened', async (t) => {
+  const b = setup(t);
+  b.grants.add(match);
+  b.apps.add(b.tab.windowId);
+  await b.rpc('link/sites', { origins: [origin] });
+  const theirs = { ...b.tab, url: undefined };
+  b.active.set(theirs.id, theirs);
+  const load = async () => {
+    b.tabs.onUpdated.fire(theirs.id, { status: 'complete' }, theirs);
+    await sleep(5);
+  };
+  await load();
+  b.active.set(8, { ...b.tab, id: 8, windowId: 2 });
+  b.runtime.onInstalled.fire();
+  await sleep(5);
+  await load();
+  b.windows.onCreated.fire(await b.windows.get(theirs.windowId));
+  b.advance(30001);
+  await load();
+  assert.deepEqual(b.notices('link/opened'), []);
+});
+
+for (const trigger of ['onStartup', 'onInstalled'])
+  test(`${trigger} knows the window that the browser has come up with, also where it may not look`, async (t) => {
+    const b = setup(t);
+    b.grants.add(match);
+    b.apps.add(b.tab.windowId);
+    await b.rpc('link/sites', { origins: [origin] });
+    b.tab.url = undefined;
+    b.runtime[trigger].fire();
+    await sleep(5);
+    assert.deepEqual(
+      b.notices('link/opened').map((o) => o.url),
+      ['']
+    );
+  });
+
+test('a sign-in that comes back is announced as the site, and its window stays', async (t) => {
   const b = setup(t);
   b.grants.add(match);
   b.apps.add(b.tab.windowId);
   await b.rpc('link/sites', { origins: [origin] });
   const { url } = b.tab;
   b.tab.url = undefined;
+  b.windows.onCreated.fire(await b.windows.get(b.tab.windowId));
   const update = async () => {
     b.tabs.onUpdated.fire(b.tab.id, { status: b.tab.status }, b.tab);
     await sleep(5);

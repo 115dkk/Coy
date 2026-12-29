@@ -72,6 +72,7 @@ struct Registry {
     requests: Vec<opening::Request>,
     programs: std::collections::HashMap<Browser, std::path::PathBuf>,
     silent: std::collections::HashMap<Browser, Instant>,
+    late: Vec<(Browser, String, Instant)>,
     offers: Vec<Offer>,
     browsers: Vec<BrowserLinkStatus>,
 }
@@ -421,7 +422,8 @@ impl DomainService for BrowserLink {
                 if let Ok(p) = serde_json::from_value::<HostBrowserLinkOpenedParams>(params)
                     && !self.pages.already_shared(from, &p.page_id)
                 {
-                    self.lock().opened(from, p);
+                    let late = self.lock().opened(from, p);
+                    self.close(late);
                 }
                 false
             }

@@ -8,7 +8,8 @@ const grants = new Set();
 const seen = new Set();
 /** App windows that show what this add-on may not see, by page id, for as long as Coy may ask to close one that it has opened. */
 const strays = new Map();
-const passed = new Set();
+/** When an app window came up, by its id. One that was there before cannot be what Coy has just opened. */
+const born = new Map();
 let sites = null;
 let question = null;
 
@@ -249,31 +250,38 @@ async function closeApp(s) {
   // Even if another tab joins the window now, only this one can go.
   await api.tabs.remove(s.tabId).catch(() => {});
 }
+const here = async () => (await api.idle.queryState(60)) === 'active';
 /** Whether the person is at a window whose page cannot be asked. */
 async function used(windowId) {
   const w = await api.windows.get(windowId).catch(() => null);
-  return !!w?.focused && (await api.idle.queryState(60)) === 'active';
+  return !!w?.focused && (await here());
 }
 function hold(pageId, { tabId, windowId, own = false, told = false }) {
-  passed.add(windowId);
   // Longer than Coy waits for an opening. A window of its own that has left its site goes then.
-  strays.set(pageId, { tabId, windowId, own, told, timer: setTimeout(() => drop(pageId, own), 40000) });
+  const w = { tabId, windowId, own, told, timer: setTimeout(() => drop(pageId, own), 40000) };
+  strays.set(pageId, w);
+  // A window that the person has had before them once is theirs, also while they look for a code in another one.
+  used(windowId).then((met) => {
+    if (met) w.met = true;
+  });
 }
 async function drop(pageId, close) {
   const w = strays.get(pageId);
   if (!w) return;
   strays.delete(pageId);
   clearTimeout(w.timer);
-  if (close && (await appTab(w.windowId))?.id === w.tabId && !tabs.has(w.tabId) && !(await used(w.windowId)))
+  if (close && (await appTab(w.windowId))?.id === w.tabId && !tabs.has(w.tabId) && !(await used(w.windowId)) && !w.met)
     await api.tabs.remove(w.tabId).catch(() => {});
   setTimeout(idle, 100);
 }
 /** A site that has signed the person out leads elsewhere. The core hears that there is such a window, never where it is. */
 async function stray(tab) {
   const { windowId, id } = tab;
-  if (tab.status !== 'complete' || tab.incognito || seen.has(windowId) || passed.has(windowId)) return;
+  const recent = () => Date.now() - (born.get(windowId) ?? 0) < 30000;
+  if (tab.status !== 'complete' || tab.incognito || seen.has(windowId) || !recent()) return;
   if (!(await api.permissions.getAll()).origins?.length) return;
-  if ((await appTab(windowId))?.id !== id || seen.has(windowId) || passed.has(windowId) || tabs.has(id)) return;
+  if ((await appTab(windowId))?.id !== id || seen.has(windowId) || tabs.has(id) || !recent()) return;
+  born.delete(windowId);
   hold(random(), { tabId: id, windowId });
   connect();
   tell();
@@ -448,16 +456,30 @@ async function consider(tab) {
   announce(s);
 }
 if (!firefox) {
-  const scan = async () => {
-    const windows = await api.windows.getAll({ populate: true, windowTypes: ['app'] });
-    for (const w of windows) if (w.type === 'app' && w.tabs?.length === 1) consider(w.tabs[0]);
+  const app = { windowTypes: ['app'] };
+  const scan = async (starts) => {
+    const windows = await api.windows.getAll({ populate: true, windowTypes: ['app', 'normal', 'popup'] });
+    for (const w of windows) {
+      if (w.type !== 'app' || w.tabs?.length !== 1) continue;
+      // A browser that shows this window alone has come up with it. Nobody installs an add-on from there.
+      if (starts || windows.length === 1) born.set(w.id, Date.now());
+      consider(w.tabs[0]);
+    }
   };
-  api.runtime.onStartup.addListener(scan);
-  api.runtime.onInstalled.addListener(scan);
+  // Coy may have started the browser. An add-on from a folder on the command line is installed anew each time, and hears of no start.
+  api.runtime.onStartup.addListener(() => scan(true));
+  api.runtime.onInstalled.addListener(() => scan(false));
+  api.windows.onCreated.addListener((w) => {
+    if (w.type === 'app') born.set(w.id, Date.now());
+  }, app);
   api.windows.onRemoved.addListener((id) => {
     seen.delete(id);
-    passed.delete(id);
-  });
+    born.delete(id);
+  }, app);
+  api.windows.onFocusChanged.addListener(async (id) => {
+    const met = [...strays.values()].filter((w) => w.windowId === id);
+    if (met.length && (await here())) for (const w of met) w.met = true;
+  }, app);
 }
 api.tabs.onUpdated.addListener((id, change, tab) => {
   const s = tabs.get(id);
@@ -914,7 +936,7 @@ async function answer({ id, method, params: p }, epoch) {
       if (strays.has(p?.pageId)) await drop(p.pageId, true);
       else {
         if (s?.windowId == null || !s.announced) throw gone;
-        await closeApp(s);
+        if (s.shared || !(await used(s.windowId))) await closeApp(s);
         end(s);
       }
       response = { result: {} };
