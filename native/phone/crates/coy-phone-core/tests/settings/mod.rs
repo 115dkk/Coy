@@ -16,7 +16,7 @@ fn recorded(method: &str, params: &Value) -> Value {
         "config/getProfile" => json!({"title":"A","languages":[{"id":"system","label":"System (locale)"}]}),
         "config/getOutputStyle" => json!({"styles":[{"id":"extreme-minimal","label":"Extreme Minimal"}]}),
         "config/getNetworkProxy" => json!({"mode":"off"}),
-        "config/getSystemShell" => json!({"command":"pwsh"}),
+        "config/getSystemShell" => json!({"command":"coy-bash","effective":"coy-bash","coyBashAvailable":true,"installed":["pwsh.exe","powershell.exe"]}),
         "config/getToolModuleSettings" => json!({"instructionFiles":"claude"}),
         "config/getPromptCacheSettings" => {
             json!({"rule":"off","share":5,"keep":false,"before":"refresh","whenGone":"leave","beforeApplies":true,"whenGoneApplies":true})
@@ -95,6 +95,17 @@ async fn a_followed_conversation_takes_the_settings_read_after_a_write() {
     app.until("the choice after the write", |a| a.state.cache_settings == page.prompt_cache).await;
 }
 
+/// Whoever is not at the computer chooses from what it has, by its path.
+#[tokio::test]
+async fn a_shell_is_chosen_from_those_of_the_computer() {
+    let (_net, phone, _app, mut core) = online().await;
+    for shell in ["", "powershell.exe"] {
+        let change = phone.change_setting("general", "command", Chosen(shell.into()));
+        let page = exchange(&mut core, change, Some(("config/setSystemShell", json!({"input":{"command":shell}})))).await;
+        assert_eq!(page.id, "general");
+    }
+}
+
 #[tokio::test]
 async fn every_page_is_read_from_the_paired_computer() {
     let (_net, phone, _app, mut core) = online().await;
@@ -123,6 +134,7 @@ async fn every_page_is_read_from_the_paired_computer() {
     let page = |id: &str| pages.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("missing page: {id}"));
     assert!(!find(page("general"), "onModelChange").enabled);
     assert!(matches!(&find(page("general"),"contextWindow").kind,SettingKind::OneOf{options,..} if options.len()==5));
+    assert!(matches!(&find(page("general"),"command").kind,SettingKind::OneOf{chosen:Some(shell),options} if shell=="coy-bash" && options.len()==4));
     assert!(matches!(&find(page("auto"),"decision").kind,SettingKind::OneOf{options,..} if options[0].id=="p/decide"));
     assert!(matches!(&find(page("commands"),"deny").kind,SettingKind::Listed{entries,..} if entries[0].second=="ask"));
     assert!(matches!(find(page("ultracode"), "atOnce").kind, SettingKind::Number { value: 8, .. }));

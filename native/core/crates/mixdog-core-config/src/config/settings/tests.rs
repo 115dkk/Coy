@@ -13,6 +13,9 @@ impl SettingsEffects for Recorded {
     fn set_configured_shell(&self, command: &str) {
         self.0.lock().unwrap().push(json!(["setShell", command]));
     }
+    async fn installed_shells(&self) -> Vec<String> {
+        vec!["pwsh.exe".into(), "powershell.exe".into()]
+    }
     fn note_prompt_cache_changed(&self) {
         self.0.lock().unwrap().push(json!(["promptCache"]));
     }
@@ -55,6 +58,15 @@ async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes
     assert_eq!(*effects.0.lock().unwrap(), vec![json!(["promptCache"])]);
     assert!(s.set_prompt_cache(&json!({ "keep": false, "share": 21 })).await.is_err());
     assert_eq!(reopen(&dir).await.prompt_cache(), changed);
+}
+
+/// The phone cannot look on the computer whose shell it changes.
+#[tokio::test]
+async fn the_shell_is_told_with_those_there_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _) = settings(&dir, &json!({ "shell": { "command": "powershell.exe" } }), None).await;
+    let told = s.system_shell_and_choices().await;
+    assert_eq!((&told["command"], &told["installed"]), (&json!("powershell.exe"), &json!(["pwsh.exe", "powershell.exe"])));
 }
 
 #[test]

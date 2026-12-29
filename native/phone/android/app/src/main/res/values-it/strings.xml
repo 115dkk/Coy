@@ -181,6 +181,7 @@
     <string name="core_30_days">30 giorni</string>
     <string name="core_7_days">7 giorni</string>
     <string name="core_90_days">90 giorni</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">Il passaggio tra PowerShell e Bash vale per le nuove sessioni.</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">Le modifiche si applicano dal tuo prossimo messaggio, anche nelle conversazioni in corso. In queste ultime, solo lo stile di output cambia dopo la compattazione.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">L’istruzione vale solo se lo strumento è disponibile nella conversazione.</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">Le conversazioni interrotte al raggiungimento di un limite riprendono automaticamente.</string>
@@ -501,6 +502,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Coy crea una copia di ogni file prima di modificarlo, così puoi annullare le modifiche. Le copie che servono ad altre sessioni vengono conservate.</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">Coy non può scrivere nel suo file delle impostazioni. Controlla i permessi di scrittura della cartella in cui si trova.</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">Coy prolunga la cache del provider mentre non ci sei, così il prossimo messaggio resta economico. Consuma un po’ del tuo limite, al massimo quanto perdere la cache una volta.</string>
+    <string name="core_coy_s_bash">Bash di Coy</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">Coy blocca comunque alcuni comandi che distruggerebbero il sistema, come quelli che cancellano un disco. Una riga che non può essere scomposta con certezza nei suoi comandi viene trattata come di consueto.</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy non userà più %1$s. La cartella del plugin resterà su questo computer.</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">Crea e analizza fogli di calcolo e dati CSV.</string>
@@ -654,6 +656,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">Durante le ore di silenzio, Coy non mostra notifiche e non fa lampeggiare la barra delle applicazioni.</string>
     <string name="core_in_use">In uso</string>
     <string name="core_in_use_path">In uso: %1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">Incluso in Coy, con grep, find, sed, awk e altri strumenti Unix.</string>
     <string name="core_instruction_content">Contenuto dell’istruzione</string>
     <string name="core_instructions_that_define_how_this_agent_works">Istruzioni che definiscono il funzionamento di questo agente.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Istruzioni che definiscono il funzionamento di questa skill.</string>

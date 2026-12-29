@@ -179,6 +179,7 @@
     <string name="core_30_days">30 days</string>
     <string name="core_7_days">7 days</string>
     <string name="core_90_days">90 days</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">A change between PowerShell and Bash applies to new sessions.</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">A change counts from your next message, in open conversations too. Only the output style waits there until the conversation is compacted.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">A conversation gets one of these only while it has the tool.</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">A conversation that a limit stopped goes on by itself.</string>
@@ -475,6 +476,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Coy copies files before it changes them, so that a change can be undone. Copies that another session needs stay.</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">Coy may not write to its settings file. Check who may write to the folder that it lies in.</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">Coy prolongs the provider\'s cache while you are away, so that your next message stays cheap. It uses a little of your limit, at most as much as losing the cache once.</string>
+    <string name="core_coy_s_bash">Coy\'s Bash</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">Coy still blocks a few commands that would destroy the system, such as one that wipes a disk. A line that cannot be taken apart into its commands goes the usual way.</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy will no longer use %1$s. Its folder stays on this computer.</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">Create and analyze spreadsheets and CSV data.</string>
@@ -625,6 +627,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">In these hours Coy shows no notification and does not flash the taskbar.</string>
     <string name="core_in_use">In use</string>
     <string name="core_in_use_path">In use: %1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">Included in Coy, with grep, find, sed, awk and other Unix tools.</string>
     <string name="core_instruction_content">Instruction content</string>
     <string name="core_instructions_that_define_how_this_agent_works">Instructions that define how this agent works.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Instructions that define how this skill works.</string>

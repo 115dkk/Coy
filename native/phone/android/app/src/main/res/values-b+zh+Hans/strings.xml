@@ -177,6 +177,7 @@
     <string name="core_30_days">30 天</string>
     <string name="core_7_days">7 天</string>
     <string name="core_90_days">90 天</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">在 PowerShell 和 Bash 之间切换后，从新会话开始生效。</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">更改从你的下一条消息起生效，已打开的对话也一样。只有输出样式要等这些对话压缩后才生效。</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">只发给可以使用相应工具的对话。</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">因达到用量上限而中断的对话会自动恢复。</string>
@@ -449,6 +450,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Coy 会在修改文件前创建副本，以便撤销更改。其他会话仍需要的副本会保留。</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">Coy 没有写入设置文件的权限。请检查该文件所在文件夹的写入权限。</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">你离开时，Coy 会延长提供商的缓存，让下一条消息的费用保持较低。这会消耗少量用量，最多不超过丢失一次缓存的消耗。</string>
+    <string name="core_coy_s_bash">Coy 的 Bash</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">即使在此允许，Coy 仍会阻止擦除磁盘等少数会破坏系统的命令。无法逐条拆分命令的行按常规方式处理。</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy 将不再使用 %1$s。插件文件夹仍会保留在这台电脑上。</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">创建和分析电子表格及 CSV 数据。</string>
@@ -596,6 +598,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">在免打扰时间内，Coy 不会显示通知，也不会让任务栏闪烁。</string>
     <string name="core_in_use">使用中</string>
     <string name="core_in_use_path">使用中：%1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">随 Coy 提供，包含 grep、find、sed、awk 等 Unix 工具。</string>
     <string name="core_instruction_content">指令内容</string>
     <string name="core_instructions_that_define_how_this_agent_works">定义此代理工作方式的说明。</string>
     <string name="core_instructions_that_define_how_this_skill_works">定义此技能工作方式的指令。</string>

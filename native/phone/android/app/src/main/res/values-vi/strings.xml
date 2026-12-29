@@ -177,6 +177,7 @@
     <string name="core_30_days">30 ngày</string>
     <string name="core_7_days">7 ngày</string>
     <string name="core_90_days">90 ngày</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">Thay đổi giữa PowerShell và Bash áp dụng cho các phiên mới.</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">Thay đổi có hiệu lực từ tin nhắn tiếp theo, kể cả trong các cuộc trò chuyện đang mở. Riêng kiểu đầu ra chỉ thay đổi sau khi nén các cuộc trò chuyện đó.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">Mỗi chỉ dẫn chỉ áp dụng khi cuộc trò chuyện có công cụ tương ứng.</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">Cuộc trò chuyện bị gián đoạn do đạt giới hạn sẽ tự động tiếp tục.</string>
@@ -449,6 +450,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Coy tạo bản sao của tệp trước khi chỉnh sửa để bạn có thể hoàn tác thay đổi. Coy giữ lại những bản sao mà các phiên khác cần.</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">Coy không có quyền ghi vào tệp cài đặt. Hãy kiểm tra quyền ghi của thư mục chứa tệp đó.</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">Coy gia hạn bộ nhớ đệm của nhà cung cấp khi bạn vắng mặt để tin nhắn tiếp theo vẫn ít tốn kém. Việc này dùng một phần nhỏ hạn mức, nhiều nhất bằng một lần mất bộ nhớ đệm.</string>
+    <string name="core_coy_s_bash">Bash của Coy</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">Coy vẫn chặn một số lệnh có thể phá hỏng hệ thống, chẳng hạn như lệnh xóa ổ đĩa. Nếu không thể tách thành từng lệnh riêng, dòng lệnh sẽ được xử lý như bình thường.</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy sẽ ngừng sử dụng %1$s. Thư mục của plugin vẫn còn trên máy này.</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">Tạo và phân tích bảng tính cùng dữ liệu CSV.</string>
@@ -596,6 +598,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">Trong giờ yên tĩnh, Coy không hiển thị thông báo và không làm nhấp nháy thanh tác vụ.</string>
     <string name="core_in_use">Đang sử dụng</string>
     <string name="core_in_use_path">Đang dùng: %1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">Có sẵn trong Coy, kèm grep, find, sed, awk và các công cụ Unix khác.</string>
     <string name="core_instruction_content">Nội dung chỉ dẫn</string>
     <string name="core_instructions_that_define_how_this_agent_works">Hướng dẫn xác định cách agent này hoạt động.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Hướng dẫn xác định cách kỹ năng này hoạt động.</string>

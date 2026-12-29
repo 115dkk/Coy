@@ -346,7 +346,7 @@ async fn settings_call(settings: &Settings, method: &str, params: &Value, relay:
         "config/getCacheWarmingSettings" => return Ok(settings.cache_warming()),
         "config/getPromptCacheSettings" => return Ok(settings.prompt_cache()),
         "config/getRecapSettings" => return Ok(settings.recap()),
-        "config/getSystemShell" => return Ok(settings.system_shell()),
+        "config/getSystemShell" => return Ok(settings.system_shell_and_choices().await),
         "config/getDeveloperSettings" => return Ok(settings.developer()),
         "config/getTheme" => return Ok(settings.theme()),
         "config/setTheme" => settings.set_theme(&arg("id"), &arg("options")).await,
