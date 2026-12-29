@@ -943,9 +943,11 @@ jobs:
           KEY: ${{ matrix.key }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
+          # Without the last one the screen starts anew when its last program has gone, and turns away the browser that comes up in that moment.
+          screen='-screen 0 1280x1024x24 -noreset'
           for browser in firefox chromium; do
             program="$(command -v "$browser")" || { echo "::error::The runner has no $browser."; exit 1; }
-            xvfb-run -a node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
+            xvfb-run -a -s "$screen" node scripts/browser-extension/check.mjs --bundle "dist/coy-${VERSION}-${KEY}" --browser "$browser" --program "$program"
           done
       # The runner's Firefox signs in at a site, and the packed core takes that over into the packed engine (docs/adr/0057).
       - name: Take a sign-in over from Firefox (Linux)

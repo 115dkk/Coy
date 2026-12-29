@@ -981,6 +981,21 @@ for (const from of ['onCreated', 'onInstalled'])
     );
   });
 
+test('a window is told once, also when the browser speaks of it again after it was told', async (t) => {
+  const b = setup(t);
+  b.grants.add(match);
+  b.apps.add(b.tab.windowId);
+  await b.rpc('link/sites', { origins: [origin] });
+  b.tab.url = undefined;
+  for (const again of [false, true]) {
+    if (again) b.runtime.onInstalled.fire();
+    else b.windows.onCreated.fire(await b.windows.get(b.tab.windowId));
+    b.tabs.onUpdated.fire(b.tab.id, { status: 'complete' }, b.tab);
+    await sleep(600);
+    assert.equal(b.notices('link/opened').length, 1);
+  }
+});
+
 test('a sign-in that comes back is announced as the site, and its window stays', async (t) => {
   const b = setup(t);
   b.grants.add(match);
