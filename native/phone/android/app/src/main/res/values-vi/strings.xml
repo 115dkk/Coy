@@ -1664,7 +1664,7 @@
     <string name="update_damaged">Tệp tải xuống bị hỏng và đã bị xóa. Hãy thử lại.</string>
     <string name="update_done">Đã cập nhật lên phiên bản %1$s</string>
     <string name="update_incompatible">Không thể cài phiên bản này trên điện thoại này.</string>
-    <string name="update_installing_how">Coy sẽ đóng khi cài xong. Sau đó hãy mở lại.</string>
+    <string name="update_installing_how">Coy sẽ khởi động lại khi cài xong.</string>
     <string name="update_leave">Coy cần quyền cài đặt ứng dụng. Hãy cho phép trên trang cài đặt vừa mở rồi quay lại để tiếp tục cập nhật.</string>
     <string name="update_limited">Hiện GitHub không nhận thêm yêu cầu từ mạng này. Bạn không cần làm gì.</string>
     <string name="update_looks">Tự động kiểm tra</string>

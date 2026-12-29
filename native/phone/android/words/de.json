@@ -366,7 +366,7 @@
   "update_damaged": "Die heruntergeladene Datei war beschädigt und wurde gelöscht. Versuchen Sie es erneut.",
   "update_done": "Auf Version {{version}} aktualisiert",
   "update_incompatible": "Diese Version kann auf diesem Telefon nicht installiert werden.",
-  "update_installing_how": "Nach der Installation wird Coy geschlossen. Öffnen Sie es dann wieder.",
+  "update_installing_how": "Nach der Installation startet Coy neu.",
   "update_leave": "Coy benötigt die Erlaubnis, Apps zu installieren. Erlauben Sie es auf der Einstellungsseite, die sich öffnet, und kehren Sie zurück. Dann geht die Aktualisierung weiter.",
   "update_looks": "Automatisch prüfen",
   "update_looks_how": "Einmal am Tag, wenn Sie Coy öffnen. Eine neue Version wird an der Einstellungstaste markiert.",

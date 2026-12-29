@@ -1713,7 +1713,7 @@
     <string name="update_damaged">The downloaded file was damaged and has been deleted. Try again.</string>
     <string name="update_done">Updated to version %1$s</string>
     <string name="update_incompatible">This version cannot be installed on this phone.</string>
-    <string name="update_installing_how">Coy closes when it is installed. Open it again then.</string>
+    <string name="update_installing_how">Coy restarts when it is installed.</string>
     <string name="update_leave">Coy needs permission to install apps. Allow it on the settings page that opens, then come back, and the update goes on.</string>
     <string name="update_limited">GitHub takes no more requests from this network for now. There is nothing you need to do.</string>
     <string name="update_looks">Check automatically</string>

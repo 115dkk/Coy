@@ -1762,7 +1762,7 @@
     <string name="update_damaged">O arquivo baixado estava danificado e foi excluído. Tente novamente.</string>
     <string name="update_done">Atualizado para a versão %1$s</string>
     <string name="update_incompatible">Esta versão não pode ser instalada neste telefone.</string>
-    <string name="update_installing_how">Quando a instalação terminar, o Coy será fechado. Abra-o novamente depois.</string>
+    <string name="update_installing_how">Quando a instalação terminar, o Coy será reiniciado.</string>
     <string name="update_leave">O Coy precisa de permissão para instalar apps. Conceda-a na página de configurações que será aberta e volte aqui para continuar a atualização.</string>
     <string name="update_limited">Por enquanto, o GitHub não aceita mais solicitações desta rede. Você não precisa fazer nada.</string>
     <string name="update_looks">Verificar automaticamente</string>

@@ -352,7 +352,7 @@
   "update_damaged": "Tệp tải xuống bị hỏng và đã bị xóa. Hãy thử lại.",
   "update_done": "Đã cập nhật lên phiên bản {{version}}",
   "update_incompatible": "Không thể cài phiên bản này trên điện thoại này.",
-  "update_installing_how": "Coy sẽ đóng khi cài xong. Sau đó hãy mở lại.",
+  "update_installing_how": "Coy sẽ khởi động lại khi cài xong.",
   "update_leave": "Coy cần quyền cài đặt ứng dụng. Hãy cho phép trên trang cài đặt vừa mở rồi quay lại để tiếp tục cập nhật.",
   "update_looks": "Tự động kiểm tra",
   "update_looks_how": "Mỗi ngày một lần khi bạn mở Coy. Phiên bản mới được đánh dấu trên nút cài đặt.",

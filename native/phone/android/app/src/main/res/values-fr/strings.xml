@@ -1762,7 +1762,7 @@
     <string name="update_damaged">Le fichier téléchargé était endommagé et a été supprimé. Réessayez.</string>
     <string name="update_done">Mis à jour vers la version %1$s</string>
     <string name="update_incompatible">Cette version ne peut pas être installée sur ce téléphone.</string>
-    <string name="update_installing_how">Coy se ferme une fois l’installation terminée. Rouvrez-le ensuite.</string>
+    <string name="update_installing_how">Coy redémarre une fois l’installation terminée.</string>
     <string name="update_leave">Coy a besoin de l’autorisation d’installer des applications. Accordez-la sur la page de réglages qui s’ouvre, puis revenez pour continuer la mise à jour.</string>
     <string name="update_limited">GitHub n’accepte plus de requêtes de ce réseau pour l’instant. Vous n’avez rien à faire.</string>
     <string name="update_looks">Vérifier automatiquement</string>

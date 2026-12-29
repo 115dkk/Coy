@@ -1664,7 +1664,7 @@
     <string name="update_damaged">받은 파일이 손상되어 삭제했습니다. 다시 시도하세요.</string>
     <string name="update_done">%1$s 버전으로 업데이트됨</string>
     <string name="update_incompatible">이 휴대폰에는 설치할 수 없는 버전입니다.</string>
-    <string name="update_installing_how">설치가 끝나면 Coy가 닫힙니다. 그 뒤에 Coy를 다시 여세요.</string>
+    <string name="update_installing_how">설치가 끝나면 Coy가 다시 시작됩니다.</string>
     <string name="update_leave">앱을 설치할 권한이 필요합니다. 열리는 설정 화면에서 Coy를 허용한 뒤 돌아오면 업데이트가 이어집니다.</string>
     <string name="update_limited">이 네트워크에서 GitHub에 보낸 요청이 너무 많아 지금은 확인할 수 없습니다. 따로 할 일은 없습니다.</string>
     <string name="update_looks">자동으로 확인</string>

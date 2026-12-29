@@ -1762,7 +1762,7 @@
     <string name="update_damaged">Il file scaricato era danneggiato ed è stato eliminato. Riprova.</string>
     <string name="update_done">Aggiornato alla versione %1$s</string>
     <string name="update_incompatible">Questa versione non può essere installata su questo telefono.</string>
-    <string name="update_installing_how">Al termine dell’installazione Coy si chiude. Riaprilo subito dopo.</string>
+    <string name="update_installing_how">Al termine dell’installazione Coy si riavvia.</string>
     <string name="update_leave">Coy ha bisogno del permesso di installare app. Concedilo nella pagina delle impostazioni che si apre, poi torna qui per continuare l’aggiornamento.</string>
     <string name="update_limited">Per ora GitHub non accetta altre richieste da questa rete. Non devi fare nulla.</string>
     <string name="update_looks">Controlla automaticamente</string>

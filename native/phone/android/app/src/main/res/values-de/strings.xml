@@ -1713,7 +1713,7 @@
     <string name="update_damaged">Die heruntergeladene Datei war beschädigt und wurde gelöscht. Versuchen Sie es erneut.</string>
     <string name="update_done">Auf Version %1$s aktualisiert</string>
     <string name="update_incompatible">Diese Version kann auf diesem Telefon nicht installiert werden.</string>
-    <string name="update_installing_how">Nach der Installation wird Coy geschlossen. Öffnen Sie es dann wieder.</string>
+    <string name="update_installing_how">Nach der Installation startet Coy neu.</string>
     <string name="update_leave">Coy benötigt die Erlaubnis, Apps zu installieren. Erlauben Sie es auf der Einstellungsseite, die sich öffnet, und kehren Sie zurück. Dann geht die Aktualisierung weiter.</string>
     <string name="update_limited">GitHub nimmt aus diesem Netzwerk vorerst keine Anfragen mehr an. Sie müssen nichts tun.</string>
     <string name="update_looks">Automatisch prüfen</string>

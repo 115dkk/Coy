@@ -366,7 +366,7 @@
   "update_damaged": "The downloaded file was damaged and has been deleted. Try again.",
   "update_done": "Updated to version {{version}}",
   "update_incompatible": "This version cannot be installed on this phone.",
-  "update_installing_how": "Coy closes when it is installed. Open it again then.",
+  "update_installing_how": "Coy restarts when it is installed.",
   "update_leave": "Coy needs permission to install apps. Allow it on the settings page that opens, then come back, and the update goes on.",
   "update_looks": "Check automatically",
   "update_looks_how": "Once a day when you open Coy. A new version is marked on the settings button.",

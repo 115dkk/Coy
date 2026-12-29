@@ -1811,7 +1811,7 @@
     <string name="update_damaged">Загруженный файл был повреждён и удалён. Повторите попытку.</string>
     <string name="update_done">Обновлено до версии %1$s</string>
     <string name="update_incompatible">Эту версию нельзя установить на этот телефон.</string>
-    <string name="update_installing_how">После установки Coy закроется. Затем откройте его снова.</string>
+    <string name="update_installing_how">После установки Coy перезапустится.</string>
     <string name="update_leave">Coy нужно разрешение на установку приложений. Дайте его на открывшейся странице настроек и вернитесь: обновление продолжится.</string>
     <string name="update_limited">GitHub пока не принимает запросы из этой сети. Делать ничего не нужно.</string>
     <string name="update_looks">Проверять автоматически</string>

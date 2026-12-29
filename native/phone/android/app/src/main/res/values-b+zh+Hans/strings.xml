@@ -1664,7 +1664,7 @@
     <string name="update_damaged">下载的文件已损坏并被删除。请重试。</string>
     <string name="update_done">已更新到版本 %1$s</string>
     <string name="update_incompatible">此版本无法安装在这部手机上。</string>
-    <string name="update_installing_how">安装完成后 Coy 会关闭。请随后重新打开。</string>
+    <string name="update_installing_how">安装完成后 Coy 会重新启动。</string>
     <string name="update_leave">Coy 需要安装应用的权限。请在打开的设置页面中允许，返回后更新会继续。</string>
     <string name="update_limited">GitHub 暂时不再接受来自此网络的请求。无需任何操作。</string>
     <string name="update_looks">自动检查</string>

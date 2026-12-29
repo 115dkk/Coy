@@ -131,7 +131,7 @@ class UpdateScreenTest {
         until("the version") { shows("New version 0.2.0") && shows("6\u00a0B") }
         press("Update")
         until("the hand-over") { steps == listOf("stage", "commit") }
-        until("what comes of it") { shows("Coy closes when it is installed.") }
+        until("what comes of it") { shows("Coy restarts when it is installed.") }
     }
 
     @Test

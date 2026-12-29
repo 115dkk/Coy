@@ -1664,7 +1664,7 @@
     <string name="update_damaged">ダウンロードしたファイルが破損していたため削除しました。もう一度お試しください。</string>
     <string name="update_done">バージョン %1$s に更新しました</string>
     <string name="update_incompatible">このバージョンはこのスマートフォンにインストールできません。</string>
-    <string name="update_installing_how">インストールが終わると Coy は閉じます。その後、もう一度開いてください。</string>
+    <string name="update_installing_how">インストールが終わると Coy が再起動します。</string>
     <string name="update_leave">アプリをインストールする権限が必要です。開いた設定画面で Coy を許可してから戻ると、アップデートが続きます。</string>
     <string name="update_limited">GitHub は現在、このネットワークからのリクエストをこれ以上受け付けていません。操作は不要です。</string>
     <string name="update_looks">自動で確認</string>
