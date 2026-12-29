@@ -49,7 +49,7 @@ fn stamp_index(repo: &Path, clean: impl Fn(&gix::index::entry::Stat, &str) -> bo
             entry.stat = new_stat;
         }
     }
-    index.write(gix::index::write::Options::default()).unwrap();
+    index.write(gix::index::write::Options::default(), Default::default()).unwrap();
 }
 
 fn file_stat(file: &Path) -> Option<gix::index::entry::Stat> {
@@ -96,7 +96,7 @@ pub(super) fn commit_all(repo: &Path) {
     let tree = write_worktree_tree(&git, repo, autocrlf);
     let who = gix::actor::SignatureRef { name: "test".into(), email: "test@example.com".into(), time: "1700000000 +0000" };
     git.commit_as(who, who, "HEAD", "init\n", tree, std::iter::empty::<gix::hash::ObjectId>()).unwrap();
-    git.index_from_tree(&tree).unwrap().write(gix::index::write::Options::default()).unwrap();
+    git.index_from_tree(&tree).unwrap().write(gix::index::write::Options::default(), Default::default()).unwrap();
     stamp_index(repo, |_, _| true);
 }
 

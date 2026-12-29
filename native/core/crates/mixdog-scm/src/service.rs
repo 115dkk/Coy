@@ -716,7 +716,7 @@ mod watch_tests {
         );
         state.sort_entries();
         let mut idx = gix::index::File::from_state(state, common_dir.join("index"));
-        idx.write(gix::index::write::Options::default()).unwrap();
+        idx.write(gix::index::write::Options::default(), Default::default()).unwrap();
 
         let cache = Mutex::new(None);
         let paths = |items: &[&str]| items.iter().map(|rel| root.join(rel).to_string_lossy().into_owned()).collect::<Vec<_>>();
@@ -798,7 +798,7 @@ mod watch_tests {
         }
         state.sort_entries();
         let mut idx = gix::index::File::from_state(state, common_dir.join("index"));
-        idx.write(gix::index::write::Options::default()).unwrap();
+        idx.write(gix::index::write::Options::default(), Default::default()).unwrap();
 
         let cache = Mutex::new(None);
         let paths = |items: &[&str]| items.iter().map(|rel| root.join(rel).to_string_lossy().into_owned()).collect::<Vec<_>>();
