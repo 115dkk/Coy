@@ -43,6 +43,6 @@ Firefox keeps its cookies in a file that is open to the person's own account. No
 
 ADR 0056 says of taking over cookies that it would be every site at once. That holds for a browser's whole store, and here it is one site that the person has named.
 
-A clean end can now be told from another: the program says it with its exit code. The core still kills its engines when it ends itself, so a site that is `pending` then has to be taken over again.
+A clean end can now be told from another: the program says it with its exit code. When the core ends, its engines get two seconds to end well. Until now it killed them at once, and whoever had signed in on a page that was still open was signed out after the next start, by hand or taken over. An engine that needs longer is killed, and a site that was `pending` then has to be taken over again.
 
 Servo 0.9 keeps 150 cookies of a site. The ones used last go in last, so they stay.

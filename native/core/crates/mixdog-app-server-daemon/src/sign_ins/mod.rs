@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
 use std::sync::Weak;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_app_protocol::v2::browser_sign_ins::BrowserSignInTarget;
@@ -47,10 +48,12 @@ use mixdog_rt::CancellationToken;
 use mixdog_rt::MaintenanceIo;
 use mixdog_rt::TaskClass;
 use mixdog_rt::time::now_ms;
+use mixdog_rt::time::timeout;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::sync::Semaphore;
+use tokio::sync::watch;
 
 use crate::engine_process::EngineSupervisor;
 use crate::engine_process::errand::Disk;
@@ -68,6 +71,8 @@ const FORGET_SITE: &str = "browser/signIns/forget";
 /// Below the core's data folder: the note, and for as long as it is read a copy of Firefox's cookies.
 const FOLDER: &str = "sign-ins";
 const NOTE: &str = "taken.json";
+/// The longest the core's own end waits for the note.
+const SETTLES: Duration = Duration::from_secs(1);
 
 /// Why nothing was taken over. The desktop has the words for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,6 +117,17 @@ pub struct SignIns {
     record: Mutex<Record>,
     /// The site that is being taken over. A program that starts for it is not told to forget it.
     taking: Mutex<Option<String>>,
+    /// How many wait for an engine's end to note what it has written.
+    waiting: watch::Sender<usize>,
+}
+
+/// One of them.
+struct Waits(Arc<SignIns>);
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        self.0.waiting.send_modify(|waiting| *waiting -= 1);
+    }
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -139,6 +155,7 @@ impl SignIns {
             writing: Semaphore::new(1),
             record: Mutex::new(record),
             taking: Mutex::default(),
+            waiting: watch::Sender::new(0),
         });
         let _ = engines.sign_ins.set(Arc::downgrade(&this));
         this
@@ -150,12 +167,23 @@ impl SignIns {
         locked(&self.record).to_forget(engine).filter(|site| Some(*site) != taking.as_deref()).map(str::to_owned).collect()
     }
 
+    fn waits(&self) -> Option<Waits> {
+        let this = self.weak.upgrade()?;
+        this.waiting.send_modify(|waiting| *waiting += 1);
+        Some(Waits(this))
+    }
+
+    /// All engines have ended with the core: returns when what they have written is noted, and after [`SETTLES`] at the latest.
+    pub(crate) async fn settled(&self) {
+        let _ = timeout(SETTLES, self.waiting.subscribe().wait_for(|waiting| *waiting == 0)).await;
+    }
+
     /// The engine has forgotten these. It lasts once `ending` says so.
     pub(crate) fn told(&self, engine: BrowserSurfaceEngine, sites: Vec<String>, ending: Ending) {
-        let Some(this) = self.weak.upgrade() else { return };
+        let Some(this) = self.waits() else { return };
         mixdog_rt::spawn("sign-ins-forgotten", TaskClass::Work, async move {
             if is_gecko(engine) || ending.wrote().await {
-                let _ = this.change(|record| sites.iter().for_each(|site| record.forgotten(site, engine))).await;
+                let _ = this.0.change(|record| sites.iter().for_each(|site| record.forgotten(site, engine))).await;
             }
         });
     }
@@ -262,10 +290,10 @@ impl SignIns {
     }
 
     fn when_written(&self, ending: Ending, site: String, engine: BrowserSurfaceEngine, at: i64) {
-        let Some(this) = self.weak.upgrade() else { return };
+        let Some(this) = self.waits() else { return };
         mixdog_rt::spawn("sign-ins-written", TaskClass::Work, async move {
             if ending.wrote().await {
-                let _ = this.change(|record| record.wrote(&site, engine, at)).await;
+                let _ = this.0.change(|record| record.wrote(&site, engine, at)).await;
             }
         });
     }

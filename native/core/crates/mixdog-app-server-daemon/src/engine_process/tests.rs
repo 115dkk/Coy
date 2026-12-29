@@ -699,11 +699,20 @@ async fn an_unused_program_that_stays_is_killed_and_the_next_waits_for_its_end()
 
 #[tokio::test(start_paused = true)]
 async fn the_cores_end_takes_it_along() {
-    // The core tells that it is ending before its stop steps run.
+    // The core tells that it is ending before its stop steps run. An engine with a page has the time to write what the page has stored.
+    let rig = Rig::new(Manner::Claims);
+    assert!(rig.attach().await.is_ok());
+    rig.engine.stop().await;
+    assert!(rig.sent_away() && rig.program().ended.borrow().is_some());
+    assert!(!rig.program().killed());
+
+    // One that does not end by itself is killed.
     let rig = Rig::new(Manner::Stays);
     assert!(rig.attach().await.is_ok());
     rig.stop.cancel();
-    settle().await;
+    pass(SECOND).await;
+    assert!(rig.sent_away() && !rig.program().killed());
+    pass(SECOND).await;
     assert!(rig.program().killed());
     assert_eq!(rig.attach().await, Err(NoPage::NotServing));
     rig.engine.stop().await;
@@ -723,9 +732,9 @@ async fn the_cores_end_takes_it_along() {
     assert_eq!((rig.attach().await, rig.starts()), (Err(NoPage::NotServing), 0));
 }
 
-/// A program that not even the system ends holds the core for a second, no longer.
+/// A program that not even the system ends holds the core for three seconds, no longer.
 #[tokio::test(start_paused = true)]
-async fn the_cores_end_waits_a_second_at_most() {
+async fn the_cores_end_waits_three_seconds_at_most() {
     struct Unkillable;
     #[async_trait]
     impl Started for Unkillable {
@@ -760,7 +769,7 @@ async fn the_cores_end_waits_a_second_at_most() {
     settle().await;
     let before = Instant::now();
     engine.stop().await;
-    assert_eq!(before.elapsed(), SECOND, "for both together");
+    assert_eq!(before.elapsed(), 3 * SECOND, "for both together");
     asking.abort();
 }
 

@@ -215,6 +215,21 @@ async fn an_engine_with_pages_open_gets_it_there_and_is_left() {
     }
 }
 
+/// The next core reads the note that this one has left.
+#[tokio::test]
+async fn what_an_engine_writes_at_the_cores_end_is_noted_before_the_core_is_gone() {
+    for (manner, pending) in [(Manner::Claims, false), (Manner::Stays, true)] {
+        let signing = Signing::new(manner).await;
+        signing.agent_opens().await;
+        signing.takes("a.test", &[Target::Agents]).await.unwrap();
+        assert!(signing.taken().await[0].pending);
+        signing.rig.engine.stop().await;
+        let next = Rig::new(Manner::Claims);
+        let rows = Signing::open(&next, signing.data.path()).await.read().await.unwrap().taken;
+        assert_eq!((rows.len(), rows[0].pending), (1, pending));
+    }
+}
+
 #[tokio::test]
 async fn a_site_is_forgotten_by_the_engines_of_one_target() {
     let signing = Signing::new(Manner::Claims).await;

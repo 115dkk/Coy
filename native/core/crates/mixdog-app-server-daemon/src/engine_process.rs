@@ -103,8 +103,11 @@ const LEAVE: Duration = Duration::from_secs(5);
 /// this long lies in between.
 const THROWS: usize = 10;
 const BETWEEN: Duration = Duration::from_millis(200);
+/// How long an engine has when the core ends. Servo writes the cookies of its pages at its own end and not before, so whoever has signed in on a page
+/// that is still open would be signed out by the next start.
+const PARTING: Duration = Duration::from_secs(2);
 /// The longest the core's own end waits for the engine's.
-const STOP: Duration = Duration::from_secs(1);
+const STOP: Duration = Duration::from_secs(3);
 /// This many ends by itself in [`ENDS_WITHIN`], and the engine is left alone for [`PAUSE`].
 const MOST_ENDS: usize = 3;
 const ENDS_WITHIN: Duration = Duration::from_secs(60);
@@ -705,6 +708,10 @@ impl EngineSupervisor {
             installer.stop();
         }
         tokio::join!(self.here.end(), self.web.end(), self.gecko.end(), self.agent.end(), self.agent_gecko.end());
+        // What they have written with their last breath is noted before the core is gone.
+        if let Some(sign_ins) = self.sign_ins.get().and_then(std::sync::Weak::upgrade) {
+            sign_ins.settled().await;
+        }
     }
 }
 
@@ -893,7 +900,11 @@ impl Inner {
         loop {
             tokio::select! {
                 biased;
-                () = self.stop.cancelled() => return killed(&mut *program).await,
+                () = self.stop.cancelled() => {
+                    self.door.close(connection);
+                    self.gone(run, &mut *program).await;
+                    return End::Wanted(NoPage::NotServing);
+                }
                 () = run.retired.cancelled() => {
                     self.door.close(connection);
                     return killed(&mut *program).await;
@@ -940,7 +951,10 @@ impl Inner {
                 return words;
             }
             () = sleep(LEAVE) => {}
-            () = self.stop.cancelled() => {}
+            () = async {
+                self.stop.cancelled().await;
+                sleep(PARTING).await;
+            } => {}
         }
         program.kill();
         timeout(LEAVE, program.ended()).await.unwrap_or_default()
