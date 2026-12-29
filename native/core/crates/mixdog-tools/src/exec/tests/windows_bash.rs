@@ -1,7 +1,7 @@
 use super::super::own_shell::ShellLayout;
 use super::*;
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 struct Source(Arc<ShellLayout>);
 
@@ -72,6 +72,7 @@ async fn one_pool_serves_both_windows_shells_without_switching_an_existing_call(
         assert_eq!(tool.command_line(&args).unwrap().languages, &[ShellLanguage::Posix]);
         tool.call(&ctx(&rig, &tool.spec().name), args).await.unwrap();
     }
+    // Compared as folders: on Windows the two separators may stand side by side.
     let bin = rig.dir.path().join("Coy data/shell/stub/usr/bin");
     let seen = rig.processes.seen.lock().unwrap();
     for (index, (spec, env)) in seen.iter().enumerate() {
@@ -81,11 +82,11 @@ async fn one_pool_serves_both_windows_shells_without_switching_an_existing_call(
             assert!(variable("COY_SHELL_SCRIPT").is_none());
         } else {
             let CommandSpec::Argv { program, args } = spec else { panic!("{spec:?}") };
-            assert_eq!(program, bin.join("bash.exe").to_string_lossy().as_ref());
+            assert_eq!(Path::new(program), bin.join("bash.exe"));
             assert_eq!(args[0], "-c");
             assert!(!args[1].contains('\n') && !args[1].contains(command), "an error names the lines of the script");
             assert!(variable("COY_SHELL_LOOKUP").unwrap().starts_with("command_not_found_handle"));
-            assert_eq!(variable("PATH").unwrap().split(';').next().unwrap(), bin.to_string_lossy());
+            assert_eq!(Path::new(variable("PATH").unwrap().split(';').next().unwrap()), bin);
             assert_eq!(variable("COY_SHELL_SCRIPT"), Some(if index == 0 { "Start-Sleep 5" } else { command }));
             assert_eq!(variable("LC_ALL"), Some("C.UTF-8"));
         }
