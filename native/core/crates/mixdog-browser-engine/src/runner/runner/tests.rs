@@ -776,11 +776,12 @@ fn the_approval_reads_what_a_step_targets_and_what_it_submits_without_its_values
 struct Asked {
     prompts: Mutex<Vec<BrowserApprovalPrompt>>,
     allow: bool,
+    wait: Option<tokio::sync::Notify>,
 }
 
 impl Asked {
     fn answering(allow: bool) -> Arc<Self> {
-        Arc::new(Self { prompts: Mutex::default(), allow })
+        Arc::new(Self { prompts: Mutex::default(), allow, wait: None })
     }
 
     fn prompts(&self) -> Vec<BrowserApprovalPrompt> {
@@ -792,6 +793,9 @@ impl Asked {
 impl ApprovalPort for Asked {
     async fn ask(&self, prompt: BrowserApprovalPrompt) -> Result<ApprovalAnswer, ToolError> {
         self.prompts.lock().unwrap().push(prompt);
+        if let Some(wait) = &self.wait {
+            wait.notified().await;
+        }
         Ok(if self.allow { ApprovalAnswer::Allow { remember: crate::types::Remember::Once } } else { ApprovalAnswer::Deny { reason: String::new() } })
     }
 }

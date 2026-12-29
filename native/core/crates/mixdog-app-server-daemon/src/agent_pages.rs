@@ -33,7 +33,7 @@
 mod shared;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
 #[cfg(test)]
-pub(crate) use shared::tests::lend;
+pub(crate) use shared::tests::{directory as test_directory, lend};
 use shared::{Ownership, Sharing};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -267,7 +267,7 @@ impl AgentPages {
     }
 
     pub(crate) fn disconnected(&self, from: ConnectionId) {
-        self.end_shares(|link, desktop, _| link.connection == from || desktop == from);
+        self.end_shares(|link, desktop| link.connection == from || desktop == from);
         let mut state = self.state();
         let Directory { pages, lost, .. } = &mut *state;
         pages.retain(|page| {
@@ -377,18 +377,16 @@ impl AgentPages {
     }
 
     pub(crate) fn close_all(&self) {
+        self.end_shares(|_, _| true);
+        self.close_agents();
+    }
+
+    pub(crate) fn close_agents(&self) {
         let removed = {
             let mut state = self.state();
-            state.sharing.invalidate();
-            self.end_pending(&mut state);
-            for index in (0..state.pages.len()).rev() {
-                if state.pages[index].shared().is_some() {
-                    self.end_shared(&mut state, index);
-                }
-            }
             state.generation += 1;
             state.lost.clear();
-            std::mem::take(&mut state.pages)
+            state.pages.extract_if(.., |p| p.shared().is_none()).collect::<Vec<_>>()
         };
         for page in &removed {
             self.forget(&page.row.page_id);
@@ -496,10 +494,9 @@ impl AgentPages {
         let id = if let Some(id) = found {
             id
         } else {
+            let numbered = tab.as_deref().is_some_and(shared::page_number);
             if let Some(name) = &tab
-                && (wanted.open.is_none()
-                    || name.strip_prefix('p').is_some_and(|s| s.parse::<u64>().is_ok_and(|id| id <= self.state().next))
-                    || self.state().pages.iter().any(|p| p.row.page_id == *name || p.link.physical == *name))
+                && (wanted.open.is_none() || self.state().pages.iter().any(|p| p.row.page_id == *name || p.link.physical == *name))
             {
                 return Err(gone());
             }
@@ -526,7 +523,7 @@ impl AgentPages {
             let row = PageDescriptor {
                 session_id: session.into(),
                 page_id: id.clone(),
-                tab_id: tab.unwrap_or_else(|| "v1".into()),
+                tab_id: if numbered { id.clone() } else { tab.unwrap_or_else(|| "v1".into()) },
                 created: false,
                 disposable: false,
                 shared: None,
@@ -770,8 +767,13 @@ impl AgentPages {
         }
         let _script = script.then(|| Script(self, &page));
         let mut result = self.ask(&page.link, method, params).await;
+        // A lost connection can mean the input already ran, even if the disconnect removed the page first.
+        if matches!(result, Err(HostError::Core(_))) {
+            return result;
+        }
+        let missing = || if page.shared().is_some() { failed(NOT_OPEN) } else { gone() };
         let mut state = self.state();
-        let index = state.pages.iter().position(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(gone)?;
+        let index = state.pages.iter().position(|p| p.row.page_id == page.row.page_id && p.link.physical == page.link.physical).ok_or_else(missing)?;
         if page.shared().is_some() && (matches!(result, Err(HostError::Rpc { code: -32011, .. })) || !self.switch.enabled()) {
             self.end_shared(&mut state, index);
             // The runner replaces a page-gone code with advice for an agent tab.
@@ -781,7 +783,7 @@ impl AgentPages {
             && page.shared().is_some()
             && answer.get("facts").is_none()
         {
-            return Err(gone());
+            return Err(missing());
         }
         let body = match &mut result {
             Ok(value) | Err(HostError::Rpc { data: Some(value), .. }) => value,
@@ -789,11 +791,11 @@ impl AgentPages {
         };
         if let Some(raw) = body.get_mut("facts") {
             if !self.check_origin(&mut state, page.link.connection, &page.link.physical, raw) {
-                return Err(gone());
+                return Err(missing());
             }
-            let mut facts: PageFacts = serde_json::from_value(raw.clone()).map_err(|_| gone())?;
+            let mut facts: PageFacts = serde_json::from_value(raw.clone()).map_err(|_| missing())?;
             if !page.facts(&mut facts) {
-                return Err(gone());
+                return Err(missing());
             }
             *raw = json!(facts);
             let current = &mut state.pages[index];

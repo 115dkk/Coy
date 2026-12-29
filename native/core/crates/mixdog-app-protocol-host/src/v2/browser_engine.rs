@@ -145,6 +145,9 @@ pub struct BrowserPendingDialog {
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_prompt: Option<String>,
+    /// The page asked the person, so the agent may neither accept nor dismiss this dialog.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_person: Option<bool>,
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub opened_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

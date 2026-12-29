@@ -211,6 +211,7 @@ pub struct StepDomFacts {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StepFacts {
     pub personal: bool,
+    pub shared: bool,
     pub script: String,
     pub action: String,
     pub submit: bool,
@@ -321,7 +322,7 @@ pub fn step_kind(step: &StepFacts) -> Option<Remember> {
     let activates = (step.action == "click" && !is_right_click(step))
         || (step.action == "press" && is_space_key(&step.key) && dom.is_some_and(|d| d.is_button_like || d.role.eq_ignore_ascii_case("button")));
     if activates && !step.submit && !dom.is_some_and(|d| d.is_submit_control) {
-        if dom.is_some_and(|d| d.is_navigating_link) {
+        if dom.is_some_and(|d| d.is_navigating_link) && !(step.shared && deletion(step)) {
             return None;
         }
         if deletion(step) || named(step, &COMMIT_CONTROL_NAME) {

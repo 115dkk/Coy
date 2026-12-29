@@ -638,7 +638,11 @@ export type BrowserPageShare = { origin: string, };
 /**
  * A JavaScript dialog the page is blocked on.
  */
-export type BrowserPendingDialog = { type: string, message: string, defaultPrompt?: string, openedAt: number, sessionId?: string,
+export type BrowserPendingDialog = { type: string, message: string, defaultPrompt?: string,
+/**
+ * The page asked the person, so the agent may neither accept nor dismiss this dialog.
+ */
+askedPerson?: boolean, openedAt: number, sessionId?: string,
 /**
  * The dialog belongs to the bridge's own page, not the person's.
  */

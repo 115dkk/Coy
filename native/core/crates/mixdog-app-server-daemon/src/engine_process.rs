@@ -980,7 +980,7 @@ impl DomainService for EngineSupervisor {
             let params: mixdog_app_protocol::v2::browser_surface::BrowserSurfaceClearParams = decode(&req)?;
             if params.which.is_some() {
                 if let Some(pages) = self.directory.get().and_then(std::sync::Weak::upgrade) {
-                    pages.close_all();
+                    pages.close_agents();
                 }
                 Self::clear_profiles([&self.agent, &self.agent_gecko]).await?;
             } else {

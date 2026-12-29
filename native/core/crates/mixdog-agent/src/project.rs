@@ -217,6 +217,8 @@ pub(crate) fn strip_runtime_user_context(message: &AgentMessage) -> AgentMessage
     let meta = row.get_mut("meta").and_then(serde_json::Value::as_object_mut).expect("runtime context meta");
     meta.shift_remove("runtimeUserContext");
     meta.shift_remove("agentListing");
+    meta.shift_remove("sharedTabs");
+    meta.shift_remove("sharedTabsRun");
     if meta.is_empty() {
         row.shift_remove("meta");
     }

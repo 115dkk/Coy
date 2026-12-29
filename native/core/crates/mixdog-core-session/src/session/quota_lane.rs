@@ -191,7 +191,7 @@ pub(crate) struct Retained {
 
 /// The meta keys a user turn's reminders leave on its message (`buildUserTurn`, `ask-turn-prepare.mjs:221-229`,
 /// `withRuntimeUserContext`): the retained message is resent as it is, so they ride its retry row.
-pub const REMINDER_META: [&str; 3] = ["agentListing", "promptSettingsNoticeRevision", "runtimeUserContext"];
+pub const REMINDER_META: [&str; 5] = ["agentListing", "promptSettingsNoticeRevision", "runtimeUserContext", "sharedTabs", "sharedTabsRun"];
 
 /// What the retry row keeps of the failed message it resends (`retainedUserTurn`, `ask-turn-execute.mjs:38-61`):
 /// its message id, every failed completion it has recorded, as `meta.transcript.previousCompletions`, and the meta
@@ -480,5 +480,23 @@ impl QuotaResumeSessions for SessionDirectory {
             let _ = rx.await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_tab_retry_keeps_the_notice_and_its_run_together() {
+        let notice = "hello\n<system-reminder>shared p7</system-reminder>";
+        let row = json!({"role":"user", "content":notice, "meta":{
+            "transcript":{"messageId":"m1","completion":{"status":"failed"}},
+            "runtimeUserContext":{"prefix":"","suffix":&notice[5..]}, "sharedTabs":["p7"],"sharedTabsRun":"run1"}});
+        let retry = retained_retry_input(&[row]).unwrap();
+        assert_eq!(retry.content, notice);
+        assert_eq!(retry.reminders.get("sharedTabs"), Some(&json!(["p7"])));
+        assert_eq!(retry.reminders.get("sharedTabsRun"), Some(&json!("run1")));
+        assert_eq!(retry.reminders["runtimeUserContext"]["suffix"], &notice[5..]);
     }
 }

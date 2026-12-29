@@ -333,12 +333,8 @@ pub async fn wait_for_core(host: &dyn CoreHost, ready_timeout: Duration, poll: D
     let ready_timeout = ready_timeout.max(Duration::from_millis(1));
     let mut launched = false;
     let mut capture: Option<SpawnCapture> = None;
-    let mut last: Option<CoreView> = None;
     loop {
-        last = host.read_discovery()?;
-        if last.as_ref().is_some_and(|view| !host.runs(view.discovery.pid)) {
-            last = None;
-        }
+        let last = host.read_discovery()?.filter(|view| host.runs(view.discovery.pid));
         if let Some(view) = last.as_ref().filter(|view| view.discovery.core.state == "serving" && view.discovery.core.rpc.is_some()) {
             if let Some(capture) = &capture
                 && capture.snapshot().pid == Some(view.discovery.pid)

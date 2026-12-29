@@ -288,11 +288,15 @@ pub async fn select(context: &mut dyn FormContext) -> Result<ToolReply, RefError
     after_edit(context, false).await
 }
 
+pub(crate) fn prompt_text(command: &Value) -> String {
+    command.get("promptText").filter(|text| truthy(Some(*text))).map(js_string).unwrap_or_default()
+}
+
 /// `handle_dialog`: answers the JavaScript dialog that blocks the page (a submit may have opened it).
 pub async fn handle_dialog(context: &mut dyn FormContext) -> Result<ToolReply, RefError> {
     let command = context.command().clone();
     let accept = command.get("accept") == Some(&Value::Bool(true));
-    let prompt_text = command.get("promptText").filter(|text| truthy(Some(*text))).map(js_string).unwrap_or_default();
+    let prompt_text = prompt_text(&command);
     let actions = context.ref_actions();
     let params = HostBrowserPageDialogAnswerParams { page_id: actions.page_id.clone(), accept, prompt_text: Some(prompt_text), expect: actions.expect.clone() };
     if !actions.host.page_dialog_answer(params, actions.cancel.token()).await?.answered {

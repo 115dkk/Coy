@@ -27,6 +27,8 @@ The runner that Coy took over from Mixdog (`mixdog-browser-engine`) knows how to
 
 ## Consequences
 
+Coy asks before a deletion by a link in a shared tab, but not for an address given to `navigate` or for a site's keyboard shortcuts.
+
 This changes ADR 0009 and ADR 0029, which close the engine's connection to everything but showing pages. It stays closed to what an engine could ask of the core. What the core may ask of an engine grows by the requests that the engine names.
 
 An engine that a page has taken over sees all pages in its process. For the agents' engine these are the agents' pages and the sign-ins given to them.

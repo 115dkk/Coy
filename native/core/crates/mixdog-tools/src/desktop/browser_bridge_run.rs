@@ -81,17 +81,21 @@ const COMMAND_CANCELLED: &str = "browser command cancelled";
 pub(super) const PAYMENT_IN_RUN: &str = "Browser Use step refused: payments aren't allowed in schedule/webhook runs; nothing was dispatched";
 pub(super) const NO_RUN_OWNER: &str = "Browser Use step refused: the run's owning bot could not be established; nothing was dispatched";
 
+pub trait BridgePolicy: ApprovalPort {
+    fn shared(&self, page: &str) -> bool;
+}
+
 /// [`ApprovalPort`] for the steps a bridge command raises, in front of the core's one approval path: what only a bridge command
 /// carries is decided here (the unattended run's rule and the session's allowance by the life mark the runtime sent), everything
 /// else, and every step of a session the core hosts, is the inner port's (`approval-dialog.ts` `requestBrowserApproval`).
 pub struct BridgeApprovals {
-    inner: Arc<dyn ApprovalPort>,
+    inner: Arc<dyn BridgePolicy>,
     store: Arc<dyn GrantStore>,
     grants: Arc<SessionGrantRegistry>,
 }
 
 impl BridgeApprovals {
-    pub fn new(inner: Arc<dyn ApprovalPort>, store: Arc<dyn GrantStore>, grants: Arc<SessionGrantRegistry>) -> Arc<Self> {
+    pub fn new(inner: Arc<dyn BridgePolicy>, store: Arc<dyn GrantStore>, grants: Arc<SessionGrantRegistry>) -> Arc<Self> {
         Arc::new(Self { inner, store, grants })
     }
 }
@@ -99,8 +103,9 @@ impl BridgeApprovals {
 #[async_trait]
 impl ApprovalPort for BridgeApprovals {
     async fn ask(&self, prompt: BrowserApprovalPrompt) -> Result<ApprovalAnswer, ToolError> {
+        let shared = self.inner.shared(&prompt.page_id);
         if prompt.unattended {
-            if let Some(outcome) = decide_unattended(&*self.store, &prompt, &prompt.unattended_agent).await {
+            if let Some(outcome) = decide_unattended(&*self.store, &prompt, &prompt.unattended_agent, shared).await {
                 return outcome;
             }
             return self.inner.ask(prompt).await;
@@ -108,7 +113,7 @@ impl ApprovalPort for BridgeApprovals {
         // The session's own allowance (per-kind across sites, or an existing site grant), bound to the life mark
         // the runtime sent. Shares the single Rust grant decision implementation with `BrowserApprovals`.
         let bot = own_bot_of_session(&prompt.session_id);
-        if !bot.is_empty() && !prompt.session_life.is_empty() {
+        if !shared && !bot.is_empty() && !prompt.session_life.is_empty() {
             let grants = SessionGrants::of(self.grants.clone(), prompt.session_id.clone());
             if check_session_grant(&*self.store, &grants, &bot, &prompt, &prompt.session_life).await {
                 return Ok(ApprovalAnswer::Allow { remember: Remember::Once });
@@ -522,6 +527,12 @@ mod tests {
     struct Inner {
         asked: Mutex<Vec<BrowserApprovalPrompt>>,
         answer: ApprovalAnswer,
+    }
+
+    impl BridgePolicy for Inner {
+        fn shared(&self, _: &str) -> bool {
+            false
+        }
     }
 
     #[async_trait]

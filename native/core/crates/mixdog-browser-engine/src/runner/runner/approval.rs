@@ -97,6 +97,7 @@ pub(super) fn step_facts(step: &Value, fallback: &str) -> StepFacts {
     let sensitive = value_sensitive || step.get("sensitive") == Some(&Value::Bool(true));
     StepFacts {
         personal: false,
+        shared: false,
         script: text("script"),
         action: mixdog_js::js_to_lowercase(mixdog_js::js_trim(&text("action"))),
         submit: step.get("submit") == Some(&Value::Bool(true)),
@@ -766,6 +767,7 @@ impl Inner {
         if page.is_some_and(|p| p.shared) || (self.agent_pages.load(Ordering::Relaxed) && crate::approval::requester::own_bot_of_session(session).is_empty()) {
             for step in std::iter::once(&mut approval.step).chain(&mut approval.steps).chain(&mut approval.fields) {
                 step.personal = true;
+                step.shared = page.is_some_and(|p| p.shared);
             }
             if approval.step.action == "evaluate" {
                 approval.step.script = self.ports.secrets.redact(session, &approval.step.script);
@@ -928,13 +930,26 @@ impl Inner {
             },
         );
         if let (Some(page), Some(dialog)) = (page, &question) {
-            ask.prompt.target = page.redact(&dialog.message);
+            ask.prompt.target = shared::target(page, dialog, command);
             ask.prompt.details.clone_from(&ask.prompt.target);
         }
         let binding = ask.binding.clone();
         // The command's clock stands still while the person is asked: the time they take is not the page's slowness.
         let waiting = user_wait.begin();
-        let answered = Scope::new().cancel(cancel.token()).run(self.ports.approvals.ask(ask.prompt)).await;
+        // Closing a page withdraws its card, but must not mask a lost connection during dispatch.
+        let ask = Scope::new().cancel(cancel.token()).run(self.ports.approvals.ask(ask.prompt));
+        let answered = if let Some(page) = page {
+            tokio::select! {
+                biased;
+                _ = page.slot.closed.cancelled() => {
+                    let reason = if page.shared { shared::NOT_OPEN } else { PAGE_CLOSED_WAITING };
+                    return Err(RunError::Failed(reason.into()));
+                }
+                answer = ask => answer,
+            }
+        } else {
+            ask.await
+        };
         drop(waiting);
         let answer: ApprovalAnswer = match answered {
             Scoped::Done(answer) => answer.map_err(RunError::Tool)?,

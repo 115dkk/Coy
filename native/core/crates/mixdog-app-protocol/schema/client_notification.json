@@ -83,6 +83,13 @@
     "BrowserPendingDialog": {
       "description": "A JavaScript dialog the page is blocked on.",
       "properties": {
+        "askedPerson": {
+          "description": "The page asked the person, so the agent may neither accept nor dismiss this dialog.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "bridge": {
           "description": "The dialog belongs to the bridge's own page, not the person's.",
           "type": "boolean"

@@ -562,7 +562,18 @@ pub(super) async fn audit_browser_kinds(store: &dyn GrantStore, agent: &str, kin
 /// - Missing owner refuses (`NO_RUN_OWNER`).
 /// - Owner bot's block on any kind of the step refuses (`BLOCKED_BY_PERMISSION`).
 /// - Otherwise runs unasked (`run-allowed`).
-pub(super) async fn decide_unattended(store: &dyn GrantStore, prompt: &BrowserApprovalPrompt, owner: &str) -> Option<Result<ApprovalAnswer, ToolError>> {
+pub(super) async fn decide_unattended(
+    store: &dyn GrantStore,
+    prompt: &BrowserApprovalPrompt,
+    owner: &str,
+    shared: bool,
+) -> Option<Result<ApprovalAnswer, ToolError>> {
+    if shared {
+        return Some(Err(ToolError::new(
+            ToolErrorCode::DeniedByPolicy { rule: "shared_tab_in_run".into() },
+            "Only the person can approve this step in their tab. Nothing was dispatched.",
+        )));
+    }
     if prompt.payment {
         return Some(Err(ToolError::new(ToolErrorCode::DeniedByPolicy { rule: "payment_in_run".to_owned() }, PAYMENT_IN_RUN)));
     }
@@ -599,6 +610,12 @@ pub(super) async fn check_session_grant(store: &dyn GrantStore, grants: &Session
     false
 }
 
+impl super::browser_bridge_run::BridgePolicy for BrowserApprovals {
+    fn shared(&self, page: &str) -> bool {
+        self.context.shared_page(page).is_some()
+    }
+}
+
 #[async_trait]
 impl ApprovalPort for BrowserApprovals {
     async fn ask(&self, prompt: BrowserApprovalPrompt) -> Result<ApprovalAnswer, ToolError> {
@@ -606,18 +623,14 @@ impl ApprovalPort for BrowserApprovals {
         let bot = own_bot_of_session(&prompt.session_id);
         let mut facts = self.context.facts(&thread).await;
         let core_run = !prompt.unattended && facts.run.is_some_and(RunKind::is_granted);
-        let owner = if core_run { facts.agent_id.trim().to_owned() } else { String::new() };
+        let owner = if core_run { &facts.agent_id } else { &prompt.unattended_agent };
         let confirm = prompt.kinds.contains(&BrowserApprovalRememberKind::Confirm);
         let certain_payment = prompt.payment;
         let share = self.context.shared_page(&prompt.page_id);
         let shared = share.is_some();
-        if shared && (core_run || prompt.unattended) {
-            return Err(ToolError::new(
-                ToolErrorCode::DeniedByPolicy { rule: "shared_tab_in_run".into() },
-                "Only the person can approve this step in their tab. Nothing was dispatched.",
-            ));
-        }
-        if core_run && let Some(outcome) = decide_unattended(&*self.store, &prompt, &owner).await {
+        if (core_run || prompt.unattended)
+            && let Some(outcome) = decide_unattended(&*self.store, &prompt, owner, shared).await
+        {
             return outcome;
         }
         // Operator `confirm` in a run AND certain payments ask a person in EVERY session kind (even sessions
@@ -956,6 +969,18 @@ mod tests {
             assert!(rig.ask(shared_step(other), decided(false, None, None)).await.0);
             assert!(!rig.ask(shared_step(first), decided(false, None, None)).await.0);
         }
+    }
+
+    #[tokio::test]
+    async fn shared_tab_bridge_refuses_even_a_known_run_owner() {
+        let rig = rig();
+        let bridge = crate::desktop::browser_bridge_run::BridgeApprovals::new(rig.approvals, rig.store.clone(), rig.ctx.registry.clone());
+        let mut prompt = shared_step("shared");
+        prompt.unattended = true;
+        prompt.unattended_agent = "marketer".into();
+        let error = bridge.ask(prompt).await.unwrap_err();
+        assert_eq!(error.message_for_model, "Only the person can approve this step in their tab. Nothing was dispatched.");
+        assert!(rig.store.audit().is_empty());
     }
 
     #[tokio::test]
@@ -1489,10 +1514,10 @@ mod tests {
         let mut unattended_plain = risky_submit;
         unattended_plain.unattended = true;
         unattended_plain.unattended_agent = "marketer".into();
-        assert!(allowed(&decide_unattended(&*rig.store, &unattended_plain, "marketer").await.expect("allowed")));
+        assert!(allowed(&decide_unattended(&*rig.store, &unattended_plain, "marketer", false).await.expect("allowed")));
         let mut unattended_pay = unattended_plain;
         unattended_pay.payment = true;
-        let err = decide_unattended(&*rig.store, &unattended_pay, "marketer").await.expect("refused").unwrap_err();
+        let err = decide_unattended(&*rig.store, &unattended_pay, "marketer", false).await.expect("refused").unwrap_err();
         assert_eq!(err.message_for_model, PAYMENT_IN_RUN);
     }
 

@@ -86,6 +86,7 @@ struct Core {
     mock: MockCore,
     engine: Arc<EngineSupervisor>,
     clients: Arc<LateLifecycle>,
+    deferred_close: Arc<std::sync::Mutex<Option<Vec<ConnectionId>>>>,
     notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
 }
 
@@ -124,7 +125,11 @@ impl CoreHandle for Core {
     }
 
     fn connection_closed(&self, connection: ConnectionId) {
-        self.engine.connection_closed(connection);
+        if let Some(queue) = self.deferred_close.lock().unwrap().as_mut() {
+            queue.push(connection);
+        } else {
+            self.engine.connection_closed(connection);
+        }
         self.clients.client_closed(connection);
         self.mock.connection_closed(connection);
     }
@@ -221,6 +226,7 @@ struct Harness {
     engines: Arc<Engines>,
     lifecycle: Fixture,
     grace: Arc<ManualTimer>,
+    deferred_close: Arc<std::sync::Mutex<Option<Vec<ConnectionId>>>>,
     notifications: Arc<std::sync::OnceLock<mixdog_app_server_daemon::browser_engine_service::BrowserEngineService>>,
 }
 
@@ -240,7 +246,14 @@ impl Harness {
         engine.look().await;
 
         let notifications = Arc::new(std::sync::OnceLock::new());
-        let core = Arc::new(Core { notifications: notifications.clone(), mock: MockCore::new(&[], MockLimits::default()), engine: engine.clone(), clients });
+        let deferred_close = Arc::default();
+        let core = Arc::new(Core {
+            deferred_close: Arc::clone(&deferred_close),
+            notifications: notifications.clone(),
+            mock: MockCore::new(&[], MockLimits::default()),
+            engine: engine.clone(),
+            clients,
+        });
         let hub = ConnectionHub::new(Limits::default()).unwrap();
         let (origins, windows) = (hub.clone(), hub.clone());
         let server = AppServer::new(core, outgoing.clone(), Arc::new(move |id| origins.origin_of(id)), server_config(engine.capability())).unwrap();
@@ -257,7 +270,7 @@ impl Harness {
         door.open(local.port(), tokens, hub.clone());
         let running = Running { server, hub, outgoing: outgoing.clone() };
         tokio::spawn(async move { running.serve_transports(first, second).await });
-        Self { local, ssh, outgoing, engine, engines, lifecycle, grace, notifications }
+        Self { local, ssh, outgoing, engine, engines, lifecycle, grace, notifications, deferred_close }
     }
 
     fn starts(&self) -> usize {

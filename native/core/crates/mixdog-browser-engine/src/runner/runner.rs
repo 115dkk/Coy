@@ -220,6 +220,9 @@ struct SlotState {
 }
 
 struct PageSlot {
+    // One permit: agents in different session lanes can act on the same shared page.
+    action: tokio::sync::Semaphore,
+    closed: CancellationToken,
     state: Mutex<SlotState>,
 }
 
@@ -229,7 +232,7 @@ impl PageSlot {
     fn new() -> Self {
         let mut reply = PageReplyState::default();
         reply.downloads_reported_at = wall_clock_ms();
-        Self { state: Mutex::new(SlotState { reply, ..SlotState::default() }) }
+        Self { action: tokio::sync::Semaphore::new(1), closed: CancellationToken::new(), state: Mutex::new(SlotState { reply, ..SlotState::default() }) }
     }
 }
 
@@ -454,7 +457,10 @@ impl Inner {
     }
 
     fn drop_page(&self, page_id: &str) {
-        locked(&self.slots).remove(page_id);
+        let slot = locked(&self.slots).remove(page_id);
+        if let Some(slot) = slot {
+            slot.closed.cancel();
+        }
         locked(&self.directory).forget_page(page_id);
         self.store.forget(page_id);
         self.ports.mirror.forget(page_id);
@@ -645,6 +651,7 @@ impl Inner {
             shared: descriptor.shared == Some(true),
             opened_url: opening_url.is_some() && descriptor.created,
         };
+        let _action = if page.shared && !observation { Some(shared::action(&page).await?) } else { None };
         let hints = SignInHints::of(&command);
         let worked = async {
             // A page a dialog holds answers with the dialog and runs no sign-in hook: the host's reader would read a blocked page.
@@ -655,10 +662,13 @@ impl Inner {
             page.after_command_boxed(action, background, placement, &hints, reply).await
         }
         .await;
-        let reply = match worked {
+        let mut reply = match worked {
             Ok(reply) => reply,
             Err(error) => return Err(self.discard_created(&descriptor, error).await),
         };
+        if action == Action::Navigate && descriptor.created && descriptor.tab_id == page_id && tab != page_id && self.agent_pages.load(Ordering::Relaxed) {
+            reply.text = format!("Opened tab {page_id}.\n{}", reply.text);
+        }
         if observation {
             ctx.hold.observed();
         }

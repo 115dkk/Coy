@@ -2875,6 +2875,10 @@ impl SessionActor {
                         self.drain_held = false;
                     }
                 }
+                (aid, rid) = self.book.withdrawn_browser_card() => {
+                    self.stepping();
+                    self.resolve(aid, &rid, ApprovalResolution::Cancelled { at: self.deps.clock.now_ms() });
+                }
                 _ = sleep_until(deadline), if deadline.is_some() => { self.stepping(); self.on_deadline() }
                 _ = sleep_until(self.idle_evict_at), if self.idle_evict_at.is_some() => { self.stepping(); self.on_idle_evict() }
                 _ = sleep_until(self.rest_at), if self.rest_at.is_some() => { self.stepping(); self.on_rest() }

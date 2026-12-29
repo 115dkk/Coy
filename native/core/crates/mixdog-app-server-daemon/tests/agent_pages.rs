@@ -62,11 +62,19 @@ impl FilePort for NoFiles {
 }
 
 /// `a` has an agent that works for it.
-struct Leads;
+#[derive(Default)]
+struct Leads {
+    lookup: tokio::sync::Notify,
+    proceed: tokio::sync::Notify,
+}
 
 #[async_trait]
 impl MemoryCallers for Leads {
     async fn memory_caller(&self, thread: &ThreadId) -> Value {
+        if thread.as_str() == "waiting" {
+            self.lookup.notify_one();
+            self.proceed.notified().await;
+        }
         if thread.as_str() == "schedule" { json!({"kind":"headless","agentId":"scheduler"}) } else { json!({"kind":"human"}) }
     }
 
@@ -95,9 +103,9 @@ impl SecretGuard for Allows {
 }
 
 fn runner(harness: &Harness, pages: &Arc<AgentPages>, stop: CancellationToken) -> Arc<BrowserEngine> {
-    runner_with_takeover(harness, pages, stop, Arc::default())
+    runner_with_takeover(harness, pages, stop, Arc::default(), Arc::default())
 }
-fn runner_with_takeover(harness: &Harness, pages: &Arc<AgentPages>, stop: CancellationToken, held: Arc<AtomicBool>) -> Arc<BrowserEngine> {
+fn runner_with_takeover(harness: &Harness, pages: &Arc<AgentPages>, stop: CancellationToken, held: Arc<AtomicBool>, leads: Arc<Leads>) -> Arc<BrowserEngine> {
     let lane = Arc::new(HostLane::new(pages.clone(), Arc::new(NoBlobs)));
     let engine = Arc::new(BrowserEngine::new(
         lane.clone(),
@@ -114,7 +122,7 @@ fn runner_with_takeover(harness: &Harness, pages: &Arc<AgentPages>, stop: Cancel
             frame_dir: PathBuf::from("frames"),
         },
     ));
-    pages.bind(harness.engine.clone(), &engine, Arc::new(Leads), stop);
+    pages.bind(harness.engine.clone(), &engine, leads, stop);
     let sink = engine.sink(Arc::new(EngineSinkImpl::new(lane.mirror().clone(), lane.hold().clone())));
     let service = BrowserEngineService::new(sink, Arc::new(OutgoingClaimants(harness.outgoing.clone()))).with_pages(pages.clone());
     assert!(harness.notifications.set(service).is_ok());
@@ -232,6 +240,10 @@ async fn serve_as(name: &str, line: Value, clicks: Arc<AtomicBool>) {
                         "isButtonLike":false,"isSubmitControl":false,"x":10,"y":10,"ok":true}),
                 };
                 json!({"value":value,"facts":facts})
+            }
+            "host/browser/input/batch" if name == "lost" => {
+                clicks.store(true, Ordering::SeqCst);
+                return;
             }
             "host/browser/input/batch" => {
                 clicks.store(true, Ordering::SeqCst);
@@ -414,6 +426,7 @@ async fn handoff(engine: Arc<BrowserEngine>, pages: Arc<AgentPages>, handoff: Va
 }
 
 struct Browsing {
+    leads: Arc<Leads>,
     harness: Harness,
     switch: Arc<Switch>,
     held: Arc<AtomicBool>,
@@ -431,9 +444,10 @@ impl Browsing {
         let pages = AgentPages::new(harness.outgoing.clone(), harness.outgoing.clone(), switch.clone(), "test-run".into());
         let stop = CancellationToken::new();
         let held = Arc::new(AtomicBool::new(false));
-        let engine = runner_with_takeover(&harness, &pages, stop.clone(), held.clone());
+        let leads = Arc::new(Leads::default());
+        let engine = runner_with_takeover(&harness, &pages, stop.clone(), held.clone(), leads.clone());
         let (desktop, _) = Client::desktop(harness.local, &[], json!({})).await;
-        Self { harness, switch, held, pages, engine, desktop, stop }
+        Self { harness, switch, held, pages, engine, desktop, stop, leads }
     }
     fn snapshot(&self, thread: &'static str) -> JoinHandle<Result<String, String>> {
         let engine = self.engine.clone();
@@ -887,6 +901,7 @@ async fn shared_tab_loses_every_late_answer_including_a_return_to_the_site() {
             client.send(json!({"id":frame["id"],"result":{"facts":facts,"truncated":false,"payload":{"text":"private"}}})).await;
         }
         let failure = request.await.unwrap().unwrap_err();
+        assert_eq!(failure, "This tab is not open in this conversation.", "{end}");
         assert!(!failure.contains("private") && !failure.contains("elsewhere"), "{end}: {failure}");
         assert_eq!(run.desktop.call(LIST, json!({})).await["result"]["pages"], json!([]), "{end}");
         run.end().await;
@@ -977,6 +992,10 @@ async fn shared_tab_refusals_reach_the_model_and_only_page_gone_ends_the_share()
         let (answer, ()) = tokio::join!(request, async {
             let frame = mixdog_rt::time::timeout(WAIT, client.next()).await.unwrap().unwrap();
             assert_eq!(frame["method"], "host/browser/page/navigate");
+            if code == -32011 {
+                client.send(json!({"method":"host/browser/page/shareEnded","params":{"pageId":"person","reason":"left"}})).await;
+                returned(&mut client).await;
+            }
             client.send(json!({"id":frame["id"],"error":{"code":code,"message":words}})).await;
         });
         let pages = run.desktop.call(LIST, json!({})).await["result"]["pages"].clone();
@@ -1055,5 +1074,104 @@ async fn shared_tab_refusal_explains_whether_a_person_can_share_here() {
         assert_eq!(answer["error"]["data"]["reason"], reason);
         assert_eq!(run.desktop.call(LIST, json!({})).await["result"]["pages"][0]["tabId"], "p1");
     }
+    run.end().await;
+}
+
+#[tokio::test]
+async fn shared_tab_work_keeps_an_own_click_uncertain_in_both_disconnect_orders() {
+    use mixdog_tools::desktop::browser_engine::EngineHostCommands;
+    use mixdog_tools::desktop::host::{ChannelHostCommands, HostCommandError, HostCommands};
+    for defer in [true, false] {
+        let run = Browsing::start().await;
+        let opening = run.snapshot("a");
+        let clicked = Arc::new(AtomicBool::new(false));
+        let server = tokio::spawn(serve_as("lost", run.harness.line(1).await, clicked.clone()));
+        opening.await.unwrap().unwrap();
+        if defer {
+            *run.harness.deferred_close.lock().unwrap() = Some(Vec::new());
+        }
+        let host = EngineHostCommands::new(ChannelHostCommands::new(run.pages.clone()), run.engine.clone(), run.pages.clone());
+        let answer = host.browser(&ThreadId::from("a"), "click", json!({"ref":"p1-s1-e1"}), &CancellationToken::new()).await;
+        server.await.unwrap();
+        assert!(clicked.load(Ordering::SeqCst));
+        if defer {
+            let closed = run.harness.deferred_close.lock().unwrap().take().unwrap();
+            assert_eq!(closed.len(), 1);
+            run.harness.engine.connection_closed(closed[0]);
+        }
+        assert!(matches!(&answer, Err(HostCommandError::Rpc{message,..}) if message.contains("may have executed and was not replayed")), "{defer}: {answer:?}");
+        run.end().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_tab_survives_clearing_the_agents_sign_ins() {
+    let mut run = Browsing::start().await;
+    let _client = lending(&mut run).await;
+    let opening = run.snapshot("a");
+    let server = tokio::spawn(serve_as("own", run.harness.line(2).await, Arc::default()));
+    opening.await.unwrap().unwrap();
+    let answer = run.desktop.call("browser/surface/clear", json!({"which":"agent"})).await;
+    assert_eq!(answer["result"], json!({}));
+    let list = run.desktop.call(LIST, json!({})).await;
+    let pages = list["result"]["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0]["tabId"], "p1");
+    server.abort();
+    run.end().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_tab_waiting_on_its_lead_ignores_unrelated_releases_only() {
+    for release in ["elsewhere", "waiting"] {
+        let mut run = Browsing::start().await;
+        let mut client = lending(&mut run).await;
+        run.desktop.call(SHARE, sharing("person", "a", false)).await;
+        returned(&mut client).await;
+        let share = run.desktop.call(SHARE, sharing("person", "waiting", true));
+        let interrupt = async {
+            mixdog_rt::time::timeout(WAIT, run.leads.lookup.notified()).await.unwrap();
+            run.engine.forget_session(&ThreadId::from(release)).await;
+            run.leads.proceed.notify_one();
+        };
+        let respond = async {
+            let frame = client.next().await.unwrap();
+            assert_eq!(frame["method"], LEND);
+            client.send(json!({"id":frame["id"],"result":{"facts":page_facts("person",1)}})).await;
+            std::future::pending::<Value>().await
+        };
+        let (answer, ()) = tokio::join!(
+            async {
+                tokio::select! { v = share => v, v = respond => v }
+            },
+            interrupt
+        );
+        assert_eq!(answer["result"]["shared"] == true, release == "elsewhere", "{answer}");
+        run.end().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_tab_ids_are_never_aliases_even_before_allocation_or_after_close() {
+    let mut run = Browsing::start().await;
+    let mut client = lending(&mut run).await;
+    let navigate = |tab: &'static str| {
+        let engine = run.engine.clone();
+        tokio::spawn(async move { act(&engine, "a", "navigate", json!({"tab":tab,"url":"https://a.test/"})).await })
+    };
+    let opening = navigate("p3");
+    let server = tokio::spawn(serve_as("own", run.harness.line(2).await, Arc::default()));
+    let text = opening.await.unwrap().unwrap();
+    assert!(text.contains("p2"), "{text}");
+    let list = act(&run.engine, "a", "list_tabs", json!({})).await.unwrap();
+    assert!(!list.contains("p3"), "{list}");
+    run.desktop.call(SHARE, sharing("person", "a", false)).await;
+    returned(&mut client).await;
+    lend(&mut run.desktop, &mut client, "person", "a").await;
+    assert!(act(&run.engine, "a", "evaluate", json!({"tab":"p3","script":"1"})).await.unwrap_err().contains("person"));
+    run.desktop.call("browser/agentPages/close", json!({"pageId":"own1"})).await;
+    let text = navigate("p2").await.unwrap().unwrap();
+    assert!(text.contains("p4"), "{text}");
+    server.abort();
     run.end().await;
 }

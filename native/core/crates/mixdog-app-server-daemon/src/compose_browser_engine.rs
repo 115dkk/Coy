@@ -439,6 +439,42 @@ mod run_gate_tests {
         }
     }
 
+    impl AllowAllActions for Passes {
+        fn allow_all_actions(&self) -> bool {
+            false
+        }
+    }
+
+    #[async_trait]
+    impl MemberNames for Passes {
+        async fn names(&self) -> std::collections::HashMap<String, String> {
+            Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn shared_tab_approval_context_reads_the_live_directory() {
+        mixdog_rt::testing::tokens();
+        let pages = crate::agent_pages::test_directory();
+        let late = Arc::new(LateDirectory::default());
+        let holds = Arc::new(crate::late_session::LateHolds(late.clone()));
+        let context = BrowserApprovalContext {
+            pages: pages.clone(),
+            late: late.clone(),
+            allow_all: Arc::new(Passes),
+            session_grants: SessionGrantRegistry::new(),
+            card_holds: Arc::new(CardHolds::new(Arc::new(mixdog_core_session::session::secret_input::HumanOnlyLock::new(holds)))),
+            names: Arc::new(Passes),
+            catalog: Arc::default(),
+            run_gates: Arc::new(RunGates::new(Arc::new(Passes))),
+            unattended: mixdog_core::run_host::unattended::UnattendedRunRegistry::new(Arc::new(mixdog_core::run_host::compose_parts::LateRunStamps(late))),
+        };
+        crate::agent_pages::lend(&pages, "p1", "lead");
+        assert!(context.shared_page("p1").is_some());
+        pages.conversation_ended("lead");
+        assert!(context.shared_page("p1").is_none());
+    }
+
     fn ask() -> ApprovalAsk {
         ApprovalAsk {
             kind: mixdog_core_api::domain::approval::ApprovalKind::Browser,

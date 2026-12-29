@@ -7,6 +7,10 @@ use mixdog_tools::policy::{SessionGrantRegistry, SessionGrants};
 const SHARE: Method = Method("host/browser/page/share");
 const UNSHARE: Method = Method("host/browser/page/unshare");
 
+pub(super) fn page_number(name: &str) -> bool {
+    name.strip_prefix(['p', 'P']).is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
 pub(super) fn origin(url: &str) -> Option<String> {
     let (scheme, _) = url.trim().split_once(':')?;
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
@@ -124,19 +128,30 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Sharing {
     pending: Option<Pending>,
-    // A revocation can arrive while a desktop request waits for the lead lookup or another grant.
-    revision: u64,
+    // Before the lead lookup finishes, remember which conversations ended during it.
+    waiting: std::collections::HashMap<u64, Waiting>,
+    next: u64,
     // A new share must not be undone by an older unshare still on its way to this engine.
     returning: std::collections::HashMap<(ConnectionId, String), CancellationToken>,
 }
 
-impl Sharing {
-    pub(super) fn invalidate(&mut self) {
-        self.revision += 1;
-    }
+struct Waiting {
+    link: Link,
+    desktop: ConnectionId,
+    ended: HashSet<String>,
+}
 
+struct Ticket<'a>(&'a AgentPages, u64);
+
+impl Drop for Ticket<'_> {
+    fn drop(&mut self) {
+        self.0.state().sharing.waiting.remove(&self.1);
+    }
+}
+
+impl Sharing {
     pub(super) fn busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || !self.waiting.is_empty()
     }
 }
 
@@ -177,11 +192,9 @@ impl AgentPages {
         let refused = || ShareRefusal::Unavailable;
         let supervisor = self.supervisor.get().ok_or_else(refused)?;
         let held = || supervisor.held(params.engine, &params.page_id, desktop).ok_or_else(refused);
-        let revision = self.state().sharing.revision;
-        let connection = held()?;
-        let matches = |link: &Link| link.connection == connection && link.physical == params.page_id;
         if !params.on {
-            self.end_shares(|link, _, _| matches(link));
+            let connection = held()?;
+            self.end_shares(|link, _| link.connection == connection && link.physical == params.page_id);
             return Ok(json!(BrowserSurfaceShareResult { shared: false }));
         }
         // The person has agreed to the page that they saw. The engine shares no other.
@@ -189,6 +202,17 @@ impl AgentPages {
         if params.thread_id.trim().is_empty() || !self.available() {
             return Err(refused());
         }
+        let (link, ticket) = {
+            let mut state = self.state();
+            let link = Link { connection: held()?, engine: params.engine, physical: params.page_id.clone(), offset: 0 };
+            state.sharing.next += 1;
+            let id = state.sharing.next;
+            state.sharing.waiting.insert(id, Waiting { link: link.clone(), desktop, ended: HashSet::new() });
+            (link, Ticket(self, id))
+        };
+        self.changed.notify_one();
+        let connection = link.connection;
+        let matches = |other: &Link| other.connection == connection && other.physical == link.physical;
         let _guard = self.sharing.acquire().await.expect("semaphore is never closed");
         let lead = self.lead(&params.thread_id).await;
         // The caller scope already includes unattended runs. Read it before locking the directory.
@@ -203,11 +227,11 @@ impl AgentPages {
             Some("headless") if caller["agentId"].as_str().is_some_and(|id| !id.is_empty()) => return Err(ShareRefusal::Automation),
             _ => return Err(refused()),
         }
-        let link = Link { connection, engine: params.engine, physical: params.page_id.clone(), offset: 0 };
         let key = (connection, link.physical.clone());
         let waiting = {
             let mut state = self.state();
-            if revision != state.sharing.revision || held()? != connection || !self.available() {
+            let request = state.sharing.waiting.remove(&ticket.1).ok_or_else(refused)?;
+            if request.ended.contains(&lead) || held()? != connection || !self.available() {
                 return Err(refused());
             }
             if let Some(page) = state.pages.iter().find(|p| matches(&p.link)) {
@@ -318,36 +342,44 @@ impl AgentPages {
         }
     }
 
-    pub(super) fn end_shares(&self, matches: impl Fn(&Link, ConnectionId, &str) -> bool) {
+    pub(super) fn end_shares(&self, matches: impl Fn(&Link, ConnectionId) -> bool) {
         let mut state = self.state();
-        state.sharing.invalidate();
+        state.sharing.waiting.retain(|_, w| !matches(&w.link, w.desktop));
+        self.end_matching(&mut state, |link, desktop, _| matches(link, desktop));
+    }
+
+    fn end_matching(&self, state: &mut Directory, matches: impl Fn(&Link, ConnectionId, &str) -> bool) {
         if state.sharing.pending.as_ref().is_some_and(|p| matches(&p.link, p.desktop, &p.lead)) {
-            self.end_pending(&mut state);
+            self.end_pending(state);
         }
         for index in (0..state.pages.len()).rev() {
             let page = &state.pages[index];
             if let Ownership::Shared { desktop, lead, .. } = &page.owner
                 && matches(&page.link, *desktop, lead)
             {
-                self.end_shared(&mut state, index);
+                self.end_shared(state, index);
             }
         }
     }
 
     pub(crate) fn surface_closed(&self, page: &str) {
-        self.end_shares(|link, _, _| link.physical == page);
+        self.end_shares(|link, _| link.physical == page);
     }
 
     pub(crate) fn attached(&self, from: ConnectionId, page: &str, desktop: ConnectionId) {
-        self.end_shares(|link, holder, _| link.physical == page && (link.connection != from || holder != desktop));
+        self.end_shares(|link, holder| link.physical == page && (link.connection != from || holder != desktop));
     }
 
     pub(crate) fn share_ended(&self, from: ConnectionId, page: &str) {
-        self.end_shares(|link, _, _| link.physical == page && link.connection == from);
+        self.end_shares(|link, _| link.physical == page && link.connection == from);
     }
 
     pub(crate) fn conversation_ended(&self, id: &str) {
-        self.end_shares(|_, _, lead| lead == id);
+        let mut state = self.state();
+        for waiting in state.sharing.waiting.values_mut() {
+            waiting.ended.insert(id.to_owned());
+        }
+        self.end_matching(&mut state, |_, _, lead| lead == id);
     }
 
     pub(super) fn check_origin(&self, state: &mut Directory, from: ConnectionId, id: &str, facts: &Value) -> bool {
@@ -384,7 +416,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn directory() -> Arc<AgentPages> {
+    pub(crate) fn directory() -> Arc<AgentPages> {
         let outgoing = Outgoing::new();
         AgentPages::new(outgoing.clone(), outgoing, Arc::new(On), "test-run".into())
     }

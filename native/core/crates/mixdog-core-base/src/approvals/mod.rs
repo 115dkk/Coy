@@ -596,6 +596,23 @@ impl ApprovalBook {
         self.open.get(&aid).and_then(|open| open.waiter.as_ref()).is_some_and(|waiter| !waiter.is_closed())
     }
 
+    /// A browser command can lose its page while its turn continues. Withdraw just its card.
+    pub async fn withdrawn_browser_card(&mut self) -> (ApprovalId, TurnId) {
+        std::future::poll_fn(|cx| {
+            for (aid, open) in &mut self.open {
+                if !open.resolving
+                    && open.request.ask.kind == ApprovalKind::Browser
+                    && open.waiter.as_mut().is_some_and(|waiter| waiter.poll_closed(cx).is_ready())
+                {
+                    open.resolving = true;
+                    return std::task::Poll::Ready((*aid, open.rid.clone()));
+                }
+            }
+            std::task::Poll::Pending
+        })
+        .await
+    }
+
     pub fn next_deadline(&self) -> Option<Instant> {
         self.deadlines.first().map(|(at, _)| *at)
     }
