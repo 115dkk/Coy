@@ -6,6 +6,9 @@ use std::collections::VecDeque;
 
 /// Between two events at the least.
 pub(super) const BEAT: Duration = Duration::from_millis(4);
+/// Of a text that is typed without a pause so many events go at once, and the next as soon as the page has handled them. One by one, a page of text
+/// took longer than a request may.
+const BURST: usize = 64;
 
 #[derive(Default)]
 pub(super) struct Batch {
@@ -298,7 +301,13 @@ impl Agent {
             }
         }
         let mut delay = BEAT;
-        if let Some(event) = b.events.pop_front() {
+        let types = steps[b.completed]["op"] == "type" && b.delay == 0;
+        if types && b.waits(v.page, Instant::now()) {
+            w.next = Instant::now() + BEAT;
+            return Ok(None);
+        }
+        for _ in 0..if types { BURST } else { 1 } {
+            let Some(event) = b.events.pop_front() else { break };
             if matches!(event, KeyUp { .. }) {
                 delay = Duration::from_millis(b.delay.min(10000)).max(BEAT);
             }
@@ -309,10 +318,15 @@ impl Agent {
             }
             b.pressed(&event);
             self.batch_input = true;
+            // Enter can send a form or bring up a question, and what follows it is not for that.
+            let enter = matches!(&event, KeyUp { key, .. } if key == "Enter");
             v.tell.sending(true);
             v.page.input(event);
             v.tell.sending(false);
             b.sent = Some(Instant::now());
+            if enter {
+                break;
+            }
         }
         if b.events.is_empty() {
             b.completed += 1;

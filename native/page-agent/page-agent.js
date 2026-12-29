@@ -2,6 +2,7 @@
   // biome-ignore lint/suspicious/noRedundantUseStrict: The engines install this expression as a classic script.
   'use strict';
   const allowed = options != null && options.evaluate === true;
+  const noEditor = options != null && options.noEditor === true;
   const bind = (fn) => fn && Function.prototype.call.bind(fn);
   const { parse, stringify } = JSON;
   const { keys, create, getOwnPropertyDescriptor, getPrototypeOf: prototypeOf } = Object;
@@ -1014,6 +1015,11 @@
     const kind = tag(el);
     if (kind !== 'input' && kind !== 'textarea' && !el.isContentEditable) return { error: 'element is not editable' };
     if (type(el) === 'file') return { error: 'file inputs require upload' };
+    if (noEditor && kind !== 'input' && kind !== 'textarea')
+      return {
+        error:
+          'this engine has no editor for rich text yet, so nothing was typed; the person cannot type here either. Look for a plain field, or ask them to do this step in another browser',
+      };
     center(el);
     focus(el);
     if (text === undefined) return { sensitive: sensitive(el) };

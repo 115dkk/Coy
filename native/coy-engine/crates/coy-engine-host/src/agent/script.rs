@@ -28,7 +28,7 @@ impl Script {
         format!(
             r#"if (window === top && !Object.hasOwn(window, '{0}')) ((secret, agent) => {{
           Object.defineProperty(window, '{0}', {{value: (key, text) => key === secret ? agent(text) : undefined}});
-        }})('{1}', {SOURCE}({{evaluate:true,events:true,web:{2}}}));"#,
+        }})('{1}', {SOURCE}({{evaluate:true,events:true,noEditor:true,web:{2}}}));"#,
             self.name, self.secret, self.web
         )
     }

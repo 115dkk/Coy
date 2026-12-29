@@ -15,6 +15,7 @@ A page can notice focus, input and changes to its document. In Servo it can also
 which stays inert after sharing ends; Gecko listens for console events without replacing the page's functions.
 Pass `web: true` beside `evaluate` for the web. An empty credential field prevents evaluation while present. Once filled, it prevents both
 `evaluate` and `settled` until the next load. A refusal after the script ran says its result was kept back.
+Pass `noEditor: true` for an engine that cannot edit rich text (Servo): filling such an element then fails with a sentence for the model.
 Capture listeners keep the last 16 sensitive values, not each prefix. They remember at least four characters, including joined single boxes.
 Card security codes of three or four digits are redacted as whole words.
 This is not a sandbox: page code can conceal fields, retain copies or transform data. Observers cannot see a secret state that ended before attachment.
@@ -31,7 +32,8 @@ This is not a sandbox: page code can conceal fields, retain copies or transform 
 - `read` returns `{payload, truncated}` for `text`, `documents` or `frames`. `options.selector` selects rows instead of text. Offsets count UTF-16 units.
   Use `options.frame.frameId` or `run.frame.frameId` from `read` to target a document. Only same-origin documents and open shadow roots are readable.
 - `call` needs `snapshotId` and `ref`. `call` and `run` take `name` and positional `args` and return the function result directly.
-  Geometry uses current top-viewport CSS pixels. Scroll explicitly, then repeat probes across frames for stability. A control refusal is `{error}` inside `ok`.
+  Geometry uses current top-viewport CSS pixels. `ref-rect` brings the element into view, and `ref-point-probe` does so if it cannot be
+  pressed where it is. Repeat both across frames for stability. A control refusal is `{error}` inside `ok`.
 - `evaluate` takes `text` and optionally `ref` (`this` and `element`). It returns a bounded JSON value. A script that comes to a promise is answered with
   `{pending: id}`: ask `{do: 'settled', id}` until there is an `ok`, or an exception. It is told once, and is `gone` with its document.
 

@@ -509,3 +509,14 @@ fn who_only_looks_waits_for_the_document_that_is_arriving() {
     assert_eq!(fresh("snapshot", json!({"mode":"full"}))["snapshotId"], "s1");
     assert_eq!(fresh("revision", json!({}))["revision"], 1);
 }
+
+#[test]
+fn a_long_text_is_typed_well_within_the_time_of_a_request() {
+    let text = "The quick brown fox. ".repeat(120);
+    let begun = Instant::now();
+    let events = sent(json!([{"op":"type","text":text}])).unwrap();
+    let typed: String = events.iter().filter_map(|event| if let InputEvent::KeyDown { text, .. } = event { text.as_deref() } else { None }).collect();
+    assert_eq!(typed, text);
+    assert_eq!(events.len(), 2 * text.len());
+    assert!(begun.elapsed() < Duration::from_secs(5), "{:?}", begun.elapsed());
+}
