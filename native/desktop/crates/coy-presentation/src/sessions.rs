@@ -257,9 +257,11 @@ impl HandOver {
 /// What the core puts where nobody has said why it asks (`DEFAULT_ASK_REASON` in policy/gate.rs).
 const NO_REASON: &str = "approval requested by hook";
 
-/// What an agent is about to send from a page of its own.
+/// What an agent is about to send from a page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FromPage {
+    /// The page is in a tab of the person's, which they have shared.
+    pub shared: bool,
     pub payment: bool,
     pub uploads: bool,
     /// The title of the page, and its address without what follows the path.
@@ -295,6 +297,7 @@ impl FromPage {
             pressed.map(str::to_owned).filter(|name| !name.is_empty()).or_else(|| text("target").filter(|name| !sends.iter().any(|(field, _)| field == name)));
         let script = (action == "evaluate").then(|| text("target")).flatten();
         FromPage {
+            shared: body["shared"] == true,
             payment: body["payment"] == true,
             uploads: !files.is_empty(),
             title: text("pageTitle"),

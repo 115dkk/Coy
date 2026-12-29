@@ -282,7 +282,8 @@ enum Line {
     Shared(SharedString),
     /// It was shared for this one, and is no more.
     Unshared(SharedString),
-    NotShared,
+    /// It could not be shared, with the sentence that says why.
+    NotShared(&'static str),
 }
 
 impl Line {
@@ -381,6 +382,7 @@ pub struct PageDocument {
     told_of_browser: bool,
     /// The site that the tab is shared for, as the core said last, and that it is the person who ends that now.
     shared_for: Option<SharedString>,
+    begins_share: bool,
     ends_share: bool,
     /// The way back over the change of engines, and how often pages have made such a change by themselves.
     stations: Stations,
@@ -496,6 +498,7 @@ impl PageDocument {
             line: None,
             told_of_browser: false,
             shared_for: None,
+            begins_share: false,
             ends_share: false,
             stations: Stations::default(),
             changes: Changes::default(),
@@ -1336,7 +1339,7 @@ impl PageDocument {
             Line::Unread(name) => t_with(cx, "{{name}}: could not read file.", &[("name", Arg::Str(name))]),
             Line::Shared(site) => t_with(cx, share::MEANS, &[("site", Arg::Str(site))]),
             Line::Unshared(site) => t_with(cx, share::ENDED, &[("site", Arg::Str(site))]),
-            Line::NotShared => t(cx, share::REFUSED),
+            Line::NotShared(why) => t(cx, why),
         };
         type Act = fn(&mut PageDocument, Url, &mut Window, &mut Context<PageDocument>);
         let browse: Act = |_, url, _, cx| cx.open_url(url.as_str());
@@ -1346,7 +1349,7 @@ impl PageDocument {
             Line::Home(url) | Line::Stopped(url) => (url, Some((t(cx, "Go there"), Self::leads_on as Act))),
             Line::Went(url) => (url, None),
             Line::NoAddress | Line::TooLong | Line::DiskFull | Line::Unread(_) => return Some(self.note(words, None, None, app, cx)),
-            Line::Shared(_) | Line::Unshared(_) | Line::NotShared => return Some(self.note(words, None, self.share_way(app, cx), app, cx)),
+            Line::Shared(_) | Line::Unshared(_) | Line::NotShared(_) => return Some(self.note(words, None, self.share_way(app, cx), app, cx)),
         };
         let here: Option<(SharedString, Act)> = off(url).then(|| {
             let open: Act = |this, url, window, cx| {

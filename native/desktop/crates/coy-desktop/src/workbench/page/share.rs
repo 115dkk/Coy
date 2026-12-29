@@ -4,11 +4,13 @@
 //! The core has the share, checks it before each step of an agent, and says when it ends. Here is the button in the bar, the sign beside the address
 //! that says so for as long as it lasts, and the line below the bar with what it means and how it ended.
 
+use std::time::Duration;
+
 use coy_i18n::Arg;
 use gpui_kit::component::{Icon, IconName, h_flex};
 use gpui_kit::*;
 use mixdog_app_protocol::v2::browser_surface::{BrowserAgentPage, BrowserSurfaceShareParams};
-use mixdog_app_server_client::{CallOptions, ProtocolClientExt};
+use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClientExt};
 use serde_json::Value;
 use url::Url;
 
@@ -27,14 +29,29 @@ const SHARED: &str = "Shared with this session";
 const SHARED_ELSEWHERE: &str = "Shared with another session";
 pub(super) const MEANS: &str = "While this tab is on {{site}}, the agent can see it and work in it with your sign-ins.";
 pub(super) const ENDED: &str = "This tab is no longer shared. Sharing ends when the tab leaves {{site}}.";
-pub(super) const REFUSED: &str = "This tab could not be shared.";
+const REFUSED: &str = "This tab could not be shared.";
+const FULL: &str = "A session can have up to 4 shared tabs. Stop sharing another tab first.";
+const AUTOMATION: &str = "Tabs cannot be shared with an automation.";
 pub(super) const AGAIN: &str = "Share again";
 
 const CALL: &str = "browser/surface/share";
 
+/// Within this time the core has told of a new share.
+const SOON: Duration = Duration::from_millis(1500);
+
 /// The site that a tab is shared for, as the person reads it. `None` for a page that has none, and cannot be shared.
 pub(super) fn site(url: &Url) -> Option<String> {
     matches!(url.scheme(), "http" | "https").then(|| url.origin().ascii_serialization())
+}
+
+/// The sentence for a share that the core has refused, or that was over at once.
+fn why_not(error: Option<&ClientError>) -> &'static str {
+    let Some(ClientError::Rpc(error)) = error else { return REFUSED };
+    match error.data.as_ref().and_then(|data| data["reason"].as_str()) {
+        Some("full") => FULL,
+        Some("automation") => AUTOMATION,
+        _ => REFUSED,
+    }
 }
 
 impl PageDocument {
@@ -50,7 +67,10 @@ impl PageDocument {
     pub(super) fn share_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let site = self.shared(cx).and_then(|page| page.shared.as_ref()).map(|shared| SharedString::from(shared.origin.clone()));
         let was = std::mem::replace(&mut self.shared_for, site);
-        if let (Some(site), None) = (was, &self.shared_for) {
+        // What it means is said once the core has it. A share can be over before the desktop has heard of it, and then nothing is to speak of one.
+        if let Some(site) = self.shared_for.clone().filter(|_| std::mem::take(&mut self.begins_share)) {
+            self.tell(Line::Shared(site), cx);
+        } else if let (Some(site), None) = (was, &self.shared_for) {
             if !std::mem::take(&mut self.ends_share) && self.link.is_some() {
                 self.tell(Line::Unshared(site), cx);
             } else if matches!(self.line, Some(Line::Shared(_))) {
@@ -71,21 +91,24 @@ impl PageDocument {
         let (Some(core), Some(page_id), Some(thread_id)) = (self.core.clone(), self.page.clone(), session) else { return };
         // What the person sees now. If the page has gone on meanwhile, the engine does not share it.
         let site = self.url.as_ref().and_then(site).filter(|_| on);
-        self.ends_share = !on;
+        (self.begins_share, self.ends_share) = (on, !on);
         let params = BrowserSurfaceShareParams { page_id, engine: self.engine, thread_id, origin: site.clone(), on };
         let client = core.client.clone();
         let asked = core.spawn(async move { client.call_typed::<_, Value>(CALL, &params, CallOptions::default()).await });
         cx.spawn(async move |this, cx| {
             let Some(answer) = asked.await else { return };
-            let _ = this.update(cx, |this, cx| match (answer, site) {
-                (Ok(_), Some(site)) => this.tell(Line::Shared(site.into()), cx),
-                (Ok(_), _) => {}
-                (Err(error), _) => {
-                    log::warn!("{CALL}: {error}");
-                    this.ends_share = false;
-                    if on {
-                        this.tell(Line::NotShared, cx);
-                    }
+            let failed = answer.is_err();
+            if let Err(error) = &answer {
+                log::warn!("{CALL}: {error}");
+            }
+            if on && !failed {
+                // The core tells of its pages by itself. If this one is not among them soon, the share has ended already.
+                cx.background_executor().timer(SOON).await;
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.ends_share &= !failed;
+                if on && std::mem::take(&mut this.begins_share) {
+                    this.tell(Line::NotShared(why_not(answer.err().as_ref())), cx);
                 }
             });
         })
@@ -168,7 +191,7 @@ mod tests {
 
     #[test]
     fn what_is_said_of_a_share_is_said_in_every_language() {
-        let words = [SHARE, STOP, NO_SESSION, SHARED, SHARED_ELSEWHERE, MEANS, ENDED, REFUSED, AGAIN];
+        let words = [SHARE, STOP, NO_SESSION, SHARED, SHARED_ELSEWHERE, MEANS, ENDED, REFUSED, FULL, AUTOMATION, AGAIN];
         assert_eq!(crate::strings::tests::untranslated(words), [""; 0]);
     }
 }

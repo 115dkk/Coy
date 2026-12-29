@@ -109,7 +109,9 @@ pub fn text(strings: &Strings, approval: &Approval) -> String {
     let usual = match (&approval.hand_over, &approval.from_page) {
         (Some(_), _) => "The agent needs you to do this step yourself.",
         (_, Some(FromPage { script: Some(_), .. })) => "The agent is about to run this script on the page.",
-        (_, Some(page)) if page.payment => "The agent is about to pay on this page.",
+        (_, Some(FromPage { payment: true, shared: true, .. })) => "The agent is about to pay in the tab that you shared.",
+        (_, Some(FromPage { payment: true, .. })) => "The agent is about to pay on this page.",
+        (_, Some(FromPage { shared: true, .. })) => "The agent is about to send this from the tab that you shared.",
         (_, Some(_)) => "The agent is about to send this from the page.",
         _ => "Review this tool request before continuing.",
     };
@@ -364,6 +366,11 @@ mod tests {
         assert_eq!(title(&en, &pays), "Approval: Pay in the browser");
         assert_eq!((preview(&pays).as_deref(), choices(&en, &pays).len()), (Some("Pay"), 2));
         assert_eq!(plate(&en, &pays).unwrap(), Plate { icon: PlateIcon::Page, title: "https://a.test/pay".into(), address: None });
+        // In a tab of the person's the agent acts under their name, so the card says whose tab it is.
+        let theirs = card(json!({"url":"https://a.test/new","target":"Post","shared":true}));
+        assert_eq!(text(&en, &theirs), "The agent is about to send this from the tab that you shared.");
+        let pays = card(json!({"url":"https://a.test/pay","target":"Pay","payment":true,"shared":true}));
+        assert_eq!(text(&en, &pays), "The agent is about to pay in the tab that you shared.");
     }
 
     #[test]
@@ -378,6 +385,8 @@ mod tests {
             "The agent needs you to do this step yourself.",
             "The agent is about to pay on this page.",
             "The agent is about to send this from the page.",
+            "The agent is about to send this from the tab that you shared.",
+            "The agent is about to pay in the tab that you shared.",
             "Skip",
             "Open tab",
             "Done",
