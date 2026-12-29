@@ -29,6 +29,7 @@ name: Release
 #                the packed core does so (scripts/check-bundle-gecko.mjs). No archive holds anything of Mozilla's Gecko.
 #                On Windows core/native-tools/shell/ holds the shell that hooks written for bash run in (docs/adr/0054), built by
 #                scripts/shell/tools.mjs, and the packed core has to run such a hook (scripts/check-archive-turn.mjs --shell).
+#                core/browser-extension/ holds the add-on for the person's own Chrome, Edge and Firefox (docs/adr/0056).
 #   coy-core     the core's three programs (coyd, coy, coy-askpass), the native helpers the core runs from native-tools/
 #                beside coyd (mixdog-graph, mixdog-computer), the Office templates the core reads beside coyd
 #                and, for Linux, the GNOME Shell extension that Computer Use installs on Wayland
@@ -880,6 +881,8 @@ jobs:
           cp -r engine "dist/$dir/core/native-tools/engine"
           chmod +x "dist/$dir/core/native-tools/engine/coy-engine${EXE}" "dist/$dir/core/native-tools/engine/coy-gecko${EXE}"
           if [[ "$RUNNER_OS" == Windows ]]; then cp -r shell "dist/$dir/core/native-tools/shell"; fi
+          # The add-on for the person's own browsers (docs/adr/0056). The core copies it to where a browser finds it from version to version.
+          node scripts/browser-extension/pack.mjs --out "dist/$dir/core/browser-extension" --version "$VERSION"
           cp native/desktop/bundle-readme.txt "dist/$dir/README.txt"
           cp LICENSE NOTICE.md "dist/$dir/"
           cp LICENSES/rust-crates-desktop-NOTICE.txt "dist/$dir/licenses/rust-crates-NOTICE.txt"

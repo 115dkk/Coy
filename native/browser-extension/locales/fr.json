@@ -1,0 +1,16 @@
+{
+  "about": "Partagez un onglet avec une session de Coy sur cet ordinateur.",
+  "share": "Partager cet onglet",
+  "means": "Une fois accepté dans Coy, l'agent peut voir cette page et y travailler avec vos connexions.",
+  "waits": "Acceptez l'onglet dans Coy.",
+  "cancel": "Annuler",
+  "shared": "Partagé avec Coy",
+  "works": "Agent au travail",
+  "stop": "Arrêter le partage",
+  "cannot": "Cette page ne peut pas être partagée.",
+  "absent": "Lancez Coy sur cet ordinateur.",
+  "off": "Activez ce navigateur dans Coy, Réglages, Général.",
+  "outdated": "Les versions de Coy et de l'extension ne correspondent pas. Mettez les deux à jour.",
+  "lost": "L'onglet est inaccessible. Rechargez la page et réessayez.",
+  "always": "Autoriser désormais Coy à ouvrir ce site lui-même, même quand le navigateur est fermé"
+}

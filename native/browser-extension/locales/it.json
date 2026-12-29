@@ -1,0 +1,16 @@
+{
+  "about": "Condividi una scheda con una sessione di Coy su questo computer.",
+  "share": "Condividi questa scheda",
+  "means": "Dopo che avrai accettato in Coy, l'agente potrà vedere questa pagina e lavorarci con i tuoi accessi.",
+  "waits": "Accetta la scheda in Coy.",
+  "cancel": "Annulla",
+  "shared": "Condivisa con Coy",
+  "works": "Agente al lavoro",
+  "stop": "Interrompi condivisione",
+  "cannot": "Questa pagina non può essere condivisa.",
+  "absent": "Avvia Coy su questo computer.",
+  "off": "Attiva questo browser in Coy, Impostazioni, Generale.",
+  "outdated": "Le versioni di Coy e dell'estensione non corrispondono. Aggiorna entrambi.",
+  "lost": "Impossibile raggiungere la scheda. Ricarica la pagina e riprova.",
+  "always": "Consenti a Coy di aprire da solo questo sito d'ora in poi, anche a browser chiuso"
+}

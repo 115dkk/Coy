@@ -1,0 +1,16 @@
+{
+  "about": "Compartilhe uma aba com uma sessão do Coy neste computador.",
+  "share": "Compartilhar esta aba",
+  "means": "Depois que você aceitar no Coy, o agente poderá ver esta página e trabalhar nela com os seus logins.",
+  "waits": "Aceite a aba no Coy.",
+  "cancel": "Cancelar",
+  "shared": "Compartilhada com o Coy",
+  "works": "Agente trabalhando",
+  "stop": "Parar de compartilhar",
+  "cannot": "Esta página não pode ser compartilhada.",
+  "absent": "Inicie o Coy neste computador.",
+  "off": "Ative este navegador no Coy, em Configurações, Geral.",
+  "outdated": "As versões do Coy e da extensão não combinam. Atualize as duas.",
+  "lost": "Não foi possível acessar a aba. Recarregue a página e tente de novo.",
+  "always": "Permitir que o Coy abra este site sozinho de agora em diante, mesmo com o navegador fechado"
+}
