@@ -32,6 +32,7 @@ pub(super) const ENDED: &str = "This tab is no longer shared. Sharing ends when 
 const REFUSED: &str = "This tab could not be shared.";
 const FULL: &str = "A session can have up to 4 shared tabs. Stop sharing another tab first.";
 const AUTOMATION: &str = "Tabs cannot be shared with an automation.";
+const STILL: &str = "Sharing could not be stopped.";
 pub(super) const AGAIN: &str = "Share again";
 
 const CALL: &str = "browser/surface/share";
@@ -54,6 +55,10 @@ fn why_not(error: Option<&ClientError>) -> &'static str {
     }
 }
 
+fn has_session(cx: &App) -> bool {
+    crate::workbench::here(cx).is_some_and(|here| here.thread().is_some())
+}
+
 impl PageDocument {
     /// What the core knows of the share of this tab.
     pub(super) fn shared<'a>(&self, cx: &'a App) -> Option<&'a BrowserAgentPage> {
@@ -67,8 +72,10 @@ impl PageDocument {
     pub(super) fn share_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let site = self.shared(cx).and_then(|page| page.shared.as_ref()).map(|shared| SharedString::from(shared.origin.clone()));
         let was = std::mem::replace(&mut self.shared_for, site);
-        // What it means is said once the core has it. A share can be over before the desktop has heard of it, and then nothing is to speak of one.
-        if let Some(site) = self.shared_for.clone().filter(|_| std::mem::take(&mut self.begins_share)) {
+        // What it means is said once the core has it. A share can be over before the desktop has heard of it, and then nothing is to speak of one. And
+        // the core can be slow: then the line that says that there is none gives way to it.
+        let late = was.is_none() && matches!(self.line, Some(Line::NotShared(_)));
+        if let Some(site) = self.shared_for.clone().filter(|_| std::mem::take(&mut self.begins_share) || late) {
             self.tell(Line::Shared(site), cx);
         } else if let (Some(site), None) = (was, &self.shared_for) {
             if !std::mem::take(&mut self.ends_share) && self.link.is_some() {
@@ -80,15 +87,23 @@ impl PageDocument {
         cx.notify();
     }
 
-    fn may_share(&self) -> bool {
-        self.agents.is_none() && self.page.is_some() && matches!(self.state, State::There) && self.url.as_ref().is_some_and(|url| site(url).is_some())
+    fn may_share(&self, cx: &App) -> bool {
+        let page = self.agents.is_none() && self.page.is_some() && matches!(self.state, State::There);
+        page && self.core.is_some() && self.url.as_ref().is_some_and(|url| site(url).is_some()) && has_session(cx)
     }
 
     /// Shares the tab with the session that the person looks at, or takes that back.
     pub(super) fn share(&mut self, on: bool, cx: &mut Context<Self>) {
         let session = crate::workbench::here(cx).and_then(|here| here.thread().map(str::to_owned));
         let session = if on { session } else { self.shared(cx).map(|page| page.lead_thread_id.clone()) };
-        let (Some(core), Some(page_id), Some(thread_id)) = (self.core.clone(), self.page.clone(), session) else { return };
+        let (Some(core), Some(page_id), Some(thread_id)) = (self.core.clone(), self.page.clone(), session) else {
+            if !on && self.shared(cx).is_some() {
+                self.tell(Line::NotShared(STILL), cx);
+            }
+            return;
+        };
+        self.share_turn += 1;
+        let turn = self.share_turn;
         // What the person sees now. If the page has gone on meanwhile, the engine does not share it.
         let site = self.url.as_ref().and_then(site).filter(|_| on);
         (self.begins_share, self.ends_share) = (on, !on);
@@ -96,9 +111,10 @@ impl PageDocument {
         let client = core.client.clone();
         let asked = core.spawn(async move { client.call_typed::<_, Value>(CALL, &params, CallOptions::default()).await });
         cx.spawn(async move |this, cx| {
-            let Some(answer) = asked.await else { return };
-            let failed = answer.is_err();
-            if let Err(error) = &answer {
+            // There is no answer if the connection ends first.
+            let answer = asked.await;
+            let failed = !matches!(answer, Some(Ok(_)));
+            if let Some(Err(error)) = &answer {
                 log::warn!("{CALL}: {error}");
             }
             if on && !failed {
@@ -106,9 +122,13 @@ impl PageDocument {
                 cx.background_executor().timer(SOON).await;
             }
             let _ = this.update(cx, |this, cx| {
-                this.ends_share &= !failed;
+                if this.share_turn != turn {
+                    return;
+                }
                 if on && std::mem::take(&mut this.begins_share) {
-                    this.tell(Line::NotShared(why_not(answer.err().as_ref())), cx);
+                    this.tell(Line::NotShared(why_not(answer.and_then(Result::err).as_ref())), cx);
+                } else if !on && failed && std::mem::take(&mut this.ends_share) {
+                    this.tell(Line::NotShared(STILL), cx);
                 }
             });
         })
@@ -125,13 +145,12 @@ impl PageDocument {
             let button = band_button("unshare", icon(), t(cx, STOP), app).bg(app.pressed).text_color(app.text);
             return Some(button.on_click(cx.listener(|this, _, _, cx| this.share(false, cx))).into_any_element());
         }
-        let has_session = crate::workbench::here(cx).is_some_and(|here| here.thread().is_some());
-        if self.may_share() && has_session {
+        if self.may_share(cx) {
             let button = band_button("share", icon(), t(cx, SHARE), app);
             return Some(button.on_click(cx.listener(|this, _, _, cx| this.share(true, cx))).into_any_element());
         }
         let faint = div().id("no-share").size(px(28.)).flex_none().flex().items_center().justify_center().text_color(app.icon_muted).opacity(0.4);
-        let words = if has_session { SHARE } else { NO_SESSION };
+        let words = if has_session(cx) { SHARE } else { NO_SESSION };
         Some(faint.child(icon().size(px(16.))).tooltip(says(t(cx, words))).into_any_element())
     }
 
@@ -161,7 +180,7 @@ impl PageDocument {
     pub(super) fn share_way(&self, app: &AppTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
         let on = match self.line {
             Some(Line::Shared(_)) => false,
-            Some(Line::Unshared(_)) if self.may_share() => true,
+            Some(Line::Unshared(_)) if self.may_share(cx) => true,
             _ => return None,
         };
         let (id, words) = if on { ("share-again", AGAIN) } else { ("stop-sharing", STOP) };
@@ -191,7 +210,7 @@ mod tests {
 
     #[test]
     fn what_is_said_of_a_share_is_said_in_every_language() {
-        let words = [SHARE, STOP, NO_SESSION, SHARED, SHARED_ELSEWHERE, MEANS, ENDED, REFUSED, FULL, AUTOMATION, AGAIN];
+        let words = [SHARE, STOP, NO_SESSION, SHARED, SHARED_ELSEWHERE, MEANS, ENDED, REFUSED, FULL, AUTOMATION, STILL, AGAIN];
         assert_eq!(crate::strings::tests::untranslated(words), [""; 0]);
     }
 }

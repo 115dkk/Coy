@@ -384,6 +384,8 @@ pub struct PageDocument {
     shared_for: Option<SharedString>,
     begins_share: bool,
     ends_share: bool,
+    /// Which of the presses on the button is the last.
+    share_turn: u64,
     /// The way back over the change of engines, and how often pages have made such a change by themselves.
     stations: Stations,
     changes: Changes,
@@ -500,6 +502,7 @@ impl PageDocument {
             shared_for: None,
             begins_share: false,
             ends_share: false,
+            share_turn: 0,
             stations: Stations::default(),
             changes: Changes::default(),
             anyway: Vec::new(),

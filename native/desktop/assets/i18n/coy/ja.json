@@ -661,6 +661,7 @@
   "The page asks this, and the agent is about to agree.": "ページに次の質問が表示されています。エージェントは同意しようとしています。",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "1つのセッションで共有できるタブは4つまでです。先に別のタブの共有を停止してください。",
   "Tabs cannot be shared with an automation.": "自動化とはタブを共有できません。",
+  "Sharing could not be stopped.": "共有を停止できませんでした。",
   "Run a script in the browser": "ブラウザーでのスクリプト実行",
   "The agent is about to run this script on the page.": "エージェントがこのページで次のスクリプトを実行しようとしています。",
   "Pay in the browser": "ブラウザーでの支払い",

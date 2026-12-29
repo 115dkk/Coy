@@ -662,6 +662,7 @@
   "The page asks this, and the agent is about to agree.": "Trang đưa ra câu hỏi sau và Agent sắp trả lời đồng ý.",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "Bạn có thể chia sẻ tối đa 4 thẻ trong mỗi phiên. Hãy ngừng chia sẻ một thẻ khác trước.",
   "Tabs cannot be shared with an automation.": "Không thể chia sẻ thẻ với tác vụ tự động hóa.",
+  "Sharing could not be stopped.": "Không thể ngừng chia sẻ.",
   "Run a script in the browser": "Chạy tập lệnh trong trình duyệt",
   "The agent is about to run this script on the page.": "Agent sắp chạy tập lệnh này trên trang.",
   "Pay in the browser": "Thanh toán trong trình duyệt",

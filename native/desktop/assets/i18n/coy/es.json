@@ -661,6 +661,7 @@
   "The page asks this, and the agent is about to agree.": "La página hace la siguiente pregunta y el agente está a punto de responder que sí.",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "Puedes compartir hasta 4 pestañas por sesión. Primero deja de compartir otra pestaña.",
   "Tabs cannot be shared with an automation.": "No se pueden compartir pestañas con una automatización.",
+  "Sharing could not be stopped.": "No se pudo dejar de compartir.",
   "Run a script in the browser": "Ejecutar un script en el navegador",
   "The agent is about to run this script on the page.": "El agente está a punto de ejecutar este script en la página.",
   "Pay in the browser": "Pagar en el navegador",

@@ -661,6 +661,7 @@
   "The page asks this, and the agent is about to agree.": "網頁提出了以下問題，代理即將表示同意。",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "每個工作階段最多可分享 4 個分頁。請先停止分享另一個分頁。",
   "Tabs cannot be shared with an automation.": "無法與自動化作業分享分頁。",
+  "Sharing could not be stopped.": "無法停止分享。",
   "Run a script in the browser": "在瀏覽器中執行指令碼",
   "The agent is about to run this script on the page.": "代理即將在此網頁執行以下指令碼。",
   "Pay in the browser": "在瀏覽器中付款",

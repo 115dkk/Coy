@@ -676,6 +676,7 @@
   "The page asks this, and the agent is about to agree.": "공유한 탭에 다음 질문이 표시되었고, 에이전트가 동의하려고 합니다.",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "세션 하나에 탭을 4개까지 공유할 수 있습니다. 다른 탭의 공유를 먼저 중지하세요.",
   "Tabs cannot be shared with an automation.": "자동화 작업과는 탭을 공유할 수 없습니다.",
+  "Sharing could not be stopped.": "탭 공유를 중지하지 못했습니다.",
   "Open and operate web pages in a tab beside the conversation.": "대화 옆의 탭에서 웹페이지를 열고 조작합니다.",
   "My skills": "직접 추가한 스킬",
   "{{name}} will be deleted from your skills.": "{{name}} 스킬이 삭제됩니다.",

@@ -661,6 +661,7 @@
   "The page asks this, and the agent is about to agree.": "网页提出了以下问题，代理即将表示同意。",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "每个会话最多可共享 4 个标签页。请先停止共享另一个标签页。",
   "Tabs cannot be shared with an automation.": "无法与自动化任务共享标签页。",
+  "Sharing could not be stopped.": "无法停止共享。",
   "Run a script in the browser": "在浏览器中运行脚本",
   "The agent is about to run this script on the page.": "代理即将在此网页运行以下脚本。",
   "Pay in the browser": "在浏览器中付款",
