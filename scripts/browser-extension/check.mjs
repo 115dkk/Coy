@@ -110,7 +110,6 @@ async function itself({ ask, core, thread, share, status, until }) {
     shared: true,
   });
   key('Escape');
-  const pressed = Date.now();
   assert.deepEqual((await status()).sites, [origin]);
   const mine = async () => (await ask('browser/agentPages/list')).pages.filter((known) => known.browser === browser);
   for (const { pageId } of await mine()) await ask('browser/link/stop', { pageId });
@@ -136,8 +135,8 @@ async function itself({ ask, core, thread, share, status, until }) {
     assert.equal(lines(ended), before + 1, 'the browser goes on after its only window');
   }
 
-  // Nobody has been there for a minute when the opening is over, 25 seconds from here: the window that a signed out site leads to goes as well.
-  await sleep(Math.max(0, pressed + 60_000 - Date.now()));
+  // Nobody has been there for a while: the window that a signed out site leads to goes as well. Chromium takes its own start for a sign of life.
+  await sleep(20_000);
   const before = lines(ended);
   await use('signed out', ['open', page('/account'), /^Error[\s\S]*went to another address[\s\S]*signed out/]);
   for (let tries = 0; lines(ended) === before && tries < 100; tries++) await sleep(100);

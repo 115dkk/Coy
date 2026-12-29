@@ -24,6 +24,11 @@ export function packed(profile, browser, site) {
     manifest.host_permissions = [`${protocol}//${hostname}/*`];
   }
   writeFileSync(path, JSON.stringify(manifest));
+  // The person of a trial is away after 15 seconds, the least that a browser can tell, and not after a minute.
+  const script = join(addon, 'background.js');
+  const [before, after, ...more] = readFileSync(script, 'utf8').split('queryState(60)');
+  assert(after && !more.length, 'the add-on asks once whether the person is there');
+  writeFileSync(script, `${before}queryState(15)${after}`);
   return addon;
 }
 
