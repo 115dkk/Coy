@@ -332,7 +332,7 @@ mod tests {
         );
         let all = ["provider", "quota", "late", "missed", "failed"].map(stopped);
         assert!(all.iter().all(|words| !words.is_empty()) && all.iter().collect::<std::collections::HashSet<_>>().len() == all.len());
-        let held = |action: &str| below(json!({ "action": action, "held": true, "stopped": "off", "done": 1, "most": 19 }));
+        let held = |action: &str| below(json!({ "action": action, "held": true, "stopped": "off", "done": 0, "most": 19 }));
         assert_eq!([held("refresh"), held("summary")], [NO_REFRESH, NO_SUMMARY]);
         // The moment to act comes before the next full minute.
         assert_eq!(changes_in(&live(650_000, json!({ "actsAt": NOW + 7_000, "action": "refresh", "done": 0, "most": 19 })), NOW), Some(7_000));

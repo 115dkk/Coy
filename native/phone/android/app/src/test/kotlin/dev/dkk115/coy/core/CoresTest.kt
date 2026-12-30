@@ -10,7 +10,6 @@ import dev.dkk115.coy.core.FakeCore.Companion.row
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
-import dev.dkk115.coy.model.ComputerUpdate as ModelComputerUpdate
 import dev.dkk115.coy.model.ComputerUpdate.Act
 import dev.dkk115.coy.model.ComputerUpdate.Stand
 import dev.dkk115.coy.model.Content
@@ -23,8 +22,6 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Trouble
-import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +37,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
+import kotlin.random.Random
+import dev.dkk115.coy.model.ComputerUpdate as ModelComputerUpdate
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoresTest {

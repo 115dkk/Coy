@@ -1,10 +1,6 @@
 package dev.dkk115.coy.core
 
 import dev.dkk115.coy.model.About
-import dev.dkk115.coy.model.Back as ModelBack
-import dev.dkk115.coy.model.Branch as ModelBranch
-import dev.dkk115.coy.model.Change as ModelChange
-import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.Content
@@ -13,14 +9,7 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
-import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.FoundTask
-import dev.dkk115.coy.model.GoalAct as ModelGoalAct
-import dev.dkk115.coy.model.GoingBack as ModelGoingBack
-import dev.dkk115.coy.model.Here as ModelHere
-import dev.dkk115.coy.model.HookFailure as ModelHookFailure
-import dev.dkk115.coy.model.HookTarget as ModelHookTarget
-import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
@@ -28,27 +17,17 @@ import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Parcels
-import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
-import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SettingsAnswer
 import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.SideChat
 import dev.dkk115.coy.model.SideRefused
-import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
-import dev.dkk115.coy.model.SideWhy as ModelSideWhy
-import dev.dkk115.coy.model.SkillName as ModelSkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.Uncompacted
-import dev.dkk115.coy.model.UndoTold as ModelUndoTold
-import dev.dkk115.coy.model.WentBack as ModelWentBack
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -67,6 +46,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import dev.dkk115.coy.model.Back as ModelBack
+import dev.dkk115.coy.model.Branch as ModelBranch
+import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
+import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
+import dev.dkk115.coy.model.GoalAct as ModelGoalAct
+import dev.dkk115.coy.model.GoingBack as ModelGoingBack
+import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.HookFailure as ModelHookFailure
+import dev.dkk115.coy.model.HookTarget as ModelHookTarget
+import dev.dkk115.coy.model.HookView as ModelHookView
+import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
+import dev.dkk115.coy.model.SettingChange as Change
+import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
+import dev.dkk115.coy.model.SideWhy as ModelSideWhy
+import dev.dkk115.coy.model.SkillName as ModelSkillName
+import dev.dkk115.coy.model.UndoTold as ModelUndoTold
+import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)

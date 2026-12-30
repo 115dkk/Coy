@@ -110,9 +110,10 @@ internal fun SettingsRoute(app: CoyApp, places: Places) {
         asking = asking,
         updating = updating,
         // Of a computer that is not there nothing can be asked, and its own page still says what it said last.
-        theirs = computers.mapNotNull { computer ->
-            asks.updating(computer, now, resources)?.takeIf { !it.away || it.restarting }?.let { NamedUpdating(computer.id, computer.name, it) }
-        },
+        theirs =
+            computers.mapNotNull { computer ->
+                asks.updating(computer, now, resources)?.takeIf { !it.away || it.restarting }?.let { NamedUpdating(computer.id, computer.name, it) }
+            },
     )
 }
 
