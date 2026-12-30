@@ -26,9 +26,17 @@ Coy has to run on a lousy computer too.
 
 Every app built on Electron carries a Chromium of its own. Somebody wants to use one app, and you make their computer run another Chrome for it. I think that is wicked. It is why I put up with Tauri in earlier projects, since it at least does not ship a Chromium. But the WebView2 it uses on Windows [is based on Chromium as well](https://v2.tauri.app/reference/webview-versions/), and it is just as fond of memory.
 
-Say that you are writing a GUI in Rust and somebody will ask whether we are GUI yet. The joke has [a website of its own](https://areweguiyet.com/). By now Rust has grown up enough to do without Tauri. Coy's desktop app is a native one, built with [GPUI](https://gpui.rs/).
+So Coy's desktop app is a native one, without a browser under its screens.
 
 There is still some way to go. On Linux you need a Vulkan driver, and a heavy web page takes a lot of memory in Coy too. The web engine ends when no page needs it.
+
+## Are we GUI yet?
+
+Say that you are writing a GUI in Rust and somebody will ask whether we are GUI yet. The joke has [a website of its own](https://areweguiyet.com/).
+
+It was a joke with a point. All through 2025, and still in early 2026 when I started a whole row of Tauri projects, the Rust GUI libraries were either crude or not finished. [A survey of April 2025](https://www.boringcactus.com/2025/04/13/2025-survey-of-rust-gui-libraries.html) went through 43 of them and said of [GPUI](https://gpui.rs/), the one Coy uses today: "I'm not sure you're actually supposed to use GPUI at this stage." Tauri was the sensible choice then.
+
+In December 2026 it is not that way any more. [GPUI 0.3](https://crates.io/crates/gpui/versions) came out on 9 December and [GPUI Kit 1.0](https://crates.io/crates/gpui-kit/versions), the library of components on top of it, on 14 December. On 20 December I settled on them for Coy. They are not flawless: Coy carries [its own repairs to GPUI](../native/desktop/vendor/README.md), among them those that Korean needs to be typed properly on Linux. But a whole desktop app stands on them, and Rust no longer needs Tauri to have a GUI. As of December 2026, yes, we are GUI.
 
 ## Why Rust
 
