@@ -101,6 +101,8 @@ data class UsageAsked(
     /** It goes on, whoever has asked for it. */
     val compacting: Boolean = compactingSince != null,
     val uncompacted: Uncompacted? = null,
+    /** What was pressed about the cache was not done. */
+    val unkept: Boolean = false,
 )
 
 @Immutable
@@ -115,6 +117,8 @@ data class UsageActions(
     val compact: () -> Unit = {},
     /** The person has read that it was not done. */
     val uncompactedRead: () -> Unit = {},
+    /** Stops the renewal of the cache in this conversation, or takes it up again. */
+    val cache: (Cache.Act) -> Unit = {},
 )
 
 /** The times that the sheet tells count in minutes. */
@@ -194,7 +198,7 @@ internal fun UsageDetail(
     val waits = plan == null && asked.asking && use?.byPlan == true
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Edge, vertical = 18.dp), Arrangement.spacedBy(16.dp)) {
         if (use != null) Context(use, asked.unset, actions, sized, tight)
-        if (cache != null) CacheDetail(cache)
+        if (cache != null) CacheDetail(cache, asked.unkept, actions.cache)
         if (use != null && asked.compacts) {
             val compact = {
                 actions.compact()

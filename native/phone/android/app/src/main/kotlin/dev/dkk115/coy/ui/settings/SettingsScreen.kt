@@ -23,6 +23,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Asking
+import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.FewChoices
 import dev.dkk115.coy.ui.parts.Group
@@ -64,11 +66,12 @@ data class SettingsActions(
     val receiving: () -> Unit = {},
     val about: () -> Unit = {},
     val updates: UpdateActions = UpdateActions(),
+    val theirs: (id: String, ComputerUpdate.Act) -> Unit = { _, _ -> },
 )
 
 /**
  * [lockable]: the phone has a lock of its own, which the app's needs. [notes]: the phone lets the app show notifications. [updating]: a newer
- * version stands above everything else.
+ * version stands above everything else, and below it those for the computers, [theirs].
  */
 @Composable
 fun SettingsScreen(
@@ -83,10 +86,17 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     asking: Asking = Asking.OnMobile,
     updating: Updating? = null,
+    theirs: List<NamedUpdating> = emptyList(),
 ) {
     val colors = Coy.colors
     SettingsPage(text(R.string.settings), actions.back, modifier) {
-        if (updating?.state?.offer != null) UpdateCard(updating, actions.updates)
+        val newer = theirs.filter { it.updating.update.news != null }
+        if (updating?.state?.offer != null || newer.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (updating?.state?.offer != null) UpdateCard(updating, actions.updates)
+                newer.forEach { one -> key(one.id) { ComputerUpdateCard(one.updating, { actions.theirs(one.id, it) }, one.name) } }
+            }
+        }
         Group(text(R.string.computers_name)) {
             val add = @Composable { Line(text(R.string.add_computer), icon = Icons.Plus, tint = colors.accent, leads = false, onClick = actions.connect) }
             val each = computers.map { one -> @Composable { Line(one.name, under = one.state, more = one.last) { actions.computer(one.id) } } }

@@ -26,6 +26,7 @@ import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
@@ -178,7 +179,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
         passing.questions,
         passing.traffic,
         archived,
-        newer = update.offer != null,
+        newer = update.offer != null || computers.any { it.there && it.update?.news != null },
         renewed = renewed,
     )
 }
@@ -372,6 +373,12 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
     fun size(tokens: Long) {
         asked = asked.copy(unset = false)
         app.scope.launch { asked = asked.copy(unset = refused { app.cores.setContextSize(ref, tokens) }) }
+    }
+
+    /** What comes of it is told with the conversation. */
+    fun cache(act: Cache.Act) {
+        asked = asked.copy(unkept = false)
+        app.scope.launch { asked = asked.copy(unkept = refused { app.cores.setCacheKeep(ref, act == Cache.Act.Resume) }) }
     }
 
     private suspend fun refused(call: suspend () -> Unit): Boolean = try {
@@ -715,6 +722,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         },
                         ask = { look.ask(anew = true) },
                         size = look::size,
+                        cache = look::cache,
                         compact = look::compact,
                         uncompactedRead = look::uncompactedRead,
                     ),

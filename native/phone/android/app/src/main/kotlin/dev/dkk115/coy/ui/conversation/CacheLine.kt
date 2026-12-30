@@ -30,9 +30,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Cache
+import dev.dkk115.coy.model.CacheNow
 import dev.dkk115.coy.model.Reading
+import dev.dkk115.coy.model.cacheNow
 import dev.dkk115.coy.model.changesIn
 import dev.dkk115.coy.store.Outgoing
+import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
@@ -74,19 +77,33 @@ private fun rememberTime(cache: Cache, next: (now: Long) -> Long?): Long {
 
 /** In the sheet: what is left of it or since when it is gone, what Coy does before the end, and what the next message meets after it. */
 @Composable
-internal fun CacheDetail(cache: Cache) {
+internal fun CacheDetail(cache: Cache, unkept: Boolean = false, onAct: (Cache.Act) -> Unit = {}) {
     val colors = Coy.colors
     val resources = LocalResources.current
     val now = rememberTime(cache) { changesIn(cache, it) }
     val said = remember(cache, now, resources) { resources.cacheSaid(cache, now) }
-    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(3.dp)) {
-        // A day and a time that have no room beside the word, as in a large text, stand below it.
-        FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(text(R.string.cache), Modifier.padding(end = 12.dp), style = Type.entry)
-            // Seconds that go by do not move what stands before them.
-            said.beside?.let { Text(it, color = colors.muted, style = Type.body.breaking.copy(fontFeatureSettings = "tnum")) }
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, Arrangement.spacedBy(3.dp)) {
+            // A day and a time that have no room beside the word, as in a large text, stand below it.
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(text(R.string.cache), Modifier.padding(end = 12.dp), style = Type.entry)
+                // Seconds that go by do not move what stands before them.
+                said.beside?.let { Text(it, color = colors.muted, style = Type.body.breaking.copy(fontFeatureSettings = "tnum")) }
+            }
+            if (said.below.isNotEmpty()) Text(resources.running(said.below), color = colors.muted, style = Type.body.breaking)
+            if (unkept) Text(text(R.string.cache_unkept), color = colors.warning, style = Type.body.breaking)
         }
-        if (said.below.isNotEmpty()) Text(resources.running(said.below), color = colors.muted, style = Type.body.breaking)
+        cache.act?.takeIf { cacheNow(cache, now) is CacheNow.Live }?.let { act ->
+            Act(text(act.words(cache.keeps)), { onAct(act) }, Modifier.fillMaxWidth().padding(top = 9.dp))
+        }
+    }
+}
+
+private fun Cache.Act.words(keeps: Cache.Keeps?): Int {
+    val summary = keeps is Cache.Keeps.Summary || (keeps as? Cache.Keeps.Held)?.summary == true
+    return when (this) {
+        Cache.Act.Stop -> if (summary) R.string.cache_summary_cancel else R.string.cache_refresh_stop
+        Cache.Act.Resume -> if (summary) R.string.cache_summary_again else R.string.cache_refresh_again
     }
 }
 

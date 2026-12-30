@@ -1,14 +1,26 @@
 package dev.dkk115.coy.core
 
 import dev.dkk115.coy.model.About
+import dev.dkk115.coy.model.Back as ModelBack
+import dev.dkk115.coy.model.Branch as ModelBranch
+import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.FoundTask
+import dev.dkk115.coy.model.GoalAct as ModelGoalAct
+import dev.dkk115.coy.model.GoingBack as ModelGoingBack
+import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.HookFailure as ModelHookFailure
+import dev.dkk115.coy.model.HookTarget as ModelHookTarget
+import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice
@@ -16,17 +28,27 @@ import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.NoWay
 import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Parcels
+import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
 import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.SettingChange as Change
 import dev.dkk115.coy.model.SettingsAnswer
 import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.SideChat
 import dev.dkk115.coy.model.SideRefused
+import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
+import dev.dkk115.coy.model.SideWhy as ModelSideWhy
+import dev.dkk115.coy.model.SkillName as ModelSkillName
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.Uncompacted
+import dev.dkk115.coy.model.UndoTold as ModelUndoTold
+import dev.dkk115.coy.model.WentBack as ModelWentBack
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -45,27 +67,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
-import dev.dkk115.coy.model.Back as ModelBack
-import dev.dkk115.coy.model.Branch as ModelBranch
-import dev.dkk115.coy.model.Change as ModelChange
-import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
-import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
-import dev.dkk115.coy.model.GoalAct as ModelGoalAct
-import dev.dkk115.coy.model.GoingBack as ModelGoingBack
-import dev.dkk115.coy.model.Here as ModelHere
-import dev.dkk115.coy.model.HookFailure as ModelHookFailure
-import dev.dkk115.coy.model.HookTarget as ModelHookTarget
-import dev.dkk115.coy.model.HookView as ModelHookView
-import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
-import dev.dkk115.coy.model.SettingChange as Change
-import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
-import dev.dkk115.coy.model.SideWhy as ModelSideWhy
-import dev.dkk115.coy.model.SkillName as ModelSkillName
-import dev.dkk115.coy.model.UndoTold as ModelUndoTold
-import dev.dkk115.coy.model.WentBack as ModelWentBack
 
 /** A folder on a computer that tasks are started in. */
 data class Folder(val path: String, val name: String)
@@ -515,6 +516,7 @@ class Cores(
                     mirror.take(update.state)
                     // The library would go on trying, with a key that is not there.
                     if ((mirror.link as? Link.Ended)?.why == End.KeyGone) scope.launch { giveUp(one, generation) }
+                    val online = update.state as? LinkState.Online
                     change(id) {
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
@@ -529,6 +531,8 @@ class Cores(
                                 } else {
                                     lastThere
                                 },
+                            // What it said before it went still stands, until it says something else or nothing.
+                            update = if (online == null) this.update else online.core.computerUpdate?.toModel(),
                         )
                     }
                 }
@@ -827,6 +831,12 @@ class Cores(
 
     /** Has a conversation go on with a context of [tokens] from its next message on. */
     suspend fun setContextSize(ref: SessionRef, tokens: Long) = asking { connection(ref.computer).setContextSize(ref.session, tokens) }
+
+    /** Stops the renewal of the prompt cache in a conversation, or takes it up again while the cache is there. */
+    suspend fun setCacheKeep(ref: SessionRef, keep: Boolean) = asking { connection(ref.computer).setCacheKeep(ref.session, keep) }
+
+    /** Has the Coy on [computer] look for a version, take it or restart into it. How far it is comes with the news of that computer. */
+    suspend fun updateComputer(computer: String, act: ComputerUpdate.Act) = asking { connection(computer).updateComputer(act.toCore()) }
 
     /** Reads what decides which ways on a followed conversation has that a limit has stopped. They come with what is told [About] it. */
     suspend fun lookForWays(ref: SessionRef) = asking { connection(ref.computer).lookForWays(ref.session) }

@@ -602,7 +602,7 @@ impl Composer {
 
     /// The session or the project whose files and skills are offered.
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
-        self.cache.update(cx, |line, _| line.set_core(core));
+        self.cache.update(cx, |line, cx| line.set_work(core, thread, cx));
         self.size.update(cx, |size, _| size.set_core(core));
         self.start.update(cx, |line, _| line.set_core(core));
         self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none() && !self.in_form), cx));

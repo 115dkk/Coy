@@ -45,6 +45,10 @@ import dev.dkk115.coy.model.Ask
 import dev.dkk115.coy.model.Asking
 import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.Cell
+import dev.dkk115.coy.model.ComputerUpdate
+import dev.dkk115.coy.model.ComputerUpdate.Act
+import dev.dkk115.coy.model.ComputerUpdate.Stand
+import dev.dkk115.coy.model.ComputerUpdate.WaitsFor
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
@@ -89,8 +93,10 @@ import dev.dkk115.coy.ui.settings.AboutScreen
 import dev.dkk115.coy.ui.settings.ComputerActions
 import dev.dkk115.coy.ui.settings.ComputerFacts
 import dev.dkk115.coy.ui.settings.ComputerScreen
+import dev.dkk115.coy.ui.settings.ComputerUpdating
 import dev.dkk115.coy.ui.settings.Licence
 import dev.dkk115.coy.ui.settings.LicenceScreen
+import dev.dkk115.coy.ui.settings.NamedUpdating
 import dev.dkk115.coy.ui.settings.NewsDetail
 import dev.dkk115.coy.ui.settings.ReceivingScreen
 import dev.dkk115.coy.ui.settings.SettingsActions
@@ -258,12 +264,19 @@ class Pictures(private val name: String, private val held: Held) {
             AboutScreen("0.15.0", {}, {}, updating = Updating(state, "12:42", metered = metered))
         }
 
-        private fun settings(locked: Boolean = false, lockable: Boolean = true, several: Boolean = false, updating: Updating? = null): Screen = { shown, _ ->
+        private fun settings(
+            locked: Boolean = false,
+            lockable: Boolean = true,
+            several: Boolean = false,
+            updating: Updating? = null,
+            theirs: ComputerUpdate? = null,
+        ): Screen = { shown, _ ->
             val lines =
                 remember {
                     shown.lines().let { if (several) it else it.take(1) }
                 }
-            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", notes = lockable, stays = locked, SettingsActions(), updating = updating)
+            val there = theirs?.let { listOf(NamedUpdating("a", shown.name, ComputerUpdating(it))) }.orEmpty()
+            SettingsScreen(lines, Look(), locked, lockable, "0.1.0", lockable, locked, SettingsActions(), updating = updating, theirs = there)
         }
 
         private fun licence(which: Licence): Screen = { _, _ ->
@@ -275,6 +288,22 @@ class Pictures(private val name: String, private val held: Held) {
             val state = remember { shown.facts() }
             ComputerScreen(state, remember { TextFieldState(state.name) }, ComputerActions(), asks = asks)
         }
+
+        private const val OURS = "0.25.0"
+        private const val NEXT = "0.26.0"
+        private val WAITS =
+            ComputerUpdate(
+                OURS,
+                Stand.Ready,
+                NEXT,
+                restarts = true,
+                waitsFor = WaitsFor.Tasks,
+                tasks = 2,
+                acts = setOf(Act.Stop, Act.RestartNow),
+            )
+
+        private fun updating(update: ComputerUpdate, away: Boolean = false): Screen =
+            computer { ComputerFacts(name, null, OURS, null, firstConnected, updating = ComputerUpdating(update, "12:42", away, restarting = away)) }
 
         /** Home with something at its top that only its caller knows. */
         private fun noted(trouble: BookTrouble? = null, networkRefused: Boolean = false, state: Shown.() -> Home): Screen = { shown, wide ->
@@ -567,7 +596,15 @@ class Pictures(private val name: String, private val held: Held) {
                 "usage-compacting" to usage(asked = UsageAsked(compacts = true, compacting = true)) { talkPlan() },
                 "cache-warm" to
                     usage(asked = UsageAsked(compacts = true)) {
-                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Refresh(inMinutes(36)), refreshed = 3))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Refresh(inMinutes(36)), refreshed = 3, act = Cache.Act.Stop))
+                    },
+                "cache-held" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Held(summary = false), refreshed = 3, act = Cache.Act.Resume))
+                    },
+                "cache-unkept" to
+                    usage(asked = UsageAsked(compacts = true, unkept = true)) {
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Summary(inMinutes(36)), act = Cache.Act.Stop))
                     },
                 "cache-last-minute" to
                     usage {
@@ -622,6 +659,13 @@ class Pictures(private val name: String, private val held: Held) {
                 "settings-no-lock" to settings(lockable = false),
                 "computer" to computer { ComputerFacts(name, null, "0.3.21", null, firstConnected) },
                 "computer-outside" to computer { ComputerFacts(name, null, "0.8.0", null, firstConnected, from = From.Outside) },
+                "computer-update" to updating(ComputerUpdate(OURS, Stand.Offered, NEXT, acts = setOf(Act.Update, Act.Check))),
+                "computer-update-coming" to updating(ComputerUpdate(OURS, Stand.Downloading, NEXT, percent = 43, restarts = true, acts = setOf(Act.Stop))),
+                "computer-update-waits" to updating(WAITS),
+                "computer-update-files" to updating(WAITS.copy(waitsFor = WaitsFor.Files, tasks = 0, acts = setOf(Act.Stop))),
+                "computer-update-restarting" to updating(WAITS.copy(waitsFor = null, tasks = 0), away = true),
+                "computer-update-rights" to updating(ComputerUpdate(OURS, Stand.NeedsRights, NEXT)),
+                "computer-update-none" to updating(ComputerUpdate(OURS, Stand.Newest, checkedAt = 1, acts = setOf(Act.Check))),
                 "computer-cable" to computer { ComputerFacts(name, null, "0.9.0", null, firstConnected, from = From.Cable) },
                 "computer-away" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected) },
                 "computer-removed" to computer { ComputerFacts(name, LinkWords(gone, advice), null, "3분 전", firstConnected, mustPair = true) },
@@ -644,6 +688,11 @@ class Pictures(private val name: String, private val held: Held) {
                         }
                     },
                 "settings-newer" to settings(updating = Updating(Update.Found(newer))),
+                "settings-newer-there" to
+                    settings(
+                        updating = Updating(Update.Found(newer)),
+                        theirs = ComputerUpdate(OURS, Stand.Offered, NEXT, tasks = 1, acts = setOf(Act.Update)),
+                    ),
                 "home-newer" to
                     { shown, _ ->
                         val home = remember { shown.busy() }

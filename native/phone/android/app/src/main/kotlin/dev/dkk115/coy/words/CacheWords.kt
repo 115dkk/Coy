@@ -66,6 +66,10 @@ private fun Resources.kept(keeps: Cache.Keeps, now: Long): String? = when (keeps
         text(R.string.cache_ready)
     }
 
+    is Cache.Keeps.Held -> {
+        text(if (keeps.summary) R.string.cache_summary_cancelled else R.string.cache_refresh_stopped)
+    }
+
     is Cache.Keeps.Stopped -> {
         when (keeps.why) {
             // The person knows.

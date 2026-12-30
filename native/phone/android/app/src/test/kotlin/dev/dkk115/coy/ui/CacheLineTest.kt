@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,7 @@ class CacheLineTest {
     private var talk by mutableStateOf(talk(gone))
     private var font = 1f
     private var looked = 0
+    private val acts = ArrayList<Cache.Act>()
     private val field = TextFieldState()
 
     private fun talk(cache: Cache?, more: About.() -> About = { this }) = Talk(
@@ -121,7 +123,7 @@ class CacheLineTest {
                 now
             }
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, font), LocalClock provides clock) {
-                CoyTheme { ConversationScreen(talk, field, TalkActions(usage = UsageActions(look = { looked++ }))) }
+                CoyTheme { ConversationScreen(talk, field, TalkActions(usage = UsageActions(look = { looked++ }, cache = { acts += it }))) }
             }
         }
         settle()
@@ -360,6 +362,31 @@ class CacheLineTest {
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         settle()
         assertTrue(stands())
+    }
+
+    @Test
+    fun `the renewal is stopped and taken up again, for as long as the cache is there`() {
+        val live = Cache(now + 42 * MINUTE, keeps = Cache.Keeps.Refresh(now + 36 * MINUTE), act = Cache.Act.Stop)
+        open(talk(live))
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Context 62% used"))).performClick()
+        settle()
+        rule.onNodeWithText("Stop refreshing").performClick()
+        val held = live.copy(keeps = Cache.Keeps.Held(summary = false), act = Cache.Act.Resume)
+        tell(talk(held))
+        assertTrue(sheet(), sheet().endsWith("The refreshes are stopped. Your next message starts them again."))
+        rule.onNodeWithText("Refresh again").performClick()
+        assertEquals(listOf(Cache.Act.Stop, Cache.Act.Resume), acts)
+        // A summary that somebody has chosen in its place has words of its own.
+        tell(talk(live.copy(keeps = Cache.Keeps.Summary(now + 36 * MINUTE))))
+        rule.onNodeWithText("Cancel the summary").assertExists()
+        tell(talk(held.copy(keeps = Cache.Keeps.Held(summary = true))))
+        rule.onNodeWithText("Schedule it again").assertExists()
+        // An older computer cannot do it, and there is nothing to be had once the cache is gone.
+        tell(talk(live.copy(act = null)))
+        rule.onNodeWithText("Stop refreshing").assertDoesNotExist()
+        tell(talk(held))
+        pass(43 * MINUTE)
+        rule.onNodeWithText("Refresh again").assertDoesNotExist()
     }
 
     @Test

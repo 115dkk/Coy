@@ -1,62 +1,42 @@
 package dev.dkk115.coy.core
 
+import dev.dkk115.coy.core.Asks as CommandAsks
 import dev.dkk115.coy.model.About
+import dev.dkk115.coy.model.Agent as ModelAgent
 import dev.dkk115.coy.model.AgentProgress
 import dev.dkk115.coy.model.Asks
+import dev.dkk115.coy.model.Back as ModelBack
+import dev.dkk115.coy.model.Became as ModelBecame
 import dev.dkk115.coy.model.Blocked
+import dev.dkk115.coy.model.Branch as ModelBranch
 import dev.dkk115.coy.model.Cache
+import dev.dkk115.coy.model.Change as ModelChange
+import dev.dkk115.coy.model.ChangedFile as ModelChangedFile
 import dev.dkk115.coy.model.ChangedLine
 import dev.dkk115.coy.model.ChangedPart
+import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
+import dev.dkk115.coy.model.ComputerUpdate as ModelComputerUpdate
+import dev.dkk115.coy.model.ComputerUpdate.Stand
 import dev.dkk115.coy.model.Content
+import dev.dkk115.coy.model.ContextSize as ModelContextSize
+import dev.dkk115.coy.model.ContextUse as ModelContextUse
 import dev.dkk115.coy.model.Decision
+import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.End
+import dev.dkk115.coy.model.Ending as ModelEnding
+import dev.dkk115.coy.model.Failure as ModelFailure
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Given
-import dev.dkk115.coy.model.Handing
-import dev.dkk115.coy.model.Hitch
-import dev.dkk115.coy.model.Link
-import dev.dkk115.coy.model.ModelGroup
-import dev.dkk115.coy.model.ModelName
-import dev.dkk115.coy.model.Named
-import dev.dkk115.coy.model.Option
-import dev.dkk115.coy.model.Parcel
-import dev.dkk115.coy.model.PendingUndo
-import dev.dkk115.coy.model.Progress
-import dev.dkk115.coy.model.Prompt
-import dev.dkk115.coy.model.RequestRef
-import dev.dkk115.coy.model.Row
-import dev.dkk115.coy.model.Session
-import dev.dkk115.coy.model.SessionRef
-import dev.dkk115.coy.model.Shelf
-import dev.dkk115.coy.model.SideChat
-import dev.dkk115.coy.model.Stage
-import dev.dkk115.coy.model.Step
-import dev.dkk115.coy.model.Tone
-import dev.dkk115.coy.model.Trouble
-import dev.dkk115.coy.model.Waiting
-import dev.dkk115.coy.model.WaitsFor
-import dev.dkk115.coy.model.Work
-import dev.dkk115.coy.core.Asks as CommandAsks
-import dev.dkk115.coy.model.Agent as ModelAgent
-import dev.dkk115.coy.model.Back as ModelBack
-import dev.dkk115.coy.model.Became as ModelBecame
-import dev.dkk115.coy.model.Branch as ModelBranch
-import dev.dkk115.coy.model.Change as ModelChange
-import dev.dkk115.coy.model.ChangedFile as ModelChangedFile
-import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
-import dev.dkk115.coy.model.ContextSize as ModelContextSize
-import dev.dkk115.coy.model.ContextUse as ModelContextUse
-import dev.dkk115.coy.model.Doing as ModelDoing
-import dev.dkk115.coy.model.Ending as ModelEnding
-import dev.dkk115.coy.model.Failure as ModelFailure
-import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
 import dev.dkk115.coy.model.Goal as ModelGoal
 import dev.dkk115.coy.model.GoalAct as ModelGoalAct
 import dev.dkk115.coy.model.GoalState as ModelGoalState
 import dev.dkk115.coy.model.GoingBack as ModelGoingBack
+import dev.dkk115.coy.model.Handing
 import dev.dkk115.coy.model.Here as ModelHere
+import dev.dkk115.coy.model.Hitch
 import dev.dkk115.coy.model.HookCard as ModelHookCard
 import dev.dkk115.coy.model.HookFailure as ModelHookFailure
 import dev.dkk115.coy.model.HookFolder as ModelHookFolder
@@ -75,37 +55,59 @@ import dev.dkk115.coy.model.HookView as ModelHookView
 import dev.dkk115.coy.model.HowFar as ModelHowFar
 import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
+import dev.dkk115.coy.model.Link
 import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
+import dev.dkk115.coy.model.ModelGroup
+import dev.dkk115.coy.model.ModelName
+import dev.dkk115.coy.model.Named
 import dev.dkk115.coy.model.NoWay as ModelNoWay
+import dev.dkk115.coy.model.Option
+import dev.dkk115.coy.model.Parcel
 import dev.dkk115.coy.model.Passage as ModelPassage
+import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
 import dev.dkk115.coy.model.PlanLimit as ModelPlanLimit
+import dev.dkk115.coy.model.Progress
 import dev.dkk115.coy.model.ProjectChanges as ModelProjectChanges
+import dev.dkk115.coy.model.Prompt
 import dev.dkk115.coy.model.Question as ModelQuestion
 import dev.dkk115.coy.model.Request as ModelRequest
+import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Returned as ModelReturned
 import dev.dkk115.coy.model.ReturnedFile as ModelReturnedFile
+import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.Run as ModelRun
 import dev.dkk115.coy.model.SentFile as ModelSentFile
+import dev.dkk115.coy.model.Session
+import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Shelf
 import dev.dkk115.coy.model.SideAnswerer as ModelSideAnswerer
+import dev.dkk115.coy.model.SideChat
 import dev.dkk115.coy.model.SideExchange as ModelSideExchange
 import dev.dkk115.coy.model.SideState as ModelSideState
 import dev.dkk115.coy.model.SideTrouble as ModelSideTrouble
 import dev.dkk115.coy.model.SideWhy as ModelSideWhy
+import dev.dkk115.coy.model.Stage
 import dev.dkk115.coy.model.StartContext as ModelStartContext
 import dev.dkk115.coy.model.StartItem as ModelStartItem
 import dev.dkk115.coy.model.StartPart as ModelStartPart
+import dev.dkk115.coy.model.Step
 import dev.dkk115.coy.model.StepGroup as ModelStepGroup
 import dev.dkk115.coy.model.Told as ModelTold
+import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState as ModelToolState
+import dev.dkk115.coy.model.Trouble
 import dev.dkk115.coy.model.TurnChanges as ModelTurnChanges
 import dev.dkk115.coy.model.UndoTold as ModelUndoTold
 import dev.dkk115.coy.model.UsedUp as ModelUsedUp
+import dev.dkk115.coy.model.Waiting
+import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.WayBack as ModelWayBack
 import dev.dkk115.coy.model.WayOn as ModelWayOn
 import dev.dkk115.coy.model.WaysOn as ModelWaysOn
 import dev.dkk115.coy.model.WentBack as ModelWentBack
+import dev.dkk115.coy.model.Work
 
 // The types of the Rust library in those of the app. Nothing outside this package knows the former, so that a screen can be shown
 // with a state that somebody made up.
@@ -637,6 +639,7 @@ private fun CacheView.toModel() = Cache(
             is CacheKeeps.Refresh -> Cache.Keeps.Refresh(keep.at)
             is CacheKeeps.Summary -> Cache.Keeps.Summary(keep.at)
             CacheKeeps.Ready -> Cache.Keeps.Ready
+            is CacheKeeps.Held -> Cache.Keeps.Held(keep.summary)
             is CacheKeeps.Stopped -> Cache.Keeps.Stopped(keep.why.toModel())
             null -> null
         },
@@ -651,7 +654,74 @@ private fun CacheView.toModel() = Cache(
         },
     again = again,
     refreshed = refreshed.place(),
+    act =
+        when (act) {
+            CacheAct.STOP -> Cache.Act.Stop
+            CacheAct.RESUME -> Cache.Act.Resume
+            null -> null
+        },
 )
+
+internal fun ComputerUpdate.toModel() = ModelComputerUpdate(
+    running = running,
+    stand =
+        when (stand) {
+            UpdateStand.NEWEST -> Stand.Newest
+            UpdateStand.UNCHECKED -> Stand.Unchecked
+            UpdateStand.OFF -> Stand.Off
+            UpdateStand.LOOKING -> Stand.Looking
+            UpdateStand.OFFERED -> Stand.Offered
+            UpdateStand.DOWNLOADING -> Stand.Downloading
+            UpdateStand.INSTALLING -> Stand.Installing
+            UpdateStand.READY -> Stand.Ready
+            UpdateStand.NEEDS_RIGHTS -> Stand.NeedsRights
+            UpdateStand.BY_HAND -> Stand.ByHand
+            UpdateStand.UNPROVEN -> Stand.Unproven
+            UpdateStand.NO_RELEASE -> Stand.NoRelease
+            UpdateStand.UNKNOWN -> Stand.Unknown
+        },
+    version = version,
+    percent = percent?.toInt(),
+    restarts = restarts,
+    waitsFor =
+        when (waitsFor) {
+            UpdateWaitsFor.CORE -> ModelComputerUpdate.WaitsFor.Core
+            UpdateWaitsFor.TASKS -> ModelComputerUpdate.WaitsFor.Tasks
+            UpdateWaitsFor.ANSWER -> ModelComputerUpdate.WaitsFor.Answer
+            UpdateWaitsFor.COMMANDS -> ModelComputerUpdate.WaitsFor.Commands
+            UpdateWaitsFor.KEYS -> ModelComputerUpdate.WaitsFor.Keys
+            UpdateWaitsFor.FILES -> ModelComputerUpdate.WaitsFor.Files
+            null -> null
+        },
+    tasks = tasks.place(),
+    commands = commands.place(),
+    checkedAt = checkedAt,
+    trouble =
+        when (trouble) {
+            UpdateTrouble.OFFLINE -> ModelComputerUpdate.Trouble.Offline
+            UpdateTrouble.NO_ROOM -> ModelComputerUpdate.Trouble.NoRoom
+            UpdateTrouble.REFUSED -> ModelComputerUpdate.Trouble.Refused
+            null -> null
+        },
+    acts =
+        acts.mapTo(LinkedHashSet()) {
+            when (it) {
+                UpdateAct.CHECK -> ModelComputerUpdate.Act.Check
+                UpdateAct.UPDATE -> ModelComputerUpdate.Act.Update
+                UpdateAct.RESTART -> ModelComputerUpdate.Act.Restart
+                UpdateAct.RESTART_NOW -> ModelComputerUpdate.Act.RestartNow
+                UpdateAct.STOP -> ModelComputerUpdate.Act.Stop
+            }
+        },
+)
+
+internal fun ModelComputerUpdate.Act.toCore(): UpdateAct = when (this) {
+    ModelComputerUpdate.Act.Check -> UpdateAct.CHECK
+    ModelComputerUpdate.Act.Update -> UpdateAct.UPDATE
+    ModelComputerUpdate.Act.Restart -> UpdateAct.RESTART
+    ModelComputerUpdate.Act.RestartNow -> UpdateAct.RESTART_NOW
+    ModelComputerUpdate.Act.Stop -> UpdateAct.STOP
+}
 
 private fun CacheStopped.toModel() = when (this) {
     CacheStopped.OFF -> Cache.Stop.Off
