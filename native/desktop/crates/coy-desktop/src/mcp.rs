@@ -1118,14 +1118,11 @@ fn remove_button(name: &'static str, id: usize, app: &AppTheme, cx: &App) -> But
 
 /// A field whose text is dots until the person has it shown.
 fn secret_field(state: &Entity<InputState>, app: &AppTheme) -> Div {
-    div()
-        .w_full()
-        .h(px(32.))
-        .rounded(app.radius_md)
-        .bg(app.bg_base)
-        .border_1()
-        .border_color(app.border)
-        .child(Input::new(state).appearance(false).bordered(false).mask_toggle().h(px(30.)).text_size(app.font_ui))
+    div().w_full().h(widgets::grown(32., app)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(widgets::typed_line(
+        Input::new(state).appearance(false).bordered(false).mask_toggle(),
+        30.,
+        app,
+    ))
 }
 
 impl Render for McpPanel {

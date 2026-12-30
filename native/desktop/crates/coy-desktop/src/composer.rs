@@ -1115,8 +1115,9 @@ impl Composer {
 
     /// The plus sign. In a form it attaches files, and there is nothing else to add; over a conversation its menu has the goal, too.
     fn adder(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let icon = Icon::new(IconName::Plus).size(px(16.)).text_color(app.icon_muted);
-        let button = Button::new("attach").ghost().size(px(28.)).disabled(self.blocked.is_some()).child(icon);
+        // The Kit's button takes more room for itself where the text is larger, and the sign keeps its own.
+        let icon = Icon::new(IconName::Plus).size(px(16.)).flex_none().text_color(app.icon_muted);
+        let button = Button::new("attach").ghost().size(px(28.)).p(px(0.)).flex_none().disabled(self.blocked.is_some()).child(icon);
         if self.in_form {
             let button = button.accessibility_label(t(cx, "Attach files")).tooltip(t(cx, "Attach files"));
             return button.on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))).into_any_element();

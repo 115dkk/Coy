@@ -13,6 +13,7 @@ use super::leads::web_is_open;
 use super::{Line, PageDocument, address, says};
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::widgets;
 
 /// How far from its edge the Kit's field writes.
 const INSET: f32 = 10.;
@@ -31,9 +32,10 @@ impl PageDocument {
             let stands_out = HighlightStyle { color: Some(app.text), ..HighlightStyle::default() };
             let words = StyledText::new(written).with_highlights([(whose, stands_out)]);
             let line = h_flex().absolute().inset_0().px(px(INSET)).overflow_hidden().whitespace_nowrap();
-            line.text_size(app.font_ui).text_color(app.text_muted).child(words)
+            line.text_size(app.font_ui).line_height(app.line_ui).text_color(app.text_muted).child(words)
         });
-        let input = Input::new(&self.field).aria_label(t(cx, "Address")).appearance(false).bordered(false).h(px(26.)).text_size(app.font_ui);
+        let input = Input::new(&self.field).aria_label(t(cx, "Address")).appearance(false).bordered(false);
+        let input = widgets::typed_line(input, 26., app);
         let input = input.when(over.is_some(), |input| input.text_color(transparent_black()));
         // Before what is being typed it would be said of that.
         let insecure = self.url.as_ref().is_some_and(|url| !types && is_open_to_all(url)).then(|| {
@@ -55,7 +57,7 @@ impl PageDocument {
             .id("address")
             .flex_1()
             .min_w(px(48.))
-            .h(px(28.))
+            .h(widgets::grown(28., app))
             .mx(px(4.))
             .rounded(app.radius_md)
             .bg(app.bg_base)

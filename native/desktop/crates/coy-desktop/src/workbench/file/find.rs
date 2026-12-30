@@ -142,8 +142,8 @@ fn current(editor: &EditorState) -> Option<Range<usize>> {
 }
 
 fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
-    let input = Input::new(state).appearance(false).bordered(false).h(px(26.)).px(px(8.)).text_size(app.font_ui);
-    div().flex_1().min_w_0().h(px(28.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(input)
+    let input = widgets::typed_line(Input::new(state).appearance(false).bordered(false).px(px(8.)), 26., app);
+    div().flex_1().min_w_0().h(widgets::grown(28., app)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(input)
 }
 
 impl Render for FindBar {

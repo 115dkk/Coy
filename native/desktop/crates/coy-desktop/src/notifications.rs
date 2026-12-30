@@ -217,13 +217,13 @@ impl NotificationsPanel {
     fn time_field(&self, at: usize, field: &Entity<InputState>, enabled: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let input = Input::new(field).aria_label(t(cx, TIMES[at].1)).disabled(!enabled).appearance(false).bordered(false);
         div()
-            .w(px(72.))
-            .h(px(32.))
+            .w(widgets::grown(72., app))
+            .h(widgets::grown(32., app))
             .rounded(app.radius_md)
             .bg(app.bg_base)
             .border_1()
             .border_color(if self.typed[at] == Typed::NoTime { app.danger } else { app.border })
-            .child(input.h(px(30.)).text_size(app.font_ui))
+            .child(widgets::typed_line(input, 30., app))
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
                     return;

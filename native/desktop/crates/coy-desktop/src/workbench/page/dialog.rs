@@ -139,8 +139,8 @@ impl PageDocument {
                 plate.child(div().id("message").min_h_0().overflow_y_scroll().text_color(app.text_soft).child(dialog.message.clone()))
             })
             .children(field.as_ref().map(|field| {
-                let input = Input::new(field).appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui);
-                div().flex_none().w_full().h(px(32.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(input)
+                let input = widgets::typed_line(Input::new(field).appearance(false).bordered(false), 30., app);
+                div().flex_none().w_full().h(widgets::grown(32., app)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(input)
             }))
             .child(h_flex().flex_none().justify_end().gap(px(8.)).children(no).child(button("yes", t(cx, "OK"), Look::Primary, true).track_focus(yes)));
         let over = v_flex().id("over-the-page").absolute().inset_0().items_center().px(px(16.)).py(px(24.)).bg(app.scrim).occlude();

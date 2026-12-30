@@ -18,6 +18,7 @@ use super::super::side::small_button;
 use super::TerminalDocument;
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::widgets;
 
 /// How many matches are counted, the newest.
 const MOST: usize = 10_000;
@@ -347,7 +348,7 @@ impl Render for FindBar {
             let button = small_button(id, icon, t(cx, label), true, &app);
             button.on_click(cx.listener(move |_, _, _, cx| cx.emit(wants.clone())))
         };
-        let field = Input::new(&self.input).appearance(false).bordered(false).h(px(28.)).text_size(app.font_ui);
+        let field = widgets::typed_line(Input::new(&self.input).appearance(false).bordered(false), 28., &app);
         let words = says.map(|(words, none)| {
             let ink = if none { app.danger } else { app.text_muted };
             div().flex_none().px(px(4.)).whitespace_nowrap().text_size(app.font_meta).text_color(ink).child(words)
