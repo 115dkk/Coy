@@ -91,6 +91,10 @@ pub struct CacheKeep {
     pub most: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<CacheKeepStopped>,
+    /// Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that
+    /// a client knows that this core can stop it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<bool>,
 }
 
 /// Until when the provider holds a conversation's prompt cache. Times are milliseconds since the Unix epoch.

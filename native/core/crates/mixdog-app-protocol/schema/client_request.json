@@ -15746,6 +15746,27 @@
       },
       "type": "object"
     },
+    "ThreadSetCacheKeepParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setCacheKeep`.",
+      "properties": {
+        "keep": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keep",
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadSetCwdParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setCwd`.",
@@ -17087,7 +17108,8 @@
     "UpdaterAction": {
       "enum": [
         "check",
-        "install"
+        "install",
+        "stop"
       ],
       "type": "string"
     },
@@ -20459,6 +20481,29 @@
         },
         "params": {
           "$ref": "#/definitions/ThreadSetToolModeParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Stops or resumes the renewal of one conversation's prompt cache.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "thread/setCacheKeep"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ThreadSetCacheKeepParams"
         }
       },
       "required": [
@@ -26633,7 +26678,7 @@
       "type": "object"
     },
     {
-      "description": "Desktop updater check/install from any client; the core forwards `host/update/command`.",
+      "description": "Desktop updater check/install/stop from any client; the core forwards `host/update/command`.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

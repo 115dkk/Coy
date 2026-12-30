@@ -481,7 +481,7 @@ impl Render for LayersPanel {
         if let Some(editor) = &self.editor {
             return page.child(self.editor_head(editor, &app, cx)).children(error).child(self.editor(editor, &app, cx));
         }
-        let about = t(cx, settings_words::YOUR_OWN_TEXT_FOR_THE_MODEL_AFTER);
+        let about = t(cx, settings_words::A_NEW_CONVERSATION_TAKES_A_CHANGE_AT_ONCE);
         let connected = self.core.is_some();
         let add = widgets::action("add-layer", t(cx, "Add model instruction"), Look::Primary, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))));
@@ -542,7 +542,7 @@ mod tests {
             "Instruction content",
             "Enter instructions to apply to this model.",
             "No instructions added yet.",
-            "Your own text for the model, after the one Coy ships. A new conversation takes a change at once, an open one when it is compacted or changes its model.",
+            "A new conversation takes a change at once, an open one when it is compacted or changes its model.",
             "Own text",
             "Choose a skill",
             "Filter skills",

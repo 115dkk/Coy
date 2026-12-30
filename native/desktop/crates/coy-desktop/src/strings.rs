@@ -199,7 +199,7 @@ pub(crate) mod tests {
         use crate::{account, import_gate, import_view, onboarding};
         let refusals = import_gate::REFUSAL_CODES.iter().map(|code| import_gate::refusal_copy(code)).flat_map(|copy| [copy.title, copy.advice]);
         let memory = ["compatible: PostgreSQL 16", "omitted: none"].map(|line| import_view::memory_line(line).0);
-        let steps = onboarding::STEPS.iter().flat_map(|step| [step.label(), step.title(), step.subtitle()]);
+        let steps = onboarding::STEPS.iter().flat_map(|step| [step.label(), step.title()].into_iter().chain(step.subtitle()));
         let texts: Vec<&str> = refusals.chain(import_view::COMES_OVER).chain(memory).chain(steps).chain([account::NOT_STARTED]).collect();
         let strings = Strings::new(Locale::Ko);
         let english: Vec<_> = texts.into_iter().filter(|text| strings.t(text) == *text).collect();

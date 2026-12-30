@@ -176,7 +176,7 @@ pub fn row_with(
         .child(h_flex().flex_none().gap(px(8.)).justify_end().children(actions))
 }
 
-/// A setting (`.mixdog-settings__row`): its title with a line of help on the left, its control on the right.
+/// A setting (`.mixdog-settings__row`): its title with a line of help on the left, its control on the right. An empty help is none.
 pub fn setting(title: SharedString, help: Option<SharedString>, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
     h_flex()
         .w_full()
@@ -190,14 +190,14 @@ pub fn setting(title: SharedString, help: Option<SharedString>, control: impl In
                 .flex_1()
                 .gap(px(4.))
                 .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title))
-                .children(help.map(|help| muted(help, app))),
+                .children(help.filter(|help| !help.is_empty()).map(|help| muted(help, app))),
         )
         .child(div().flex_none().child(control))
         .into_any_element()
 }
 
 /// A [`setting`] whose control goes under its title where the page is too narrow for both.
-pub fn wrapping_setting(title: SharedString, help: SharedString, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
+pub fn wrapping_setting(title: SharedString, help: impl Into<Option<SharedString>>, control: impl IntoElement, last: bool, app: &AppTheme) -> AnyElement {
     let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(title);
     h_flex()
         .w_full()
@@ -206,7 +206,7 @@ pub fn wrapping_setting(title: SharedString, help: SharedString, control: impl I
         .gap_x(px(24.))
         .gap_y(px(8.))
         .when(!last, |row| row.border_b_1().border_color(app.border_muted))
-        .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title).child(muted(help, app)))
+        .child(v_flex().flex_1().min_w(px(220.)).gap(px(4.)).child(title).children(help.into().filter(|help| !help.is_empty()).map(|help| muted(help, app))))
         .child(div().flex_none().max_w_full().child(control))
         .into_any_element()
 }

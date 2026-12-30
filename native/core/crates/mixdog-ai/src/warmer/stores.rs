@@ -157,6 +157,7 @@ struct TouchState {
     entries: Vec<(String, Value)>,
     /// How often each session's entry was refreshed, over the session's whole life: a person is told of it.
     refreshed: Vec<(String, u32)>,
+    held: Map<String, Value>,
 }
 
 /// How long what a session last sent is kept: past every lifetime a provider names, the entry is gone for its age alone.
@@ -209,6 +210,11 @@ impl TouchStore {
                 state.entries.push((id.clone(), entry.clone()));
             }
         }
+        for (id, at) in entries(stored.as_ref(), "held") {
+            if !id.is_empty() && at.as_f64().is_some_and(|at| at >= 0.0) {
+                state.held.insert(id.clone(), at.clone());
+            }
+        }
         for (id, count) in entries(stored.as_ref(), "refreshed") {
             if let Some(count) = count.as_u64().filter(|count| *count > 0) {
                 state.refreshed.push((id.clone(), u32::try_from(count).unwrap_or(u32::MAX)));
@@ -231,6 +237,9 @@ impl TouchStore {
         if !state.entries.is_empty() {
             doc["entries"] = Value::Object(state.entries.iter().cloned().collect());
         }
+        if !state.held.is_empty() {
+            doc["held"] = Value::Object(state.held.clone());
+        }
         if !state.refreshed.is_empty() {
             doc["refreshed"] = Value::Object(state.refreshed.iter().map(|(id, count)| (id.clone(), json!(count))).collect());
         }
@@ -238,9 +247,8 @@ impl TouchStore {
     }
 
     fn changed(&self, mut state: MutexGuard<'_, TouchState>) {
-        let doc = self.snapshot(&mut state);
-        drop(state);
-        self.writer.write(doc);
+        // Enqueue under the lock: a concurrent touch must not write an older snapshot over a stop.
+        self.writer.write(self.snapshot(&mut state));
     }
 
     /// The session's last confirmed touch.
@@ -310,6 +318,24 @@ impl TouchStore {
             Some((_, count)) => *count = count.saturating_add(1),
             None => state.refreshed.push((session_id.to_owned(), 1)),
         }
+    }
+
+    pub fn held(&self, session_id: &str) -> bool {
+        lock(&self.state).held.contains_key(session_id)
+    }
+
+    pub(super) fn set_held(&self, session_id: &str, held: bool) -> bool {
+        let mut state = lock(&self.state);
+        if session_id.is_empty() || state.held.contains_key(session_id) == held {
+            return false;
+        }
+        if held {
+            state.held.insert(session_id.to_owned(), number((self.now)()));
+        } else {
+            state.held.shift_remove(session_id);
+        }
+        self.changed(state);
+        true
     }
 
     /// The session is deleted.

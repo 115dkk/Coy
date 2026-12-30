@@ -429,7 +429,7 @@ impl Render for AutoModePanel {
                 this.unfolded = Some(!open);
                 cx.notify();
             }));
-        let about = t(cx, settings_words::A_MODEL_OF_YOUR_CHOICE_READS_EACH);
+        let about = t(cx, settings_words::EACH_CHECK_IS_ONE_MORE_REQUEST_TO_THE);
         let switch = widgets::setting(t(cx, settings_words::AUTO_MODE), Some(about), switch, true, &app);
         let page = v_flex()
             .w_full()
@@ -449,7 +449,7 @@ impl Render for AutoModePanel {
         let stages = widgets::setting(t(cx, settings_words::HOW_CALLS_ARE_JUDGED), Some(t(cx, help)), self.either(stages, &app, cx), true, &app);
         let first = two.then(|| {
             let rows = self.first_judge(&app, cx);
-            let help = t(cx, settings_words::IT_ANSWERS_ONE_QUESTION_AND_ITS_PROVIDER);
+            let help = t(cx, settings_words::ITS_PROVIDER_RECEIVES_THE_CALL_S_ARGUMENTS);
             self.group(t(cx, settings_words::FIRST_JUDGE), Some(help), CRITERIA..CRITERIA + 1, rows, &app, cx)
         });
         let blocks = self.saved.blocks_on_failure();

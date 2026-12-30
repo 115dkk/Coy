@@ -226,7 +226,7 @@ class ReturnTest {
         press("Pause")
         until("the call") { "goal a PAUSE" in core.asked }
         press("End goal")
-        assertTrue("it is asked first", core.asked.none { it == "goal a END" } && shows("What was done so far stays."))
+        assertTrue("it is asked first", core.asked.none { it == "goal a END" } && shows("this conversation has no goal any more."))
         rule.onAllNodes(hasText("End goal")).onLast().performClick()
         until("the call") { "goal a END" in core.asked }
     }

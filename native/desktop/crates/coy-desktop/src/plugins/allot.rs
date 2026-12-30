@@ -321,7 +321,7 @@ impl PluginsPanel {
 const NOT_ALLOTTED: &str = "The plugins could not be allotted.";
 const LOOKING: &str = "Looking at the plugins and the roles of the agents…";
 const PATIENCE: &str = "This can take longer than a minute. It goes on while you are on another page.";
-const ABOUT: &str = "This is a proposal from what each plugin does and the roles of the agents. Once you apply it, it holds for new conversations.";
+const ABOUT: &str = "Once you apply it, it holds for new conversations.";
 const DECIDED_ANEW: &str = "Plugins or agents have changed in the meantime, so the plugins were allotted anew. This holds now:";
 
 #[cfg(test)]

@@ -1432,6 +1432,7 @@ impl super::quota_resume_host::QuotaUsage for NoUsage {
 }
 
 mod approvals;
+mod cache_hold;
 mod call_states;
 mod clear_and_attach;
 mod compaction_records;

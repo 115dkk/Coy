@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn a_line_says_in_korean_how_it_stands() {
         let rests = |more: Value| korean(more, Now::Rests, None);
-        assert_eq!(rests(json!({})), "아직 실행된 적이 없습니다");
+        assert_eq!(rests(json!({})), "실행 기록 없음");
         assert_eq!(korean(json!({}), Now::Runs, None), "실행 중");
         assert_eq!(korean(json!({}), Now::Asks, None), "에이전트가 질문하여 답을 기다리는 중입니다. 답하기 전에는 다시 실행되지 않습니다.");
         assert_eq!(rests(json!({ "lastSuccessAt": "2026-12-25T00:00:40Z" })), "마지막 실행: 오늘 오전 9:00");

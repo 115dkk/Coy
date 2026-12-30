@@ -80,7 +80,7 @@ fn one_line(text: &str) -> String {
 impl CommandRulesPanel {
     pub(super) fn trial(&self, window: &Window, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Try a command"));
-        let about = widgets::muted(t(cx, "Paste a line to see what both lists make of it. Nothing is run."), app);
+        let about = widgets::muted(t(cx, "Nothing is run."), app);
         let field = text_field("tried-line", &self.line, t(cx, "Try a command"), window, app, cx).code_font(cx);
         let answer = self.judged.line.as_ref().map(|check| self.answer(check, app, cx));
         v_flex()

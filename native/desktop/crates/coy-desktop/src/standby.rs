@@ -63,7 +63,7 @@ const WAYS: [(WhenClosed, &str, &str); 2] = [
 const TITLE: &str = "What closing the window does";
 const LATER: &str = "You can change this in Settings, General.";
 const NO_TRAY: &str = "This desktop shows no tray icons, so Coy quits when you close the window.";
-const AT_SIGN_IN: (&str, &str) = ("Start in the tray at sign-in", "When you sign in to the computer, Coy starts without a window and waits in the tray.");
+const AT_SIGN_IN: &str = "Start in the tray at sign-in";
 
 #[derive(Default)]
 struct Standby {
@@ -357,10 +357,7 @@ pub fn group(app: &AppTheme, cx: &App) -> Option<Div> {
     };
     let sign_in = Switch::new("at-sign-in").checked(standby.at_sign_in).disabled(!standby.can && !standby.at_sign_in);
     let sign_in = sign_in.on_click(|on: &bool, _, cx| start_at_sign_in(*on, cx));
-    let rows = vec![
-        widgets::wrapping_setting(t(cx, TITLE), about, buttons, false, app),
-        widgets::setting(t(cx, AT_SIGN_IN.0), Some(t(cx, AT_SIGN_IN.1)), sign_in, true, app),
-    ];
+    let rows = vec![widgets::wrapping_setting(t(cx, TITLE), about, buttons, false, app), widgets::setting(t(cx, AT_SIGN_IN), None, sign_in, true, app)];
     let error = standby.error.clone();
     let error = error.map(|error| widgets::error_notice(t(cx, "Could not change what starts at sign-in. Try again."), Some(error), app));
     Some(v_flex().w_full().gap(px(8.)).children(error).child(widgets::group(t(cx, "Window and tray"), None, rows, app)))
@@ -387,7 +384,7 @@ mod tests {
     #[test]
     fn what_it_says_is_in_the_catalogs() {
         let of_ways = WAYS.iter().flat_map(|(_, name, about)| [*name, *about]);
-        let words = of_ways.chain([OPEN, TITLE, LATER, NO_TRAY, AT_SIGN_IN.0, AT_SIGN_IN.1]);
+        let words = of_ways.chain([OPEN, TITLE, LATER, NO_TRAY, AT_SIGN_IN]);
         assert_eq!(crate::strings::tests::untranslated(words), Vec::<String>::new());
     }
 }

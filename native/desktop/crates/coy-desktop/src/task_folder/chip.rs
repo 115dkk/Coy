@@ -57,7 +57,7 @@ impl FolderChip {
 
     fn content(&self, own: &Own, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let folder = std::path::PathBuf::from(&own.folder);
-        let about = t(cx, "This task works in a folder of its own. Its files, changes, search and terminals are those of that folder.");
+        let about = t(cx, "This task works in a folder of its own.");
         let from = own.from.as_ref().map(|from| widgets::muted(t_with(cx, "Branched from {{base}}", &[("base", Arg::Str(from))]), app));
         let path = div().w_full().text_size(app.font_code).line_height(app.line_meta).code_font(cx).text_color(app.text_muted).child(own.folder.clone());
         let changes = widgets::button("folder-changes", t(cx, "Show changes"), Look::Plain, true, app)

@@ -1447,7 +1447,7 @@ impl ChangesView {
                 .item(item(
                     "Revert the commit…",
                     free && of_branch,
-                    ask("Revert the commit?", "A new commit undoes its changes. The commit itself stays in the history.", "Revert", Act::Revert(reverted)),
+                    ask("Revert the commit?", "A new commit undoes its changes.", "Revert", Act::Revert(reverted)),
                 ))
                 .item(item(
                     "Cherry-pick commit…",
@@ -1472,7 +1472,7 @@ impl ChangesView {
             Known::None => {
                 let make = widgets::button("make-repository", t(cx, "Make a repository"), Look::Primary, self.doing.is_none(), app);
                 let make = make.on_click(cx.listener(|this, _, window, cx| this.act(Act::Init, window, cx)));
-                (t(cx, "This folder is not a Git repository. With one, Git keeps earlier versions of the files here."), Some(make.into_any_element()))
+                (t(cx, "This folder is not a Git repository."), Some(make.into_any_element()))
             }
             Known::Failed(trouble) => (trouble.words(cx), None),
         };
@@ -1588,7 +1588,7 @@ mod tests {
             "New branch from here…",
             "Revert the commit…",
             "Revert the commit?",
-            "A new commit undoes its changes. The commit itself stays in the history.",
+            "A new commit undoes its changes.",
             "Revert",
             "Cherry-pick commit…",
             "Cherry-pick the commit?",

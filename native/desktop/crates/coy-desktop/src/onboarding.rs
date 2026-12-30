@@ -31,13 +31,12 @@ impl Step {
         }
     }
 
-    /// Mixdog's subtitles, except two: its first step did not say that nothing has to be filled in, and its appearance step named a
-    /// picture skin, which Coy does not have.
-    pub fn subtitle(self) -> &'static str {
+    /// What the title leaves open.
+    pub fn subtitle(self) -> Option<&'static str> {
         match self {
-            Step::Profile => "What Coy calls you, your development experience and the language of the answers. You can leave it as it is.",
-            Step::Appearance => "Follow your system, or choose dark or light. You can change it later in Settings.",
-            Step::Providers => "Sign in with API keys or OAuth. Local models are set up through chat.",
+            Step::Profile => Some("What Coy calls you, your development experience and the language of the answers."),
+            Step::Appearance => None,
+            Step::Providers => Some("Sign in with API keys or OAuth. Local models are set up through chat."),
         }
     }
 }

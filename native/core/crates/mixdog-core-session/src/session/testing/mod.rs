@@ -161,6 +161,7 @@ pub struct TestCompaction {
     pub gone: Mutex<Option<Arc<GoneAnswer>>>,
     /// What the host says of the thread's prompt cache for the header it is asked about.
     pub cache: Mutex<Option<CacheOf>>,
+    pub renewals: Mutex<Vec<(ThreadId, Option<bool>)>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
@@ -237,6 +238,15 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
     }
     fn idle_prep_at(&self, _: &ThreadId, _: &mixdog_store::schema::record::Header) -> Option<f64> {
         *lock(&self.idle_at)
+    }
+    async fn cache_keep(
+        &self,
+        thread: &ThreadId,
+        header: &mixdog_store::schema::record::Header,
+        keep: Option<bool>,
+    ) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        lock(&self.renewals).push((thread.clone(), keep));
+        self.cache_shown(thread, header)
     }
     fn cache_shown(&self, _: &ThreadId, header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
         (*lock(&self.cache)).map(|of| of(header))

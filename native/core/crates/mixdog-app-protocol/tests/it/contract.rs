@@ -1039,6 +1039,30 @@ fn command_rules_are_checked_with_the_unsaved_section() {
     assert!(decode(json!({ "rules": {} })).is_err());
 }
 
+#[test]
+fn cache_renewal_is_one_threads_mutation_on_every_device() {
+    use mixdog_app_protocol::common::{OpScope, Origin, SerializationScope};
+    let decode = |params: Value| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: "thread/setCacheKeep".into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    let params = json!({"threadId":"t", "opId":"o", "keep":false});
+    let request = decode(params.clone()).unwrap();
+    assert_eq!(request.spec().origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+    assert_eq!(request.serialization_scope(), Some(SerializationScope::Thread { thread_id: "t".into() }));
+    assert_eq!(request.op().unwrap().0, OpScope::Thread("t".into()));
+    for key in ["threadId", "opId", "keep"] {
+        let mut missing = params.clone();
+        missing.as_object_mut().unwrap().shift_remove(key);
+        assert!(decode(missing).is_err());
+    }
+}
+
 /// A phone does with ultracode what the desktop does: the switch, and a run's list, script and stop.
 #[test]
 fn a_phone_may_turn_ultracode_and_read_and_stop_its_runs() {

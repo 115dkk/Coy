@@ -124,6 +124,8 @@ pub struct CoreInfo {
     pub folders: bool,
     /// Its files can be fetched.
     pub downloads: bool,
+    #[uniffi(default = None)]
+    pub computer_update: Option<crate::ComputerUpdate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -462,6 +464,8 @@ pub struct CacheView {
     /// The provider names no lifetime.
     pub open: bool,
     pub keeps: Option<CacheKeeps>,
+    /// Hide this once `ends_at` has passed.
+    pub act: Option<CacheAct>,
     /// Once the cache is gone, even if that happens without another update.
     pub next: Option<CacheNext>,
     /// Tokens sent anew on a miss, as written, where there is enough to save.
@@ -484,7 +488,14 @@ pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
+    Held { summary: bool },
     Stopped { why: CacheStopped },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheAct {
+    Stop,
+    Resume,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -509,7 +520,7 @@ pub enum CacheNext {
 
 impl CacheView {
     fn of(state: &core::ConversationState) -> Option<Self> {
-        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, Keeps, Next, WORTH_TOKENS};
+        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS};
         let cache = Cache::of(state.cache.as_ref()?);
         let used = state.context.as_ref().map_or(0, |context| context.used.used);
         let gone = cache.gone.map(|why| match why {
@@ -532,7 +543,12 @@ impl CacheView {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
             Keeps::Ready => CacheKeeps::Ready,
+            Keeps::Held { summary } => CacheKeeps::Held { summary },
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
+        });
+        let act = cache.renewal().map(|act| match act {
+            KeepAct::Stop => CacheAct::Stop,
+            KeepAct::Resume => CacheAct::Resume,
         });
         let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
         let next = next.map(|next| match next {
@@ -543,7 +559,7 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, next, again, refreshed: cache.refreshed })
+        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, act, next, again, refreshed: cache.refreshed })
     }
 }
 
@@ -1160,7 +1176,7 @@ impl From<core::LinkState> for LinkState {
 
 impl From<core::CoreInfo> for CoreInfo {
     fn from(info: core::CoreInfo) -> Self {
-        let core::CoreInfo { version, system, can, connected_from } = info;
+        let core::CoreInfo { version, system, can, connected_from, computer_update } = info;
         let connected_from = match connected_from {
             core::ConnectedFrom::Home => ConnectedFrom::Home,
             core::ConnectedFrom::Outside => ConnectedFrom::Outside,
@@ -1169,7 +1185,7 @@ impl From<core::CoreInfo> for CoreInfo {
             core::ConnectedFrom::Hotspot => ConnectedFrom::Hotspot,
         };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
-        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
+        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads, computer_update: computer_update.map(Into::into) }
     }
 }
 

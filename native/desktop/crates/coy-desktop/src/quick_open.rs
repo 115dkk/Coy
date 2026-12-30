@@ -524,7 +524,7 @@ impl Render for QuickOpen {
         let room = window.viewport_size().height.as_f32() - 64. - 44. - 32. - 40.;
         let list =
             v_flex().id("quick-list").role(Role::ListBox).aria_label(t(cx, "Search results")).w_full().p(px(4.)).max_h(px(room.clamp(3. * LINE, SEEN * LINE)));
-        let hint = t(cx, "Enter opens, Ctrl+Enter opens beside and keeps this list.");
+        let hint = t(cx, "Ctrl+Enter opens beside.");
         let away = self.away.clone().map(|words| {
             let mark = Icon::new(IconName::TriangleAlert).size(px(14.)).flex_none().text_color(app.warning);
             let line = h_flex().w_full().flex_none().gap(px(8.)).px(px(14.)).py(px(7.)).bg(app.warning_wash).text_size(app.font_meta);

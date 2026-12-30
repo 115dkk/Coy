@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.ui.conversation.Field
 import dev.dkk115.coy.ui.parts.Act
@@ -42,6 +43,8 @@ data class ComputerFacts(
     /** Another code has to be read before it is there again. */
     val mustPair: Boolean = false,
     val from: From = From.Home,
+    /** Its versions; null where it tells nothing of them. */
+    val updating: ComputerUpdating? = null,
 )
 
 data class ComputerActions(
@@ -52,6 +55,7 @@ data class ComputerActions(
     /** What is set on the computer itself. */
     val settings: () -> Unit = {},
     val files: () -> Unit = {},
+    val update: (ComputerUpdate.Act) -> Unit = {},
     val remove: () -> Unit = {},
 )
 
@@ -98,6 +102,7 @@ fun ComputerScreen(facts: ComputerFacts, name: TextFieldState, actions: Computer
                 text(R.string.first_connected).takeIf { facts.firstConnected != null } to facts.firstConnected,
             )
         Lines(*lines.mapNotNull { (name, value) -> name?.let { @Composable { Line(it, under = value) } } }.toTypedArray())
+        facts.updating?.let { ComputerUpdateGroup(it, actions.update) }
         Lines(
             {
                 val some = listOf(R.string.auto_mode, R.string.command_permissions, R.string.agents).map { text(it) } + "MCP"

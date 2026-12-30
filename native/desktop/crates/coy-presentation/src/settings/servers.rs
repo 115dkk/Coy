@@ -61,18 +61,11 @@ impl Kind {
         }
     }
 
-    pub fn about(self) -> &'static str {
+    /// What of such a server the core keeps by name: the field and its title.
+    pub fn pairs(self) -> (&'static str, &'static str) {
         match self {
-            Kind::Command => words::AN_MCP_SERVER_THAT_RUNS_ON_THIS,
-            Kind::Address => words::A_REMOTE_MCP_SERVER_IF_IT_NEEDS,
-        }
-    }
-
-    /// What of such a server the core keeps by name: the field, its title and what it is.
-    pub fn pairs(self) -> (&'static str, &'static str, &'static str) {
-        match self {
-            Kind::Command => ("env", "Environment", "Environment variables passed to the server."),
-            Kind::Address => ("headers", "Headers", "HTTP request headers."),
+            Kind::Command => ("env", "Environment"),
+            Kind::Address => ("headers", "Headers"),
         }
     }
 }

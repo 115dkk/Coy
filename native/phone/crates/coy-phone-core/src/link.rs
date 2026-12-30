@@ -1,3 +1,4 @@
+use coy_presentation::computer_update::ComputerUpdate;
 use mixdog_app_protocol::v1::{CapabilityState, InitializeResponse};
 use mixdog_app_protocol::v2::reach::ReachWayKind;
 use mixdog_app_server_client::{ClientError, ConnectionStatus, DialFailure};
@@ -106,6 +107,8 @@ pub struct CoreInfo {
     /// The system it runs on, in the core's words (`windows`, `linux`).
     pub system: String,
     pub can: Abilities,
+    /// The latest report from the desktop, if one is running and reports its updates.
+    pub computer_update: Option<ComputerUpdate>,
 }
 
 /// What a core has beyond its sessions.
@@ -127,7 +130,7 @@ pub struct Abilities {
 
 impl Default for CoreInfo {
     fn default() -> Self {
-        Self { version: String::new(), system: String::new(), connected_from: ConnectedFrom::Home, can: Abilities::default() }
+        Self { version: String::new(), system: String::new(), connected_from: ConnectedFrom::Home, can: Abilities::default(), computer_update: None }
     }
 }
 
@@ -137,6 +140,7 @@ impl From<&InitializeResponse> for CoreInfo {
         let can = &answer.capabilities;
         Self {
             connected_from: ConnectedFrom::Home,
+            computer_update: None,
             version: answer.server_version.clone(),
             system: answer.platform_os.clone(),
             can: Abilities {

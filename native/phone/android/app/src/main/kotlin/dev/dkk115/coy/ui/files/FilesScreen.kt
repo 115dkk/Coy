@@ -203,6 +203,5 @@ private fun Nothing(shown: FilesShown) {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         if (!shown.known) return@Column
         Text(text(R.string.files_none), style = Type.title, textAlign = TextAlign.Center)
-        Text(text(R.string.files_none_how), color = Coy.colors.muted, style = Type.body.breaking, textAlign = TextAlign.Center)
     }
 }

@@ -223,6 +223,7 @@
       "window",
       "window.lastItems"
     ],
+    "thread/setCacheKeep": ["keep", "opId", "threadId"],
     "thread/setOutputStyle": ["opId", "value"],
     "thread/setUltracode": ["on", "opId", "threadId"],
     "thread/startingContext": ["cwd", "model", "provider", "ultracode"],
@@ -322,6 +323,7 @@
     ],
     "ultracode/list": ["threadId"],
     "ultracode/stop": ["opId", "runId"],
+    "update/desktop/command": ["action", "confirmed", "opId"],
     "usage/getUsageDashboard": ["options", "options.refresh", "options.refreshProviders", "options.refreshSetup"]
   },
   "optionalFields": {

@@ -425,7 +425,7 @@ impl FolderChoice {
                 list.child(v_flex().w_full().gap(px(8.)).pl(px(33.)).pr(px(9.)).py(px(6.)).child(words).children(changes.map(|button| h_flex().child(button))))
             }
             footing => {
-                let about = t(cx, "On a new branch. The files of other tasks stay as they are.");
+                let about = t(cx, "On a new branch.");
                 let details = match (footing, &self.branch) {
                     (_, Some(branch)) if own => {
                         let words = t_with(cx, "It goes on with the branch {{branch}}.", &[("branch", Arg::Str(branch))]);

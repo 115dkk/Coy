@@ -301,7 +301,7 @@ impl Setup {
         let (label, does, note): (_, Option<Does>, _) = match why {
             Refusal::NoGh if installs && cfg!(windows) => ("Install GitHub CLI", Some(Setup::install), Some("Windows installs it with winget.")),
             Refusal::NoGh if installs => ("Install GitHub CLI", Some(Setup::install), Some("Homebrew installs it.")),
-            Refusal::NoGh => ("Get GitHub CLI", None, Some("As soon as it is installed, the list comes by itself.")),
+            Refusal::NoGh => ("Get GitHub CLI", None, None),
             Refusal::SignIn => ("Sign in with GitHub", Some(Setup::sign_in), None),
             Refusal::Off { fixed: false } => ("Turn on", Some(Setup::switch_on), None),
             _ => ("", None, None),

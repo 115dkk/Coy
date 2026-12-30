@@ -3,6 +3,10 @@
 //! that lie here. Where all accounts of the computer share Coy, [`setup`] has a downloaded version put in.
 
 pub mod panel;
+mod report;
+pub use report::report;
+#[cfg(any(test, feature = "updates-trial"))]
+pub(crate) mod scene;
 pub mod setup;
 pub mod start;
 pub mod state;
@@ -98,9 +102,9 @@ impl Updates {
             _hears: Task::ready(()),
         };
         #[cfg(feature = "updates-trial")]
-        if let Some(scene) = trial::scene(&updates.seen) {
-            updates.seen = scene;
-            updates._hears = trial::follow(cx);
+        if let Some(scene) = trial::scene() {
+            updates.seen = scene::read(&updates.seen, &scene);
+            updates._hears = trial::follow(scene, cx);
             return updates;
         }
         // The check of a release asks nobody.

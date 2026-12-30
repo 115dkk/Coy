@@ -46,6 +46,8 @@ data class Cache(
     val again: String? = null,
     /** How often Coy has refreshed it in this conversation. */
     val refreshed: Int = 0,
+    /** Null where nothing is to be stopped, and from a computer that cannot do it. */
+    val act: Act? = null,
 ) {
     enum class Gone { Expired, Rewritten, Provider, Model, Account }
 
@@ -57,7 +59,13 @@ data class Cache(
         data class Summary(override val at: Long) : Keeps
         data object Ready : Keeps
         data class Stopped(val why: Stop) : Keeps
+
+        /** The person has stopped it for this conversation. [summary]: a summary was to be written before the end. */
+        data class Held(val summary: Boolean) : Keeps
     }
+
+    /** What a person can do about it while the cache is there. */
+    enum class Act { Stop, Resume }
 
     enum class Stop { Off, Provider, Most, Quota, Late, Missed, Failed }
 

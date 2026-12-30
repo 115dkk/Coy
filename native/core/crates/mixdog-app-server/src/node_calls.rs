@@ -3,7 +3,7 @@
 //! each its own method. These are the methods the protocol table documents as "Today's session configure action" / "session read
 //! action" (`mixdog-app-protocol/src/methods.rs`), and the
 //! methods Node reached through an action the table names differently.
-const CONFIGURE_ACTIONS: [&str; 195] = [
+const CONFIGURE_ACTIONS: [&str; 196] = [
     "thread/rememberPromptHistory",
     "thread/restoreNewerTranscript",
     "thread/restoreOlderTranscript",
@@ -15,6 +15,7 @@ const CONFIGURE_ACTIONS: [&str; 195] = [
     "thread/setCwd",
     "thread/setEffort",
     "thread/setToolMode",
+    "thread/setCacheKeep",
     "thread/setUltracode",
     "thread/setWorkflow",
     "thread/setOrchestrationMode",

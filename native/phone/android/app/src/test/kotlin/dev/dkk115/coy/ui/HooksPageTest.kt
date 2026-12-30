@@ -546,7 +546,7 @@ class HooksPageTest {
     fun `a conversation asks about the hooks of its folder, and all of them are read before the answer`() {
         talk()
         assertEquals("watch hooks ${HookTarget.Card(Here.Session("a"))}", core.asked.last { it.startsWith("watch hooks Card") })
-        assertTrue(shows(ASKS) && shows("This folder has 3 hooks. Hooks are programs that run on the computer"))
+        assertTrue(shows(ASKS) && shows("This folder has 3 hooks."))
         assertTrue("the first two", shows("audit.sh") && shows("save.sh") && !shows("begin.sh"))
         assertFalse(shows("./scripts/audit.sh"))
         pause()

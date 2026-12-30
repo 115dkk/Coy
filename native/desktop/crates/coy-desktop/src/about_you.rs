@@ -336,7 +336,7 @@ impl Render for AboutYou {
         let rows = vec![
             widgets::wrapping_setting(
                 t(cx, settings_words::PROFILE_TITLE),
-                t(cx, settings_words::HOW_YOU_ARE_ADDRESSED),
+                None,
                 div().w(px(240.)).max_w_full().child(widgets::field(&self.name, &app)),
                 false,
                 &app,
@@ -344,14 +344,14 @@ impl Render for AboutYou {
             widgets::wrapping_setting(t(cx, EXPERIENCE), t(cx, EXPERIENCE_HELP), select(|lists| &lists.level, EXPERIENCE, WIDE, cx), false, &app),
             widgets::wrapping_setting(
                 t(cx, settings_words::RESPONSE_LANGUAGE),
-                t(cx, settings_words::EVERY_REPLY_FOLLOWS_THIS_LANGUAGE),
+                None,
                 select(|lists| &lists.language, settings_words::RESPONSE_LANGUAGE, 240., cx),
                 false,
                 &app,
             ),
             widgets::wrapping_setting(
                 t(cx, settings_words::OUTPUT_STYLE),
-                t(cx, settings_words::HOW_MUCH_AN_ANSWER_SAYS_AND_HOW),
+                None,
                 select(|lists| &lists.style, settings_words::OUTPUT_STYLE, WIDE, cx),
                 true,
                 &app,

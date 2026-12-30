@@ -421,3 +421,113 @@ async fn the_chains_follow_a_changed_setting() {
     assert_eq!(rig.sent(), [48.0, 98.0]);
     assert_eq!(rig.warmer.touches.get("s").map(|touch| touch.refreshes), Some(2));
 }
+
+#[tokio::test]
+async fn a_stop_survives_a_restart_and_the_end_of_the_entry_but_not_deletion() {
+    let rig = rig(PromptCache::default(), 19).await;
+    rig.arm();
+    rig.warmer.set_keep("s", false).await;
+    rig.warmer.set_keep("s", false).await;
+    assert!(rig.warmer.chain_state("s").is_none());
+    assert_eq!(rig.warmer.touches.get("s").unwrap().touch_at, START);
+    rig.to(55.0).await;
+    assert!(rig.sent().is_empty());
+    rig.warmer.touches.flush().await;
+    let next = Rig { warmer: warmer(&rig.world, rig.dir.path(), &rig.policy).await, ..rig };
+    assert!(next.warmer.touches.held("s"));
+    assert_eq!(next.warmer.rearm_after_restart().await, 0);
+    next.to(61.0).await;
+    assert!(next.sent().is_empty());
+    next.warmer.set_keep("s", true).await;
+    assert!(!next.warmer.touches.held("s"));
+    assert!(next.warmer.chain_state("s").is_none());
+    next.warmer.set_keep("s", false).await;
+    next.warmer.purge_session("s");
+    next.warmer.touches.flush().await;
+    assert!(!warmer(&next.world, next.dir.path(), &next.policy).await.touches.held("s"));
+}
+
+#[tokio::test]
+async fn resuming_before_and_after_the_moment_keeps_the_touch_and_count() {
+    let rig = rig(PromptCache::default(), 2).await;
+    rig.arm();
+    rig.to(55.0).await;
+    rig.warmer.set_keep("s", false).await;
+    rig.to(90.0).await;
+    rig.warmer.set_keep("s", true).await;
+    rig.warmer.set_keep("s", true).await;
+    let next = rig.warmer.keeping("s").unwrap();
+    assert_eq!((next.acts_at, next.done), (Some(START + 108.0 * MINUTE), 1));
+    rig.warmer.set_keep("s", false).await;
+    rig.to(110.0).await;
+    assert_eq!(rig.sent(), [54.0]);
+    rig.warmer.set_keep("s", true).await;
+    rig.to(200.0).await;
+    assert_eq!(rig.sent(), [54.0, 110.0]);
+    assert_eq!(rig.warmer.keeping("s").unwrap().stopped, Some(Stopped::Most));
+}
+
+#[tokio::test]
+async fn stopping_aborts_a_refresh_in_flight() {
+    let rig = rig(PromptCache::default(), 19).await;
+    rig.arm();
+    rig.world.hold.store(true, Ordering::SeqCst);
+    let (world, warmer) = (rig.world.clone(), rig.warmer.clone());
+    let task = tokio::spawn(async move { rig.to(60.0).await });
+    while lock(&world.sent).is_empty() {
+        tokio::task::yield_now().await;
+    }
+    warmer.set_keep("s", false).await;
+    task.await.unwrap();
+    assert_eq!(world.dropped.load(Ordering::SeqCst), 1);
+    assert_eq!(warmer.touches.get("s").unwrap().touch_at, START);
+}
+
+#[tokio::test]
+async fn only_a_new_message_from_a_person_lifts_a_stop() {
+    let rig = rig(PromptCache { before: Before::Summary, ..PromptCache::default() }, 19).await;
+    let running = rig.warmer.note_turn("s", TurnKind::Return).unwrap();
+    rig.warmer.set_keep("s", false).await;
+    rig.arm();
+    rig.warmer.end_turn("s", &running);
+    for kind in [TurnKind::System, TurnKind::Return, TurnKind::Continuation] {
+        let turn = rig.warmer.note_turn("s", kind).unwrap();
+        rig.arm();
+        rig.warmer.end_turn("s", &turn);
+        assert!(rig.warmer.rests("s") && rig.warmer.chain_state("s").is_none());
+        assert!(rig.warmer.keeping("s").is_none());
+    }
+    rig.warmer.person_typed("s");
+    rig.arm();
+    assert!(rig.warmer.keeping("s").unwrap().summary);
+    rig.warmer.set_keep("s", false).await;
+    assert_eq!(rig.warmer.keeping("s").unwrap().acts_at, None);
+    rig.to(61.0).await;
+    assert!(rig.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_stop_holds_for_the_learned_rule_too() {
+    let rig = rig(PromptCache { keep: false, ..PromptCache::default() }, 19).await;
+    rig.world.learned.store(true, Ordering::SeqCst);
+    rig.arm();
+    assert!(rig.warmer.chain_state("s").is_some());
+    rig.warmer.set_keep("s", false).await;
+    rig.arm();
+    assert!(rig.warmer.chain_state("s").is_none());
+    assert_eq!(rig.warmer.rearm_after_restart().await, 0);
+    rig.to(60.0).await;
+    assert!(rig.sent().is_empty());
+}
+
+#[tokio::test]
+async fn too_late_to_resume_is_not_a_refresh() {
+    let rig = rig(PromptCache::default(), 19).await;
+    rig.arm();
+    rig.warmer.set_keep("s", false).await;
+    rig.to(59.95).await;
+    rig.warmer.set_keep("s", true).await;
+    assert_eq!(rig.warmer.keeping("s").unwrap().stopped, Some(Stopped::Late));
+    rig.to(61.0).await;
+    assert!(rig.sent().is_empty());
+}

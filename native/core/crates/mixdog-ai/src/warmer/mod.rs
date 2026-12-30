@@ -2,6 +2,7 @@
 //! touch and idle-gap stores and the warm's stream reader.
 pub mod chain;
 pub mod gate;
+mod hold;
 pub mod keep;
 #[cfg(test)]
 mod keep_tests;

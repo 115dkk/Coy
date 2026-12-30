@@ -322,7 +322,9 @@ impl Warmer {
         }
         if !self.keeps() {
             for id in self.touches.ids() {
-                self.touches.forget(&id);
+                if !self.rests(&id) {
+                    self.touches.forget(&id);
+                }
             }
         }
     }
@@ -400,6 +402,7 @@ impl Warmer {
         self.touches.forget_warm_use(session_id);
         self.touches.record_entry(session_id, None);
         self.touches.forget_refreshed(session_id);
+        self.touches.set_held(session_id, false);
         self.gaps.forget(session_id);
     }
 
@@ -575,6 +578,10 @@ impl Warmer {
         });
         {
             let mut state = self.state();
+            // A turn already running when the person stopped still records its touch, but gets no timer.
+            if self.rests(session_id) {
+                return chain;
+            }
             state.ended.remove(session_id);
             state.chains.insert(session_id.to_owned(), chain.clone());
         }
@@ -675,10 +682,14 @@ impl Warmer {
     /// lead left, replaying the request its next turn rebuilds. An expired touch is dropped.
     /// Answers how many chains were armed.
     pub async fn rearm_after_restart(self: &Arc<Self>) -> usize {
+        self.rearm(self.touches.ids()).await
+    }
+
+    pub(super) async fn rearm(self: &Arc<Self>, ids: Vec<String>) -> usize {
         if !self.enabled() && !self.keeps() {
             return 0;
         }
-        let candidates = self.restart_candidates();
+        let candidates = self.restart_candidates(ids);
         if candidates.is_empty() {
             return 0;
         }
@@ -698,7 +709,7 @@ impl Warmer {
             if !self.enabled() && !self.keeps() {
                 return armed;
             }
-            if self.state().chains.contains_key(&id) {
+            if self.rests(&id) || self.state().chains.contains_key(&id) || self.touches.get(&id).as_ref() != Some(&touch) {
                 continue;
             }
             // A session with nothing to repeat (closed, deleted, or never answered) or nothing a warm may keep has no chain to
@@ -734,10 +745,10 @@ impl Warmer {
     }
 
     /// The durable touches of sessions with no chain that still have more than the lead left; an expired one is dropped.
-    fn restart_candidates(&self) -> Vec<(String, Touch)> {
+    fn restart_candidates(&self, ids: Vec<String>) -> Vec<(String, Touch)> {
         let mut candidates = Vec::new();
-        for id in self.touches.ids() {
-            if self.state().chains.contains_key(&id) {
+        for id in ids {
+            if self.rests(&id) || self.state().chains.contains_key(&id) {
                 continue;
             }
             let Some(touch) = self.touches.get(&id) else { continue };
@@ -786,6 +797,9 @@ impl Warmer {
             let mut c = chain.inner();
             c.timer = None;
             c.asks_again = None;
+        }
+        if self.rests(session_id) {
+            return self.stop_chain(session_id, chain, "at rest", true);
         }
         // A kept conversation is refreshed while its turn waits too: a request of the turn ends this chain before it leaves.
         let kept = self.step(session_id, chain, self.deps.now());

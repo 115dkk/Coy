@@ -683,7 +683,16 @@ impl Drop for WarmedTurn {
     }
 }
 
+#[async_trait]
 impl TurnWarmth for WarmedTurns {
+    fn person_typed(&self, thread: &ThreadId) {
+        self.0.person_typed(thread.as_str());
+    }
+
+    async fn archive_changed(&self, id: &str) {
+        self.0.renewal_changed(id).await;
+    }
+
     fn begin(&self, thread: &ThreadId, input: &Value, messages: Option<&Value>) -> Box<dyn Send> {
         let kind = turn_kind(input, messages);
         match self.0.note_turn(thread.as_str(), kind) {

@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
 mod commands;
+mod computer_update;
 mod contract;
 mod goals;
 mod going_back;
@@ -1578,6 +1579,26 @@ async fn a_run_counts_up_without_sending_the_rows_again() {
     assert_eq!(call["params"]["runId"], "r");
     core.answer(&call, json!({}));
     stop.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
+    let (_net, phone, _app, mut core) = reading().await;
+    for keep in [false, true] {
+        let phone = phone.clone();
+        let setting = tokio::spawn(async move { phone.set_cache_keep("a", keep).await });
+        let call = core.asked("thread/setCacheKeep").await;
+        assert_eq!(call["params"]["threadId"], "a");
+        assert_eq!(call["params"]["keep"], keep);
+        assert!(call["params"]["opId"].is_string());
+        if keep {
+            core.refuse(&call, json!({"reason":"methodNotFound"}));
+            assert!(matches!(setting.await.unwrap(), Err(coy_phone_core::SettingsRefused::OldComputer)));
+        } else {
+            core.answer(&call, json!({"state":"none","proof":"declared"}));
+            setting.await.unwrap().unwrap();
+        }
+    }
 }
 
 #[tokio::test]

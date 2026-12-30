@@ -602,7 +602,7 @@ impl Composer {
 
     /// The session or the project whose files and skills are offered.
     pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, project: Option<&str>, cx: &mut Context<Self>) {
-        self.cache.update(cx, |line, _| line.set_core(core));
+        self.cache.update(cx, |line, cx| line.set_work(core, thread, cx));
         self.size.update(cx, |size, _| size.set_core(core));
         self.start.update(cx, |line, _| line.set_core(core));
         self.folder_choice.update(cx, |choice, cx| choice.set(core, project.filter(|_| thread.is_none() && !self.in_form), cx));
@@ -1076,9 +1076,7 @@ impl Composer {
             .child(self.size.clone())
             .when(cache, |list| list.child(self.cache.clone()))
             .when(plan, |list| list.child(rule()).child(self.plan.clone()))
-            // What follows is about the button below, and not about the cache or the plan.
             .when(cache || plan, |list| list.child(rule()))
-            .child(widgets::muted(t(cx, "The agent keeps only a summary of the conversation so far. You can still read all of it."), app))
             .child(h_flex().w_full().justify_end().child(compact));
         // In a low window it goes on out of sight, and is scrolled.
         let highest = (window.viewport_size().height - px(130.)).max(px(200.));
@@ -1152,11 +1150,7 @@ impl Composer {
             .child(Icon::new(gpui_kit::assets::IconName::Network).size(px(14.)).flex_none().text_color(ink))
             .when(!narrow, |words| words.child(t(cx, "Ultracode")));
         // A line each. Beside the picture alone, the first says what it is.
-        let lines = [
-            narrow.then_some("Ultracode"),
-            Some("The model can hand a large task to many agents that work at the same time. This uses many more tokens."),
-            self.running.is_some().then_some("A change counts from the next turn."),
-        ];
+        let lines = [narrow.then_some("Ultracode"), Some("Uses many more tokens."), self.running.is_some().then_some("A change counts from the next turn.")];
         let about = SharedString::from(lines.into_iter().flatten().map(|line| t(cx, line).to_string()).collect::<Vec<_>>().join("\n"));
         let button = Button::new("ultracode")
             .ghost()
@@ -1434,7 +1428,7 @@ mod tests {
             "Compact failed",
             "Compacting conversation",
             "Ultracode",
-            "The model can hand a large task to many agents that work at the same time. This uses many more tokens.",
+            "Uses many more tokens.",
             "A change counts from the next turn.",
             "The agent keeps only a summary of the conversation so far. You can still read all of it.",
             "Context {{value0}}% used",

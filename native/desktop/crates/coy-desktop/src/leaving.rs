@@ -3,6 +3,8 @@
 //! come at once when the person presses the button. Only when a task runs do they say whether to stop it or to wait for it. That is asked in the
 //! window in front, or in a small one where Coy waits in the tray.
 
+pub mod phone;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,6 +53,7 @@ const RESTARTS: [&str; 2] =
 struct Leaving {
     /// Looks whether the restart can come, for as long as the person wants it.
     waiting: Option<Task<()>>,
+    phone: phone::Restart,
     /// Looks whether a Coy that waits in the tray can become the next version.
     renews: Option<Task<()>>,
     /// Looks whether the tasks are done, with the small window that says so. The windows are closed.
@@ -118,7 +121,12 @@ fn in_the_way(cx: &mut App) -> Option<WaitsFor> {
 /// Whether nobody would notice if Coy became the next version now: that is ready, and Coy waits without a window and without work.
 fn can_renew(cx: &mut App) -> bool {
     let is_ready = matches!(Updates::of(cx).read(cx).seen().mark(), Some(Mark::Ready(version)) if start::can_be_tried(&version));
-    is_ready && standby::is_unseen(cx) && !is_under_way(cx) && in_the_way(cx).is_none() && !start::others_are_open()
+    is_ready
+        && !cx.default_global::<Leaving>().phone.holds()
+        && standby::is_unseen(cx)
+        && !is_under_way(cx)
+        && in_the_way(cx).is_none()
+        && !start::others_are_open()
 }
 
 /// A Coy that is never closed would otherwise never change. The version that does not start is noted, so it is not ready any more after that.
@@ -219,6 +227,7 @@ fn in_the_way_now(cx: &mut App) -> Option<WaitsFor> {
 
 /// The person does not want the restart any more.
 fn stay(cx: &mut App) {
+    cx.default_global::<Leaving>().phone.cancel();
     cx.default_global::<Leaving>().waiting = None;
     wait(false, cx);
 }

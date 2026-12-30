@@ -319,6 +319,14 @@ fn files_pass_both_ways_between_a_paired_phone_and_this_computer() {
             let (started, _) = phone.ask(2, "thread/start", task).await;
             let thread = started["result"]["thread"]["id"].as_str().unwrap_or_else(|| panic!("{started}")).to_owned();
 
+            let change = |n, keep| json!({"threadId":thread, "opId":op(n), "keep":keep});
+            for (id, keep) in [(40, false), (41, false), (42, true)] {
+                let (answer, _) = phone.ask(id, "thread/setCacheKeep", change(id, keep)).await;
+                assert!(answer["result"]["state"].is_string(), "{answer}");
+            }
+            let answer = call(&mut pc, 43, "thread/setCacheKeep", change(43, true)).await;
+            assert!(answer["result"]["state"].is_string(), "{answer}");
+
             // From the phone, into the folder of the session.
             let content: Vec<u8> = (0..3_000_000_u32).flat_map(|at| at.to_le_bytes()).collect();
             let file = MemoryFile::new(content.clone());

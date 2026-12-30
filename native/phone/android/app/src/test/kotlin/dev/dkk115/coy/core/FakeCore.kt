@@ -83,7 +83,8 @@ class FakeCore {
 
     fun tell(update: PhoneUpdate) = told.last().updated(update)
 
-    fun online(from: ConnectedFrom = ConnectedFrom.HOME) = tell(PhoneUpdate.Link(LinkState.Online(INFO.copy(connectedFrom = from))))
+    fun online(from: ConnectedFrom = ConnectedFrom.HOME, update: ComputerUpdate? = null) =
+        tell(PhoneUpdate.Link(LinkState.Online(INFO.copy(connectedFrom = from, computerUpdate = update))))
 
     fun away(attempt: Int = 1, problem: LinkProblem? = LinkProblem.Unreachable) = tell(PhoneUpdate.Link(LinkState.Reconnecting(attempt.toUInt(), problem)))
 
@@ -330,6 +331,14 @@ class FakeCore {
 
         override suspend fun readSizes(session: String) {
             asked += "sizes $session"
+        }
+
+        override suspend fun setCacheKeep(session: String, keep: Boolean) {
+            asked += "cache $session $keep"
+        }
+
+        override suspend fun updateComputer(act: UpdateAct) {
+            asked += "update $act"
         }
 
         override suspend fun setContextSize(session: String, tokens: Long) {

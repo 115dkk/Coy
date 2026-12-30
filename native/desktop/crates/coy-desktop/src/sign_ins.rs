@@ -32,8 +32,7 @@ const TAKE: &str = "browser/signIns/take";
 const FORGET: &str = "browser/signIns/forget";
 
 const TITLE: &str = "Sign-ins from Firefox";
-const ABOUT: &str = "Sites where you are signed in with Firefox open signed in here too. \
-                     Some sites sign you out of Firefox when the same sign-in is used in a second browser.";
+const ABOUT: &str = "Some sites sign you out of Firefox when the same sign-in is used in a second browser.";
 const SITE: &str = "Site";
 const LIKE: &str = "github.com";
 const WHERE: &str = "Where the sign-in is used";

@@ -178,11 +178,7 @@ impl FolderCard {
             let words = format!("{} {why}", t(cx, settings_words::THE_SETTING_COULD_NOT_BE_SAVED));
             widgets::muted(words, app).text_color(app.danger).line_clamp(2).text_ellipsis()
         });
-        let about = t_with(
-            cx,
-            "This folder has {{count}} hooks. Hooks are programs that run on this computer by themselves at certain moments.",
-            &[("count", Arg::Int(count as i64))],
-        );
+        let about = t_with(cx, "This folder has {{count}} hooks.", &[("count", Arg::Int(count as i64))]);
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).child(t(cx, "Run this folder's hooks"));
         // It leaves the conversation its room.
         let most = window.viewport_size().height * 0.4;

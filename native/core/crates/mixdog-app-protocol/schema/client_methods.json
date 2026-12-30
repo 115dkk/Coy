@@ -2386,6 +2386,13 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "held": {
+          "description": "Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that a client knows that this core can stop it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "most": {
           "description": "How many of them pay.",
           "format": "uint32",
@@ -27101,6 +27108,27 @@
       },
       "type": "object"
     },
+    "ThreadSetCacheKeepParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setCacheKeep`.",
+      "properties": {
+        "keep": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keep",
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadSetCwdParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setCwd`.",
@@ -31089,7 +31117,8 @@
     "UpdaterAction": {
       "enum": [
         "check",
-        "install"
+        "install",
+        "stop"
       ],
       "type": "string"
     },
@@ -36501,6 +36530,14 @@
         "$ref": "#/definitions/ThreadSelectBranchParams"
       },
       "result": true
+    },
+    "thread/setCacheKeep": {
+      "params": {
+        "$ref": "#/definitions/ThreadSetCacheKeepParams"
+      },
+      "result": {
+        "$ref": "#/definitions/CacheStatus"
+      }
     },
     "thread/setCwd": {
       "params": {

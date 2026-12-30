@@ -76,7 +76,7 @@ impl Page {
         match step {
             Step::Intro => Page {
                 title: t(strings.t("Connect your phone")),
-                lead: Some(t(strings.t("Your windows are covered while you connect. They stay open, just as you left them."))),
+                lead: Some(t(strings.t("Your windows are covered only while you connect."))),
                 wrong: false,
                 phone: None,
                 steps: vec![
@@ -141,11 +141,11 @@ impl Page {
             },
             Step::Paired(phone) => Page {
                 title: t(strings.t("Your phone is connected")),
-                lead: Some(t(strings.t("From it you can now go on with your conversations, start tasks and answer approvals."))),
+                lead: None,
                 wrong: false,
                 phone: Some(phone.clone()),
                 steps: Vec::new(),
-                note: Some(t(strings.t("You can remove it at any time in Settings, under Phone."))),
+                note: None,
                 figure: Figure::Devices(Bond::Made),
                 way_out: back,
                 erase,

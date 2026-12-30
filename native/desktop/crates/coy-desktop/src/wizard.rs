@@ -279,13 +279,13 @@ impl WizardView {
             Some(letter) => avatar.bg(app.accent_bg).text_color(app.accent_fg).text_size(app.font_body).font_weight(fonts::TITLE).child(letter),
             None => avatar.bg(app.hover).text_color(app.icon_muted).child(Icon::new(gpui_kit::assets::IconName::UserRound).size(px(20.))),
         });
-        let label = |key: &str, hint: &str, cx: &mut Context<Self>| {
+        let label = |key: &str, hint: Option<&str>, cx: &mut Context<Self>| {
             v_flex()
                 .flex_1()
                 .min_w_0()
                 .gap(px(2.))
                 .child(div().text_size(app.font_ui).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, key)))
-                .child(div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, hint)))
+                .children(hint.map(|hint| div().text_size(app.font_meta).line_height(app.line_meta).text_color(app.text_muted).child(t(cx, hint))))
         };
         let row = |left: Div, control: AnyElement| h_flex().w_full().gap(px(24.)).py(px(12.)).child(left).child(div().w(px(260.)).flex_none().child(control));
         let select = |state: &Option<List>, id: &'static str, menu: f32, cx: &mut Context<Self>| -> AnyElement {
@@ -294,9 +294,9 @@ impl WizardView {
                 None => div().into_any_element(),
             }
         };
-        let level_label = label(EXPERIENCE, EXPERIENCE_HELP, cx);
-        let language_label = label("Response language", "Every reply follows this language.", cx);
-        let title_label = label("Profile: Title", "How you are addressed.", cx);
+        let level_label = label(EXPERIENCE, Some(EXPERIENCE_HELP), cx);
+        let language_label = label("Response language", None, cx);
+        let title_label = label("Profile: Title", None, cx);
         let level_select = select(&self.levels, "wizard-level", WIDE, cx);
         let language_select = select(&self.languages, "wizard-language", 260., cx);
         v_flex()
@@ -395,7 +395,7 @@ impl Render for WizardView {
                                 .flex_1()
                                 .min_w_0()
                                 .child(div().text_size(px(29.)).line_height(px(33.)).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, step.title())))
-                                .child(div().mt(px(10.)).max_w(px(640.)).text_color(app.text_muted).child(t(cx, step.subtitle()))),
+                                .children(step.subtitle().map(|words| div().mt(px(10.)).max_w(px(640.)).text_color(app.text_muted).child(t(cx, words)))),
                         )
                         .child(self.progress(&app, cx)),
                 )

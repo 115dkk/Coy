@@ -34,6 +34,7 @@ use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
 pub(crate) mod changes;
+mod computer_update;
 mod find;
 pub(crate) mod goals;
 pub(crate) mod going_back;
@@ -169,6 +170,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/undo/abandon",
     "thread/undo/preview",
     "thread/search",
+    "thread/setCacheKeep",
     "thread/setOutputStyle",
     "thread/startingContext",
     "thread/startingContext",
@@ -186,6 +188,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/quotaResume/cancel",
     "thread/continueInModel",
     "turn/retryFailed",
+    "update/desktop/command",
 ];
 
 #[cfg(test)]
@@ -197,6 +200,7 @@ const NOTIFICATIONS: &[&str] = &[
     "hooks/changed",
     "config/updated",
     "app/snapshot",
+    "update/status/updated",
     "serverRequest/resolved",
     "shell/prompts/updated",
     "thread/ultracode/updated",
@@ -296,6 +300,7 @@ pub struct Connection {
 pub(crate) struct Inner {
     pub model: Arc<PresentationModel>,
     pub link: watch::Sender<LinkState>,
+    pub computer_update: watch::Sender<Option<crate::ComputerUpdate>>,
     /// Something has changed that the model does not tell of.
     pub touched: Notify,
     pub hook_changed: Notify,
@@ -434,6 +439,7 @@ impl Connection {
         let inner = Arc::new(Inner {
             model,
             link: watch::Sender::new(LinkState::Connecting { attempt: 0, problem: None }),
+            computer_update: watch::Sender::new(None),
             touched: Notify::new(),
             hook_changed: Notify::new(),
             hooks: Mutex::default(),
@@ -494,7 +500,7 @@ impl Connection {
     }
 
     pub fn link(&self) -> LinkState {
-        self.inner.link.borrow().clone()
+        self.inner.reported_link(&self.inner.link.borrow())
     }
 
     /// Tries to connect at once in place of waiting for the next try: the network is back, the app is in front again.
@@ -597,6 +603,14 @@ impl Connection {
                 Err(error) => Err(error.into()),
             };
         }
+    }
+
+    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<(), SettingsRefused> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        client.call_raw("thread/setCacheKeep", json!({"threadId": session, "keep": keep}), CallOptions::default()).await?;
+        Ok(())
     }
 
     /// Sets the switch for the next turn. The feed tells all devices where it stands.
@@ -1397,6 +1411,7 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
         lock(&inner.asked).ask(&request);
     }
     inner.model.attach_client(client.clone());
+    inner.read_computer_update(&client);
     inner.move_to(LinkState::of(&client.status(), &client.server(), options.connector.failure(), from()));
     if !inner.serve(&client) {
         return client.close().await;
@@ -1430,7 +1445,9 @@ async fn keep(inner: Arc<Inner>, options: ConnectionOptions, pinned: Option<Arc<
                     Ok(StoreChange::Section { section: SectionName::Usage, key }) if key.as_deref() == Some(limits::DASHBOARD) => inner.read_limits(&client),
                     Ok(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some("sideChat") => inner.refresh_side_chats(),
                     Ok(StoreChange::Section { section: SectionName::ShellPrompts, .. }) => inner.read_commands(&client),
+                    Ok(StoreChange::Section { section: SectionName::Update, .. }) => inner.read_computer_update(&client),
                     Err(RecvError::Lagged(_)) => {
+                        inner.read_computer_update(&client);
                         inner.refresh_side_chats();
                         inner.read_limits(&client);
                         inner.read_commands(&client);

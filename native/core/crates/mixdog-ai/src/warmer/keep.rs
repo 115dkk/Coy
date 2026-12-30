@@ -24,6 +24,9 @@ pub trait KeepPolicy: Send + Sync {
     /// The terms of `request`'s conversation; `None` where upstream's rule stays (a delegated agent, or a person who has only
     /// that rule's switch on), or nothing is kept.
     fn terms(&self, request: &dyn WarmRequest) -> Option<Terms>;
+    fn archived(&self, _session_id: &str) -> bool {
+        false
+    }
     /// Whether conversations are kept at all.
     fn keeps(&self) -> bool;
     /// How many refreshes of `request` pay, from the prices of its route.

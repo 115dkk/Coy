@@ -16,7 +16,7 @@ pub const DEFAULT: Common = Common::UpTo(500_000);
 pub const OFFERED: [Common; 4] = [Common::UpTo(200_000), DEFAULT, Common::UpTo(1_000_000), Common::Largest];
 
 pub const TITLE: &str = words::ALL_MODELS;
-pub const COST: &str = words::THE_WHOLE_CONTEXT_GOES_WITH_EVERY_REQUEST;
+pub const COST: &str = words::A_LARGER_ONE_USES_UP_MORE_OF_THE;
 
 impl Common {
     /// A value that is neither a size nor `max` is none, as for the core.
@@ -39,8 +39,8 @@ impl Common {
 
     pub fn does(self) -> &'static str {
         match self {
-            Common::UpTo(_) => words::A_MODEL_GETS_ITS_OWN_DEFAULT_SIZE,
-            Common::Largest => words::A_MODEL_GETS_THE_LARGEST_SIZE_THAT,
+            Common::UpTo(_) => "",
+            Common::Largest => words::SOME_PROVIDERS_CHARGE_MORE_PAST_A_MODEL_S,
         }
     }
 }

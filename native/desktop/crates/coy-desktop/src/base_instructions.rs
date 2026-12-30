@@ -513,10 +513,10 @@ impl BasePanel {
     // ── what is on the page ──
 
     /// A line of the prompt that nobody can change here, and why it is there.
-    fn fixed(line: &str, why: SharedString, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
+    fn fixed(line: &str, why: Option<SharedString>, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
         let line = div().text_size(app.font_code).line_height(app.line_ui).text_color(app.text).code_font(cx).child(SharedString::from(line.to_owned()));
         let row = v_flex().w_full().py(px(12.)).gap(px(4.)).when(!last, |row| row.border_b_1().border_color(app.border_muted));
-        row.child(line).child(widgets::muted(why, app)).into_any_element()
+        row.child(line).children(why.map(|why| widgets::muted(why, app))).into_any_element()
     }
 
     fn list(&self, held: &Held, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -525,18 +525,15 @@ impl BasePanel {
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
         let mut fixed = Vec::new();
         if self.demanded {
-            let why = t(
-                cx,
-                "Anthropic's server asks for this line when its sign-in is used. The next sentence takes it back: the model does not run in Claude Code.",
-            );
-            fixed.push(Self::fixed(DEMANDED, why, held.introduction.is_empty(), app, cx));
+            let why = t(cx, "Anthropic's server asks for this line when its sign-in is used.");
+            fixed.push(Self::fixed(DEMANDED, Some(why), held.introduction.is_empty(), app, cx));
         }
         if !held.introduction.is_empty() {
-            fixed.push(Self::fixed(&held.introduction, t(cx, settings_words::BY_THIS_LINE_THE_MODEL_KNOWS_THAT), true, app, cx));
+            fixed.push(Self::fixed(&held.introduction, None, true, app, cx));
         }
         type Belongs = fn(&Text) -> bool;
         let parts: [(SharedString, Option<SharedString>, Option<AnyElement>, Belongs); 3] = [
-            (t(cx, settings_words::YOUR_OWN), Some(t(cx, settings_words::THEY_COME_AFTER_THOSE_OF_COY_FOR)), Some(add.into_any_element()), |text| text.own),
+            (t(cx, settings_words::YOUR_OWN), Some(t(cx, settings_words::SUB_AGENTS_GET_THEM_TOO)), Some(add.into_any_element()), |text| text.own),
             (t(cx, settings_words::WAY_OF_WORKING), None, None, |text| !text.own && !text.tools),
             (t(cx, settings_words::FOR_SINGLE_TOOLS), Some(t(cx, settings_words::A_CONVERSATION_GETS_ONE_OF_THESE_ONLY)), None, |text| !text.own && text.tools),
         ];
@@ -563,10 +560,9 @@ impl BasePanel {
             groups.push(group(name, help, action, rows));
         }
         let files = FILE_KINDS.iter().zip(held.files).enumerate().map(|(at, (kind, on))| self.file(kind, on, at + 1 == FILE_KINDS.len(), app, cx)).collect();
-        let about = t(cx, settings_words::FILES_WITH_RULES_FOR_AGENTS_WHAT_THEY);
         // Behind the person's own: these are written by people as well.
         let place = groups.len() - 2;
-        groups.insert(place, group(t(cx, settings_words::INSTRUCTION_FILES), Some(about), None, files));
+        groups.insert(place, group(t(cx, settings_words::INSTRUCTION_FILES), None, None, files));
         groups
     }
 
@@ -695,11 +691,9 @@ impl BasePanel {
         let model = known.unwrap_or_else(|| model.clone());
         // A core without a default model names none.
         let whose = (!model.is_empty()).then(|| t_with(cx, "What {{model}} gets at the start of a new conversation.", &[("model", Arg::Str(&model))]));
-        let differs = t(cx, "The folder and the project's own files differ from one conversation to the next, and the tools are described apart from it.");
-        let about = v_flex().w_full().gap(px(6.)).children(whose.map(|whose| widgets::muted(whose, app))).child(widgets::muted(differs, app));
         let text = Textarea::new(&whole.text).readonly(true).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui);
         let plate = div().w_full().px(px(10.)).py(px(10.)).rounded(app.radius_lg).bg(app.bg_layer_1).border_1().border_color(app.border_muted).child(text);
-        page.child(about).child(plate).into_any_element()
+        page.children(whose.map(|whose| widgets::muted(whose, app))).child(plate).into_any_element()
     }
 }
 
@@ -730,11 +724,7 @@ impl Render for BasePanel {
         let connected = self.core.is_some();
         let whole = widgets::button("whole-prompt", t(cx, "Show the whole prompt"), Look::Plain, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open_whole(window, cx))));
-        let about = t(
-            cx,
-            "Coy gives these texts to every model. Some name tools and marks that the model needs, so a change can make it work worse. Everything can be \
-            put back.",
-        );
+        let about = t(cx, "Some of these texts name tools and marks that the model needs, so a change can make it work worse.");
         let when = t(cx, "A new conversation takes a change at once, an open one when it is compacted or its prompt cache has run out.");
         let intro = v_flex().flex_1().min_w(px(300.)).gap(px(6.)).child(widgets::muted(about, &app)).child(widgets::muted(when, &app));
         // In a narrow window the button goes under the words.

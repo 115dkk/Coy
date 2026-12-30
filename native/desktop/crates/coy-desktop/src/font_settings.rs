@@ -140,7 +140,7 @@ impl Render for FontsPanel {
             widgets::setting(t(cx, "Code font"), None, list(&self.code, "Code font", cx), false, &app),
             widgets::setting(
                 t(cx, "UI size"),
-                Some(t(cx, "Scales app text (Ctrl/⌘ +, −, 0 to reset).")),
+                Some(if cfg!(target_os = "macos") { "⌘ +, −, 0" } else { "Ctrl +, −, 0" }.into()),
                 stepper("ui-size", format!("{}%", saved.size), [saved.size > *SIZES.start(), saved.size < *SIZES.end()], &app, cx, |cx, step| {
                     fonts::step(cx, step);
                 }),
@@ -197,7 +197,7 @@ impl Render for FontsPanel {
                 v_flex()
                     .gap(px(4.))
                     .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Fonts")))
-                    .child(widgets::muted(t(cx, "Choose an installed font; missing characters use built-in."), &app)),
+                    .child(widgets::muted(t(cx, "Characters that a font lacks are shown in the built-in one."), &app)),
             )
             .child(widgets::card(rows.into(), &app))
             .child(sample)

@@ -132,8 +132,7 @@ impl AutomationsView {
     }
 
     fn list(&self, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let about = format!("{} {}", t(cx, "An automation is a task that begins by itself."), t(cx, NEEDS));
-        let page = v_flex().w_full().gap(px(12.)).child(widgets::muted(about, app));
+        let page = v_flex().w_full().gap(px(12.)).child(widgets::muted(t(cx, NEEDS), app));
         let page = page.children(self.error.clone().map(|(what, detail)| widgets::error_notice(what, detail, app)));
         let Some(rows) = &self.rows else {
             let waits = t(cx, if self.core.is_some() { "Loading…" } else { "Not connected" });

@@ -54,6 +54,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
             "setModel",
             "setRoute",
             "setToolMode",
+            "setCacheKeep",
             "setUltracode",
             "setWorkflow",
             "setOrchestrationMode",

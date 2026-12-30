@@ -946,6 +946,15 @@ crate::client_request_definitions! {
         mutation: op(Thread),
         origins: [Local, Ssh, Relay],
     },
+    /// Stops or resumes the renewal of one conversation's prompt cache.
+    ThreadSetCacheKeep => "thread/setCacheKeep" {
+        params: ThreadSetCacheKeepParams,
+        result: v2::cache::CacheStatus,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
     /// Turns ultracode on or off for a session: its head may then run scripts that conduct sub-agents (ADR 0022).
     ThreadSetUltracode => "thread/setUltracode" {
         params: ThreadSetUltracodeParams,
@@ -3362,7 +3371,7 @@ crate::client_request_definitions! {
         mutation: op(Update),
         origins: [Local, Ssh, Relay],
     },
-    /// Desktop updater check/install from any client; the core forwards `host/update/command`.
+    /// Desktop updater check/install/stop from any client; the core forwards `host/update/command`.
     UpdateDesktopCommand => "update/desktop/command" {
         params: v2::host::UpdateDesktopCommandParams,
         result: JsonValue,

@@ -2,6 +2,7 @@ package dev.dkk115.coy.core
 
 import dev.dkk115.coy.model.About
 import dev.dkk115.coy.model.Computer
+import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
@@ -515,6 +516,7 @@ class Cores(
                     mirror.take(update.state)
                     // The library would go on trying, with a key that is not there.
                     if ((mirror.link as? Link.Ended)?.why == End.KeyGone) scope.launch { giveUp(one, generation) }
+                    val told = (update.state as? LinkState.Online)?.core?.computerUpdate?.toModel()
                     change(id) {
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
@@ -529,6 +531,9 @@ class Cores(
                                 } else {
                                     lastThere
                                 },
+                            // What it said last still stands: the Coy there may be starting again, with the core or before it.
+                            update = told ?: this.update,
+                            untoldSince = if (told != null || this.update == null) null else untoldSince ?: now(),
                         )
                     }
                 }
@@ -827,6 +832,12 @@ class Cores(
 
     /** Has a conversation go on with a context of [tokens] from its next message on. */
     suspend fun setContextSize(ref: SessionRef, tokens: Long) = asking { connection(ref.computer).setContextSize(ref.session, tokens) }
+
+    /** Stops the renewal of the prompt cache in a conversation, or takes it up again while the cache is there. */
+    suspend fun setCacheKeep(ref: SessionRef, keep: Boolean) = asking { connection(ref.computer).setCacheKeep(ref.session, keep) }
+
+    /** Has the Coy on [computer] look for a version, take it or restart into it. How far it is comes with the news of that computer. */
+    suspend fun updateComputer(computer: String, act: ComputerUpdate.Act) = asking { connection(computer).updateComputer(act.toCore()) }
 
     /** Reads what decides which ways on a followed conversation has that a limit has stopped. They come with what is told [About] it. */
     suspend fun lookForWays(ref: SessionRef) = asking { connection(ref.computer).lookForWays(ref.session) }

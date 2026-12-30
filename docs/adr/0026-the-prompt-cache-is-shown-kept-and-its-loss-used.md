@@ -22,6 +22,10 @@ The owner asked for three things: to know when the cache ends, to go on with it 
 7. **What it may touch.** Results and inputs of tools, and its own earlier prose. Never what the person said, the instructions, a summary, the goal, the last exchange, or a call that is open. The pair of a call and its result stays, so every provider takes the history. A result can hold words of a stranger who would like the head to forget something: the worst they can reach is an entry that can be brought back.
 8. **Nothing is lost.** The transcript that the person sees does not change. What was taken out stays stored, the place it had names it, and the head can read it again. The conversation shows a row with what was taken out and how much it saved, with a button that puts it back.
 9. **No summary without Auto-compact.** With Auto-compact off, no path summarises by itself: not at the limit, not on a change of the model, not after an idle time. The button and the command still do.
+10. **A person stops it for one conversation.** Nothing more is spent on a refresh or a summary before the end.
+    The entry lives on. Whoever takes up renewal again goes on from the last touch, with as many refreshes left as before.
+    The stop lasts across a restart until the person writes again. A turn Coy starts does not count.
+    An archived conversation rests too. Taking it back does not undo a stop.
 
 All of it concerns the head of a session and plain chats. Delegated agents keep upstream's rules.
 

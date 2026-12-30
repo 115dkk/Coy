@@ -177,7 +177,7 @@ fun PairingScreen(
                 Page(
                     Icons.Check,
                     text(R.string.pair_done, name),
-                    text(R.string.pair_done_how),
+                    null,
                     Coy.colors.success,
                     text(R.string.notify_offer).takeIf { offersNotes },
                 ) {
@@ -222,7 +222,7 @@ private fun PairingEnd.words(): Pair<Int, Int> = when (this) {
 private fun ColumnScope.Page(
     icon: ImageVector,
     title: String,
-    how: String,
+    how: String?,
     tint: Color = Coy.colors.accent,
     more: String? = null,
     buttons: @Composable ColumnScope.() -> Unit,
@@ -238,7 +238,7 @@ private fun ColumnScope.Page(
         ) {
             Glyph(icon, Modifier.padding(bottom = 6.dp), size = 36.dp, tint = tint)
             Text(title, Modifier.semantics { heading() }, style = Type.page)
-            Text(how, style = Type.reading.breaking)
+            if (how != null) Text(how, style = Type.reading.breaking)
             if (more != null) Text(more, Modifier.padding(top = 4.dp), color = Coy.colors.muted, style = Type.body.breaking)
         }
     }

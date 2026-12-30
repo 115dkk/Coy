@@ -201,7 +201,7 @@ fun HomeScreen(
                 }
 
                 else -> {
-                    Nothing(home)
+                    Nothing()
                 }
             }
         }
@@ -594,11 +594,8 @@ private fun Waiting(home: Home) {
 }
 
 @Composable
-private fun Nothing(home: Home) {
+private fun Nothing() {
     Column(Modifier.fillMaxSize().padding(horizontal = 32.dp), Arrangement.spacedBy(6.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Text(text(R.string.home_empty), style = Type.title, textAlign = TextAlign.Center)
-        home.computers.firstOrNull()?.let {
-            Text(text(R.string.home_empty_how, it.name), color = Coy.colors.muted, style = Type.body, textAlign = TextAlign.Center)
-        }
     }
 }

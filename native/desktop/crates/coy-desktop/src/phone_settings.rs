@@ -495,10 +495,8 @@ impl PhonePanel {
         widgets::muted(t(cx, "After the port is changed, phones that are already paired may have to be connected again with a QR code."), app)
     }
 
-    /// Nothing is paired yet: what the app is for, what happens next, and the button.
+    /// Nothing is paired yet: what happens next, and the button.
     fn first(&self, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let lead = t(cx, "With Coy on your phone you can go on with the conversations of this computer, start tasks and answer approvals.");
-        let lead = div().text_size(app.font_body).line_height(app.line_body).text_color(app.text).child(lead);
         let steps = STEPS.iter().enumerate().map(|(at, step)| {
             let number = div()
                 .size(px(22.))
@@ -524,10 +522,9 @@ impl PhonePanel {
                 .into_any_element()
         });
         let card = widgets::card(steps.collect(), app);
-        let calm = (*self.page.step() == Step::Rest)
-            .then(|| widgets::muted(t(cx, "Your windows stay open behind the QR code. Press Esc to return to them at any time."), app).into_any_element());
+        let calm = (*self.page.step() == Step::Rest).then(|| widgets::muted(t(cx, "Press Esc to return to your windows."), app).into_any_element());
         let connect = v_flex().w_full().gap(px(10.)).child(self.connect("Connect a phone", Look::Primary, app, cx)).children(calm);
-        vec![lead.into_any_element(), card.into_any_element(), connect.into_any_element()]
+        vec![card.into_any_element(), connect.into_any_element()]
     }
 
     /// The button for another phone, and in its place what has become of the press.
@@ -717,7 +714,7 @@ impl PhonePanel {
         } else {
             widgets::muted(t(cx, "The addresses appear here while phones can connect."), app)
         };
-        let help = widgets::muted(t(cx, "Where a phone finds this computer while both are in the same network."), app);
+        let help = widgets::muted(t(cx, "For phones in the same network."), app);
         let copy = v_flex().gap(px(4.)).child(label(t(cx, "Addresses of this computer"))).child(help);
         let addresses = v_flex().w_full().py(px(14.)).gap(px(8.)).child(copy).child(found).into_any_element();
         let card = widgets::card(self.way_row(app, cx).into_iter().chain(port).chain([addresses]).collect(), app);

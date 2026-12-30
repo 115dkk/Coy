@@ -579,7 +579,7 @@ impl UltracodePanel {
             cx.notify();
         }));
         let modified = own.then(|| widgets::pill(t(cx, settings_words::MODIFIED), Tone::Neutral, app));
-        let help = t(cx, settings_words::TEACHES_THE_MODEL_HOW_TO_WRITE_THESE);
+        let help = t(cx, settings_words::CLAUDE_MODELS_DO_NOT_GET_THIS_TEXT);
         let buttons = typed.then(|| {
             let discard = widgets::button("discard-guide", t(cx, "Discard"), Look::Plain, true, app)
                 .on_click(cx.listener(|this, _, window, cx| this.show_guide(window, cx)));
@@ -607,7 +607,7 @@ impl UltracodePanel {
         let ready = self.ready();
         let add = widgets::button("add-directive", t(cx, settings_words::ADD_DIRECTIVE), Look::Primary, ready, app)
             .when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
-        let help = t(cx, settings_words::YOUR_OWN_INSTRUCTIONS_FOR_THE_MODEL_THAT);
+        let help = t(cx, settings_words::THE_AGENTS_OF_A_SCRIPT_DO_NOT_GET);
         let head = self.head(t(cx, settings_words::DIRECTIVES), help, vec![add.into_any_element()], app);
         let entries = directives(section);
         let none = match (ready, self.core.is_some()) {
@@ -717,11 +717,9 @@ impl Render for UltracodePanel {
             return page.child(self.editor_head(editor, &app, cx)).children(error).child(self.editor(editor, &app, cx));
         }
         let section = self.known.section().unwrap_or_default();
-        let about = t(cx, settings_words::WITH_ULTRACODE_THE_MODEL_CAN_HAND_A);
-        let cost = t(cx, settings_words::EVERY_AGENT_USES_TOKENS_A_RUN_WITH);
-        let intro = v_flex().w_full().gap(px(6.)).child(widgets::muted(about, &app)).child(widgets::muted(cost, &app).text_color(app.text_soft));
+        let cost = t(cx, settings_words::A_RUN_WITH_A_HUNDRED_AGENTS_COSTS_ABOUT);
         page.gap(px(24.))
-            .child(intro)
+            .child(widgets::muted(cost, &app))
             .children(error)
             .child(self.switches(&section, &app, cx))
             .child(self.limits(&app, cx))
@@ -911,7 +909,7 @@ mod tests {
             UNREAD,
             "The setting could not be saved.",
         ];
-        for text in tables.chain(rest) {
+        for text in tables.chain(rest).filter(|text| !text.is_empty()) {
             assert_ne!(ko.t(text), text);
         }
     }

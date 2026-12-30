@@ -60,7 +60,7 @@ pub fn words_of(seen: &Seen, strings: &Strings, now_ms: i64) -> Words {
     });
     if let Some(ready) = &seen.ready {
         let newer = seen.newer.as_ref().map(|newer| named("{{version}} is out as well.", newer).line);
-        return Words { more: newer, ..named("{{version}} is ready. The next start of Coy changes to it.", ready) };
+        return Words { more: newer, ..named("{{version}} is ready.", ready) };
     }
     if let Some(waiting) = &seen.waiting {
         let more = Some(strings.t(installing(seen)).into_owned());
@@ -217,7 +217,7 @@ pub fn about(mark: &Mark, seen: &Seen) -> &'static str {
         Mark::WithoutRights(_) => "Somebody who knows an administrator’s password has to install it. The button for it is in Settings, under About.",
         Mark::Again(_) => AGAIN,
         Mark::Offered(_) if seen.kind == Kind::Shared => "It is downloaded in the background. Installing it then needs administrator rights.",
-        Mark::Offered(_) => "It is downloaded in the background. The next start of Coy changes to it.",
+        Mark::Offered(_) => "It is downloaded in the background.",
         Mark::ByHand(_) if seen.kind == Kind::Unpacked => {
             "Coy was started from an unpacked archive and cannot update itself. Unpack the new version into a folder of its own."
         }
@@ -247,7 +247,7 @@ pub fn choice(choice: Choice, kind: Kind) -> (&'static str, &'static str) {
         Choice::ByItself => {
             ("Update automatically", "New versions are downloaded in the background, one a day at most. The next start of Coy changes to them.")
         }
-        Choice::Tell => ("Only tell me", "A mark at the lower left says that there is a new version. You decide when it is downloaded."),
+        Choice::Tell => ("Only tell me", "A mark at the lower left says that there is a new version."),
         Choice::Never => ("Do not check", "Coy does not ask GitHub for new versions."),
     }
 }
@@ -267,7 +267,7 @@ pub fn after_going_back(kind: Kind) -> &'static str {
     if kind == Kind::Shared {
         "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well."
     } else {
-        "After that {{from}} is not installed again by itself. Other new versions still are, as chosen under New versions."
+        "After that {{from}} is not installed again by itself."
     }
 }
 
@@ -320,10 +320,7 @@ mod tests {
         // What is ready counts for more than what broke off since.
         let ready = Seen { ready: v("0.1.0-pre.24"), newer: v("0.1.0-pre.25"), ..gone };
         let words = en(&ready);
-        assert_eq!(
-            (words.line.as_str(), words.more.as_deref()),
-            ("0.1.0-pre.24 is ready. The next start of Coy changes to it.", Some("0.1.0-pre.25 is out as well."))
-        );
+        assert_eq!((words.line.as_str(), words.more.as_deref()), ("0.1.0-pre.24 is ready.", Some("0.1.0-pre.25 is out as well.")));
         assert_eq!(en(&Seen { choice: Choice::Never, ..checked }).line, "Coy does not check for new versions.");
         assert!(en(&Seen { kind: Kind::NoRelease, ..seen() }).line.contains("not a release"));
         assert!(en(&Seen { kind: Kind::Unpacked, ..limited }).more.unwrap().contains("unpacked archive"));
@@ -384,7 +381,7 @@ mod tests {
         assert!(en(&busy).line.starts_with("Another window or the installer") && beside(&busy) == BUSY);
         // Another account was faster: the usual words, and no system asks for anything.
         let faster = Seen { ready: v("0.1.0-pre.24"), waiting: None, ..shared() };
-        assert_eq!(en(&faster), Words { line: "0.1.0-pre.24 is ready. The next start of Coy changes to it.".into(), more: None });
+        assert_eq!(en(&faster), Words { line: "0.1.0-pre.24 is ready.".into(), more: None });
     }
 
     #[test]

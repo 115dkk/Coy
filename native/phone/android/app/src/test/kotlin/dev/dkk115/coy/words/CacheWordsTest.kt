@@ -67,7 +67,7 @@ class CacheWordsTest {
         assertEquals("Coy writes a summary at 14:41.", below(Cache.Keeps.Summary(now + 9 * minute)))
         assertEquals("Coy is refreshing it.", below(Cache.Keeps.Refresh(now)))
         assertEquals("Coy is writing a summary.", below(Cache.Keeps.Summary(now - 5)))
-        assertEquals("A summary is ready. It is used only if you come back after the end.", below(Cache.Keeps.Ready))
+        assertEquals("A summary is ready.", below(Cache.Keeps.Ready))
         assertEquals("the person knows", "", below(Cache.Keeps.Stopped(Cache.Stop.Off)))
         assertEquals("Another one would cost more than it saves.", below(Cache.Keeps.Stopped(Cache.Stop.Most)))
         val others = (Cache.Stop.entries - Cache.Stop.Off).map { below(Cache.Keeps.Stopped(it)) }
@@ -95,7 +95,7 @@ class CacheWordsTest {
         val next = Cache.Next.entries.map { said(ended.copy(next = it)).second }
         assertEquals(
             listOf(
-                "With your next message, the head first looks for what it can take out of its context.",
+                "With your next message, the head first tidies its context.",
                 "Your next message goes on from a summary of the conversation.",
                 "Your next message goes on from the summary that was written before the end.",
                 whole,

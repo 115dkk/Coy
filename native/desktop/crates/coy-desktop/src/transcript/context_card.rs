@@ -90,9 +90,8 @@ impl RowView {
         });
         let parts = edit.parts[..shown].iter().map(|part| part_line(part, app, cx));
         let list = v_flex().id("taken-out").w_full().max_h(LIST).overflow_y_scroll().px(px(12.)).py(px(6.)).gap(px(2.)).children(parts).children(more);
-        let stays = "All that was said and shown is still here. The head can read any of it again.";
         let (about, button) = if self.edited.replaced {
-            ("The conversation was compacted after this, so there is nothing to put back.", None)
+            (Some("The conversation was compacted after this, so there is nothing to put back."), None)
         } else {
             let locked = self.locked(cx);
             let ready = locked.is_none();
@@ -100,7 +99,7 @@ impl RowView {
             let button = widgets::button("put-back", t(cx, "Put everything back"), Look::Plain, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(move |this, _, _, cx| this.emit(TranscriptEvent::PutBack(edit.clone()), cx))))
                 .when_some(locked, |button, why| button.tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)));
-            (stays, Some(button))
+            (None, Some(button))
         };
         let foot = h_flex()
             .w_full()
@@ -111,7 +110,7 @@ impl RowView {
             .min_h(px(40.))
             .border_t_1()
             .border_color(app.border_muted)
-            .child(div().flex_1().min_w_0().child(widgets::muted(t(cx, about), app)))
+            .child(div().flex_1().min_w_0().children(about.map(|about| widgets::muted(t(cx, about), app))))
             .children(button);
         v_flex().w_full().overflow_hidden().rounded(app.radius_lg).border_1().border_color(app.border_muted).child(list).child(foot)
     }

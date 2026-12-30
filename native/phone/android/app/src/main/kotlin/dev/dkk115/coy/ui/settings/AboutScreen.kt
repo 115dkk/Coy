@@ -67,10 +67,7 @@ fun AboutScreen(
     updates: UpdateActions = UpdateActions(),
 ) {
     SettingsPage(text(R.string.about), onBack, modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CoyMark(Modifier.padding(bottom = 4.dp).size(40.dp))
-            Text(text(R.string.welcome_what), style = Type.reading)
-        }
+        CoyMark(Modifier.size(40.dp))
         Lines({ Line(text(R.string.version), knock, under = version) })
         if (updating != null) UpdateGroup(updating, updates)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

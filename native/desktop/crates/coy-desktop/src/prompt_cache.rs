@@ -229,10 +229,10 @@ impl Render for CacheGroup {
             .checked(on)
             .disabled(!connected)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.change(PromptCacheChange { keep: Some(*on), ..PromptCacheChange::default() }, cx)));
-        let help = t(cx, settings_words::COY_PROLONGS_THE_PROVIDER_S_CACHE_WHILE);
+        let help = t(cx, settings_words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
         let keep = widgets::wrapping_setting(t(cx, settings_words::KEEP_THE_CACHE_DURING_BREAKS), help, keep, false, &app);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), when.into(), self.slider(connected && on, &app, cx), false, &app);
+        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), SharedString::from(when), self.slider(connected && on, &app, cx), false, &app);
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
@@ -288,7 +288,7 @@ mod tests {
     #[test]
     fn the_choices_are_named_in_the_catalogs() {
         let words = BEFORE.all.iter().map(|(_, label, help)| [*label, *help]).chain(WHEN_GONE.all.iter().map(|(_, label, help)| [*label, *help]));
-        let texts = words.flatten().chain([BEFORE_IDLE, WHEN_GONE_IDLE]);
+        let texts = words.flatten().filter(|text| !text.is_empty()).chain([BEFORE_IDLE, WHEN_GONE_IDLE]);
         assert_eq!(untranslated(texts), [] as [String; 0]);
     }
 }

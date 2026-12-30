@@ -23,6 +23,10 @@ data class Computer(
     val sideChat: Boolean = true,
     /** False once this version of the computer said it has no hook switches. */
     val hooks: Boolean = true,
+    /** Its versions, as it told of them last; null where it tells nothing. */
+    val update: ComputerUpdate? = null,
+    /** Since when (epoch ms) it tells nothing of them any more: the Coy there has ended, or starts again. */
+    val untoldSince: Long? = null,
 ) {
     val there: Boolean get() = link is Link.Online
 

@@ -10,6 +10,8 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+mod computer_update;
+
 /// No wait is this long: one that is hangs.
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -46,6 +48,10 @@ fn frame(seq: u64, method: &str, params: Value) -> Value {
 
 /// The core's end, with a session that has these rows. It answers what the phone asks, in whatever order, until it is ended.
 async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>) {
+    scripted_core(net, items, |call| panic!("unexpected call: {call}")).await
+}
+
+async fn scripted_core(net: &MockNetwork, items: Value, mut extra: impl FnMut(&Value) -> Value + Send + 'static) -> (Arc<MockConn>, JoinHandle<()>) {
     let conn = Arc::new(tokio::time::timeout(WAIT, net.accept()).await.expect("a connection"));
     let answering = tokio::spawn({
         let conn = conn.clone();
@@ -94,7 +100,7 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                         json!({"outcome":{"kind":"committed"}, "removedTurns":1, "removedMessages":2, "restoredPrompt":offer})
                     }
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
-                    other => panic!("{other}"),
+                    _ => extra(&call),
                 };
                 conn.server_send(&json!({ "id": call["id"], "result": answer }));
                 if method == "thread/resume" {
@@ -459,13 +465,21 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
 #[test]
 fn what_the_phone_knows_of_the_work_before_the_end() {
     let view = |action: &str, at: Option<i64>, why: Option<&str>| {
-        let keep = json!({"action":action,"actsAt":at,"stopped":why,"done":7,"most":19});
+        let keep = json!({"action":action,"actsAt":at,"stopped":why,"held":at.map(|_| false),"done":7,"most":19});
         cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep,"refreshed":12}), Some("leave"), true, 50_000)
     };
     assert_eq!(view("refresh", Some(90), None).keeps, Some(CacheKeeps::Refresh { at: 90 }));
     assert_eq!(view("refresh", None, None).keeps, None);
     assert_eq!(view("summary", Some(80), None).keeps, Some(CacheKeeps::Summary { at: 80 }));
+    assert_eq!(view("refresh", Some(90), None).act, Some(CacheAct::Stop));
+    assert_eq!(view("summary", Some(80), None).act, Some(CacheAct::Stop));
+    assert_eq!(view("refresh", None, Some("off")).act, None);
+    let keep = json!({"action":"refresh","stopped":"off","held":true,"done":1,"most":19});
+    let held = |state| cache_view(json!({"state":state,"expiresAt":100,"proof":"usage","keep":keep}), None, true, 0);
+    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { summary: false }), Some(CacheAct::Resume)));
+    assert_eq!(held("gone").act, None);
     let ready = view("summary", None, None);
+    assert_eq!(ready.act, None);
     assert_eq!((ready.keeps, ready.next), (Some(CacheKeeps::Ready), Some(CacheNext::Held)));
     for (name, why) in [
         ("off", CacheStopped::Off),

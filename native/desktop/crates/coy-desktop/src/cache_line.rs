@@ -2,20 +2,25 @@
 //! about that, and what the next message meets once it is gone. The core says when that changes and never how time passes, so the time
 //! is counted down here, and only while the popover is open: then it draws this line alone.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use coy_i18n::{Arg, Strings};
 #[cfg(test)]
 use coy_presentation::cache::WORTH_TOKENS;
-use coy_presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, CacheStatus, Keeps, Next, PromptCacheSettings, Stand, changes_in, shown_ms};
+use coy_presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, CacheStatus, KeepAct, Keeps, Next, PromptCacheSettings, Stand, changes_in, shown_ms};
 use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use mixdog_app_server_client::engine::Client;
+use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient};
+use serde_json::json;
 
 use crate::connection::Core;
 use crate::fonts;
 use crate::strings::{I18n, elapsed, moment, now_ms, t};
 use crate::theme::AppTheme;
-use crate::widgets;
+use crate::widgets::{self, Look};
 
 /// What the popover says: beside the word, and in the sentences below it.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -62,6 +67,9 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
 }
 
 const GONE: &str = "gone";
+const NO_REFRESH: &str = "The refreshes are stopped. Your next message starts them again.";
+const NO_SUMMARY: &str = "The summary is cancelled. Your next message schedules it again.";
+const REFUSED: &str = "The cache setting could not be changed. Try again.";
 const HELD: &str = "Your next message goes on from the summary that was written before the end.";
 
 fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
@@ -69,7 +77,8 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
     let (at, summary) = match keep {
         Keeps::Refresh { at } => (at, false),
         Keeps::Summary { at } => (at, true),
-        Keeps::Ready => return words("A summary is ready. It is used only if you come back after the end."),
+        Keeps::Ready => return words("A summary is ready."),
+        Keeps::Held { summary } => return words(if summary { NO_SUMMARY } else { NO_REFRESH }),
         Keeps::Stopped(why) => {
             return match why {
                 CacheKeepStopped::Off => None,
@@ -89,9 +98,29 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
     Some(strings.t_with(if summary { "Coy writes a summary at {{time}}." } else { "Coy refreshes it at {{time}}." }, &[("time", Arg::Str(&time))]))
 }
 
+/// What the button does, and its words.
+fn button(cache: &Cache, now: i64) -> Option<(KeepAct, &'static str)> {
+    let act = cache.act(now)?;
+    let summary = matches!(cache.keeps, Some(Keeps::Summary { .. } | Keeps::Held { summary: true }));
+    let words = match (act, summary) {
+        (KeepAct::Stop, false) => "Stop refreshing",
+        (KeepAct::Stop, true) => "Cancel the summary",
+        (KeepAct::Resume, false) => "Refresh again",
+        (KeepAct::Resume, true) => "Schedule it again",
+    };
+    Some((act, words))
+}
+
+impl Core {
+    /// `thread/setCacheKeep`: whether the prompt cache of one conversation is renewed. How it stands then comes with the conversation.
+    async fn keep_cache(client: Arc<Client>, thread_id: String, keep: bool) -> Result<(), ClientError> {
+        client.call_raw("thread/setCacheKeep", json!({ "threadId": thread_id, "keep": keep }), CallOptions::default()).await.map(drop)
+    }
+}
+
 fn next_words(next: Next) -> &'static str {
     match next {
-        Next::HeadEdits => "With your next message, the head first looks for what it can take out of its context.",
+        Next::HeadEdits => "With your next message, the head first tidies its context.",
         Next::Summary => "Your next message goes on from a summary of the conversation.",
         Next::Held => HELD,
         Next::Whole => "Your next message sends the whole conversation again.",
@@ -107,24 +136,33 @@ fn next(settings: &PromptCacheSettings, used: i64) -> &'static str {
 #[derive(Default)]
 pub struct CacheLine {
     core: Option<Core>,
+    thread: Option<String>,
     cache: Option<CacheStatus>,
     used: i64,
     /// As they were when the popover was last opened.
     settings: Option<PromptCacheSettings>,
     reading: Option<Task<()>>,
+    /// The button was pressed, and the core has not answered yet.
+    acting: Option<Task<()>>,
+    refused: bool,
     /// Waits for the moment at which the line says something else.
     ticking: Option<Task<()>>,
 }
 
 impl CacheLine {
-    pub fn set_core(&mut self, core: Option<&Core>) {
+    pub fn set_work(&mut self, core: Option<&Core>, thread: Option<&String>, cx: &mut Context<Self>) {
         self.core = core.cloned();
+        if self.thread.as_ref() != thread {
+            self.thread = thread.cloned();
+            (self.acting, self.refused) = (None, false);
+            cx.notify();
+        }
     }
 
     pub fn set(&mut self, cache: Option<CacheStatus>, used: i64, cx: &mut Context<Self>) {
         if self.cache != cache || self.used != used {
             (self.cache, self.used) = (cache, used);
-            self.ticking = None;
+            (self.ticking, self.refused) = (None, false);
             cx.notify();
         }
     }
@@ -150,6 +188,26 @@ impl CacheLine {
     /// The popover is closed, and nothing is drawn any more.
     pub fn close(&mut self) {
         (self.reading, self.ticking) = (None, None);
+        self.refused = false;
+    }
+
+    /// What is pressed goes on when the popover is closed.
+    fn act(&mut self, act: KeepAct, cx: &mut Context<Self>) {
+        let (Some(core), Some(thread)) = (&self.core, self.thread.clone()) else { return };
+        let asked = core.spawn(Core::keep_cache(core.client.clone(), thread, act == KeepAct::Resume));
+        self.refused = false;
+        self.acting = Some(cx.spawn(async move |this, cx| {
+            let answer = asked.await;
+            let _ = this.update(cx, |line, cx| {
+                line.acting = None;
+                line.refused = !matches!(answer, Some(Ok(())));
+                if let Some(Err(error)) = answer {
+                    log::warn!("thread/setCacheKeep: {error}");
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn tick(&mut self, now: i64, cx: &mut Context<Self>) {
@@ -176,7 +234,15 @@ impl Render for CacheLine {
         let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
         let line = line.child(div().flex_none().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Cache")));
         let line = line.children(beside.map(|beside| div().min_w_0().text_right().text_color(app.text_muted).child(beside)));
-        v_flex().w_full().gap(px(2.)).child(line).children((!below.is_empty()).then(|| widgets::muted(below.join(" "), &app)))
+        let button = button(&Cache::of(cache), now).map(|(act, words)| {
+            let enabled = self.acting.is_none() && self.core.is_some();
+            let button = widgets::action("cache-keep", t(cx, words), Look::Plain, enabled, &app);
+            let button = button.when(enabled, |button| button.on_click(cx.listener(move |line, _, _, cx| line.act(act, cx))));
+            h_flex().w_full().justify_end().pt(px(6.)).child(button)
+        });
+        let refused = self.refused.then(|| widgets::muted(t(cx, REFUSED), &app).text_color(app.warning));
+        let below = (!below.is_empty()).then(|| widgets::muted(below.join(" "), &app));
+        v_flex().w_full().gap(px(2.)).child(line).children(below).children(refused).children(button)
     }
 }
 
@@ -187,7 +253,7 @@ mod tests {
     use mixdog_app_protocol::v2::cache::{CacheProof, CacheStatus, PromptCacheSettings};
     use serde_json::{Value, json};
 
-    use super::{GONE, HELD, Said, WORTH_TOKENS, changes_in, next, said};
+    use super::{Cache, GONE, HELD, NO_REFRESH, NO_SUMMARY, REFUSED, Said, WORTH_TOKENS, button, changes_in, next, said};
     use crate::strings::tests::untranslated;
 
     const NOW: i64 = 1_798_000_320_000;
@@ -251,7 +317,7 @@ mod tests {
         assert!(does("refresh", Some(60_000)).starts_with("Coy refreshes it at "));
         assert!(does("summary", Some(60_000)).starts_with("Coy writes a summary at "));
         assert_eq!([does("refresh", Some(0)), does("summary", Some(-5))], ["Coy is refreshing it.", "Coy is writing a summary."]);
-        assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready. It is used only if you come back after the end."]);
+        assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready."]);
         let stopped = |why: &str| below(json!({ "action": "refresh", "done": 0, "most": 19, "stopped": why }));
         assert_eq!(stopped("off"), "", "the person knows");
         // Every one of this conversation counts, and not only those since the last message.
@@ -266,8 +332,22 @@ mod tests {
         );
         let all = ["provider", "quota", "late", "missed", "failed"].map(stopped);
         assert!(all.iter().all(|words| !words.is_empty()) && all.iter().collect::<std::collections::HashSet<_>>().len() == all.len());
+        let held = |action: &str| below(json!({ "action": action, "held": true, "stopped": "off", "done": 0, "most": 19 }));
+        assert_eq!([held("refresh"), held("summary")], [NO_REFRESH, NO_SUMMARY]);
         // The moment to act comes before the next full minute.
         assert_eq!(changes_in(&live(650_000, json!({ "actsAt": NOW + 7_000, "action": "refresh", "done": 0, "most": 19 })), NOW), Some(7_000));
+    }
+
+    #[test]
+    fn the_button_stops_what_is_to_come_and_takes_it_up_again() {
+        let button = |keep: Value, left: i64| button(&Cache::of(&live(left, keep)), NOW).map(|(_, words)| words);
+        let next = |action: &str| json!({ "action": action, "actsAt": NOW + 60_000, "held": false, "done": 1, "most": 19 });
+        let held = |action: &str| json!({ "action": action, "held": true, "stopped": "off", "done": 1, "most": 19 });
+        assert_eq!([button(next("refresh"), 600_000), button(held("refresh"), 600_000)], [Some("Stop refreshing"), Some("Refresh again")]);
+        assert_eq!([button(next("summary"), 600_000), button(held("summary"), 600_000)], [Some("Cancel the summary"), Some("Schedule it again")]);
+        assert_eq!(button(held("refresh"), 0), None, "there is nothing left to keep");
+        assert_eq!(button(json!({ "action": "refresh", "stopped": "off", "done": 0, "most": 0 }), 600_000), None, "it is switched off for all");
+        assert_eq!(button(Value::Null, 600_000), None);
     }
 
     #[test]
@@ -277,7 +357,7 @@ mod tests {
         assert_eq!(changes_in(&ended, NOW), None);
         let next = |cache: &CacheStatus, when_gone, applies, used| told(cache, Some(&settings(when_gone, applies)), used).1;
         let whole = "Your next message sends the whole conversation again.";
-        assert_eq!(next(&ended, "headEdits", true, 50_000), "With your next message, the head first looks for what it can take out of its context.");
+        assert_eq!(next(&ended, "headEdits", true, 50_000), "With your next message, the head first tidies its context.");
         assert_eq!(next(&ended, "headEdits", true, 19_999), whole, "there is little to save");
         assert_eq!(next(&ended, "summarise", true, 50_000), "Your next message goes on from a summary of the conversation.");
         assert_eq!([next(&ended, "summarise", false, 50_000), next(&ended, "leave", true, 50_000)], [whole, whole]);
@@ -311,6 +391,13 @@ mod tests {
         let more = [
             GONE,
             HELD,
+            NO_REFRESH,
+            NO_SUMMARY,
+            REFUSED,
+            "Stop refreshing",
+            "Refresh again",
+            "Cancel the summary",
+            "Schedule it again",
             "about {{time}} left",
             "{{time}} left",
             "ended at {{time}}",
@@ -327,7 +414,7 @@ mod tests {
             "There is not enough time left to refresh it.",
             "The provider had dropped it when Coy went to refresh it.",
             "Coy could not refresh it.",
-            "A summary is ready. It is used only if you come back after the end.",
+            "A summary is ready.",
             "Coy is writing a summary.",
             "Coy is refreshing it.",
             "Coy writes a summary at {{time}}.",
