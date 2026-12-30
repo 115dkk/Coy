@@ -899,7 +899,6 @@
   "No marketplaces": "Нет каталогов",
   "No matching plugins.": "Нет подходящих плагинов.",
   "No model is chosen for it.": "Для него не выбрана модель.",
-  "No model set, so it works with the model of the conversation.": "Модель не задана, поэтому агент использует модель беседы.",
   "No model set.": "Модель не задана.",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "Сейчас ни один телефон не может подключиться, но настройку сохранить не удалось. После перезапуска Coy телефоны могут снова подключиться. Проверьте, есть ли место на диске, и сохраните ещё раз.",
   "No phone can connect now. The phones stay in the list.": "Сейчас ни один телефон не может подключиться. Телефоны остаются в списке.",

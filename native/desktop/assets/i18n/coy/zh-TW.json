@@ -899,7 +899,6 @@
   "No marketplaces": "目前沒有外掛市集",
   "No matching plugins.": "沒有相符的外掛。",
   "No model is chosen for it.": "尚未選擇評判模型。",
-  "No model set, so it works with the model of the conversation.": "未設定模型，因此使用對話的模型。",
   "No model set.": "未設定模型。",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "目前所有手機都無法連線，但無法儲存這項設定。重新啟動 Coy 後，手機可能會再次連線。請確認磁碟有足夠的可用空間，再儲存一次。",
   "No phone can connect now. The phones stay in the list.": "現在所有手機都無法連線，但仍會保留在清單中。",

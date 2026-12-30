@@ -81,7 +81,7 @@ impl AgentWords for Agent {
     fn without_one(&self, strings: &Strings) -> String {
         match () {
             () if self.wants_model() => strings.t(settings_words::PICK_A_MODEL_TO_TURN_THIS_AGENT),
-            () if self.follows => strings.t("No model set, so it works with the model of the conversation."),
+            () if self.follows => strings.t(settings_words::THE_MODEL_OF_THE_CONVERSATION),
             () => strings.t("No model set."),
         }
         .into_owned()
@@ -849,7 +849,8 @@ impl AgentsPanel {
         let strings = cx.global::<I18n>().0;
         let on = t_with(cx, settings_words::TURN_ON_NAME, &[("name", Arg::Str(&agent.name))]);
         let on = widgets::setting(on, None, self.on_switch(agent, cx), false, app);
-        let help = agent.route.is_none().then(|| match agent.id.as_str() {
+        // One that follows the conversation has that model's name in the picker.
+        let help = (agent.route.is_none() && !agent.follows).then(|| match agent.id.as_str() {
             // Only the titles make do with the main model.
             MAINTAINER => t(cx, "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model."),
             _ => agent.without_one(&strings).into(),
@@ -1100,6 +1101,7 @@ impl Render for AgentsPanel {
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
+    use coy_presentation::settings::words as settings_words;
     use serde_json::{Value, json};
 
     use super::{
@@ -1155,7 +1157,7 @@ mod tests {
         let own = json!({ "routeConfigured": true, "route": { "provider": "p", "model": "own", "effort": "high" } });
         assert_eq!(says(&agent("worker", own.clone())), format!("Local | Own One | {}", ko.t("Effort: High")));
         let follows = agent("worker", json!({ "routeFollows": "conversation" }));
-        assert_eq!(says(&follows), ko.t("No model set, so it works with the model of the conversation."), "and not the core's main one, which is in the row");
+        assert_eq!(says(&follows), ko.t(settings_words::THE_MODEL_OF_THE_CONVERSATION), "and not the core's main one, which is in the row");
         assert_eq!(says(&agent("worker", json!({}))), ko.t("No model set."), "the core does not say what it works with");
         assert_eq!(says(&agent(MAINTAINER, json!({}))), ko.t("No model set."), "it takes the main model for some of its work only");
         assert_eq!(says(&agent(EXPLORE, json!({}))), ko.t("Pick a model to turn this agent on."), "it never takes the main model");

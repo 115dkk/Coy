@@ -122,7 +122,7 @@ internal class ConfigShown(private val korean: Boolean) {
             say("Notifications"),
             group(
                 "Quiet hours",
-                item("enabled", "Use quiet hours", SettingKind.Switch(true), "In these hours Coy shows no notification and does not flash the taskbar."),
+                item("enabled", "Use quiet hours", SettingKind.Switch(true)),
                 item("start", "Quiet hours start", SettingKind.Time("22:00")),
                 item("end", "Quiet hours end", SettingKind.Time("08:00")),
             ),
@@ -140,8 +140,8 @@ internal class ConfigShown(private val korean: Boolean) {
                     "enabled",
                     "Auto mode",
                     SettingKind.Switch(true),
-                    "A model of your choice reads each tool call and applies your rules. Each check is one more request to its provider, " +
-                        "with the call's arguments and your latest messages.",
+                    "Each check is one more request to the provider of the model that you choose, with the call's " +
+                        "arguments and your latest messages.",
                 ),
             ),
             group(
@@ -163,7 +163,7 @@ internal class ConfigShown(private val korean: Boolean) {
                     SettingKind.Number(80, 0, 100),
                     "How likely it may be that a rule applies. A call above it goes to the second judge.",
                 ),
-                under = "It answers one question, and its provider receives the call's arguments. When it cannot answer, the second judge decides.",
+                under = "Its provider receives the call's arguments.",
             ),
             group(
                 "Second judge",
@@ -174,7 +174,7 @@ internal class ConfigShown(private val korean: Boolean) {
                     SettingKind.OneOf("allow", listOf(option("allow", "Go on as usual"), option("block", "Block the call"))),
                     "The model does not answer in time, refuses, or its quota is spent.",
                 ),
-                texts("denialAnswer", "How it words a denial", "", denial, "You and the agent both read it. Coy adds what the agent may do next."),
+                texts("denialAnswer", "How it words a denial", "", denial, "You and the agent both read it."),
             ),
             group(
                 "Rules",
@@ -195,7 +195,7 @@ internal class ConfigShown(private val korean: Boolean) {
         list(
             "allow",
             "Allowed commands",
-            "They run without an approval and without auto mode. If a line has several commands, all of them have to be on the list.",
+            "If a line has several commands, all of them have to be on the list.",
             "Coy still blocks a few commands that would destroy the system, such as one that wipes a disk. A line that cannot be taken apart " +
                 "into its commands goes the usual way.",
             null,
@@ -207,7 +207,7 @@ internal class ConfigShown(private val korean: Boolean) {
         list(
             "deny",
             "Forbidden commands",
-            "They are blocked without an approval and without auto mode. If one of several commands in a line is on the list, none runs.",
+            "If one of several commands in a line is on the list, none runs.",
             "A script or npm run can run anything, and the line does not show it. Neither list sees what runs that way.",
             say("Message for the agent"),
             FORCED,
@@ -235,9 +235,9 @@ internal class ConfigShown(private val korean: Boolean) {
                 "fallback",
                 "Fallback model",
                 SettingKind.AModel(null, say("None")),
-                if (model) "Used in place of the model when that one is not available." else "Pick a model for this agent first.",
+                "Pick a model for this agent first.".takeIf { !model },
             ).copy(enabled = model),
-            texts("body", "Instructions", INSTRUCTIONS, under = "Instructions that define how this agent works."),
+            texts("body", "Instructions", INSTRUCTIONS),
             item("reset", "Reset to defaults", SettingKind.Press(danger = true)).copy(
                 asks =
                     Confirms(
@@ -263,8 +263,6 @@ internal class ConfigShown(private val korean: Boolean) {
                     SettingKind.Further("agents/reviewer", say("Off")),
                     say("Reads code and changes, and reports what is wrong. It does not edit files."),
                 ),
-                under =
-                    "A sub-agent is a helper that takes on part of a task, works on it separately and reports back. Coy uses only those that are on.",
             ),
         )
 
@@ -285,7 +283,7 @@ internal class ConfigShown(private val korean: Boolean) {
                     "command",
                     "Command",
                     SettingKind.Written("", lines = false, code = true),
-                    "The program that starts the server. You can paste a whole command line.",
+                    "You can paste a whole command line.",
                 ),
                 item("add", "Add MCP server", SettingKind.Press()),
             ),

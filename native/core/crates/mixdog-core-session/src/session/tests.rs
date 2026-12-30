@@ -1432,7 +1432,6 @@ impl super::quota_resume_host::QuotaUsage for NoUsage {
 }
 
 mod approvals;
-#[cfg(test)]
 mod cache_hold;
 mod call_states;
 mod clear_and_attach;

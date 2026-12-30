@@ -899,7 +899,6 @@
   "No marketplaces": "Keine Marktplätze",
   "No matching plugins.": "Keine passenden Plugins.",
   "No model is chosen for it.": "Für sie ist kein Modell gewählt.",
-  "No model set, so it works with the model of the conversation.": "Kein Modell festgelegt. Der Agent verwendet daher das Modell der Unterhaltung.",
   "No model set.": "Kein Modell festgelegt.",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "Derzeit kann sich kein Smartphone verbinden, aber die Einstellung wurde nicht gespeichert. Nach einem Neustart von Coy könnten sich Smartphones wieder verbinden. Prüfen Sie den freien Speicherplatz und speichern Sie erneut.",
   "No phone can connect now. The phones stay in the list.": "Derzeit kann sich kein Smartphone verbinden. Die Smartphones bleiben in der Liste.",
