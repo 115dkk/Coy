@@ -3,6 +3,7 @@ package dev.dkk115.coy.ui.settings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,8 +21,15 @@ import androidx.compose.foundation.text.input.byValue
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
+import androidx.compose.material3.Typography
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.heading
@@ -41,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.model.Entry
@@ -65,8 +75,10 @@ import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.withText
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
+import dev.dkk115.coy.words.in24Hours
 import dev.dkk115.coy.words.text
 import kotlinx.coroutines.flow.first
+import java.time.LocalTime
 import kotlin.math.floor
 import kotlin.math.log10
 
@@ -100,6 +112,11 @@ internal fun ChangeSheet(
             ) { NumberDetail(title, setting.under, kind, (refused?.change as? SettingChange.Amount)?.value) { onChange(SettingChange.Amount(it)) } }
         }
 
+        is SettingKind.Time -> {
+            val wanted = (refused?.change as? SettingChange.Text)?.text
+            Sheet(onClose) { TimeDetail(title, setting.under, kind, wanted) { onChange(SettingChange.Text(it)) } }
+        }
+
         is SettingKind.Written -> {
             WrittenSheet(title, setting.under, kind, (refused?.change as? SettingChange.Text)?.text, { onChange(SettingChange.Text(it)) }, onClose)
         }
@@ -122,7 +139,7 @@ private fun TypingSheet(changed: () -> Boolean, onClose: () -> Unit, content: @C
 
 /** What a setting is called and means, over what it is changed with. */
 @Composable
-private fun Detail(title: String, under: Say?, content: @Composable () -> Unit) {
+private fun Detail(title: String, under: Say?, content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = Edge).padding(top = 18.dp, bottom = 16.dp),
         Arrangement.spacedBy(14.dp),
@@ -297,6 +314,48 @@ private val SignedDigits =
 
 /** What a whole number has room for. */
 private const val MOST_DIGITS = 18
+
+/** A time of day as the computer writes it; null for what is none. */
+internal fun timeOf(text: String): LocalTime? = runCatching { LocalTime.parse(text) }.getOrNull()
+
+/** The clock of the phone's own alarm, with 12 or 24 hours as the phone is set. [wanted]: what the computer did not take. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TimeDetail(title: String, under: Say?, kind: SettingKind.Time, wanted: String?, onSave: (String) -> Unit) {
+    val colors = Coy.colors
+    val from = remember(kind, wanted) { timeOf(wanted ?: kind.at) ?: LocalTime.MIDNIGHT }
+    val clock = rememberTimePickerState(from.hour, from.minute, in24Hours() ?: true)
+    val now = LocalTime.of(clock.hour, clock.minute)
+    val plate =
+        TimePickerDefaults.colors(
+            clockDialColor = colors.plate,
+            clockDialSelectedContentColor = colors.onFill,
+            selectorColor = colors.fill,
+            timeSelectorContainerColor = colors.plate,
+            periodSelectorContainerColor = colors.plate,
+            periodSelectorBorderColor = colors.border,
+        )
+    Detail(title, under) {
+        val density = LocalDensity.current
+        // The dial keeps its size, so its 24 numbers would lie on each other in the largest text.
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(DIAL_SCALE))) {
+            MaterialTheme(typography = MaterialTheme.typography.ofCoy()) { TimePicker(clock, Modifier.align(Alignment.CenterHorizontally), plate) }
+        }
+        Act(text(R.string.save), { onSave("$now") }, Modifier.fillMaxWidth(), Look.Filled, enabled = now != timeOf(kind.at))
+    }
+}
+
+private const val DIAL_SCALE = 1.2f
+
+/** What the clock is written with, in the app's own letters. */
+private fun Typography.ofCoy(): Typography {
+    val family = Type.body.fontFamily
+    return copy(
+        displayLarge = displayLarge.copy(fontFamily = family),
+        bodyLarge = bodyLarge.copy(fontFamily = family),
+        titleMedium = titleMedium.copy(fontFamily = family),
+    )
+}
 
 /** By how much a press of plus or minus goes on: by one where that gets somewhere, else by a round part of the way. */
 internal fun stepOf(least: Long, most: Long): Long {

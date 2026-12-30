@@ -181,6 +181,7 @@
     <string name="core_30_days">30 jours</string>
     <string name="core_7_days">7 jours</string>
     <string name="core_90_days">90 jours</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">Le passage de PowerShell à Bash, ou l’inverse, s’applique aux nouvelles sessions.</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">Les modifications s’appliquent dès votre prochain message, même dans les conversations en cours. Seul le style de sortie n’y change qu’après compactage.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">L’instruction ne s’applique que si l’outil est disponible dans la conversation.</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">Les conversations interrompues à cause d’une limite reprennent automatiquement.</string>
@@ -501,6 +502,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Coy copie chaque fichier avant de le modifier pour que vous puissiez annuler les modifications. Les copies dont d’autres sessions ont besoin sont conservées.</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">Coy n’a pas le droit d’écrire dans son fichier de réglages. Vérifiez les droits d’écriture du dossier où il se trouve.</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">Coy prolonge le cache du fournisseur pendant votre absence pour que votre prochain message reste peu coûteux. Cela consomme un peu de votre limite, au plus autant que perdre le cache une fois.</string>
+    <string name="core_coy_s_bash">Bash de Coy</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">Coy bloque malgré tout quelques commandes qui détruiraient le système, comme l’effacement d’un disque. Une ligne qui ne peut pas être découpée avec certitude en commandes est traitée comme d’habitude.</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy n’utilisera plus %1$s. Le dossier du plugin restera sur cet ordinateur.</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">Créez et analysez des feuilles de calcul et des données CSV.</string>
@@ -654,6 +656,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">Pendant les heures calmes, Coy n’affiche aucune notification et ne fait pas clignoter la barre des tâches.</string>
     <string name="core_in_use">En cours d\'utilisation</string>
     <string name="core_in_use_path">Shell utilisé : %1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">Inclus dans Coy, avec grep, find, sed, awk et d’autres outils Unix.</string>
     <string name="core_instruction_content">Contenu de l’instruction</string>
     <string name="core_instructions_that_define_how_this_agent_works">Instructions qui définissent le fonctionnement de cet agent.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Instructions qui définissent le fonctionnement de cette compétence.</string>
@@ -1762,7 +1765,7 @@
     <string name="update_damaged">Le fichier téléchargé était endommagé et a été supprimé. Réessayez.</string>
     <string name="update_done">Mis à jour vers la version %1$s</string>
     <string name="update_incompatible">Cette version ne peut pas être installée sur ce téléphone.</string>
-    <string name="update_installing_how">Coy se ferme une fois l’installation terminée. Rouvrez-le ensuite.</string>
+    <string name="update_installing_how">Coy redémarre une fois l’installation terminée.</string>
     <string name="update_leave">Coy a besoin de l’autorisation d’installer des applications. Accordez-la sur la page de réglages qui s’ouvre, puis revenez pour continuer la mise à jour.</string>
     <string name="update_limited">GitHub n’accepte plus de requêtes de ce réseau pour l’instant. Vous n’avez rien à faire.</string>
     <string name="update_looks">Vérifier automatiquement</string>

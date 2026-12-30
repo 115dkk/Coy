@@ -11,6 +11,7 @@ keys! {
     AFTER_30_DAYS => "30 days",
     AFTER_7_DAYS => "7 days",
     AFTER_90_DAYS => "90 days",
+    A_CHANGE_BETWEEN_POWERSHELL_AND_BASH => "A change between PowerShell and Bash applies to new sessions.",
     A_CHANGE_COUNTS_FROM_YOUR_NEXT_MESSAGE => "A change counts from your next message, in open conversations too. Only the output \
         style waits there until the conversation is compacted.",
     A_CONVERSATION_GETS_ONE_OF_THESE_ONLY => "A conversation gets one of these only while it has the tool.",
@@ -101,6 +102,7 @@ keys! {
         cheap. It uses a little of your limit, at most as much as losing the cache once.",
     COY_STILL_BLOCKS_A_FEW_COMMANDS_THAT => "Coy still blocks a few commands that would destroy the system, such as one that wipes a \
         disk. A line that cannot be taken apart into its commands goes the usual way.",
+    COYS_BASH => "Coy's Bash",
     COY_WILL_NO_LONGER_USE_NAME_ITS => "Coy will no longer use {{name}}. Its folder stays on this computer.",
     CREATE_AND_ANALYZE_SPREADSHEETS_AND_CSV_DATA => "Create and analyze spreadsheets and CSV data.",
     CREATE_EDIT_AND_REVIEW_WORD_DOCUMENTS => "Create, edit, and review Word documents.",
@@ -183,6 +185,7 @@ keys! {
     IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION => "In these hours Coy shows no notification and does not flash the taskbar.",
     IN_THE_PROJECT_S_FOLDERS_AND_IN_CLAUDE => "Read from the project's folders and from .claude in your home folder.",
     IN_THE_PROJECT_S_FOLDERS_AND_IN_CODEX => "Read from the project's folders and from .codex in your home folder.",
+    INCLUDED_IN_COY_WITH_GREP_FIND_SED => "Included in Coy, with grep, find, sed, awk and other Unix tools.",
     IN_USE_PATH => "In use: {{path}}",
     INSTRUCTION_CONTENT => "Instruction content",
     INSTRUCTIONS => "Instructions",

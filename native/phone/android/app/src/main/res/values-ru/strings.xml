@@ -183,6 +183,7 @@
     <string name="core_30_days">30 дней</string>
     <string name="core_7_days">7 дней</string>
     <string name="core_90_days">90 дней</string>
+    <string name="core_a_change_between_powershell_and_bash_applies_to_new">Переход между PowerShell и Bash действует для новых сеансов.</string>
     <string name="core_a_change_counts_from_your_next_message_in_open">Изменения применяются со следующего сообщения даже в открытых беседах. Исключение — стиль вывода: в открытой беседе он меняется после её сжатия.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">Инструкция действует в беседе, только пока в ней доступен соответствующий инструмент.</string>
     <string name="core_a_conversation_that_a_limit_stopped_goes_on_by">Беседа, прерванная из-за лимита, продолжится автоматически.</string>
@@ -527,6 +528,7 @@
     <string name="core_coy_copies_files_before_it_changes_them_so_that">Перед изменением файла Coy создаёт его копию, чтобы можно было отменить изменения. Копии, нужные другим сессиям, сохраняются.</string>
     <string name="core_coy_may_not_write_to_its_settings_file_check">У Coy нет прав на запись в файл настроек. Проверьте права на запись в папку с этим файлом.</string>
     <string name="core_coy_prolongs_the_provider_s_cache_while_you_are">Пока вас нет, Coy продлевает кэш провайдера, чтобы следующее сообщение обошлось дёшево. На это уходит небольшая часть лимита, не больше, чем при однократной потере кэша.</string>
+    <string name="core_coy_s_bash">Bash от Coy</string>
     <string name="core_coy_still_blocks_a_few_commands_that_would_destroy">Coy всё равно блокирует некоторые опасные для системы команды, например команду очистки диска. Если строку нельзя разбить на отдельные команды, она обрабатывается как обычно.</string>
     <string name="core_coy_will_no_longer_use_name_its_folder_stays">Coy больше не будет использовать %1$s. Папка плагина останется на этом компьютере.</string>
     <string name="core_create_and_analyze_spreadsheets_and_csv_data">Создавайте и анализируйте электронные таблицы и данные CSV.</string>
@@ -683,6 +685,7 @@
     <string name="core_in_these_hours_coy_shows_no_notification_and_does">В тихие часы Coy не показывает уведомления, а значок на панели задач не мигает.</string>
     <string name="core_in_use">Используется</string>
     <string name="core_in_use_path">Используется: %1$s</string>
+    <string name="core_included_in_coy_with_grep_find_sed_awk_and">Входит в состав Coy вместе с grep, find, sed, awk и другими инструментами Unix.</string>
     <string name="core_instruction_content">Текст инструкции</string>
     <string name="core_instructions_that_define_how_this_agent_works">Инструкции, определяющие работу этого агента.</string>
     <string name="core_instructions_that_define_how_this_skill_works">Инструкции, определяющие работу этого навыка.</string>
@@ -1811,7 +1814,7 @@
     <string name="update_damaged">Загруженный файл был повреждён и удалён. Повторите попытку.</string>
     <string name="update_done">Обновлено до версии %1$s</string>
     <string name="update_incompatible">Эту версию нельзя установить на этот телефон.</string>
-    <string name="update_installing_how">После установки Coy закроется. Затем откройте его снова.</string>
+    <string name="update_installing_how">После установки Coy перезапустится.</string>
     <string name="update_leave">Coy нужно разрешение на установку приложений. Дайте его на открывшейся странице настроек и вернитесь: обновление продолжится.</string>
     <string name="update_limited">GitHub пока не принимает запросы из этой сети. Делать ничего не нужно.</string>
     <string name="update_looks">Проверять автоматически</string>

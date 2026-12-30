@@ -187,7 +187,7 @@ fn encode_gif(raster: &Raster) -> Result<Vec<u8>, ImagingError> {
 fn encode_tiff(raster: &Raster) -> Result<Vec<u8>, ImagingError> {
     let mut out = Cursor::new(Vec::new());
     let color = if raster.has_alpha { ExtendedColorType::Rgba8 } else { ExtendedColorType::Rgb8 };
-    TiffEncoder::new(&mut out).encode(&raster.data, raster.width, raster.height, color).map_err(|error| encoding_failure(&error))?;
+    TiffEncoder::new(&mut out).write_image(&raster.data, raster.width, raster.height, color).map_err(|error| encoding_failure(&error))?;
     Ok(out.into_inner())
 }
 

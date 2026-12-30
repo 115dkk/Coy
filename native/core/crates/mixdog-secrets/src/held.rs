@@ -50,7 +50,7 @@ impl<C> Held<C> {
         let client = cell
             .get_or_try_init(|| {
                 connected = true;
-                async move { connect().await.map(Arc::new) }
+                async move { Box::pin(connect()).await.map(Arc::new) }
             })
             .await?;
         Ok((Arc::clone(client), connected))
@@ -73,6 +73,8 @@ impl<C> Held<C> {
     /// client an earlier call had connected (it can outlive the provider's session), a read, or a change the provider
     /// said was not made, then runs once more on a new connection. A client this call just connected is not replaced at
     /// once, so a provider that is really away costs one connection per call, not a loop.
+    ///
+    /// The futures of zbus are boxed: nested in those of a caller they are deeper than the compiler follows.
     pub(crate) async fn run<T, E, ConnectFut, OpFut>(
         &self,
         kind: Kind,
@@ -85,14 +87,14 @@ impl<C> Held<C> {
         OpFut: Future<Output = Result<T, E>>,
     {
         let (client, connected) = self.client(&connect).await?;
-        let result = op(Arc::clone(&client)).await;
+        let result = Box::pin(op(Arc::clone(&client))).await;
         let Some(loss) = result.as_ref().err().and_then(&lost) else { return result };
         self.drop_client(&client);
         if connected || (kind == Kind::Change && loss == Loss::Unknown) {
             return result;
         }
         let (client, _) = self.client(&connect).await?;
-        let result = op(Arc::clone(&client)).await;
+        let result = Box::pin(op(Arc::clone(&client))).await;
         if result.as_ref().err().and_then(&lost).is_some() {
             self.drop_client(&client);
         }

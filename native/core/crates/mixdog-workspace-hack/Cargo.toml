@@ -19,6 +19,7 @@ aho-corasick = { version = "1" }
 arrayvec = { version = "0.7" }
 base64 = { version = "0.23" }
 base64ct = { version = "1", default-features = false, features = ["alloc"] }
+bstr = { version = "1" }
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc"] }
 chacha20 = { version = "0.10", default-features = false, features = ["rng", "xchacha"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -44,7 +45,8 @@ futures-channel = { version = "0.3", features = ["sink"] }
 futures-io = { version = "0.3" }
 futures-task = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "channel", "io", "sink"] }
-getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
+getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
+gix-error = { version = "0.5", default-features = false, features = ["bstr"] }
 hashbrown = { version = "0.17" }
 hybrid-array = { version = "0.4", default-features = false, features = ["alloc", "ctutils", "extra-sizes", "subtle", "zeroize"] }
 hyper = { version = "1", features = ["full"] }
@@ -60,6 +62,7 @@ libc = { version = "0.2", features = ["extra_traits"] }
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
+moxcms = { version = "0.8", features = ["options"] }
 nom = { version = "7" }
 num-bigint = { version = "0.4" }
 num-integer = { version = "0.1", features = ["i128"] }
@@ -119,6 +122,7 @@ zlib-rs = { version = "0.6" }
 
 [build-dependencies]
 aho-corasick = { version = "1" }
+bstr = { version = "1" }
 cc = { version = "1", default-features = false, features = ["parallel"] }
 crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", default-features = false, features = ["getrandom", "std"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["mac", "std"] }
@@ -126,6 +130,7 @@ displaydoc = { version = "0.2" }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }
+gix-error = { version = "0.5", default-features = false, features = ["bstr"] }
 hashbrown = { version = "0.17" }
 indexmap = { version = "2", features = ["serde"] }
 libc = { version = "0.2", features = ["extra_traits"] }
@@ -141,13 +146,14 @@ serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
 subtle = { version = "2", features = ["const-generics"] }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
-syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
+syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["extra-traits", "full", "visit", "visit-mut"] }
 time-core = { version = "0.1", default-features = false, features = ["large-dates"] }
 time-macros = { version = "0.2", default-features = false, features = ["formatting", "large-dates", "parsing"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
 typenum = { version = "1", default-features = false, features = ["const-generics"] }
 winnow = { version = "1" }
+zlib-rs = { version = "0.6" }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
@@ -158,12 +164,14 @@ cbc = { version = "0.2", features = ["alloc"] }
 cipher = { version = "0.5", default-features = false, features = ["alloc"] }
 fontdb = { version = "0.23" }
 futures-util = { version = "0.3" }
+getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
+jiff = { version = "1" }
+jiff-core = { version = "1", default-features = false, features = ["std", "tz-fat"] }
 mio = { version = "1", features = ["net", "os-ext"] }
 num = { version = "0.4" }
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
-scopeguard = { version = "1" }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
@@ -183,9 +191,9 @@ brotli-decompressor = { version = "6", default-features = false, features = ["st
 bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 errno = { version = "0.3" }
 fontdb = { version = "0.23" }
+getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
-nix = { version = "0.31", default-features = false, features = ["fs", "net"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFDate", "CFDictionary", "CFError", "CFRunLoop", "CFString", "CFURL", "CFUUID", "std"] }
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
@@ -202,9 +210,9 @@ brotli-decompressor = { version = "6", default-features = false, features = ["st
 bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 errno = { version = "0.3" }
 fontdb = { version = "0.23" }
+getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
-nix = { version = "0.31", default-features = false, features = ["fs", "net"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFDate", "CFDictionary", "CFError", "CFRunLoop", "CFString", "CFURL", "CFUUID", "std"] }
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
@@ -219,14 +227,14 @@ brotli = { version = "9" }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
 bytemuck = { version = "1", default-features = false, features = ["min_const_generics"] }
 fontdb = { version = "0.23" }
+getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "client-proxy-system"] }
 idna = { version = "1" }
 resvg = { version = "0.45", default-features = false, features = ["raster-images", "system-fonts", "text"] }
-scopeguard = { version = "1" }
 toml = { version = "1" }
 tower-http = { version = "0.6", default-features = false, features = ["decompression-br", "decompression-deflate", "decompression-gzip", "follow-redirect"] }
 usvg = { version = "0.45" }
-winapi = { version = "0.3", default-features = false, features = ["basetsd", "commapi", "consoleapi", "fileapi", "guiddef", "handleapi", "impl-debug", "impl-default", "ioapiset", "minwinbase", "minwindef", "namedpipeapi", "processenv", "processthreadsapi", "std", "synchapi", "timezoneapi", "winbase", "winerror", "winnt", "winreg", "winsock2", "winuser", "ws2def", "ws2ipdef"] }
+winapi = { version = "0.3", default-features = false, features = ["basetsd", "consoleapi", "fileapi", "guiddef", "handleapi", "impl-debug", "impl-default", "minwinbase", "minwindef", "namedpipeapi", "processenv", "processthreadsapi", "synchapi", "timezoneapi", "winerror", "winnt", "winreg", "winsock2", "winuser", "ws2def", "ws2ipdef"] }
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Graphics_Imaging", "Win32_NetworkManagement_WindowsFirewall", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_Services", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 windows-collections = { version = "0.3", default-features = false, features = ["std"] }
 windows-core = { version = "0.62" }
@@ -234,13 +242,13 @@ windows-future = { version = "0.3", default-features = false, features = ["std"]
 windows-numerics = { version = "0.3", default-features = false, features = ["std"] }
 windows-result = { version = "0.4" }
 windows-strings = { version = "0.5", default-features = false, features = ["std"] }
-windows-sys-26f2e2773eea2a46 = { package = "windows-sys", version = "0.101", features = ["Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
-windows-sys-d4189bed749088b6 = { package = "windows-sys", version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys-26f2e2773eea2a46 = { package = "windows-sys", version = "0.101", features = ["Win32_Globalization", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Shell"] }
+windows-sys-d4189bed749088b6 = { package = "windows-sys", version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Devices_Communication", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 yoke = { version = "0.8" }
 
 [target.x86_64-pc-windows-msvc.build-dependencies]
-getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
+getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 toml = { version = "1" }
-windows-sys-d4189bed749088b6 = { package = "windows-sys", version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Authentication_Identity", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys-d4189bed749088b6 = { package = "windows-sys", version = "0.61", features = ["Wdk_Foundation", "Wdk_Storage_FileSystem", "Wdk_System_IO", "Wdk_System_SystemServices", "Wdk_System_Threading", "Win32_Devices_Communication", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_IO", "Win32_System_Ioctl", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Pipes", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_StationsAndDesktops", "Win32_System_SystemInformation", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_Time", "Win32_System_WindowsProgramming", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 ### END HAKARI SECTION

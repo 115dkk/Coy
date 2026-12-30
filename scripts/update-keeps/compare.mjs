@@ -16,10 +16,11 @@ export function toOpen(tags) {
 
 /**
  * These move with the use of a home, name the program that is asked, or say whether there is a newer one than that. The room that things
- * take on the disk is measured, and nobody's own.
+ * take on the disk is measured, and nobody's own. A `ledgerToken` tells a reader of the usage when to read it again: the core works it out
+ * after its first answer, so whether an agent has one depends on how soon the list was asked for.
  */
 const MOVES =
-  /^\/storage\/getStorageSummary(\/|$)|\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastCheckedAt|lastMessagePreview|latestVersion|messageCount|newsEndedAt|promptHistoryList|updateAvailable|updatedAt)$/;
+  /^\/storage\/getStorageSummary(\/|$)|\/(activityAt|cache\/touchedAt|currentVersion|idleSince|lastCheckedAt|lastMessagePreview|latestVersion|ledgerToken|messageCount|newsEndedAt|promptHistoryList|updateAvailable|updatedAt)$/;
 
 /** The core lays out the files that it ships in a folder named after what is in them: with a file that changes, all of them move. */
 const place = (value) =>

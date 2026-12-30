@@ -1043,7 +1043,7 @@ jobs:
           strip --strip-debug -o "$RUNNER_TEMP/coy-desktop" target/debug/coy-desktop
       - name: Hand the app to the phone lab
         if: runner.os == 'Linux' && needs.changes.outputs.phone == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-lab-desktop-${{ env.GATE_KEY }}
           path: ${{ runner.temp }}/coy-desktop
@@ -1150,7 +1150,7 @@ jobs:
         if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
         run: node --test crates/coy-gecko/tests/scripts.mjs
       - if: ${{ !cancelled() && steps.gecko.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gecko-evidence-${{ matrix.os }}
           path: ${{ runner.temp }}/gecko-evidence
@@ -1209,7 +1209,7 @@ jobs:
       # A test walks through the setup's dialog and takes a picture of each page: how Windows draws it can be seen nowhere else.
       - name: Keep the pictures of the setup (Windows)
         if: always() && runner.os == 'Windows'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: setup-pages
           path: native/install/target/tmp/pages
@@ -1349,21 +1349,21 @@ jobs:
           done
       - name: Keep what failed
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-reports-${{ env.GATE_KEY }}
           path: native/phone/android/app/build/reports
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the app
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-app-${{ env.GATE_KEY }}
           path: ${{ runner.temp }}/app/*.apk
           if-no-files-found: error
           retention-days: 14
       - name: Hand the lab its parts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-lab-parts-${{ env.GATE_KEY }}
           path: ${{ runner.temp }}/lab
@@ -1413,7 +1413,7 @@ jobs:
           evidence: ${{ runner.temp }}/evidence
       - name: Keep what was seen
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: phone-lab-evidence-${{ env.GATE_KEY }}
           overwrite: true
@@ -1488,7 +1488,7 @@ jobs:
       # When each unit compiled and how many ran at once (cargo --timings): the split of this build between the libraries, the
       # test binaries and their links, which the log does not give.
       - name: Upload the build timings
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-timings-${{ env.GATE_KEY }}-${{ matrix.os }}
           overwrite: true
@@ -1499,7 +1499,7 @@ jobs:
       - name: Remove the timing reports from the build folder
         run: rm -rf native/core/target/cargo-timings
       - name: Upload the test archive
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-tests-${{ env.GATE_KEY }}-linux.tar.zst
           overwrite: true
@@ -1615,7 +1615,7 @@ jobs:
           path: mixdogd-store
           key: ${{ steps.store.outputs.cache-primary-key }}
       - name: Upload coyd
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           overwrite: true
@@ -1699,7 +1699,7 @@ jobs:
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
       - uses: ./.github/actions/install-nextest
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: core-tests-${{ env.GATE_KEY }}-linux.tar.zst
           skip-decompress: true
@@ -1846,7 +1846,7 @@ jobs:
           # --tests selects only targets with test = true (omitting examples while honoring test = false on wrapper libs and helper bins).
           cargo nextest list --manifest-path Cargo.toml --locked --timings --tests $ARCHIVE_ARGS "${features[@]}" --list-type binaries-only --message-format json > "$target_dir/nextest/binaries-metadata.json"
       - name: Upload the build timings
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-timings-${{ env.GATE_KEY }}-${{ matrix.os }}
           overwrite: true
@@ -2021,14 +2021,14 @@ jobs:
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
       - uses: ./.github/actions/install-nextest
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: core-tests-${{ env.GATE_KEY }}-linux.tar.zst
           skip-decompress: true
           digest-mismatch: error
       - run: mv "core-tests-${GATE_KEY}-linux.tar.zst" core-tests.tar.zst
       - name: Download the development coyd the interactive entry scenarios drive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: mixdogd-dev-${{ env.GATE_KEY }}
           path: native-dev
@@ -2115,7 +2115,7 @@ jobs:
         with:
           toolchain: ${{ steps.rust-pin.outputs.version }}
       - uses: ./.github/actions/install-nextest
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: core-tests-${{ env.GATE_KEY }}-linux.tar.zst
           skip-decompress: true

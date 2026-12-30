@@ -141,6 +141,20 @@ pub fn resolve_program(windows: bool, cwd: Option<&Path>, path: Option<&OsStr>, 
     resolve_windows_program(cwd, path, env, &WINDOWS_FIXED_PWSH_ROOTS)
 }
 
+/// The programs that commands can be run with here: first the one that is taken by itself, then the PowerShell that comes with Windows.
+pub fn installed(windows: bool, path: Option<&OsStr>, env: &dyn Fn(&str) -> Option<String>, there: &dyn Fn(&Path) -> bool) -> Vec<String> {
+    let mut found = vec![resolve_program(windows, None, path, env)];
+    if windows {
+        let root = env("SystemRoot").filter(|root| !root.is_empty()).unwrap_or_else(|| "C:\\Windows".to_owned());
+        let bundled = Path::new(&root).join("System32").join("WindowsPowerShell").join("v1.0").join(WINDOWS_POWERSHELL);
+        let shown = bundled.to_string_lossy().into_owned();
+        if !found[0].eq_ignore_ascii_case(&shown) && there(&bundled) {
+            found.push(shown);
+        }
+    }
+    found
+}
+
 /// The program's file name (`pwsh.exe`, `powershell.exe`, `bash`).
 pub fn name_of(program: &str) -> String {
     Path::new(program).file_name().map_or_else(|| program.to_owned(), |name| name.to_string_lossy().into_owned())
@@ -156,10 +170,44 @@ pub async fn resolve_program_current_on(lane: impl LaneToken) -> std::io::Result
     job.await.map_err(std::io::Error::other)
 }
 
+/// [`installed`] of this process. None where the setting has no effect, which is everywhere but on Windows.
+#[allow(clippy::disallowed_methods, reason = "runs only inside the lane job")]
+pub async fn installed_current_on(lane: impl LaneToken) -> Vec<String> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let look = lane.submit(&CancellationToken::new(), |_lane| {
+        installed(true, std::env::var_os("PATH").as_deref(), &|name| std::env::var(name).ok(), &|path| path.exists())
+    });
+    match look {
+        Ok(job) => job.await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, reason = "tests write their fixture files on the test thread")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_powershell_of_windows_is_found_beside_a_newer_one() {
+        let windows = tempfile::tempdir().unwrap();
+        let folder = windows.path().join("System32").join("WindowsPowerShell").join("v1.0");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(WINDOWS_POWERSHELL), "").unwrap();
+        let newer = tempfile::tempdir().unwrap();
+        let root = windows.path().to_string_lossy().into_owned();
+        let env = |name: &str| (name == "SystemRoot").then(|| root.clone());
+        let look = || installed(true, Some(newer.path().as_os_str()), &env, &|path| path.exists());
+        let is_new = |path: &String| path.to_lowercase().ends_with(PWSH);
+        let own = look();
+        assert_eq!(own.iter().filter(|path| Path::new(path) == folder.join(WINDOWS_POWERSHELL)).count(), 1, "it stands once: {own:?}");
+        // One that is installed on the machine of the test is found first, in its fixed place.
+        assert!(own.iter().rev().skip(1).all(is_new), "{own:?}");
+        std::fs::write(newer.path().join(PWSH), "").unwrap();
+        assert_eq!(look().iter().map(is_new).collect::<Vec<_>>(), [true, false]);
+    }
 
     #[test]
     fn windows_takes_the_bundled_5_1_before_a_powershell_on_path() {

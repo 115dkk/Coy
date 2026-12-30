@@ -35,6 +35,8 @@ pub struct ConfiguredShell {
     state: Mutex<(Option<String>, Option<String>)>,
     pub(crate) layout: std::sync::OnceLock<Arc<mixdog_tools::exec::own_shell::ShellLayout>>,
     pub(crate) available: std::sync::OnceLock<bool>,
+    /// Where the programs of this computer are looked for.
+    pub(crate) looks: std::sync::OnceLock<mixdog_rt::InteractiveIo>,
 }
 
 impl ConfiguredShell {
@@ -122,6 +124,13 @@ impl SettingsEffects for DaemonSettingsEffects {
 
     fn coy_bash_available(&self) -> bool {
         self.shell.available.get().copied().unwrap_or(false)
+    }
+
+    async fn installed_shells(&self) -> Vec<String> {
+        match self.shell.looks.get() {
+            Some(lane) => crate::shell_name::installed_current_on(*lane).await,
+            None => Vec::new(),
+        }
     }
 
     fn configured_shell(&self) -> Option<String> {

@@ -51,13 +51,8 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     {
         groups.push(proxy_group(held, checked));
     }
-    if let Some(answer) = optional(get(c, "config/getSystemShell").await)? {
-        let path = answer["command"].as_str().unwrap_or_default();
-        let effective = answer["effective"].as_str().unwrap_or_default();
-        groups.push(group(
-            shell::GROUP,
-            vec![written("command", shell::SHELL, path, false).hint(shell::AUTOMATIC).usual(Some("")).help(say(shell::IN_USE).with("path", effective))],
-        ));
+    if let Some(shell) = optional(get(c, "config/getSystemShell").await)?.as_ref().and_then(shell::choice) {
+        groups.push(group(shell::GROUP, vec![shell]));
     }
     let stored = optional(config(c, &[resume::KEY, context::SECTION, ARCHIVE, DELETE, COPIES]).await)?;
     if let Some(s) = &stored {
@@ -176,7 +171,7 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
         ("title", Text(v)) => ("config/setProfile", json!({"input":{key:v.trim()}})),
         ("experienceLevel" | "language", Chosen(v)) => ("config/setProfile", json!({"input":{key:v}})),
         ("style", Chosen(v)) => ("thread/setOutputStyle", json!({"value":v})),
-        ("command", Text(v)) => ("config/setSystemShell", json!({"input":{key:v.trim()}})),
+        ("command", Chosen(v)) => ("config/setSystemShell", json!({"input":{key:v}})),
         ("mode", Chosen(v)) if network::CHOICES.iter().any(|(m, _)| wire(m) == v) => ("config/setNetworkProxy", json!({key:v})),
         ("url", Text(v)) => {
             if v.trim().is_empty() {

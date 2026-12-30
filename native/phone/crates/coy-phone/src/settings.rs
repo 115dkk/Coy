@@ -76,6 +76,7 @@ pub enum SettingKind {
     OneOf { chosen: Option<String>, options: Vec<SettingOption> },
     Number { value: i64, least: i64, most: i64 },
     Written { text: String, lines: bool, hint: Option<Say>, usual: Option<String>, code: bool },
+    Time { at: String },
     Listed { entries: Vec<Entry>, first: Say, second: Option<Say>, code: bool },
     AModel { chosen: Option<ModelChoice>, none: Option<Say> },
     Further { page: String, says: Option<Say> },
@@ -89,6 +90,7 @@ impl From<core::SettingKind> for SettingKind {
             core::SettingKind::OneOf { chosen, options } => Self::OneOf { chosen, options: options.into_iter().map(Into::into).collect() },
             core::SettingKind::Number { value, least, most } => Self::Number { value, least, most },
             core::SettingKind::Written { text, lines, hint, usual, code } => Self::Written { text, lines, hint: hint.map(Into::into), usual, code },
+            core::SettingKind::Time { at } => Self::Time { at },
             core::SettingKind::Listed { entries, first, second, code } => {
                 Self::Listed { entries: entries.into_iter().map(Into::into).collect(), first: first.into(), second: second.map(Into::into), code }
             }

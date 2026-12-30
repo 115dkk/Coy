@@ -380,7 +380,7 @@
   "update_damaged": "Le fichier téléchargé était endommagé et a été supprimé. Réessayez.",
   "update_done": "Mis à jour vers la version {{version}}",
   "update_incompatible": "Cette version ne peut pas être installée sur ce téléphone.",
-  "update_installing_how": "Coy se ferme une fois l’installation terminée. Rouvrez-le ensuite.",
+  "update_installing_how": "Coy redémarre une fois l’installation terminée.",
   "update_leave": "Coy a besoin de l’autorisation d’installer des applications. Accordez-la sur la page de réglages qui s’ouvre, puis revenez pour continuer la mise à jour.",
   "update_looks": "Vérifier automatiquement",
   "update_looks_how": "Une fois par jour, à l’ouverture de Coy. Une nouvelle version est signalée sur le bouton des réglages.",

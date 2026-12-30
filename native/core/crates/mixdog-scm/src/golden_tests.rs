@@ -146,7 +146,7 @@ fn refresh_copied_index(index: &std::path::Path, template: &std::path::Path, cop
             entry.stat = new_stat;
         }
     }
-    index.write(gix::index::write::Options::default()).unwrap();
+    index.write(gix::index::write::Options::default(), Default::default()).unwrap();
 }
 
 /// A temporary folder at its real path: the stores and the registry keep the real path of a folder, and a test names it through its own.

@@ -48,6 +48,10 @@ pub trait SettingsEffects: Send + Sync {
     fn coy_bash_available(&self) -> bool {
         false
     }
+    /// The programs of this computer that the setting can name: first the one that is taken by itself. None where the setting has no effect.
+    async fn installed_shells(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// `noteCacheWarmingEnabled(enabled)`: off cancels every armed chain.
     fn note_cache_warming_enabled(&self, enabled: bool);
     /// The prompt cache's settings were saved: what is kept follows them.
@@ -305,6 +309,13 @@ impl Settings {
     pub fn system_shell(&self) -> Value {
         let command = self.effects.configured_shell().unwrap_or_else(|| Self::stored_shell_command(&self.config.agent()));
         shell_config(command, &self.env, cfg!(windows), self.effects.coy_bash_available())
+    }
+
+    /// [`Self::system_shell`] with what there is to choose from (`installed`). Whoever changes it from afar cannot look on this computer.
+    pub async fn system_shell_and_choices(&self) -> Value {
+        let mut shell = self.system_shell();
+        shell["installed"] = Value::from(self.effects.installed_shells().await);
+        shell
     }
 
     /// `normalizeSystemShellConfig(config.shell).command`: the command the agent config stores, trimmed, which boot and every

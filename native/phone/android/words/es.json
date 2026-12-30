@@ -380,7 +380,7 @@
   "update_damaged": "El archivo descargado estaba dañado y se ha eliminado. Vuelva a intentarlo.",
   "update_done": "Actualizado a la versión {{version}}",
   "update_incompatible": "Esta versión no se puede instalar en este teléfono.",
-  "update_installing_how": "Al terminar la instalación, Coy se cierra. Vuelva a abrirlo después.",
+  "update_installing_how": "Al terminar la instalación, Coy se reinicia.",
   "update_leave": "Coy necesita permiso para instalar aplicaciones. Concédalo en la página de ajustes que se abre y vuelva aquí para continuar con la actualización.",
   "update_looks": "Comprobar automáticamente",
   "update_looks_how": "Una vez al día al abrir Coy. Una nueva versión se marca en el botón de ajustes.",

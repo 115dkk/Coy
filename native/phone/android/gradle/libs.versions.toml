@@ -1,4 +1,4 @@
-# Looked up on 2026-12-23: the newest stable release of each.
+# Looked up on 2026-12-29: the newest stable release of each.
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
@@ -14,7 +14,7 @@ zxing = "3.6.0"
 commonmark = "0.33.0"
 junit = "4.13.2"
 robolectric = "4.18.1"
-roborazzi = "1.82.0"
+roborazzi = "1.84.0"
 ktlint = "1.8.0"
 
 [libraries]

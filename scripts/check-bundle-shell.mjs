@@ -86,6 +86,7 @@ async function check(core) {
   const said = await ask('config/getSystemShell');
   assert.equal(said.coyBashAvailable, windows, JSON.stringify(said));
   if (!windows) {
+    assert.deepEqual(said.installed, [], 'the setting has no effect here');
     const refused = await core.call('config/setSystemShell', { opId: opId(), input: { command: 'coy-bash' } });
     assert.match(JSON.stringify(refused.error), /not available/);
     const before = await agent.begin(core);
@@ -120,7 +121,15 @@ async function check(core) {
   await choose('auto');
   await agent.use(core, after, 'bash again', [run(`echo "$BASH_VERSION" | grep -c '^5'`, /1/)]);
   inBash(asked);
-  return `PowerShell, ${todo.length} commands in Coy's bash, and both again after the setting was changed`;
+  // What a phone offers by its path is there, and runs what it is given.
+  assert.match(said.installed.at(-1), /\\powershell\.exe$/i, JSON.stringify(said));
+  for (const program of said.installed) {
+    assert.equal((await choose(program)).command, program);
+    const edition = /pwsh\.exe$/i.test(program) ? /Core/ : /Desktop/;
+    await agent.use(core, before, program, [run('$PSVersionTable.PSEdition', edition)]);
+  }
+  await choose('auto');
+  return `PowerShell, ${todo.length} commands in Coy's bash, both again after the setting was changed, and ${said.installed.length} programs by path`;
 }
 
 const began = Date.now();

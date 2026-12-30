@@ -301,7 +301,7 @@ class Notifications(
     /** What the service shows ([staying], [files]), another way. */
     fun stay(notification: Notification) = manager.notify(STAYING, notification)
 
-    /** The update has ended the app, and Android does not start it again: this is the way back into it. */
+    /** The update has ended the app. A phone may open it again at once (the owner's does). Where it does not, this is the way back into it. */
     fun renewed(version: String) {
         val open = PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val words = resources.text(R.string.update_done, version)

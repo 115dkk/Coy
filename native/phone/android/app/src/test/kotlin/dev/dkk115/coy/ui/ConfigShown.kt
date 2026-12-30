@@ -90,6 +90,44 @@ internal class ConfigShown(private val korean: Boolean) {
     private fun texts(id: String, title: String, text: String, usual: String? = null, under: String? = null) =
         item(id, title, SettingKind.Written(text, lines = true, usual = usual), under)
 
+    private val newer = "C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+    private val bundled = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+
+    val general =
+        page(
+            "general",
+            say("General"),
+            group(
+                "Running commands",
+                item(
+                    "command",
+                    "Shell program",
+                    SettingKind.OneOf(
+                        "coy-bash",
+                        listOf(
+                            SettingOption("", say("Chosen automatically"), own(newer)),
+                            SettingOption("coy-bash", say("Coy's Bash"), say("Included in Coy, with grep, find, sed, awk and other Unix tools.")),
+                            SettingOption(newer, own("PowerShell"), own(newer)),
+                            SettingOption(bundled, own("Windows PowerShell"), own(bundled)),
+                        ),
+                    ),
+                    "A change between PowerShell and Bash applies to new sessions.",
+                ),
+            ),
+        )
+
+    val quiet =
+        page(
+            "notifications/pc",
+            say("Notifications"),
+            group(
+                "Quiet hours",
+                item("enabled", "Use quiet hours", SettingKind.Switch(true), "In these hours Coy shows no notification and does not flash the taskbar."),
+                item("start", "Quiet hours start", SettingKind.Time("22:00")),
+                item("end", "Quiet hours end", SettingKind.Time("08:00")),
+            ),
+        )
+
     val denial = "Say what was blocked and why, in one sentence. Do not suggest a way around it."
 
     val auto =
@@ -295,6 +333,10 @@ internal val CONFIG: Map<String, Screen> =
         "config-form" to config { ConfigState.There(server) },
         "config-form-typing" to typing { ConfigState.There(server) },
         "config-options" to config(Opened("onJudgeFailure")) { ConfigState.There(auto) },
+        "config-general" to config { ConfigState.There(general) },
+        "config-shells" to config(Opened("command")) { ConfigState.There(general) },
+        "config-quiet" to config { ConfigState.There(quiet) },
+        "config-time" to config(Opened("start")) { ConfigState.There(quiet) },
         "config-number" to config(Opened("passUpToPercent")) { ConfigState.There(auto) },
         "config-model" to config(Opened("model")) { ConfigState.There(agent()) },
         "config-model-many" to config(Opened("model"), { manyModels }) { ConfigState.There(agent()) },

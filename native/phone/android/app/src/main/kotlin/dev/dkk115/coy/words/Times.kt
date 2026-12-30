@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.text.format.DateFormat
 import dev.dkk115.coy.R
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -103,11 +104,11 @@ private const val NO_BREAK = '\u00a0'
 @Volatile var in24Hours: () -> Boolean? = { null }
 
 /** The time of day. */
-fun Resources.clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+fun Resources.clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String = clock(Instant.ofEpochMilli(at).atZone(zone).toLocalTime())
+
+fun Resources.clock(time: LocalTime): String {
     val written = in24Hours()?.let { DateTimeFormatter.ofPattern(pattern(if (it) "Hm" else "hm"), written) }
-    return Instant
-        .ofEpochMilli(at)
-        .atZone(zone)
+    return time
         .format(written ?: DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(this.written))
         .replace(' ', NO_BREAK)
         .replace('\u202f', NO_BREAK)

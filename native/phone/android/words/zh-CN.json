@@ -352,7 +352,7 @@
   "update_damaged": "下载的文件已损坏并被删除。请重试。",
   "update_done": "已更新到版本 {{version}}",
   "update_incompatible": "此版本无法安装在这部手机上。",
-  "update_installing_how": "安装完成后 Coy 会关闭。请随后重新打开。",
+  "update_installing_how": "安装完成后 Coy 会重新启动。",
   "update_leave": "Coy 需要安装应用的权限。请在打开的设置页面中允许，返回后更新会继续。",
   "update_looks": "自动检查",
   "update_looks_how": "每天打开 Coy 时检查一次。有新版本时，设置按钮上会显示标记。",

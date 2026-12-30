@@ -1,6 +1,7 @@
 // What .github/dependabot.yml asks Dependabot to update must be something it can read: a directory it
 // cannot parse stops the ecosystem's whole run, and the directories after it are never updated.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -40,4 +41,23 @@ test('no directory is listed twice for one ecosystem', () => {
     const listed = directories(ecosystem);
     assert.deepEqual([...new Set(listed)], listed, `${ecosystem} lists a directory twice`);
   }
+});
+
+test('no lockfile holds a vendored crate that is not built', () => {
+  // A release that has moved past the copy takes its place without a word, and what was repaired in the copy is gone.
+  for (const directory of directories('cargo')) {
+    const lock = readFileSync(join(ROOT, directory.replace(/^\/+/, ''), 'Cargo.lock'), 'utf8');
+    assert.doesNotMatch(
+      lock,
+      /^\[\[patch\.unused\]\]$/m,
+      `${directory}/Cargo.lock passes over a crate of [patch.crates-io]`
+    );
+  }
+});
+
+test('every lockfile of the tree is updated, but for those named here', () => {
+  const left = ['native/core/vendor/fancy-regex-differential/Cargo.lock'];
+  const listed = directories('cargo').map((directory) => `${directory.replace(/^\/+/, '')}/Cargo.lock`);
+  const all = execFileSync('git', ['ls-files', '*Cargo.lock'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
+  assert.deepEqual([...listed, ...left].sort(), all.sort());
 });

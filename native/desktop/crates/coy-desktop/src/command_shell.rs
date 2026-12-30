@@ -42,12 +42,6 @@ const FOLDER: &str = "This is a folder. Enter the path of the program in it.";
 const CANNOT_RUN: &str = "This file cannot be run as a program.";
 const NO_SHELL: &str = "This program does not run commands.";
 const ONLY_POWERSHELL: &str = "Enter the path of pwsh.exe or powershell.exe. For Bash, choose Coy's Bash in the list.";
-const COYS_BASH: &str = "Coy's Bash";
-const ITS_TOOLS: &str = "Included in Coy, with grep, find, sed, awk and other Unix tools.";
-const NEW_SESSIONS: &str = "A change between PowerShell and Bash applies to new sessions.";
-
-/// What the core calls the bash that Coy brings along.
-const COY_BASH: &str = "coy-bash";
 
 /// How long a shell may take to run nothing. An old computer needs seconds for its first PowerShell.
 const LONGEST: Duration = Duration::from_secs(20);
@@ -72,21 +66,6 @@ fn unquoted(typed: &str) -> &str {
     let typed = typed.trim();
     let inside = typed.strip_prefix(['"', '\'']).and_then(|rest| rest.strip_suffix(['"', '\'']));
     inside.unwrap_or(typed).trim()
-}
-
-/// The programs that agents could run commands with here: first the one that the core takes by itself, then the PowerShell that comes with
-/// Windows.
-fn installed(windows: bool, path: Option<&std::ffi::OsStr>, env: &dyn Fn(&str) -> Option<String>, there: &dyn Fn(&Path) -> bool) -> Vec<String> {
-    let mut found = vec![finder::resolve_program(windows, None, path, env)];
-    if windows {
-        let root = env("SystemRoot").filter(|root| !root.is_empty()).unwrap_or_else(|| "C:\\Windows".to_owned());
-        let bundled = Path::new(&root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
-        let shown = bundled.to_string_lossy().into_owned();
-        if !found[0].eq_ignore_ascii_case(&shown) && there(&bundled) {
-            found.push(shown);
-        }
-    }
-    found
 }
 
 /// Why agents could not run commands with `program`; `None` when they can. It is run once, and does nothing.
@@ -282,8 +261,9 @@ impl ShellGroup {
         // What is being saved ends with what holds, too.
         let Some(core) = self.core.as_ref().filter(|_| !self.busy) else { return };
         let asked = core.spawn(Core::shell(core.client.clone()));
-        let looked = cx
-            .background_spawn(async { installed(cfg!(windows), std::env::var_os("PATH").as_deref(), &|name| std::env::var(name).ok(), &|path| path.exists()) });
+        let looked = cx.background_spawn(async {
+            finder::installed(cfg!(windows), std::env::var_os("PATH").as_deref(), &|name| std::env::var(name).ok(), &|path| path.exists())
+        });
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
             let (found, answer) = (looked.await, asked.await);
             let _ = this.update_in(cx, |group, window, cx| {
@@ -307,15 +287,7 @@ impl ShellGroup {
 
     /// Lists what there is, and marks what holds, or that the person is naming one.
     fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let named = |path: &String| Item {
-            choice: Choice::Found(path.clone()),
-            name: match stem(path).as_str() {
-                "pwsh" => "PowerShell".into(),
-                "powershell" => "Windows PowerShell".into(),
-                other => SharedString::from(other.to_owned()),
-            },
-            path: Some(path.clone().into()),
-        };
+        let named = |path: &String| Item { choice: Choice::Found(path.clone()), name: name_of(path).into(), path: Some(path.clone().into()) };
         // Where there is one alone, the choice of it is the automatic one.
         let found = Some(&self.found).filter(|found| found.len() > 1).into_iter().flatten().map(named);
         let automatic = Item { choice: Choice::Automatic, name: t(cx, AUTOMATIC), path: self.found.first().map(|path| path.clone().into()) };
@@ -460,29 +432,13 @@ impl Render for ShellGroup {
 mod tests {
     use super::{
         AUTOMATIC, CANNOT_RUN, COY_BASH, COYS_BASH, Choice, FOLDER, GROUP, Held, IN_USE, ITS_TOOLS, NEW_SESSIONS, NO_PATH, NO_SHELL, NOT_THERE,
-        ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, installed, is_powershell, refusal, stem, unquoted,
+        ONLY_POWERSHELL, OWN, PATH, SHELL, UNREAD, is_powershell, refusal, unquoted,
     };
     use crate::strings::tests::untranslated;
 
     #[test]
-    fn the_powershell_of_windows_is_found_beside_a_newer_one() {
-        let windows = tempfile::tempdir().unwrap();
-        let folder = windows.path().join("System32/WindowsPowerShell/v1.0");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("powershell.exe"), "").unwrap();
-        let newer = tempfile::tempdir().unwrap();
-        let root = windows.path().to_string_lossy().into_owned();
-        let env = |name: &str| (name == "SystemRoot").then(|| root.clone());
-        let look = || installed(true, Some(newer.path().as_os_str()), &env, &|path| path.exists());
-        let own = look();
-        // As paths: on Windows both slashes part them.
-        let bundled: Vec<_> = own.iter().map(|path| std::path::Path::new(path) == folder.join("powershell.exe")).collect();
-        assert_eq!((bundled.iter().filter(|it| **it).count(), bundled.last()), (1, Some(&true)), "it stands once: {own:?}");
-        // One that is installed on the machine of the test is found first, in its fixed place.
-        assert!(own.iter().rev().skip(1).all(|path| stem(path) == "pwsh"), "{own:?}");
-        std::fs::write(newer.path().join("pwsh.exe"), "").unwrap();
-        let both = look();
-        assert_eq!(both.iter().map(|path| stem(path)).collect::<Vec<_>>(), ["pwsh", "powershell"]);
+    fn what_the_core_has_written_down_is_found_in_the_list() {
+        let both = ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"].map(str::to_owned);
         let held = |command: &str| Held { command: command.into(), effective: command.into(), has_bash: true };
         assert_eq!((held("").choice(&both), held("").in_use(&both)), (Choice::Automatic, both[0].as_str()));
         assert_eq!(held(&both[1].to_uppercase()).choice(&both), Choice::Found(both[1].clone()));

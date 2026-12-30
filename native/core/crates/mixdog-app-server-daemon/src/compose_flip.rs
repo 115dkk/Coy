@@ -2111,6 +2111,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     let hook_log = crate::domain_seams::hook_status::HookEventLog::new(startup_cwd.clone());
     let hook_status = crate::domain_seams::hook_status::HookStatus::new(b.data_dir.clone(), b.tokens.maintenance_io, hook_log.clone(), hook_log.clone());
     let McpParts { hub, hook_bus } = build_mcp(&b.tokens, &b.data_dir, b.process_manager.clone(), hook_log.clone());
+    let _ = b.configured_shell.looks.set(b.tokens.interactive_io);
     if let Some(layout) = hook_bus.shell_layout() {
         let _ = b.configured_shell.layout.set(layout.clone());
         // Not `get`: that makes the person's copy of the shell, which the first command or hook waits for and not the start of the core.
