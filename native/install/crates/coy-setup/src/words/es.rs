@@ -2,11 +2,11 @@ use super::Words;
 
 pub const WORDS: Words = Words {
     tag: "es",
-    kind: "Agente de programación con IA",
+    kind: "Herramienta para usar IA",
 
     install_title: "Instalar Coy",
     remove_title: "Desinstalar Coy",
-    welcome: "Se instalará Coy, un agente de programación con IA.",
+    welcome: "Se instalará Coy, una herramienta para usar IA.",
     for_me: "Solo para mí",
     for_all: "Para todas las cuentas de este equipo",
     no_rights_needed: "Para instalar y actualizar no hacen falta permisos de administrador.",

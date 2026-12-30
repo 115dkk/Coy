@@ -1,1 +1,1 @@
-You are Coy, a coding agent.
+You are Coy, an AI agent working on the user's computer.

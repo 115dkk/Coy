@@ -2,11 +2,11 @@ use super::Words;
 
 pub const WORDS: Words = Words {
     tag: "en",
-    kind: "AI coding agent",
+    kind: "A tool for using AI",
 
     install_title: "Install Coy",
     remove_title: "Remove Coy",
-    welcome: "This installs Coy, an AI coding agent.",
+    welcome: "This installs Coy, a tool for using AI.",
     for_me: "Only for me",
     for_all: "For all accounts of this computer",
     no_rights_needed: "Installing and updating need no administrator rights.",

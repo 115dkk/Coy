@@ -1,6 +1,6 @@
 # Coy
 
-Coy is an open-source coding agent built on Mixdog (forked at 1.5.7, upstream merged through 1.5.8) that goes its own way: a native desktop GUI with a non-WebKit/Blink browser engine, remote control without developer-operated servers, and per-model harnesses. Decisions are recorded in [docs/adr/](docs/adr/).
+Coy is an open-source tool for using AI, built on Mixdog (forked at 1.5.7, upstream merged through 1.5.8) that goes its own way: a native desktop GUI with a non-WebKit/Blink browser engine, remote control without developer-operated servers, and instructions and tools chosen per model. Decisions are recorded in [docs/adr/](docs/adr/).
 
 ## Language
 
