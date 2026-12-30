@@ -168,6 +168,7 @@ pub struct Updates {
     inner: Arc<Inner>,
     changes: ChangeReceiver,
     link: watch::Receiver<LinkState>,
+    computer_update: watch::Receiver<Option<crate::ComputerUpdate>>,
     link_told: Option<LinkState>,
     sessions: Vec<Session>,
     sessions_told: Option<(bool, bool)>,
@@ -179,12 +180,14 @@ pub struct Updates {
 impl Updates {
     pub(crate) fn new(inner: Arc<Inner>, changes: ChangeReceiver) -> Self {
         let link = inner.link.subscribe();
+        let computer_update = inner.computer_update.subscribe();
         // The first look tells how things stand, whether they have changed or not.
         inner.touched.notify_one();
         Self {
             inner,
             changes,
             link,
+            computer_update,
             link_told: None,
             sessions: Vec::new(),
             sessions_told: None,
@@ -213,6 +216,10 @@ impl Updates {
                     coalesce(queued)
                 }
                 _ = self.link.changed() => Batch { lanes: true, ..Batch::default() },
+                _ = self.computer_update.changed() => {
+                    self.look_at_link();
+                    continue;
+                }
                 () = self.inner.hook_changed.notified() => {
                     self.ready.extend(self.inner.take_hooks());
                     continue;
@@ -255,7 +262,7 @@ impl Updates {
     }
 
     fn look_at_link(&mut self) {
-        let link = self.link.borrow_and_update().clone();
+        let link = self.inner.reported_link(&self.link.borrow_and_update());
         // The last send may still be handing its words back. Its completion wakes this reader even on a closed link.
         if matches!(link, LinkState::Closed(_)) && !self.inner.side_settled() {
             return;

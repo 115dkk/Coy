@@ -5493,6 +5493,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     )
     .await
     .map_err(ComposeError::ComposeDomains)?;
+    let outgoing = b.outgoing.clone();
+    composed
+        .host
+        .bind_updater(move |id| outgoing.serves_method_of(id, mixdog_core_api::HostCapability::Updater, mixdog_core_api::ids::Method("host/update/command")))
+        .map_err(|_| ComposeError::AlreadyBound("updater claimant"))?;
     boot.boot_mark("domains-composed");
 
     // ---- 11. register every service (registration-inventory.md); no `MockDomain`: what nobody claims is `ComposeError::Unclaimed` ----

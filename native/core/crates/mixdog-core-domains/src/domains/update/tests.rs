@@ -325,6 +325,8 @@ async fn an_older_version_of_the_registry_is_never_offered_or_staged() {
     assert!(rig.notices.lock().unwrap().is_empty());
 }
 
+mod phone;
+
 #[tokio::test]
 async fn the_desktop_updater_is_commanded_through_the_host() {
     let rig = rig(closed(), Installer::new(Ok(None)), "1.4.5").await;

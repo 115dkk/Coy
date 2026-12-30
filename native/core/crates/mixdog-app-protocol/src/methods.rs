@@ -3362,7 +3362,7 @@ crate::client_request_definitions! {
         mutation: op(Update),
         origins: [Local, Ssh, Relay],
     },
-    /// Desktop updater check/install from any client; the core forwards `host/update/command`.
+    /// Desktop updater check/install/stop from any client; the core forwards `host/update/command`.
     UpdateDesktopCommand => "update/desktop/command" {
         params: v2::host::UpdateDesktopCommandParams,
         result: JsonValue,

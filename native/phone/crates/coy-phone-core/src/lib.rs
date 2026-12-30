@@ -30,6 +30,7 @@ pub use connection::hooks::{HookFailure, HookTarget, HookView};
 pub use connection::side_chat::{SideAnswerer, SideInfo, SideItem};
 pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Place, Project, Provider, SkillName, WaysOn};
 pub use coy_presentation as presentation;
+pub use coy_presentation::computer_update::{Act as UpdateAct, ComputerUpdate};
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
 pub use coy_presentation::rewind::{About, Asked, Back, Left, Told, Way};
 pub use coy_presentation::settings::{self, Refused as SettingsRefused, SettingChange, SettingsPage};

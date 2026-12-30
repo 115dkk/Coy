@@ -6,6 +6,7 @@
 //! of the constructor alone. One tokio runtime serves them all. A call runs on it and not on the coroutine that waits for it: a coroutine
 //! that is cancelled, because its screen was left, takes back no message that is on its way.
 
+mod computer_update;
 mod files;
 mod going_back;
 mod hooks;
@@ -27,6 +28,7 @@ use mixdog_app_server_client::discovery::Endpoint;
 use mixdog_app_server_client::ws::{FixedEndpoint, WsConnector};
 use tokio::runtime::Runtime;
 
+pub use computer_update::{ComputerUpdate, UpdateAct, UpdateStand, UpdateTrouble, UpdateWaitsFor};
 pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
@@ -244,6 +246,12 @@ impl CoreConnection {
             Ok(())
         })
         .await
+    }
+
+    /// Asks the desktop to act. Progress comes with the online core's next report.
+    pub async fn update_computer(&self, act: UpdateAct) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.update_computer(act.into()).await }).await
     }
 
     /// Reads the list of sessions anew.

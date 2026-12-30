@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops with a panic")]
 
 mod commands;
+mod computer_update;
 mod contract;
 mod goals;
 mod going_back;

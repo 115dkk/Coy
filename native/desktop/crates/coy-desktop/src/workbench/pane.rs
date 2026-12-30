@@ -677,6 +677,21 @@ pub(super) fn holds_changes(page: &Entity<Page>, cx: &App) -> bool {
     page.read(cx).document.holds_changes(cx)
 }
 
+/// What a page would lose if Coy went now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loses {
+    /// What the person has written and not saved or sent.
+    Words,
+    /// A program that runs in a terminal.
+    Program,
+}
+
+pub(super) fn loses(page: &Entity<Page>, window: &mut Window, cx: &mut App) -> Option<Loses> {
+    let (document, key) = page.read_with(cx, |page, _| (page.document.clone(), page.key.clone()));
+    let what = if matches!(key, DocumentKey::Terminal { .. }) { Loses::Program } else { Loses::Words };
+    (!matches!(document.closing(window, cx), Closing::Now)).then_some(what)
+}
+
 /// Tells a page's document that it goes.
 pub(super) fn ended(page: &Entity<Page>, window: &mut Window, cx: &mut App) {
     let (document, shown) = page.update(cx, |page, _| (page.document.clone(), std::mem::take(&mut page.shown)));

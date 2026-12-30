@@ -31089,7 +31089,8 @@
     "UpdaterAction": {
       "enum": [
         "check",
-        "install"
+        "install",
+        "stop"
       ],
       "type": "string"
     },

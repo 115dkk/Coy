@@ -17087,7 +17087,8 @@
     "UpdaterAction": {
       "enum": [
         "check",
-        "install"
+        "install",
+        "stop"
       ],
       "type": "string"
     },
@@ -26633,7 +26634,7 @@
       "type": "object"
     },
     {
-      "description": "Desktop updater check/install from any client; the core forwards `host/update/command`.",
+      "description": "Desktop updater check/install/stop from any client; the core forwards `host/update/command`.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

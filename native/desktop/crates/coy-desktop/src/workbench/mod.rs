@@ -52,6 +52,7 @@ mod with_agents;
 pub use document::{AnyDocument, Closing, DiffOf, Document, DocumentEvent, DocumentKey, Mark, Open, Spot};
 pub use folder::{FilePath, Folder, FolderId};
 use layout::{Layout, Stands, Wanted};
+pub use pane::Loses;
 use pane::Pane;
 pub use prefs::BenchPrefs;
 pub use side::{AnySideView, Side, SideView};
@@ -295,6 +296,12 @@ pub fn ask_to_go(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut Windo
         let pages = workbench.read(cx).pages(cx);
         Workbench::ask_all(workbench, pages, Rc::default(), Box::new(then), window, cx);
     }
+}
+
+/// What the documents of this window would lose if Coy went now, without a question to anybody.
+pub fn loses(window: &mut Window, cx: &mut App) -> Vec<Loses> {
+    let pages = workbench(cx).map(|workbench| workbench.read(cx).pages(cx)).unwrap_or_default();
+    pages.iter().filter_map(|page| pane::loses(page, window, cx)).collect()
 }
 
 /// Tells the documents of this window that they go. What they tell the core then takes a moment to get there ([`LEAVE`]).

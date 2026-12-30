@@ -10,6 +10,8 @@ use serde_json::json;
 use super::Rig;
 use super::reason;
 
+mod updater;
+
 const RESOLVE: Method = Method("host/systemProxy/resolve");
 
 fn unavailable(detail: &str) -> HostError {

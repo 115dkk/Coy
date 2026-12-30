@@ -10,6 +10,8 @@ use tokio::task::JoinHandle;
 
 use super::*;
 
+mod computer_update;
+
 /// No wait is this long: one that is hangs.
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -46,6 +48,10 @@ fn frame(seq: u64, method: &str, params: Value) -> Value {
 
 /// The core's end, with a session that has these rows. It answers what the phone asks, in whatever order, until it is ended.
 async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>) {
+    scripted_core(net, items, |call| panic!("unexpected call: {call}")).await
+}
+
+async fn scripted_core(net: &MockNetwork, items: Value, mut extra: impl FnMut(&Value) -> Value + Send + 'static) -> (Arc<MockConn>, JoinHandle<()>) {
     let conn = Arc::new(tokio::time::timeout(WAIT, net.accept()).await.expect("a connection"));
     let answering = tokio::spawn({
         let conn = conn.clone();
@@ -94,7 +100,7 @@ async fn core(net: &MockNetwork, items: Value) -> (Arc<MockConn>, JoinHandle<()>
                         json!({"outcome":{"kind":"committed"}, "removedTurns":1, "removedMessages":2, "restoredPrompt":offer})
                     }
                     "thread/resume" => json!({ "thread": session(), "subscription": subscription }),
-                    other => panic!("{other}"),
+                    _ => extra(&call),
                 };
                 conn.server_send(&json!({ "id": call["id"], "result": answer }));
                 if method == "thread/resume" {

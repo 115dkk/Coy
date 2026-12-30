@@ -10231,7 +10231,7 @@ export type UpdateGetUpdateStatusParams = { threadId?: ThreadId, };
  */
 export type UpdateRunUpdateNowParams = { opId: OpId, threadId?: ThreadId, };
 
-export type UpdaterAction = "check" | "install";
+export type UpdaterAction = "check" | "install" | "stop";
 
 /**
  * Params of `usage/getUsageDashboard`.

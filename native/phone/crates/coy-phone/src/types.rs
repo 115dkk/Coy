@@ -124,6 +124,8 @@ pub struct CoreInfo {
     pub folders: bool,
     /// Its files can be fetched.
     pub downloads: bool,
+    #[uniffi(default = None)]
+    pub computer_update: Option<crate::ComputerUpdate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -1160,7 +1162,7 @@ impl From<core::LinkState> for LinkState {
 
 impl From<core::CoreInfo> for CoreInfo {
     fn from(info: core::CoreInfo) -> Self {
-        let core::CoreInfo { version, system, can, connected_from } = info;
+        let core::CoreInfo { version, system, can, connected_from, computer_update } = info;
         let connected_from = match connected_from {
             core::ConnectedFrom::Home => ConnectedFrom::Home,
             core::ConnectedFrom::Outside => ConnectedFrom::Outside,
@@ -1169,7 +1171,7 @@ impl From<core::CoreInfo> for CoreInfo {
             core::ConnectedFrom::Hotspot => ConnectedFrom::Hotspot,
         };
         let core::Abilities { browser, computer, voice, office, folders, downloads } = can;
-        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads }
+        Self { connected_from, version, system, browser, computer, voice, office, folders, downloads, computer_update: computer_update.map(Into::into) }
     }
 }
 
