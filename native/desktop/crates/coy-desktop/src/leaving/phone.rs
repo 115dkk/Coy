@@ -135,8 +135,8 @@ fn state(cx: &mut App) -> ComputerUpdate {
 pub fn command(core: Core, params: HostUpdateCommandParams, address: ReplyAddress, cx: &mut App) {
     let current = state(cx);
     let leaving = cx.default_global::<Leaving>();
-    let action =
-        if leaving.goes || leaving.asks || leaving.quits.is_some() || crate::smoke::active() { Err("nothing") } else { leaving.phone.ask(&current, params) };
+    // A question that stands open on the computer holds nothing back: whoever asks from afar may have left it there.
+    let action = if leaving.goes || leaving.quits.is_some() || crate::smoke::active() { Err("nothing") } else { leaving.phone.ask(&current, params) };
     let updates = Updates::of(cx);
     match action {
         Ok(Do::Look) => updates.update(cx, Updates::look),
@@ -210,7 +210,7 @@ pub fn reports(core: Core, cx: &App) -> Task<()> {
 
 fn can_leave(current: &ComputerUpdate, cx: &mut App) -> bool {
     let ready = cx.default_global::<Leaving>().phone.ready(current, Instant::now());
-    ready && !is_under_way(cx) && !cx.default_global::<Leaving>().asks && !windows::are_on_their_way(cx)
+    ready && !is_under_way(cx) && !windows::are_on_their_way(cx)
 }
 
 fn leave(cx: &mut App) -> bool {

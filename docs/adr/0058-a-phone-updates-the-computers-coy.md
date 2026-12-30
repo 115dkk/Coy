@@ -17,8 +17,9 @@ same phone.
    in `coy-presentation`. The phone does not count the tasks it sees: the desktop counts what a restart would stop.
 3. **One press to download and start again.** If the version is there already, only the restart is left. While work is in the way the person
    can take the press back or say to stop the work and restart now. A program in a terminal is work too. Neither press cuts off somebody
-   typing or gives up what is written and not saved: the restart comes once that is done. Where all accounts share Coy,
-   somebody at the computer still has to allow the installation.
+   typing or gives up what is written and not saved: the restart comes once that is done. A question that stands open on the computer, such
+   as the one before Coy quits, holds nothing back: whoever asks from afar may have left it there. Where all accounts share Coy, somebody
+   at the computer still has to allow the installation.
 4. **The desktop answers before it goes.** Its last report says that it restarts, so that the phone shows no broken connection.
    A Coy that waited in the tray waits there again. One with windows brings them back. The new desktop
    takes over from the older core as at any other start. The phone connects again with the key it has.
