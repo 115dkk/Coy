@@ -26,7 +26,7 @@ const html = `<!doctype html><meta charset="utf-8"><title>loaded</title><link re
 <select onchange="document.title=this.value"><optgroup label="group"><option>one<option>two</optgroup></select>
 <button onclick="document.title=prompt('Question','initial') || 'left'">ask</button>
 <input type=file accept=".txt" onchange="document.title=this.files[0].name">
-<button onclick="window.open('/new')">open</button>
+<button onclick="window.open('/new');document.title='asked'">open</button>
 <button onclick="this.style.background='red'">red</button>
 <select multiple onchange="document.title=Array.from(this.selectedOptions,o=>o.label).join()">
   <optgroup label="list"><option>A<option>B<option disabled>C</optgroup></select>
@@ -831,7 +831,7 @@ test('Grouped choices use option indices and file selection reaches the page', o
 });
 
 test('A right click, a middle click, a new window and an external scheme', options, async t => {
-  const { open, click, take, send, end } = await start(t);
+  const { open, click, take, title, send, end } = await start(t);
   await open();
   click(60, 2);
   const menu = await take('menu');
@@ -843,6 +843,7 @@ test('A right click, a middle click, a new window and an external scheme', optio
   }
   click(220);
   assert.equal((await take('opens')).url, site + '/new');
+  await title('asked');
   click(380);
   await take('leads', m => m.url.startsWith('mailto:'));
   await end();
@@ -853,6 +854,8 @@ test('Each request for the same address keeps its principal and a later typed ad
   await open();
   click(220);
   const { url } = await take('opens');
+  // While window.open waits for its answer, Gecko throws away what is clicked in the page.
+  await title('asked');
   click(220);
   assert.equal((await take('opens')).url, url);
   for (const from of ['same-origin', 'same-origin', 'none']) {
