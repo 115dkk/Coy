@@ -100,3 +100,24 @@ mod sys {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "the test starts the process it asks about")]
+    fn a_process_that_ended_is_not_alive_though_its_parent_has_not_asked_how() {
+        let mut child = std::process::Command::new("cat").stdin(std::process::Stdio::piped()).spawn().expect("cat starts");
+        let id = u64::from(child.id());
+        assert!(OsProbe.alive(id));
+        drop(child.stdin.take());
+        let began = std::time::Instant::now();
+        while OsProbe.alive(id) {
+            assert!(began.elapsed() < mixdog_testkit::HANG_LIMIT, "it never ended");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(child.wait().expect("its end").success());
+        assert!(!OsProbe.alive(id));
+    }
+}
