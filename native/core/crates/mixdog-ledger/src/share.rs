@@ -34,6 +34,10 @@ pub const DAY_MS: i64 = 86_400_000;
 pub const LATE_DAYS: i64 = 30;
 /// What was counted of a day stays for so many days.
 pub const EXACT_DAYS: i64 = 7;
+/// The published files of so many days are held: twice the longest range the pages can show.
+const MOST_DAYS: usize = 180;
+/// What they may take together. One is some 50 KB.
+const MOST_BYTES: i64 = 16 * 1024 * 1024;
 /// A lease nobody renewed for this long is free: its holder ended without giving it back.
 const LEASE_MS: i64 = 120_000;
 
@@ -82,10 +86,12 @@ pub struct ShareTag {
     pub request: bool,
     /// How long the request's turn has taken so far.
     pub task_ms: Option<f64>,
+    /// How long the model wrote, where the record's time holds that in which tools ran as well; 0 where that is not known.
+    pub wrote_ms: Option<f64>,
 }
 
 /// A request as it is counted; a figure that was not measured is absent. With `ended` it is none, but the end a turn came to
-/// by itself, after `task_ms`.
+/// by itself, after `task_ms`. One with `used` alone is none either ([`note_ends`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Counted {
@@ -115,7 +121,7 @@ pub struct Counted {
     /// It ran at a speed that costs more, so `usd` does not compare with what a plan's limit is worth.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub paid_speed: bool,
-    /// Output and run time of a request that measured both (the pair tokens per second are made of).
+    /// Output and the time it was written in of a request that measured both (the pair tokens per second are made of).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<(f64, f64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -127,7 +133,7 @@ pub struct Counted {
     /// With `ended`: a tool ran in the turn.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tools: bool,
-    /// The extensions and connectors used since the request counted before it.
+    /// The extensions and connectors used since the row before that tells of some.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub used: Vec<String>,
 }
@@ -150,7 +156,14 @@ impl Counted {
             ttft_ms: row.ttft_ms.filter(|ms| *ms > 0.0),
             task_ms: tag.task_ms,
             used: used.into_iter().map(str::to_owned).collect(),
-            ..Self::measured(row.provider.clone(), row.model.clone(), output_known, row.input + row.cache_write, row.output, row.duration_ms)
+            ..Self::measured(
+                row.provider.clone(),
+                row.model.clone(),
+                output_known,
+                row.input + row.cache_write,
+                row.output,
+                tag.wrote_ms.unwrap_or(row.duration_ms),
+            )
         }
     }
 
@@ -211,6 +224,16 @@ pub(crate) fn recount(tx: &Transaction, ts: i64, id: &str, change: impl FnOnce(&
     put(tx, &key, &counted)
 }
 
+/// What was used since, `at` this moment, where no request is counted with it.
+fn count_uses(tx: &Transaction, at: i64, used: &[&str]) -> Result<()> {
+    if used.is_empty() {
+        return Ok(());
+    }
+    // The same uses at the same moment are one row.
+    let id = format!("used:{}", used.join(","));
+    insert(tx, at, &id, &Counted { used: used.iter().map(ToString::to_string).collect(), ..Counted::default() })
+}
+
 /// The turns that ended since: their run ends after its last request is counted, so they ride on the next write.
 fn count_ends(tx: &Transaction, ended: Vec<mixdog_rt::uses::Ended>) -> Result<()> {
     ended.into_iter().try_for_each(|end| {
@@ -219,15 +242,17 @@ fn count_ends(tx: &Transaction, ended: Vec<mixdog_rt::uses::Ended>) -> Result<()
     })
 }
 
-/// Notes them when the core stops and no write comes after.
-pub fn note_ends(conn: &mut Connection) -> Result<()> {
-    let ended = mixdog_rt::uses::take_ended();
-    if ended.is_empty() {
+/// Notes them, and what was used since, up to `now`, without waiting for a write to ride on: a day is told, or closed by another
+/// core, or this one stops, before one comes.
+pub fn note_ends(conn: &mut Connection, now: i64) -> Result<()> {
+    let (ended, used) = (mixdog_rt::uses::take_ended(), mixdog_rt::uses::take());
+    if ended.is_empty() && used.is_empty() {
         return Ok(());
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     if get::<State>(&tx, STATE)?.is_some() {
         count_ends(&tx, ended)?;
+        count_uses(&tx, now, &used)?;
     }
     Ok(tx.commit()?)
 }
@@ -277,6 +302,9 @@ pub struct State {
     /// The last report the server took of a day that was not over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told: Option<Told>,
+    /// The last ones of the days before that of `told` that are not closed yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub told_before: Vec<Told>,
     /// What was used on the open day before the consent is still to be counted ([`begin`]). No day is closed until then.
     #[serde(default)]
     pub earlier: bool,
@@ -298,6 +326,11 @@ impl State {
     /// When `day` begins and ends.
     pub fn span(&self, day: i64) -> (i64, i64) {
         (self.end_of(day - 1), self.end_of(day))
+    }
+
+    /// The last report the server took of each day that is not closed.
+    pub fn all_told(&self) -> impl Iterator<Item = &Told> {
+        self.told_before.iter().chain(&self.told)
     }
 }
 
@@ -339,6 +372,12 @@ pub struct Retry {
     /// Nothing is asked of the server before.
     pub at: i64,
     pub tries: u32,
+    /// The server itself named this time.
+    #[serde(default)]
+    pub told: i64,
+    /// `at` was brought forward since the server last took something ([`hasten`]).
+    #[serde(default)]
+    pub hastened: bool,
 }
 
 /// The lines an agent wrote into a file in one task.
@@ -351,11 +390,14 @@ pub struct Written {
     pub last: i64,
     /// How many lines the task wrote in all.
     pub of: u32,
-    /// The repository's common Git folder, and the branch and commit that were checked out.
+    /// The repository's common Git folder, and the branch and commit that were checked out; empty in a project without Git.
     pub repo: String,
     pub branch: String,
     pub base: String,
-    /// Below the top of the work tree.
+    /// The top of the work tree, or the project's folder without Git; empty where an earlier version noted the file.
+    #[serde(default)]
+    pub top: String,
+    /// Below `top`.
     pub path: String,
     /// A short hash of each line, no text of it.
     pub lines: String,
@@ -365,6 +407,11 @@ impl Written {
     /// When it is looked at again.
     pub fn due(&self) -> i64 {
         self.last + KEPT_DAYS * DAY_MS
+    }
+
+    /// The files of one are looked at together.
+    pub fn project(&self) -> &str {
+        if self.repo.is_empty() { &self.top } else { &self.repo }
     }
 }
 
@@ -395,6 +442,9 @@ pub struct Standing {
     /// [`Written::of`]
     #[serde(default)]
     pub of: u32,
+    /// The number of the way of measuring it was looked at by; 0 where an earlier version did.
+    #[serde(default)]
+    pub measure: u32,
 }
 
 /// What still stood of the code that was looked at for the reports of a day, and what its tasks took.
@@ -413,8 +463,10 @@ pub struct Basis {
     pub measure: u32,
     /// The plans, each with a mark of its account, the extensions and the connectors, in the shape of a `body`.
     pub stood: String,
-    /// How many of the files that were looked at for the day ([`Looked`]) are in it.
+    /// How many of the files that were looked at for the day ([`Looked`]) are in it; less than none where it is to be made anew.
     pub looked: i64,
+    /// How many of the accounts have no plan that was known.
+    pub unnamed: usize,
     /// Given as the day closes.
     pub rows: Option<Rows>,
 }
@@ -434,6 +486,8 @@ pub struct Closed {
     /// Those that wrote code.
     pub tasks: Tasks,
     pub basis: Basis,
+    /// The app went on in it with a task of the day before.
+    pub goes_back: bool,
 }
 
 /// Everything but the counted rows, the code and the published files.
@@ -455,6 +509,9 @@ pub struct Asked {
     /// The `etag` is of a file that was not taken: its signature is wrong.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub refused: bool,
+    /// Whether there is a file, once that stays so for good and the one held is the last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<bool>,
 }
 
 fn get<T: for<'de> Deserialize<'de>>(conn: &Connection, key: &str) -> Result<Option<T>> {
@@ -559,6 +616,11 @@ pub fn outdated(conn: &Connection, state: &State, measure: u32, days: std::ops::
         let other = basis.measure > 0 && (basis.measure < measure || !is_told(conn, state, day)?);
         Ok(days.contains(&day) && (other || basis.looked != looked(conn, day)?.standing.len() as i64))
     })
+}
+
+/// Those of `days` that were told with accounts whose plan was not known.
+pub fn unnamed(conn: &Connection, days: std::ops::RangeInclusive<i64>) -> Result<BTreeMap<i64, Basis>> {
+    bases(conn, |day, basis| Ok(days.contains(&day) && basis.measure > 0 && basis.unnamed > 0))
 }
 
 /// The closed days the server takes and was told nothing of, that nothing counted is kept of to make their reports ([`outdated`]),
@@ -866,8 +928,9 @@ pub fn earlier(conn: &Connection, from: i64, to: i64, uncounted: bool) -> Result
         };
         let part = |at: usize| route.get(at).and_then(Value::as_str).unwrap_or_default().to_owned();
         let status: String = row.get(9)?;
-        // A step that only waits has no usage and is none; its request is recorded when it is answered.
-        if part(6) != "live" || (part(4) == NO_USAGE_COST_SOURCE && status == "completed") {
+        // A step that only waits has no usage and is none; its request is recorded when it is answered. After a fallback it is
+        // "substituted". One that failed is a request.
+        if part(6) != "live" || (part(4) == NO_USAGE_COST_SOURCE && status != "failed") {
             continue;
         }
         let id = decode_usage_id(row.get_ref(1)?.as_blob().unwrap_or_default());
@@ -910,10 +973,11 @@ pub fn begin(conn: &mut Connection, epoch: &str, last: i64) -> Result<()> {
 
 /// Keeps what was made anew of the closed `day`, its report for sending in place of one that waits, unless another core has made one
 /// that says as much. Without a report the one that was told stands.
-pub fn retell(conn: &mut Connection, epoch: &str, day: i64, Closed { report, tasks, basis }: &Closed) -> Result<()> {
+pub fn retell(conn: &mut Connection, epoch: &str, day: i64, Closed { report, tasks, basis, .. }: &Closed) -> Result<()> {
     within(conn, epoch, |tx, state| {
         let told = is_told(tx, state, day)?;
-        let says_more = |known: &Basis| !told || (known.measure, known.looked) < (basis.measure, basis.looked);
+        let says = |basis: &Basis| (basis.measure, basis.looked, std::cmp::Reverse(basis.unnamed));
+        let says_more = |known: &Basis| !told || says(known) < says(basis);
         let Some(known) = get::<Basis>(tx, &basis_key(day))?.filter(|known| !state.earlier && says_more(known)) else { return Ok(()) };
         if let Some(report) = report {
             let key = format!("{REPORT}{day:07}");
@@ -954,10 +1018,12 @@ fn renew_tasks(tx: &Transaction, state: &mut State, day: i64, tasks: &Tasks) -> 
     Ok(())
 }
 
-/// Notes the code written between `from` and `to`, unless another core has, and the tasks of this one that ended.
+/// Notes the code written between `from` and `to`, unless another core has, and the tasks of this one that ended and what was
+/// used in it since.
 pub fn note_code(conn: &mut Connection, epoch: &str, from: i64, to: i64, files: &[(i64, Written)]) -> Result<()> {
     within(conn, epoch, |tx, state| {
         count_ends(tx, mixdog_rt::uses::take_ended())?;
+        count_uses(tx, to, &mixdog_rt::uses::take())?;
         if state.noted != from {
             return Ok(());
         }
@@ -974,18 +1040,46 @@ pub fn kept(conn: &Connection, name: &str) -> Result<(Option<String>, Option<Ask
     Ok((get(conn, &format!("{PUBLISHED}{name}"))?, get(conn, &format!("{ASKED}{name}"))?))
 }
 
-/// The server answered for the file called `name`, with `file` where it is another than the one kept. Files of days before
-/// `oldest` (`YYYY-MM-DD`) go.
-pub fn keep(conn: &mut Connection, name: &str, file: Option<&str>, asked: &Asked, oldest: &str) -> Result<()> {
+/// The server answered for the file called `name`, with `file` where it is another than the one kept. Of the files of days
+/// [`MOST_DAYS`] and [`MOST_BYTES`] stay, those answered for last.
+pub fn keep(conn: &mut Connection, name: &str, file: Option<&str>, asked: &Asked) -> Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    put(&tx, &format!("{ASKED}{name}"), asked)?;
+    if asked.settled == Some(false) {
+        delete(&tx, &format!("{PUBLISHED}{name}"))?;
+    }
     if let Some(file) = file {
         put(&tx, &format!("{PUBLISHED}{name}"), &file)?;
-    }
-    put(&tx, &format!("{ASKED}{name}"), asked)?;
-    for prefix in [PUBLISHED, ASKED] {
-        delete_range(&tx, &format!("{prefix}2"), &format!("{prefix}{oldest}"))?;
+        bound_days(&tx, name)?;
     }
     Ok(tx.commit()?)
+}
+
+/// The file called `newest` stays in any case. A day that has none for good takes no file's place.
+fn bound_days(conn: &Connection, newest: &str) -> Result<()> {
+    let days: Vec<(Asked, String, i64)> = conn
+        .prepare_cached(
+            "SELECT substr(a.key,length(?1)+1), a.value, coalesce(octet_length(p.value),0) FROM metadata a
+             LEFT JOIN metadata p ON p.key=?2||substr(a.key,length(?1)+1) WHERE a.key>=?1||'2' AND a.key<?1||'3'",
+        )?
+        .query_map([ASKED, PUBLISHED], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?)))?
+        .map(|row| {
+            let (name, asked, size) = row?;
+            Ok((serde_json::from_str(&asked).unwrap_or_default(), name, size))
+        })
+        .collect::<Result<_>>()?;
+    let files = days.into_iter().filter(|(asked, ..)| asked.settled != Some(false));
+    let mut days: Vec<_> = files.map(|(asked, name, size)| (if name == newest { i64::MAX } else { asked.at }, name, size)).collect();
+    days.sort_unstable_by(|a, b| b.cmp(a));
+    let mut bytes = 0;
+    for (n, (_, name, size)) in days.iter().enumerate() {
+        bytes += size;
+        if n > 0 && (n >= MOST_DAYS || bytes > MOST_BYTES) {
+            delete(conn, &format!("{PUBLISHED}{name}"))?;
+            delete(conn, &format!("{ASKED}{name}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Runs `change` on the stored consent of `epoch` in one transaction; does nothing when it was withdrawn.
@@ -1036,6 +1130,7 @@ pub fn join(conn: &mut Connection, epoch: &str, now: i64) -> Result<()> {
             back: Some(today - KEPT_DAYS),
             sealed,
             told: None,
+            told_before: Vec::new(),
             earlier: true,
             closed,
         };
@@ -1143,7 +1238,7 @@ pub fn issued(conn: &mut Connection, ticket: Ticket, server_now: Option<i64>, no
 pub fn forgotten(conn: &mut Connection, epoch: &str, id: &str) -> Result<()> {
     within(conn, epoch, |_, state| {
         if state.ticket.take_if(|ticket| ticket.id == id).is_some() {
-            (state.told, state.earlier, state.closed) = (None, true, BTreeSet::new());
+            (state.told, state.told_before, state.earlier, state.closed) = (None, Vec::new(), true, BTreeSet::new());
         }
         Ok(())
     })
@@ -1161,7 +1256,7 @@ pub fn again(conn: &mut Connection) -> Result<()> {
     if let Some(state) = get::<State>(&tx, STATE)? {
         delete_all(&tx, REPORT)?;
         delete(&tx, RETRY)?;
-        put(&tx, STATE, &State { told: None, closed: BTreeSet::new(), ..state })?;
+        put(&tx, STATE, &State { told: None, told_before: Vec::new(), closed: BTreeSet::new(), ..state })?;
     }
     Ok(tx.commit()?)
 }
@@ -1173,7 +1268,7 @@ pub fn seal(conn: &mut Connection, epoch: &str, from: i64, last: i64, days: &[(i
         if state.sealed != from || last <= from {
             return Ok(());
         }
-        for (day, Closed { report, tasks, basis }) in days {
+        for (day, Closed { report, tasks, basis, goes_back }) in days {
             if let Some(report) = report {
                 put(tx, &format!("{REPORT}{day:07}"), &Sealed { revision: next_revision(tx)?, ..report.clone() })?;
             }
@@ -1181,8 +1276,17 @@ pub fn seal(conn: &mut Connection, epoch: &str, from: i64, last: i64, days: &[(i
             known.extend(tasks.clone());
             put_spent(tx, *day, &known)?;
             keep_basis(tx, state, *day, basis)?;
+            let before = basis_key(from);
+            if *goes_back
+                && *day == from + 1
+                && let Some(basis) = get::<Basis>(tx, &before)?
+            {
+                // Its report lacks what its tasks took since: it is made anew ([`outdated`]).
+                put(tx, &before, &Basis { looked: -1, ..basis })?;
+            }
         }
         state.sealed = last;
+        state.told_before.retain(|told| told.day > last);
         close(tx, state, from + 1..=last)?;
         drop_outdated(tx, state, last)
     })
@@ -1211,7 +1315,9 @@ pub fn revise(conn: &mut Connection, epoch: &str, day: i64, last: Option<u64>) -
 pub fn told(conn: &mut Connection, epoch: &str, told: Told) -> Result<()> {
     within(conn, epoch, |_, state| {
         if state.told.as_ref().is_none_or(|last| last.revision <= told.revision) {
-            state.told = Some(told);
+            let day = told.day;
+            state.told_before.extend(state.told.replace(told));
+            state.told_before.retain(|last| (state.sealed + 1..day).contains(&last.day));
         }
         Ok(())
     })
@@ -1269,6 +1375,20 @@ pub fn retry(conn: &mut Connection, epoch: &str, untaken: Option<i64>, retry: Re
         }
         if retry == Retry::default() { delete(tx, RETRY) } else { put(tx, RETRY, &retry) }
     })
+}
+
+/// What holds the requests back after a failure.
+pub fn waiting(conn: &Connection) -> Result<Option<Retry>> {
+    get(conn, RETRY)
+}
+
+/// Puts `sooner` in the place of `retry`, while that one stands.
+pub fn hasten(conn: &mut Connection, retry: Retry, sooner: Retry) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if get(&tx, RETRY)? == Some(retry) {
+        put(&tx, RETRY, &sooner)?;
+    }
+    Ok(tx.commit()?)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1341,6 +1461,88 @@ mod tests {
         let told = |request: &Earlier| (request.abandoned, request.row.request, request.row.tokens);
         assert_eq!(found.iter().map(told).collect::<Vec<_>>(), [(true, false, Some(11.0)), (false, true, Some(11.0))]);
         assert_eq!(made(&conn, 0, i64::MAX).unwrap(), (vec![Made { at: 2, session: 1, route: 1 }], None));
+    }
+
+    #[test]
+    fn a_step_that_only_waited_after_a_fallback_is_no_request_of_the_days_before() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::schema::create(&mut conn).unwrap();
+        conn.execute("INSERT INTO usage_sessions VALUES (1,'s')", []).unwrap();
+        for (route, source) in [(1, "subscription"), (2, NO_USAGE_COST_SOURCE)] {
+            let route_of = json!(["acp-antigravity", "m", "oauth", "lead", source, "{}", "live", 0]).to_string();
+            conn.execute("INSERT INTO usage_routes VALUES (?1,?2)", params![route, route_of]).unwrap();
+        }
+        for (id, ts, route, status) in [("step", 1, 2, "substituted"), ("answered", 2, 1, "substituted"), ("failed", 3, 2, "failed")] {
+            let id = crate::append::encode_usage_id(id);
+            conn.execute("INSERT INTO usage_events VALUES (?1,?2,20260101,?3,1,10,100,1,0,0.5,9)", params![id, ts, route]).unwrap();
+            conn.execute("INSERT INTO usage_requests VALUES (?1,?2,'m',?3,1,NULL,NULL)", params![id, ts, status]).unwrap();
+        }
+        let (found, _) = earlier(&conn, 0, i64::MAX, true).unwrap();
+        assert_eq!(found.iter().map(|request| request.id.as_str()).collect::<Vec<_>>(), ["answered", "failed"]);
+    }
+
+    #[test]
+    fn what_was_used_without_a_request_is_kept_at_its_time_while_the_person_takes_part() {
+        let mut conn = closed_up_to(100);
+        let noted = 101 * DAY_MS + 5;
+        mixdog_rt::uses::listen(true);
+        mixdog_rt::uses::note("notion");
+        note_code(&mut conn, "e", noted - 1, noted, &[]).unwrap();
+        mixdog_rt::uses::note("office");
+        for _core in 0..2 {
+            note_ends(&mut conn, noted + 9).unwrap();
+        }
+        let rows = |conn: &Connection| {
+            let mut rows = Vec::new();
+            counted_between(conn, 101 * DAY_MS, 102 * DAY_MS, |at, row| rows.push((at, row))).unwrap();
+            rows
+        };
+        let used = |id: &str| Counted { used: vec![id.to_owned()], ..Counted::default() };
+        assert_eq!(rows(&conn), [(noted, used("notion")), (noted + 9, used("office"))]);
+
+        leave(&mut conn).unwrap();
+        mixdog_rt::uses::note("office");
+        note_ends(&mut conn, noted + 10).unwrap();
+        assert_eq!(rows(&conn).len(), 2);
+    }
+
+    #[test]
+    fn the_files_of_the_days_answered_for_last_stay_within_a_number_and_a_size() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        crate::schema::create(&mut conn).unwrap();
+        let held = |conn: &Connection| {
+            let names = |prefix| under(conn, prefix).unwrap().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+            assert_eq!(names(PUBLISHED), names(ASKED));
+            names(PUBLISHED)
+        };
+        let mut answer = |name: &str, at: i64, file: Option<&str>| {
+            keep(&mut conn, name, file, &Asked { at, ..Asked::default() }).unwrap();
+            held(&conn)
+        };
+        let day = |n: usize| format!("{}-01-01", 2001 + n);
+        answer("30", 0, Some("file"));
+        for n in 0..MOST_DAYS {
+            answer(&day(n), n as i64 + 1, Some("file"));
+        }
+        // The first of them is answered for once more, so the second is the one that goes, whichever day is the older one.
+        assert_eq!(answer(&day(0), 1000, None).len(), MOST_DAYS + 1);
+        let left = answer("2000-12-31", 0, Some("file"));
+        assert_eq!((left.len(), left.contains(&day(0)), left.contains(&day(1))), (MOST_DAYS + 1, true, false));
+
+        let large = "a".repeat(MOST_BYTES as usize / 2);
+        answer("2000-12-30", 1001, Some(&large));
+        assert_eq!(answer("2000-12-29", 1002, Some(&large)), ["2000-12-29", "30"]);
+        assert_eq!(answer("7", 1003, Some(&large)), ["2000-12-29", "30", "7"]);
+
+        let none = Asked { at: 2000, settled: Some(false), ..Asked::default() };
+        for n in 0..MOST_DAYS {
+            keep(&mut conn, &day(n), None, &none).unwrap();
+        }
+        keep(&mut conn, "2000-12-28", Some("file"), &Asked::default()).unwrap();
+        let is_held = |conn: &Connection, name: &str| kept(conn, name).unwrap().0.is_some();
+        assert!(is_held(&conn, "2000-12-29") && is_held(&conn, "2000-12-28"));
+        keep(&mut conn, "2000-12-29", None, &none).unwrap();
+        assert_eq!((is_held(&conn, "2000-12-29"), kept(&conn, "2000-12-29").unwrap().1), (false, Some(none)));
     }
 
     /// A consent with a ticket, begun at noon of day 100, whose days up to `last` are closed: each has two requests.
@@ -1469,7 +1671,7 @@ mod tests {
         assert_eq!(due(&conn, &state, at + DAY_MS - 1).unwrap(), []);
         let first = due(&conn, &state, at + DAY_MS).unwrap();
         assert_eq!(first.iter().map(|due| (due.file.turn.as_str(), due.wanted)).collect::<Vec<_>>(), [("a", true), ("nobody", false)]);
-        let stood = |due: Due| (due.clone(), due.wanted.then(|| Standing { turn: due.file.turn, path: String::new(), written: 2, kept: 1, of: 4 }));
+        let stood = |due: Due| (due.clone(), due.wanted.then(|| Standing { turn: due.file.turn, path: String::new(), written: 2, kept: 1, of: 4, measure: 0 }));
         for _core in 0..2 {
             note_looked(&mut conn, "e", 100, first.iter().cloned().map(stood).collect()).unwrap();
         }
@@ -1492,16 +1694,17 @@ mod tests {
 
     #[test]
     fn output_is_unmeasured_only_by_the_flag_of_the_rates_however_they_are_written() {
-        let counted = |rates: serde_json::Value| {
+        let timed = |rates: serde_json::Value, wrote_ms: Option<f64>| {
             let row: UsageRecord = serde_json::from_value(json!({
                 "id": "a", "ts": 1, "day": "2026-01-01", "provider": "openai", "model": "m", "kind": "api", "sessionId": "s", "sourceType": "lead",
                 "input": 10.0, "output": 5.0, "cacheRead": 0.0, "cacheWrite": 0.0, "costUsd": null, "costSource": "catalog", "rates": rates,
                 "origin": "live", "durationMs": 100.0,
             }))
             .unwrap();
-            let counted = Counted::of(&row, &ShareTag::default(), Vec::new());
+            let counted = Counted::of(&row, &ShareTag { wrote_ms, ..ShareTag::default() }, Vec::new());
             (counted.tokens, counted.speed)
         };
+        let counted = |rates| timed(rates, None);
         let measured = (Some(15.0), Some((5.0, 100.0)));
         for unmeasured in [r#"{"outputTokensKnown":false}"#, r#"{ "input": 1, "outputTokensKnown" : false }"#] {
             assert_eq!(counted(json!(unmeasured)), (None, None), "{unmeasured}");
@@ -1509,5 +1712,8 @@ mod tests {
         for rates in [json!(null), json!(r#"{"outputTokensKnown":true}"#), json!(r#"{"asked":{"outputTokensKnown":false}}"#), json!("not JSON")] {
             assert_eq!(counted(rates.clone()), measured, "{rates}");
         }
+        // Of a request that waited for tools the time it was written in alone counts, where that is known.
+        assert_eq!(timed(json!(null), Some(40.0)), (Some(15.0), Some((5.0, 40.0))));
+        assert_eq!(timed(json!(null), Some(0.0)), (Some(15.0), None));
     }
 }

@@ -494,6 +494,7 @@ impl Runs {
             queued_id: None,
             owns_worker_session: false,
             promoted: false,
+            awaited: false,
             has_survivors: false,
             host_pid: std::process::id(),
             runtime_id: provenance.runtime_id().to_owned(),

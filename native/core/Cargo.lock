@@ -4710,6 +4710,7 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
+ "rusqlite",
  "rustls",
  "rustls-native-certs",
  "serde",
@@ -7278,7 +7279,10 @@ dependencies = [
  "futures",
  "hkdf 0.12.4",
  "hmac 0.12.1",
- "jpeg-decoder",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "mixdog-app-protocol",
  "mixdog-app-server",
  "mixdog-app-server-transport",
@@ -7316,8 +7320,11 @@ dependencies = [
  "uuid",
  "webpki-roots",
  "webrtc",
+ "windows-sys 0.61.2",
  "zeroize",
  "zlib-rs",
+ "zune-core 0.5.3",
+ "zune-jpeg 0.5.15",
 ]
 
 [[package]]
@@ -7870,6 +7877,7 @@ dependencies = [
  "vte",
  "windows-sys 0.61.2",
  "wiremock",
+ "zstd",
 ]
 
 [[package]]
@@ -8065,6 +8073,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-util",
+ "tracing",
  "trash",
  "uuid",
  "windows-sys 0.61.2",

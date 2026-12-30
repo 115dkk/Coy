@@ -710,7 +710,7 @@ pub fn modified_include_copies(items: &[IncludeItem]) -> Vec<String> {
         .map(|item| item.rel.clone())
         .collect()
 }
-fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
     let (mut left, mut right) = (vec![0u8; 64 * 1024], vec![0u8; 64 * 1024]);
@@ -835,6 +835,12 @@ impl Worktrees {
         on_lane(self.scm().lane, cancel, move || items.into_iter().filter(|item| !has_replaced_include_link(item)).map(|item| item.rel).collect()).await
     }
 
+    /// The include links another file or folder stands in place of here.
+    pub(crate) async fn replaced_include_links(&self, record: &WorktreeRecord, cancel: &CancellationToken) -> Result<Vec<String>, ScmFailure> {
+        let items = ledger_of(record);
+        on_lane(self.scm().lane, cancel, move || items.into_iter().filter(has_replaced_include_link).map(|item| item.rel).collect()).await
+    }
+
     pub(crate) fn include_roots(&self, record: &WorktreeRecord) -> Vec<String> {
         ledger_of(record).into_iter().map(|i| i.rel).collect()
     }
@@ -856,7 +862,7 @@ impl Worktrees {
         }
         let top_level = match self.open_checkout_repo(Path::new(&record.project_path), cancel).await {
             Ok((_, top_level, ..)) => top_level,
-            Err(ScmFailure::Cancelled) => return Err(ScmFailure::Cancelled),
+            Err(error) if error.is_unanswered() => return Err(error),
             Err(_) => return Ok(copies.into_iter().map(|item| item.rel).collect()),
         };
         on_lane(self.scm().lane, cancel, move || {

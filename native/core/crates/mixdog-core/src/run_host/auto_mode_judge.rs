@@ -512,7 +512,7 @@ mod tests {
             StreamEvent::ServedModel("other".into()),
             StreamEvent::WireRerouted(json!({})),
             StreamEvent::ProviderMetadata(json!({"anthropicFallbacks":[{"fallbackModel":"other"}]})),
-            StreamEvent::AccountStage(AccountStage::Switching { message: "retry".into() }),
+            StreamEvent::AccountStage(AccountStage::Switching { message: "retry".into(), retry_at: None }),
             StreamEvent::AccountStage(AccountStage::Changed { provider: "p".into(), account_id: "other".into(), at: 0 }),
         ] {
             assert_eq!(check_route(&event, "chosen"), Err(JudgeFailure::Rejected("served by another model or account".into())));

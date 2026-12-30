@@ -25,8 +25,10 @@ use crate::media_facts::MediaBytes;
 use crate::media_facts::MediaPart;
 use crate::providers::media_part::MediaRoute;
 
-/// Largest UTF-8 text payload sent inline inside an MCP tool reply before switching to split delivery.
-pub const MAX_INLINE_TOOL_RESULT_BYTES: usize = 8 * 1024;
+/// Largest UTF-8 text payload sent inline inside an MCP tool reply before switching to split delivery: what `agy` hands its
+/// model whole. One byte more goes to a file the model cannot open, with the text cut. Nothing smaller is split, since after a
+/// steering prompt Google's prompt cache misses about nine times as often as after a reply.
+pub const MAX_INLINE_TOOL_RESULT_BYTES: usize = 10 * 1024;
 
 const CHECKPOINT_HEADER: &str = "<conversation-checkpoint>\nRead-only history, including images and tool results. Do not repeat completed calls. Use the structured MCP tool-calling channel; never write tool calls or tool results as text. Continue after the checkpoint.";
 const CHECKPOINT_FOOTER: &str = "</conversation-checkpoint>";
@@ -101,6 +103,9 @@ impl SessionSignature {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ledger {
     pub conversation_id: String,
+    /// The message its last finished turn ended with, where `agy` told its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
     pub signature: SessionSignature,
     pub message_digests: Vec<String>,
 }
@@ -112,7 +117,12 @@ impl Ledger {
             Some((last, rest)) if last.source == Some(MessageSource::TailReminder) => rest,
             _ => &request.messages,
         };
-        Self { conversation_id: conversation_id.into(), signature: SessionSignature::from_request(request), message_digests: non_system_digests(history) }
+        Self {
+            conversation_id: conversation_id.into(),
+            message_id: None,
+            signature: SessionSignature::from_request(request),
+            message_digests: non_system_digests(history),
+        }
     }
 
     pub(super) fn restore_prompt(&self, request: &ModelRequest, system_hash: &str, tools_hash: &str) -> Option<Vec<AcpContentBlock>> {
@@ -781,6 +791,7 @@ mod tests {
         // The digests the builds before audio and video stored for these two messages.
         let ledger = |digest: &str| Ledger {
             conversation_id: "stored".into(),
+            message_id: None,
             signature: SessionSignature::from_request(&next(msg(Role::User, ""))),
             message_digests: vec![digest.into(), message_digest(&msg(Role::Assistant, "ok"))],
         };
@@ -1162,12 +1173,12 @@ mod tests {
         let small = format_tool_result_delivery("c1", "read", &[AcpContentBlock::text("ok")], false);
         assert_eq!(small, ToolResultDelivery::Inline("ok".to_owned()));
 
-        // Exactly 8 KiB -> still Inline
+        // Exactly at the limit -> still Inline
         let boundary = "a".repeat(MAX_INLINE_TOOL_RESULT_BYTES);
         let at_limit = format_tool_result_delivery("c2", "read", &[AcpContentBlock::text(boundary.clone())], false);
         assert_eq!(at_limit, ToolResultDelivery::Inline(boundary));
 
-        // 2. >8 KiB text -> Split
+        // 2. Text over the limit -> Split
         let oversized = "b".repeat(MAX_INLINE_TOOL_RESULT_BYTES + 1);
         match format_tool_result_delivery("c3", "shell", &[AcpContentBlock::text(oversized.clone())], true) {
             ToolResultDelivery::Split { mcp_stub, steering_blocks } => {

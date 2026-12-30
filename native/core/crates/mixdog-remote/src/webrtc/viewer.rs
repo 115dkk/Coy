@@ -145,6 +145,8 @@ struct Inner {
     pumping: bool,
     /// Mouse buttons channel input pressed and has not released, as the release each needs.
     pressed: Vec<(String, Value)>,
+    /// Mouse buttons whose press was refused: the page never saw them go down.
+    refused: Vec<String>,
     demote_reason: CloseReason,
 }
 
@@ -215,14 +217,18 @@ impl<E: ViewerEffects> Machine<'_, E> {
         Ok(())
     }
 
-    /// Back to JPEG. Before promotion nothing moved; after, input crosses a new epoch and unsent
-    /// or late channel input is never applied.
     fn fail(&mut self, reason: CloseReason) -> Step {
-        let Some(failed) = self.i.connection.as_ref().map(|c| c.id.clone()) else { return Ok(()) };
-        self.e.close(&failed);
-        if self.i.state.holds_peer() {
+        if self.i.connection.is_some() && self.i.state.holds_peer() {
             self.e.report("failed", json!({ "reason": reason.wire_name(), "state": self.i.state.name(), "generation": self.i.generation }));
         }
+        self.give_up(reason)
+    }
+
+    /// Back to JPEG. Before promotion nothing moved; after, input crosses a new epoch and unsent
+    /// or late channel input is never applied.
+    fn give_up(&mut self, reason: CloseReason) -> Step {
+        let Some(ended) = self.i.connection.as_ref().map(|c| c.id.clone()) else { return Ok(()) };
+        self.e.close(&ended);
         match self.i.state {
             TransportState::Negotiating | TransportState::Connected => {
                 self.clear_timer();
@@ -270,6 +276,7 @@ impl<E: ViewerEffects> Machine<'_, E> {
         self.i.epoch += 1;
         self.i.last_seq = 0;
         self.i.held.clear();
+        self.i.refused.clear();
         // Collected in the dispatch lane, once every dispatch already running has settled: a
         // press that lands meanwhile is released too.
         self.i.lane.push_back(Job::Release);
@@ -368,6 +375,7 @@ impl<E: ViewerEffects> Viewer<E> {
                 lane: VecDeque::new(),
                 pumping: false,
                 pressed: Vec::new(),
+                refused: Vec::new(),
                 demote_reason: CloseReason::ProtocolError,
             }),
         })
@@ -615,6 +623,18 @@ impl<E: ViewerEffects> Viewer<E> {
         self.with(|m| if m.i.connection.as_ref().map(|c| c.id.as_str()) == Some(connection_id) { m.fail(reason) } else { Ok(()) })
     }
 
+    /// The phone closed the connection's channel. Its view goes back to JPEG as after a failure, in case the phone is still there; it
+    /// is logged as the phone's doing, since a phone that leaves the view closes it this way.
+    pub fn phone_closed(&self, connection_id: &str) -> Step {
+        self.with(|m| {
+            if m.i.connection.as_ref().map(|c| c.id.as_str()) != Some(connection_id) {
+                return Ok(());
+            }
+            m.e.report("phone-closed", json!({ "reason": "channel-closed", "state": m.i.state.name(), "generation": m.i.generation }));
+            m.give_up(CloseReason::ChannelFailed)
+        })
+    }
+
     /// A data-channel message of this connection.
     pub fn channel(&self, connection_id: &str, text: &str, received_at: f64) -> Step {
         self.with(|m| {
@@ -734,38 +754,98 @@ impl<E: ViewerEffects> Viewer<E> {
                     };
                     self.effects.release(releases).await;
                 }
-                Some(Job::Dispatch { entry, input_epoch }) => self.dispatch(entry, input_epoch).await,
+                Some(Job::Dispatch { mut entry, input_epoch }) => {
+                    let joined = join_scrolls(&mut lock(&self.inner).lane, &mut entry, input_epoch);
+                    self.dispatch(entry, joined, input_epoch).await;
+                }
             }
         }
     }
 
-    async fn dispatch(&self, entry: Held, input_epoch: u64) {
+    /// Applies `entry`, and with it the scrolls behind it that it took in (`joined`).
+    async fn dispatch(&self, entry: Held, joined: Vec<Held>, input_epoch: u64) {
         let started = {
             let mut inner = lock(&self.inner);
-            inner.queued -= 1;
+            inner.queued -= 1 + joined.len();
             let m = Machine { i: &mut inner, e: &self.effects, source: &self.source };
+            let refuse = |m: &Machine<'_, E>| std::iter::once(&entry).chain(&joined).for_each(|entry| m.ack(entry, false, 0.0, 0.0));
             // Demoted meanwhile: this epoch's input is never applied.
             if m.i.epoch != input_epoch || m.i.state != TransportState::Webrtc {
-                m.ack(&entry, false, 0.0, 0.0);
-                return;
+                return refuse(&m);
             }
-            let geometry = m.e.page().geometry;
-            let coordinate = matches!(entry.control["type"].as_str(), Some("pointer" | "wheel" | "screen-pointer" | "screen-wheel"));
-            if coordinate && !geometry.is_some_and(|g| entry.geometry_generation == g.generation && m.i.acked_geometry == g.generation) {
-                m.ack(&entry, false, 0.0, 0.0);
-                return;
+            let page = m.e.page();
+            let kind = entry.control["type"].as_str();
+            let button = entry.control["button"].as_str().filter(|_| kind == Some("pointer")).unwrap_or_default();
+            let released = kind == Some("pointer") && entry.control["phase"] == "mouseReleased";
+            let pressing = kind == Some("pointer") && entry.control["phase"] == "mousePressed";
+            // A release follows its press: refused with a refused one, and let through where the page holds the button down. One pressed
+            // on the relay before the promotion is in neither list and passes.
+            let down = released && m.i.pressed.iter().any(|(held, _)| held == button);
+            let refused = m.i.refused.iter().any(|held| held == button);
+            if released || pressing {
+                m.i.refused.retain(|held| held != button);
+            }
+            // Until the page has a picture of its own the phone still sees the former one: nothing aimed at that reaches this page.
+            let unseen = matches!(kind, Some("pointer" | "wheel")) && !released && page.frames_since_current < 1;
+            let coordinate = matches!(kind, Some("pointer" | "wheel" | "screen-pointer" | "screen-wheel"));
+            let stale = coordinate && !page.geometry.is_some_and(|g| entry.geometry_generation == g.generation && m.i.acked_geometry == g.generation);
+            if !down && ((released && refused) || unseen || stale) {
+                if pressing {
+                    m.i.refused.push(button.to_owned());
+                }
+                return refuse(&m);
             }
             self.effects.now()
         };
         let outcome = self.effects.dispatch(&entry.control).await;
         let mut inner = lock(&self.inner);
         let m = Machine { i: &mut inner, e: &self.effects, source: &self.source };
-        let (queued_ms, dispatch_ms) = (started - entry.received_at, m.e.now() - started);
+        let dispatch_ms = m.e.now() - started;
         if outcome.is_ok() {
             track(&mut m.i.pressed, &entry.control);
         }
-        m.ack(&entry, outcome.is_ok(), queued_ms, dispatch_ms);
+        for entry in std::iter::once(&entry).chain(&joined) {
+            m.ack(entry, outcome.is_ok(), started - entry.received_at, dispatch_ms);
+        }
     }
+}
+
+/// The largest scroll the page's input check takes.
+const MAX_SCROLL: f64 = 20_000.0;
+
+/// Takes the scrolls waiting right behind `first` at the same place into it. A page answers a scroll once it has drawn it, and a phone
+/// that draws faster sends more: one at a time, they would go on scrolling the page long after the finger stopped.
+fn join_scrolls(lane: &mut VecDeque<Job>, first: &mut Held, epoch: u64) -> Vec<Held> {
+    let mut joined = Vec::new();
+    while let Some(Job::Dispatch { entry, input_epoch }) = lane.front()
+        && *input_epoch == epoch
+        && entry.geometry_generation == first.geometry_generation
+        && let Some(sum) = joined_scroll(&first.control, &entry.control)
+        && let Some(Job::Dispatch { entry, .. }) = lane.pop_front()
+    {
+        first.control = sum;
+        joined.push(entry);
+    }
+    joined
+}
+
+/// Two scrolls of one page as one; `None` unless they are alike in all but how far they go.
+fn joined_scroll(first: &Value, next: &Value) -> Option<Value> {
+    const DELTAS: [&str; 2] = ["deltaX", "deltaY"];
+    let (first, next) = (first.as_object()?, next.as_object()?);
+    let alike = first.len() == next.len() && first.iter().all(|(key, value)| DELTAS.contains(&key.as_str()) || next.get(key) == Some(value));
+    if !alike || first.get("type")?.as_str() != Some("wheel") {
+        return None;
+    }
+    let mut sum = first.clone();
+    for delta in DELTAS {
+        let far = first.get(delta)?.as_f64()? + next.get(delta)?.as_f64()?;
+        if far.abs() > MAX_SCROLL {
+            return None;
+        }
+        sum.insert(delta.to_owned(), json!(far));
+    }
+    Some(Value::Object(sum))
 }
 
 /// Tracks what an applied channel pointer input leaves pressed.
@@ -791,5 +871,40 @@ fn track(pressed: &mut Vec<(String, Value)>, control: &Value) {
         }
         Some("mouseReleased") => pressed.retain(|(held, _)| held != button),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn held(seq: u64, control: Value) -> Held {
+        Held { epoch: 1, seq, geometry_generation: 1, sent_at: 0.0, control, received_at: 0.0 }
+    }
+
+    fn wheel(y: u32, delta_y: f64) -> Value {
+        json!({ "type": "wheel", "x": 5, "y": y, "deltaX": 0, "deltaY": delta_y, "documentId": "d" })
+    }
+
+    #[test]
+    fn a_scroll_takes_in_the_ones_right_behind_it_at_its_place_and_nothing_past_them() {
+        let key = json!({ "type": "key", "key": "a", "documentId": "d" });
+        let mut lane: VecDeque<Job> = [(2, wheel(5, 20.0)), (3, wheel(5, 12.0)), (4, wheel(9, 7.0)), (5, wheel(9, 20_000.0)), (6, key), (7, wheel(9, 1.0))]
+            .into_iter()
+            .map(|(seq, control)| Job::Dispatch { entry: held(seq, control), input_epoch: 1 })
+            .collect();
+        let mut applied = Vec::new();
+        let mut first = held(1, wheel(5, 10.0));
+        loop {
+            let joined = join_scrolls(&mut lane, &mut first, 1);
+            applied.push((first.seq, first.control["deltaY"].as_f64(), joined.iter().map(|entry| entry.seq).collect::<Vec<_>>()));
+            let Some(Job::Dispatch { entry, .. }) = lane.pop_front() else { break };
+            first = entry;
+        }
+        assert_eq!(
+            applied,
+            [(1, Some(42.0), vec![2, 3]), (4, Some(7.0), vec![]), (5, Some(20_000.0), vec![]), (6, None, vec![]), (7, Some(1.0), vec![])],
+            "in order, up to the largest scroll the page's input check takes"
+        );
     }
 }

@@ -195,7 +195,7 @@ impl MaintenanceCall<'_> {
                 max_output_tokens: Some(max_output_tokens),
                 max_output_tokens_at_most: None,
                 fast: route.fast,
-                shape: CallShape { request_kind: None, effort: effort.to_owned(), retry_529: false, prompt_cache, single_attempt: false },
+                shape: CallShape { request_kind: None, effort: effort.to_owned(), retry_529: false, prompt_cache, single_attempt: false, task: None },
             };
             match one_shot.call_prompt(&call, system, user).await {
                 Ok(out) => match self.unusable(&out.text, out.cut, out.stop.as_ref(), label) {

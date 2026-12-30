@@ -174,7 +174,7 @@ impl SessionActor {
             pending::record_typed(&mut body);
         }
         if let Some(meta) = pending::steered_meta(&next.entry) {
-            for key in ["sender", "fromAgent", "hop", "botChain", "roomRow"] {
+            for key in ["sender", "fromAgent", "fromSession", "fromName", "hop", "botChain", "roomRow"] {
                 if let Some(value) = meta.get(key) {
                     body["meta"]["transcript"][key] = value.clone();
                 }
@@ -318,10 +318,12 @@ impl SessionActor {
     }
 
     /// The queued entry as it is delivered: one that waited more than thirty minutes since before this process owned
-    /// sessions carries Node's late-delivery header (`hydratePendingMessages`, `pending-messages.mjs`).
+    /// sessions carries Node's late-delivery header (`hydratePendingMessages`, `pending-messages.mjs`), and a command's end gives
+    /// what its notice leaves out once the conversation may hold it no more ([`completions::settled_whole`]).
     pub(super) fn late_delivery(&self, entry: &Value) -> Value {
         let now = self.deps.clock.now_ms();
-        pending::late_delivery(entry, now, pending::owner_started_ms(now))
+        let entry = pending::late_delivery(entry, now, pending::owner_started_ms(now));
+        completions::settled_whole(entry, |execution| self.deps.wakes.given_stands(&self.id, execution))
     }
 
     /// [`Self::late_delivery`] with the prompt held to the one rule for what a model message may carry

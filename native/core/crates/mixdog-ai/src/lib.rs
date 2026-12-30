@@ -39,6 +39,7 @@ pub mod random;
 pub mod registry;
 pub mod retry;
 pub mod service;
+mod sha_feed;
 pub mod task_context;
 pub mod tokenizer;
 pub mod transport;

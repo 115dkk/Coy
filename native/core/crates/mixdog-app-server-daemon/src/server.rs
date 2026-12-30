@@ -27,6 +27,7 @@ use mixdog_app_server_client::inprocess::InProcessConnector;
 use mixdog_app_server_client::inprocess::ServerEnd;
 use mixdog_app_server_client::inprocess::ServerSender;
 use mixdog_app_server_transport::AcceptedConnection;
+use mixdog_app_server_transport::Arrived;
 use mixdog_app_server_transport::ConnectionHub;
 use mixdog_app_server_transport::ConnectionOrigin;
 use mixdog_app_server_transport::InboundFrames;
@@ -91,12 +92,12 @@ fn connection_kind(origin: &ConnectionOrigin) -> String {
 
 /// Where a connection's decoded frames come from.
 trait Frames {
-    fn recv(&mut self) -> impl Future<Output = Option<JsonRpcMessage>> + Send;
+    fn next(&mut self) -> impl Future<Output = Option<Arrived>> + Send;
 }
 
 impl Frames for InboundFrames {
-    fn recv(&mut self) -> impl Future<Output = Option<JsonRpcMessage>> + Send {
-        InboundFrames::recv(self)
+    fn next(&mut self) -> impl Future<Output = Option<Arrived>> + Send {
+        InboundFrames::next(self)
     }
 }
 
@@ -104,13 +105,38 @@ impl Frames for InboundFrames {
 /// pause resolves (the transport's own queue then backpressures the peer).
 const PAUSED_FRAMES: usize = 64;
 
+/// The tab whose picture `arrived` announces: the picture is the media frame right behind it.
+fn announced_tab(arrived: &Arrived) -> Option<&str> {
+    let Arrived::Message(JsonRpcMessage::Notification(notification)) = arrived else { return None };
+    let params = notification.params.as_ref().filter(|_| notification.method == "host/browser/frame")?;
+    params["tabId"].as_str().filter(|_| !params["frame"]["image"].is_null())
+}
+
+/// Holds a frame back during a pause. Of a tab's pictures only the newest is worth showing: the one held gives way, its facts with it.
+fn hold(held: &mut VecDeque<Arrived>, arrived: Arrived) {
+    if let Some(tab) = announced_tab(&arrived)
+        && let Some(at) = held.iter().position(|older| announced_tab(older) == Some(tab))
+    {
+        held.remove(at);
+        if matches!(held.get(at), Some(Arrived::Media(_))) {
+            held.remove(at);
+        }
+    }
+    held.push_back(arrived);
+}
+
+/// Whether the reader may read on: pictures and their facts, one per tab, take no room from the frames that count.
+fn has_room(held: &VecDeque<Arrived>) -> bool {
+    held.iter().filter(|arrived| matches!(arrived, Arrived::Message(_)) && announced_tab(arrived).is_none()).count() < PAUSED_FRAMES
+}
+
 /// Feeds frames to `on_message` in arrival order until the connection closes (`None`) or a
 /// handler asks to close it (`Some(code)`).
 ///
 /// A pause (`Inbound::Pause`, a domain's full input buffer) holds back data-plane frames only:
 /// the reader keeps reading and hands control frames (`is_control`: C0 requests and answers to
 /// server requests) to `on_message` at once, so a `turn/interrupt` or an approval never waits
-/// behind a paused `process/input`. The held frames run, in order, when the pause resolves.
+/// behind a paused `process/input`. The held frames run in order when the pause resolves, a tab's newest picture among them.
 async fn pump(
     frames: &mut impl Frames,
     mut on_message: impl FnMut(JsonRpcMessage) -> Inbound,
@@ -118,9 +144,16 @@ async fn pump(
 ) -> Option<CloseCode> {
     let mut held = VecDeque::new();
     loop {
-        let message = match held.pop_front() {
-            Some(message) => message,
-            None => frames.recv().await?,
+        let arrived = match held.pop_front() {
+            Some(arrived) => arrived,
+            None => frames.next().await?,
+        };
+        let message = match arrived {
+            Arrived::Message(message) => message,
+            Arrived::Media(media) => {
+                media.deliver();
+                continue;
+            }
         };
         let mut resume = match on_message(message) {
             Inbound::Continue => continue,
@@ -128,8 +161,8 @@ async fn pump(
             Inbound::Pause(resume) => resume,
         };
         loop {
-            let next = if held.len() < PAUSED_FRAMES {
-                match futures::future::select(resume.as_mut(), std::pin::pin!(frames.recv())).await {
+            let next = if has_room(&held) {
+                match futures::future::select(resume.as_mut(), std::pin::pin!(frames.next())).await {
                     futures::future::Either::Left(((), _)) => break,
                     futures::future::Either::Right((next, _)) => next,
                 }
@@ -137,11 +170,13 @@ async fn pump(
                 resume.as_mut().await;
                 break;
             };
-            let message = next?;
-            if !is_control(&message) {
-                held.push_back(message);
-            } else if let Inbound::Close(code) = on_message(message) {
-                return Some(code);
+            match next? {
+                Arrived::Message(message) if is_control(&message) => {
+                    if let Inbound::Close(code) = on_message(message) {
+                        return Some(code);
+                    }
+                }
+                arrived => hold(&mut held, arrived),
             }
         }
     }
@@ -190,291 +225,6 @@ impl SocketWrite for EndWrite {
 #[cfg(test)]
 #[path = "../../mixdog-app-server/src/tests/samples.rs"]
 mod sample;
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Mutex;
-
-    use mixdog_app_server_client::api::Target;
-    use mixdog_app_server_client::api::TransportEvent;
-
-    use super::*;
-    use crate::compose::ComposeConfig;
-    use crate::compose::compose;
-
-    use super::sample;
-
-    async fn reply(halves: &mut mixdog_app_server_client::api::TransportHalves, id: u64) -> serde_json::Value {
-        loop {
-            let TransportEvent::Frame(text) = halves.reader.recv().await else { panic!("closed before reply {id}") };
-            let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
-            if frame["id"] == id {
-                return frame;
-            }
-        }
-    }
-
-    struct Source(mpsc::Receiver<JsonRpcMessage>);
-
-    impl Frames for Source {
-        async fn recv(&mut self) -> Option<JsonRpcMessage> {
-            self.0.recv().await
-        }
-    }
-
-    fn frame(method: &str) -> JsonRpcMessage {
-        serde_json::from_value(serde_json::json!({ "method": method })).unwrap()
-    }
-
-    fn method_of(message: &JsonRpcMessage) -> String {
-        match message {
-            JsonRpcMessage::Notification(notification) => notification.method.clone(),
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-
-    fn control(message: &JsonRpcMessage) -> bool {
-        method_of(message).starts_with("ctl")
-    }
-
-    /// `data1` pauses the reader until `resume`. The paused clock only makes the failure a test
-    /// failure instead of a hang: the timeout fires when nothing else can run.
-    fn paused_pump(
-        frames: mpsc::Receiver<JsonRpcMessage>,
-        resume: tokio::sync::oneshot::Receiver<()>,
-        seen: Arc<Mutex<Vec<String>>>,
-        handled_control: tokio::sync::oneshot::Sender<()>,
-    ) -> tokio::task::JoinHandle<Option<CloseCode>> {
-        tokio::spawn(async move {
-            let (mut resume, mut handled_control) = (Some(resume), Some(handled_control));
-            pump(
-                &mut Source(frames),
-                move |message| {
-                    let name = method_of(&message);
-                    seen.lock().unwrap().push(name.clone());
-                    match name.as_str() {
-                        "data1" => {
-                            let resume = resume.take().unwrap();
-                            Inbound::Pause(Box::pin(async move {
-                                let _ = resume.await;
-                            }))
-                        }
-                        "ctl-close" => Inbound::Close(CloseCode::InvalidFrame),
-                        "ctl" => {
-                            if let Some(handled) = handled_control.take() {
-                                let _ = handled.send(());
-                            }
-                            Inbound::Continue
-                        }
-                        _ => Inbound::Continue,
-                    }
-                },
-                control,
-            )
-            .await
-        })
-    }
-
-    /// The core, composed over the router the server will use as its host channel.
-    async fn core(dir: &std::path::Path, data: &std::path::Path) -> (Arc<ComposedCore>, Arc<Outgoing>) {
-        let outgoing = Outgoing::new();
-        let core = compose(
-            &mixdog_rt::testing::tokens(),
-            ComposeConfig {
-                rebuild: Default::default(),
-                data_dir: data.to_path_buf(),
-                user_data_dir: dir.join("userdata"),
-                runtime_root: dir.join("runtime"),
-                js_runtime: crate::js_runtime::fixture(dir),
-                ort_library: mixdog_services::onnx::OrtRuntime::NoBinding,
-                outgoing: outgoing.clone(),
-                ownership: Arc::new(mixdog_core_api::domain::mock::MockOwnership::default()),
-                log: crate::daemon_log::DaemonLog::new(
-                    dir.join("daemon.log"),
-                    mixdog_rt::testing::tokens().maintenance_io,
-                    mixdog_rt::CancellationToken::new(),
-                ),
-                stop: mixdog_rt::CancellationToken::new(),
-                catalog_http: crate::compose_test_support::offline_http(),
-                agent_presets: Vec::new(),
-                acp_data_dir: None,
-                pg_install: None,
-            },
-        )
-        .await
-        .unwrap();
-        (Arc::new(core), outgoing)
-    }
-    #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
-    fn a_client_initializes_and_starts_a_thread_over_the_pair() {
-        crate::compose_test_support::in_child(
-            module_path!(),
-            "a_client_initializes_and_starts_a_thread_over_the_pair",
-            {
-                let mut runtime = tokio::runtime::Builder::new_multi_thread();
-                runtime.worker_threads(2);
-                runtime
-            },
-            |dir| async move {
-                let data = crate::compose_test_support::data_in(&dir);
-                crate::compose_test_support::seed_default_model(&data);
-                let (core, outgoing) = core(&dir, &data).await;
-                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
-                let mut halves = connector.open(&Target { id: "in-process".into() }).await.unwrap();
-                let initialize = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
-                "clientInfo":{"name":"test","version":mixdog_rt::app_version(),"kind":"cli"},"capabilities":{}}});
-                halves.writer.send(initialize.to_string()).await.unwrap();
-                let initialized = reply(&mut halves, 0).await;
-                assert!(initialized.get("result").is_some(), "{initialized}");
-                let start = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"thread/start","params":{"opId":"op-1","kind":"task"}});
-                halves.writer.send(start.to_string()).await.unwrap();
-                let started = reply(&mut halves, 1).await;
-                assert!(started.get("result").is_some(), "{started}");
-                shutdown.run().await;
-            },
-        );
-    }
-    /// `compose` refuses to start while a domain method of the table is unclaimed, but the `thread` and `turn` namespaces are not claimed by
-    /// domains: the server, the session directory and the session actor answer them, and nothing at startup checks that every row of the
-    /// table reaches one of those handlers. Each row is sent over the wire to a loaded thread; a row no handler takes comes back as
-    /// `methodNotFound`, as `capabilityUnavailable` "unclaimed", or as the session layer's `invalidParams` on `method` (its fallthrough arms).
-    #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
-    fn every_thread_and_turn_method_of_the_table_reaches_a_handler() {
-        crate::compose_test_support::in_child(
-            module_path!(),
-            "every_thread_and_turn_method_of_the_table_reaches_a_handler",
-            {
-                let mut runtime = tokio::runtime::Builder::new_multi_thread();
-                runtime.worker_threads(2);
-                runtime
-            },
-            |dir| async move {
-                let data = crate::compose_test_support::data_in(&dir);
-                crate::compose_test_support::seed_default_model(&data);
-                let (core, outgoing) = core(&dir, &data).await;
-                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
-                let mut halves = connector.open(&Target { id: "in-process".into() }).await.unwrap();
-                let initialize = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
-                "clientInfo":{"name":"test","version":mixdog_rt::app_version(),"kind":"cli"},"capabilities":{}}});
-                halves.writer.send(initialize.to_string()).await.unwrap();
-                assert!(reply(&mut halves, 0).await.get("result").is_some());
-                let start = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"thread/start","params":{"opId":"op-1","kind":"task"}});
-                halves.writer.send(start.to_string()).await.unwrap();
-                let started = reply(&mut halves, 1).await;
-                let thread = started["result"]["thread"]["id"].as_str().unwrap_or_else(|| panic!("{started}")).to_owned();
-
-                // The thread's own delete goes last, so every other row meets a live thread.
-                let methods = || {
-                    mixdog_app_protocol::CLIENT_METHODS
-                        .iter()
-                        .filter(|spec| matches!(spec.method.split('/').next(), Some("thread" | "turn")) && spec.method != "thread/start")
-                };
-                let ordered = methods().filter(|spec| spec.method != "thread/delete").chain(methods().filter(|spec| spec.method == "thread/delete"));
-                let samples = sample::Samples::new();
-                let mut unserved = Vec::new();
-                for (id, spec) in (2u64..).zip(ordered) {
-                    // The schema's minimal valid params, so the server's decode passes and the request reaches the handler; the thread and op id are this
-                    // test's. `threadId` is optional on some rows, and a request that names none is not addressed to a loaded thread.
-                    let mut params = samples.params(spec.method);
-                    params["threadId"] = serde_json::json!(thread);
-                    if params.get("opId").is_some() {
-                        params["opId"] = serde_json::json!(format!("op-{id}"));
-                    }
-                    let request = serde_json::json!({"jsonrpc":"2.0","id":id,"method":spec.method,"params":params});
-                    halves.writer.send(request.to_string()).await.unwrap();
-                    let answer = reply(&mut halves, id).await;
-                    let data = &answer["error"]["data"];
-                    let refused = answer["error"]["code"] == -32601
-                        || (data["reason"] == "capabilityUnavailable" && data["detail"] == "unclaimed")
-                        || (data["reason"] == "invalidParams" && data["path"] == "method");
-                    if refused {
-                        unserved.push(format!("{}: {answer}", spec.method));
-                    }
-                }
-                shutdown.run().await;
-                assert!(unserved.is_empty(), "table methods no handler serves: {unserved:#?}");
-            },
-        );
-    }
-    #[tokio::test(start_paused = true)]
-    async fn a_control_frame_is_handled_while_the_reader_is_paused() {
-        let (frames, inbound) = mpsc::channel(8);
-        let (resume, resumed) = tokio::sync::oneshot::channel();
-        let (handled, handled_rx) = tokio::sync::oneshot::channel();
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let pumped = paused_pump(inbound, resumed, seen.clone(), handled);
-        for name in ["data1", "data2", "ctl"] {
-            frames.send(frame(name)).await.unwrap();
-        }
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(60), handled_rx).await.expect("the control frame waited behind the paused reader").unwrap();
-        assert_eq!(*seen.lock().unwrap(), ["data1", "ctl"], "the data frame is held, the control frame is not");
-        resume.send(()).unwrap();
-        drop(frames);
-        assert_eq!(pumped.await.unwrap(), None);
-        assert_eq!(*seen.lock().unwrap(), ["data1", "ctl", "data2"], "held frames run in order after the pause");
-    }
-    #[tokio::test(start_paused = true)]
-    async fn a_close_from_a_control_frame_ends_a_paused_reader() {
-        let (frames, inbound) = mpsc::channel(8);
-        let (resume, resumed) = tokio::sync::oneshot::channel();
-        let (handled, _handled_rx) = tokio::sync::oneshot::channel();
-        let pumped = paused_pump(inbound, resumed, Arc::new(Mutex::new(Vec::new())), handled);
-        for name in ["data1", "ctl-close"] {
-            frames.send(frame(name)).await.unwrap();
-        }
-        let code = mixdog_rt::time::timeout(std::time::Duration::from_secs(60), pumped).await.expect("the close waited behind the paused reader").unwrap();
-        assert_eq!(code, Some(CloseCode::InvalidFrame));
-        drop(resume);
-    }
-    /// The wedged stop step blocks on a future nobody resolves and its budget is zero, so it is over
-    /// budget the moment it starts; `run_with` still returns.
-    #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
-    fn a_wedged_stop_step_does_not_hold_the_headless_shutdown() {
-        crate::compose_test_support::in_child(
-            module_path!(),
-            "a_wedged_stop_step_does_not_hold_the_headless_shutdown",
-            tokio::runtime::Builder::new_multi_thread(),
-            |dir| async move {
-                let (core, outgoing) = core(&dir, &crate::compose_test_support::data_in(&dir)).await;
-                core.on_stop("wedged", std::future::pending());
-                let (_connector, shutdown) = serve_in_process(core, outgoing).unwrap();
-                let budgets = ReleaseBudgets { close_data_handles: std::time::Duration::ZERO, ..ReleaseBudgets::default() };
-                crate::compose_test_support::on_current_thread(async move { shutdown.run_with(budgets).await }).await;
-            },
-        );
-    }
-    #[test]
-    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
-    fn shutdown_stops_the_core_in_registration_order_and_refuses_new_clients() {
-        crate::compose_test_support::in_child(
-            module_path!(),
-            "shutdown_stops_the_core_in_registration_order_and_refuses_new_clients",
-            tokio::runtime::Builder::new_multi_thread(),
-            |dir| async move {
-                let (core, outgoing) = core(&dir, &crate::compose_test_support::data_in(&dir)).await;
-                let order = Arc::new(Mutex::new(Vec::new()));
-                for name in ["trace", "usage", "sessions"] {
-                    let order = order.clone();
-                    core.on_stop(name, async move { order.lock().unwrap().push(name) });
-                }
-                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
-                // The CLI awaits the shutdown on its current-thread runtime.
-                let shutdown = crate::compose_test_support::on_current_thread(async move {
-                    shutdown.run().await;
-                    shutdown
-                })
-                .await;
-                assert_eq!(*order.lock().unwrap(), ["trace", "usage", "sessions"]);
-                crate::compose_test_support::on_current_thread(async move { shutdown.run().await }).await;
-                assert_eq!(order.lock().unwrap().len(), 3, "a second stop runs nothing again");
-                assert!(connector.open(&Target { id: "in-process".into() }).await.is_err());
-            },
-        );
-    }
-}
 
 impl Running {
     /// `outgoing` is the router `core` was composed with as its host channel
@@ -660,4 +410,353 @@ pub fn serve_in_process(core: Arc<ComposedCore>, outgoing: Arc<Outgoing>) -> Res
     };
     let connector: Arc<dyn Connector> = Arc::new(InProcessConnector::new(Arc::new(accept)));
     Ok((connector, Shutdown { hub: running.hub, refusing, core }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use mixdog_app_server_client::api::Target;
+    use mixdog_app_server_client::api::TransportEvent;
+
+    use super::*;
+    use crate::compose::ComposeConfig;
+    use crate::compose::compose;
+
+    use super::sample;
+
+    async fn reply(halves: &mut mixdog_app_server_client::api::TransportHalves, id: u64) -> serde_json::Value {
+        loop {
+            let TransportEvent::Frame(text) = halves.reader.recv().await else { panic!("closed before reply {id}") };
+            let frame: serde_json::Value = serde_json::from_str(&text).unwrap();
+            if frame["id"] == id {
+                return frame;
+            }
+        }
+    }
+
+    struct Source(mpsc::Receiver<Arrived>);
+
+    impl Frames for Source {
+        async fn next(&mut self) -> Option<Arrived> {
+            self.0.recv().await
+        }
+    }
+
+    fn frame(method: &str) -> Arrived {
+        Arrived::Message(serde_json::from_value(serde_json::json!({ "method": method })).unwrap())
+    }
+
+    struct Pictures(Arc<Mutex<Vec<String>>>);
+
+    impl mixdog_core_api::HostMediaSink for Pictures {
+        fn frame(&self, _from: mixdog_core_api::ids::ConnectionId, frame: Bytes) {
+            self.0.lock().unwrap().push(String::from_utf8(frame.to_vec()).unwrap());
+        }
+    }
+
+    fn method_of(message: &JsonRpcMessage) -> String {
+        match message {
+            JsonRpcMessage::Notification(notification) => notification.method.clone(),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    fn control(message: &JsonRpcMessage) -> bool {
+        method_of(message).starts_with("ctl")
+    }
+
+    /// `data1` pauses the reader until `resume`. The paused clock only makes the failure a test
+    /// failure instead of a hang: the timeout fires when nothing else can run.
+    fn paused_pump(
+        frames: mpsc::Receiver<Arrived>,
+        resume: tokio::sync::oneshot::Receiver<()>,
+        seen: Arc<Mutex<Vec<String>>>,
+        handled_control: tokio::sync::oneshot::Sender<()>,
+    ) -> tokio::task::JoinHandle<Option<CloseCode>> {
+        tokio::spawn(async move {
+            let (mut resume, mut handled_control) = (Some(resume), Some(handled_control));
+            pump(
+                &mut Source(frames),
+                move |message| {
+                    let name = match &message {
+                        JsonRpcMessage::Notification(facts) if facts.method == "host/browser/frame" => {
+                            facts.params.as_ref().unwrap()["frame"]["documentId"].as_str().unwrap().to_owned()
+                        }
+                        message => method_of(message),
+                    };
+                    seen.lock().unwrap().push(name.clone());
+                    match name.as_str() {
+                        "data1" => {
+                            let resume = resume.take().unwrap();
+                            Inbound::Pause(Box::pin(async move {
+                                let _ = resume.await;
+                            }))
+                        }
+                        "ctl-close" => Inbound::Close(CloseCode::InvalidFrame),
+                        "ctl" => {
+                            if let Some(handled) = handled_control.take() {
+                                let _ = handled.send(());
+                            }
+                            Inbound::Continue
+                        }
+                        _ => Inbound::Continue,
+                    }
+                },
+                control,
+            )
+            .await
+        })
+    }
+
+    /// The core, composed over the router the server will use as its host channel.
+    async fn core(dir: &std::path::Path, data: &std::path::Path) -> (Arc<ComposedCore>, Arc<Outgoing>) {
+        let outgoing = Outgoing::new();
+        let core = compose(
+            &mixdog_rt::testing::tokens(),
+            ComposeConfig {
+                rebuild: Default::default(),
+                data_dir: data.to_path_buf(),
+                user_data_dir: dir.join("userdata"),
+                runtime_root: dir.join("runtime"),
+                js_runtime: crate::js_runtime::fixture(dir),
+                ort_library: mixdog_services::onnx::OrtRuntime::NoBinding,
+                outgoing: outgoing.clone(),
+                ownership: Arc::new(mixdog_core_api::domain::mock::MockOwnership::default()),
+                log: crate::daemon_log::DaemonLog::new(
+                    dir.join("daemon.log"),
+                    mixdog_rt::testing::tokens().maintenance_io,
+                    mixdog_rt::CancellationToken::new(),
+                ),
+                stop: mixdog_rt::CancellationToken::new(),
+                catalog_http: crate::compose_test_support::offline_http(),
+                agent_presets: Vec::new(),
+                acp_data_dir: None,
+                pg_install: None,
+            },
+        )
+        .await
+        .unwrap();
+        (Arc::new(core), outgoing)
+    }
+    #[test]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    fn a_client_initializes_and_starts_a_thread_over_the_pair() {
+        crate::compose_test_support::in_child(
+            module_path!(),
+            "a_client_initializes_and_starts_a_thread_over_the_pair",
+            {
+                let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                runtime.worker_threads(2);
+                runtime
+            },
+            |dir| async move {
+                let data = crate::compose_test_support::data_in(&dir);
+                crate::compose_test_support::seed_default_model(&data);
+                let (core, outgoing) = core(&dir, &data).await;
+                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
+                let mut halves = connector.open(&Target { id: "in-process".into() }).await.unwrap();
+                let initialize = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+                "clientInfo":{"name":"test","version":mixdog_rt::app_version(),"kind":"cli"},"capabilities":{}}});
+                halves.writer.send(initialize.to_string()).await.unwrap();
+                let initialized = reply(&mut halves, 0).await;
+                assert!(initialized.get("result").is_some(), "{initialized}");
+                let start = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"thread/start","params":{"opId":"op-1","kind":"task"}});
+                halves.writer.send(start.to_string()).await.unwrap();
+                let started = reply(&mut halves, 1).await;
+                assert!(started.get("result").is_some(), "{started}");
+                shutdown.run().await;
+            },
+        );
+    }
+    /// `compose` refuses to start while a domain method of the table is unclaimed, but the `thread` and `turn` namespaces are not claimed by
+    /// domains: the server, the session directory and the session actor answer them, and nothing at startup checks that every row of the
+    /// table reaches one of those handlers. Each row is sent over the wire to a loaded thread; a row no handler takes comes back as
+    /// `methodNotFound`, as `capabilityUnavailable` "unclaimed", or as the session layer's `invalidParams` on `method` (its fallthrough arms).
+    #[test]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    fn every_thread_and_turn_method_of_the_table_reaches_a_handler() {
+        crate::compose_test_support::in_child(
+            module_path!(),
+            "every_thread_and_turn_method_of_the_table_reaches_a_handler",
+            {
+                let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                runtime.worker_threads(2);
+                runtime
+            },
+            |dir| async move {
+                let data = crate::compose_test_support::data_in(&dir);
+                crate::compose_test_support::seed_default_model(&data);
+                let (core, outgoing) = core(&dir, &data).await;
+                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
+                let mut halves = connector.open(&Target { id: "in-process".into() }).await.unwrap();
+                let initialize = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{
+                "clientInfo":{"name":"test","version":mixdog_rt::app_version(),"kind":"cli"},"capabilities":{}}});
+                halves.writer.send(initialize.to_string()).await.unwrap();
+                assert!(reply(&mut halves, 0).await.get("result").is_some());
+                let start = serde_json::json!({"jsonrpc":"2.0","id":1,"method":"thread/start","params":{"opId":"op-1","kind":"task"}});
+                halves.writer.send(start.to_string()).await.unwrap();
+                let started = reply(&mut halves, 1).await;
+                let thread = started["result"]["thread"]["id"].as_str().unwrap_or_else(|| panic!("{started}")).to_owned();
+
+                // The thread's own delete goes last, so every other row meets a live thread.
+                let methods = || {
+                    mixdog_app_protocol::CLIENT_METHODS
+                        .iter()
+                        .filter(|spec| matches!(spec.method.split('/').next(), Some("thread" | "turn")) && spec.method != "thread/start")
+                };
+                let ordered = methods().filter(|spec| spec.method != "thread/delete").chain(methods().filter(|spec| spec.method == "thread/delete"));
+                let samples = sample::Samples::new();
+                let mut unserved = Vec::new();
+                for (id, spec) in (2u64..).zip(ordered) {
+                    // The schema's minimal valid params, so the server's decode passes and the request reaches the handler; the thread and op id are this
+                    // test's. `threadId` is optional on some rows, and a request that names none is not addressed to a loaded thread.
+                    let mut params = samples.params(spec.method);
+                    params["threadId"] = serde_json::json!(thread);
+                    if params.get("opId").is_some() {
+                        params["opId"] = serde_json::json!(format!("op-{id}"));
+                    }
+                    let request = serde_json::json!({"jsonrpc":"2.0","id":id,"method":spec.method,"params":params});
+                    halves.writer.send(request.to_string()).await.unwrap();
+                    let answer = reply(&mut halves, id).await;
+                    let data = &answer["error"]["data"];
+                    let refused = answer["error"]["code"] == -32601
+                        || (data["reason"] == "capabilityUnavailable" && data["detail"] == "unclaimed")
+                        || (data["reason"] == "invalidParams" && data["path"] == "method");
+                    if refused {
+                        unserved.push(format!("{}: {answer}", spec.method));
+                    }
+                }
+                shutdown.run().await;
+                assert!(unserved.is_empty(), "table methods no handler serves: {unserved:#?}");
+            },
+        );
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_control_frame_is_handled_while_the_reader_is_paused() {
+        let (frames, inbound) = mpsc::channel(8);
+        let (resume, resumed) = tokio::sync::oneshot::channel();
+        let (handled, handled_rx) = tokio::sync::oneshot::channel();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let pumped = paused_pump(inbound, resumed, seen.clone(), handled);
+        for name in ["data1", "data2", "ctl"] {
+            frames.send(frame(name)).await.unwrap();
+        }
+        mixdog_rt::time::timeout(std::time::Duration::from_secs(60), handled_rx).await.expect("the control frame waited behind the paused reader").unwrap();
+        assert_eq!(*seen.lock().unwrap(), ["data1", "ctl"], "the data frame is held, the control frame is not");
+        resume.send(()).unwrap();
+        drop(frames);
+        assert_eq!(pumped.await.unwrap(), None);
+        assert_eq!(*seen.lock().unwrap(), ["data1", "ctl", "data2"], "held frames run in order after the pause");
+    }
+    /// The desktop's facts of a page's picture come right before the picture: held apart, a burst of them left the last picture of a
+    /// page at rest without its facts, and the view stood still.
+    #[tokio::test(start_paused = true)]
+    async fn a_picture_waits_with_the_facts_sent_before_it_while_the_reader_is_paused() {
+        let (frames, inbound) = mpsc::channel(8);
+        let (resume, resumed) = tokio::sync::oneshot::channel();
+        let (handled, handled_rx) = tokio::sync::oneshot::channel();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let pumped = paused_pump(inbound, resumed, seen.clone(), handled);
+        let facts = |tab: &str, name: &str, image: serde_json::Value| {
+            let params = serde_json::json!({ "tabId": tab, "frame": { "documentId": name, "image": image } });
+            Arrived::Message(serde_json::from_value(serde_json::json!({ "method": "host/browser/frame", "params": params })).unwrap())
+        };
+        let picture = |name: String| {
+            Arrived::Media(mixdog_app_server_transport::MediaFrame {
+                from: mixdog_core_api::ids::ConnectionId(1),
+                sink: Arc::new(Pictures(seen.clone())),
+                frame: Bytes::from(name),
+            })
+        };
+        let jpeg = serde_json::json!({ "mimeType": "image/jpeg" });
+        let mut sent = vec![frame("data1"), facts("other", "other facts", jpeg.clone()), picture("other picture".to_owned())];
+        for n in 0..=PAUSED_FRAMES {
+            sent.extend([facts("live", &format!("facts{n}"), jpeg.clone()), picture(format!("picture{n}"))]);
+            if n == 0 {
+                sent.extend([frame("data2"), facts("live", "title only", serde_json::Value::Null)]);
+            }
+        }
+        sent.push(frame("ctl"));
+        for arrived in sent {
+            mixdog_rt::time::timeout(std::time::Duration::from_secs(60), frames.send(arrived)).await.expect("the reader reads on").unwrap();
+        }
+        mixdog_rt::time::timeout(std::time::Duration::from_secs(60), handled_rx).await.expect("the control frame is handled").unwrap();
+        resume.send(()).unwrap();
+        drop(frames);
+        assert_eq!(pumped.await.unwrap(), None);
+        assert_eq!(*seen.lock().unwrap(), ["data1", "ctl", "other facts", "other picture", "data2", "title only", "facts64", "picture64"]);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_that_ends_during_a_pause_ends_the_reader() {
+        let (frames, inbound) = mpsc::channel(8);
+        let (_resume, resumed) = tokio::sync::oneshot::channel();
+        let (handled, _handled_rx) = tokio::sync::oneshot::channel();
+        let pumped = paused_pump(inbound, resumed, Arc::new(Mutex::new(Vec::new())), handled);
+        for name in ["data1", "data2"] {
+            frames.send(frame(name)).await.unwrap();
+        }
+        drop(frames);
+        let code = mixdog_rt::time::timeout(std::time::Duration::from_secs(60), pumped).await.expect("the end waited for the resume").unwrap();
+        assert_eq!(code, None);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_close_from_a_control_frame_ends_a_paused_reader() {
+        let (frames, inbound) = mpsc::channel(8);
+        let (resume, resumed) = tokio::sync::oneshot::channel();
+        let (handled, _handled_rx) = tokio::sync::oneshot::channel();
+        let pumped = paused_pump(inbound, resumed, Arc::new(Mutex::new(Vec::new())), handled);
+        for name in ["data1", "ctl-close"] {
+            frames.send(frame(name)).await.unwrap();
+        }
+        let code = mixdog_rt::time::timeout(std::time::Duration::from_secs(60), pumped).await.expect("the close waited behind the paused reader").unwrap();
+        assert_eq!(code, Some(CloseCode::InvalidFrame));
+        drop(resume);
+    }
+    /// The wedged stop step blocks on a future nobody resolves and its budget is zero, so it is over
+    /// budget the moment it starts; `run_with` still returns.
+    #[test]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    fn a_wedged_stop_step_does_not_hold_the_headless_shutdown() {
+        crate::compose_test_support::in_child(
+            module_path!(),
+            "a_wedged_stop_step_does_not_hold_the_headless_shutdown",
+            tokio::runtime::Builder::new_multi_thread(),
+            |dir| async move {
+                let (core, outgoing) = core(&dir, &crate::compose_test_support::data_in(&dir)).await;
+                core.on_stop("wedged", std::future::pending());
+                let (_connector, shutdown) = serve_in_process(core, outgoing).unwrap();
+                let budgets = ReleaseBudgets { close_data_handles: std::time::Duration::ZERO, ..ReleaseBudgets::default() };
+                crate::compose_test_support::on_current_thread(async move { shutdown.run_with(budgets).await }).await;
+            },
+        );
+    }
+    #[test]
+    #[ignore = "integration: composes the real core, which needs a bundled Postgres runtime (MIXDOG_PG_RUNTIME); no network"]
+    fn shutdown_stops_the_core_in_registration_order_and_refuses_new_clients() {
+        crate::compose_test_support::in_child(
+            module_path!(),
+            "shutdown_stops_the_core_in_registration_order_and_refuses_new_clients",
+            tokio::runtime::Builder::new_multi_thread(),
+            |dir| async move {
+                let (core, outgoing) = core(&dir, &crate::compose_test_support::data_in(&dir)).await;
+                let order = Arc::new(Mutex::new(Vec::new()));
+                for name in ["trace", "usage", "sessions"] {
+                    let order = order.clone();
+                    core.on_stop(name, async move { order.lock().unwrap().push(name) });
+                }
+                let (connector, shutdown) = serve_in_process(core, outgoing).unwrap();
+                // The CLI awaits the shutdown on its current-thread runtime.
+                let shutdown = crate::compose_test_support::on_current_thread(async move {
+                    shutdown.run().await;
+                    shutdown
+                })
+                .await;
+                assert_eq!(*order.lock().unwrap(), ["trace", "usage", "sessions"]);
+                crate::compose_test_support::on_current_thread(async move { shutdown.run().await }).await;
+                assert_eq!(order.lock().unwrap().len(), 3, "a second stop runs nothing again");
+                assert!(connector.open(&Target { id: "in-process".into() }).await.is_err());
+            },
+        );
+    }
 }

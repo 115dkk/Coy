@@ -4,6 +4,45 @@ Các thay đổi đáng chú ý, mới nhất ở trên cùng. Quy trình Deploy
 
 ## Unreleased
 
+Bản cập nhật này giúp mở ngay các tệp và video lớn trên điện thoại, cho phép bạn xem các trang `localhost` của máy tính ngay từ điện thoại, đồng thời bổ sung tùy chọn mở rộng khung trò chuyện và hiển thị công thức toán trong câu.
+
+### Tính năng mới
+
+- **Độ rộng cuộc trò chuyện** — Thêm tùy chọn Mặc định, Rộng hoặc Toàn bộ chiều rộng cho cuộc trò chuyện trong Cài đặt → Giao diện (#711).
+- **`localhost` trên điện thoại** — Thêm khả năng mở các liên kết `localhost` của máy tính trong bảng trình duyệt trên điện thoại. Những trang điện thoại không hiển thị được sẽ mở dưới dạng màn hình trình duyệt của máy tính.
+- **Công thức toán trong câu và bảng** — Thêm hiển thị `$...$` dưới dạng công thức toán ngay trong câu và bảng. Các mức giá như `$10` hay biến như `$PATH` vẫn giữ nguyên là văn bản (#712).
+
+### Thay đổi
+
+- Tệp trên điện thoại nay mở được bất kể dung lượng. Video phát ngay trong lúc đang tải và cho phép bạn tua tới bất kỳ đoạn nào.
+- Điều chỉnh màn hình trình duyệt máy tính trên điện thoại để hiển thị sắc nét hơn và chuyển động mượt hơn.
+- Mọi trang trong Thống kê nay đều hiển thị được 7 ngày qua, 30 ngày qua hoặc khoảng ngày bạn chọn, và mục Hiệu năng nay liệt kê các mô hình theo mức độ suy luận.
+- Trong Thống kê, mức đề xuất ở Điểm tối ưu nay luôn tính theo 30 ngày qua bất kể khoảng thời gian nào đang xem và chỉ hiện khi tiết kiệm hạn mức rõ rệt.
+- Trang Giá trị trong Thống kê nay tính giá trị các gói Claude tách riêng Fable và hiển thị số liệu riêng của Fable ngay bên cạnh.
+- Các lệnh vẫn tiếp tục chạy (như máy chủ) nay không còn khiến cuộc trò chuyện hiển thị là đang làm việc. Chỉ lệnh mà agent đang chờ mới hiển thị như vậy.
+- Trên Windows, ứng dụng nay ít bị chậm hơn khi các tác vụ dựng hoặc kiểm thử dùng hết bộ xử lý.
+- Các câu trả lời và cuộc trò chuyện rất dài nay mở nhanh hơn, bắt đầu từ phần cuối (#709).
+- Các trang, video và Trực quan hóa đang không hiển thị nay tự nghỉ để dùng ít bộ nhớ hơn. Cuộc gọi, âm thanh bạn đang nghe và chế độ hình trong hình vẫn chạy bình thường.
+- Ảnh đính kèm nay được gửi ở kích thước lớn nhất mà mô hình có thể đọc.
+- Việc dọn dẹp worktree nay xóa các worktree có thay đổi đã nằm trong nhánh chính, và giữ lại những worktree có tệp không tồn tại ở nơi nào khác.
+- Biểu tượng ứng dụng nay bỏ viền bạc và hiển thị rõ nét hơn ở kích thước nhỏ.
+- Thống nhất các nút: nút dưới cửa sổ trên điện thoại chia đều chiều rộng, nút thêm dưới tiêu đề dùng dấu cộng, còn Xóa/Gỡ dùng chữ đỏ rồi nút đỏ đặc để xác nhận.
+- Tin nhắn gửi từ phiên khác hoặc bot nay hiển thị người gửi và thời gian phía trên khung bong bóng có viền; nhấn vào tên để mở phiên đó.
+
+### Sửa lỗi
+
+- Sửa lỗi các dự án trên ổ đĩa mạng ánh xạ như `P:` bị lưu bằng đường dẫn `\\server`, khiến không thể tìm lại được và làm hỏng quá trình dựng (#713).
+- Sửa lỗi câu trả lời không chạy tiếp khi ứng dụng khởi động lại trong lúc đang chờ một lệnh.
+- Sửa lỗi tin nhắn bị dịch chuyển lên xuống ngay sau khi bạn mở một cuộc trò chuyện hoặc cuộc trò chuyện với bot.
+- Sửa lỗi Antigravity thử lại một yêu cầu bị từ chối trong nhiều phút, và giới hạn của một mô hình làm chặn các mô hình khác trong cùng tài khoản.
+- Sửa lỗi câu trả lời của Antigravity bị thất bại khi bạn gửi tin nhắn trong lúc mô hình đang làm việc.
+- Sửa lỗi terminal của một cuộc trò chuyện mở ở thư mục khác thay vì thư mục làm việc của nó.
+- Sửa lỗi màn hình trình duyệt máy tính trên điện thoại chuyển từ video sang ảnh tĩnh hoặc hiển thị lại trang trước đó.
+- Sửa lỗi một số gói bị thiếu trong Thống kê và một số công việc bị tính hai lần.
+- Sửa lỗi khi chọn mô hình cho agent, ô chọn mô hình và các menu mở ra bị kéo giãn ra toàn bộ cửa sổ.
+- Sửa lỗi không thể xem hoặc chọn mô hình trong Tách phiên.
+- Sửa lỗi ảnh bị Dreamina từ chối cứ chạy mãi và chặn các yêu cầu tiếp theo; nay tác vụ báo lỗi kèm lý do từ Dreamina và các yêu cầu mới sẽ chờ vài phút.
+
 ## v1.5.10 - 2026-12-28
 
 <!-- release banner

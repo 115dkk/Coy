@@ -40,13 +40,7 @@
     "resolved": {
       "dark": {
         "mode": "dark",
-        "painted": [
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
-          ["--mx-skill-token-ink","#7abfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
-        ],
+        "painted": [["--mx-skill-token-ink","#7abfff"],["--mx-quiet-danger-ink","#ff8783"]],
         "adjustments": [
           {
             "role": "skill-mention",
@@ -55,16 +49,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -78,6 +75,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -110,26 +108,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -149,13 +148,7 @@
     "resolved": {
       "dark": {
         "mode": "dark",
-        "painted": [
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
-          ["--mx-skill-token-ink","#7abfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
-        ],
+        "painted": [["--mx-skill-token-ink","#7abfff"],["--mx-quiet-danger-ink","#ff8783"]],
         "adjustments": [
           {
             "role": "skill-mention",
@@ -164,16 +157,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -187,6 +183,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -219,26 +216,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -264,13 +262,7 @@
     "resolved": {
       "dark": {
         "mode": "dark",
-        "painted": [
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
-          ["--mx-skill-token-ink","#7abfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
-        ],
+        "painted": [["--mx-skill-token-ink","#7abfff"],["--mx-quiet-danger-ink","#ff8783"]],
         "adjustments": [
           {
             "role": "skill-mention",
@@ -279,16 +271,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -302,6 +297,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -334,26 +330,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -374,13 +371,7 @@
     "resolved": {
       "dark": {
         "mode": "dark",
-        "painted": [
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
-          ["--mx-skill-token-ink","#7abfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
-        ],
+        "painted": [["--mx-skill-token-ink","#7abfff"],["--mx-quiet-danger-ink","#ff8783"]],
         "adjustments": [
           {
             "role": "skill-mention",
@@ -389,16 +380,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -412,6 +406,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -444,26 +439,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -543,11 +539,8 @@
         "painted": [
           ["--mx-text","#ffffff"],
           ["--mx-code-ink","#ffffff"],
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
           ["--mx-skill-token-ink","#7abfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff8783"]
         ],
         "adjustments": [
           {
@@ -557,16 +550,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -580,6 +576,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -612,26 +609,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -663,11 +661,8 @@
           ["--mx-border","#112233"],
           ["--mx-border-muted","color-mix(in srgb, #112233 72%, transparent)"],
           ["--mx-code-ink","#aabbcc"],
-          ["--mx-danger","#ff8783"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff8783 16%, #11223380)"],
           ["--mx-skill-token-ink","#84c4ff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 90%, #11223380)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff8783"]
         ],
         "adjustments": [
           {
@@ -676,19 +671,22 @@
             "to": "#84c4ff",
             "against": ["composer-mention","user-mention","sent-mention"]
           },
-          {"role":"text","from":"#aabbcc","to":"#b0c0d0","against":["canvas"]},
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
             "to": "#ff8783",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#441719",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          }
+          {"role":"text","from":"#aabbcc","to":"#b0c0d0","against":["canvas"]}
         ]
       },
       "light": {
@@ -710,6 +708,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#0850af"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
@@ -770,26 +769,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdeeee",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdeeee","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
@@ -810,11 +810,8 @@
           ["--mx-accent-bg","#888888"],
           ["--mx-md-code","#9f9f9f"],
           ["--mx-accent-fg","#1f1f1f"],
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
           ["--mx-skill-token-ink","#b6b6b6"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff8783"]
         ],
         "adjustments": [
           {
@@ -837,16 +834,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -864,6 +864,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#525252"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -909,26 +910,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -960,11 +962,8 @@
           ["--mx-md-code","#5bb0ff"],
           ["--mx-code-ink","#ffffff99"],
           ["--mx-accent-fg","#212121"],
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
           ["--mx-skill-token-ink","#79bfff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff8783"]
         ],
         "adjustments": [
           {
@@ -1006,19 +1005,22 @@
             "to": "#79bfff",
             "against": ["composer-mention","user-mention","sent-mention"]
           },
-          {"role":"text","from":"#ffffff99","to":"#ffffff","against":["canvas"]},
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          }
+          {"role":"text","from":"#ffffff99","to":"#ffffff","against":["canvas"]}
         ]
       },
       "light": {
@@ -1037,6 +1039,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#00519d"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -1084,26 +1087,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -1142,6 +1146,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#665200"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
@@ -1193,26 +1198,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdeeee",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdeeee","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
@@ -1235,6 +1241,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#665200"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 80%, #ffffff)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 16%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 19%, transparent)"]
@@ -1286,26 +1293,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdeeee",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdeeee","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f4d2d2","to":"#f6dbdb","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
@@ -1338,11 +1346,8 @@
           ["--mx-code-ink","#cccccc"],
           ["--mx-focus","#ffffff40"],
           ["--mx-accent-fg","#292929"],
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #111113)"],
           ["--mx-skill-token-ink","#ff7bff"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 70%, #111113)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff8783"]
         ],
         "adjustments": [
           {
@@ -1365,16 +1370,19 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#391517",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff8783",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -1396,6 +1404,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #fcfcfc)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#8f008f"],
+          ["--mx-quiet-danger-ink","#bf1f1e"],
           ["--mx-danger-bg","color-mix(in srgb, #fdeaea 70%, #fcfcfc)"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #c8201f 14%, transparent)"],
           ["--mx-diff-added-fill","color-mix(in srgb, #077528 17%, transparent)"]
@@ -1469,26 +1478,27 @@
             "against": ["composer-mention","user-mention","sent-mention"]
           },
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#c8201f",
-            "to": "#b61d1c",
+            "to": "#bf1f1e",
             "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
             ]
           },
           {
-            "role": "danger-bg",
-            "from": "#fdeaea",
-            "to": "#fdefef",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "danger",
+            "from": "#c8201f",
+            "to": "#b61d1c",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
+          {"role":"danger-bg","from":"#fdeaea","to":"#fdefef","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#f2d0d0","to":"#f5dddd","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cbe1d2","to":"#d3e5d8","against":["diff-added","diff-added-on-row"]}
@@ -1533,6 +1543,7 @@
           ["--mx-persistent","#ffffff"],
           ["--mx-skill-token-ink","#ffffff"],
           ["--mx-route-ultra-ink","#ffffff"],
+          ["--mx-quiet-danger-ink","#ffffff"],
           ["--mx-syntax-comment","#ffffff"],
           ["--mx-syntax-keyword","#ffffff"],
           ["--mx-syntax-control","#ffffff"],
@@ -1612,16 +1623,7 @@
             "role": "danger",
             "from": "#ff0000",
             "to": "#140000",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#ffff00","to":"#0a0a00","against":["canvas","notice-warn"]},
           {"role":"success","from":"#00ff00","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
@@ -1655,6 +1657,21 @@
             "to": "#ffffff",
             "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
           },
+          {
+            "role": "quiet-danger",
+            "from": "#330000",
+            "to": "#ffffff",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
+          },
           {"role":"syntax-comment","from":"#78aa68","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-keyword","from":"#5aa9ff","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-control","from":"#d096f5","to":"#ffffff","against":["code","code-in-bubble"]},
@@ -1665,12 +1682,7 @@
           {"role":"syntax-variable","from":"#8fd0ff","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-meta","from":"#f58585","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"warning-bg","from":"#6f6f6c","to":"#8d8d73","against":["notice-warn"]},
-          {
-            "role": "danger-bg",
-            "from": "#746c6c",
-            "to": "#927979",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
+          {"role":"danger-bg","from":"#746c6c","to":"#927979","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#716666","to":"#927979","against":["diff-removed","diff-removed-on-row"]},
           {"role":"diff-added-fill","from":"#666b66","to":"#686d68","against":["diff-added","diff-added-on-row"]}
         ]
@@ -1694,6 +1706,7 @@
           ["--mx-md-code","#00040a"],
           ["--mx-persistent","#170c32"],
           ["--mx-skill-token-ink","#000000"],
+          ["--mx-quiet-danger-ink","#2e0000"],
           ["--mx-syntax-comment","#0c0d0e"],
           ["--mx-syntax-keyword","#020d1f"],
           ["--mx-syntax-control","#13061c"],
@@ -1773,16 +1786,7 @@
             "role": "danger",
             "from": "#ff0000",
             "to": "#140000",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#ffff00","to":"#0a0a00","against":["canvas","notice-warn"]},
           {"role":"success","from":"#00ff00","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
@@ -1810,6 +1814,21 @@
             "to": "#000000",
             "against": ["composer-mention","user-mention","sent-mention"]
           },
+          {
+            "role": "quiet-danger",
+            "from": "#330000",
+            "to": "#2e0000",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
+          },
           {"role":"syntax-comment","from":"#565c67","to":"#0c0d0e","against":["code","code-in-bubble"]},
           {"role":"syntax-keyword","from":"#0a55c4","to":"#020d1f","against":["code","code-in-bubble"]},
           {"role":"syntax-control","from":"#842dc1","to":"#13061c","against":["code","code-in-bubble"]},
@@ -1820,12 +1839,7 @@
           {"role":"syntax-variable","from":"#1f4fa6","to":"#050c18","against":["code","code-in-bubble"]},
           {"role":"syntax-meta","from":"#ae2626","to":"#1b0606","against":["code","code-in-bubble"]},
           {"role":"warning-bg","from":"#6f6f6c","to":"#8d8d73","against":["notice-warn"]},
-          {
-            "role": "danger-bg",
-            "from": "#746c6c",
-            "to": "#927979",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
+          {"role":"danger-bg","from":"#746c6c","to":"#927979","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#716666","to":"#927979","against":["diff-removed","diff-removed-on-row"]},
           {"role":"diff-added-fill","from":"#666b66","to":"#696d69","against":["diff-added","diff-added-on-row"]}
         ]
@@ -1853,11 +1867,12 @@
           ["--mx-bg-deep","#000000"],
           ["--mx-workspace-sheet","#000000"],
           ["--mx-bg-base","#000000"],
-          ["--mx-danger","#ff3d3d"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff3d3d 16%, #000000)"],
+          ["--mx-danger","#ff2929"],
+          ["--mx-danger-bg","color-mix(in srgb, #ff2929 16%, #000000)"],
           ["--mx-success","#009400"],
           ["--mx-success-bg","color-mix(in srgb, #009400 16%, #000000)"],
           ["--mx-success-border","color-mix(in srgb, #009400 45%, transparent)"],
+          ["--mx-quiet-danger-ink","#ff8080"],
           ["--mx-danger-bg","color-mix(in srgb, #330000 10%, color-mix(in srgb, #000000 100%, rgb(0 0 0)))"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #330000 10%, rgb(0 0 0 / 0%))"],
           ["--mx-diff-added-fill","color-mix(in srgb, #008a00 11%, transparent)"]
@@ -1866,25 +1881,26 @@
           {
             "role": "danger",
             "from": "#330000",
-            "to": "#ff3d3d",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "to": "#ff2929",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"success","from":"#003300","to":"#009400","against":["canvas","diff-added","diff-added-on-row"]},
           {
-            "role": "danger-bg",
-            "from": "#260000",
-            "to": "#050000",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "quiet-danger",
+            "from": "#f00000",
+            "to": "#ff8080",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           },
+          {"role":"danger-bg","from":"#260000","to":"#050000","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#300000","to":"#050000","against":["diff-removed","diff-removed-on-row"]},
           {"role":"diff-added-fill","from":"#001c00","to":"#000f00","against":["diff-added","diff-added-on-row"]}
         ]
@@ -1909,6 +1925,7 @@
           ["--mx-warning-bg","color-mix(in srgb, #c16200 16%, #000000)"],
           ["--mx-persistent","#ffffff"],
           ["--mx-route-ultra-ink","#ea3500"],
+          ["--mx-quiet-danger-ink","#ffffff"],
           ["--mx-syntax-comment","#ffffff"],
           ["--mx-syntax-keyword","#ffffff"],
           ["--mx-syntax-control","#ffffff"],
@@ -1988,16 +2005,7 @@
             "role": "danger",
             "from": "#330000",
             "to": "#ff2929",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#a35200","to":"#c16200","against":["canvas","notice-warn"]},
           {"role":"success","from":"#003300","to":"#009900","against":["canvas","diff-added","diff-added-on-row"]},
@@ -2025,6 +2033,21 @@
             "to": "#ea3500",
             "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
           },
+          {
+            "role": "quiet-danger",
+            "from": "#f00000",
+            "to": "#ffffff",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
+          },
           {"role":"syntax-comment","from":"#565c67","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-keyword","from":"#0a55c4","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-control","from":"#842dc1","to":"#ffffff","against":["code","code-in-bubble"]},
@@ -2035,12 +2058,7 @@
           {"role":"syntax-variable","from":"#1f4fa6","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"syntax-meta","from":"#ae2626","to":"#ffffff","against":["code","code-in-bubble"]},
           {"role":"warning-bg","from":"#1e0f00","to":"#180c00","against":["notice-warn"]},
-          {
-            "role": "danger-bg",
-            "from": "#260000",
-            "to": "#050000",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
+          {"role":"danger-bg","from":"#260000","to":"#050000","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#300000","to":"#050000","against":["diff-removed","diff-removed-on-row"]},
           {"role":"diff-added-fill","from":"#001c00","to":"#001500","against":["diff-added","diff-added-on-row"]}
         ]
@@ -2083,6 +2101,7 @@
           ["--mx-persistent","#000000"],
           ["--mx-skill-token-ink","#000000"],
           ["--mx-route-ultra-ink","#000000"],
+          ["--mx-quiet-danger-ink","#000000"],
           ["--mx-syntax-comment","#507843"],
           ["--mx-syntax-keyword","#006bdf"],
           ["--mx-syntax-control","#a230eb"],
@@ -2155,16 +2174,7 @@
             "role": "danger",
             "from": "#ffaaaa",
             "to": "#cd0000",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#ffee88","to":"#796700","against":["canvas","notice-warn"]},
           {"role":"success","from":"#3ddc6e","to":"#157533","against":["canvas","diff-added","diff-added-on-row"]},
@@ -2198,6 +2208,21 @@
             "to": "#000000",
             "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
           },
+          {
+            "role": "quiet-danger",
+            "from": "#ec0000",
+            "to": "#000000",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
+          },
           {"role":"syntax-comment","from":"#78aa68","to":"#507843","against":["code","code-in-bubble"]},
           {"role":"syntax-keyword","from":"#5aa9ff","to":"#006bdf","against":["code","code-in-bubble"]},
           {"role":"syntax-control","from":"#d096f5","to":"#a230eb","against":["code","code-in-bubble"]},
@@ -2208,12 +2233,7 @@
           {"role":"syntax-variable","from":"#8fd0ff","to":"#0071c2","against":["code","code-in-bubble"]},
           {"role":"syntax-meta","from":"#f58585","to":"#d91212","against":["code","code-in-bubble"]},
           {"role":"warning-bg","from":"#ebe8d6","to":"#edeada","against":["notice-warn"]},
-          {
-            "role": "danger-bg",
-            "from": "#fcd6d6",
-            "to": "#fff7f7",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
+          {"role":"danger-bg","from":"#fcd6d6","to":"#fff7f7","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#fbcccc","to":"#fde0e0","against":["diff-removed","diff-removed-on-row"]},
           {"role":"diff-added-fill","from":"#d1e7d8","to":"#d8ebde","against":["diff-added","diff-added-on-row"]}
         ]
@@ -2226,8 +2246,8 @@
           ["--mx-bg-layer-1","#ffffff"],
           ["--mx-bg-layer-2","color-mix(in srgb, #ffffff 95%, #222222)"],
           ["--mx-bg-layer-3","color-mix(in srgb, #ffffff 90%, #222222)"],
-          ["--mx-danger","#c30000"],
-          ["--mx-danger-bg","color-mix(in srgb, #c30000 16%, #ffffff)"],
+          ["--mx-danger","#c80000"],
+          ["--mx-danger-bg","color-mix(in srgb, #c80000 16%, #ffffff)"],
           ["--mx-warning","#796700"],
           ["--mx-warning-bg","color-mix(in srgb, #796700 16%, #ffffff)"],
           ["--mx-text-muted","#5b5b5b"],
@@ -2235,6 +2255,7 @@
           ["--mx-success-bg","color-mix(in srgb, #066b25 16%, #ffffff)"],
           ["--mx-success-border","color-mix(in srgb, #066b25 45%, transparent)"],
           ["--mx-skill-token-ink","#084daa"],
+          ["--mx-quiet-danger-ink","#c80000"],
           ["--mx-warning-bg","color-mix(in srgb, #ebe8d6 90%, #ffffff)"],
           ["--mx-danger-bg","color-mix(in srgb, #ffaaaa 10%, color-mix(in srgb, #ffffff 100%, rgb(255 255 255)))"],
           ["--mx-diff-removed-fill","color-mix(in srgb, #ffaaaa 10%, rgb(255 255 255 / 0%))"],
@@ -2264,17 +2285,8 @@
           {
             "role": "danger",
             "from": "#ffaaaa",
-            "to": "#c30000",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "to": "#c80000",
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#ffee88","to":"#796700","against":["canvas","notice-warn"]},
           {
@@ -2283,13 +2295,23 @@
             "to": "#084daa",
             "against": ["composer-mention","user-mention","sent-mention"]
           },
-          {"role":"warning-bg","from":"#ebe8d6","to":"#edeada","against":["notice-warn"]},
           {
-            "role": "danger-bg",
-            "from": "#fcd6d6",
-            "to": "#fff7f7",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "role": "quiet-danger",
+            "from": "#ec0000",
+            "to": "#c80000",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           },
+          {"role":"warning-bg","from":"#ebe8d6","to":"#edeada","against":["notice-warn"]},
+          {"role":"danger-bg","from":"#fcd6d6","to":"#fff7f7","against":["notice-error","drop-label"]},
           {"role":"diff-removed-fill","from":"#fbcccc","to":"#fff6f6","against":["diff-removed","diff-removed-on-row"]},
           {"role":"success","from":"#077528","to":"#066b25","against":["canvas","diff-added","diff-added-on-row"]},
           {"role":"diff-added-fill","from":"#cde3d4","to":"#d0e5d7","against":["diff-added","diff-added-on-row"]}
@@ -2313,23 +2335,23 @@
           ["--mx-bg-deep","#00000080"],
           ["--mx-workspace-sheet","#00000080"],
           ["--mx-bg-base","#20202080"],
-          ["--mx-danger","#ff7d78"],
-          ["--mx-danger-bg","color-mix(in srgb, #ff7d78 16%, #00000080)"],
-          ["--mx-danger-bg","color-mix(in srgb, #4a1618 75%, #00000080)"],
-          ["--mx-diff-removed-fill","color-mix(in srgb, #ff6e69 20%, transparent)"]
+          ["--mx-quiet-danger-ink","#ff827d"]
         ],
         "adjustments": [
           {
-            "role": "danger",
+            "role": "quiet-danger",
             "from": "#ff6e69",
-            "to": "#ff7d78",
-            "against": ["canvas","notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
-          },
-          {
-            "role": "danger-bg",
-            "from": "#4a1618",
-            "to": "#371112",
-            "against": ["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]
+            "to": "#ff827d",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           }
         ]
       },
@@ -2352,6 +2374,7 @@
           ["--mx-persistent","#000000"],
           ["--mx-skill-token-ink","#c4c4c4"],
           ["--mx-route-ultra-ink","#ffffff"],
+          ["--mx-quiet-danger-ink","#000000"],
           ["--mx-syntax-comment","#090a0b"],
           ["--mx-syntax-keyword","#010b1a"],
           ["--mx-syntax-control","#100517"],
@@ -2424,16 +2447,7 @@
             "role": "danger",
             "from": "#c8201f",
             "to": "#ffffff",
-            "against": [
-              "canvas",
-              "notice-error",
-              "danger-button",
-              "danger-button-hover",
-              "danger-button-pressed",
-              "drop-label",
-              "diff-removed",
-              "diff-removed-on-row"
-            ]
+            "against": ["canvas","notice-error","drop-label","diff-removed","diff-removed-on-row"]
           },
           {"role":"warning","from":"#a35200","to":"#ffffff","against":["canvas","notice-warn"]},
           {"role":"success","from":"#077528","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
@@ -2466,6 +2480,21 @@
             "from": "#240b03",
             "to": "#ffffff",
             "against": ["canvas","canvas-hover","menu","menu-hover","composer","composer-hover"]
+          },
+          {
+            "role": "quiet-danger",
+            "from": "#290706",
+            "to": "#000000",
+            "against": [
+              "quiet-button-on-canvas",
+              "quiet-button-pressed-on-canvas",
+              "quiet-button-on-menu",
+              "quiet-button-pressed-on-menu",
+              "quiet-button-on-sidebar",
+              "quiet-button-pressed-on-sidebar",
+              "studio-kept",
+              "studio-kept-hover"
+            ]
           },
           {"role":"syntax-comment","from":"#565c67","to":"#090a0b","against":["code","code-in-bubble"]},
           {"role":"syntax-keyword","from":"#0a55c4","to":"#010b1a","against":["code","code-in-bubble"]},

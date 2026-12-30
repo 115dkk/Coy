@@ -122,7 +122,6 @@ mod tests {
 
     #[test]
     fn a_signal_death_is_128_plus_the_signal() {
-        use super::exit_code;
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(exit_code(std::process::ExitStatus::from_raw(15)), 143);
         assert_eq!(exit_code(std::process::ExitStatus::from_raw(42 << 8)), 42);

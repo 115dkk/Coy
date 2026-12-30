@@ -10149,6 +10149,9 @@
             "null"
           ]
         },
+        "fit": {
+          "description": "A picture made for the phone's screen, with what the file is: `{width, height, known?}` in pixels, `known` the version the phone holds (`fitted::FitAsk`)."
+        },
         "page": {
           "description": "An HTML page as a paired phone builds it, instead of what the file is: `{known?, first?}` answers its text, `{ranges}` pieces of its file, `{assets, room}` many of the files it names (`visualize_pane::project_page`, `project_assets`)."
         },
@@ -27000,7 +27003,7 @@
       "type": "object"
     },
     {
-      "description": "The desktop looks for an update: the core asks for the published statistics with it, in the background.",
+      "description": "The desktop is on, as it says every few minutes: the core asks for the published statistics, in the background.",
       "properties": {
         "id": {
           "$ref": "#/definitions/RequestId"

@@ -1322,6 +1322,7 @@ impl AnthropicAdapter {
         if let Some(fitter) = &self.images {
             fitter.fit_map(&request, &mut built.map).await?;
         }
+        let prefix = self.engine.is_none().then(|| super::prefix_trace::fingerprint(&built.map));
         let (manifest, map) = if self.engine.is_none() && request.options.tail_gate.is_some() {
             let (manifest, map) = self.manifest_of_map(built.map).await?;
             (Some(Arc::new(manifest)), map)
@@ -1330,7 +1331,7 @@ impl AnthropicAdapter {
         };
         Ok(Plain {
             wire: WireRequest { transport: TransportKind::Http1, method: "POST".to_owned(), url: built.url, headers: built.headers, body: Vec::new() },
-            prefix: built.prefix,
+            prefix,
             manifest,
             body: Some(Value::Object(map)),
             known_tools: built.known_tools,
@@ -1348,7 +1349,9 @@ impl AnthropicAdapter {
         {
             body.shift_remove("speed");
             plain.speed = "";
-            plain.prefix.drop_setting("speed");
+            if let Some(prefix) = plain.prefix.as_mut() {
+                prefix.drop_setting("speed");
+            }
         }
     }
 
@@ -1877,7 +1880,7 @@ impl AnthropicAdapter {
             let mut plan = self.plan(&request, &mut plain, &secret, directive);
             plain.write(plan.as_ref());
             let Plain { mut wire, prefix, manifest, known_tools, mut speed, summarizes_thinking, .. } = plain;
-            if self.engine.is_none() {
+            if let Some(prefix) = prefix {
                 super::prefix_trace::record_send(session, &options.send_identity, prefix);
             }
             if let Some(max) = shrunk_max_tokens

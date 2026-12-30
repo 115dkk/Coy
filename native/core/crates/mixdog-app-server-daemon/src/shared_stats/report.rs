@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 
+use mixdog_ledger::quota::Worth;
 use mixdog_ledger::share::Counted;
 use mixdog_ledger::share::DAY_MS;
 use mixdog_ledger::share::Spent;
@@ -19,7 +20,10 @@ use super::catalogue::Id;
 pub(super) const UNTOLD: &str = "untold";
 /// The number of the way the figures are measured. It goes up with every change of what one of them means: the server can then
 /// leave out those that were measured wrongly, and the app tells the last days anew.
-pub(super) const MEASURE: u32 = 5;
+pub(super) const MEASURE: u32 = 7;
+/// Since this one a line is kept that stands in the work tree, committed or not. What was looked at before is told no more: which of
+/// its lines stood uncommitted is not known.
+const KEPT_SINCE: u32 = 7;
 /// The server takes no larger report than 32 KB, the revision ([`sent`]) included.
 const MAX_BYTES: usize = 32 * 1024 - 64;
 /// So many languages of a day go by their names, those with the most lines.
@@ -74,7 +78,7 @@ pub struct ModelRow {
     pub task_ms: Option<u64>,
 }
 
-/// The lines an agent wrote whose 24 hours ended on the day of the report, how many of them stood then, and what the tasks that
+/// The lines an agent wrote whose 24 hours ended on the day of the report, how many of them stood as they were looked at after that, and what the tasks that
 /// wrote them took together. A task that wrote in several languages, or lines that are not all counted here, is shared out by its
 /// lines. `usd` is none where one of them ran at a paid speed.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -105,8 +109,12 @@ pub struct PlanRow {
     pub tier: Id,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub week_pct: Option<u32>,
+    /// What a percent of its weekly limit was worth at API prices, by all models but Claude's Fable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usd_per_pct: Option<f64>,
+    /// The same by Fable alone, where the plan has a limit for it beside the shared one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fable_usd_per_pct: Option<f64>,
 }
 
 /// What was read of an account's plan, as it is kept on this PC. A report has the `row` alone.
@@ -116,6 +124,10 @@ pub struct AccountPlan {
     pub account: String,
     #[serde(flatten)]
     pub row: PlanRow,
+    /// What a percent of the limit was measured to be worth, which the `row` tells only while the limit is read; none where that
+    /// could not be measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worth: Option<Worth>,
 }
 
 pub fn plan_rows(plans: Vec<AccountPlan>) -> Vec<PlanRow> {
@@ -142,7 +154,7 @@ type Key = (Id, Id, Id, Id, bool);
 type CodeTally = (u32, u32, [Option<f64>; 3]);
 
 /// The requests of a day, added up.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Tally {
     models: BTreeMap<Key, ModelTally>,
     /// By the turn each began with.
@@ -154,7 +166,7 @@ pub struct Tally {
     connectors: BTreeSet<Id>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct ModelTally {
     requests: u32,
     tok_s: Vec<f64>,
@@ -171,27 +183,47 @@ struct End {
 /// What a task came to; a figure is none where one of its requests has none, and its worth where one ran at a paid speed.
 #[derive(Clone, Debug)]
 struct Task {
-    /// None for a task that went on with another model: it is neither's.
+    /// That of its first request; none for a task that went on with another model: it is neither's.
     key: Option<Key>,
-    /// Its requests of the day, while it has a key.
-    requests: u32,
+    /// Its effort changed: it tells of its model, and of no effort.
+    mixed: bool,
+    /// Its requests of the day.
+    requests: BTreeMap<Key, u32>,
     /// Without its time.
     spent: Spent,
     /// Its turns, those the app went on with it in included, each with the time it had taken by its last request.
     turns: BTreeMap<String, Option<f64>>,
+    /// It is at work here, but was asked on a day before, which tells of it.
+    of_before: bool,
 }
 
 impl Task {
     fn of(key: Option<Key>, spent: Spent) -> Self {
-        Self { key, requests: 0, spent, turns: BTreeMap::new() }
+        Self { key, mixed: false, requests: BTreeMap::new(), spent, turns: BTreeMap::new(), of_before: false }
+    }
+
+    /// Takes what goes on with `next` in it.
+    fn go_on_with(&mut self, next: Key) {
+        self.key.take_if(|first| !is_same_model(first, &next));
+        self.mixed |= self.key.is_some_and(|first| first != next);
     }
 
     /// With what it had taken `before` this day.
     fn after(self, before: &Self) -> Self {
-        let spent = Spent { usd: sum(self.spent.usd, before.spent.usd), tokens: sum(self.spent.tokens, before.spent.tokens), ..self.spent };
+        let spent = Spent { usd: sum(self.spent.usd, before.spent.usd), tokens: sum(self.spent.tokens, before.spent.tokens), ..before.spent.clone() };
         let turns = before.turns.clone().into_iter().chain(self.turns).collect();
-        Self { key: self.key.filter(|key| before.key == Some(*key)), requests: self.requests, spent, turns }
+        let (key, mixed) = (before.key.filter(|_| self.key.is_some()), before.mixed || self.mixed);
+        let mut task = Self { key, mixed, requests: self.requests, spent, turns, of_before: false };
+        if let Some(key) = self.key {
+            task.go_on_with(key);
+        }
+        task
     }
+}
+
+/// Whether two are of one agent and one model by one provider.
+fn is_same_model(one: &Key, other: &Key) -> bool {
+    (one.0, one.1, one.2) == (other.0, other.1, other.2)
 }
 
 /// When a turn began, which its name holds.
@@ -227,9 +259,10 @@ fn sum(one: Option<f64>, other: Option<f64>) -> Option<f64> {
 
 /// The rows for the lines that were looked at for a day, the largest first.
 pub fn code_rows(standing: &[Standing], tasks: &Tasks) -> Vec<CodeRow> {
+    let standing: Vec<&Standing> = standing.iter().filter(|file| file.measure >= KEPT_SINCE).collect();
     let mut of_task: HashMap<&str, u32> = HashMap::new();
     let mut languages: BTreeMap<Id, u32> = BTreeMap::new();
-    for file in standing {
+    for file in &standing {
         *of_task.entry(&file.turn).or_default() += file.written;
         *languages.entry(catalogue::language(&file.path)).or_default() += file.written;
     }
@@ -302,8 +335,8 @@ impl Tally {
                 let (role, provider, model, effort) = (row.role, row.provider, row.model, row.effort);
                 Task::of(Some(key), Spent { role, provider, model, effort, auto: row.auto, usd: Some(0.0), ms: None, tokens: Some(0.0) })
             });
-            task.key.take_if(|first| *first != key);
-            task.requests += u32::from(row.request);
+            task.go_on_with(key);
+            *task.requests.entry(key).or_default() += u32::from(row.request);
             task.spent.tokens = sum(task.spent.tokens, tokens);
             task.spent.usd = sum(task.spent.usd, usd);
             let so_far = task.turns.entry(own).or_default();
@@ -318,7 +351,7 @@ impl Tally {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.providers.is_empty() && self.models.is_empty()
+        self.providers.is_empty() && self.models.is_empty() && self.extensions.is_empty() && self.connectors.is_empty()
     }
 
     /// Whether a task the person gave is over: the agents that work for it end theirs before.
@@ -327,12 +360,13 @@ impl Tally {
         self.tasks.iter().any(|(turn, task)| task.spent.role == "lead" && task.turns.contains_key(turn) && over(task))
     }
 
-    /// What the tasks among `turns` took.
+    /// What the tasks among `turns` took. One whose effort changed goes with those the automatic adjustment chose the effort of, whoever
+    /// changed it: the server leaves them out of all it says of an effort, and counts them for the model.
     pub fn spent(&self, turns: &BTreeSet<String>) -> Tasks {
         let task = |turn: &String| {
             let task = self.tasks.get(turn).filter(|task| task.key.is_some())?;
             let ms = task.turns.iter().map(|(turn, so_far)| self.ended.get(turn).and_then(|end| end.ms).or(*so_far)).sum();
-            Some((turn.clone(), Spent { ms, ..task.spent.clone() }))
+            Some((turn.clone(), Spent { ms, auto: task.mixed || task.spent.auto, ..task.spent.clone() }))
         };
         turns.iter().filter_map(task).collect()
     }
@@ -344,8 +378,44 @@ impl Tally {
 
     /// The tasks at work on this day, which began at `begin`, that were at work before it already.
     fn going_on(&self, begin: i64) -> BTreeSet<String> {
-        let at_work = self.tasks.iter().filter(|(turn, task)| task.turns.contains_key(*turn)).map(|(turn, _)| turn);
-        at_work.chain(self.ended.keys()).filter(|turn| began_at(turn).is_some_and(|at| at < begin)).cloned().collect()
+        self.tasks.keys().chain(self.ended.keys()).filter(|turn| began_at(turn).is_some_and(|at| at < begin)).cloned().collect()
+    }
+
+    /// The tasks asked on this day, which ended at `end`, that were at work or ended on the day `after`: their first request may
+    /// have been answered then.
+    fn going_over(&self, after: &Self, end: i64) -> BTreeSet<String> {
+        if self.is_empty() {
+            return BTreeSet::new();
+        }
+        let ends_after = |(_, task): &(&String, &Task)| task.turns.keys().any(|turn| after.ended.contains_key(turn));
+        let ended = self.tasks.iter().filter(ends_after).map(|(turn, _)| turn);
+        let asked = |turn: &&String| began_at(turn).is_some_and(|at| (end - DAY_MS..end).contains(&at));
+        ended.chain(after.tasks.keys()).filter(asked).cloned().collect()
+    }
+
+    /// Whether [`Self::go_over`] adds something.
+    pub fn goes_over(&self, after: &Self, end: i64) -> bool {
+        !self.going_over(after, end).is_empty()
+    }
+
+    /// Adds what the tasks asked on this day, which ended at `end`, took on the day `after`.
+    pub fn go_over(&mut self, after: &Self, end: i64) {
+        for turn in self.going_over(after, end) {
+            let task = match (self.tasks.remove(&turn), after.tasks.get(&turn)) {
+                (Some(task), Some(rest)) => Task { requests: task.requests.clone(), ..rest.clone().after(&task) },
+                (Some(task), None) => task,
+                (None, Some(rest)) => Task { requests: BTreeMap::new(), ..rest.clone() },
+                (None, None) => continue,
+            };
+            self.know_ends(&task, after);
+            self.tasks.insert(turn, task);
+        }
+    }
+
+    /// Takes the ends of the turns of `task` that came on the `other` day.
+    fn know_ends(&mut self, task: &Task, other: &Self) {
+        let ends = task.turns.keys().filter_map(|turn| Some((turn.clone(), *other.ended.get(turn)?)));
+        self.ended.extend(ends);
     }
 
     /// Whether [`Self::go_on`] is to be told of the day before.
@@ -354,16 +424,18 @@ impl Tally {
     }
 
     /// Adds what the tasks that were at work already as this day began, at `begin`, had taken on the day `before`: a task is one of
-    /// the day the turn it began with ends on. One of which not all is known is none.
+    /// the day it was asked on. One of which not all is known is none.
     pub fn go_on(&mut self, before: &Self, begin: i64) {
         for turn in self.going_on(begin) {
             let whole = began_at(&turn).is_some_and(|at| at >= begin - DAY_MS);
-            match (self.tasks.remove(&turn), before.tasks.get(&turn).filter(|_| whole)) {
-                (Some(task), Some(before)) => drop(self.tasks.insert(turn, task.after(before))),
-                (None, Some(before)) => drop(self.tasks.insert(turn, Task { requests: 0, ..before.clone() })),
-                (Some(task), None) => drop(self.tasks.insert(turn, Task { key: None, ..task })),
-                (None, None) => {}
-            }
+            let task = match (self.tasks.remove(&turn), before.tasks.get(&turn).filter(|_| whole)) {
+                (Some(task), Some(before)) => task.after(before),
+                (None, Some(before)) => Task { requests: BTreeMap::new(), ..before.clone() },
+                (Some(task), None) => Task { key: None, ..task },
+                (None, None) => continue,
+            };
+            self.know_ends(&task, before);
+            self.tasks.insert(turn, Task { of_before: true, ..task });
         }
     }
 
@@ -371,21 +443,33 @@ impl Tally {
     pub fn report(mut self, setup: Option<&Setup>, mut plans: Vec<PlanRow>, code: Vec<CodeRow>) -> Report {
         // Accounts in another order are the same report.
         let order = |plan: &PlanRow| (plan.provider, plan.tier, plan.week_pct);
-        plans.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| a.usd_per_pct.unwrap_or(0.0).total_cmp(&b.usd_per_pct.unwrap_or(0.0))));
-        let mut tasks: HashMap<Key, Vec<(Spent, Option<f64>)>> = HashMap::new();
+        let by = |one: Option<f64>, other: Option<f64>| one.unwrap_or(0.0).total_cmp(&other.unwrap_or(0.0));
+        plans.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| by(a.usd_per_pct, b.usd_per_pct)).then_with(|| by(a.fable_usd_per_pct, b.fable_usd_per_pct)));
+        let mut told: Vec<(Key, bool, (Spent, Option<f64>))> = Vec::new();
         for (turn, task) in self.tasks {
             let Some(key) = task.key else { continue };
             let ends: Vec<Option<&End>> = task.turns.keys().map(|turn| self.ended.get(turn)).collect();
-            let worked = ends.iter().flatten().any(|end| end.tools);
+            // The Maintainer's answer is its work.
+            let worked = ends.iter().flatten().any(|end| end.tools || key.0 == catalogue::MAINTAINER);
             if !worked && ends.iter().all(Option::is_some) {
                 // Talk without a tool is no work.
-                if let Some(tally) = self.models.get_mut(&key) {
-                    tally.requests -= task.requests;
+                for (key, requests) in &task.requests {
+                    if let Some(tally) = self.models.get_mut(key) {
+                        tally.requests -= requests;
+                    }
                 }
             }
-            // One that began on another day is that day's.
-            if worked && task.turns.contains_key(&turn) {
-                tasks.entry(key).or_default().push((task.spent, ends.into_iter().map(|end| end?.ms).sum()));
+            if worked && !task.of_before && task.turns.contains_key(&turn) {
+                told.push((key, task.mixed, (task.spent, ends.into_iter().map(|end| end?.ms).sum())));
+            }
+        }
+        let mut tasks: HashMap<Key, Vec<(Spent, Option<f64>)>> = HashMap::new();
+        for (key, mixed, took) in told {
+            // The server counts such a row for the model alone, not for its effort. A task it has no row for is not told.
+            let adjusted = self.models.iter().filter(|(row, tally)| row.4 && is_same_model(row, &key) && tally.requests > 0);
+            let row = if mixed { adjusted.max_by_key(|(_, tally)| tally.requests).map(|(row, _)| *row) } else { Some(key) };
+            if let Some(row) = row {
+                tasks.entry(row).or_default().push(took);
             }
         }
         let mut models: Vec<ModelRow> = self
@@ -494,14 +578,16 @@ pub fn account_plans_in(kept: &str) -> Vec<AccountPlan> {
         tier: String,
         week_pct: Option<u32>,
         usd_per_pct: Option<f64>,
+        fable_usd_per_pct: Option<f64>,
+        worth: Option<Worth>,
     }
     #[derive(Deserialize)]
     struct Body {
         plans: Vec<Row>,
     }
-    let plan = |Row { account, provider, tier, week_pct, usd_per_pct }| {
+    let plan = |Row { account, provider, tier, week_pct, usd_per_pct, fable_usd_per_pct, worth }| {
         let (provider, tier) = catalogue::plan(&provider, &tier)?;
-        Some(AccountPlan { account, row: PlanRow { provider, tier, week_pct, usd_per_pct } })
+        Some(AccountPlan { account, row: PlanRow { provider, tier, week_pct, usd_per_pct, fable_usd_per_pct }, worth })
     };
     serde_json::from_str(kept).map_or_else(|_| Vec::new(), |body: Body| body.plans.into_iter().filter_map(plan).collect())
 }

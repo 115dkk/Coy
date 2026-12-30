@@ -173,10 +173,10 @@ fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
     HookConfigEntry { path, source_type, dialect: Dialect::Coy, untrusted: false, plugin_id: None, plugin_root: None, plugin_data: None }
 }
 
-/// Comparison key for a path: Windows paths are case-insensitive.
+/// Comparison key for a path: Windows paths are case-insensitive, and a mapped drive and its share name one folder.
 pub fn path_key(path: &Path) -> String {
-    let text = path.components().collect::<PathBuf>().to_string_lossy().into_owned();
-    if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text }
+    let text = mixdog_workspace::pathguard::share_form(path).to_string_lossy().into_owned();
+    if cfg!(windows) { text.to_lowercase() } else { text }
 }
 
 fn clean_hook_id(value: &str) -> String {

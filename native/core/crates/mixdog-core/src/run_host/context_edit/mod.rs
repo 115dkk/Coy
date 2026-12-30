@@ -92,6 +92,7 @@ impl Ask for HeadAsk {
                 retry_529: false,
                 prompt_cache: PromptCache::Off,
                 single_attempt: false,
+                task: None,
             },
         };
         let answer = self.one_shot.call(&call, messages).await.map_err(|error| error.to_string())?;
