@@ -465,7 +465,15 @@ fn what_the_phone_knows_of_the_work_before_the_end() {
     assert_eq!(view("refresh", Some(90), None).keeps, Some(CacheKeeps::Refresh { at: 90 }));
     assert_eq!(view("refresh", None, None).keeps, None);
     assert_eq!(view("summary", Some(80), None).keeps, Some(CacheKeeps::Summary { at: 80 }));
+    assert_eq!(view("refresh", Some(90), None).act, Some(CacheAct::Stop));
+    assert_eq!(view("summary", Some(80), None).act, Some(CacheAct::Stop));
+    assert_eq!(view("refresh", None, Some("off")).act, None);
+    let keep = json!({"action":"refresh","stopped":"off","held":true,"done":1,"most":19});
+    let held = |state| cache_view(json!({"state":state,"expiresAt":100,"proof":"usage","keep":keep}), None, true, 0);
+    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held), Some(CacheAct::Resume)));
+    assert_eq!(held("gone").act, None);
     let ready = view("summary", None, None);
+    assert_eq!(ready.act, None);
     assert_eq!((ready.keeps, ready.next), (Some(CacheKeeps::Ready), Some(CacheNext::Held)));
     for (name, why) in [
         ("off", CacheStopped::Off),

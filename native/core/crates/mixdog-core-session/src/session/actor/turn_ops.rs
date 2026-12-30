@@ -517,9 +517,21 @@ impl SessionActor {
         Some(saved)
     }
 
+    /// A stop can outlast the summary timer. On resuming, give the summary its moment back too.
+    pub(super) fn follow_renewal(&mut self, cache: &mixdog_app_protocol::v2::cache::CacheStatus) {
+        use mixdog_app_protocol::v2::cache::{CacheKeepAction, CacheKeepStopped};
+        let Some(keep) = cache.keep.as_ref() else { return };
+        if keep.stopped == Some(CacheKeepStopped::Off) && self.deps.compaction.idle_prep_at(&self.id, &self.acked.header).is_none() {
+            self.disarm_idle_prep();
+        } else if keep.action == CacheKeepAction::Summary && keep.acts_at.is_some() && !self.turn_held() && !self.idle_prep_pending() {
+            let _ = self.arm_idle_prep();
+        }
+    }
+
     /// A person's message was accepted: the rest after it may have a summary written ahead.
     pub(super) fn person_typed(&self) {
         self.rest_owed.store(true, SeqCst);
+        self.deps.warm.person_typed(&self.id);
         self.deps.turn_starts.person_typed(&self.id);
     }
 

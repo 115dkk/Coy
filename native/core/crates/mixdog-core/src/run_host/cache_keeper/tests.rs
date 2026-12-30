@@ -111,3 +111,55 @@ fn a_returning_conversation_is_summarised_only_for_whoever_chose_it() {
         assert_eq!(before(&back), expected, "{what}");
     }
 }
+
+#[test]
+fn an_older_client_reads_a_held_entry_as_switched_off() {
+    #[derive(serde::Deserialize)]
+    struct OlderStatus {
+        state: CacheState,
+        keep: OlderKeep,
+    }
+    #[derive(serde::Deserialize)]
+    struct OlderKeep {
+        stopped: CacheKeepStopped,
+        done: u32,
+        most: u32,
+    }
+    let live = Status { state: State::Live, expires_at: Some(5), ttl_ms: Some(4), touched_at: Some(1), proof: Proof::Usage };
+    let keep = CacheKeep { action: CacheKeepAction::Refresh, acts_at: None, done: 2, most: 19, stopped: Some(CacheKeepStopped::Off), held: Some(true) };
+    let value = json!(CacheStatus { keep: Some(keep), ..wire(&live) });
+    assert_eq!(value["keep"], json!({"action":"refresh", "stopped":"off", "held":true, "done":2, "most":19}));
+    let old: OlderStatus = serde_json::from_value(value).unwrap();
+    assert_eq!((old.state, old.keep.stopped, old.keep.done, old.keep.most), (CacheState::Live, CacheKeepStopped::Off, 2, 19));
+}
+
+impl CacheKeeper {
+    pub(crate) async fn check_hold(&self, id: &ThreadId, header: &Header) {
+        assert!(self.cache_keep(id, &self::header(json!({"visibility":"agent-only"})), Some(false)).await.is_none());
+        assert!(!self.rests(id));
+        let status = self.cache_keep(id, header, Some(false)).await.unwrap();
+        assert_eq!(json!(status)["keep"], json!({"action":"refresh", "stopped":"off", "held":true, "done":1, "most":19}));
+        for keep in [false, true] {
+            self.parts
+                .config
+                .update_agent(move |agent| {
+                    agent.insert("promptCache".into(), json!({"keep":keep,"before":"summary"}));
+                    agent.insert("compaction".into(), json!({"auto":true}));
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            self.parts.warmer.note_keep_changed();
+            assert_eq!(self.parts.warmer.rearm_after_restart().await, 0);
+            assert!(self.parts.warmer.chain_state(id.as_str()).is_none());
+            assert_eq!(self.summary_at(id, header), None);
+            let shown = self.shown(id, header).keep.unwrap();
+            assert_eq!(shown.stopped, Some(CacheKeepStopped::Off));
+            assert_eq!(shown.held, keep.then_some(true));
+        }
+        let resumed = self.cache_keep(id, header, Some(true)).await.unwrap().keep.unwrap();
+        assert_eq!((resumed.held, resumed.action), (None, CacheKeepAction::Summary));
+        assert!(self.summary_at(id, header).is_some());
+        assert!(self.parts.warmer.chain_state(id.as_str()).is_some());
+    }
+}

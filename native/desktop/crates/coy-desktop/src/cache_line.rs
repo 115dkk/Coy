@@ -70,6 +70,7 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
         Keeps::Refresh { at } => (at, false),
         Keeps::Summary { at } => (at, true),
         Keeps::Ready => return words("A summary is ready. It is used only if you come back after the end."),
+        Keeps::Held => return words("Coy no longer refreshes it."),
         Keeps::Stopped(why) => {
             return match why {
                 CacheKeepStopped::Off => None,

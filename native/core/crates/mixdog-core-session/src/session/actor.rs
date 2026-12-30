@@ -4856,6 +4856,9 @@ impl SessionActor {
     /// `autoCompactTokenLimit`, `compactBoundaryTokens`) wait for the turn's end, as Node's `syncContextDisplayFields` runs when
     /// the turn settles (turn.mjs:530), a stopped one included.
     fn on_context_section(&mut self, mut context: ThreadContext) {
+        if let Some(cache) = &context.cache {
+            self.follow_renewal(cache);
+        }
         if self.run.is_some() {
             let held = self.held_display.get_or_insert_with(Default::default);
             held.display_context_window = context.display_context_window.take().or(held.display_context_window);

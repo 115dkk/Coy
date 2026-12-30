@@ -375,6 +375,18 @@ pub struct ThreadSetToolModeParams {
 
 has_op_id!(ThreadSetToolModeParams);
 
+/// Params of `thread/setCacheKeep`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadSetCacheKeepParams {
+    pub op_id: OpId,
+    pub thread_id: ThreadId,
+    pub keep: bool,
+}
+
+has_op_id!(ThreadSetCacheKeepParams);
+
 /// Params of `thread/setUltracode`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]

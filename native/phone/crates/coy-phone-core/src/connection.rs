@@ -169,6 +169,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/undo/abandon",
     "thread/undo/preview",
     "thread/search",
+    "thread/setCacheKeep",
     "thread/setOutputStyle",
     "thread/startingContext",
     "thread/startingContext",
@@ -597,6 +598,14 @@ impl Connection {
                 Err(error) => Err(error.into()),
             };
         }
+    }
+
+    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<(), SettingsRefused> {
+        let gate = self.inner.gate(session);
+        let _turn = gate.lock().await;
+        let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
+        client.call_raw("thread/setCacheKeep", json!({"threadId": session, "keep": keep}), CallOptions::default()).await?;
+        Ok(())
     }
 
     /// Sets the switch for the next turn. The feed tells all devices where it stands.

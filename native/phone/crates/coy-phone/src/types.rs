@@ -462,6 +462,8 @@ pub struct CacheView {
     /// The provider names no lifetime.
     pub open: bool,
     pub keeps: Option<CacheKeeps>,
+    /// Hide this once `ends_at` has passed.
+    pub act: Option<CacheAct>,
     /// Once the cache is gone, even if that happens without another update.
     pub next: Option<CacheNext>,
     /// Tokens sent anew on a miss, as written, where there is enough to save.
@@ -484,7 +486,14 @@ pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
+    Held,
     Stopped { why: CacheStopped },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheAct {
+    Stop,
+    Resume,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -509,7 +518,7 @@ pub enum CacheNext {
 
 impl CacheView {
     fn of(state: &core::ConversationState) -> Option<Self> {
-        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, Keeps, Next, WORTH_TOKENS};
+        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS};
         let cache = Cache::of(state.cache.as_ref()?);
         let used = state.context.as_ref().map_or(0, |context| context.used.used);
         let gone = cache.gone.map(|why| match why {
@@ -532,7 +541,12 @@ impl CacheView {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
             Keeps::Ready => CacheKeeps::Ready,
+            Keeps::Held => CacheKeeps::Held,
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
+        });
+        let act = cache.renewal().map(|act| match act {
+            KeepAct::Stop => CacheAct::Stop,
+            KeepAct::Resume => CacheAct::Resume,
         });
         let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
         let next = next.map(|next| match next {
@@ -543,7 +557,7 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, next, again, refreshed: cache.refreshed })
+        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, act, next, again, refreshed: cache.refreshed })
     }
 }
 

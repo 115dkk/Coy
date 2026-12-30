@@ -630,6 +630,13 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "held": {
+          "description": "The person stopped renewal for this conversation. `stopped` is `off` then.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "most": {
           "description": "How many of them pay.",
           "format": "uint32",

@@ -2386,6 +2386,13 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "held": {
+          "description": "The person stopped renewal for this conversation. `stopped` is `off` then.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "most": {
           "description": "How many of them pay.",
           "format": "uint32",
@@ -27101,6 +27108,27 @@
       },
       "type": "object"
     },
+    "ThreadSetCacheKeepParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/setCacheKeep`.",
+      "properties": {
+        "keep": {
+          "type": "boolean"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keep",
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
     "ThreadSetCwdParams": {
       "additionalProperties": false,
       "description": "Params of `thread/setCwd`.",
@@ -36501,6 +36529,14 @@
         "$ref": "#/definitions/ThreadSelectBranchParams"
       },
       "result": true
+    },
+    "thread/setCacheKeep": {
+      "params": {
+        "$ref": "#/definitions/ThreadSetCacheKeepParams"
+      },
+      "result": {
+        "$ref": "#/definitions/CacheStatus"
+      }
     },
     "thread/setCwd": {
       "params": {
