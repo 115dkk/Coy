@@ -375,6 +375,9 @@ impl mixdog_tools::state::handoff::HandoffEnv for Allows {
     async fn computer_bind(&self, _: &ThreadId, _: &str, _: &str, _: &str) -> String {
         unreachable!()
     }
+    async fn computer_app(&self, _: &ThreadId, _: &str) -> String {
+        String::new()
+    }
     async fn computer_input(&self, _: &ThreadId, _: &str, _: &str, _: &str) -> String {
         unreachable!()
     }

@@ -4944,7 +4944,6 @@ dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -5085,7 +5084,6 @@ dependencies = [
  "mixdog-workspace-hack",
  "rand 0.9.5",
  "serde_json",
- "tracing",
  "windows-sys 0.61.2",
 ]
 
@@ -5106,7 +5104,6 @@ dependencies = [
  "mixdog-statefile",
  "mixdog-workspace-hack",
  "rand 0.9.5",
- "regex",
  "regress",
  "rusqlite",
  "serde",
@@ -5144,7 +5141,6 @@ dependencies = [
  "mixdog-protocol",
  "mixdog-termtext",
  "mixdog-tui-style",
- "serde",
  "serde_json",
 ]
 

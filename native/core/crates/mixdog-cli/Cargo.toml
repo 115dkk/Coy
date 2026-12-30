@@ -122,6 +122,8 @@ mixdog-reach = { workspace = true, optional = true }
 mixdog-parcel = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The argument of `coyd server-ensure` (tests/core_restarts).
+base64 = { workspace = true }
 # The stand-in provider of the process-level exec tests: the request head and the gzip body the provider sends.
 flate2 = { workspace = true }
 httparse = { workspace = true }

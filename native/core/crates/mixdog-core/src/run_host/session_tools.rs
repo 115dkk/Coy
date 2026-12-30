@@ -256,8 +256,8 @@ impl Tool for EditDialect {
         self.inner.outbound_kind(args)
     }
 
-    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
-        self.inner.bot_outbound_kinds(args)
+    fn bot_outbound_kinds(&self, args: &Value, attended: bool) -> Vec<ActionKind> {
+        self.inner.bot_outbound_kinds(args, attended)
     }
 
     async fn effect(&self, thread: &mixdog_protocol::ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
@@ -268,8 +268,12 @@ impl Tool for EditDialect {
         self.inner.command_line(args)
     }
 
-    fn outbound_question(&self, args: &Value) -> Option<ActionKind> {
-        self.inner.outbound_question(args)
+    fn outbound_question(&self, args: &Value, attended: bool) -> Option<ActionKind> {
+        self.inner.outbound_question(args, attended)
+    }
+
+    async fn outbound_text(&self, args: &Value, cwd: &std::path::Path, limit: usize) -> Option<String> {
+        self.inner.outbound_text(args, cwd, limit).await
     }
 
     fn settled_args(&self, args: &Value) -> Value {
@@ -571,12 +575,16 @@ impl Tool for Outdated {
         self.tool.outbound_kind(args)
     }
 
-    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
-        self.tool.bot_outbound_kinds(args)
+    fn bot_outbound_kinds(&self, args: &Value, attended: bool) -> Vec<ActionKind> {
+        self.tool.bot_outbound_kinds(args, attended)
     }
 
-    fn outbound_question(&self, args: &Value) -> Option<ActionKind> {
-        self.tool.outbound_question(args)
+    fn outbound_question(&self, args: &Value, attended: bool) -> Option<ActionKind> {
+        self.tool.outbound_question(args, attended)
+    }
+
+    async fn outbound_text(&self, args: &Value, cwd: &std::path::Path, limit: usize) -> Option<String> {
+        self.tool.outbound_text(args, cwd, limit).await
     }
 
     fn settled_args(&self, args: &Value) -> Value {
@@ -722,8 +730,8 @@ impl Tool for Retained {
         self.handler.as_ref().and_then(|tool| tool.outbound_kind(args))
     }
 
-    fn bot_outbound_kinds(&self, args: &Value) -> Vec<ActionKind> {
-        self.handler.as_ref().map(|tool| tool.bot_outbound_kinds(args)).unwrap_or_default()
+    fn bot_outbound_kinds(&self, args: &Value, attended: bool) -> Vec<ActionKind> {
+        self.handler.as_ref().map(|tool| tool.bot_outbound_kinds(args, attended)).unwrap_or_default()
     }
 
     async fn effect(&self, thread: &mixdog_protocol::ThreadId, cwd: &Path, args: &Value) -> Option<Value> {
@@ -734,8 +742,12 @@ impl Tool for Retained {
         self.handler.as_ref().and_then(|tool| tool.command_line(args))
     }
 
-    fn outbound_question(&self, args: &Value) -> Option<ActionKind> {
-        self.handler.as_ref().and_then(|tool| tool.outbound_question(args))
+    fn outbound_question(&self, args: &Value, attended: bool) -> Option<ActionKind> {
+        self.handler.as_ref().and_then(|tool| tool.outbound_question(args, attended))
+    }
+
+    async fn outbound_text(&self, args: &Value, cwd: &std::path::Path, limit: usize) -> Option<String> {
+        self.handler.as_ref()?.outbound_text(args, cwd, limit).await
     }
 
     fn settled_args(&self, args: &Value) -> Value {

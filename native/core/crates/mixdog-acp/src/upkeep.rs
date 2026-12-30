@@ -1743,6 +1743,7 @@ mod tests {
     use crate::agents::AgentsParts;
     use crate::agents::Refusals;
     use crate::agents::Windows;
+    use crate::connection::tests::ScriptedEvents;
     use crate::files::TextFiles;
 
     struct NoRefusals;
@@ -1771,15 +1772,6 @@ mod tests {
         }
         async fn create(&self, _: AbsPath, _: String) -> Result<(), String> {
             Ok(())
-        }
-    }
-
-    struct ChannelEvents(mpsc::UnboundedReceiver<ProcessEvent>);
-
-    #[async_trait]
-    impl EventSource<ProcessEvent> for ChannelEvents {
-        async fn next(&mut self) -> Option<ProcessEvent> {
-            self.0.recv().await
         }
     }
 
@@ -1888,7 +1880,7 @@ mod tests {
 
         fn subscribe(&self, handle: &ProcessHandle, _from_seq: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
             let rx = self.events.lock().unwrap().remove(&handle.0).ok_or(ProcessError::UnknownHandle)?;
-            Ok(Box::new(ChannelEvents(rx)))
+            Ok(Box::new(ScriptedEvents(rx)))
         }
 
         fn subscribe_holding(&self, handle: &ProcessHandle, from_seq: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
@@ -2487,15 +2479,15 @@ mod tests {
             let preset = preset.clone();
             async move { agents.look(&preset).await }
         });
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(5), processes.kill_called.notified()).await.expect("check_cli kills probe");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, processes.kill_called.notified()).await.expect("check_cli kills probe");
         for _ in 0..5 {
             tokio::task::yield_now().await;
         }
         assert!(!look.is_finished(), "CLI check must not finish while its killed ACP probe process is still running");
         assert_eq!(processes.release_held_exits(), 1);
-        let readiness = mixdog_rt::time::timeout(std::time::Duration::from_secs(5), look).await.expect("look finishes").expect("join");
+        let readiness = mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, look).await.expect("look finishes").expect("join");
         assert!(matches!(readiness, Some(Readiness::Ready { .. })), "{readiness:?}");
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(5), agents.shutdown()).await.expect("shutdown finishes");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.shutdown()).await.expect("shutdown finishes");
 
         // Shutdown during an in-flight check: `Agents::shutdown` must await the cancelled probe's exit before returning.
         let processes = Arc::new(AgyProbeProcesses { silent: true, hold_kill_exit: true, ..AgyProbeProcesses::default() });
@@ -2516,17 +2508,18 @@ mod tests {
             registry: None,
         });
         agents.recheck();
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(5), processes.acp_started.notified()).await.expect("ACP probe starts");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, processes.acp_started.notified()).await.expect("ACP probe starts");
         let shutdown = tokio::spawn({
             let agents = agents.clone();
             async move { agents.shutdown().await }
         });
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(5), processes.kill_called.notified()).await.expect("shutdown kills in-flight probe");
+        // Ends before the probe's own limit, which kills it too.
+        mixdog_rt::time::timeout(PROBE_LIMIT / 2, processes.kill_called.notified()).await.expect("shutdown kills in-flight probe");
         for _ in 0..5 {
             tokio::task::yield_now().await;
         }
         assert!(!shutdown.is_finished(), "shutdown must wait for a cancelled check's ACP probe process to exit");
         assert_eq!(processes.release_held_exits(), 1);
-        mixdog_rt::time::timeout(std::time::Duration::from_secs(5), shutdown).await.expect("shutdown finishes after probe exit").expect("join");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, shutdown).await.expect("shutdown finishes after probe exit").expect("join");
     }
 }

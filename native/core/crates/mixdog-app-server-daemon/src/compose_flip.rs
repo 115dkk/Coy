@@ -3612,6 +3612,17 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         reap.clone(),
         clock.clone(),
     ));
+    if let Ok(Some(start)) = mixdog_launch::process::start_mark(std::process::id()) {
+        agent_registry.set_own_start(start);
+    }
+    {
+        let registry = Arc::downgrade(&agent_registry);
+        job_board.on_report_settled(Arc::new(move |worker: &str, task: &str| {
+            if let Some(registry) = registry.upgrade() {
+                registry.report_settled(worker, task);
+            }
+        }));
+    }
     // A start whose index owes sessions their rows (a rebuild, or the repair of sessions an unclean exit left behind their
     // log) holds the worker rows until the index has them all and the restart has settled them (below): no reader sees a
     // worker before that, nor the rows of part of the index. Decided once, here: the hold and the settlement that opens it
@@ -4812,6 +4823,12 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         owned_shells.clone(),
         read_state.clone(),
     )); // `AgentParts.sessions` and the owner teardown
+    directory
+        .set_report_stored({
+            let board = job_board.clone();
+            Arc::new(move |task: &str| board.report_stored(task))
+        })
+        .map_err(|_| ComposeError::AlreadyBound("stored reports"))?;
     directory
         .set_owner_teardown(Arc::new(mixdog_core_session::session::agent_registry::sessions::AgentOwnerTeardown {
             sessions: agent_sessions.clone(),
@@ -6403,7 +6420,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         shared_stats.clone().register(&maintenance_schedule);
     }
     let stats_ops = domain_inputs.scopes.scopes("stats").map_err(ComposeError::ComposeDomains)?;
-    builder.register(Arc::new(crate::shared_stats::service::StatsService::new(shared_stats, config.clone(), stats_ops)))?;
+    let people = crate::shared_stats::people::People::new(http_send.clone(), now_ms.clone());
+    builder.register(Arc::new(crate::shared_stats::service::StatsService::new(shared_stats, people, config.clone(), stats_ops)))?;
     // The ledger opens here, at startup, rather than at its first record or statistics question: opening starts the feeds, which publish both
     // `usage` entries at once, so a client that subscribes later is handed them. An open that fails is logged and tried again at the next ask.
     boot.boot_mark("before-ledger-source");
@@ -6672,6 +6690,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             if let Err(error) = mixdog_core_session::session::agent_registry::restart::notify_restart_failures(&registry, &*directory, &board, &stamp).await {
                 tracing::warn!("[agent-tool] restart notifications at start failed; the sweep retries them: {error}");
             }
+            directory.tell_cut_calls().await;
         }));
     }
     Ok(Real {

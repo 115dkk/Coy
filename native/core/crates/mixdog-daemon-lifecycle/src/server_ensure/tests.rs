@@ -726,6 +726,26 @@ fn a_core_that_answers_the_stop_slowly_within_the_stop_limit_is_waited_out_and_n
     assert_eq!(report.cleanup.unwrap().stopped, Some(Stopped { pid, stopped: true }));
     assert!(process.wait().unwrap().success(), "the core that answered its stop was signalled");
 }
+/// The first run begins the end of the old core and asks the person; the second can come before the discovery file says that the core is
+/// ending. The refusal of its hold then is no failure.
+#[test]
+fn a_core_that_ends_before_its_record_says_so_needs_no_hold() {
+    let env = env();
+    let fx = crate::lifecycle::testing::fixture();
+    fx.lifecycle.set_serving().unwrap();
+    let instance_id = fx.lifecycle.status().instance_id.clone();
+    let legacy = crate::control::Legacy { pid: 1, version: "1.4.5".into(), instance_id: instance_id.clone(), build: "b5".into(), update_text: String::new() };
+    let config = crate::control::ControlConfig { token: "bootstrap-test-token".into(), legacy };
+    let server = crate::control::ControlServer::start(config, std::sync::Arc::clone(&fx.lifecycle)).unwrap();
+    publish_core(&env.paths(), server.port(), &instance_id);
+    let host = env.host();
+    let access = super::os::OsAccess::new(&host);
+    let core = access.discovery().unwrap().unwrap();
+    access.hold(&core, true).unwrap();
+    fx.lifecycle.request_stop(crate::lifecycle::StopMode::WhenIdle, StopReason::SshReplace, None).unwrap();
+    assert_eq!(core.state, DiscoveryPhase::Serving, "as the file still says");
+    access.hold(&core, true).unwrap();
+}
 /// Hold is the first request of a replacement: a core silent on it has not shown that it answers, and Node never stops
 /// a daemon that does not answer. The run fails; the core is neither stopped nor signalled, and nothing is launched.
 #[test]
