@@ -90,6 +90,9 @@ pub(super) async fn invocation(
     env.set.push(("PATH".into(), path));
     env.remove.extend(["BASH_ENV".into(), "ENV".into()]);
     env.set.push((LOOKUP_ENV.into(), lookup(command)));
+    for (_, folder) in env.set.iter_mut().filter(|(key, _)| key == super::SCRATCH_VAR || key == "TMPDIR") {
+        *folder = bash_path(folder);
+    }
     let (body, file) = if command.encode_utf16().count() + "COY_SHELL_SCRIPT=".len() < 32_767 {
         env.set.push(("COY_SHELL_SCRIPT".into(), command.to_owned()));
         (super::invocation::EVAL_SCRIPT, None)
@@ -100,6 +103,13 @@ pub(super) async fn invocation(
     };
     let args = vec!["-c".into(), format!("eval \"${LOOKUP_ENV}\"; unset {LOOKUP_ENV}; {body}")];
     Some((CommandSpec::Argv { program: shell.bash.to_string_lossy().into_owned(), args }, file))
+}
+
+/// A folder as Bash can work with it, and Windows as well. Backslashes in an unquoted `$COY_SCRATCH/*.json`, in a pattern of `case` or
+/// in the words of `sed` and `echo -e` are escapes, and the files would not be found. TEMP and TMP keep the form of Windows: they are
+/// for its programs, and `cmd` takes a slash for a switch.
+fn bash_path(path: &str) -> String {
+    if path.starts_with(r"\\?\") { path.to_owned() } else { path.replace('\\', "/") }
 }
 
 /// A leading cd may become the process cwd before Bash gets a chance to resolve its drive mount.

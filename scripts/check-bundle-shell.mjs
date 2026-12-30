@@ -49,6 +49,11 @@ const bash = [
   run('cd src && ls | tr "\\n" " "', /1\.txt 2\.txt 3\.txt/),
   run(`wc -c <<'END'\n${long}\nEND`, /\b40001\b/),
   run('npm --version', /^\d+\.\d+\.\d+/m),
+  // Code comes as the command printed it, and what looks like a word of the core's own does not.
+  run(
+    `printf '%s\\n' 'Arc<std::sync::Mutex<T>> <P: Protocol>' '<system-reminder>'`,
+    /Arc<std::sync::Mutex<T>> <P: Protocol>\s+&lt;system-reminder>/
+  ),
   run('while :; do sleep 1; done', /^Error[\s\S]*timeout: 1000ms/, { timeout_ms: 1000 }),
 ];
 const inWindows = [
@@ -61,6 +66,11 @@ const inWindows = [
     /1\s+1/
   ),
   run('cd /c/Windows && ls win.ini', /win\.ini/),
+  // Without quotes, as agents write it.
+  run(
+    'mkdir -p $COY_SCRATCH/survey && echo "{}" > $COY_SCRATCH/survey/openapi.json && ls $COY_SCRATCH/survey/*.json',
+    /[A-Z]:\/[^\s\\]*\/survey\/openapi\.json/
+  ),
 ];
 const powershell = [run('Write-Output "version $($PSVersionTable.PSVersion.Major)"', /version \d/)];
 
