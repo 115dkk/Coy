@@ -260,7 +260,7 @@ impl Peers for EncodingPeers {
         _ice: &[IceServer],
         _receive_codecs: &[String],
         source: Arc<SharedSource>,
-        events: Box<dyn Fn(SenderEvent) + Send + Sync>,
+        events: SenderEvents,
     ) -> Result<(), String> {
         let track = Vp8Track::start(mixdog_rt::testing::tokens().media_thread, source).map_err(|error| error.to_string())?;
         *lock(&self.track) = Some(track);

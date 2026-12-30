@@ -155,20 +155,23 @@ mod tests {
             std::fs::write(&file, "").unwrap();
             file
         };
-        let (core, app) = (place("app/resources/core/coyd"), place("app/Coy"));
+        let [core, app, helper] = if cfg!(target_os = "macos") {
+            ["Contents/Resources/core/coyd", "Contents/MacOS/Coy", "Contents/Frameworks/Coy Helper.app/Contents/MacOS/Coy Helper"]
+        } else {
+            ["resources/core/coyd", "Coy", "helper"]
+        }
+        .map(|path| place(&format!("Coy.app/{path}")));
+        // A running daemon's folder exists: only then is it resolved as a program's path is (macOS: /var is /private/var).
         let data = root.path().join("data");
+        std::fs::create_dir(&data).unwrap();
         let own = OwnPrograms::find(&core, Some(&app), &data);
-        for path in [
-            "app/Coy",
-            "app/resources/core/coyd",
-            "app/helper",
-            "data/runtime/runtime-1/bin/postgres",
-            "data/local-provider/runtime/b1/llama-server",
-            "data/voice-runtime/w/server",
-        ] {
+        for program in [&core, &app, &helper] {
+            assert!(own.owns(&process(Some(program), "")), "{}", program.display());
+        }
+        for path in ["data/runtime/runtime-1/bin/postgres", "data/local-provider/runtime/b1/llama-server", "data/voice-runtime/w/server"] {
             assert!(own.owns(&process(Some(&place(path)), "")), "{path}");
         }
-        for path in ["node/node", "application/server", "data/scratch/s1/target/debug/server", "data/runtime2/server"] {
+        for path in ["node/node", "Other.app/Contents/MacOS/server", "Coy.application/server", "data/scratch/s1/target/debug/server", "data/runtime2/server"] {
             assert!(!own.owns(&process(Some(&place(path)), "vite dev")), "{path}");
         }
         assert!(own.owns(&process(None, "vite dev")), "a program the system does not name");

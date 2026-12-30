@@ -130,7 +130,6 @@
     "--mx-ease-standard": {"css":"ease-out","kind":"raw","value":"ease-out"},
     "--mx-flat-hover-contrast": {"css":"linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)), #141414","kind":"raw","value":"linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)), #141414"},
     "--mx-flat-press": {"css":"linear-gradient(#1f1f1f21, #1f1f1f21), #efeddc","kind":"raw","value":"linear-gradient(#1f1f1f21, #1f1f1f21), #efeddc"},
-    "--mx-flat-press-contrast": {"css":"linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)),\n    linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)), #141414","kind":"raw","value":"linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)),\n    linear-gradient(rgba(255, 255, 255, 0.122), rgba(255, 255, 255, 0.122)), #141414"},
     "--mx-floating": {"css":"0 8px 16px rgba(0, 0, 0, 0.08), 0 4px 8px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.12)","kind":"raw","value":"0 8px 16px rgba(0, 0, 0, 0.08), 0 4px 8px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.12)"},
     "--mx-focus": {"css":"#a3144d","kind":"color","value":[0.639216,0.078431,0.301961,1]},
     "--mx-font-body": {"css":"calc(15px * 1)","kind":"length","value":15},

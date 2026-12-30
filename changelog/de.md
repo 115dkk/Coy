@@ -16,8 +16,8 @@ Dieses Update öffnet große Dateien und Videos sofort auf dem Smartphone, zeigt
 
 - Dateien auf dem Smartphone öffnen sich jetzt unabhängig von ihrer Größe. Videos laufen bereits beim Herunterladen, und Sie können an jede Stelle springen.
 - Die Ansicht des PC-Browsers auf dem Smartphone wirkt jetzt schärfer und bewegt sich flüssiger.
-- Alle Seiten unter Statistiken zeigen jetzt die letzten 7 Tage, die letzten 30 Tage oder einen frei gewählten Zeitraum an, und Leistung listet Modelle nach Reasoning-Aufwand auf.
-- Unter Statistiken richtet sich der empfohlene Aufwand im Sweet Spot unabhängig vom Zeitraum immer nach den letzten 30 Tagen und erscheint nur bei klarer Einsparung.
+- Alle Seiten unter Statistiken bieten jetzt 7 Tage, 30 Tage oder einen eigenen Zeitraum (Aboseiten öffnen mit 30 Tagen, andere mit 7), und Leistung listet Modelle nach Reasoning-Aufwand auf.
+- Unter Statistiken richtet sich der empfohlene Aufwand unabhängig vom Zeitraum immer nach den letzten 30 Tagen und erscheint nur bei klarer Einsparung.
 - Unter Statistiken schließt der Wert von Claude-Plänen jetzt Fable aus und zeigt den eigenen Wert von Fable daneben an.
 - Durchlaufende Befehle wie Server lassen eine Unterhaltung nicht mehr als aktiv arbeitend erscheinen. Nur ein Befehl, auf den der Agent wartet, tut das.
 - Unter Windows wird die App jetzt weniger langsam, wenn Builds oder Tests den gesamten Prozessor auslasten.
@@ -27,6 +27,7 @@ Dieses Update öffnet große Dateien und Videos sofort auf dem Smartphone, zeigt
 - Die Bereinigung von Worktrees entfernt jetzt Worktrees, deren Änderungen bereits im Hauptbranch sind, und behält alle mit Dateien, die sonst nirgends vorkommen.
 - Das App-Symbol kommt jetzt ohne silbernen Rand aus und wirkt in kleinen Größen klarer.
 - Schaltflächen wurden vereinheitlicht: Unten im Smartphone-Fenster teilen sie die Breite gleichmäßig, Hinzufügen-Schaltflächen unter Titeln zeigen ein Plus, und Löschen/Entfernen nutzt roten Text gefolgt von einer vollflächig roten Bestätigung.
+- Auf Tablets und PCs mit Touchscreen erscheinen Schaltflächen, die sonst nur per Maus sichtbar sind, nun bei Berührung – etwa zum Entfernen von Anhängen oder Öffnen und Verwerfen geänderter Dateien; Branches erhalten ein `⋯`-Menü.
 - Nachrichten aus einer anderen Sitzung oder von einem Bot zeigen jetzt Absender und Uhrzeit über einer umrandeten Blase; ein Klick auf den Namen öffnet diese Sitzung.
 
 ### Fehlerbehebungen
@@ -38,6 +39,10 @@ Dieses Update öffnet große Dateien und Videos sofort auf dem Smartphone, zeigt
 - Antworten von Antigravity schlugen fehl, wenn während seiner Arbeit eine Nachricht gesendet wurde.
 - Das Terminal einer Unterhaltung öffnete sich in einem anderen Ordner als ihrem Arbeitsordner.
 - Die Ansicht des PC-Browsers auf dem Smartphone wechselte von Video zu Standbildern oder zeigte die vorherige Seite an.
+- Auf dem Smartphone öffneten sich Dropdown- und Menüschaltflächen, sobald man auf ihnen zu scrollen begann; jetzt öffnen sie sich nur noch per Tippen (#717).
+- Auf dem Smartphone konnte beim Tippen auf eine Sitzung in der Liste die ausgeblendete Schaltfläche „Favoriten“ oder „Archivieren“ ausgelöst werden; beide erscheinen jetzt nur bei der ausgewählten Sitzung.
+- Auf Tablets und PCs mit Touchscreen lösten Berührungen ausgeblendete Schaltflächen aus, etwa zum Löschen eines Bildes in Studio oder zum Schließen eines anderen Tabs.
+- Auf dem Smartphone brach ein Tippen an beliebiger Stelle einer laufenden Studio-Aufgabe diese ab.
 - Einige Pläne fehlten in den Statistiken und manche Arbeiten wurden doppelt gezählt.
 - Beim Auswählen eines Agenten-Modells dehnten sich das Modellfeld und die geöffneten Menüs über das gesamte Fenster aus.
 - In „Sitzung abzweigen“ ließ sich das Modell weder sehen noch auswählen.

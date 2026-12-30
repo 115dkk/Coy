@@ -121,7 +121,6 @@
     "--mx-ease-standard": {"css":"ease-out","kind":"raw","value":"ease-out"},
     "--mx-flat-hover-contrast": {"css":"linear-gradient(#0000003d, #0000003d), #5c5c61","kind":"raw","value":"linear-gradient(#0000003d, #0000003d), #5c5c61"},
     "--mx-flat-press": {"css":"linear-gradient(#e0def421, #e0def421), #1f1d2e","kind":"raw","value":"linear-gradient(#e0def421, #e0def421), #1f1d2e"},
-    "--mx-flat-press-contrast": {"css":"linear-gradient(#0000003d, #0000003d),\n    linear-gradient(#0000003d, #0000003d), #5c5c61","kind":"raw","value":"linear-gradient(#0000003d, #0000003d),\n    linear-gradient(#0000003d, #0000003d), #5c5c61"},
     "--mx-floating": {"css":"0 8px 16px #0000004d, 0 4px 8px #0000004d,\n    0 0 0 1px #ffffff29, 0 -0.5px 0 #ffffff0f","kind":"raw","value":"0 8px 16px #0000004d, 0 4px 8px #0000004d,\n    0 0 0 1px #ffffff29, 0 -0.5px 0 #ffffff0f"},
     "--mx-focus": {"css":"#c4a7e7","kind":"color","value":[0.768627,0.654902,0.905882,1]},
     "--mx-font-body": {"css":"calc(15px * 1)","kind":"length","value":15},

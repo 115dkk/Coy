@@ -17,8 +17,8 @@ Cette mise à jour ouvre aussitôt les fichiers volumineux et les vidéos sur vo
 
 - Les fichiers sur votre téléphone s’ouvrent désormais quelle que soit leur taille. Les vidéos se lancent pendant le téléchargement et permettent de sauter à n’importe quel moment.
 - La vue du navigateur du PC sur votre téléphone est désormais plus nette et plus fluide.
-- Chaque page de Statistiques affiche désormais les 7 derniers jours, les 30 derniers jours ou les jours de votre choix, et Performances liste les modèles par niveau de raisonnement.
-- Dans Statistiques, le niveau recommandé de Meilleur compromis se base désormais toujours sur les 30 derniers jours quelle que soit la période, et ne s’affiche qu’en cas d’économie nette.
+- Chaque page de Statistiques propose désormais 7 jours, 30 jours ou des dates choisies (30 jours pour les abonnements, 7 pour les autres), et Performances liste les modèles par niveau de raisonnement.
+- Dans Statistiques, le niveau recommandé se base désormais toujours sur les 30 derniers jours quelle que soit la période, et ne s’affiche qu’en cas d’économie nette.
 - La Valeur des forfaits Claude dans Statistiques exclut désormais Fable et affiche le chiffre propre à Fable juste à côté.
 - Les commandes qui continuent de tourner, comme les serveurs, ne laissent plus une conversation affichée comme en cours. Seule une commande attendue par l’agent le fait.
 - Sous Windows, l’application ralentit désormais moins lorsque les builds ou les tests occupent tout le processeur.
@@ -28,6 +28,7 @@ Cette mise à jour ouvre aussitôt les fichiers volumineux et les vidéos sur vo
 - Le nettoyage des Worktrees supprime désormais ceux dont les modifications sont déjà dans la branche principale, et conserve tous ceux qui contiennent des fichiers introuvables ailleurs.
 - L’icône de l’application n’a plus de bordure argentée et reste désormais plus nette en petite taille.
 - Les boutons ont été harmonisés : au bas des fenêtres sur téléphone ils partagent la largeur, les boutons d’ajout sous un titre utilisent un plus, et Supprimer/Retirer utilisent un texte rouge puis une confirmation rouge plein.
+- Sur tablette et PC à écran tactile, les boutons visibles uniquement au survol apparaissent désormais au toucher, comme retirer une pièce jointe ou ouvrir et annuler un fichier modifié ; les branches disposent d’un menu `⋯`.
 - Les messages envoyés par une autre session ou un bot affichent désormais l’expéditeur et l’heure au-dessus d’une bulle encadrée ; cliquez sur le nom pour ouvrir cette session.
 
 ### Corrections de bugs
@@ -39,6 +40,10 @@ Cette mise à jour ouvre aussitôt les fichiers volumineux et les vidéos sur vo
 - Correction des réponses d’Antigravity qui échouaient lorsqu’un message était envoyé pendant son travail.
 - Correction du terminal d’une conversation qui s’ouvrait dans un autre dossier que son dossier de travail.
 - Correction de la vue du navigateur du PC sur votre téléphone qui passait de la vidéo à des images fixes ou affichait la page précédente.
+- Correction des menus déroulants et boutons de menu sur téléphone qui s’ouvraient en commençant à défiler dessus ; ils ne s’ouvrent désormais qu’au toucher (#717).
+- Correction d’un appui sur une session de la liste sur téléphone activant le bouton caché Favoris ou Archiver ; ces boutons ne s’affichent désormais que sur la session sélectionnée.
+- Correction des appuis sur tablette ou PC à écran tactile activant des boutons masqués, comme supprimer une image dans Studio ou fermer un autre onglet.
+- Correction d’un appui n’importe où sur la ligne d’une tâche Studio en cours sur téléphone qui l’annulait.
 - Correction de certains forfaits manquants dans Statistiques et de certains travaux comptés deux fois.
 - Correction du champ de modèle et des menus qu’il ouvre qui s’étiraient sur toute la fenêtre lors du choix du modèle d’un agent.
 - Correction du modèle qui ne s’affichait pas et ne pouvait pas être choisi dans Bifurquer la session.

@@ -612,8 +612,9 @@ pub struct Dreamina {
     /// A run is asked about as soon as it is submitted; off outside tests.
     asks_at_once: std::sync::atomic::AtomicBool,
     /// The empty nodes last listed on each canvas, and when: read once for all the runs that ask at a time.
-    listing_nodes: tokio::sync::Semaphore,
     empty_nodes: Mutex<HashMap<String, (mixdog_rt::time::Instant, HashSet<String>)>>,
+    /// The one permit to list them.
+    listing: tokio::sync::Semaphore,
 }
 
 /// One generation as the lane hands it over.
@@ -1257,8 +1258,8 @@ impl Dreamina {
             runs: tokio::sync::Semaphore::new(GATE_PERMITS as usize),
             followers: tokio::sync::Semaphore::new(FOLLOWERS),
             asks_at_once: std::sync::atomic::AtomicBool::new(false),
-            listing_nodes: tokio::sync::Semaphore::new(1),
             empty_nodes: Mutex::default(),
+            listing: tokio::sync::Semaphore::new(1),
         });
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             let this = dreamina.clone();
@@ -4131,7 +4132,7 @@ impl Dreamina {
     /// Whether `node` is listed as empty on its canvas. One listing taken after `began` answers for every run asked about
     /// within [`FOLLOW_PAUSE_FIRST`] of it; one that cannot be read, or misses the node, answers no.
     async fn is_empty_node(&self, project: &str, node: &str, began: mixdog_rt::time::Instant, cancel: &CancellationToken) -> bool {
-        let Ok(_permit) = self.listing_nodes.acquire().await else { return false };
+        let Ok(_listing) = self.listing.acquire().await else { return false };
         if let Some((read_at, nodes)) = held(&self.empty_nodes).get(project)
             && *read_at >= began
             && read_at.elapsed() < FOLLOW_PAUSE_FIRST

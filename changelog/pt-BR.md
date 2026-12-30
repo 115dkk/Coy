@@ -16,8 +16,8 @@ Esta atualização abre arquivos grandes e vídeos na hora no celular, permite v
 
 - Arquivos no celular agora abrem independentemente do tamanho. Vídeos reproduzem enquanto baixam e permitem pular para qualquer ponto.
 - A visualização do navegador do PC no celular foi ajustada para ficar mais nítida e se mover com mais suavidade.
-- Todas as páginas de Estatísticas agora exibem os últimos 7 dias, os últimos 30 dias ou os dias que você escolher, e Desempenho lista os modelos por nível de raciocínio.
-- Em Estatísticas, o nível recomendado em Ponto ideal agora usa sempre os últimos 30 dias qualquer que seja o período e só aparece quando economiza claramente o limite.
+- Todas as páginas de Estatísticas agora oferecem 7 dias, 30 dias ou datas escolhidas (30 dias em assinaturas, 7 nas demais), e Desempenho lista os modelos por nível de raciocínio.
+- Em Estatísticas, o nível recomendado agora usa sempre os últimos 30 dias qualquer que seja o período e só aparece quando economiza claramente o limite.
 - O Valor dos planos Claude em Estatísticas agora exclui o Fable e mostra o número próprio do Fable ao lado.
 - Comandos que continuam rodando, como servidores, não deixam mais uma conversa marcada como em andamento. Apenas um comando que o agente está aguardando faz isso.
 - No Windows, o aplicativo agora fica menos lento enquanto builds ou testes usam todo o processador.
@@ -27,6 +27,7 @@ Esta atualização abre arquivos grandes e vídeos na hora no celular, permite v
 - A limpeza de Worktrees agora remove as que já têm suas alterações na branch principal e mantém qualquer uma com arquivos que não existem em outro lugar.
 - O ícone do aplicativo foi ajustado para remover a borda prateada e ficar mais nítido em tamanhos pequenos.
 - Os botões foram padronizados: na parte inferior da janela no celular eles dividem a largura, os de adicionar sob um título usam um ícone de mais e Excluir/Remover usam texto vermelho e confirmação em vermelho sólido.
+- Em tablets e PCs com tela sensível ao toque, botões que só apareciam com o mouse agora surgem ao tocar, como remover anexos ou abrir e descartar arquivos alterados; branches têm um menu `⋯`.
 - Mensagens enviadas por outra sessão ou por um bot agora mostram remetente e horário sobre um balão contornado; toque no nome para abrir essa sessão.
 
 ### Correções de bugs
@@ -38,6 +39,10 @@ Esta atualização abre arquivos grandes e vídeos na hora no celular, permite v
 - Corrigidas as falhas nas respostas do Antigravity quando uma mensagem era enviada enquanto ele trabalhava.
 - Corrigido o terminal de uma conversa abrindo em uma pasta diferente da sua pasta de trabalho.
 - Corrigida a visualização do navegador do PC no celular trocando de vídeo para imagens estáticas ou mostrando a página anterior.
+- Corrigidos menus suspensos e botões de menu no celular abrindo ao começar a rolar sobre eles; agora eles só abrem com um toque (#717).
+- Corrigido tocar em uma sessão na lista no celular acionando o botão oculto de favoritos ou Arquivar; agora ambos aparecem apenas na sessão selecionada.
+- Corrigido o toque em tablets e PCs com tela sensível ao toque acionando botões ocultos, como excluir uma imagem no Studio ou fechar outra aba.
+- Corrigido tocar em qualquer parte da linha de uma tarefa em andamento do Studio no celular cancelando-a.
 - Corrigidos alguns planos ausentes em Estatísticas e alguns trabalhos contados duas vezes.
 - Corrigido o problema em que, ao escolher o modelo de um agente, o campo de modelo e os menus que ele abre se esticavam por toda a janela.
 - Corrigido o problema em que não era possível ver nem escolher o modelo em Ramificar sessão.

@@ -16,8 +16,8 @@ Bản cập nhật này giúp mở ngay các tệp và video lớn trên điện
 
 - Tệp trên điện thoại nay mở được bất kể dung lượng. Video phát ngay trong lúc đang tải và cho phép bạn tua tới bất kỳ đoạn nào.
 - Điều chỉnh màn hình trình duyệt máy tính trên điện thoại để hiển thị sắc nét hơn và chuyển động mượt hơn.
-- Mọi trang trong Thống kê nay đều hiển thị được 7 ngày qua, 30 ngày qua hoặc khoảng ngày bạn chọn, và mục Hiệu năng nay liệt kê các mô hình theo mức độ suy luận.
-- Trong Thống kê, mức đề xuất ở Điểm tối ưu nay luôn tính theo 30 ngày qua bất kể khoảng thời gian nào đang xem và chỉ hiện khi tiết kiệm hạn mức rõ rệt.
+- Mọi trang trong Thống kê nay đều chọn được 7 ngày, 30 ngày hoặc khoảng ngày tùy chọn (trang gói đăng ký mở ở 30 ngày, các trang khác ở 7 ngày), và Hiệu năng liệt kê mô hình theo mức độ suy luận.
+- Trong Thống kê, mức đề xuất nay luôn tính theo 30 ngày qua bất kể khoảng thời gian nào đang xem và chỉ hiện khi tiết kiệm hạn mức rõ rệt.
 - Trang Giá trị trong Thống kê nay tính giá trị các gói Claude tách riêng Fable và hiển thị số liệu riêng của Fable ngay bên cạnh.
 - Các lệnh vẫn tiếp tục chạy (như máy chủ) nay không còn khiến cuộc trò chuyện hiển thị là đang làm việc. Chỉ lệnh mà agent đang chờ mới hiển thị như vậy.
 - Trên Windows, ứng dụng nay ít bị chậm hơn khi các tác vụ dựng hoặc kiểm thử dùng hết bộ xử lý.
@@ -27,6 +27,7 @@ Bản cập nhật này giúp mở ngay các tệp và video lớn trên điện
 - Việc dọn dẹp worktree nay xóa các worktree có thay đổi đã nằm trong nhánh chính, và giữ lại những worktree có tệp không tồn tại ở nơi nào khác.
 - Biểu tượng ứng dụng nay bỏ viền bạc và hiển thị rõ nét hơn ở kích thước nhỏ.
 - Thống nhất các nút: nút dưới cửa sổ trên điện thoại chia đều chiều rộng, nút thêm dưới tiêu đề dùng dấu cộng, còn Xóa/Gỡ dùng chữ đỏ rồi nút đỏ đặc để xác nhận.
+- Trên máy tính bảng và máy tính màn hình cảm ứng, các nút vốn chỉ hiện khi di chuột (như gỡ tệp đính kèm, mở hoặc hủy thay đổi tệp) nay hiện khi chạm; các nhánh có menu `⋯`.
 - Tin nhắn gửi từ phiên khác hoặc bot nay hiển thị người gửi và thời gian phía trên khung bong bóng có viền; nhấn vào tên để mở phiên đó.
 
 ### Sửa lỗi
@@ -38,6 +39,10 @@ Bản cập nhật này giúp mở ngay các tệp và video lớn trên điện
 - Sửa lỗi câu trả lời của Antigravity bị thất bại khi bạn gửi tin nhắn trong lúc mô hình đang làm việc.
 - Sửa lỗi terminal của một cuộc trò chuyện mở ở thư mục khác thay vì thư mục làm việc của nó.
 - Sửa lỗi màn hình trình duyệt máy tính trên điện thoại chuyển từ video sang ảnh tĩnh hoặc hiển thị lại trang trước đó.
+- Sửa lỗi trên điện thoại, nút thả xuống hoặc nút menu tự mở khi bạn bắt đầu cuộn trên đó; nay chúng chỉ mở khi chạm (#717).
+- Sửa lỗi trên điện thoại, chạm vào một phiên trong danh sách nhấn nhầm nút Yêu thích hoặc Lưu trữ đang ẩn; hai nút này nay chỉ hiện trên phiên đang chọn.
+- Sửa lỗi trên máy tính bảng và máy tính màn hình cảm ứng, thao tác chạm nhấn trúng các nút đang ẩn như xóa ảnh trong Studio hoặc đóng thẻ khác.
+- Sửa lỗi trên điện thoại, chạm vào bất kỳ chỗ nào trên hàng của một tác vụ Studio đang chạy sẽ hủy tác vụ đó.
 - Sửa lỗi một số gói bị thiếu trong Thống kê và một số công việc bị tính hai lần.
 - Sửa lỗi khi chọn mô hình cho agent, ô chọn mô hình và các menu mở ra bị kéo giãn ra toàn bộ cửa sổ.
 - Sửa lỗi không thể xem hoặc chọn mô hình trong Tách phiên.

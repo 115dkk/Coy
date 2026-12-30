@@ -2299,7 +2299,7 @@ impl GraphCache {
                 std::collections::hash_map::Entry::Occupied(mut newer) => match &mut newer.get_mut().kind {
                     StagedKind::Graph { delta, .. } => entry.kind.owe(delta),
                     #[cfg(test)]
-                    StagedKind::Files { .. } | StagedKind::StrongGraph { .. } => {}
+                    StagedKind::StrongGraph { .. } | StagedKind::Files { .. } => {}
                 },
             }
         }

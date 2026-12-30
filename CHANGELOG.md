@@ -18,8 +18,8 @@ This update opens large files and videos right away on your phone, lets you view
 
 - Changed files on your phone to open whatever their size. Videos play while they download and let you skip to any point.
 - Adjusted the PC browser view on your phone to look sharper and move more smoothly.
-- Changed every page of Statistics to show the last 7 days, the last 30 days or the days you pick, and Performance to list models by reasoning effort.
-- Changed Sweet spot in Statistics to base its recommended effort on the last 30 days regardless of period, shown only when an effort clearly saves limit.
+- Changed Statistics to offer 7-day, 30-day, or custom periods (30 days for subscriptions, 7 for others) and Performance to list models by reasoning effort.
+- Changed recommended effort in Statistics to always use the last 30 days regardless of period, shown only when an effort clearly saves limit.
 - Changed the value of Claude plans in Statistics to leave out Fable and show Fable's own figure beside it.
 - Changed commands that keep running, such as servers, so they no longer leave a conversation shown as working. Only a command the agent waits for does.
 - Changed the app on Windows to slow down less while builds or tests take up the whole processor.
@@ -29,6 +29,7 @@ This update opens large files and videos right away on your phone, lets you view
 - Changed worktree cleanup to remove worktrees whose changes are already in the main branch, and to keep any with files found nowhere else.
 - Adjusted the app icon to drop the silver rim and look clearer at small sizes.
 - Adjusted buttons so phone bottom buttons share width evenly, list add buttons use a plus icon, and Delete/Remove use red text then a solid red confirmation.
+- Changed mouse-only buttons on tablets and touch-screen PCs to show on touch—removing attachments, opening or discarding changed files—with a `⋯` menu for branches.
 - Changed messages sent from another session or a bot to show the sender and time in an outlined bubble; tap the name to open that session.
 
 ### Bug fixes
@@ -40,6 +41,10 @@ This update opens large files and videos right away on your phone, lets you view
 - Fixed Antigravity replies failing when you sent a message while it was working.
 - Fixed a conversation's terminal opening in a folder other than its working folder.
 - Fixed the PC browser view on your phone switching from video to still images or showing the previous page.
+- Fixed dropdown and menu buttons on your phone opening when you start scrolling on them; they now open only on a tap (#717).
+- Fixed tapping a session in your phone's list pressing the hidden favorite or Archive button; those buttons now show on the selected session only.
+- Fixed a touch on a tablet or touch-screen PC pressing hidden buttons, such as deleting a picture in Studio or closing another tab.
+- Fixed tapping anywhere in a running Studio job's row on your phone cancelling it.
 - Fixed some plans missing from Statistics and some work being counted twice.
 - Fixed the model field and its menus stretching across the whole window when choosing an agent's model.
 - Fixed the model not being shown or selectable in Fork session.
