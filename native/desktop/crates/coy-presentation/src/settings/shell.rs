@@ -65,13 +65,16 @@ mod tests {
     const NEWER: &str = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
     const BUNDLED: &str = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
-    /// The one chosen, and each of the list with what stands below it.
-    fn shown(answer: Value) -> Option<(Option<String>, Vec<(String, String, String)>)> {
+    /// The id, the name and what stands below it.
+    type Row = (String, String, String);
+
+    /// The one chosen, and the list.
+    fn shown(answer: Value) -> Option<(Option<String>, Vec<Row>)> {
         let SettingKind::OneOf { chosen, options } = choice(&answer)?.kind else { panic!("nobody types a path") };
         Some((chosen, options.into_iter().map(|one| (one.id, one.title.text, one.under.map(|under| under.text).unwrap_or_default())).collect()))
     }
 
-    fn row(id: &str, title: &str, under: &str) -> (String, String, String) {
+    fn row(id: &str, title: &str, under: &str) -> Row {
         (id.into(), title.into(), under.into())
     }
 
