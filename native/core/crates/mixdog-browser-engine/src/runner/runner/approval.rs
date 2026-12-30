@@ -831,7 +831,8 @@ impl Inner {
         let question = shared::question(page, command).map_err(|reason| RunError::Failed(reason.into()))?;
         // A dialog can commit a change even though the command has no submit control to inspect.
         let confirm = question.as_ref().map(|_| ActionPolicy::new("handle_dialog", "", true, crate::actions::registry::is_action));
-        let Some(mut asked) = plan(confirm.as_ref().unwrap_or(&self.ports.approval_policy), &approval)? else {
+        let policy = confirm.as_ref().unwrap_or(&self.ports.approval_policy);
+        let Some(mut asked) = plan(policy, &approval)? else {
             if is_sequence {
                 apply_recovered_sequence_refs(command, recovery.as_deref());
             }
@@ -849,7 +850,7 @@ impl Inner {
                     field.masked |= secret(&field.value);
                 }
             }
-            asked = plan(&self.ports.approval_policy, &approval)?.unwrap_or(asked);
+            asked = plan(policy, &approval)?.unwrap_or(asked);
         }
         let grounding = page.and_then(|page| page.visual_grounding());
 
@@ -907,7 +908,7 @@ impl Inner {
             apply_recovered_sequence_refs(command, recovery.as_deref());
         }
         if approval.attended_chat {
-            let confirms = |step: &StepFacts| self.ports.approval_policy.confirms_action(&step.action);
+            let confirms = |step: &StepFacts| policy.confirms_action(&step.action);
             let mut deferred = false;
             if is_sequence {
                 for (idx, step) in approval.steps.iter_mut().enumerate() {
@@ -922,7 +923,7 @@ impl Inner {
                 deferred = true;
             }
             if deferred {
-                let Some(left) = plan(&self.ports.approval_policy, &approval)? else { return Ok(None) };
+                let Some(left) = plan(policy, &approval)? else { return Ok(None) };
                 asked = left;
             }
         }
@@ -933,7 +934,7 @@ impl Inner {
         let (card_approval, card_plan, mut card_bound_targets, card_bound_keys, mut card_payment_targets) = if split_sequence {
             let mut sliced = approval.clone();
             sliced.steps.truncate(cover_end + 1);
-            let sliced_plan = plan(&self.ports.approval_policy, &sliced)?.unwrap_or(asked);
+            let sliced_plan = plan(policy, &sliced)?.unwrap_or(asked);
             let mut targets_kept = Vec::new();
             let mut keys_kept = Vec::new();
             for ((target, key), step_idx) in bound.targets.into_iter().zip(bound.element_keys).zip(bound.step_indices) {
