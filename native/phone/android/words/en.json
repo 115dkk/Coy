@@ -264,8 +264,8 @@
   "pair_where": "In Coy on your computer, open Settings › Phone and start connecting. Then point the camera at the code on its screen.",
   "pc_restart": "Restart",
   "pc_restart_commands": {
-    "one": "{{count}} background command is running and will be stopped.",
-    "other": "{{count}} background commands are running and will be stopped."
+    "one": "{{count}} command is running and will be stopped.",
+    "other": "{{count}} commands are running and will be stopped."
   },
   "pc_restart_now": "Restart now",
   "pc_restart_tasks": {
@@ -289,9 +289,9 @@
   "pc_update_unreachable": "The computer cannot reach GitHub.",
   "pc_update_version": "New version {{version}} for {{computer}}",
   "pc_update_wait_answer": "An agent waits for your answer. The restart comes when that task is done.",
-  "pc_update_wait_commands": "The restart comes when the background commands have ended.",
+  "pc_update_wait_commands": "The restart comes when the running commands have ended.",
   "pc_update_wait_core": "The restart comes in a moment.",
-  "pc_update_wait_files": "A file on the computer is not saved. The restart comes once it is.",
+  "pc_update_wait_files": "Something on the computer is not saved. The restart comes once it is saved or closed.",
   "pc_update_wait_keys": "The restart comes when nobody types at the computer.",
   "pc_update_wait_tasks": "The restart comes when the running tasks are done.",
   "phone_key": "This phone’s connection key can’t be used",

@@ -1541,9 +1541,9 @@
     <string name="password">Password</string>
     <string name="pc_restart">Riavvia</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">Verrà interrotto %1$d comando in esecuzione in background.</item>
-        <item quantity="many">Verranno interrotti %1$d di comandi in esecuzione in background.</item>
-        <item quantity="other">Verranno interrotti %1$d comandi in esecuzione in background.</item>
+        <item quantity="one">Verrà interrotto %1$d comando in esecuzione.</item>
+        <item quantity="many">Verranno interrotti %1$d di comandi in esecuzione.</item>
+        <item quantity="other">Verranno interrotti %1$d comandi in esecuzione.</item>
     </plurals>
     <string name="pc_restart_now">Riavvia ora</string>
     <plurals name="pc_restart_tasks">
@@ -1568,9 +1568,9 @@
     <string name="pc_update_unreachable">Il computer non riesce a connettersi a GitHub.</string>
     <string name="pc_update_version">Nuova versione %1$s per %2$s</string>
     <string name="pc_update_wait_answer">Un agente aspetta la tua risposta. Coy si riavvierà al termine di questa attività.</string>
-    <string name="pc_update_wait_commands">Coy si riavvierà al termine dei comandi in background.</string>
+    <string name="pc_update_wait_commands">Coy si riavvierà al termine dei comandi in esecuzione.</string>
     <string name="pc_update_wait_core">Coy si riavvierà tra poco.</string>
-    <string name="pc_update_wait_files">Sul computer c’è un file non salvato. Coy si riavvierà non appena verrà salvato.</string>
+    <string name="pc_update_wait_files">Sul computer ci sono contenuti non salvati. Coy si riavvierà non appena verranno salvati o chiusi.</string>
     <string name="pc_update_wait_keys">Coy si riavvierà quando nessuno starà più scrivendo al computer.</string>
     <string name="pc_update_wait_tasks">Coy si riavvierà al termine delle attività in corso.</string>
     <string name="permission_request">Richiesta di autorizzazione</string>

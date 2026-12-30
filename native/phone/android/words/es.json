@@ -271,9 +271,9 @@
   "pair_where": "En el equipo, abre Configuración › Teléfono en Coy e inicia la conexión. Apunta la cámara al código que aparece en la pantalla.",
   "pc_restart": "Reiniciar",
   "pc_restart_commands": {
-    "one": "Se detendrá {{count}} comando que se está ejecutando en segundo plano.",
-    "many": "Se detendrán {{count}} de comandos que se están ejecutando en segundo plano.",
-    "other": "Se detendrán {{count}} comandos que se están ejecutando en segundo plano."
+    "one": "Se detendrá {{count}} comando en ejecución.",
+    "many": "Se detendrán {{count}} de comandos en ejecución.",
+    "other": "Se detendrán {{count}} comandos en ejecución."
   },
   "pc_restart_now": "Reiniciar ahora",
   "pc_restart_tasks": {
@@ -298,9 +298,9 @@
   "pc_update_unreachable": "El equipo no puede conectarse a GitHub.",
   "pc_update_version": "Nueva versión {{version}} para {{computer}}",
   "pc_update_wait_answer": "Un agente espera tu respuesta. Coy se reiniciará cuando termine esa tarea.",
-  "pc_update_wait_commands": "Coy se reiniciará cuando terminen los comandos en segundo plano.",
+  "pc_update_wait_commands": "Coy se reiniciará cuando terminen los comandos en ejecución.",
   "pc_update_wait_core": "Coy se reiniciará en un momento.",
-  "pc_update_wait_files": "Hay un archivo sin guardar en el equipo. Coy se reiniciará cuando se guarde.",
+  "pc_update_wait_files": "Hay contenido sin guardar en el equipo. Coy se reiniciará cuando se guarde o se cierre.",
   "pc_update_wait_keys": "Coy se reiniciará cuando ya nadie esté escribiendo en el equipo.",
   "pc_update_wait_tasks": "Coy se reiniciará cuando terminen las tareas en curso.",
   "phone_key": "No se puede usar la clave de conexión de este teléfono",

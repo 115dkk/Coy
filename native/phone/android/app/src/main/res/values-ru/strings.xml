@@ -1583,10 +1583,10 @@
     <string name="password">Пароль</string>
     <string name="pc_restart">Перезапустить</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">Будет прервана %1$d запущенная фоновая команда.</item>
-        <item quantity="few">Будут прерваны %1$d запущенные фоновые команды.</item>
-        <item quantity="many">Будет прервано %1$d запущенных фоновых команд.</item>
-        <item quantity="other">Будет прервано %1$d запущенной фоновой команды.</item>
+        <item quantity="one">Будет прервана %1$d запущенная команда.</item>
+        <item quantity="few">Будут прерваны %1$d запущенные команды.</item>
+        <item quantity="many">Будет прервано %1$d запущенных команд.</item>
+        <item quantity="other">Будет прервано %1$d запущенной команды.</item>
     </plurals>
     <string name="pc_restart_now">Перезапустить сейчас</string>
     <plurals name="pc_restart_tasks">
@@ -1612,9 +1612,9 @@
     <string name="pc_update_unreachable">Компьютер не может подключиться к GitHub.</string>
     <string name="pc_update_version">Новая версия %1$s для компьютера «%2$s»</string>
     <string name="pc_update_wait_answer">Агент ждёт вашего ответа. Coy перезапустится, когда завершится эта задача.</string>
-    <string name="pc_update_wait_commands">Coy перезапустится, когда завершатся фоновые команды.</string>
+    <string name="pc_update_wait_commands">Coy перезапустится, когда завершатся запущенные команды.</string>
     <string name="pc_update_wait_core">Coy скоро перезапустится.</string>
-    <string name="pc_update_wait_files">На компьютере есть несохранённый файл. Coy перезапустится, когда файл будет сохранён.</string>
+    <string name="pc_update_wait_files">На компьютере есть несохранённые данные. Coy перезапустится, когда они будут сохранены или закрыты.</string>
     <string name="pc_update_wait_keys">Coy перезапустится, когда на компьютере закончат вводить текст.</string>
     <string name="pc_update_wait_tasks">Coy перезапустится, когда выполнятся текущие задачи.</string>
     <string name="permission_request">Запрос разрешения</string>

@@ -257,7 +257,7 @@
   "pair_where": "Trong Coy trên máy tính, mở Cài đặt › Điện thoại và bắt đầu kết nối. Sau đó, hướng camera vào mã trên màn hình.",
   "pc_restart": "Khởi động lại",
   "pc_restart_commands": {
-    "other": "{{count}} lệnh đang chạy nền sẽ dừng."
+    "other": "{{count}} lệnh đang chạy sẽ dừng."
   },
   "pc_restart_now": "Khởi động lại ngay",
   "pc_restart_tasks": {
@@ -280,9 +280,9 @@
   "pc_update_unreachable": "Máy tính không kết nối được với GitHub.",
   "pc_update_version": "Phiên bản mới {{version}} cho {{computer}}",
   "pc_update_wait_answer": "Một agent đang chờ bạn trả lời. Coy sẽ khởi động lại khi tác vụ đó hoàn tất.",
-  "pc_update_wait_commands": "Coy sẽ khởi động lại khi các lệnh chạy nền kết thúc.",
+  "pc_update_wait_commands": "Coy sẽ khởi động lại khi các lệnh đang chạy kết thúc.",
   "pc_update_wait_core": "Coy sẽ khởi động lại trong giây lát.",
-  "pc_update_wait_files": "Có một tệp chưa được lưu trên máy tính. Coy sẽ khởi động lại khi tệp đó được lưu.",
+  "pc_update_wait_files": "Có nội dung chưa được lưu trên máy tính. Coy sẽ khởi động lại khi nội dung đó được lưu hoặc đóng.",
   "pc_update_wait_keys": "Coy sẽ khởi động lại khi không còn ai gõ phím trên máy tính.",
   "pc_update_wait_tasks": "Coy sẽ khởi động lại khi các tác vụ đang chạy hoàn tất.",
   "phone_key": "Không thể dùng khóa kết nối của điện thoại này",

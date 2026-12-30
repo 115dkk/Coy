@@ -1457,7 +1457,7 @@
     <string name="password">密碼</string>
     <string name="pc_restart">重新啟動</string>
     <plurals name="pc_restart_commands">
-        <item quantity="other">%1$d 個正在背景執行的命令將會中止。</item>
+        <item quantity="other">%1$d 個執行中的命令將會中止。</item>
     </plurals>
     <string name="pc_restart_now">立即重新啟動</string>
     <plurals name="pc_restart_tasks">
@@ -1480,9 +1480,9 @@
     <string name="pc_update_unreachable">電腦無法連上 GitHub。</string>
     <string name="pc_update_version">適用於 %2$s 的新版本 %1$s</string>
     <string name="pc_update_wait_answer">代理正在等你回答。這項任務結束後，Coy 會重新啟動。</string>
-    <string name="pc_update_wait_commands">背景命令結束後，Coy 會重新啟動。</string>
+    <string name="pc_update_wait_commands">執行中的命令結束後，Coy 會重新啟動。</string>
     <string name="pc_update_wait_core">Coy 即將重新啟動。</string>
-    <string name="pc_update_wait_files">電腦上有檔案尚未儲存。儲存後，Coy 會重新啟動。</string>
+    <string name="pc_update_wait_files">電腦上有內容尚未儲存。儲存或關閉後，Coy 會重新啟動。</string>
     <string name="pc_update_wait_keys">在電腦上輸入完畢後，Coy 會重新啟動。</string>
     <string name="pc_update_wait_tasks">執行中的任務完成後，Coy 會重新啟動。</string>
     <string name="permission_request">權限請求</string>

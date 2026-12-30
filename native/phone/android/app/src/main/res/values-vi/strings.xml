@@ -1457,7 +1457,7 @@
     <string name="password">Mật khẩu</string>
     <string name="pc_restart">Khởi động lại</string>
     <plurals name="pc_restart_commands">
-        <item quantity="other">%1$d lệnh đang chạy nền sẽ dừng.</item>
+        <item quantity="other">%1$d lệnh đang chạy sẽ dừng.</item>
     </plurals>
     <string name="pc_restart_now">Khởi động lại ngay</string>
     <plurals name="pc_restart_tasks">
@@ -1480,9 +1480,9 @@
     <string name="pc_update_unreachable">Máy tính không kết nối được với GitHub.</string>
     <string name="pc_update_version">Phiên bản mới %1$s cho %2$s</string>
     <string name="pc_update_wait_answer">Một agent đang chờ bạn trả lời. Coy sẽ khởi động lại khi tác vụ đó hoàn tất.</string>
-    <string name="pc_update_wait_commands">Coy sẽ khởi động lại khi các lệnh chạy nền kết thúc.</string>
+    <string name="pc_update_wait_commands">Coy sẽ khởi động lại khi các lệnh đang chạy kết thúc.</string>
     <string name="pc_update_wait_core">Coy sẽ khởi động lại trong giây lát.</string>
-    <string name="pc_update_wait_files">Có một tệp chưa được lưu trên máy tính. Coy sẽ khởi động lại khi tệp đó được lưu.</string>
+    <string name="pc_update_wait_files">Có nội dung chưa được lưu trên máy tính. Coy sẽ khởi động lại khi nội dung đó được lưu hoặc đóng.</string>
     <string name="pc_update_wait_keys">Coy sẽ khởi động lại khi không còn ai gõ phím trên máy tính.</string>
     <string name="pc_update_wait_tasks">Coy sẽ khởi động lại khi các tác vụ đang chạy hoàn tất.</string>
     <string name="permission_request">Yêu cầu quyền</string>

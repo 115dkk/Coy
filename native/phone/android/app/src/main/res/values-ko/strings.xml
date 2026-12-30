@@ -1457,7 +1457,7 @@
     <string name="password">비밀번호</string>
     <string name="pc_restart">다시 시작</string>
     <plurals name="pc_restart_commands">
-        <item quantity="other">실행 중인 백그라운드 명령어 %1$d개가 중단됩니다.</item>
+        <item quantity="other">실행 중인 명령어 %1$d개가 중단됩니다.</item>
     </plurals>
     <string name="pc_restart_now">지금 다시 시작</string>
     <plurals name="pc_restart_tasks">
@@ -1480,9 +1480,9 @@
     <string name="pc_update_unreachable">컴퓨터에서 GitHub에 연결할 수 없습니다.</string>
     <string name="pc_update_version">%2$s의 새 버전 %1$s</string>
     <string name="pc_update_wait_answer">에이전트가 답변을 기다리고 있습니다. 답변한 작업이 끝나면 다시 시작됩니다.</string>
-    <string name="pc_update_wait_commands">백그라운드 명령어가 끝나면 다시 시작됩니다.</string>
+    <string name="pc_update_wait_commands">실행 중인 명령어가 끝나면 다시 시작됩니다.</string>
     <string name="pc_update_wait_core">곧 다시 시작됩니다.</string>
-    <string name="pc_update_wait_files">컴퓨터에 저장하지 않은 파일이 있습니다. 저장하면 다시 시작됩니다.</string>
+    <string name="pc_update_wait_files">컴퓨터에 저장하지 않은 내용이 있습니다. 저장하거나 닫으면 다시 시작됩니다.</string>
     <string name="pc_update_wait_keys">컴퓨터에서 입력이 끝나면 다시 시작됩니다.</string>
     <string name="pc_update_wait_tasks">실행 중인 작업이 끝나면 다시 시작됩니다.</string>
     <string name="permission_request">권한 요청</string>

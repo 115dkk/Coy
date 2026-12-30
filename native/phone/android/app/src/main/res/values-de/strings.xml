@@ -1499,8 +1499,8 @@
     <string name="password">Passwort</string>
     <string name="pc_restart">Neu starten</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">%1$d laufender Hintergrundbefehl wird abgebrochen.</item>
-        <item quantity="other">%1$d laufende Hintergrundbefehle werden abgebrochen.</item>
+        <item quantity="one">%1$d laufender Befehl wird abgebrochen.</item>
+        <item quantity="other">%1$d laufende Befehle werden abgebrochen.</item>
     </plurals>
     <string name="pc_restart_now">Jetzt neu starten</string>
     <plurals name="pc_restart_tasks">
@@ -1524,9 +1524,9 @@
     <string name="pc_update_unreachable">Der Computer kann GitHub nicht erreichen.</string>
     <string name="pc_update_version">Neue Version %1$s für %2$s</string>
     <string name="pc_update_wait_answer">Ein Agent wartet auf Ihre Antwort. Coy startet neu, sobald diese Aufgabe erledigt ist.</string>
-    <string name="pc_update_wait_commands">Coy startet neu, sobald die Befehle im Hintergrund beendet sind.</string>
+    <string name="pc_update_wait_commands">Coy startet neu, sobald die laufenden Befehle beendet sind.</string>
     <string name="pc_update_wait_core">Coy startet gleich neu.</string>
-    <string name="pc_update_wait_files">Auf dem Computer ist eine Datei noch nicht gespeichert. Sobald sie gespeichert ist, startet Coy neu.</string>
+    <string name="pc_update_wait_files">Auf dem Computer ist noch etwas nicht gespeichert. Sobald es gespeichert oder geschlossen ist, startet Coy neu.</string>
     <string name="pc_update_wait_keys">Coy startet neu, sobald niemand mehr am Computer tippt.</string>
     <string name="pc_update_wait_tasks">Coy startet neu, sobald die laufenden Aufgaben erledigt sind.</string>
     <string name="permission_request">Berechtigungsanfrage</string>

@@ -179,7 +179,7 @@ internal fun HomeRoute(app: CoyApp, places: Places, wide: Boolean, next: NextTas
         passing.questions,
         passing.traffic,
         archived,
-        newer = update.offer != null || computers.any { it.there && it.update?.news != null },
+        newer = update.offer != null || computers.any { it.there && it.untoldSince == null && it.update?.news != null },
         renewed = renewed,
     )
 }

@@ -150,7 +150,7 @@ internal fun ComputerUpdateCard(updating: ComputerUpdating, act: (Act) -> Unit, 
 /** What happens next, or what it waits for. */
 @Composable
 private fun said(update: ComputerUpdate): String? = when (update.stand) {
-    Stand.Offered -> text(if (update.tasks > 0) R.string.pc_update_how_tasks else R.string.pc_update_how)
+    Stand.Offered -> text(if (update.tasks > 0 || update.commands > 0) R.string.pc_update_how_tasks else R.string.pc_update_how)
     Stand.Downloading -> text(R.string.pc_update_percent, "${update.percent ?: 0}")
     Stand.Ready -> text(if (update.restarts) update.waitsFor.words else R.string.pc_update_ready)
     Stand.NeedsRights -> text(R.string.pc_update_rights)

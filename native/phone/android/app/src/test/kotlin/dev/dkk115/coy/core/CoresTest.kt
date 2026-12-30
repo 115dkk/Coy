@@ -10,6 +10,9 @@ import dev.dkk115.coy.core.FakeCore.Companion.row
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
 import dev.dkk115.coy.core.FakeCore.Companion.session
 import dev.dkk115.coy.core.FakeCore.Companion.state
+import dev.dkk115.coy.model.ComputerUpdate as ModelComputerUpdate
+import dev.dkk115.coy.model.ComputerUpdate.Act
+import dev.dkk115.coy.model.ComputerUpdate.Stand
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
@@ -20,6 +23,8 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Trouble
+import kotlin.coroutines.CoroutineContext
+import kotlin.random.Random
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,8 +40,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.coroutines.CoroutineContext
-import kotlin.random.Random
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoresTest {
@@ -183,6 +186,34 @@ class CoresTest {
         runCurrent()
         core.online()
         assertTrue(cores.computers.value.single().there)
+    }
+
+    @Test
+    fun `what a computer said of its versions stands while it starts again`() = runTest {
+        val cores = home()
+        fun computer() = cores.computers.value.single()
+        core.online()
+        assertEquals(null to null, computer().update to computer().untoldSince)
+        val ready =
+            ComputerUpdate("1.0.0", UpdateStand.READY, "1.1.0", null, true, null, 0u, 0u, 900, null, listOf(UpdateAct.STOP, UpdateAct.RESTART_NOW))
+        core.online(update = ready)
+        val shown = ModelComputerUpdate("1.0.0", Stand.Ready, "1.1.0", restarts = true, checkedAt = 900, acts = setOf(Act.Stop, Act.RestartNow))
+        assertEquals(shown to null, computer().update to computer().untoldSince)
+        // The Coy there ends before the core does, and the new core is there before the new Coy.
+        clock = 5_000
+        core.online()
+        assertEquals(shown to 5_000L, computer().update to computer().untoldSince)
+        clock = 7_000
+        core.away()
+        core.online()
+        assertEquals(shown to 5_000L, computer().update to computer().untoldSince)
+        core.online(update = ready.copy(running = "1.1.0", stand = UpdateStand.NEWEST, version = null, restarts = false, acts = listOf(UpdateAct.CHECK)))
+        assertEquals("1.1.0", computer().update?.running)
+        assertNull(computer().untoldSince)
+        for (act in Act.entries) cores.updateComputer("home", act)
+        assertEquals(UpdateAct.entries.map { "update $it" }, core.asked.takeLast(5))
+        cores.setCacheKeep(a, false)
+        assertEquals("cache a false", core.asked.last())
     }
 
     @Test

@@ -1541,9 +1541,9 @@
     <string name="password">Mot de passe</string>
     <string name="pc_restart">Redémarrer</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">%1$d commande en cours d’exécution en arrière-plan sera interrompue.</item>
-        <item quantity="many">%1$d de commandes en cours d’exécution en arrière-plan seront interrompues.</item>
-        <item quantity="other">%1$d commandes en cours d’exécution en arrière-plan seront interrompues.</item>
+        <item quantity="one">%1$d commande en cours d’exécution sera interrompue.</item>
+        <item quantity="many">%1$d de commandes en cours d’exécution seront interrompues.</item>
+        <item quantity="other">%1$d commandes en cours d’exécution seront interrompues.</item>
     </plurals>
     <string name="pc_restart_now">Redémarrer maintenant</string>
     <plurals name="pc_restart_tasks">
@@ -1568,9 +1568,9 @@
     <string name="pc_update_unreachable">L’ordinateur ne parvient pas à se connecter à GitHub.</string>
     <string name="pc_update_version">Nouvelle version %1$s pour %2$s</string>
     <string name="pc_update_wait_answer">Un agent attend votre réponse. Coy redémarrera dès que cette tâche sera terminée.</string>
-    <string name="pc_update_wait_commands">Coy redémarrera dès que les commandes en arrière-plan seront terminées.</string>
+    <string name="pc_update_wait_commands">Coy redémarrera dès que les commandes en cours seront terminées.</string>
     <string name="pc_update_wait_core">Coy redémarrera dans un instant.</string>
-    <string name="pc_update_wait_files">Un fichier reste à enregistrer sur l’ordinateur. Coy redémarrera dès qu’il sera enregistré.</string>
+    <string name="pc_update_wait_files">Du contenu reste à enregistrer sur l’ordinateur. Coy redémarrera dès qu’il sera enregistré ou fermé.</string>
     <string name="pc_update_wait_keys">Coy redémarrera dès que plus personne ne tapera au clavier de l’ordinateur.</string>
     <string name="pc_update_wait_tasks">Coy redémarrera dès que les tâches en cours seront terminées.</string>
     <string name="permission_request">Demande d\'autorisation</string>

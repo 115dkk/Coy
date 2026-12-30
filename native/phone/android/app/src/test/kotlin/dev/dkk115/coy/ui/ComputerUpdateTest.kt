@@ -88,7 +88,7 @@ class ComputerUpdateTest {
             ),
         )
         press("Restart now")
-        assertTrue(there("2 tasks are running and will be stopped. 1 background command is running and will be stopped."))
+        assertTrue(there("2 tasks are running and will be stopped. 1 command is running and will be stopped."))
         press("Cancel")
         assertEquals(emptyList<Act>(), acts)
         press("Restart now")

@@ -264,8 +264,8 @@
   "pair_where": "Öffnen Sie in Coy auf dem Computer „Einstellungen“ › „Smartphone“ und starten Sie die Verbindung. Richten Sie dann die Kamera auf den angezeigten Code.",
   "pc_restart": "Neu starten",
   "pc_restart_commands": {
-    "one": "{{count}} laufender Hintergrundbefehl wird abgebrochen.",
-    "other": "{{count}} laufende Hintergrundbefehle werden abgebrochen."
+    "one": "{{count}} laufender Befehl wird abgebrochen.",
+    "other": "{{count}} laufende Befehle werden abgebrochen."
   },
   "pc_restart_now": "Jetzt neu starten",
   "pc_restart_tasks": {
@@ -289,9 +289,9 @@
   "pc_update_unreachable": "Der Computer kann GitHub nicht erreichen.",
   "pc_update_version": "Neue Version {{version}} für {{computer}}",
   "pc_update_wait_answer": "Ein Agent wartet auf Ihre Antwort. Coy startet neu, sobald diese Aufgabe erledigt ist.",
-  "pc_update_wait_commands": "Coy startet neu, sobald die Befehle im Hintergrund beendet sind.",
+  "pc_update_wait_commands": "Coy startet neu, sobald die laufenden Befehle beendet sind.",
   "pc_update_wait_core": "Coy startet gleich neu.",
-  "pc_update_wait_files": "Auf dem Computer ist eine Datei noch nicht gespeichert. Sobald sie gespeichert ist, startet Coy neu.",
+  "pc_update_wait_files": "Auf dem Computer ist noch etwas nicht gespeichert. Sobald es gespeichert oder geschlossen ist, startet Coy neu.",
   "pc_update_wait_keys": "Coy startet neu, sobald niemand mehr am Computer tippt.",
   "pc_update_wait_tasks": "Coy startet neu, sobald die laufenden Aufgaben erledigt sind.",
   "phone_key": "Der Verbindungsschlüssel dieses Smartphones ist nicht verfügbar",

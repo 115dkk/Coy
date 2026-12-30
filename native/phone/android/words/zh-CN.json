@@ -257,7 +257,7 @@
   "pair_where": "请在电脑上的 Coy 中打开“设置” › “手机”，开始连接，然后将摄像头对准屏幕上的二维码。",
   "pc_restart": "重新启动",
   "pc_restart_commands": {
-    "other": "{{count}} 个正在后台运行的命令将中止。"
+    "other": "{{count}} 个正在运行的命令将中止。"
   },
   "pc_restart_now": "立即重新启动",
   "pc_restart_tasks": {
@@ -280,9 +280,9 @@
   "pc_update_unreachable": "电脑无法连接到 GitHub。",
   "pc_update_version": "适用于 {{computer}} 的新版本 {{version}}",
   "pc_update_wait_answer": "代理正在等你回答。这项任务结束后，Coy 会重新启动。",
-  "pc_update_wait_commands": "后台命令结束后，Coy 会重新启动。",
+  "pc_update_wait_commands": "正在运行的命令结束后，Coy 会重新启动。",
   "pc_update_wait_core": "Coy 即将重新启动。",
-  "pc_update_wait_files": "电脑上有文件尚未保存。保存后，Coy 会重新启动。",
+  "pc_update_wait_files": "电脑上有内容尚未保存。保存或关闭后，Coy 会重新启动。",
   "pc_update_wait_keys": "在电脑上输入完毕后，Coy 会重新启动。",
   "pc_update_wait_tasks": "正在运行的任务完成后，Coy 会重新启动。",
   "phone_key": "无法使用此手机的连接密钥",

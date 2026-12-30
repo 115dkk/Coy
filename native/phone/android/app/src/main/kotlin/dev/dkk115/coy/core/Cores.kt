@@ -516,7 +516,7 @@ class Cores(
                     mirror.take(update.state)
                     // The library would go on trying, with a key that is not there.
                     if ((mirror.link as? Link.Ended)?.why == End.KeyGone) scope.launch { giveUp(one, generation) }
-                    val online = update.state as? LinkState.Online
+                    val told = (update.state as? LinkState.Online)?.core?.computerUpdate?.toModel()
                     change(id) {
                         val left = link is Link.Online && mirror.link !is Link.Online
                         copy(
@@ -531,8 +531,9 @@ class Cores(
                                 } else {
                                     lastThere
                                 },
-                            // What it said before it went still stands, until it says something else or nothing.
-                            update = if (online == null) this.update else online.core.computerUpdate?.toModel(),
+                            // What it said last still stands: the Coy there may be starting again, with the core or before it.
+                            update = told ?: this.update,
+                            untoldSince = if (told != null || this.update == null) null else untoldSince ?: now(),
                         )
                     }
                 }

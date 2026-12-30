@@ -271,9 +271,9 @@
   "pair_where": "In Coy sul computer, apri Impostazioni › Telefono e avvia la connessione. Poi inquadra il codice sullo schermo con la fotocamera.",
   "pc_restart": "Riavvia",
   "pc_restart_commands": {
-    "one": "Verrà interrotto {{count}} comando in esecuzione in background.",
-    "many": "Verranno interrotti {{count}} di comandi in esecuzione in background.",
-    "other": "Verranno interrotti {{count}} comandi in esecuzione in background."
+    "one": "Verrà interrotto {{count}} comando in esecuzione.",
+    "many": "Verranno interrotti {{count}} di comandi in esecuzione.",
+    "other": "Verranno interrotti {{count}} comandi in esecuzione."
   },
   "pc_restart_now": "Riavvia ora",
   "pc_restart_tasks": {
@@ -298,9 +298,9 @@
   "pc_update_unreachable": "Il computer non riesce a connettersi a GitHub.",
   "pc_update_version": "Nuova versione {{version}} per {{computer}}",
   "pc_update_wait_answer": "Un agente aspetta la tua risposta. Coy si riavvierà al termine di questa attività.",
-  "pc_update_wait_commands": "Coy si riavvierà al termine dei comandi in background.",
+  "pc_update_wait_commands": "Coy si riavvierà al termine dei comandi in esecuzione.",
   "pc_update_wait_core": "Coy si riavvierà tra poco.",
-  "pc_update_wait_files": "Sul computer c’è un file non salvato. Coy si riavvierà non appena verrà salvato.",
+  "pc_update_wait_files": "Sul computer ci sono contenuti non salvati. Coy si riavvierà non appena verranno salvati o chiusi.",
   "pc_update_wait_keys": "Coy si riavvierà quando nessuno starà più scrivendo al computer.",
   "pc_update_wait_tasks": "Coy si riavvierà al termine delle attività in corso.",
   "phone_key": "Impossibile usare la chiave di connessione del telefono",

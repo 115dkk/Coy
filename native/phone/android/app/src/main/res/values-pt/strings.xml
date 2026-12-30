@@ -1541,9 +1541,9 @@
     <string name="password">Senha</string>
     <string name="pc_restart">Reiniciar</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">%1$d comando em execução em segundo plano será interrompido.</item>
-        <item quantity="many">%1$d de comandos em execução em segundo plano serão interrompidos.</item>
-        <item quantity="other">%1$d comandos em execução em segundo plano serão interrompidos.</item>
+        <item quantity="one">%1$d comando em execução será interrompido.</item>
+        <item quantity="many">%1$d de comandos em execução serão interrompidos.</item>
+        <item quantity="other">%1$d comandos em execução serão interrompidos.</item>
     </plurals>
     <string name="pc_restart_now">Reiniciar agora</string>
     <plurals name="pc_restart_tasks">
@@ -1568,9 +1568,9 @@
     <string name="pc_update_unreachable">O computador não consegue acessar o GitHub.</string>
     <string name="pc_update_version">Nova versão %1$s para %2$s</string>
     <string name="pc_update_wait_answer">Um agente está aguardando sua resposta. O Coy será reiniciado quando essa tarefa terminar.</string>
-    <string name="pc_update_wait_commands">O Coy será reiniciado quando os comandos em segundo plano terminarem.</string>
+    <string name="pc_update_wait_commands">O Coy será reiniciado quando os comandos em execução terminarem.</string>
     <string name="pc_update_wait_core">O Coy será reiniciado em instantes.</string>
-    <string name="pc_update_wait_files">Há um arquivo não salvo no computador. O Coy será reiniciado assim que o arquivo for salvo.</string>
+    <string name="pc_update_wait_files">Há conteúdo não salvo no computador. O Coy será reiniciado assim que ele for salvo ou fechado.</string>
     <string name="pc_update_wait_keys">O Coy será reiniciado quando ninguém mais estiver digitando no computador.</string>
     <string name="pc_update_wait_tasks">O Coy será reiniciado quando as tarefas em andamento terminarem.</string>
     <string name="permission_request">Solicitação de permissão</string>

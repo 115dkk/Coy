@@ -135,12 +135,13 @@ private class ComputerAsks(private val app: CoyApp) {
 
     fun updating(computer: Computer, now: Long, resources: Resources): ComputerUpdating? {
         val update = computer.update ?: return null
-        val away = !computer.there
+        val since = computer.untoldSince
         // It may also have been turned off while it waited, or not come back at all. Then it is away as any other.
-        val goes = update.restarts && (update.waitsFor == null || update.waitsFor == ComputerUpdate.WaitsFor.Core)
-        val restarting = away && goes && now - (computer.lastThere ?: now) < RESTART_MS
+        val restarting = since != null && update.restarts && update.waitsFor == null && now - since < RESTART_MS
+        // The core goes on without the Coy that has the versions.
+        if (since != null && !restarting && computer.there) return null
         val said = computer.id in refused && refused[computer.id] == update
-        return ComputerUpdating(update, update.checkedAt?.let { resources.moment(it, now) }, away, restarting, said)
+        return ComputerUpdating(update, update.checkedAt?.let { resources.moment(it, now) }, since != null, restarting, said)
     }
 
     private companion object {

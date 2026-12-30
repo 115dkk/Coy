@@ -1457,7 +1457,7 @@
     <string name="password">パスワード</string>
     <string name="pc_restart">再起動</string>
     <plurals name="pc_restart_commands">
-        <item quantity="other">バックグラウンドで実行中のコマンド%1$d件が中断されます。</item>
+        <item quantity="other">実行中のコマンド%1$d件が中断されます。</item>
     </plurals>
     <string name="pc_restart_now">今すぐ再起動</string>
     <plurals name="pc_restart_tasks">
@@ -1480,9 +1480,9 @@
     <string name="pc_update_unreachable">コンピューターから GitHub に接続できません。</string>
     <string name="pc_update_version">%2$s 向けの新しいバージョン %1$s</string>
     <string name="pc_update_wait_answer">エージェントが回答を待っています。そのタスクが終わると、Coy が再起動します。</string>
-    <string name="pc_update_wait_commands">バックグラウンドで実行中のコマンドが終わると、Coy が再起動します。</string>
+    <string name="pc_update_wait_commands">実行中のコマンドが終わると、Coy が再起動します。</string>
     <string name="pc_update_wait_core">まもなく Coy が再起動します。</string>
-    <string name="pc_update_wait_files">コンピューターに未保存のファイルがあります。ファイルを保存すると、Coy が再起動します。</string>
+    <string name="pc_update_wait_files">コンピューターに未保存の内容があります。保存するか閉じると、Coy が再起動します。</string>
     <string name="pc_update_wait_keys">コンピューターでの入力が終わると、Coy が再起動します。</string>
     <string name="pc_update_wait_tasks">実行中のタスクが終わると、Coy が再起動します。</string>
     <string name="permission_request">権限のリクエスト</string>

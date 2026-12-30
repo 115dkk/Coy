@@ -271,9 +271,9 @@
   "pair_where": "No Coy do computador, abra Configurações › Celular e inicie a conexão. Depois, aponte a câmera para o código na tela.",
   "pc_restart": "Reiniciar",
   "pc_restart_commands": {
-    "one": "{{count}} comando em execução em segundo plano será interrompido.",
-    "many": "{{count}} de comandos em execução em segundo plano serão interrompidos.",
-    "other": "{{count}} comandos em execução em segundo plano serão interrompidos."
+    "one": "{{count}} comando em execução será interrompido.",
+    "many": "{{count}} de comandos em execução serão interrompidos.",
+    "other": "{{count}} comandos em execução serão interrompidos."
   },
   "pc_restart_now": "Reiniciar agora",
   "pc_restart_tasks": {
@@ -298,9 +298,9 @@
   "pc_update_unreachable": "O computador não consegue acessar o GitHub.",
   "pc_update_version": "Nova versão {{version}} para {{computer}}",
   "pc_update_wait_answer": "Um agente está aguardando sua resposta. O Coy será reiniciado quando essa tarefa terminar.",
-  "pc_update_wait_commands": "O Coy será reiniciado quando os comandos em segundo plano terminarem.",
+  "pc_update_wait_commands": "O Coy será reiniciado quando os comandos em execução terminarem.",
   "pc_update_wait_core": "O Coy será reiniciado em instantes.",
-  "pc_update_wait_files": "Há um arquivo não salvo no computador. O Coy será reiniciado assim que o arquivo for salvo.",
+  "pc_update_wait_files": "Há conteúdo não salvo no computador. O Coy será reiniciado assim que ele for salvo ou fechado.",
   "pc_update_wait_keys": "O Coy será reiniciado quando ninguém mais estiver digitando no computador.",
   "pc_update_wait_tasks": "O Coy será reiniciado quando as tarefas em andamento terminarem.",
   "phone_key": "Não é possível usar a chave de conexão deste celular",

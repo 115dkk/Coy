@@ -1541,9 +1541,9 @@
     <string name="password">Contraseña</string>
     <string name="pc_restart">Reiniciar</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">Se detendrá %1$d comando que se está ejecutando en segundo plano.</item>
-        <item quantity="many">Se detendrán %1$d de comandos que se están ejecutando en segundo plano.</item>
-        <item quantity="other">Se detendrán %1$d comandos que se están ejecutando en segundo plano.</item>
+        <item quantity="one">Se detendrá %1$d comando en ejecución.</item>
+        <item quantity="many">Se detendrán %1$d de comandos en ejecución.</item>
+        <item quantity="other">Se detendrán %1$d comandos en ejecución.</item>
     </plurals>
     <string name="pc_restart_now">Reiniciar ahora</string>
     <plurals name="pc_restart_tasks">
@@ -1568,9 +1568,9 @@
     <string name="pc_update_unreachable">El equipo no puede conectarse a GitHub.</string>
     <string name="pc_update_version">Nueva versión %1$s para %2$s</string>
     <string name="pc_update_wait_answer">Un agente espera tu respuesta. Coy se reiniciará cuando termine esa tarea.</string>
-    <string name="pc_update_wait_commands">Coy se reiniciará cuando terminen los comandos en segundo plano.</string>
+    <string name="pc_update_wait_commands">Coy se reiniciará cuando terminen los comandos en ejecución.</string>
     <string name="pc_update_wait_core">Coy se reiniciará en un momento.</string>
-    <string name="pc_update_wait_files">Hay un archivo sin guardar en el equipo. Coy se reiniciará cuando se guarde.</string>
+    <string name="pc_update_wait_files">Hay contenido sin guardar en el equipo. Coy se reiniciará cuando se guarde o se cierre.</string>
     <string name="pc_update_wait_keys">Coy se reiniciará cuando ya nadie esté escribiendo en el equipo.</string>
     <string name="pc_update_wait_tasks">Coy se reiniciará cuando terminen las tareas en curso.</string>
     <string name="permission_request">Solicitud de permiso</string>

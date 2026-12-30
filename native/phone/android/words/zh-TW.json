@@ -257,7 +257,7 @@
   "pair_where": "請在電腦上的 Coy 中開啟「設定」›「手機」並開始連線，然後將手機鏡頭對準螢幕上的 QR 碼。",
   "pc_restart": "重新啟動",
   "pc_restart_commands": {
-    "other": "{{count}} 個正在背景執行的命令將會中止。"
+    "other": "{{count}} 個執行中的命令將會中止。"
   },
   "pc_restart_now": "立即重新啟動",
   "pc_restart_tasks": {
@@ -280,9 +280,9 @@
   "pc_update_unreachable": "電腦無法連上 GitHub。",
   "pc_update_version": "適用於 {{computer}} 的新版本 {{version}}",
   "pc_update_wait_answer": "代理正在等你回答。這項任務結束後，Coy 會重新啟動。",
-  "pc_update_wait_commands": "背景命令結束後，Coy 會重新啟動。",
+  "pc_update_wait_commands": "執行中的命令結束後，Coy 會重新啟動。",
   "pc_update_wait_core": "Coy 即將重新啟動。",
-  "pc_update_wait_files": "電腦上有檔案尚未儲存。儲存後，Coy 會重新啟動。",
+  "pc_update_wait_files": "電腦上有內容尚未儲存。儲存或關閉後，Coy 會重新啟動。",
   "pc_update_wait_keys": "在電腦上輸入完畢後，Coy 會重新啟動。",
   "pc_update_wait_tasks": "執行中的任務完成後，Coy 會重新啟動。",
   "phone_key": "無法使用這支手機的連線金鑰",

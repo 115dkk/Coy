@@ -1499,8 +1499,8 @@
     <string name="password">Password</string>
     <string name="pc_restart">Restart</string>
     <plurals name="pc_restart_commands">
-        <item quantity="one">%1$d background command is running and will be stopped.</item>
-        <item quantity="other">%1$d background commands are running and will be stopped.</item>
+        <item quantity="one">%1$d command is running and will be stopped.</item>
+        <item quantity="other">%1$d commands are running and will be stopped.</item>
     </plurals>
     <string name="pc_restart_now">Restart now</string>
     <plurals name="pc_restart_tasks">
@@ -1524,9 +1524,9 @@
     <string name="pc_update_unreachable">The computer cannot reach GitHub.</string>
     <string name="pc_update_version">New version %1$s for %2$s</string>
     <string name="pc_update_wait_answer">An agent waits for your answer. The restart comes when that task is done.</string>
-    <string name="pc_update_wait_commands">The restart comes when the background commands have ended.</string>
+    <string name="pc_update_wait_commands">The restart comes when the running commands have ended.</string>
     <string name="pc_update_wait_core">The restart comes in a moment.</string>
-    <string name="pc_update_wait_files">A file on the computer is not saved. The restart comes once it is.</string>
+    <string name="pc_update_wait_files">Something on the computer is not saved. The restart comes once it is saved or closed.</string>
     <string name="pc_update_wait_keys">The restart comes when nobody types at the computer.</string>
     <string name="pc_update_wait_tasks">The restart comes when the running tasks are done.</string>
     <string name="permission_request">Permission request</string>
