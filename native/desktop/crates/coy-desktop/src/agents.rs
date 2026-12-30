@@ -849,7 +849,8 @@ impl AgentsPanel {
         let strings = cx.global::<I18n>().0;
         let on = t_with(cx, settings_words::TURN_ON_NAME, &[("name", Arg::Str(&agent.name))]);
         let on = widgets::setting(on, None, self.on_switch(agent, cx), false, app);
-        let help = agent.route.is_none().then(|| match agent.id.as_str() {
+        // One that follows the conversation has that model's name in the picker.
+        let help = (agent.route.is_none() && !agent.follows).then(|| match agent.id.as_str() {
             // Only the titles make do with the main model.
             MAINTAINER => t(cx, "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model."),
             _ => agent.without_one(&strings).into(),
