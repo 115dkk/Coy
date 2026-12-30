@@ -316,14 +316,19 @@ pub async fn driven_relay_with(clients: Value, revoke_ok: bool) -> Relay {
             // A refused upgrade ends this dial; the desktop backs off and dials again.
             let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(stream, upgrade).await else { continue };
             let caps = json!({ "type": "relay-capabilities", "textFrames": 1, "maxFrameBytes": 1_048_576, "nativePush": 1, "nativePushPlatforms": ["fcm"], "webPush": 1 });
-            ws.send(Message::Text(caps.to_string().into())).await.unwrap();
+            // The desktop may end a leg at any time: what cannot be sent on it any more ends the leg, not the relay.
+            if ws.send(Message::Text(caps.to_string().into())).await.is_err() {
+                continue;
+            }
             loop {
                 tokio::select! {
                     message = ws.next() => match message {
                         Some(Ok(Message::Text(text))) => {
                             let Ok(frame) = serde_json::from_str::<Value>(text.as_str()) else { continue };
-                            if let Some(answer) = relay_answer(&frame, &clients, revoke_ok) {
-                                ws.send(Message::Text(answer.to_string().into())).await.unwrap();
+                            if let Some(answer) = relay_answer(&frame, &clients, revoke_ok)
+                                && ws.send(Message::Text(answer.to_string().into())).await.is_err()
+                            {
+                                break;
                             }
                             if frame["type"] != "list-clients" {
                                 let _ = seen_tx.send(frame);
@@ -341,9 +346,15 @@ pub async fn driven_relay_with(clients: Value, revoke_ok: bool) -> Relay {
                         Some(frame) if frame["type"] == "binary" => {
                             let data: Vec<u8> = serde_json::from_value(frame["data"].clone()).unwrap();
                             let raw = encode_binary_frame(frame["clientId"].as_str().unwrap(), &data, false, false).unwrap();
-                            ws.send(Message::Binary(raw.into())).await.unwrap();
+                            if ws.send(Message::Binary(raw.into())).await.is_err() {
+                                break;
+                            }
                         }
-                        Some(frame) => ws.send(Message::Text(frame.to_string().into())).await.unwrap(),
+                        Some(frame) => {
+                            if ws.send(Message::Text(frame.to_string().into())).await.is_err() {
+                                break;
+                            }
+                        }
                         None => return,
                     },
                     end = end_rx.recv() => match end {
