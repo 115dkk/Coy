@@ -89,6 +89,7 @@ import dev.dkk115.coy.model.Request as ModelRequest
 import dev.dkk115.coy.model.Returned as ModelReturned
 import dev.dkk115.coy.model.ReturnedFile as ModelReturnedFile
 import dev.dkk115.coy.model.Run as ModelRun
+import dev.dkk115.coy.model.Sender as ModelSender
 import dev.dkk115.coy.model.SentFile as ModelSentFile
 import dev.dkk115.coy.model.SideAnswerer as ModelSideAnswerer
 import dev.dkk115.coy.model.SideExchange as ModelSideExchange
@@ -818,14 +819,23 @@ private fun Doing.toModel(): ModelDoing {
 
 internal fun RowItem.toModel(computer: String): Row = Row(id, at, content.toModel(computer))
 
+private fun Sender.toModel(computer: String): ModelSender = when (this) {
+    is Sender.Automation -> ModelSender.Automation
+    is Sender.Session -> ModelSender.Session(SessionRef(computer, id), title)
+}
+
 private fun RowContent.toModel(computer: String): Content = when (this) {
     is RowContent.Person -> {
         val thumbnails = attached.map { it.thumbnail }.takeIf { refs -> refs.any { it != null } }.orEmpty()
-        Content.Person(text, sentAs, attached.map { it.name }, thumbnails, canGoBack, skills)
+        Content.Person(text, sentAs, attached.map { it.name }, thumbnails, canGoBack, skills, from?.toModel(computer))
     }
 
     is RowContent.Reply -> {
         Content.Reply(text)
+    }
+
+    RowContent.NothingNew -> {
+        Content.NothingNew
     }
 
     is RowContent.Thought -> {

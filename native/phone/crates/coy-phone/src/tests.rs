@@ -156,6 +156,7 @@ async fn the_observer_hears_of_everything_on_one_thread_and_of_the_end_last() {
         rows[0].content,
         RowContent::Person {
             can_go_back: false,
+            from: None,
             text: "Go".into(),
             sent_as: vec!["mine".into()],
             skills: vec![],

@@ -25,11 +25,13 @@ pub struct RowItem {
 
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum RowContent {
-    /// A message of the person, or of who else writes into the session. `sent_as`: the names its senders gave it, those that `send`
-    /// answers among them. `attached`: the files that came with it. `skills`: those that it called.
-    Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment>, can_go_back: bool, skills: Vec<String> },
+    /// A message of the person, or of who else writes into the session (`from`). `sent_as`: the names its senders gave it, those that
+    /// `send` answers among them. `attached`: the files that came with it. `skills`: those that it called.
+    Person { text: String, sent_as: Vec<String>, attached: Vec<Attachment>, can_go_back: bool, skills: Vec<String>, from: Option<Sender> },
     /// A part of the reply, as Markdown. It grows while the turn runs.
     Reply { text: String },
+    /// The reply of an automation's run that has nothing to tell.
+    NothingNew,
     /// What the model thought: a line of it, and all of it as Markdown.
     Thought { line: Option<String>, text: String, running: bool },
     /// A tool call, or several of one kind as one. `label` and `summary` say what it does (`summary_is_prose`: in words, else a path
@@ -173,6 +175,26 @@ impl RowItem {
     }
 }
 
+/// Who wrote a message that is not the person's own.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Sender {
+    Automation,
+    /// An agent of another conversation. `title`: that conversation's, as it was then, where the message tells.
+    Session {
+        id: String,
+        title: Option<String>,
+    },
+}
+
+impl From<presentation::sender::Sender> for Sender {
+    fn from(sender: presentation::sender::Sender) -> Self {
+        match sender {
+            presentation::sender::Sender::Automation => Self::Automation,
+            presentation::sender::Sender::Session { id, title } => Self::Session { id, title },
+        }
+    }
+}
+
 impl RowContent {
     fn of(row: &Row, names: Names<'_>) -> Self {
         let running = row.meta().status == Some(ItemStatus::InProgress);
@@ -180,7 +202,8 @@ impl RowContent {
             Row::UserMessage { text, details, sent_as, skills, .. } => Self::Person {
                 skills: skills.clone(),
                 can_go_back: presentation::rewind::point(row).is_some(),
-                text: if details.attachments.is_empty() { text.clone() } else { presentation::prompt::shown(text) },
+                text: presentation::sender::words(text, details),
+                from: presentation::sender::sender(details).map(Sender::from),
                 sent_as: sent_as.clone(),
                 attached: details
                     .attachments
@@ -192,6 +215,7 @@ impl RowContent {
                     })
                     .collect(),
             },
+            Row::AgentMessage { text, .. } if presentation::sender::says_nothing(text) => Self::NothingNew,
             Row::AgentMessage { text, .. } => Self::Reply { text: text.clone() },
             Row::Reasoning { .. } => Self::Thought { line: reading::reasoning_summary(row), text: reading::reasoning_text(row), running },
             Row::ToolCall { name, card, verdict, .. } => Self::tool(name, card, verdict.as_deref()),

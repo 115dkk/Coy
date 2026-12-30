@@ -461,7 +461,7 @@ class FakeCore {
         fun reply(id: String, text: String) = RowItem(id, null, RowContent.Reply(text))
 
         fun person(id: String, text: String, vararg names: String, at: Long? = null, returns: Boolean = false) =
-            RowItem(id, at, RowContent.Person(text, names.toList(), emptyList(), returns, emptyList()))
+            RowItem(id, at, RowContent.Person(text, names.toList(), emptyList(), returns, emptyList(), null))
 
         /** Files that an agent has sent: a name and the id of its transfer, or why it was kept back. */
         fun sent(id: String, vararg files: SentFile, here: Boolean = true, phone: String? = "Pixel") =

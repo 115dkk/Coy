@@ -82,6 +82,25 @@ class ModelTest {
     }
 
     @Test
+    fun `a message says who wrote it, and a run without news is a line of its own`() {
+        val other = Sender.Session(SessionRef("pc", "notes"), "Notes")
+        val cells =
+            Cells().of(
+                talk(
+                    false,
+                    Row("u", null, Content.Person("Look", from = Sender.Automation)),
+                    Row("a", null, Content.NothingNew),
+                    Row("e", null, Content.TurnEnd(Ending.Done, 5, null, null, null)),
+                    Row("v", null, Content.Person("Check", from = other)),
+                    Row("w", null, Content.Person("Go")),
+                ),
+            )
+        assertEquals(listOf("Bubble", "NothingNew", "End", "Bubble", "Bubble"), cells.map { it::class.simpleName })
+        assertEquals(listOf(Sender.Automation, other, null), cells.filterIsInstance<Cell.Bubble>().map { it.from })
+        assertEquals("there is nothing to copy", "", (cells[2] as Cell.End).reply)
+    }
+
+    @Test
     fun `files are a card of their own, and those of a message stand beside its words`() {
         val sent = Content.Sent(here = true, "Pixel", listOf(SentFile("a.apk", 5, "1")))
         val cells =

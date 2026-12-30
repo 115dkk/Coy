@@ -473,6 +473,7 @@ class Pictures(private val name: String, private val held: Held) {
                 "home-damaged" to noted(BookTrouble.Damaged) { calm() },
                 "talk-done" to talk { talkDone() },
                 "talk-working" to talk { talkWorking() },
+                "talk-senders" to talk { talkSenders() },
                 "talk-compacting" to talk { talkCompacting() },
                 "talk-uncompacted" to talk { talkDone().copy(usage = UsageAsked(uncompacted = Uncompacted("Overloaded: try again in a moment."))) },
                 "steps" to talk { talkSteps() },

@@ -156,11 +156,13 @@ class Teller(
 
     private fun Content.isOfTurn() = when (this) {
         is Content.Notice, is Content.Line, is Content.ModelChanged, is Content.Compacted, Content.Forked -> false
-        is Content.Person, is Content.Reply, is Content.Thought, is Content.Tool, is Content.Sent, is Content.TurnEnd -> true
+        is Content.Person, is Content.Reply, Content.NothingNew, is Content.Thought, is Content.Tool, is Content.Sent, is Content.TurnEnd -> true
     }
 
     private fun lastWords(conversation: dev.dkk115.coy.model.Conversation): String? =
-        conversation.rows.asReversed().firstNotNullOfOrNull { row -> (row.content as? Content.Reply)?.text?.takeIf { it.isNotBlank() } }
+        (conversation.rows.map { it.content }.lastOrNull { it.isWords() } as? Content.Reply)?.text
+
+    private fun Content.isWords() = this == Content.NothingNew || this is Content.Reply && text.isNotBlank()
 
     private fun Session?.name() = this?.title?.lineSequence()?.firstOrNull().orEmpty()
 

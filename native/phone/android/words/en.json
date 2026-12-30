@@ -6,6 +6,7 @@
   "allow_session": "Allow for this conversation",
   "allow_session_means": "The same kind of request is allowed in this conversation without asking you again.",
   "allowed": "Allowed",
+  "another_conversation": "Another conversation",
   "answer": "Answer",
   "answered": "Answered",
   "app_must_update": "Update this app",

@@ -16,6 +16,7 @@
     <string name="allow_session">在這段對話中允許</string>
     <string name="allow_session_means">在這段對話中，系統會自動允許後續的同類請求，不再詢問你。</string>
     <string name="allowed">已允許</string>
+    <string name="another_conversation">另一個對話</string>
     <string name="answer">回答</string>
     <string name="answered">已回答</string>
     <string name="app_must_update">請更新應用程式</string>
@@ -1370,6 +1371,7 @@
     <string name="note_limit">任務因達到使用上限而停止</string>
     <string name="note_question">有問題等你回答</string>
     <string name="note_request">有請求等你核准</string>
+    <string name="nothing_new">沒有新消息要通知。</string>
     <string name="nothing_to_show">沒有可顯示的內容。</string>
     <string name="notifications">通知</string>
     <string name="notify_allow">開啟通知</string>
@@ -1537,6 +1539,7 @@
     <string name="send_unsure">無法確認訊息是否已送達</string>
     <string name="sending">正在傳送</string>
     <string name="sends_later">連線後傳送</string>
+    <string name="sent_by_automation">由自動化傳送</string>
     <string name="sent_elsewhere">請在手機（%1$s）或電腦上查看檔案的傳輸進度。</string>
     <string name="sent_forgotten">已無這次傳輸的結果記錄。</string>
     <string name="setting_not_saved">無法儲存設定。</string>

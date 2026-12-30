@@ -6,6 +6,7 @@
   "allow_session": "この会話で許可",
   "allow_session_means": "この会話では、同じ種類のリクエストを次回から確認せずに許可します。",
   "allowed": "許可しました",
+  "another_conversation": "別の会話",
   "answer": "回答する",
   "answered": "回答しました",
   "app_must_update": "アプリを更新してください",

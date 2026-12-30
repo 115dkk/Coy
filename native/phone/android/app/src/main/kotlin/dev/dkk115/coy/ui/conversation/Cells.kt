@@ -53,6 +53,7 @@ import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Ending
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Row
+import dev.dkk115.coy.model.Sender
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.Tone
 import dev.dkk115.coy.model.ToolState
@@ -113,13 +114,14 @@ fun CellView(
     acts: @Composable (Cell.Bubble) -> Unit = {},
 ) {
     when (cell) {
-        is Cell.Bubble -> ArrivedBubble(cell, computer, modifier, acts)
+        is Cell.Bubble -> ArrivedBubble(cell, computer, onOpen, modifier, acts)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
         is Cell.End -> End(cell, modifier, ways, onChanges)
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
+        is Cell.NothingNew -> Text(text(R.string.nothing_new), modifier.fillMaxWidth(), Coy.colors.muted, style = Type.meta)
         is Cell.Line -> Facts(cell.facts.map { Fact(it) }, modifier.fillMaxWidth(), color = Coy.colors.muted, style = Type.meta)
         is Cell.Sent -> Unit
     }
@@ -129,7 +131,7 @@ fun CellView(
 private const val BUBBLE_LINES = 12
 
 @Composable
-private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifier, acts: @Composable (Cell.Bubble) -> Unit) {
+private fun ArrivedBubble(cell: Cell.Bubble, computer: String, onOpen: (SessionRef) -> Unit, modifier: Modifier, acts: @Composable (Cell.Bubble) -> Unit) {
     // A touch shows what can be done with it. A long press marks its words, as everywhere.
     var open by rememberSaveable(cell.key) { mutableStateOf(false) }
     val references = cell.thumbnails
@@ -141,13 +143,41 @@ private fun ArrivedBubble(cell: Cell.Bubble, computer: String, modifier: Modifie
         pictures,
         onTouch = { open = !open },
         skills = cell.skills,
+        over = cell.from?.let { from -> { SentBy(from, onOpen) } },
         under = if (open) ({ acts(cell) }) else null,
     )
 }
 
+/** Who wrote a message that is not the person's own. The name of another conversation opens it. */
+@Composable
+private fun SentBy(from: Sender, onOpen: (SessionRef) -> Unit) {
+    val muted = Coy.colors.muted
+    val line: @Composable (ImageVector, List<Fact>, Modifier) -> Unit = { sign, words, modifier ->
+        Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Glyph(sign, size = 15.dp, tint = muted)
+            Facts(words, color = muted, style = Type.meta, lines = 1)
+        }
+    }
+    when (from) {
+        Sender.Automation -> {
+            line(Icons.Clock, facts(text(R.string.sent_by_automation)), Modifier)
+        }
+
+        is Sender.Session -> {
+            val title = from.title?.let { Fact(it, Coy.colors.text, givesWay = true) }
+            Pressable({ onOpen(from.ref) }, shape = InnerShape, says = text(R.string.open_conversation)) {
+                line(Icons.Talk, listOfNotNull(title) + facts(text(R.string.another_conversation)), Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+            }
+        }
+    }
+}
+
 private val BUBBLE = RoundedCornerShape(20.dp)
 
-/** What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. [skills]: those that it called. */
+/**
+ * What the person wrote, on the right. [pictures]: those that came with it, null for one that is not ready yet. [skills]: those that it called.
+ * [over]: who wrote it, when it was somebody else.
+ */
 @Composable
 fun Bubble(
     text: String,
@@ -156,12 +186,14 @@ fun Bubble(
     pictures: List<ShotAt?> = emptyList(),
     onTouch: (() -> Unit)? = null,
     skills: List<String> = emptyList(),
+    over: (@Composable () -> Unit)? = null,
     under: (@Composable () -> Unit)? = null,
 ) {
     val colors = Coy.colors
     var whole by rememberSaveable { mutableStateOf(false) }
     var cut by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.End) {
+        over?.invoke()
         if (pictures.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 pictures.forEachIndexed { place, at ->

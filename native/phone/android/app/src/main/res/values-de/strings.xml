@@ -16,6 +16,7 @@
     <string name="allow_session">Für diese Unterhaltung erlauben</string>
     <string name="allow_session_means">Solche Anfragen werden in dieser Unterhaltung ohne weitere Rückfrage zugelassen.</string>
     <string name="allowed">Zugelassen</string>
+    <string name="another_conversation">Andere Unterhaltung</string>
     <string name="answer">Antworten</string>
     <string name="answered">Geantwortet</string>
     <string name="app_must_update">App aktualisieren</string>
@@ -1412,6 +1413,7 @@
     <string name="note_limit">Aufgabe am Nutzungslimit angehalten</string>
     <string name="note_question">Eine Frage wartet auf Ihre Antwort</string>
     <string name="note_request">Eine Anfrage wartet auf Ihre Freigabe</string>
+    <string name="nothing_new">Nichts Neues zu berichten.</string>
     <string name="nothing_to_show">Nichts anzuzeigen.</string>
     <string name="notifications">Benachrichtigungen</string>
     <string name="notify_allow">Benachrichtigungen einschalten</string>
@@ -1583,6 +1585,7 @@
     <string name="send_unsure">Zustellung nicht bestätigt</string>
     <string name="sending">Wird gesendet</string>
     <string name="sends_later">Wird gesendet, sobald die Verbindung steht</string>
+    <string name="sent_by_automation">Von der Automatisierung gesendet</string>
     <string name="sent_elsewhere">Wie weit die Dateien sind, sehen Sie auf dem Smartphone (%1$s) oder auf dem Computer.</string>
     <string name="sent_forgotten">Das Übertragungsergebnis ist nicht mehr gespeichert.</string>
     <string name="setting_not_saved">Die Einstellung konnte nicht gespeichert werden.</string>

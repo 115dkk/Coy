@@ -16,6 +16,7 @@
     <string name="allow_session">Разрешить на эту беседу</string>
     <string name="allow_session_means">До конца беседы Coy будет разрешать такие запросы без вашего подтверждения.</string>
     <string name="allowed">Разрешено</string>
+    <string name="another_conversation">Другая беседа</string>
     <string name="answer">Ответить</string>
     <string name="answered">Ответ дан</string>
     <string name="app_must_update">Обновите приложение</string>
@@ -1496,6 +1497,7 @@
     <string name="note_limit">Задача остановлена из-за лимита использования</string>
     <string name="note_question">Вопрос ждёт вашего ответа</string>
     <string name="note_request">Запрос ждёт вашего одобрения</string>
+    <string name="nothing_new">Ничего нового.</string>
     <string name="nothing_to_show">Нечего показывать.</string>
     <string name="notifications">Уведомления</string>
     <string name="notify_allow">Включить уведомления</string>
@@ -1675,6 +1677,7 @@
     <string name="send_unsure">Неизвестно, доставлено ли сообщение</string>
     <string name="sending">Отправка</string>
     <string name="sends_later">Отправится при подключении</string>
+    <string name="sent_by_automation">Отправлено автоматизацией</string>
     <string name="sent_elsewhere">Ход передачи файлов смотрите на телефоне (%1$s) или на компьютере.</string>
     <string name="sent_forgotten">Запись о результате передачи не сохранилась.</string>
     <string name="setting_not_saved">Не удалось сохранить настройку.</string>

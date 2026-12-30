@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use coy_i18n::Arg;
 use coy_presentation::mirror::{Mirror, RowOp, ThreadDelta};
+use coy_presentation::sender::{self, Sender};
 use coy_presentation::steps::Steps;
 use coy_presentation::{FileAct, PresentationModel, Remedy, Row, Tone, ToolCard, ToolFile, WayOn, skill_names};
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -49,6 +50,7 @@ mod context_card;
 mod find;
 mod goal_row;
 mod message_buttons;
+mod other_session;
 mod run_card;
 mod sent_card;
 mod steps_line;
@@ -932,14 +934,17 @@ impl Render for RowView {
             Shape::User => match row.as_ref() {
                 Row::UserMessage { text, details, skills, .. } => {
                     let focused = self.buttons.contains_focused(window, cx);
-                    let message = self.user(&app, &automation_row::words(text, details), &details.attachments, skills, focused, cx);
-                    let sender = details.routine_trigger.is_some().then(|| automation_row::sender(&app, cx));
+                    let message = self.user(&app, &sender::words(text, details), &details.attachments, skills, focused, cx);
+                    let sender = sender::sender(details).map(|sender| match sender {
+                        Sender::Automation => automation_row::sender(&app, cx),
+                        Sender::Session { id, title } => self.other_session(id, title, &app, cx),
+                    });
                     v_flex().w_full().children(sender).child(message).into_any_element()
                 }
                 _ => div().into_any_element(),
             },
             Shape::Agent => match row.as_ref() {
-                Row::AgentMessage { text, .. } if automation_row::says_nothing(text) => automation_row::nothing(&app, cx).into_any_element(),
+                Row::AgentMessage { text, .. } if sender::says_nothing(text) => automation_row::nothing(&app, cx).into_any_element(),
                 _ => self.agent(&app, cx),
             },
             Shape::Reasoning if self.place.now => v_flex().min_h(px(steps_line::NOW)).justify_center().child(self.reasoning(&app, cx)).into_any_element(),

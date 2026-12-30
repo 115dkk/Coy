@@ -16,6 +16,7 @@
     <string name="allow_session">Cho phép trong cuộc trò chuyện này</string>
     <string name="allow_session_means">Trong cuộc trò chuyện này, Coy sẽ cho phép các yêu cầu cùng loại mà không hỏi lại bạn.</string>
     <string name="allowed">Đã cho phép</string>
+    <string name="another_conversation">Cuộc trò chuyện khác</string>
     <string name="answer">Trả lời</string>
     <string name="answered">Đã trả lời</string>
     <string name="app_must_update">Cập nhật ứng dụng</string>
@@ -1370,6 +1371,7 @@
     <string name="note_limit">Tác vụ đã dừng vì đạt giới hạn sử dụng</string>
     <string name="note_question">Có câu hỏi đang chờ bạn trả lời</string>
     <string name="note_request">Có yêu cầu đang chờ bạn cho phép</string>
+    <string name="nothing_new">Không có gì mới để báo.</string>
     <string name="nothing_to_show">Không có gì để hiển thị.</string>
     <string name="notifications">Thông báo</string>
     <string name="notify_allow">Bật thông báo</string>
@@ -1537,6 +1539,7 @@
     <string name="send_unsure">Không thể xác nhận tin nhắn đã đến nơi hay chưa</string>
     <string name="sending">Đang gửi</string>
     <string name="sends_later">Sẽ gửi khi kết nối lại</string>
+    <string name="sent_by_automation">Do mục tự động hóa gửi</string>
     <string name="sent_elsewhere">Hãy xem tiến độ gửi tệp trên điện thoại (%1$s) hoặc trên máy tính.</string>
     <string name="sent_forgotten">Không còn thông tin về kết quả gửi.</string>
     <string name="setting_not_saved">Không thể lưu cài đặt.</string>

@@ -22,6 +22,7 @@ pub mod reading;
 pub mod rewind;
 mod rows;
 pub mod search;
+pub mod sender;
 mod sent_files;
 mod sessions;
 pub mod settings;

@@ -20,6 +20,7 @@ sealed interface Cell {
         val thumbnails: List<String?> = emptyList(),
         val returns: Boolean = false,
         val skills: List<String> = emptyList(),
+        val from: Sender? = null,
     ) : Cell
 
     /** [starts]: it begins a part of the answer. */
@@ -46,6 +47,9 @@ sealed interface Cell {
     data class Notice(override val key: String, val notice: Content.Notice) : Cell
 
     data class Line(override val key: String, val facts: List<String>) : Cell
+
+    /** A run of an automation had nothing to tell. */
+    data class NothingNew(override val key: String) : Cell
 }
 
 private fun Row.runs(): Boolean = when (val it = content) {
@@ -106,7 +110,7 @@ class Cells {
                     reply.clear()
                     used = false
                     val (text, files) = namedIn(content.text.trim(), several = content.sentAs.size > 1)
-                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns, content.skills)
+                    cells += Cell.Bubble(row.id, text, content.attached + files, row.at, content.thumbnails, content.returns, content.skills, content.from)
                 }
 
                 is Content.Reply -> {
@@ -137,6 +141,10 @@ class Cells {
 
                 is Content.Line -> {
                     cells += Cell.Line(row.id, content.facts)
+                }
+
+                Content.NothingNew -> {
+                    cells += Cell.NothingNew(row.id)
                 }
 
                 is Content.Tool, is Content.Thought -> {}
