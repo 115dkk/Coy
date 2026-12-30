@@ -292,7 +292,7 @@
   "Skipped: {{time}}. The run before it had not ended.": "건너뜀: {{time}}. 앞선 실행이 끝나지 않았습니다.",
   "Has run: {{time}}. It does not run again.": "실행함: {{time}}. 다시 실행되지 않습니다.",
   "Last run: {{time}}": "마지막 실행: {{time}}",
-  "Has not run yet": "아직 실행된 적이 없습니다",
+  "Has not run yet": "실행 기록 없음",
   "The automations could not be loaded.": "자동화 목록을 불러오지 못했습니다.",
   "The automation could not be turned on.": "자동화를 켜지 못했습니다.",
   "The automation could not be turned off.": "자동화를 끄지 못했습니다.",
