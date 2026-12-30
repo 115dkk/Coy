@@ -192,8 +192,11 @@ async function plain({ profile, addon, url, title, env, program }) {
   const gone = once(child, 'exit');
   // A first start can take longer than any time that is set for it, and keys that are pressed before the window is there go nowhere.
   const settled = async () => {
-    for (let tries = 0; !shown(title); tries++) {
-      assert(tries < 300, `the browser shows no "${title}"`);
+    const end = Date.now() + 90_000;
+    while (!shown(title)) {
+      const ended = child.exitCode ?? child.signalCode;
+      assert(ended === null, `the browser ended with ${ended} before it showed "${title}"`);
+      assert(Date.now() < end, `the browser shows no "${title}" within 90 seconds`);
       await sleep(100);
     }
     await sleep(1500);
