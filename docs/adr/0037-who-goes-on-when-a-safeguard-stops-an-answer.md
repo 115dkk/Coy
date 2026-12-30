@@ -24,7 +24,7 @@ Every request to the newest Claude models asks Anthropic for `"fallbacks": "defa
 - **A program with models of its own (ACP) cannot be picked.** It keeps its own conversation and starts a turn, and cannot take one over in the middle. The choice is refused with this reason. For the same reason the choice does not hold for a session that runs in such a program.
 
 - **Calls that had come whole before the stop run,** as those of a stream that broke off do, and the picked model reads what they say. At first a stopped answer with calls in it went to nobody, although a model was picked. Each call is judged by the same permissions as ever. Where nobody goes on, no further call of an answer that failed is started. One that began while the answer was still coming may have run.
-- **An agent with a fallback model asks Anthropic for no pick,** or its own model would be left inside the request, and Coy would hear nothing of it. The fallback itself, if it is a Claude model, asks again as the choice for all of Coy says.
+- **An agent with a fallback model asks Anthropic for no pick,** or its own model would be left inside the request, and Coy would hear nothing of it. The fallback itself, if it is a Claude model, asks again as the choice for all of Coy says. So does a request that only keeps a prompt cache, when it is made anew from the stored session after a restart: its answer is thrown away.
 - **The agent counts, and not how it was started.** The lead can name the model in its call. Such work has no order of models to go through, for it was asked of that one. A stop is no reason for the person's fallback not to count.
 
 ## Changed on 2026-12-30
