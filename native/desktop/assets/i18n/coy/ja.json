@@ -435,7 +435,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "安全機能により {{from}} の応答が中断され、{{to}} も続けられませんでした。メッセージの表現を変えるか、設定で代わりに応答するモデルを変更してください。",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "{{from}} に代わって応答した {{to}} でも、安全機能により応答が中断されました。メッセージの表現を変えて、もう一度送信してください。",
   "When a safeguard stops an answer": "安全機能が応答を中断したとき",
-  "This holds for all conversations and agents.": "すべての会話とエージェントに適用されます。",
+  "This holds for all conversations, and for agents without a fallback model.": "すべての会話と、フォールバックモデルのないエージェントに適用されます。",
   "Who goes on": "代わりに応答するモデル",
   "The provider's pick": "プロバイダーが選択",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "Anthropic が選んだ別の Claude モデルが続けて応答します。ほかのプロバイダーでは応答はそこで終わります。",

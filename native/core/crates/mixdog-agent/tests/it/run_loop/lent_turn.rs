@@ -4,18 +4,20 @@ use super::*;
 
 use mixdog_agent::lent_turn::{Stop, TakeOver, Why, tell};
 use mixdog_agent::response::Termination;
-use mixdog_core_api::domain::provider::Usage;
+use mixdog_core_api::domain::provider::{Role, Usage};
 
 /// A host with a model picked for a stopped answer, or with the reason why it cannot go on.
 struct Picks {
     picked: Mutex<Option<TakeOver>>,
     /// The stops it was asked about, with the size of the conversation.
     asked: Mutex<Vec<(Option<String>, u64)>>,
+    /// What becomes true once the session is on the picked model.
+    then: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Picks {
     fn new(picked: TakeOver) -> Arc<Self> {
-        Arc::new(Self { picked: Mutex::new(Some(picked)), asked: Mutex::default() })
+        Arc::new(Self { picked: Mutex::new(Some(picked)), asked: Mutex::default(), then: None })
     }
 
     fn model(provider: &Arc<Scripted>, stop: &str) -> Arc<Self> {
@@ -44,6 +46,9 @@ impl RouteFallback for Picks {
 
     async fn take_over(&self, stop: &Stop, tokens: u64, _: Option<&Usage>) -> TakeOver {
         self.asked.lock().unwrap().push((stop.topic.clone(), tokens));
+        if let Some(then) = &self.then {
+            then();
+        }
         self.picked.lock().unwrap().take().unwrap_or(TakeOver::Nobody)
     }
 
@@ -222,4 +227,85 @@ async fn a_stop_that_is_an_error_goes_on_with_the_picked_model_too() {
     h.route = Some(picks.clone());
     assert!(h.run(config(), vec![], vec![AgentMessage::user("go")]).run().await.is_err());
     assert!(picks.asked().is_empty());
+}
+
+/// The calls that the conversation has an answer of, each with what it says.
+fn answered(transcript: &[AgentMessage]) -> Vec<(String, String)> {
+    let answers = transcript.iter().filter(|message| message.role() == Role::Tool);
+    answers.map(|message| (message.tool_call_id().unwrap_or_default().to_owned(), message.text().to_string())).collect()
+}
+
+/// Claude's safeguard ends the answer in place of the request, and calls can have come before it does.
+#[tokio::test]
+async fn an_answer_that_ends_with_a_refusal_after_calls_goes_on_with_the_picked_model() {
+    let stopped = |topic: &str| {
+        let topic = StreamEvent::ProviderMetadata(json!({ "refusalCategory": topic }));
+        turn(vec![text("I look at "), call("c1", "echo", json!({ "x": 1 })), Step::Event(topic), done(StopReason::Refusal)])
+    };
+    let next = Scripted::named("local", vec![whole("done")]);
+    let picks = Picks::model(&next, "cyber");
+    let mut h = Harness::new(vec![stopped("cyber")]);
+    h.route = Some(picks.clone());
+    let output = finish(h.run(config(), vec![Echo::tool()], vec![AgentMessage::user("go")])).await;
+    assert_eq!((h.provider.requests().len(), next.requests().len(), picks.asked().len()), (1, 1, 1));
+    assert_eq!((output.termination, output.response.content.as_str()), (None, "done"));
+    assert_eq!(answered(&output.transcript), [("c1".to_owned(), r#"echo:{"x":1}"#.to_owned())]);
+    assert_eq!(told(&h), [line("safeguard-fallback", "safeguard_cyber", "")]);
+
+    // Where nobody goes on the same model is asked again, as ever.
+    let mut h = Harness::new(vec![stopped("cyber"), whole("done after all")]);
+    h.route = Some(Picks::new(TakeOver::Nobody));
+    let output = finish(h.run(config(), vec![Echo::tool()], vec![AgentMessage::user("go")])).await;
+    assert_eq!((h.provider.requests().len(), output.response.content.as_str()), (2, "done after all"));
+}
+
+/// The picked model may have a smaller window. What of the conversation is too large for it stays as it is: the session's own model has the
+/// conversation back afterwards.
+#[tokio::test]
+async fn an_attachment_is_not_taken_out_of_the_conversation_for_a_model_that_has_it_for_one_turn() {
+    let next = Scripted::named("local", vec![whole("done")]);
+    let compactor = Arc::new(Compactor100::default());
+    let mut picks = Picks::model(&next, "cyber");
+    let small = compactor.clone();
+    Arc::get_mut(&mut picks).unwrap().then = Some(Box::new(move || small.refused.store(true, std::sync::atomic::Ordering::SeqCst)));
+    let mut h = Harness::new(vec![stopped("", "cyber")]);
+    h.compactor = Some(compactor);
+    h.route = Some(picks);
+    let output = finish(h.run(config(), vec![], vec![AgentMessage::user("attached")])).await;
+    assert_eq!(output.response.content, "done");
+    assert_eq!(output.transcript[0].text(), "attached");
+    assert!(h.sink.replaced.lock().unwrap().is_empty());
+}
+
+/// A stop after calls of the answer had come whole. They run as those of a stream that broke off do, and the picked model reads what they say.
+#[tokio::test]
+async fn calls_that_had_come_before_the_stop_run_and_the_picked_model_reads_them() {
+    let stopped = |topic: &str| {
+        let mut error = ProviderError::new(ErrorKind::Policy, DeliveryState::Accepted);
+        error.code = Some(topic.into());
+        error.exposure.text_emitted = true;
+        error.exposure.tool_dispatched = true;
+        error.unsafe_to_retry = true;
+        turn(vec![text("I look at "), call("c1", "echo", json!({ "x": 1 })), Step::Fail(error)])
+    };
+    let next = Scripted::named("local", vec![turn(vec![call("c2", "echo", json!({ "x": 2 })), done(StopReason::ToolUse)]), whole("done")]);
+    let picks = Picks::model(&next, "cyber");
+    let mut h = Harness::new(vec![stopped("cyber_policy")]);
+    h.route = Some(picks.clone());
+    let output = finish(h.run(config(), vec![Echo::tool()], vec![AgentMessage::user("go")])).await;
+    assert_eq!((h.provider.requests().len(), next.requests().len(), picks.asked().len()), (1, 2, 1));
+    assert_eq!((output.termination, output.response.content.as_str()), (None, "done"));
+    assert_eq!(told(&h), [line("safeguard-fallback", "safeguard_cyber", "")]);
+    let sent = next.requests();
+    let last = sent[0].messages.last().unwrap();
+    assert_eq!(last.role, Role::Tool, "the answer of the call, and no word that something was cut");
+    assert_eq!(answered(&output.transcript), [("c1".to_owned(), r#"echo:{"x":1}"#.to_owned()), ("c2".to_owned(), r#"echo:{"x":2}"#.to_owned())]);
+
+    // Where nobody goes on, the turn ends with the stop.
+    let picks = Picks::new(TakeOver::Nobody);
+    let mut h = Harness::new(vec![stopped("cyber_policy")]);
+    h.route = Some(picks.clone());
+    let failure = h.run(config(), vec![Echo::tool()], vec![AgentMessage::user("go")]).run().await.expect_err("it ends");
+    assert!(matches!(&failure.error, AgentError::Provider(error) if error.code.as_deref() == Some("cyber_policy")), "{:?}", failure.error);
+    assert_eq!((picks.asked().len(), h.provider.requests().len()), (1, 1));
 }

@@ -1,12 +1,13 @@
-//! Coy: the hop onto the model that the person picked to go on where a safeguard has stopped an answer (ADR 0037, `agent.whenStopped`). It is
-//! written as every hop is, and marked as a loan for the turn: the session's own route, its order and what it fell back from stay as they are
-//! beside it, and the session has its own route back when the turn ends (`mixdog_agent::lent_turn::header`). While the turn is lent the run has
-//! no chain: nobody is asked after the picked model.
+//! Coy: the hop onto the model that the person picked to go on where a safeguard has stopped an answer (ADR 0037): the fallback model of the
+//! agent, or else the one for all of Coy (`agent.whenStopped`). It is written as every hop is, and marked as a loan for the turn: the session's
+//! own route, its order and what it fell back from stay as they are beside it, and the session has its own route back when the turn ends
+//! (`mixdog_agent::lent_turn::header`). While the turn is lent the run has no chain: nobody is asked after the picked model.
 
 use mixdog_agent::lent_turn::{Stop, TakeOver, Why, tell};
 use mixdog_ai::service::when_stopped::WhenStopped;
 
 use super::*;
+use crate::run_host::route_chain::agent_fallbacks;
 
 /// The largest share of the picked model's window that the conversation may fill, in percent: the rest is for the prompt, the tools and the work
 /// of the turn.
@@ -20,17 +21,33 @@ impl RouteHop {
 
     pub(super) async fn lend(&self, stop: &Stop, tokens: u64, last_usage: Option<&Usage>) -> TakeOver {
         let Some(session) = self.host.session().filter(has_agent) else { return TakeOver::Nobody };
-        // Read at the stop: a choice made while the turn runs holds for it.
-        let Some(picked) = WhenStopped::picked(&self.host.config()) else { return TakeOver::Nobody };
-        if self.is_lent() || same_route_model(Some(&picked), Some(&session)) {
+        if self.is_lent() {
             return TakeOver::Nobody;
         }
+        // Read at the stop: a choice made while the turn runs holds for it.
+        let config = self.host.config();
+        let mut picks = agent_fallbacks(&session, &config, self.host.bots()).await.unwrap_or_default();
+        // One that the session has left already is not asked again: its readiness can be told from an older reading.
+        let mut left = self.standing_failures(&session).await;
+        left.extend(locked(&self.failed_here).iter().cloned());
+        picks.retain(|picked| !left.iter().any(|failed| same_route_model(Some(failed), Some(picked))));
+        picks.extend(WhenStopped::picked(&config).filter(|picked| !same_route_model(Some(picked), Some(&session))));
+        // The first that can has the turn. If none can, the person reads why the first of them does not go on.
+        let mut refused = None;
+        for picked in picks {
+            match self.ready_to_go_on(&picked, tokens).await {
+                Ok(provider) => return self.lend_to(&session, &picked, provider, stop, last_usage).await,
+                Err(why) if refused.is_none() => refused = Some((picked, why)),
+                Err(_) => {}
+            }
+        }
+        let Some((picked, why)) = refused else { return TakeOver::Nobody };
         let (from, to) = self.pair_labels(&session, &picked);
-        let cannot = |why: Why| TakeOver::Cannot(tell::cannot(&from, &to, stop, &why));
-        let provider = match self.ready_to_go_on(&picked, tokens).await {
-            Ok(provider) => provider,
-            Err(why) => return cannot(why),
-        };
+        TakeOver::Cannot(tell::cannot(&from, &to, stop, &why))
+    }
+
+    async fn lend_to(&self, session: &Value, picked: &Value, provider: Arc<dyn ProviderAdapter>, stop: &Stop, last_usage: Option<&Usage>) -> TakeOver {
+        let (from, to) = self.pair_labels(session, picked);
         let told = tell::goes_on(&from, &to, stop);
         let list = |key: &str| session.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
         let write = HopWrite {
@@ -38,20 +55,29 @@ impl RouteHop {
             primary: None,
             index: session.get("routeFallbackIndex").and_then(Value::as_u64).map_or(0, |index| usize::try_from(index).unwrap_or(usize::MAX)),
             failures: list("routeFallbackFailures"),
-            checkpoint_route_changed: has_checkpoint(&session),
+            checkpoint_route_changed: has_checkpoint(session),
             lent_for: Some(self.turn.clone().unwrap_or_default()),
         };
-        match self.seat(&picked, provider, write, told.message.clone(), Some(told.notice)).await {
+        match self.seat(picked, provider, write, told.message.clone(), Some(told.notice)).await {
             Ok(switch) => {
                 self.lent.store(true, Ordering::Relaxed);
                 // Nobody comes after the picked model, so its own retries are not cut short for one.
                 self.has_fallbacks.store(false, Ordering::Relaxed);
-                self.book_usage(&session, last_usage.cloned());
-                self.emit_route_switch(&session, &picked, "fallback", kind_name(ErrorKind::Policy), "loop", &told.message);
+                self.book_usage(session, last_usage.cloned());
+                self.emit_route_switch(session, picked, "fallback", kind_name(ErrorKind::Policy), "loop", &told.message);
                 TakeOver::Goes(Box::new(switch))
             }
-            Err(error) => cannot(Why::new("unavailable").detail(self.rollback_if_diverged(&session, error).await)),
+            Err(error) => {
+                let why = Why::new("unavailable").detail(self.rollback_if_diverged(session, error).await);
+                TakeOver::Cannot(tell::cannot(&from, &to, stop, &why))
+            }
         }
+    }
+
+    /// Whether the session works as an agent with a fallback model, which then goes on where a safeguard stops the agent's own.
+    pub async fn agent_has_fallback(&self) -> bool {
+        let Some(session) = self.host.session().filter(has_agent) else { return false };
+        agent_fallbacks(&session, &self.host.config(), self.host.bots()).await.is_ok_and(|fallbacks| !fallbacks.is_empty())
     }
 
     /// The provider of the picked model, if it can take a conversation of `tokens` now.
@@ -247,6 +273,87 @@ mod tests {
         }
         // A window that is not known is no reason to stop.
         assert!(matches!(asked(Host { window: None, ..Host::picked() }, 900_000).await.2, TakeOver::Goes(_)));
+    }
+
+    /// The reviewer on Claude with `fallbacks` of its own, as the lead starts it, and what the person chose for all of Coy.
+    fn reviewer(fallbacks: &[&str], when_stopped: Value) -> Host {
+        let mut host = Host::new(when_stopped);
+        let fallbacks: Vec<Value> = fallbacks.iter().map(|model| json!({ "provider": "openai", "model": model, "effort": "high" })).collect();
+        let own = json!({ "provider": "anthropic", "model": "claude-opus-5-1", "fallbacks": fallbacks });
+        host.config.insert("agents".into(), json!({ "reviewer": own }));
+        *locked(&host.session) = json!({
+            "id": "sess_2", "agent": "reviewer", "owner": "agent", "parentSessionId": "sess_1", "provider": "anthropic", "model": "claude-opus-5-1",
+            "routeFallbackSource": { "agent": "reviewer" }
+        });
+        host
+    }
+
+    #[tokio::test]
+    async fn an_agents_own_fallback_goes_on_whatever_is_chosen_for_all_of_coy() {
+        let route = json!({ "provider": "local", "model": "fixture" });
+        for choice in [Value::Null, json!({ "by": "provider" }), json!({ "by": "nobody" }), json!({ "by": "model", "route": route })] {
+            let (host, hop, answer) = asked(reviewer(&["sol", "luna"], choice.clone()), 50_000).await;
+            let TakeOver::Goes(switch) = answer else { panic!("{choice}") };
+            assert_eq!((switch.model.as_str(), host.session().unwrap()["effort"].as_str()), ("sol", Some("high")), "{choice}");
+            assert!(hop.is_lent() && locked(&host.writes)[0].lent_for.is_some(), "for this turn alone");
+        }
+        // A call that names the model has no order of models to go through, and is this agent's work all the same.
+        let host = reviewer(&["sol"], Value::Null);
+        locked(&host.session).as_object_mut().unwrap().remove("routeFallbackSource");
+        assert!(matches!(asked(host, 0).await.2, TakeOver::Goes(_)));
+    }
+
+    #[tokio::test]
+    async fn without_a_fallback_that_can_the_choice_for_all_of_coy_holds() {
+        let picked = json!({ "by": "model", "route": { "provider": "local", "model": "fixture" } });
+        let goes_to = |answer: TakeOver| match answer {
+            TakeOver::Goes(switch) => switch.model,
+            TakeOver::Cannot(told) => told.notice.params["to"].clone(),
+            TakeOver::Nobody => String::new(),
+        };
+        assert_eq!(goes_to(asked(reviewer(&[], picked.clone()), 0).await.2), "fixture");
+        assert_eq!(goes_to(asked(reviewer(&[], Value::Null), 0).await.2), "");
+        // It works on its only fallback already.
+        let host = reviewer(&["sol"], Value::Null);
+        locked(&host.session)["provider"] = json!("openai");
+        locked(&host.session)["model"] = json!("sol");
+        assert_eq!(goes_to(asked(host, 0).await.2), "");
+        // Neither can: the person reads of the agent's own.
+        let host = Host { readiness: RouteReadiness::Exhausted, ..reviewer(&["sol"], picked) };
+        assert_eq!(goes_to(asked(host, 0).await.2), "SOL");
+    }
+
+    #[tokio::test]
+    async fn a_fallback_that_the_session_has_left_already_is_not_asked_again() {
+        let host = reviewer(&["sol", "luna"], Value::Null);
+        locked(&host.session)["routeFallbackFailures"] = json!([{ "provider": "openai", "model": "sol", "kind": "quota_exhausted", "turnId": "turn-1" }]);
+        let TakeOver::Goes(switch) = asked(host, 0).await.2 else { panic!("it goes on") };
+        assert_eq!(switch.model, "luna");
+    }
+
+    #[tokio::test]
+    async fn a_claude_model_that_an_agent_is_moved_to_asks_for_no_pick_while_the_agent_has_a_fallback() {
+        let next = json!({ "provider": "anthropic", "model": "claude-fable-5" });
+        let parameters = |fallbacks: &'static [&'static str], lent_for: Option<String>| {
+            let (host, next) = (reviewer(fallbacks, Value::Null), next.clone());
+            let write = HopWrite { chain: Vec::new(), primary: None, index: 1, failures: Vec::new(), checkpoint_route_changed: false, lent_for };
+            async move {
+                let provider = Arc::new(MockProvider::new([]));
+                let switch = RouteHop::new(Arc::new(host)).seat(&next, provider, write, String::new(), None).await.unwrap();
+                switch.request.options.model_parameters
+            }
+        };
+        assert_eq!(parameters(&["sol"], None).await, Some(json!({ "serverFallback": false })));
+        assert_eq!(parameters(&[], None).await, None, "the choice for all of Coy holds");
+        assert_eq!(parameters(&["sol"], Some("turn-1".into())).await, None, "nobody of the agent's own comes after the model of a lent turn");
+    }
+
+    #[tokio::test]
+    async fn an_agent_with_a_fallback_is_known_before_its_turn_begins() {
+        let has = |host: Host| async move { RouteHop::new(Arc::new(host)).agent_has_fallback().await };
+        assert!(has(reviewer(&["sol"], Value::Null)).await);
+        assert!(!has(reviewer(&[], Value::Null)).await);
+        assert!(!has(Host::new(Value::Null)).await, "a conversation goes by the choice for all of Coy, whatever Main's order is");
     }
 
     /// An agent that is started while the turn is lent, and a look at the next turn, go by the session's own model.

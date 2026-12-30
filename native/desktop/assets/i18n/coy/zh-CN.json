@@ -435,7 +435,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "安全机制中断了 {{from}} 的回答，而 {{to}} 也未能继续回答。请改写消息，或在设置中改选其他模型继续回答。",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "{{to}} 接替 {{from}} 后，其安全机制也中断了回答。请改写消息后重新发送。",
   "When a safeguard stops an answer": "安全机制中断回答时",
-  "This holds for all conversations and agents.": "适用于所有对话和代理。",
+  "This holds for all conversations, and for agents without a fallback model.": "适用于所有对话，以及没有备用模型的代理。",
   "Who goes on": "继续回答的模型",
   "The provider's pick": "由提供商选择",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "由 Anthropic 选择的另一个 Claude 模型继续回答。其他提供商的回答会就此结束。",

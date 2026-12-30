@@ -697,6 +697,7 @@ pub struct Run {
     pub(crate) skipped_fallbacks: Vec<mixdog_protocol::SkippedFallback>,
     /// Coy: another model finishes the turn, because a safeguard stopped the session's own.
     pub(crate) lent: Option<crate::lent_turn::Lent>,
+    pub(crate) lending: Option<crate::lent_turn::Lending>,
     /// How many times calls have left the session's transcript: the ids of the calls that enter it say so
     /// ([`crate::repair::ToolCallIds::in_session`]). The session's count, the transcript's and the run's own, whichever
     /// is highest.
@@ -866,6 +867,7 @@ impl Run {
             served_model: None,
             skipped_fallbacks: Vec::new(),
             lent: None,
+            lending: None,
         }
     }
 
@@ -1083,6 +1085,8 @@ impl Run {
                     }
                 }
             }
+            // Coy: a safeguard can end an answer after calls of it have come whole (ADR 0037).
+            self.hand_on_answer_with_calls(&response).await?;
             self.run_tool_phase(response).await?;
             // A capped turn that kept calling tools after it was told to reply
             // ends here with no reply, keeping the answers it went past.
@@ -1104,6 +1108,7 @@ impl Run {
     async fn begin_iteration(&mut self) -> Result<(), AgentError> {
         self.iteration_started_ms = self.env.clock.now_ms();
         self.throw_if_aborted()?;
+        self.begin_loan();
         if let Some(ticket) = self.config.first_request_after.take() {
             self.until_durable(ticket).await?;
         }

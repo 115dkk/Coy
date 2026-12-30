@@ -955,7 +955,7 @@
     <string name="core_this_connector_or_server_is_not_configured">此连接器或服务器尚未配置。</string>
     <string name="core_this_connector_or_server_is_turned_off">此连接器或服务器已关闭。</string>
     <string name="core_this_filesystem_doesn_t_support_safe_file_restore">此文件系统不支持安全恢复文件</string>
-    <string name="core_this_holds_for_all_conversations_and_agents">适用于所有对话和代理。</string>
+    <string name="core_this_holds_for_all_conversations_and_for_agents_without">适用于所有对话，以及没有备用模型的代理。</string>
     <string name="core_this_holds_once_you_have_entered_an_address">输入地址后生效。</string>
     <string name="core_this_holds_once_you_have_picked_a_model">选择模型后生效。</string>
     <string name="core_this_model_isn_t_available_for_this_account">此账户无法使用该模型。</string>

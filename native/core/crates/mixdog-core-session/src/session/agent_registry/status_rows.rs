@@ -240,10 +240,12 @@ pub struct JobStatus<'a> {
 }
 
 /// The model a working agent has gone over to because its own could not serve: `{ provider, model }`, else none. The job keeps
-/// naming the one that it was started with.
+/// naming the one that it was started with. Coy: also the one that finishes a turn for it, because a safeguard stopped it (ADR 0037).
 fn fallback_of(session: &Row) -> Option<Value> {
     let marks = ["routeFallbackIndex", "routeFallbackFailures"].into_iter().filter_map(|key| Some((key.to_owned(), session.get(key)?.clone())));
-    route_fallback_hopped(&Value::Object(marks.collect())).then(|| json!({ "provider": or_null(session, "provider"), "model": or_null(session, "model") }))
+    let lent = session.contains_key(mixdog_agent::lent_turn::header::KEY);
+    (lent || route_fallback_hopped(&Value::Object(marks.collect())))
+        .then(|| json!({ "provider": or_null(session, "provider"), "model": or_null(session, "model") }))
 }
 
 fn is_terminal(status: &str) -> bool {
@@ -461,5 +463,7 @@ mod tests {
         let failures = json!([{ "provider": "a", "model": "own", "kind": "quota_exhausted" }]);
         let hopped = json!({ "provider": "b", "model": "other", "routeFallbackIndex": 1, "routeFallbackFailures": failures });
         assert_eq!(of(hopped), Some(json!({ "provider": "b", "model": "other" })));
+        let lent = json!({ "provider": "b", "model": "other", "lentTurn": { "turn": "t1", "at": 1, "back": { "set": {}, "unset": [] } } });
+        assert_eq!(of(lent), Some(json!({ "provider": "b", "model": "other" })), "a turn that it finishes for a stopped model");
     }
 }

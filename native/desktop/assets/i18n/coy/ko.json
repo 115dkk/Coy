@@ -453,7 +453,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "안전장치가 {{from}} 모델의 답변을 중단했고, {{to}} 모델도 이어서 답변하지 못했습니다. 메시지를 다르게 작성하거나 설정에서 이어서 답변할 모델을 바꾸세요.",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "{{from}} 대신 답변하던 {{to}} 모델의 답변도 안전장치가 중단했습니다. 메시지를 다르게 작성해 다시 보내세요.",
   "When a safeguard stops an answer": "안전장치가 답변을 중단할 때",
-  "This holds for all conversations and agents.": "모든 대화와 에이전트에 적용됩니다.",
+  "This holds for all conversations, and for agents without a fallback model.": "모든 대화와 보조 모델이 없는 에이전트에 적용됩니다.",
   "Who goes on": "이어서 답변할 모델",
   "The provider's pick": "프로바이더가 선택",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "Anthropic이 고른 다른 Claude 모델이 이어서 답변합니다. 다른 프로바이더에서는 답변이 끝납니다.",

@@ -256,7 +256,8 @@ key's source.
   `environment` (what the judge should know), `allow`, `softDeny` (blocked
   unless the user asked for it), `hardDeny` (always blocked).
 - `set_when_stopped` takes `whenStopped`: `by` (`provider`, the default |
-  `model` | `nobody`) and `route` (`provider`, `model`, `effort`).
+  `model` | `nobody`) and `route` (`provider`, `model`, `effort`). An agent's
+  own `route.fallbacks` come before it.
 - `set_command_rules` takes `commandRules`: `allow` (the words a command begins
   with) and `deny` (`{command, message}`: program, subcommands and options in
   any order, and what the agent is told). One command each, no `&&` or `|`.

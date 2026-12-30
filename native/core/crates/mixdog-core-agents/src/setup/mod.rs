@@ -294,7 +294,7 @@ fn applies_to(action: &str) -> &'static str {
         }
         "create_definition" | "save_definition" | "delete_definition" => "that definition now; running conversations see changes from their next turn",
         "set_auto_mode" | "set_command_rules" => "the next tool call of every conversation, this one included",
-        "set_when_stopped" => "the next answer that a safeguard stops, in every conversation and for every agent, and every request from now on",
+        "set_when_stopped" => "the next answer that a safeguard stops, in every conversation and for every agent without a fallback model, and every request from now on",
         "save_harness_text" => "every conversation the text is part of, this one included, from its next turn",
         "set_desktop_settings" => "the Desktop app now",
         "set_appearance" => "the Desktop UI now",

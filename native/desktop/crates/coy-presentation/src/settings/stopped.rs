@@ -1,7 +1,7 @@
 use super::words;
 use mixdog_app_protocol::v2::stopped::StoppedBy;
 pub const TITLE: &str = words::WHEN_A_SAFEGUARD_STOPS_AN_ANSWER;
-pub const ABOUT: &str = words::THIS_HOLDS_FOR_ALL_CONVERSATIONS_AND_AGENTS;
+pub const ABOUT: &str = words::THIS_HOLDS_FOR_ALL_CONVERSATIONS_AND_FOR_AGENTS;
 pub const WHO: &str = words::WHO_GOES_ON;
 /// Each choice with what its button says and what it does. What a picked model does stands beside that model.
 pub const CHOICES: [(StoppedBy, &str, &str); 3] = [

@@ -1871,11 +1871,11 @@ impl HostRunParts {
             .and_then(|res| res.map_err(|error| format!("{error:?}")))
         };
         let fallbacks_fut = async {
-            if let Some(route) = &route {
-                let _ = route.refresh_has_fallbacks().await;
-            }
+            let Some(route) = &route else { return false };
+            let _ = route.refresh_has_fallbacks().await;
+            route.agent_has_fallback().await
         };
-        let (provider_state, tool_set, image_overlay, ()) = tokio::join!(provider_state_fut, tools_fut, overlay_fut, fallbacks_fut);
+        let (provider_state, tool_set, image_overlay, agent_has_fallback) = tokio::join!(provider_state_fut, tools_fut, overlay_fut, fallbacks_fut);
         let tool_set = tool_set?;
         let RequestParts { provider, cwd, tool_set, settings, mut options } = self.finish_request_parts(
             RequestSource {
@@ -1892,6 +1892,9 @@ impl HostRunParts {
             tool_set,
             base_settings,
         )?;
+        if agent_has_fallback {
+            mixdog_ai::service::when_stopped::ask_no_pick(provider_id, &mut options.model_parameters);
+        }
         let agent = header.get("agent").and_then(Value::as_str).filter(|a| !a.is_empty());
         let hidden = seams.hidden_agent(agent) || settings.hidden_agent;
         let synced_cache_opts = pin_wire_route(&directory, &input, header, &*provider, &**seams, &mut options).await?;

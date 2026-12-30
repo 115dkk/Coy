@@ -436,7 +436,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "Cơ chế bảo vệ đã dừng câu trả lời của {{from}}, còn {{to}} cũng không thể trả lời tiếp. Hãy diễn đạt lại tin nhắn hoặc vào phần cài đặt để chọn mô hình khác trả lời tiếp.",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "Mô hình {{to}} trả lời tiếp thay cho {{from}} nhưng cơ chế bảo vệ của mô hình này cũng đã dừng câu trả lời. Hãy diễn đạt lại tin nhắn rồi gửi lại.",
   "When a safeguard stops an answer": "Khi cơ chế bảo vệ dừng câu trả lời",
-  "This holds for all conversations and agents.": "Áp dụng cho mọi cuộc trò chuyện và agent.",
+  "This holds for all conversations, and for agents without a fallback model.": "Áp dụng cho mọi cuộc trò chuyện và cho agent không có mô hình dự phòng.",
   "Who goes on": "Mô hình trả lời tiếp",
   "The provider's pick": "Nhà cung cấp chọn",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "Một mô hình Claude khác do Anthropic chọn sẽ trả lời tiếp. Với các nhà cung cấp khác, câu trả lời kết thúc tại đó.",
