@@ -77,14 +77,22 @@ async function firefox({ profile, addon, url, env, program = 'firefox' }) {
   });
   await once(child, 'spawn');
   let marionette;
-  for (let tries = 0; !marionette && tries < 100; tries++) {
+  // On a computer that has not started it before, Firefox may take far longer than ten seconds.
+  const end = Date.now() + 90_000;
+  while (!marionette && child.exitCode === null && child.signalCode === null && Date.now() < end) {
     marionette = await new Promise((done) => {
       const socket = connect(port, '127.0.0.1', () => done(socket));
       socket.on('error', () => done(null));
     });
     if (!marionette) await sleep(100);
   }
-  assert.ok(marionette, 'Firefox did not start');
+  if (!marionette) {
+    const ended = child.exitCode ?? child.signalCode;
+    if (ended === null) process.kill(-child.pid, 'SIGKILL');
+    assert.fail(
+      ended === null ? 'Firefox did not answer within 90 seconds' : `Firefox ended with ${ended} before it answered`
+    );
+  }
   let buffer = Buffer.alloc(0);
   let serial = 0;
   const pending = new Map();
