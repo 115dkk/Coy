@@ -904,7 +904,8 @@ done: number,
  */
 most: number, stopped?: CacheKeepStopped,
 /**
- * The person stopped renewal for this conversation. `stopped` is `off` then.
+ * Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that
+ * a client knows that this core can stop it.
  */
 held?: boolean, };
 

@@ -488,7 +488,7 @@ pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
-    Held,
+    Held { summary: bool },
     Stopped { why: CacheStopped },
 }
 
@@ -543,7 +543,7 @@ impl CacheView {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
             Keeps::Ready => CacheKeeps::Ready,
-            Keeps::Held => CacheKeeps::Held,
+            Keeps::Held { summary } => CacheKeeps::Held { summary },
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
         });
         let act = cache.renewal().map(|act| match act {

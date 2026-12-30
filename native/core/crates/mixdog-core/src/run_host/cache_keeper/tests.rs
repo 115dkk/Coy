@@ -158,7 +158,7 @@ impl CacheKeeper {
             assert_eq!(shown.held, keep.then_some(true));
         }
         let resumed = self.cache_keep(id, header, Some(true)).await.unwrap().keep.unwrap();
-        assert_eq!((resumed.held, resumed.action), (None, CacheKeepAction::Summary));
+        assert_eq!((resumed.held, resumed.action), (Some(false), CacheKeepAction::Summary));
         assert!(self.summary_at(id, header).is_some());
         assert!(self.parts.warmer.chain_state(id.as_str()).is_some());
     }

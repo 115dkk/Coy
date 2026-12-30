@@ -17,7 +17,6 @@ export const WITHOUT = {
   new_file_id: 'the app names its files itself',
   over_loopback: 'only the door for developers takes this way, and no release has that',
   refresh_sessions: 'the library reads the list anew by itself when it has changed',
-  update_computer: 'the phone screen for the computer’s updates follows the library (ADR 0058)',
 };
 
 const read = (folder, ending) =>

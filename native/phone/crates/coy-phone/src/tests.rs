@@ -465,7 +465,7 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
 #[test]
 fn what_the_phone_knows_of_the_work_before_the_end() {
     let view = |action: &str, at: Option<i64>, why: Option<&str>| {
-        let keep = json!({"action":action,"actsAt":at,"stopped":why,"done":7,"most":19});
+        let keep = json!({"action":action,"actsAt":at,"stopped":why,"held":at.map(|_| false),"done":7,"most":19});
         cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep,"refreshed":12}), Some("leave"), true, 50_000)
     };
     assert_eq!(view("refresh", Some(90), None).keeps, Some(CacheKeeps::Refresh { at: 90 }));
@@ -476,7 +476,7 @@ fn what_the_phone_knows_of_the_work_before_the_end() {
     assert_eq!(view("refresh", None, Some("off")).act, None);
     let keep = json!({"action":"refresh","stopped":"off","held":true,"done":1,"most":19});
     let held = |state| cache_view(json!({"state":state,"expiresAt":100,"proof":"usage","keep":keep}), None, true, 0);
-    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held), Some(CacheAct::Resume)));
+    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { summary: false }), Some(CacheAct::Resume)));
     assert_eq!(held("gone").act, None);
     let ready = view("summary", None, None);
     assert_eq!(ready.act, None);

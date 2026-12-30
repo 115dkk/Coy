@@ -281,7 +281,7 @@ impl CacheKeeper {
         if settings.before == Before::Summary
             && let Some(at) = self.summary_at(thread, header)
         {
-            return Some(CacheKeep { acts_at: Some(at as i64), action: CacheKeepAction::Summary, held: None, done: 0, most: 0, stopped: None });
+            return Some(CacheKeep { acts_at: Some(at as i64), action: CacheKeepAction::Summary, held: Some(false), done: 0, most: 0, stopped: None });
         }
         let keeping = self.parts.warmer.keeping(thread.as_str())?;
         Some(CacheKeep {
@@ -290,7 +290,7 @@ impl CacheKeeper {
             done: keeping.done,
             most: keeping.most,
             stopped: keeping.stopped.map(stopped),
-            held: None,
+            held: keeping.acts_at.map(|_| false),
         })
     }
 

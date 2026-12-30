@@ -14,10 +14,13 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use coy_phone_core::presentation::cache::CacheStatus;
+use coy_phone_core::presentation::computer_update::Stand;
 use coy_phone_core::{
-    Answer, Connection, ConnectionOptions, CoreRef, Edit, LinkState, Message, NewTask, PhoneError, Question, QuestionAnswer, Request, RequestKind, Row, Update,
-    Updates,
+    Answer, ComputerUpdate, Connection, ConnectionOptions, CoreRef, Edit, LinkState, Message, NewTask, PhoneError, Question, QuestionAnswer, Request,
+    RequestKind, Row, Update, UpdateAct, Updates,
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -45,6 +48,9 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
+  cache <session> [on|off]   how the prompt cache stands, after its renewal was stopped or taken up again
+  versions [check | update | restart | restart-now | stop]
+                          the versions of the Coy on the computer, or each step until that is done
 
   files                   the files between this phone and the host, the newest first
   send-file <path>        sends a file and ends when the host has it: [--session <session>] [--note <text>] [--transfer <id>]
@@ -79,6 +85,8 @@ enum Command {
     Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
+    Cache(String, Option<bool>),
+    Versions(Option<UpdateAct>),
     Files(files::Command),
 }
 
@@ -183,6 +191,17 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
+            ["cache", session] => Command::Cache(session.into(), None),
+            ["cache", session, on] => Command::Cache(session.into(), Some(switch(on)?)),
+            ["versions"] => Command::Versions(None),
+            ["versions", act] => Command::Versions(Some(match act {
+                "check" => UpdateAct::Check,
+                "update" => UpdateAct::Update,
+                "restart" => UpdateAct::Restart,
+                "restart-now" => UpdateAct::RestartNow,
+                "stop" => UpdateAct::Stop,
+                _ => return None,
+            })),
             _ if host.is_none() => return None,
             ["files"] => Command::Files(files::Command::List),
             ["send-file", path] => Command::Files(files::Command::Send { path: path.into(), session, note, transfer }),
@@ -239,8 +258,16 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
             version: String::new(),
         })
     };
-    let mut screen =
-        Screen { phone: Arc::new(phone), updates, rows: Vec::new(), working: false, printer: Printer::default(), lines: stdin(), asking: Vec::new() };
+    let mut screen = Screen {
+        phone: Arc::new(phone),
+        updates,
+        rows: Vec::new(),
+        working: false,
+        cache: None,
+        printer: Printer::default(),
+        lines: stdin(),
+        asking: Vec::new(),
+    };
     let done = screen.run(command).await;
     screen.phone.close().await;
     Ok(done?)
@@ -265,6 +292,7 @@ struct Screen {
     updates: Updates,
     rows: Vec<Arc<Row>>,
     working: bool,
+    cache: Option<CacheStatus>,
     printer: Printer,
     lines: UnboundedReceiver<String>,
     /// The cards as they were printed last. A command can gain its context a little later.
@@ -354,6 +382,19 @@ impl Screen {
                 Ok(())
             }
             Command::Switch(session, on) => self.phone.set_ultracode(&session, on).await,
+            Command::Cache(session, on) => {
+                self.open(&session).await?;
+                if let Some(on) = on {
+                    self.phone.set_cache_keep(&session, on).await.map_err(|refused| PhoneError::Refused { code: None, message: format!("{refused:?}") })?;
+                    let set = |cache: &CacheStatus| cache.keep.as_ref().is_some_and(|keep| keep.held == Some(!on));
+                    while !self.cache.as_ref().is_some_and(set) {
+                        self.follow(&session).await?;
+                    }
+                }
+                println!("{:?}", self.cache);
+                Ok(())
+            }
+            Command::Versions(act) => self.versions(act).await,
             Command::Runs(session) => {
                 // A one-shot command cannot wait for a change: a quiet run might never send another step.
                 self.phone.open(&session).await?;
@@ -375,6 +416,42 @@ impl Screen {
                 self.open(&session.id).await?;
                 self.turn(&session.id, "").await
             }
+        }
+    }
+
+    /// The version that the core runs, and what the desktop there says of the next one.
+    fn version(&self) -> Option<(String, Option<ComputerUpdate>)> {
+        match self.phone.link() {
+            LinkState::Online(core) => Some((core.version, core.computer_update)),
+            _ => None,
+        }
+    }
+
+    async fn versions(&mut self, act: Option<UpdateAct>) -> Result<(), PhoneError> {
+        // A desktop that has just connected tells nothing yet.
+        let begun = Instant::now();
+        while self.version().is_none_or(|(_, update)| update.is_none()) && begun.elapsed() < Duration::from_secs(20) {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.follow("")).await;
+        }
+        let first = self.version();
+        println!("{first:?}");
+        let Some(act) = act else { return Ok(()) };
+        let phone = self.phone.clone();
+        self.meanwhile("", async move { phone.update_computer(act).await }).await?;
+        let (mut last, mut moved) = (first.clone(), false);
+        loop {
+            let now = self.version();
+            if now != last {
+                println!("{:.1} s {now:?}", begun.elapsed().as_secs_f32());
+                (last, moved) = (now.clone(), true);
+            }
+            if let Some((_, Some(update))) = &now {
+                let goes_on = update.restarts || matches!(update.stand, Stand::Looking | Stand::Downloading | Stand::Installing);
+                if moved && !goes_on {
+                    return Ok(());
+                }
+            }
+            self.follow("").await?;
         }
     }
 
@@ -445,6 +522,7 @@ impl Screen {
                 }
                 if let Some(state) = state {
                     self.working = state.working;
+                    self.cache.clone_from(&state.cache);
                     for waiting in state.queued {
                         eprintln!("waiting {}: {}", waiting.id, waiting.text);
                     }
@@ -626,6 +704,10 @@ mod tests {
             "models",
             "set-model a --model p/m",
             "ultracode a on",
+            "cache a",
+            "cache a off",
+            "versions",
+            "versions restart-now",
             "runs a",
             "stop-run a r",
             "files",
