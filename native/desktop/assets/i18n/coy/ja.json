@@ -1,5 +1,4 @@
 {
-  "A model gets its own default size, and no more than this.": "各モデルの既定のサイズを使いますが、このサイズを上限とします。",
   "Some providers charge more past a model's own default.": "モデルの既定のサイズを超えると、追加料金がかかるプロバイダーもあります。",
   "A QR code appears over the whole screen. Scan it with Coy on the phone.": "画面いっぱいに QR コードが表示されます。スマートフォンの Coy でスキャンします。",
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "「{{file}}」はステージ済みの状態または直近のコミット時の状態に戻ります。それ以降の変更は失われます。",
@@ -1066,7 +1065,6 @@
   "The downloaded file could not be used, so it is downloaded again.": "ダウンロードしたファイルを使用できなかったため、もう一度ダウンロードしています。",
   "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well.": "現在のアカウントだけに適用されます。すべてのアカウントに次のバージョンをインストールすると、このアカウントの Coy もそのバージョンに切り替わります。",
   "When Windows asks for permission, choose Yes. If you do not see the question, look for it in the taskbar.": "Windows から許可を求められたら「はい」を選んでください。確認画面が見当たらない場合は、タスクバーを確認してください。",
-  "When you sign in to the computer, Coy starts without a window and waits in the tray.": "コンピューターにサインインすると、Coy はウィンドウを開かずに起動し、トレイで待機します。",
   "When your system asks for an administrator’s password, enter it.": "システムから管理者のパスワードを求められたら入力してください。",
   "{{version}} could not be installed for all accounts (error code {{code}}). Try again, or get the setup program from the download page.": "{{version}} をすべてのアカウントにインストールできませんでした（エラーコード {{code}}）。もう一度試すか、ダウンロードページからインストーラーを入手してください。",
   "{{version}} is ready.": "{{version}} の準備ができました。",
@@ -1726,9 +1724,7 @@
   "Code structure": "コード構造の確認",
   "Explore {{count}} questions": "{{count}} 件の質問を探索",
   "One sentence on what this skill does. Shown in the skill list.": "このスキルが行うことを一文で。スキル一覧に表示されます。",
-  "Scales app text (Ctrl/⌘ +, −, 0 to reset).": "アプリ全体の文字サイズを調整（Ctrl/⌘ +, −, 0でリセット）。",
   "Search {{count}} patterns": "{{count}} 件のパターンを検索",
-  "The agent stopped to wait for your answer.": "回答を待つため、エージェントが停止しました。",
   "Own text": "自分で入力",
   "Choose a skill": "スキルを選択",
   "Filter skills": "スキルを絞り込む",

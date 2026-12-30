@@ -236,10 +236,10 @@ impl Render for CacheGroup {
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
-        let how = widgets::wrapping_setting(t(cx, settings_words::HOW), (!help.is_empty()).then(|| t(cx, help)), how, false, &app);
+        let how = widgets::wrapping_setting(t(cx, settings_words::HOW), t(cx, help), how, false, &app);
         let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
         let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
-        let gone = widgets::wrapping_setting(t(cx, settings_words::WHEN_THE_CACHE_IS_GONE), (!help.is_empty()).then(|| t(cx, help)), gone, true, &app);
+        let gone = widgets::wrapping_setting(t(cx, settings_words::WHEN_THE_CACHE_IS_GONE), t(cx, help), gone, true, &app);
         group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, vec![keep, when, how, gone], &app))
     }
 }

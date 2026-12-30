@@ -16,9 +16,9 @@ keys! {
         style waits there until the conversation is compacted.",
     A_CONVERSATION_GETS_ONE_OF_THESE_ONLY => "A conversation gets one of these only while it has the tool.",
     A_MESSAGE_THAT_CONTAINS_ULTRACODE_OR_TURNS => "A message that contains “ultracode” or “울트라코드” turns it on for the rest of the task.",
-    A_MODEL_GETS_ITS_OWN_DEFAULT_SIZE => "A model gets its own default size, and no more than this.",
     SOME_PROVIDERS_CHARGE_MORE_PAST_A_MODEL_S => "Some providers charge more past a model's own default.",
-    EACH_CHECK_IS_ONE_MORE_REQUEST_TO_THE => "Each check is one more request to the provider of the model that you choose, with the call's arguments and your latest messages.",
+    EACH_CHECK_IS_ONE_MORE_REQUEST_TO_THE => "Each check is one more request to the provider of the model that you choose, \
+        with the call's arguments and your latest messages.",
     A_MODEL_THAT_I_PICK => "A model that I pick",
     A_SCRIPT_OR_NPM_RUN_CAN_RUN => "A script or npm run can run anything, and the line does not show it. Neither list sees what runs that way.",
     A_SESSION_IS_DELETED_FOR_GOOD_DAYS => "A session is deleted for good {{days}} days after it was archived. Those archived \
@@ -224,7 +224,6 @@ keys! {
     ONE_JUDGE_READS_EVERY_CALL_AND_DECIDES => "One judge reads every call and decides.",
     ONE_RULE_A_LINE_IN_YOUR_OWN => "One rule a line, in your own words. A call that no rule covers goes on.",
     ONLY_WHEN_I_ASK => "Only when I ask",
-    ONLY_WHEN_THE_AGENT_STOPPED_TO_WAIT => "Only when the agent stopped to wait for your answer.",
     OPERATE_DESKTOP_APPS_WITH_THE_MOUSE_AND => "Operate desktop apps with the mouse and keyboard.",
     OUTPUT_STYLE => "Output style",
     OWN_TEXT => "Own text",
@@ -299,7 +298,6 @@ keys! {
     TEXT => "Text",
     THAT_NAME_IS_ALREADY_IN_USE_CHOOSE => "That name is already in use. Choose another name.",
     THE_WEBSOCKET_URL_MUST_USE_WSS_WS => "The WebSocket URL must use wss:// (ws:// is only allowed for localhost).",
-    THE_AGENT_STOPPED_TO_WAIT_FOR_YOUR => "The agent stopped to wait for your answer.",
     THE_ANSWER_ENDS_AND_THE_CONVERSATION_SAYS => "The answer ends, and the conversation says why.",
     THE_DISK_IS_FULL_OR_YOUR_SHARE => "The disk is full, or your share of it is used up. Free some space, then try again.",
     THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT => "The file changed elsewhere while this edit could not be saved. Discard the edit to load \

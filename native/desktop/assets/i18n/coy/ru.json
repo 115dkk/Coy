@@ -1,5 +1,4 @@
 {
-  "A model gets its own default size, and no more than this.": "У каждой модели свой размер по умолчанию, но он не превысит этот предел.",
   "Some providers charge more past a model's own default.": "Некоторые провайдеры берут больше за превышение стандартного размера контекста модели.",
   "A QR code appears over the whole screen. Scan it with Coy on the phone.": "Появится QR-код на весь экран. Отсканируйте его с помощью Coy на телефоне.",
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "Файл «{{file}}» вернётся к версии из индекса или последнего коммита. Все последующие изменения будут потеряны.",
@@ -1066,7 +1065,6 @@
   "The downloaded file could not be used, so it is downloaded again.": "Загруженный файл не удалось использовать, поэтому он загружается ещё раз.",
   "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well.": "Это действует только для вашей учётной записи. Когда следующую версию установят для всех учётных записей, Coy перейдёт на неё и здесь.",
   "When Windows asks for permission, choose Yes. If you do not see the question, look for it in the taskbar.": "Когда Windows запросит разрешение, выберите «Да». Если запроса не видно, найдите его на панели задач.",
-  "When you sign in to the computer, Coy starts without a window and waits in the tray.": "При входе в систему Coy запускается в трее, не открывая окно.",
   "When your system asks for an administrator’s password, enter it.": "Когда система запросит пароль администратора, введите его.",
   "{{version}} could not be installed for all accounts (error code {{code}}). Try again, or get the setup program from the download page.": "Не удалось установить {{version}} для всех учётных записей (код ошибки {{code}}). Повторите попытку или загрузите программу установки со страницы загрузки.",
   "{{version}} is ready.": "Версия {{version}} готова.",
@@ -1725,9 +1723,7 @@
   "Code structure": "Структура кода",
   "Explore {{count}} questions": "Исследовать вопросы: {{count}}",
   "One sentence on what this skill does. Shown in the skill list.": "Одно предложение о том, что делает этот навык. Отображается в списке навыков.",
-  "Scales app text (Ctrl/⌘ +, −, 0 to reset).": "Масштаб текста (Ctrl/⌘ +, −, 0 — сброс).",
   "Search {{count}} patterns": "Поиск по {{count}} шаблонам",
-  "The agent stopped to wait for your answer.": "Агент остановился в ожидании вашего ответа.",
   "Own text": "Свой текст",
   "Choose a skill": "Выберите навык",
   "Filter skills": "Фильтровать навыки",

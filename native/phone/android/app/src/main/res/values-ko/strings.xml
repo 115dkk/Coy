@@ -198,7 +198,6 @@
     <string name="core_a_file_would_overwrite_other_content">다른 내용을 덮어쓸 파일 있음</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">크게 잡을수록 구독 한도를 더 많이 쓰거나 비용이 더 듭니다.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">메시지에 ‘ultracode’나 ‘울트라코드’를 쓰면 그때부터 해당 작업에 울트라코드가 켜집니다.</string>
-    <string name="core_a_model_gets_its_own_default_size_and_no">모델마다 정해진 기본 크기를 쓰되, 이 크기를 넘지 않습니다.</string>
     <string name="core_a_model_that_i_pick">직접 선택</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">변경 사항은 새 대화에 바로 적용됩니다. 열려 있는 대화에는 압축하거나 모델을 바꿀 때 적용됩니다.</string>
     <string name="core_a_run_with_a_hundred_agents_costs_about_as">에이전트 100개로 한 번 실행하면 작업 100개를 처리할 때와 비슷한 비용이 듭니다.</string>
@@ -207,7 +206,7 @@
     <string name="core_a_stop_hook_asked_to_continue_but_the_turn">중단 훅이 계속 진행을 요청했지만 이 턴을 계속할 수 없습니다.</string>
     <string name="core_a_user_name_and_password_cannot_be_saved_here">사용자 이름과 비밀번호는 여기에 저장할 수 없습니다.</string>
     <string name="core_a_yes_sends_the_call_to_the_second_judge">‘예’이면 호출을 2차 판정관에게 넘기고, ‘아니요’이면 실행합니다.</string>
-    <string name="core_about_you">내 정보</string>
+    <string name="core_about_you">사용자 정보</string>
     <string name="core_access_denied">접근 거부</string>
     <string name="core_acp_agents_are_turned_off_in_settings">설정에서 ACP 에이전트가 꺼져 있습니다.</string>
     <string name="core_add_directive">지시 사항 추가</string>
@@ -706,7 +705,6 @@
     <string name="core_one_judge_reads_every_call_and_decides">판정관 1명이 모든 호출을 읽고 판정합니다.</string>
     <string name="core_one_rule_a_line_in_your_own_words_a">규칙을 한 줄에 하나씩 자유롭게 적으세요. 어느 규칙에도 해당하지 않는 호출은 그대로 실행합니다.</string>
     <string name="core_only_when_i_ask">사용자 호출 전용</string>
-    <string name="core_only_when_the_agent_stopped_to_wait_for_your">에이전트가 답변을 기다릴 때만 받습니다.</string>
     <string name="core_open_and_operate_web_pages_in_a_tab_beside">대화 옆의 탭에서 웹페이지를 열고 조작합니다.</string>
     <string name="core_open_in_another_program">다른 프로그램에서 사용 중</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">마우스와 키보드로 데스크톱 앱을 조작합니다.</string>
@@ -878,7 +876,6 @@
     <string name="core_text">텍스트</string>
     <string name="core_that_name_is_already_in_use_choose_another_name">이미 사용 중인 이름입니다. 다른 이름을 선택하세요.</string>
     <string name="core_the_agent_session_closed_unexpectedly">%1$s 세션이 예기치 않게 닫혔습니다.</string>
-    <string name="core_the_agent_stopped_to_wait_for_your_answer">에이전트가 답변을 기다리고 있습니다.</string>
     <string name="core_the_agents_of_a_script_do_not_get_them">스크립트로 실행하는 에이전트에는 전달하지 않습니다.</string>
     <string name="core_the_answer_ends_and_the_conversation_says_why">답변이 그대로 끝나고 중단된 이유가 대화에 표시됩니다.</string>
     <string name="core_the_card_was_out_of_date">카드가 최신이 아니었음</string>

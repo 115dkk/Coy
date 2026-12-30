@@ -204,7 +204,6 @@
     <string name="core_a_file_would_overwrite_other_content">файл перезапишет другое содержимое</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Чем больше контекст, тем быстрее расходуется лимит подписки или тем выше стоимость.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Если в сообщении есть слово «ultracode» или «울트라코드», Ultracode включается до конца задачи.</string>
-    <string name="core_a_model_gets_its_own_default_size_and_no">У каждой модели свой размер по умолчанию, но он не превысит этот предел.</string>
     <string name="core_a_model_that_i_pick">Мой выбор</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">В новых беседах изменения действуют сразу. В открытой беседе они вступают в силу при сжатии беседы или смене модели.</string>
     <string name="core_a_run_with_a_hundred_agents_costs_about_as">Один запуск со 100 агентами стоит примерно столько же, сколько выполнение 100 задач.</string>
@@ -799,7 +798,6 @@
     <string name="core_one_judge_reads_every_call_and_decides">Один судья читает каждый вызов и решает.</string>
     <string name="core_one_rule_a_line_in_your_own_words_a">Опишите правила своими словами, по одному в каждой строке. Если к вызову не подходит ни одно правило, он выполняется как обычно.</string>
     <string name="core_only_when_i_ask">Только по моему вызову</string>
-    <string name="core_only_when_the_agent_stopped_to_wait_for_your">Только когда агент остановился в ожидании вашего ответа.</string>
     <string name="core_open_and_operate_web_pages_in_a_tab_beside">Открывает веб-страницы во вкладке рядом с диалогом и работает с ними.</string>
     <string name="core_open_in_another_program">Открыто в другой программе</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Управляйте настольными приложениями с помощью мыши и клавиатуры.</string>
@@ -980,7 +978,6 @@
     <string name="core_text">Текст</string>
     <string name="core_that_name_is_already_in_use_choose_another_name">Это имя уже используется. Выберите другое имя.</string>
     <string name="core_the_agent_session_closed_unexpectedly">Сессия %1$s неожиданно закрылась.</string>
-    <string name="core_the_agent_stopped_to_wait_for_your_answer">Агент остановился в ожидании вашего ответа.</string>
     <string name="core_the_agents_of_a_script_do_not_get_them">Агенты, которых запускает скрипт, их не получают.</string>
     <string name="core_the_answer_ends_and_the_conversation_says_why">Ответ завершается, а причина показывается в беседе.</string>
     <string name="core_the_card_was_out_of_date">карточка устарела</string>

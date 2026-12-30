@@ -1,5 +1,4 @@
 {
-  "A model gets its own default size, and no more than this.": "Cada modelo usa o tamanho padrão sem ultrapassar este limite.",
   "Some providers charge more past a model's own default.": "Alguns provedores cobram mais quando o tamanho padrão do modelo é ultrapassado.",
   "A QR code appears over the whole screen. Scan it with Coy on the phone.": "Um código QR aparece em tela cheia. Use o Coy no celular para escaneá-lo.",
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "“{{file}}” voltará à versão preparada ou à do último commit. As alterações feitas desde então serão perdidas.",
@@ -1066,7 +1065,6 @@
   "The downloaded file could not be used, so it is downloaded again.": "Não foi possível usar o arquivo baixado, então ele está sendo baixado de novo.",
   "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well.": "Isso vale só para a sua conta. Quando a próxima versão for instalada para todas as contas, o Coy também vai usá-la na sua.",
   "When Windows asks for permission, choose Yes. If you do not see the question, look for it in the taskbar.": "Quando o Windows pedir permissão, escolha Sim. Se você não vir a pergunta, procure-a na barra de tarefas.",
-  "When you sign in to the computer, Coy starts without a window and waits in the tray.": "Ao entrar no computador, o Coy inicia sem abrir janelas e fica na bandeja.",
   "When your system asks for an administrator’s password, enter it.": "Quando o sistema pedir a senha de um administrador, digite-a.",
   "{{version}} could not be installed for all accounts (error code {{code}}). Try again, or get the setup program from the download page.": "Não foi possível instalar a versão {{version}} para todas as contas (código de erro {{code}}). Tente de novo ou baixe o instalador na página de download.",
   "{{version}} is ready.": "A versão {{version}} está pronta.",
@@ -1726,9 +1724,7 @@
   "Code structure": "Estrutura do código",
   "Explore {{count}} questions": "Explorar {{count}} perguntas",
   "One sentence on what this skill does. Shown in the skill list.": "Uma frase sobre o que esta skill faz. Exibida na lista de skills.",
-  "Scales app text (Ctrl/⌘ +, −, 0 to reset).": "Ajusta o texto do app (Ctrl/⌘ +, −, 0 para redefinir).",
   "Search {{count}} patterns": "Pesquisar {{count}} padrões",
-  "The agent stopped to wait for your answer.": "O agente parou para aguardar sua resposta.",
   "Own text": "Texto próprio",
   "Choose a skill": "Escolha uma skill",
   "Filter skills": "Filtrar skills",

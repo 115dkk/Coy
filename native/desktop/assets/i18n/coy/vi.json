@@ -1,5 +1,4 @@
 {
-  "A model gets its own default size, and no more than this.": "Mỗi mô hình dùng kích thước mặc định riêng, nhưng không vượt quá mức này.",
   "Some providers charge more past a model's own default.": "Một số nhà cung cấp tính thêm phí khi vượt mức mặc định của mô hình.",
   "A QR code appears over the whole screen. Scan it with Coy on the phone.": "Mã QR sẽ hiện toàn màn hình. Dùng Coy trên điện thoại để quét mã.",
   "\"{{file}}\" goes back to its staged or last committed version. The changes made since are lost.": "“{{file}}” sẽ trở về phiên bản trong vùng chờ hoặc phiên bản ở lần commit gần nhất. Mọi thay đổi sau đó sẽ bị mất.",
@@ -1067,7 +1066,6 @@
   "The downloaded file could not be used, so it is downloaded again.": "Đang tải lại tệp vì không dùng được bản đã tải xuống.",
   "This applies to your account only. When the next version is installed for all accounts, Coy changes to it here as well.": "Chỉ áp dụng cho tài khoản của bạn. Khi phiên bản tiếp theo được cài cho tất cả tài khoản, Coy cũng sẽ chuyển sang phiên bản đó trên tài khoản của bạn.",
   "When Windows asks for permission, choose Yes. If you do not see the question, look for it in the taskbar.": "Khi Windows yêu cầu cấp quyền, hãy chọn Có. Nếu không thấy lời nhắc, hãy kiểm tra thanh tác vụ.",
-  "When you sign in to the computer, Coy starts without a window and waits in the tray.": "Khi bạn đăng nhập vào máy tính, Coy khởi động trong khay hệ thống mà không mở cửa sổ.",
   "When your system asks for an administrator’s password, enter it.": "Khi hệ thống hỏi mật khẩu của quản trị viên, hãy nhập mật khẩu.",
   "{{version}} could not be installed for all accounts (error code {{code}}). Try again, or get the setup program from the download page.": "Không thể cài đặt {{version}} cho mọi tài khoản (mã lỗi {{code}}). Hãy thử lại hoặc tải trình cài đặt từ trang tải xuống.",
   "{{version}} is ready.": "{{version}} đã sẵn sàng.",
@@ -1727,9 +1725,7 @@
   "Code structure": "Cấu trúc mã",
   "Explore {{count}} questions": "Khám phá {{count}} câu hỏi",
   "One sentence on what this skill does. Shown in the skill list.": "Một câu mô tả chức năng của kỹ năng này, hiển thị trong danh sách kỹ năng.",
-  "Scales app text (Ctrl/⌘ +, −, 0 to reset).": "Chỉnh cỡ chữ ứng dụng (Ctrl/⌘ +, −, 0 để đặt lại).",
   "Search {{count}} patterns": "Tìm {{count}} mẫu",
-  "The agent stopped to wait for your answer.": "Agent đã dừng để chờ bạn trả lời.",
   "Own text": "Tự viết",
   "Choose a skill": "Chọn kỹ năng",
   "Filter skills": "Lọc kỹ năng",

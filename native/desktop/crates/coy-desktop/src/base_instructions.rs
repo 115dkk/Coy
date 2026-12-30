@@ -513,10 +513,10 @@ impl BasePanel {
     // ── what is on the page ──
 
     /// A line of the prompt that nobody can change here, and why it is there.
-    fn fixed(line: &str, why: SharedString, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
+    fn fixed(line: &str, why: Option<SharedString>, last: bool, app: &AppTheme, cx: &App) -> AnyElement {
         let line = div().text_size(app.font_code).line_height(app.line_ui).text_color(app.text).code_font(cx).child(SharedString::from(line.to_owned()));
         let row = v_flex().w_full().py(px(12.)).gap(px(4.)).when(!last, |row| row.border_b_1().border_color(app.border_muted));
-        row.child(line).child(widgets::muted(why, app)).into_any_element()
+        row.child(line).children(why.map(|why| widgets::muted(why, app))).into_any_element()
     }
 
     fn list(&self, held: &Held, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -526,10 +526,10 @@ impl BasePanel {
         let mut fixed = Vec::new();
         if self.demanded {
             let why = t(cx, "Anthropic's server asks for this line when its sign-in is used.");
-            fixed.push(Self::fixed(DEMANDED, why, held.introduction.is_empty(), app, cx));
+            fixed.push(Self::fixed(DEMANDED, Some(why), held.introduction.is_empty(), app, cx));
         }
         if !held.introduction.is_empty() {
-            fixed.push(Self::fixed(&held.introduction, t(cx, settings_words::BY_THIS_LINE_THE_MODEL_KNOWS_THAT), true, app, cx));
+            fixed.push(Self::fixed(&held.introduction, None, true, app, cx));
         }
         type Belongs = fn(&Text) -> bool;
         let parts: [(SharedString, Option<SharedString>, Option<AnyElement>, Belongs); 3] = [

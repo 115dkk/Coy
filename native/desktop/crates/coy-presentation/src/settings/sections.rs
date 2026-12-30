@@ -289,14 +289,14 @@ fn notify(title: &'static str, section: &Value) -> SettingsPage {
         option(k, t)
     });
     let mut events = vec![one("scope", words::NOTIFICATION_SCOPE, scope_name(saved.scope).0, choices)];
-    events.extend(EVENTS.map(|(key, title, help, on)| switch(key, title, on(&saved.events)).under(help.map(say)).enabled(told)));
+    events.extend(EVENTS.map(|(key, title, on)| switch(key, title, on(&saved.events)).enabled(told)));
     let q = saved.quiet_hours;
     let mut quiet = vec![switch("enabled", words::USE_QUIET_HOURS, q.enabled)];
     for ((key, title), time) in TIMES.into_iter().zip([&q.start, &q.end]) {
         quiet.push(item(key, title, SettingKind::Time { at: time.clone() }));
     }
     quiet.push(one("days", words::DAYS, wire(q.days), DAYS.map(|(d, t)| option(wire(d), t))).help(words::WHAT_COUNTS_IS_THE_DAY_ON_WHICH));
-    quiet.push(switch("allowWaiting", words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS, q.allow_waiting).help(words::ONLY_WHEN_THE_AGENT_STOPPED_TO_WAIT));
+    quiet.push(switch("allowWaiting", words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS, q.allow_waiting));
     for item in &mut quiet {
         item.enabled = told;
     }

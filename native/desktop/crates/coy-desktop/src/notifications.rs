@@ -252,13 +252,7 @@ impl NotificationsPanel {
             widgets::setting(t(cx, settings_words::USE_QUIET_HOURS), None, on, false, app),
             widgets::setting(t(cx, "Time"), whole_day, v_flex().items_end().gap(px(6.)).child(times).children(no_time), false, app),
             widgets::setting(t(cx, settings_words::DAYS), Some(t(cx, settings_words::WHAT_COUNTS_IS_THE_DAY_ON_WHICH)), days, false, app),
-            widgets::setting(
-                t(cx, settings_words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS),
-                Some(t(cx, settings_words::ONLY_WHEN_THE_AGENT_STOPPED_TO_WAIT)),
-                waiting,
-                true,
-                app,
-            ),
+            widgets::setting(t(cx, settings_words::STILL_NOTIFY_QUESTIONS_AND_APPROVALS), None, waiting, true, app),
         ]
     }
 
@@ -281,9 +275,9 @@ impl Render for NotificationsPanel {
         let choices = h_flex().gap(px(6.)).children(choices.collect::<Vec<_>>());
         let told = connected && scope != NotificationScope::Off;
         let mut events = vec![widgets::setting(t(cx, settings_words::NOTIFICATION_SCOPE), None, choices, false, &app)];
-        for (at, (name, title, about, on)) in EVENTS.into_iter().enumerate() {
+        for (at, (name, title, on)) in EVENTS.into_iter().enumerate() {
             let switch = self.switch(name, on(&self.saved.events), told, |name, on| json!({ "events": { name: on } }), cx);
-            events.push(widgets::setting(t(cx, title), about.map(|about| t(cx, about)), switch, at + 1 == EVENTS.len(), &app));
+            events.push(widgets::setting(t(cx, title), None, switch, at + 1 == EVENTS.len(), &app));
         }
         let quiet = self.quiet_hours(told, &app, window, cx);
         let flash = self.switch("taskbarFlash", self.saved.taskbar_flash, told, |name, on| json!({ name: on }), cx);
@@ -323,7 +317,7 @@ mod tests {
     fn the_page_is_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
         let scopes = [NotificationScope::All, NotificationScope::Bots, NotificationScope::Off].map(|scope| scope_name(scope).1);
-        let events = EVENTS.iter().flat_map(|(_, title, about, _)| [Some(*title), *about]).flatten();
+        let events = EVENTS.iter().map(|(_, title, _)| *title);
         let quiet = DAYS.map(|(_, name)| name).into_iter().chain(TIMES.map(|(_, name)| name));
         for text in events.chain(scopes).chain(quiet).chain([Category::Notifications.label()]) {
             assert_ne!(ko.t(text), text);

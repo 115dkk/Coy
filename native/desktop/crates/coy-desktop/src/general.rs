@@ -338,8 +338,7 @@ impl Render for GeneralPanel {
                 .checked(on.unwrap_or_default())
                 .disabled(on.is_none() || idle)
                 .on_click(cx.listener(move |this, on: &bool, _, cx| this.compaction(Some(json!({ *field: on })), cx)));
-            let help = (!help.is_empty()).then(|| t(cx, help));
-            widgets::setting(t(cx, title), help, switch, at + 1 == COMPACTION.len(), &app)
+            widgets::setting(t(cx, title), Some(t(cx, help)), switch, at + 1 == COMPACTION.len(), &app)
         });
         let compaction = compaction.collect();
         let core = self.core.clone();

@@ -909,7 +909,7 @@ mod tests {
             UNREAD,
             "The setting could not be saved.",
         ];
-        for text in tables.chain(rest) {
+        for text in tables.chain(rest).filter(|text| !text.is_empty()) {
             assert_ne!(ko.t(text), text);
         }
     }

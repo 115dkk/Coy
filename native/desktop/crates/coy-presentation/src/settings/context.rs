@@ -39,7 +39,7 @@ impl Common {
 
     pub fn does(self) -> &'static str {
         match self {
-            Common::UpTo(_) => words::A_MODEL_GETS_ITS_OWN_DEFAULT_SIZE,
+            Common::UpTo(_) => "",
             Common::Largest => words::SOME_PROVIDERS_CHARGE_MORE_PAST_A_MODEL_S,
         }
     }

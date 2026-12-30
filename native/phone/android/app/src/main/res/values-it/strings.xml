@@ -202,7 +202,6 @@
     <string name="core_a_file_would_overwrite_other_content">un file sovrascriverebbe altri contenuti</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Un contesto più ampio consuma una quota maggiore del tuo abbonamento o costa di più.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Se il tuo messaggio contiene «ultracode» o «울트라코드», Ultracode si attiva per il resto dell’attività.</string>
-    <string name="core_a_model_gets_its_own_default_size_and_no">Ogni modello usa la propria dimensione predefinita, senza superare questo limite.</string>
     <string name="core_a_model_that_i_pick">Scelta personale</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">Le modifiche si applicano subito alle nuove conversazioni. In una conversazione in corso, hanno effetto quando la conversazione viene compattata o cambi modello.</string>
     <string name="core_a_run_with_a_hundred_agents_costs_about_as">Un’esecuzione con 100 agenti costa all’incirca quanto 100 attività.</string>
@@ -768,7 +767,6 @@
     <string name="core_one_judge_reads_every_call_and_decides">Un giudice legge ogni chiamata e decide.</string>
     <string name="core_one_rule_a_line_in_your_own_words_a">Scrivi le regole con parole tue, una per riga. Se nessuna regola si applica a una chiamata, la chiamata viene eseguita come al solito.</string>
     <string name="core_only_when_i_ask">Solo quando lo chiedo</string>
-    <string name="core_only_when_the_agent_stopped_to_wait_for_your">Solo quando l\'agente si è fermato in attesa della tua risposta.</string>
     <string name="core_open_and_operate_web_pages_in_a_tab_beside">Apre e usa pagine web in una scheda accanto alla conversazione.</string>
     <string name="core_open_in_another_program">Aperto in un altro programma</string>
     <string name="core_operate_desktop_apps_with_the_mouse_and_keyboard">Controlla le app desktop con mouse e tastiera.</string>
@@ -946,7 +944,6 @@
     <string name="core_text">Testo</string>
     <string name="core_that_name_is_already_in_use_choose_another_name">Questo nome è già in uso. Scegli un altro nome.</string>
     <string name="core_the_agent_session_closed_unexpectedly">La sessione di %1$s si è chiusa in modo imprevisto.</string>
-    <string name="core_the_agent_stopped_to_wait_for_your_answer">L\'agente si è fermato in attesa della tua risposta.</string>
     <string name="core_the_agents_of_a_script_do_not_get_them">Gli agenti avviati dallo script non le ricevono.</string>
     <string name="core_the_answer_ends_and_the_conversation_says_why">La risposta finisce e la conversazione ne indica il motivo.</string>
     <string name="core_the_card_was_out_of_date">la scheda non era aggiornata</string>

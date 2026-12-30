@@ -22,14 +22,14 @@ pub fn scopes(chosen: NotificationScope) -> Vec<NotificationScope> {
         .collect()
 }
 
-/// The events: the setting's name, the title, what it means, and whether it is on.
-pub type Event = (&'static str, &'static str, Option<&'static str>, fn(&NotificationEvents) -> bool);
+/// The events: the setting's name, the title, and whether it is on.
+pub type Event = (&'static str, &'static str, fn(&NotificationEvents) -> bool);
 
 pub const EVENTS: [Event; 4] = [
-    ("finished", words::WHEN_A_REPLY_FINISHES, None, |events| events.finished),
-    ("question", words::WHEN_A_QUESTION_ARRIVES, Some(words::THE_AGENT_STOPPED_TO_WAIT_FOR_YOUR), |events| events.question),
-    ("approval", words::WHEN_AN_APPROVAL_IS_REQUESTED, None, |events| events.approval),
-    ("error", words::WHEN_A_TURN_STOPS_ON_AN_ERROR, None, |events| events.error),
+    ("finished", words::WHEN_A_REPLY_FINISHES, |events| events.finished),
+    ("question", words::WHEN_A_QUESTION_ARRIVES, |events| events.question),
+    ("approval", words::WHEN_AN_APPROVAL_IS_REQUESTED, |events| events.approval),
+    ("error", words::WHEN_A_TURN_STOPS_ON_AN_ERROR, |events| events.error),
 ];
 
 /// The two times of the quiet hours: the setting's name and what the field is called.

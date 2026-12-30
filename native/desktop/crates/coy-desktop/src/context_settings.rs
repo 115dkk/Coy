@@ -196,7 +196,7 @@ impl ContextSizes {
             let button = widgets::button(("context-size", at), label, if on { Look::Primary } else { Look::Plain }, ready, app);
             buttons = buttons.child(button.when(ready && !on, |button| button.on_click(cx.listener(move |this, _, _, cx| this.choose(choice, cx)))));
         }
-        let help = format!("{} {}", t(cx, self.common.does()), t(cx, COST));
+        let help = [self.common.does(), COST].into_iter().filter(|help| !help.is_empty()).map(|help| t(cx, help)).collect::<Vec<_>>().join(" ");
         widgets::wrapping_setting(t(cx, TITLE), SharedString::from(help), buttons, last, app)
     }
 
@@ -281,8 +281,8 @@ mod tests {
 
     #[test]
     fn its_words_are_in_the_catalogs() {
-        let words = OFFERED.map(Common::does);
+        let words = OFFERED.map(Common::does).into_iter().filter(|help| !help.is_empty());
         let labels = ["As large as the model has", "Up to {{size}}", "Up to {{size}} (default)", TITLE, COST];
-        assert_eq!(untranslated(words.into_iter().chain(labels)), [] as [String; 0]);
+        assert_eq!(untranslated(words.chain(labels)), [] as [String; 0]);
     }
 }

@@ -320,10 +320,7 @@ mod tests {
         // What is ready counts for more than what broke off since.
         let ready = Seen { ready: v("0.1.0-pre.24"), newer: v("0.1.0-pre.25"), ..gone };
         let words = en(&ready);
-        assert_eq!(
-            (words.line.as_str(), words.more.as_deref()),
-            ("0.1.0-pre.24 is ready. The next start of Coy changes to it.", Some("0.1.0-pre.25 is out as well."))
-        );
+        assert_eq!((words.line.as_str(), words.more.as_deref()), ("0.1.0-pre.24 is ready.", Some("0.1.0-pre.25 is out as well.")));
         assert_eq!(en(&Seen { choice: Choice::Never, ..checked }).line, "Coy does not check for new versions.");
         assert!(en(&Seen { kind: Kind::NoRelease, ..seen() }).line.contains("not a release"));
         assert!(en(&Seen { kind: Kind::Unpacked, ..limited }).more.unwrap().contains("unpacked archive"));
@@ -384,7 +381,7 @@ mod tests {
         assert!(en(&busy).line.starts_with("Another window or the installer") && beside(&busy) == BUSY);
         // Another account was faster: the usual words, and no system asks for anything.
         let faster = Seen { ready: v("0.1.0-pre.24"), waiting: None, ..shared() };
-        assert_eq!(en(&faster), Words { line: "0.1.0-pre.24 is ready. The next start of Coy changes to it.".into(), more: None });
+        assert_eq!(en(&faster), Words { line: "0.1.0-pre.24 is ready.".into(), more: None });
     }
 
     #[test]
