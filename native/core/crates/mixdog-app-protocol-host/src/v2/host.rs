@@ -844,6 +844,7 @@ pub struct HostSystemProxyResolveResponse {
 pub enum UpdaterAction {
     Check,
     Install,
+    Stop,
 }
 
 /// Params of `host/update/command` (core → host).

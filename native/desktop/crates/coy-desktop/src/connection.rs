@@ -12,6 +12,7 @@ use std::time::Duration;
 use coy_presentation::compaction::NotCompacted;
 use coy_presentation::{ChangeReceiver, PresentationModel};
 use mixdog_app_protocol::v1::HostCapabilities;
+use mixdog_app_protocol::v2::host::HostUpdateCommandParams;
 use mixdog_app_protocol::v2::thread::ThreadListResponse;
 use mixdog_app_server_client::ctl::{CtlClient, CtlError, StopMode, StopReason};
 use mixdog_app_server_client::discovery::DiscoveryError;
@@ -32,6 +33,7 @@ use crate::{idle, updates};
 
 /// The core's message to show a notification, and its question whether this desktop can.
 pub const SHOW_NOTIFICATION: &str = "host/notification/show";
+const UPDATE: &str = "host/update/command";
 const NOTIFICATION_STATUS: &str = "host/notification/status";
 
 /// Tells a core that the desktop that starts it looks for newer versions, or that the person does not want anybody to: then it does not ask
@@ -178,6 +180,8 @@ pub struct Attachment {
 pub enum LinkEvent {
     Status(LinkStatus),
     Attached(Attachment),
+    Updater,
+    Update(HostUpdateCommandParams, ReplyAddress),
     /// An app-feed notification the session list follows (`thread/started`, `thread/summary/updated`, …).
     App(RpcNotification),
     SetupChange {
@@ -223,11 +227,11 @@ pub fn client_info() -> ClientInfo {
 }
 
 /// The local core through its discovery file, every pending approval (as the terminal declares), and no thread folded
-/// twice: the presentation model observes the feeds itself. Of the host roles (ADR 0015, decision 9) it takes the one that
-/// shows notifications; the others wait for what they need.
+/// twice: the presentation model observes the feeds itself. Of the host roles (ADR 0015, decision 9) it shows notifications
+/// and answers for newer versions.
 fn connect_options(events: mpsc::UnboundedSender<LinkEvent>) -> ConnectOptions {
     let mut options = ConnectOptions::new(Target { id: "local".to_owned() }, Arc::new(WsConnector::local()), client_info());
-    let host = HostCapabilities { notifications: true, ..HostCapabilities::default() };
+    let host = HostCapabilities { notifications: true, updater: !crate::smoke::active(), ..HostCapabilities::default() };
     options.capabilities =
         InitializeCapabilities { approvals_inbox: Some(true), open_pages: Some(true), host: Some(host), ..InitializeCapabilities::default() };
     options.thread_reducer = Some(Arc::new(crate::setup::Changes(events)));
@@ -235,14 +239,17 @@ fn connect_options(events: mpsc::UnboundedSender<LinkEvent>) -> ConnectOptions {
 }
 
 /// Takes the host role and says in which language the core words its notifications. Both end with their connection.
-async fn take_host_role(client: Arc<Client>, language: &'static str) {
+async fn take_host_role(client: Arc<Client>, language: &'static str, events: mpsc::UnboundedSender<LinkEvent>) {
     // An id for each program: of two the newest serves, and the other one again once that is gone.
-    let claim = json!({ "hostId": format!("coy-desktop:{}", std::process::id()), "serves": [SHOW_NOTIFICATION, NOTIFICATION_STATUS] });
+    let claim = json!({ "hostId": format!("coy-desktop:{}", std::process::id()), "serves": [SHOW_NOTIFICATION, NOTIFICATION_STATUS, UPDATE] });
     let words = json!({ "key": "displayPreferences", "value": { "language": language } });
     for (method, params) in [("host/claim", claim), ("host/state/set", words)] {
         if let Err(error) = client.call_raw(method, params, CallOptions::default()).await {
             log::warn!("{method} failed, so this window shows no notifications: {error}");
             return;
+        }
+        if method == "host/claim" && !crate::smoke::active() {
+            let _ = events.send(LinkEvent::Updater);
         }
     }
 }
@@ -315,7 +322,7 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
     let core = Core { client: client.clone(), model, handle: Handle::current(), screen: screen.clone() };
     send(LinkEvent::Attached(Attachment { core, changes }));
     send(LinkEvent::Status(LinkStatus::from(&client.status())));
-    tokio::spawn(take_host_role(client.clone(), language));
+    tokio::spawn(take_host_role(client.clone(), language, events.clone()));
     let heard = watch::Sender::new(true);
     let mut exited = Box::pin(core_exit(started, heard.subscribe()));
     loop {
@@ -341,7 +348,7 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
                 let closed = matches!(status, ConnectionStatus::Closed { .. });
                 send(LinkEvent::Status(LinkStatus::from(&status)));
                 if ready {
-                    tokio::spawn(take_host_role(client.clone(), language));
+                    tokio::spawn(take_host_role(client.clone(), language, events.clone()));
                     let sessions = screen.borrow().clone();
                     tell_screen(&client, sessions).await;
                     send(LinkEvent::Relist);
@@ -351,6 +358,9 @@ async fn run(begin: Begin, language: &'static str, events: mpsc::UnboundedSender
                 }
             }
             Ok(ClientEvent::Notification(notification)) => send(LinkEvent::App(notification)),
+            Ok(ClientEvent::ServerRequest(ServerRequest::HostUpdateCommand { params, .. }, address)) => {
+                send(LinkEvent::Update(params, address));
+            }
             Ok(ClientEvent::ServerRequest(ServerRequest::HostNotificationStatus { .. }, address)) => {
                 // Beside this loop, which the system's answer must not hold up.
                 tokio::spawn(answer_status(client.clone(), address));
@@ -1011,12 +1021,15 @@ pub(crate) mod tests {
     async fn the_desktop_shows_the_cores_notifications_and_says_what_is_on_screen() {
         let (client, conn, hello) = connected().await;
         assert_eq!(hello["capabilities"]["host"]["notifications"], true);
-        let taking = tokio::spawn(take_host_role(client.clone(), "ko"));
+        assert_eq!(hello["capabilities"]["host"]["updater"], true);
+        let (to, mut events) = mpsc::unbounded_channel();
+        let taking = tokio::spawn(take_host_role(client.clone(), "ko", to));
         let (claim, params) = answered(&conn, json!({})).await;
-        assert_eq!((claim.as_str(), &params["serves"]), ("host/claim", &json!([SHOW_NOTIFICATION, NOTIFICATION_STATUS])));
+        assert_eq!((claim.as_str(), &params["serves"]), ("host/claim", &json!([SHOW_NOTIFICATION, NOTIFICATION_STATUS, UPDATE])));
         let (words, params) = answered(&conn, json!({})).await;
         assert_eq!((words.as_str(), &params["value"]), ("host/state/set", &json!({ "language": "ko" })));
         taking.await.unwrap();
+        assert!(matches!(events.recv().await, Some(LinkEvent::Updater)));
 
         tell_screen(&client, vec!["sess_a".to_owned()]).await;
         let told = sent(&conn).await;

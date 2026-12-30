@@ -619,6 +619,7 @@ impl UpdateService {
         let action = match params.action {
             UpdaterAction::Check => "check",
             UpdaterAction::Install => "install",
+            UpdaterAction::Stop => "stop",
         };
         let command = match (params.action, params.confirmed) {
             (UpdaterAction::Install, Some(confirmed)) => json!({ "action": action, "confirmed": confirmed }),

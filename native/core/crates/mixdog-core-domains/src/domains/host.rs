@@ -18,7 +18,6 @@ use mixdog_app_protocol::v2::host::HostNotificationClickedParams;
 use mixdog_app_protocol::v2::host::HostPowerParams;
 use mixdog_app_protocol::v2::host::HostRemoteTargetSetParams;
 use mixdog_app_protocol::v2::host::HostStateSetParams;
-use mixdog_app_protocol::v2::host::HostUpdateReportParams;
 use mixdog_app_protocol::v2::host::PowerEvent;
 use mixdog_app_protocol::v2::host::UiOpenBrowser;
 use mixdog_app_protocol::v2::screen_indicator::ScreenIndicatorStopParams;
@@ -127,8 +126,11 @@ pub trait ScreenEvents: Send + Sync {
     fn indicator_stopped(&self, screen_id: &str);
 }
 
+mod updater;
+
 pub struct HostService {
     publisher: Arc<dyn StatePublisher>,
+    updater: updater::Reports,
     browser_dialog_marks: Mutex<HashMap<ConnectionId, Vec<String>>>,
     bridge: Arc<dyn RemoteBridge>,
     power: Arc<dyn PowerSink>,
@@ -150,10 +152,11 @@ impl HostService {
         screens: Arc<dyn ScreenEvents>,
         visualize: Arc<mixdog_exthost::VisualizePanes>,
     ) -> Arc<Self> {
-        Arc::new(Self { publisher, browser_dialog_marks: Mutex::default(), bridge, power, clicks, surfaces, screens, visualize })
+        Arc::new(Self { publisher, updater: Default::default(), browser_dialog_marks: Mutex::default(), bridge, power, clicks, surfaces, screens, visualize })
     }
 
     pub fn connection_closed(&self, connection: ConnectionId) {
+        self.updater.closed(connection, self.publisher.as_ref());
         let mut marks = self.browser_dialog_marks.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if marks.remove(&connection).is_some() {
             self.publish_browser_dialog_marks(&marks);
@@ -285,7 +288,7 @@ impl DomainService for HostService {
         ]
     }
 
-    fn notify(&self, method: Method, params: Value, _from: ConnectionId) -> Admit {
+    fn notify(&self, method: Method, params: Value, from: ConnectionId) -> Admit {
         // No reply carries a refusal: params that do not decode are dropped.
         match method.as_str() {
             "host/power" => {
@@ -293,11 +296,7 @@ impl DomainService for HostService {
                     self.power.power(event);
                 }
             }
-            "host/update/report" => {
-                if let Ok(HostUpdateReportParams { state }) = serde_json::from_value(params) {
-                    self.publisher.publish(SectionName::Update, None, change_of(&state));
-                }
-            }
+            "host/update/report" => self.updater.report(from, params, self.publisher.as_ref()),
             "host/browser/surface" => {
                 if let Ok(request) = serde_json::from_value::<HostBrowserSurfaceParams>(params) {
                     self.surfaces.requested(request.into());

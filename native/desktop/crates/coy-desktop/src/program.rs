@@ -70,6 +70,7 @@ pub struct Program {
     link: Option<Link>,
     /// They follow the link at hand: its events, the model's change sets, the section store.
     link_tasks: Vec<Task<()>>,
+    reports: Option<Task<()>>,
     core: Option<Core>,
     state: LinkState,
     /// The import offer, shown before any core starts (ADR 0016); `None` once it is answered or not needed.
@@ -100,6 +101,7 @@ impl Program {
         let program = cx.new(|cx| Program {
             link: None,
             link_tasks: Vec::new(),
+            reports: None,
             core: None,
             state: LinkState::default(),
             import: None,
@@ -230,6 +232,7 @@ impl Program {
     }
 
     fn has_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        self.reports = None;
         self.core = core.clone();
         Thumbnails::set_core(core.clone(), cx);
         Quotas::shared(cx).update(cx, |quotas, cx| quotas.set_core(core.clone(), cx));
@@ -249,6 +252,9 @@ impl Program {
     }
 
     fn stands(&mut self, status: LinkStatus, cx: &mut Context<Self>) {
+        if status != LinkStatus::Ready {
+            self.reports = None;
+        }
         if self.state.on_status(self.state.generation(), status) {
             Updates::of(cx).update(cx, |updates, _| updates.link(&self.state.status));
         }
@@ -263,6 +269,14 @@ impl Program {
             return;
         }
         match event {
+            LinkEvent::Updater => {
+                self.reports = self.core.clone().map(|core| leaving::phone::reports(core, cx));
+            }
+            LinkEvent::Update(params, address) => {
+                if let Some(core) = self.core.clone() {
+                    cx.defer(move |cx| leaving::phone::command(core, params, address, cx));
+                }
+            }
             LinkEvent::Status(status) => self.stands(status, cx),
             LinkEvent::Attached(Attachment { core, changes }) => {
                 self.has_core(Some(core.clone()), cx);

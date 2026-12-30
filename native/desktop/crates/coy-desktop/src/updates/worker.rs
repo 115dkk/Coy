@@ -193,7 +193,13 @@ impl<M: Machine, T: FnMut(News)> Worker<M, T> {
         let now = self.machine.now();
         match wish {
             Wish::Look => self.keeper.look_now(now),
-            Wish::Take => self.keeper.take_now(),
+            Wish::Take => {
+                self.keeper.take_now();
+                // Do not put an idle offer between the press and the first bytes: that would look like a cancelled download.
+                if matches!(self.keeper.todo(now), Todo::Take(_)) {
+                    return;
+                }
+            }
             Wish::Stop => {
                 self.brake.let_go();
                 self.keeper.stop();

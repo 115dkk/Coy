@@ -156,6 +156,7 @@ fn notifications_reach_their_consumers() {
     service.notify(Method("host/power"), json!({ "event": "resume" }), from);
     service.notify(Method("host/power"), json!({ "event": "sleep" }), from);
     service.notify(Method("host/notification/clicked"), json!({ "threadId": "th-1" }), from);
+    assert!(service.bind_updater(move |id| id == from).is_ok());
     service.notify(Method("host/update/report"), json!({ "state": { "phase": "downloaded", "version": "1.4.6" } }), from);
     assert_eq!(*spy.power.lock().unwrap(), vec![PowerEvent::Suspend, PowerEvent::Resume]);
     assert_eq!(*spy.clicks.lock().unwrap(), vec!["th-1".to_owned()]);

@@ -297,6 +297,14 @@ pub fn ask_to_go(window: &mut Window, cx: &mut App, then: impl FnOnce(&mut Windo
     }
 }
 
+/// The same first step as `ask_to_go`, without putting a question on an unattended computer.
+pub fn can_go(window: &mut Window, cx: &mut App) -> bool {
+    use gpui_kit::component::WindowExt;
+    let Some(bench) = workbench(cx) else { return true };
+    let pages = bench.read(cx).pages(cx);
+    !window.has_active_dialog(cx) && pages.iter().all(|page| pane::can_go(page, window, cx))
+}
+
 /// Tells the documents of this window that they go. What they tell the core then takes a moment to get there ([`LEAVE`]).
 pub fn end(window: &mut Window, cx: &mut App) {
     cx.default_global::<Going>().0.insert(window.window_handle().window_id());

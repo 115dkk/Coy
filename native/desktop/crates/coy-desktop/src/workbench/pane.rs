@@ -677,6 +677,11 @@ pub(super) fn holds_changes(page: &Entity<Page>, cx: &App) -> bool {
     page.read(cx).document.holds_changes(cx)
 }
 
+pub(super) fn can_go(page: &Entity<Page>, window: &mut Window, cx: &mut App) -> bool {
+    let document = page.read(cx).document.clone();
+    matches!(document.closing(window, cx), Closing::Now)
+}
+
 /// Tells a page's document that it goes.
 pub(super) fn ended(page: &Entity<Page>, window: &mut Window, cx: &mut App) {
     let (document, shown) = page.update(cx, |page, _| (page.document.clone(), std::mem::take(&mut page.shown)));
