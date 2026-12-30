@@ -42,7 +42,7 @@ The reason is a **simpler toolchain**. With one language, one set of tools build
 
 Blink and V8 are good technology. They also keep causing trouble.
 
-- **Surprise installs:** in 2026 it came out that Google Chrome [downloads a language model of more than 4 GB without asking](https://www.engadget.com/2166113/chrome-downloads-a-4gb-ai-file-without-user-consent-researcher-alleges/). Google answered that it has offered the feature since 2024 and that the settings can turn it off. That was Chrome and not Chromium, but Google leads both.
+- **Surprise installs:** in 2026 it was reported that Google Chrome [downloads a language model of more than 4 GB without asking](https://www.engadget.com/2166113/chrome-downloads-a-4gb-ai-file-without-user-consent-researcher-alleges/). Google answered that it has offered the feature since 2024 and that the settings can turn it off. That was Chrome and not Chromium, but Google leads both.
 - **Security holes:** V8 had another one that was used in real attacks [in 2026](https://thehackernews.com/2026/09/google-releases-chrome-update-to-patch.html).
 - **Memory:** Chrome has long been known for how much of it it eats.
 

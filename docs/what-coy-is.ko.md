@@ -42,7 +42,7 @@ Coy의 기치는 **커스텀**입니다. 설치한 그대로 굴려도 되고, �
 
 블링크와 V8은 좋은 기술입니다. 하지만 문제도 계속 일으킵니다.
 
-- **기습 설치:** 구글 크롬이 [4GB가 넘는 언어 모델을 묻지도 않고 내려받는다](https://www.engadget.com/2166113/chrome-downloads-a-4gb-ai-file-without-user-consent-researcher-alleges/)는 사실이 2026년에 알려졌습니다. 구글은 2024년부터 제공한 기능이고 설정에서 끌 수 있다고 답했습니다. 크로미움이 아닌 크롬에서 일어난 일이지만, 크로미움을 이끄는 곳도 구글입니다.
+- **기습 설치:** 구글 크롬이 [4GB가 넘는 언어 모델을 묻지도 않고 내려받는다](https://www.engadget.com/2166113/chrome-downloads-a-4gb-ai-file-without-user-consent-researcher-alleges/)고 2026년에 보도되었습니다. 구글은 2024년부터 제공한 기능이고 설정에서 끌 수 있다고 답했습니다. 크로미움이 아닌 크롬에서 일어난 일이지만, 크로미움을 이끄는 곳도 구글입니다.
 - **취약점:** V8에서는 실제 공격에 쓰인 취약점이 [2026년에도 발견되었습니다](https://thehackernews.com/2026/09/google-releases-chrome-update-to-patch.html).
 - **메모리:** 크롬은 예전부터 메모리를 많이 먹기로 유명합니다.
 
