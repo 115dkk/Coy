@@ -102,6 +102,9 @@ impl Machine {
         std::fs::write(paths.data_dir.join("mixdog-config.json"), json!({ "defaultsVersion": 3, "agent": agent }).to_string()).expect("the config");
         let machine = Self { model, project, paths, home };
         machine.install("one");
+        // Linux notes when a process started in steps of 10 ms. This one must not have started in the same step as a core of its own, whose id
+        // it takes over ([`Self::reuse_process_ids`]): it would be taken for that core.
+        std::thread::sleep(Duration::from_millis(20));
         machine
     }
 
