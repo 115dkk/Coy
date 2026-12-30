@@ -237,7 +237,7 @@ impl RowView {
         let more = |calls: usize| strings.t_with("{{count}} more", &[("count", Arg::Int(calls as i64))]);
         let all: usize = kinds.iter().map(|part| part.calls).sum();
         let column = self.transcript.read_with(cx, |transcript, _| transcript.laid_out.get().map(|(width, _)| width.as_f32())).ok().flatten();
-        let column = column.unwrap_or(COLUMN).min(COLUMN) - 2. * TEXT_INSET;
+        let column = column.unwrap_or_else(|| conversation_width::column(cx).as_f32()) - 2. * TEXT_INSET;
         let held = ends.iter().map(|part| beside(part) + BETWEEN).sum::<f32>() + took.as_ref().map_or(0., |took| width(took, app.font_meta) + AT_END);
         let room = column - RIGHT - ICON - BETWEEN - held;
         let widths: Vec<f32> = kinds.iter().map(beside).collect();

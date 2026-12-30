@@ -16,6 +16,7 @@ use url::Url;
 use super::{DRAFT, Drafts, FOLDER, Owner};
 use crate::attachments::{Attachment, Kept, Prompt, pasted};
 use crate::automations::row::{Row, await_next};
+use crate::conversation_width::ConversationWidth;
 use crate::fonts::FontPrefs;
 use crate::import_gate::{Appearance, DesktopPrefs, Folders};
 use crate::last_window::{LastDocument, LastPane, LastTab, LastWindow, Stood};
@@ -49,6 +50,7 @@ fn preferences() -> DesktopPrefs {
         onboarding_step: 2,
         sleep_while_working: true,
         hide_message_rail: true,
+        conversation_width: ConversationWidth::Wide,
         web_in_browser: true,
         site_engines,
         hide_claude_plugins: true,
