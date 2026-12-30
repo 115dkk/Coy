@@ -173,10 +173,11 @@ fn entry(path: PathBuf, source_type: SourceType) -> HookConfigEntry {
     HookConfigEntry { path, source_type, dialect: Dialect::Coy, untrusted: false, plugin_id: None, plugin_root: None, plugin_data: None }
 }
 
-/// Comparison key for a path: Windows paths are case-insensitive, and a mapped drive and its share name one folder.
+/// Comparison key for a path: a folder is one however its separators are written, Windows paths are case-insensitive, and a
+/// mapped drive and its share name one folder.
 pub fn path_key(path: &Path) -> String {
-    let text = mixdog_workspace::pathguard::share_form(path).to_string_lossy().into_owned();
-    if cfg!(windows) { text.to_lowercase() } else { text }
+    let text = mixdog_workspace::pathguard::share_form(path).components().collect::<PathBuf>().to_string_lossy().into_owned();
+    if cfg!(windows) { text.replace('/', "\\").to_lowercase() } else { text }
 }
 
 fn clean_hook_id(value: &str) -> String {
@@ -512,6 +513,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn project_keys_ignore_how_separators_are_written() {
+        for spelled in ["/work/project/", "/work//project", "/work/./project"] {
+            assert_eq!(path_key(Path::new(spelled)), path_key(Path::new("/work/project")), "{spelled}");
+        }
+        assert_ne!(path_key(Path::new("/work/project-2")), path_key(Path::new("/work/project")));
+    }
 
     #[cfg(windows)]
     #[test]
