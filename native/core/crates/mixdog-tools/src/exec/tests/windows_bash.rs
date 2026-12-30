@@ -93,6 +93,19 @@ async fn one_pool_serves_both_windows_shells_without_switching_an_existing_call(
     }
 }
 
+/// Bash takes a backslash in `$COY_SCRATCH/*.json` for an escape and finds nothing. The programs of Windows get their own two as they are.
+#[tokio::test]
+async fn bash_gets_its_folders_with_slashes() {
+    let rig = rig();
+    let set = [("COY_SCRATCH", r"C:\Users\me\s.1"), ("TMPDIR", r"C:\Users\me\t"), ("TEMP", r"C:\Users\me\t"), ("TMP", r"C:\Users\me\t")];
+    let mut env = EnvSpec { set: set.map(|(key, value)| (key.to_owned(), value.to_owned())).into(), ..EnvSpec::default() };
+    let shell = super::super::own_shell::OwnShell { bash: "bin/bash.exe".into(), bin: "bin".into() };
+    super::super::windows_bash::invocation(rig.tokens.spawn_io, &CancellationToken::new(), &shell, "ls", &mut env, "old").await.unwrap();
+    let of = |name: &str| env.set.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
+    assert_eq!([of("COY_SCRATCH"), of("TMPDIR")], [Some("C:/Users/me/s.1"), Some("C:/Users/me/t")]);
+    assert_eq!([of("TEMP"), of("TMP")], [Some(r"C:\Users\me\t"); 2]);
+}
+
 #[tokio::test]
 async fn oversized_utf16_entry_goes_to_a_utf8_file() {
     let rig = rig();
