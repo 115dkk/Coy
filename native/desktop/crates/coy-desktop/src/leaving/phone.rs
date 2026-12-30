@@ -11,9 +11,12 @@ use serde_json::json;
 use super::{Leaving, commands, go, in_the_way, is_under_way, shut, stay, tasks, wait, writes};
 use crate::connection::Core;
 use crate::updates::{self, Updates};
+use crate::workbench::Loses;
 use crate::{standby, windows, workbench};
 
-const INTERVAL: Duration = Duration::from_millis(250);
+/// How often it looks how it stands: while a phone waits for something, and else.
+const SOON: Duration = Duration::from_millis(250);
+const LATER: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 pub(super) struct Restart {
@@ -44,8 +47,10 @@ impl Restart {
         self.confirmed = false;
     }
 
-    fn blocker(&self, work: Option<WaitsFor>, typing: bool) -> Option<WaitsFor> {
-        work.filter(|why| !self.confirmed || !matches!(why, WaitsFor::Tasks | WaitsFor::Commands | WaitsFor::Answer)).or(typing.then_some(WaitsFor::Keys))
+    /// Work can be stopped from afar. What somebody has written cannot be thrown away from there.
+    fn blocker(&self, unsaved: bool, work: Option<WaitsFor>, typing: bool) -> Option<WaitsFor> {
+        let work = work.filter(|why| !self.confirmed || !matches!(why, WaitsFor::Tasks | WaitsFor::Commands | WaitsFor::Answer));
+        unsaved.then_some(WaitsFor::Files).or(work).or(typing.then_some(WaitsFor::Keys))
     }
 
     fn ask(&mut self, state: &ComputerUpdate, command: HostUpdateCommandParams) -> Result<Do, &'static str> {
@@ -57,7 +62,6 @@ impl Restart {
                 self.stopped.clone_from(&state.version);
                 Ok(Do::Stop)
             }
-            UpdaterAction::Install if state.waits_for == Some(WaitsFor::Files) => Err("files"),
             UpdaterAction::Install if state.version.is_some() => {
                 let action = match state.stand {
                     Stand::Offered if !confirmed => Do::Take,
@@ -104,23 +108,26 @@ fn state(cx: &mut App) -> ComputerUpdate {
     let restart = &cx.default_global::<Leaving>().phone;
     state.restarts = local || restart.version.is_some();
     state.tasks = tasks(cx).try_into().unwrap_or(u32::MAX);
-    state.commands = commands(cx).try_into().unwrap_or(u32::MAX);
-    if matches!(state.stand, Stand::Ready | Stand::Offered | Stand::Downloading | Stand::Installing) {
-        let files = windows::all(cx).iter().any(|(window, _)| !window.update(cx, |_, window, cx| workbench::can_go(window, cx)).unwrap_or(false));
-        if files {
-            state.waits_for = Some(WaitsFor::Files);
-        } else if state.stand == Stand::Ready {
-            use updates::WaitsFor as Local;
-            let work = in_the_way(cx).map(|why| match why {
-                Local::Core => WaitsFor::Core,
-                Local::Answer => WaitsFor::Answer,
-                Local::Tasks => WaitsFor::Tasks,
-                Local::Commands => WaitsFor::Commands,
-                Local::Keys => WaitsFor::Keys,
-            });
-            let typing = writes(cx).is_some();
-            state.waits_for = cx.default_global::<Leaving>().phone.blocker(work, typing);
+    let mut lost = Vec::new();
+    if matches!(state.stand, Stand::Ready | Stand::Offered) {
+        for (window, _) in windows::all(cx) {
+            lost.extend(window.update(cx, |_, window, cx| workbench::loses(window, cx)).unwrap_or_default());
         }
+    }
+    let programs = lost.iter().filter(|what| **what == Loses::Program).count();
+    state.commands = (commands(cx) + programs).try_into().unwrap_or(u32::MAX);
+    if state.stand == Stand::Ready {
+        use updates::WaitsFor as Local;
+        let work = in_the_way(cx).map(|why| match why {
+            Local::Core => WaitsFor::Core,
+            Local::Answer => WaitsFor::Answer,
+            Local::Tasks => WaitsFor::Tasks,
+            Local::Commands => WaitsFor::Commands,
+            Local::Keys => WaitsFor::Keys,
+        });
+        let work = work.or((programs > 0).then_some(WaitsFor::Commands));
+        let typing = writes(cx).is_some();
+        state.waits_for = cx.default_global::<Leaving>().phone.blocker(lost.contains(&Loses::Words), work, typing);
     }
     state
 }
@@ -168,46 +175,71 @@ pub fn command(core: Core, params: HostUpdateCommandParams, address: ReplyAddres
     .detach();
 }
 
+enum Tick {
+    Stands(ComputerUpdate),
+    /// Nothing is in the way any more. The phone is to hear that the program goes on purpose, and it can say so no more afterwards.
+    Goes(ComputerUpdate),
+    Ends,
+}
+
 /// A keystroke can stop being recent without any event from a window. Sample that and the download together, once per report at most.
-pub fn reports(core: Core, cx: &mut App) -> Task<()> {
+pub fn reports(core: Core, cx: &App) -> Task<()> {
     cx.spawn(async move |cx| {
         let mut last = None;
         loop {
-            let Some(current) = cx.update(tick) else { return };
+            let (current, goes) = match cx.update(tick) {
+                Tick::Stands(current) => (current, false),
+                Tick::Goes(current) => (current, true),
+                Tick::Ends => return,
+            };
             if last.as_ref() != Some(&current) {
                 let client = core.client.clone();
                 let params = json!({"state":current});
                 let sent = core.spawn(async move { client.notify("host/update/report", params).await }).await;
-                if matches!(sent, Some(Ok(()))) {
-                    last = Some(current);
-                }
+                last = matches!(sent, Some(Ok(()))).then(|| current.clone());
             }
-            cx.background_executor().timer(INTERVAL).await;
+            // Somebody may have begun something while the word was on its way.
+            if goes && cx.update(leave) {
+                return;
+            }
+            let moves = current.restarts || matches!(current.stand, Stand::Looking | Stand::Downloading | Stand::Installing);
+            cx.background_executor().timer(if moves { SOON } else { LATER }).await;
         }
     })
 }
 
-fn tick(cx: &mut App) -> Option<ComputerUpdate> {
+fn can_leave(current: &ComputerUpdate, cx: &mut App) -> bool {
+    let ready = cx.default_global::<Leaving>().phone.ready(current, Instant::now());
+    ready && !is_under_way(cx) && !cx.default_global::<Leaving>().asks && !windows::are_on_their_way(cx)
+}
+
+fn leave(cx: &mut App) -> bool {
+    let current = state(cx);
+    if !can_leave(&current, cx) {
+        return false;
+    }
+    if standby::is_unseen(cx) {
+        updates::start::give_way();
+    } else {
+        updates::start::start_again();
+    }
+    if cx.default_global::<Leaving>().phone.confirmed {
+        go(cx);
+    } else {
+        shut(cx, |cx| cx.quit());
+    }
+    true
+}
+
+fn tick(cx: &mut App) -> Tick {
     if super::is_going(cx) {
-        return None;
+        return Tick::Ends;
     }
     let mut current = state(cx);
-    let restart = &mut cx.default_global::<Leaving>().phone;
-    let asked = restart.version.is_some();
-    let ready = restart.ready(&current, Instant::now());
-    let confirmed = restart.confirmed;
-    if ready && !is_under_way(cx) && !cx.default_global::<Leaving>().asks && !windows::are_on_their_way(cx) {
-        if standby::is_unseen(cx) {
-            updates::start::give_way();
-        } else {
-            updates::start::start_again();
-        }
-        if confirmed {
-            go(cx);
-        } else {
-            shut(cx, |cx| cx.quit());
-        }
-        return None;
+    let asked = cx.default_global::<Leaving>().phone.version.is_some();
+    if can_leave(&current, cx) {
+        current.restarts = true;
+        return Tick::Goes(current);
     }
     let pending = cx.default_global::<Leaving>().phone.version.is_some();
     let waiting = pending && current.stand == Stand::Ready;
@@ -215,7 +247,7 @@ fn tick(cx: &mut App) -> Option<ComputerUpdate> {
         wait(waiting, cx);
     }
     current.restarts = pending || Updates::of(cx).read(cx).waits;
-    Some(current)
+    Tick::Stands(current)
 }
 
 #[cfg(test)]
@@ -266,17 +298,17 @@ mod tests {
         state.restarts = true;
         assert_eq!(restart.ask(&state, now()), Ok(Do::Wait));
         for work in [WaitsFor::Tasks, WaitsFor::Answer, WaitsFor::Commands] {
-            assert_eq!(restart.blocker(Some(work), false), None);
-            assert_eq!(restart.blocker(Some(work), true), Some(WaitsFor::Keys));
+            assert_eq!(restart.blocker(false, Some(work), false), None);
+            assert_eq!(restart.blocker(false, Some(work), true), Some(WaitsFor::Keys));
+            assert_eq!(restart.blocker(true, Some(work), false), Some(WaitsFor::Files));
         }
-        assert_eq!(restart.blocker(Some(WaitsFor::Core), false), Some(WaitsFor::Core));
+        assert_eq!(restart.blocker(false, Some(WaitsFor::Core), false), Some(WaitsFor::Core));
+        // Until it is saved there, or the person takes the press back.
         state.waits_for = Some(WaitsFor::Files);
+        assert_eq!(restart.ask(&state, now()), Ok(Do::Wait));
         assert!(!restart.ready(&state, Instant::now()));
-        for stand in [Stand::Ready, Stand::Offered] {
-            state.stand = stand;
-            assert_eq!(restart.ask(&state, now()), Err("files"));
-            assert_eq!(restart.ask(&state, request(Install)), Err("files"));
-        }
+        restart.confirmed = false;
+        assert_eq!(restart.blocker(false, Some(WaitsFor::Commands), false), Some(WaitsFor::Commands));
     }
 
     #[test]

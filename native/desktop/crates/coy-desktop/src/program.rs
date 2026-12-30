@@ -274,7 +274,12 @@ impl Program {
             }
             LinkEvent::Update(params, address) => {
                 if let Some(core) = self.core.clone() {
-                    cx.defer(move |cx| leaving::phone::command(core, params, address, cx));
+                    let this = cx.weak_entity();
+                    cx.defer(move |cx| {
+                        leaving::phone::command(core.clone(), params, address, cx);
+                        // What comes of the press is told at once.
+                        let _ = this.update(cx, |this, cx| this.reports = Some(leaving::phone::reports(core, cx)));
+                    });
                 }
             }
             LinkEvent::Status(status) => self.stands(status, cx),
