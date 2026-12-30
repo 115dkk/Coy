@@ -17,6 +17,7 @@ use crate::auto_mode::AutoModePanel;
 use crate::checkup::Checkup;
 use crate::command_rules::CommandRulesPanel;
 use crate::connection::Core;
+use crate::conversation_width;
 use crate::extensions::{Extensions, ExtensionsPage, List};
 use crate::font_settings::FontsPanel;
 use crate::fonts;
@@ -730,6 +731,7 @@ impl Render for SettingsView {
                 .gap(px(16.))
                 .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Choose an appearance")))
                 .child(self.appearance(&app, cx))
+                .child(widgets::card(vec![conversation_width::setting(&app, cx)], &app))
                 .child(div().pt(px(16.)).child(self.fonts.get_or_insert_with(|| cx.new(|cx| FontsPanel::new(window, cx))).clone()))
                 .into_any_element(),
             Category::Storage => self.storage(cx).into_any_element(),

@@ -16,6 +16,7 @@
     <string name="allow_session">この会話で許可</string>
     <string name="allow_session_means">この会話では、同じ種類のリクエストを次回から確認せずに許可します。</string>
     <string name="allowed">許可しました</string>
+    <string name="another_conversation">別の会話</string>
     <string name="answer">回答する</string>
     <string name="answered">回答しました</string>
     <string name="app_must_update">アプリを更新してください</string>
@@ -1370,6 +1371,7 @@
     <string name="note_limit">利用上限に達してタスクが止まりました</string>
     <string name="note_question">回答待ちの質問があります</string>
     <string name="note_request">許可待ちのリクエストがあります</string>
+    <string name="nothing_new">新しいお知らせはありません。</string>
     <string name="nothing_to_show">表示するものがありません。</string>
     <string name="notifications">通知</string>
     <string name="notify_allow">通知をオンにする</string>
@@ -1537,6 +1539,7 @@
     <string name="send_unsure">メッセージが届いたか確認できません</string>
     <string name="sending">送信中</string>
     <string name="sends_later">接続時に送信します</string>
+    <string name="sent_by_automation">自動化が送信</string>
     <string name="sent_elsewhere">ファイルの進み具合は、スマートフォン（%1$s）かコンピューターで確認してください。</string>
     <string name="sent_forgotten">転送結果の記録は残っていません。</string>
     <string name="setting_not_saved">設定を保存できませんでした。</string>

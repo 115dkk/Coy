@@ -1492,7 +1492,7 @@ impl McpServer {
         let gate = scope.map_or_else(|| self.gate.clone(), |scope| self.gate_in(scope));
         let delivery = CallDelivery { account: account.cloned(), ..Default::default() };
         let result = self.call_raw_through(&gate, owner, tool, arguments, cancel, deadline, &delivery).await?;
-        self.map_output(&result).await
+        self.map_output(&result, owner).await
     }
 
     /// The text of [`call_tool_bound_in`](Self::call_tool_bound_in)'s answer as the server gave it, for a caller that reads it
@@ -1508,7 +1508,7 @@ impl McpServer {
     ) -> Result<ToolOutput, CallError> {
         let delivery = CallDelivery { account: account.cloned(), ..Default::default() };
         let result = self.call_raw_through(&self.gate_in(scope), owner, tool, arguments, cancel, None, &delivery).await?;
-        self.map_output_within(&result, OutputPolicy { max_bytes: usize::MAX, max_lines: usize::MAX, ..self.policy }).await
+        self.map_output_within(&result, owner, OutputPolicy { max_bytes: usize::MAX, max_lines: usize::MAX, ..self.policy }).await
     }
 
     /// `setMcpScopeRoot` (mcp/client.mjs:1603) for this server: the folder its scope works in now. A server that
@@ -1575,7 +1575,7 @@ impl McpServer {
     ) -> Result<ToolOutput, CallError> {
         let _secrets = self.hold_secrets();
         let result = self.call_raw_through(gate, owner, tool, arguments, cancel, deadline, &CallDelivery::default()).await?;
-        self.map_output(&result).await
+        self.map_output(&result, owner).await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1749,7 +1749,7 @@ impl McpServer {
         let ready = self.ready()?;
         let delivery = CallDelivery { account: account.cloned(), ..Default::default() };
         let result = self.settle(&self.gate, &ready, owner, Request::Tool(tool), arguments, cancel, deadline, &delivery).await?;
-        self.map_output(&result).await
+        self.map_output(&result, owner).await
     }
 
     /// Calls `tool` (the server's own name) and answers as the SDK's `Client.callTool` settles: the server's result once
@@ -1780,17 +1780,17 @@ impl McpServer {
         self.settle(&self.gate, &ready, owner, Request::Tool(tool), arguments, cancel, deadline, &delivery).await
     }
 
-    async fn map_output(&self, result: &Value) -> Result<ToolOutput, CallError> {
-        self.map_output_within(result, self.policy).await
+    async fn map_output(&self, result: &Value, owner: &str) -> Result<ToolOutput, CallError> {
+        self.map_output_within(result, owner, self.policy).await
     }
 
-    async fn map_output_within(&self, result: &Value, policy: OutputPolicy) -> Result<ToolOutput, CallError> {
+    async fn map_output_within(&self, result: &Value, owner: &str, policy: OutputPolicy) -> Result<ToolOutput, CallError> {
         let scrubbed = is_reported(result).then(|| {
             let mut copy = result.clone();
             self.scrub_reported(&mut copy);
             copy
         });
-        map_call_result(scrubbed.as_ref().unwrap_or(result), policy, &self.spiller).await.map_err(|mut reported| {
+        map_call_result(scrubbed.as_ref().unwrap_or(result), policy, &self.spiller.of(owner)).await.map_err(|mut reported| {
             reported.text = self.scrub(&reported.text);
             CallError::Reported(reported)
         })

@@ -183,6 +183,10 @@ impl TokenSet {
                     .collect()
             })
             .unwrap_or_default();
+        if theme.is_none() && mode == Mode::Light {
+            let built_in = Sheet::tokens().own_light.iter();
+            painted.extend(built_in.map(|it| Painted { specificity: 3, name: it.name.clone(), value: it.value.clone() }));
+        }
         painted.extend(own.iter().map(|(name, value)| Painted { specificity: 5, name: (*name).to_owned(), value: value.clone() }));
         let evaluated = Sheet::tokens().cascade(mode, &painted).evaluate();
         TokenSet {

@@ -16,6 +16,7 @@
     <string name="allow_session">이 대화에서 허용</string>
     <string name="allow_session_means">이 대화에서 같은 종류의 요청은 더 묻지 않고 허용합니다.</string>
     <string name="allowed">허용했습니다</string>
+    <string name="another_conversation">다른 대화</string>
     <string name="answer">답하기</string>
     <string name="answered">답했습니다</string>
     <string name="app_must_update">앱을 업데이트하세요</string>
@@ -1370,6 +1371,7 @@
     <string name="note_limit">사용 한도에 도달해 작업이 멈췄습니다</string>
     <string name="note_question">답을 기다리는 질문이 있습니다</string>
     <string name="note_request">허용을 기다리는 요청이 있습니다</string>
+    <string name="nothing_new">새로 알릴 내용이 없습니다.</string>
     <string name="nothing_to_show">표시할 내용이 없습니다.</string>
     <string name="notifications">알림</string>
     <string name="notify_allow">알림 받기</string>
@@ -1537,6 +1539,7 @@
     <string name="send_unsure">전달되었는지 확인할 수 없습니다</string>
     <string name="sending">보내는 중</string>
     <string name="sends_later">연결되면 보냅니다</string>
+    <string name="sent_by_automation">자동화가 보냄</string>
     <string name="sent_elsewhere">파일의 전송 상태는 휴대폰(%1$s)이나 컴퓨터에서 확인하세요.</string>
     <string name="sent_forgotten">전송 결과 기록이 남아 있지 않습니다.</string>
     <string name="setting_not_saved">설정을 저장하지 못했습니다.</string>

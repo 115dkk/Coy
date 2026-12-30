@@ -4,6 +4,50 @@ Modifiche rilevanti, dalla più recente. La pipeline di deploy rifiuta di rilasc
 
 ## Unreleased
 
+Questo aggiornamento apre subito file di grandi dimensioni e video sul telefono, permette di vedere dal telefono le pagine `localhost` del PC e aggiunge conversazioni più ampie e formule matematiche nelle frasi.
+
+### Nuove funzionalità
+
+- **Larghezza della conversazione** — Aggiunta la possibilità di scegliere Predefinito, Ampia o Larghezza piena per le conversazioni in Impostazioni → Tema (#711).
+- **`localhost` sul telefono** — Aggiunta l’apertura dei link `localhost` del PC nel pannello browser del telefono. Le pagine che il telefono non può mostrare si aprono come vista del browser del PC.
+- **Formule in frasi e tabelle** — Aggiunta la visualizzazione di `$...$` come formule matematiche dentro frasi e tabelle. Prezzi come `$10` e variabili come `$PATH` restano testo normale (#712).
+
+### Modifiche
+
+- I file sul telefono si aprono ora di qualsiasi dimensione siano. I video partono mentre si scaricano e permettono di saltare a qualsiasi punto.
+- La vista del browser del PC sul telefono è ora più nitida e si muove in modo più fluido.
+- Ogni pagina di Statistiche offre ora 7 giorni, 30 giorni o date scelte (30 giorni per gli abbonamenti, 7 per le altre), e Prestazioni elenca i modelli per livello di ragionamento.
+- In Statistiche, il livello consigliato si basa ora sempre sugli ultimi 30 giorni a prescindere dal periodo e compare solo quando risparmia chiaramente il limite.
+- Il Valore dei piani Claude in Statistiche esclude ora Fable e mostra accanto il dato proprio di Fable.
+- I comandi che restano in esecuzione, come i server, non lasciano più una conversazione indicata come in corso. Lo fa solo un comando atteso dall’agente.
+- Su Windows l’app rallenta ora di meno quando build o test impegnano l’intero processore.
+- Risposte e conversazioni molto lunghe si aprono ora più velocemente, partendo dalla fine (#709).
+- Pagine, video e Visualizza che non sono visibili vanno ora a riposo e usano meno memoria. Chiamate, audio in riproduzione e picture-in-picture continuano.
+- Le immagini allegate vengono ora inviate alla dimensione massima che il modello può leggere.
+- La pulizia dei Worktree rimuove ora quelli le cui modifiche sono già nel branch principale e mantiene quelli con file che non esistono altrove.
+- L’icona dell’app non ha più il bordo argentato ed è ora più nitida alle dimensioni ridotte.
+- I pulsanti sono stati uniformati: in fondo alle finestre sul telefono si dividono la larghezza, quelli di aggiunta sotto un titolo usano un’icona più ed Elimina/Rimuovi usano testo rosso e conferma rosso pieno.
+- Su tablet e PC con schermo touch, i pulsanti visibili solo col mouse ora compaiono al tocco, come rimuovere un allegato o aprire e scartare file modificati; i branch hanno un menu `⋯`.
+- I messaggi inviati da un’altra sessione o da un bot mostrano ora mittente e orario sopra un fumetto contornato; tocca il nome per aprire quella sessione.
+
+### Correzioni di bug
+
+- Risolto il problema dei progetti su un’unità di rete mappata come `P:` salvati con il percorso `\\server`, che li rendeva introvabili e faceva fallire le build (#713).
+- Risolto il problema delle risposte che non riprendevano quando l’app si riavviava mentre erano in attesa di un comando.
+- Risolto il problema dei messaggi che si spostavano su e giù subito dopo aver aperto una conversazione o una chat di bot.
+- Risolto il problema di Antigravity che riprovava per minuti una richiesta rifiutata e del limite di un modello che bloccava gli altri modelli dell’account.
+- Risolto l’errore delle risposte di Antigravity quando veniva inviato un messaggio mentre stava lavorando.
+- Risolto il problema del terminale di una conversazione che si apriva in una cartella diversa dalla cartella di lavoro.
+- Risolto il problema della vista del browser del PC sul telefono che passava da video a immagini fisse o mostrava la pagina precedente.
+- Risolto il problema di menu a discesa e pulsanti di menu sul telefono aperti scorrendo; ora si aprono solo con un tocco (#717).
+- Risolto il problema per cui toccare una sessione nell’elenco sul telefono premeva il pulsante nascosto Preferiti o Archivia; ora entrambi compaiono solo sulla sessione selezionata.
+- Risolto il problema per cui, su tablet e PC con schermo touch, un tocco premeva pulsanti nascosti, come eliminare un’immagine in Studio o chiudere un’altra scheda.
+- Risolto il problema per cui, sul telefono, toccare qualsiasi punto della riga di un’attività Studio in corso la annullava.
+- Risolto il problema di alcuni piani mancanti in Statistiche e di alcune attività conteggiate due volte.
+- Risolto il problema del campo del modello e dei menu che apre che si allargavano per tutta la finestra quando si sceglieva il modello di un agente.
+- Risolto il problema del modello non visibile né selezionabile in Dirama sessione.
+- Risolto il problema delle immagini rifiutate da Dreamina che restavano in corso bloccando le successive; ora falliscono con il motivo di Dreamina e le nuove richieste attendono qualche minuto.
+
 ## v1.5.10 - 2026-12-28
 
 <!-- release banner

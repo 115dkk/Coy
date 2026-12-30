@@ -70,7 +70,7 @@ fn zbus_means_no_provider(error: &zbus::Error) -> bool {
     use zbus::Error as Zbus;
     match error {
         Zbus::Address(_) => true,
-        Zbus::InputOutput(io) => matches!(io.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused),
+        Zbus::Connection(io, _) | Zbus::InputOutput(io) => matches!(io.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused),
         Zbus::MethodError(name, _, _) => dbus_error_means_no_provider(name.as_str()),
         Zbus::FDO(inner) => fdo_means_no_provider(inner),
         _ => false,
@@ -135,6 +135,20 @@ mod tests {
         assert!(!no_session_bus(Some("unix:path=/run/user/1000/bus"), None, false));
         assert!(!no_session_bus(None, Some(":0"), false));
         assert!(!no_session_bus(None, None, true));
+    }
+
+    /// A bus whose socket is absent, or left by a bus that died, is a missing provider.
+    #[tokio::test]
+    async fn a_bus_that_cannot_be_connected_to_is_a_missing_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let absent = dir.path().join("absent");
+        let dead = dir.path().join("dead");
+        drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
+        for socket in [absent, dead] {
+            let address = format!("unix:path={}", socket.display());
+            let error = zbus::connection::Builder::address(address.as_str()).build().await.unwrap_err();
+            assert!(zbus_means_no_provider(&error), "{error}");
+        }
     }
 
     /// The provider's answers keep the held client; only a client that can no longer reach the provider is replaced.
@@ -341,7 +355,7 @@ fn client_loss(error: &secret_service::Error) -> Option<Loss> {
         secret_service::Error::Crypto(_) | secret_service::Error::PromptDisconnected => Some(Loss::Unknown),
         secret_service::Error::Zbus(inner) | secret_service::Error::ZbusFdo(zbus::fdo::Error::ZBus(inner)) => match inner {
             zbus::Error::MethodError(name, _, _) if name.as_str() == NO_SESSION => Some(Loss::Unmade),
-            zbus::Error::InputOutput(_) => Some(Loss::Unknown),
+            zbus::Error::Connection(..) | zbus::Error::InputOutput(_) => Some(Loss::Unknown),
             _ => None,
         },
         _ => None,

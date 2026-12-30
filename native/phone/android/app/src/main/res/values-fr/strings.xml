@@ -16,6 +16,7 @@
     <string name="allow_session">Autoriser pour cette conversation</string>
     <string name="allow_session_means">Dans cette conversation, les prochaines demandes de ce type seront automatiquement autorisées.</string>
     <string name="allowed">Autorisée</string>
+    <string name="another_conversation">Autre conversation</string>
     <string name="answer">Répondre</string>
     <string name="answered">Réponse donnée</string>
     <string name="app_must_update">Mettez l’application à jour</string>
@@ -1454,6 +1455,7 @@
     <string name="note_limit">Tâche arrêtée par une limite d’utilisation</string>
     <string name="note_question">Une question attend votre réponse</string>
     <string name="note_request">Une demande attend votre accord</string>
+    <string name="nothing_new">Rien de nouveau à signaler.</string>
     <string name="nothing_to_show">Rien à afficher.</string>
     <string name="notifications">Notifications</string>
     <string name="notify_allow">Activer les notifications</string>
@@ -1629,6 +1631,7 @@
     <string name="send_unsure">Impossible de savoir si le message est arrivé</string>
     <string name="sending">Envoi en cours</string>
     <string name="sends_later">Envoi dès la reconnexion</string>
+    <string name="sent_by_automation">Envoyé par l’automatisation</string>
     <string name="sent_elsewhere">Pour voir où en sont les fichiers, consultez le téléphone (%1$s) ou l’ordinateur.</string>
     <string name="sent_forgotten">Le résultat du transfert n’est plus disponible.</string>
     <string name="setting_not_saved">Le réglage n’a pas pu être enregistré.</string>

@@ -5,6 +5,50 @@ la section Unreleased est vide, et l'estampille avec la version publiée.
 
 ## Unreleased
 
+Cette mise à jour ouvre aussitôt les fichiers volumineux et les vidéos sur votre téléphone, vous permet d’afficher les pages `localhost` de votre PC depuis votre téléphone et ajoute des conversations plus larges ainsi que les formules dans les phrases.
+
+### Nouvelles fonctionnalités
+
+- **Largeur de la conversation** — Ajout du choix entre Par défaut, Large ou Pleine largeur pour les conversations dans Réglages → Thème (#711).
+- **`localhost` sur votre téléphone** — Ajout de l’ouverture des liens `localhost` de votre PC dans le panneau navigateur du téléphone. Les pages que le téléphone ne peut pas afficher s’ouvrent sous forme de vue du navigateur du PC.
+- **Formules dans les phrases et tableaux** — Ajout de l’affichage de `$...$` sous forme de formules mathématiques dans les phrases et les tableaux. Les prix comme `$10` et les variables comme `$PATH` restent du texte (#712).
+
+### Modifications
+
+- Les fichiers sur votre téléphone s’ouvrent désormais quelle que soit leur taille. Les vidéos se lancent pendant le téléchargement et permettent de sauter à n’importe quel moment.
+- La vue du navigateur du PC sur votre téléphone est désormais plus nette et plus fluide.
+- Chaque page de Statistiques propose désormais 7 jours, 30 jours ou des dates choisies (30 jours pour les abonnements, 7 pour les autres), et Performances liste les modèles par niveau de raisonnement.
+- Dans Statistiques, le niveau recommandé se base désormais toujours sur les 30 derniers jours quelle que soit la période, et ne s’affiche qu’en cas d’économie nette.
+- La Valeur des forfaits Claude dans Statistiques exclut désormais Fable et affiche le chiffre propre à Fable juste à côté.
+- Les commandes qui continuent de tourner, comme les serveurs, ne laissent plus une conversation affichée comme en cours. Seule une commande attendue par l’agent le fait.
+- Sous Windows, l’application ralentit désormais moins lorsque les builds ou les tests occupent tout le processeur.
+- Les réponses et conversations très longues s’ouvrent désormais plus vite, en commençant par la fin (#709).
+- Les pages, vidéos et Visualiser qui ne sont pas visibles se mettent désormais en veille et consomment moins de mémoire. Les appels, l’audio en cours d’écoute et l’image dans l’image continuent.
+- Les images jointes sont désormais envoyées dans la plus grande taille que le modèle peut lire.
+- Le nettoyage des Worktrees supprime désormais ceux dont les modifications sont déjà dans la branche principale, et conserve tous ceux qui contiennent des fichiers introuvables ailleurs.
+- L’icône de l’application n’a plus de bordure argentée et reste désormais plus nette en petite taille.
+- Les boutons ont été harmonisés : au bas des fenêtres sur téléphone ils partagent la largeur, les boutons d’ajout sous un titre utilisent un plus, et Supprimer/Retirer utilisent un texte rouge puis une confirmation rouge plein.
+- Sur tablette et PC à écran tactile, les boutons visibles uniquement au survol apparaissent désormais au toucher, comme retirer une pièce jointe ou ouvrir et annuler un fichier modifié ; les branches disposent d’un menu `⋯`.
+- Les messages envoyés par une autre session ou un bot affichent désormais l’expéditeur et l’heure au-dessus d’une bulle encadrée ; cliquez sur le nom pour ouvrir cette session.
+
+### Corrections de bugs
+
+- Correction des projets situés sur un lecteur réseau mappé comme `P:` qui étaient enregistrés avec leur chemin `\\server`, les rendant introuvables par la suite et faisant échouer les builds (#713).
+- Correction des réponses qui ne reprenaient pas lorsque l’application redémarrait pendant l’attente d’une commande.
+- Correction des messages qui se déplaçaient vers le haut et vers le bas juste après l’ouverture d’une conversation ou d’une discussion de bot.
+- Correction d’Antigravity qui réessayait une requête refusée pendant des minutes et de la limite d’un modèle qui bloquait les autres modèles du compte.
+- Correction des réponses d’Antigravity qui échouaient lorsqu’un message était envoyé pendant son travail.
+- Correction du terminal d’une conversation qui s’ouvrait dans un autre dossier que son dossier de travail.
+- Correction de la vue du navigateur du PC sur votre téléphone qui passait de la vidéo à des images fixes ou affichait la page précédente.
+- Correction des menus déroulants et boutons de menu sur téléphone qui s’ouvraient en commençant à défiler dessus ; ils ne s’ouvrent désormais qu’au toucher (#717).
+- Correction d’un appui sur une session de la liste sur téléphone activant le bouton caché Favoris ou Archiver ; ces boutons ne s’affichent désormais que sur la session sélectionnée.
+- Correction des appuis sur tablette ou PC à écran tactile activant des boutons masqués, comme supprimer une image dans Studio ou fermer un autre onglet.
+- Correction d’un appui n’importe où sur la ligne d’une tâche Studio en cours sur téléphone qui l’annulait.
+- Correction de certains forfaits manquants dans Statistiques et de certains travaux comptés deux fois.
+- Correction du champ de modèle et des menus qu’il ouvre qui s’étiraient sur toute la fenêtre lors du choix du modèle d’un agent.
+- Correction du modèle qui ne s’affichait pas et ne pouvait pas être choisi dans Bifurquer la session.
+- Correction des images refusées par Dreamina qui restaient en cours et bloquaient les suivantes ; elles échouent désormais avec le motif de Dreamina et les nouvelles requêtes patientent quelques minutes.
+
 ## v1.5.10 - 2026-12-28
 
 <!-- release banner

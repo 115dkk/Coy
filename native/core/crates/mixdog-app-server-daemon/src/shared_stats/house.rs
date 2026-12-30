@@ -51,6 +51,7 @@ use serde_json::Value;
 use super::catalogue;
 use super::code::Change;
 use super::code::Code;
+use super::code::Copied;
 use super::published;
 use super::published::Page;
 use super::report::AccountPlan;
@@ -60,6 +61,7 @@ use super::report::Setup;
 use super::report::Tally;
 use super::report::UNTOLD;
 use super::report::account_plans_in;
+use super::report::began_at;
 use super::report::code_rows;
 use super::report::measure_of;
 use super::report::plan_rows;
@@ -78,23 +80,24 @@ const SETTLED: i64 = 10 * MINUTE;
 const EVERY: i64 = HOUR;
 /// What is due waits this long for a quiet moment. A PC whose tasks never pause has none.
 const PATIENCE: i64 = 10 * MINUTE;
-/// A noted file is looked at as it stands now up to this long after its time: the longest it waits for the hourly round and a quiet
-/// moment. Later, as it stood then.
-const ON_TIME: i64 = EVERY + PATIENCE;
 /// The report of a closed day goes out at a random time this long after the day was summed.
 const SPREAD: i64 = 6 * HOUR;
 /// The first wait after a failure; each further one doubles it, up to 32 times.
 const RETRY: i64 = 15 * MINUTE;
 /// Something another core wrote is noticed after this long at the latest.
 const LONGEST_REST: i64 = HOUR;
+/// Once the open day may be told again, something new is noticed after this long.
+const NOTICED: i64 = 5 * MINUTE;
 /// Whoever joined waits for the own figures this long.
 const APPEARS: i64 = 2 * MINUTE;
 /// The answer to one window is also that to another which asks within this time after it.
 const JUST: i64 = 2_000;
+/// So many published files are asked for at the same time, as a browser does of one server: a range has up to 90.
+pub(super) const AT_ONCE: usize = 6;
 /// A look at the published file only says that this PC is on while the file held is this new; then it asks for the file, which
 /// names the new models.
 const FRESH: i64 = 6 * HOUR;
-/// The file that is looked at with every check for an update.
+/// The file that every look is at.
 const DEFAULT: Page = Page::Period("7");
 /// More than a week of late reports, and a ticket among them.
 const MOST_REQUESTS: usize = 16;
@@ -102,7 +105,7 @@ const MOST_REQUESTS: usize = 16;
 type Failed = String;
 
 #[allow(clippy::disallowed_types, reason = "mixdog-ledger lends its steps this connection; none is opened here")]
-type Connection = mixdog_ledger::db::Connection;
+pub(super) type Connection = mixdog_ledger::db::Connection;
 
 /// Whose a turn was, and what it was sent with.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,20 +167,40 @@ impl Began {
     }
 }
 
+/// The plans the open day was told with last, while that says how they stand.
+#[derive(Default)]
+pub struct Known {
+    pub plans: Vec<AccountPlan>,
+    /// When they were read.
+    pub at: i64,
+}
+
+impl Known {
+    pub fn of(&self, account: &str) -> Option<&AccountPlan> {
+        self.plans.iter().find(|plan| plan.account == account)
+    }
+}
+
 /// What the running app knows of itself.
 #[async_trait]
 pub trait AppFacts: Send + Sync {
-    async fn setup(&self) -> Setup;
-    /// The plans of the connected accounts, used or not, as of `day`. The limits of one that is among the `known` are not read again.
-    async fn plans(&self, known: &[AccountPlan], day: (i64, i64)) -> Vec<AccountPlan>;
+    /// What is on and connected; none where that cannot be read just now.
+    async fn setup(&self) -> Option<Setup>;
+    /// The plans of the connected accounts, used or not, as of `day`, by the last readings of their limits. What a percent of one is
+    /// worth is as it is `known` while its limit has not moved since.
+    async fn plans(&self, known: &Known, day: (i64, i64)) -> Vec<AccountPlan>;
     /// The plans of the connected accounts as they stood at the end of each of `days`, or do now, each day by when it begins and
-    /// ends.
+    /// ends. The provider of an account without a known plan is asked for it first.
     async fn plans_at(&self, days: &[(i64, i64)]) -> Vec<Vec<AccountPlan>>;
+    /// The connected accounts whose plan is known, by [`AccountPlan::account`].
+    async fn named(&self) -> BTreeSet<String>;
     /// The session and its turns that began since the first of two times and were not over by the second, with those of the requests
     /// `made` in its name from then on that are not its own; none where it is nobody's work.
     async fn past(&self, session: &str, from: (i64, i64), made: Made) -> Option<Past>;
     /// The turn of `session` whose change record names `checkpoint`; none where not all of it was recorded.
     async fn turn(&self, session: &str, checkpoint: &str) -> Option<Turn>;
+    /// The copy of a project the agent of `session` works in alone; none where it works in the project itself.
+    async fn copied(&self, session: &str) -> Option<Copied>;
 }
 
 pub struct Parts {
@@ -206,7 +229,10 @@ pub struct House {
     id: String,
     /// One talk with the server at a time.
     talking: tokio::sync::Semaphore,
-    fetching: tokio::sync::Semaphore,
+    /// One request for the same published file at a time.
+    fetching: Mutex<BTreeMap<Page, Arc<tokio::sync::Semaphore>>>,
+    /// [`AT_ONCE`]
+    asking: tokio::sync::Semaphore,
     fetched: Mutex<BTreeMap<Page, Fetched>>,
     /// Nothing is due before.
     rest: AtomicI64,
@@ -214,6 +240,10 @@ pub struct House {
     pub(super) open_rest: AtomicI64,
     /// How many tasks had ended when the first to be told of was waited for; `u64::MAX` when none is.
     ends: AtomicU64,
+    /// The ledger's stamp when nothing new was found to tell of the open day, and until when that holds while the stamp does.
+    quiet: Mutex<Option<(String, i64)>>,
+    /// The server could not be reached by the last look, or none was made yet.
+    away: AtomicBool,
     /// The person has just joined: the days before go at once, and wait for no quiet moment.
     joined: AtomicBool,
     /// When the server last answered for a published file; the ledger has it only of an answer that changed it.
@@ -362,27 +392,37 @@ impl Reading {
     }
 }
 
-/// The plans whose limits were read last, while what a percent of them is worth holds: a day, and until an update measures it
-/// another way.
-fn known_plans(last: Option<&Told>, now: i64) -> Vec<AccountPlan> {
-    let last = last.filter(|last| (0..DAY_MS).contains(&(now - last.planned)) && measure_of(&last.body) == MEASURE);
-    last.map(|last| account_plans_in(&last.plans)).unwrap_or_default()
+/// The plans `day` was told with last, unless an update measures what a percent of them is worth another way.
+fn known_plans(last: Option<&Told>, day: i64, now: i64) -> Known {
+    let last = last.filter(|last| last.day == day && last.planned <= now && measure_of(&last.body) == MEASURE);
+    last.map(|last| Known { plans: account_plans_in(&last.plans), at: last.planned }).unwrap_or_default()
 }
 
-/// The accounts that `stood` on a day, by the way of `measure`; what a percent of them is worth is as it was `read` now for that
-/// day, and unsaid where it cannot be read and was measured another way.
+/// The accounts that `stood` on a day, by the way of `measure`, with how far their limits were used up then; what a percent of them
+/// is worth is as it was `read` now for that day, and unsaid where it cannot be read and was measured another way. A plan that was not
+/// known then is the one of now.
 fn plans_stood(stood: &str, measure: u32, read: &[AccountPlan]) -> Vec<AccountPlan> {
     let mut plans = account_plans_in(stood);
     for plan in &mut plans {
         let same = read.iter().find(|read| read.account == plan.account);
-        let stands = plan.row.usd_per_pct.filter(|_| measure == MEASURE);
-        plan.row.usd_per_pct = same.and_then(|read| read.row.usd_per_pct).or(stands);
+        let stands = |usd: Option<f64>| usd.filter(|_| measure == MEASURE);
+        plan.row.usd_per_pct = same.and_then(|read| read.row.usd_per_pct).or(stands(plan.row.usd_per_pct));
+        plan.row.fable_usd_per_pct = same.and_then(|read| read.row.fable_usd_per_pct).or(stands(plan.row.fable_usd_per_pct));
+        if let Some(read) = same.filter(|_| plan.row.tier == catalogue::NO_TIER) {
+            plan.row.tier = read.row.tier;
+        }
     }
     plans
 }
 
 fn rows_in(looked: &Looked) -> Vec<CodeRow> {
     code_rows(&looked.standing, &looked.tasks)
+}
+
+/// Of a day that was told with the `plans`.
+fn basis(stood: String, plans: &[AccountPlan], looked: i64) -> Basis {
+    let unnamed = plans.iter().filter(|plan| plan.row.tier == catalogue::NO_TIER).count();
+    Basis { measure: MEASURE, stood, looked, unnamed, rows: None }
 }
 
 /// What a day is closed with.
@@ -392,8 +432,10 @@ struct Closing<'a> {
     tally: Tally,
     /// That of the day before it, where [`Tally::goes_on`].
     before: Option<&'a Tally>,
-    /// Its tasks that wrote code.
-    wrote: BTreeSet<String>,
+    /// That of the day after it, as far as that has gone.
+    after: Option<&'a Tally>,
+    /// Its tasks that wrote code, and those that did on the day before.
+    wrote: [BTreeSet<String>; 2],
     setup: Option<&'a Setup>,
     plans: Vec<AccountPlan>,
     looked: Looked,
@@ -406,16 +448,34 @@ struct Closing<'a> {
 impl Closing<'_> {
     /// With a report that is due at `due`; none where there is nothing to tell, though code may still be found for the day.
     fn closed(self, due: i64) -> Closed {
-        let Self { begin, mut tally, before, wrote, setup, plans, looked, told, partial } = self;
-        let (tasks, code) = (tally.spent(&wrote), rows_in(&looked));
+        let Self { begin, mut tally, before, after, wrote, setup, plans, looked, told, partial } = self;
+        let [wrote, wrote_before] = wrote;
+        let (mut tasks, code) = (tally.spent(&wrote), rows_in(&looked));
         let tells = told || !tally.is_empty() || !code.is_empty();
+        let goes_back = before.is_some_and(|before| before.goes_over(&tally, begin));
         if let Some(before) = before {
             tally.go_on(before, begin);
+            // What a task took on the day before is told once: with the code it wrote then, else with that of this day.
+            tasks.extend(tally.spent(&wrote.difference(&wrote_before).cloned().collect()));
+        }
+        if let Some(after) = after {
+            tally.go_over(after, begin + DAY_MS);
         }
         let report = super::report::Report { partial, ..tally.report(setup, plan_rows(plans.clone()), code) };
-        let basis = Basis { measure: if tells { MEASURE } else { 0 }, stood: stood(&report, &plans), looked: looked.standing.len() as i64, rows: None };
-        Closed { report: tells.then(|| Sealed { body: report.body(), due, revision: 0 }), tasks, basis }
+        let basis = Basis { measure: if tells { MEASURE } else { 0 }, ..basis(stood(&report, &plans), &plans, looked.standing.len() as i64) };
+        Closed { report: tells.then(|| Sealed { body: report.body(), due, revision: 0 }), tasks, basis, goes_back }
     }
+}
+
+/// Closes a day without use as it was `told`, which says all there is to tell of it: without another report.
+fn without_use(told: &Told) -> Closed {
+    let (body, plans) = (serde_json::from_str::<Value>(&told.body).unwrap_or_default(), account_plans_in(&told.plans));
+    Closed { basis: basis(stood(&body, &plans), &plans, 0), ..Closed::default() }
+}
+
+/// What was on when the app `told` of it, unless that was measured another way.
+fn setup_told(told: Option<&Told>) -> Option<Setup> {
+    setup_in(&told.filter(|told| measure_of(&told.body) == MEASURE)?.body)
 }
 
 fn next_step(control: &Control, now: i64) -> Option<Step> {
@@ -441,11 +501,14 @@ impl House {
             now,
             id: format!("{:032x}", rand::random::<u128>()),
             talking: tokio::sync::Semaphore::new(1),
-            fetching: tokio::sync::Semaphore::new(1),
+            fetching: Mutex::default(),
+            asking: tokio::sync::Semaphore::new(AT_ONCE),
             fetched: Mutex::default(),
             rest: AtomicI64::new(0),
             open_rest: AtomicI64::new(0),
             ends: AtomicU64::new(u64::MAX),
+            quiet: Mutex::default(),
+            away: AtomicBool::new(true),
             joined: AtomicBool::new(false),
             answered: Mutex::default(),
         })
@@ -664,10 +727,22 @@ impl House {
     }
 
     /// Tells the server of the open day: once the person takes part, once the first task ended, once an update measures it another
-    /// way, and an hour after the last time.
+    /// way, and an hour after the last time or, where nothing was new by then, soon after something is.
     pub async fn tell(&self) -> Result<(), Failed> {
         let (now, ends) = ((self.now)(), mixdog_rt::uses::ends());
-        if !self.offered() || (rests(&self.open_rest, now) && ends <= self.ends.load(Ordering::Relaxed)) {
+        if !self.offered() {
+            return Ok(());
+        }
+        // So they are of the day they came on, and there whichever core closes it.
+        self.write(move |conn| share::note_ends(conn, now)).await?;
+        let ended = ends > self.ends.load(Ordering::Relaxed);
+        if rests(&self.open_rest, now) && !ended {
+            return Ok(());
+        }
+        let stamp = self.ledger().await?.writer.commit_stamp().await.map_err(failed)?;
+        let quiet = self.quiet.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some((_, until)) = quiet.filter(|(of, until)| !ended && *of == stamp && (1..=LONGEST_REST).contains(&(until - now))) {
+            self.open_rest.store((now + NOTICED).min(until), Ordering::Relaxed);
             return Ok(());
         }
         // Whatever fails below is not tried at every tick.
@@ -699,9 +774,13 @@ impl House {
             _ if control.retry.at > now => control.retry.at,
             _ if control.state.as_ref().is_some_and(|state| state.earlier) => now,
             Some(told) if told.at + EVERY > now => told.at + EVERY,
+            Some(_) => {
+                *self.quiet.lock().unwrap_or_else(PoisonError::into_inner) = Some((stamp, now + LONGEST_REST));
+                now + NOTICED
+            }
             None if control.state.is_some() => now,
             // Joined through another core, it is noticed in time.
-            _ => now + LONGEST_REST,
+            None => now + LONGEST_REST,
         };
         self.open_rest.store(next.min(now + LONGEST_REST), Ordering::Relaxed);
         Ok(())
@@ -740,12 +819,20 @@ impl House {
     }
 
     /// Makes anew the reports of the closed days that were told last by an earlier way of measuring, without code that was looked at
-    /// since, or under a ticket that was lost, from what is kept of them, and keeps them for sending. Each is made once, whatever ends
+    /// or a plan that was learned since, or under a ticket that was lost, from what is kept of them, and keeps them for sending. Each is made once, whatever ends
     /// in the middle: a [`Basis`] has the way its report was made.
     /// Gives whether some were made, and whether some are left: for more than the `most`, a task that started, or another core.
     async fn tell_anew(&self, state: &State, now: i64, most: usize) -> Result<(bool, bool), Failed> {
         let (today, of) = (state.day_of(now), state.clone());
-        let bases = self.read(false, move |conn| share::outdated(conn, &of, MEASURE, today - EXACT_DAYS..=today - 1)).await?;
+        let days = today - EXACT_DAYS..=today - 1;
+        let read = move |conn: &Connection| Ok((share::outdated(conn, &of, MEASURE, days.clone())?, share::unnamed(conn, days)?));
+        let (mut bases, mut unnamed) = self.read(false, read).await?;
+        if !unnamed.is_empty() {
+            let named = self.app.named().await;
+            let learned = |plan: &AccountPlan| plan.row.tier == catalogue::NO_TIER && named.contains(&plan.account);
+            unnamed.retain(|_, basis| account_plans_in(&basis.stood).iter().any(learned));
+            bases.append(&mut unnamed);
+        }
         if bases.is_empty() {
             return Ok((false, false));
         }
@@ -780,11 +867,11 @@ impl House {
     async fn anew(&self, day: i64, basis: Basis, read: &[AccountPlan], now: i64) -> Result<Closed, Failed> {
         let span = basis.rows.map_or((0, 0), |rows| (rows.from, rows.to));
         let (tally, (wrote, looked)) = (self.tally(span).await?, self.code_of(day).await?);
-        let before = self.before(&tally, span.0).await?;
+        let (before, after) = (self.before(&tally, span.0).await?, self.after(&tally, span.1).await?);
         let (setup, plans) = (setup_in(&basis.stood), plans_stood(&basis.stood, basis.measure, read));
-        let mut closed =
-            Closing { begin: span.0, tally, before: before.as_ref(), wrote, setup: setup.as_ref(), plans, looked, told: basis.measure > 0, partial: &[] }
-                .closed(now);
+        let (before, after, setup) = (before.as_ref(), after.as_ref(), setup.as_ref());
+        let closing = Closing { begin: span.0, tally, before, after, wrote, setup, plans, looked, told: basis.measure > 0, partial: &[] };
+        let mut closed = closing.closed(now);
         closed.basis.rows = basis.rows;
         Ok(closed)
     }
@@ -801,9 +888,8 @@ impl House {
         days.truncate(most);
         self.learn(false).await?;
         let plans = self.app.plans_at(&days.iter().map(|day| state.span(*day)).collect::<Vec<_>>()).await;
-        // What was on then is not kept.
-        let on = self.app.setup().await;
         let mut known: Option<(i64, Tally)> = None;
+        let mut later: Option<(i64, Tally)> = None;
         for (day, read) in days.into_iter().zip(plans) {
             if !self.claim().await? {
                 return Ok(true);
@@ -812,6 +898,12 @@ impl House {
                 Some((of, tally)) if of == day => tally,
                 _ => self.used_on(state, day).await?,
             };
+            let after = match later.take() {
+                Some((of, tally)) if of == day + 1 => tally,
+                _ if tally.is_empty() => Tally::default(),
+                _ => self.used_on(state, day + 1).await?,
+            };
+            later = Some((day, tally.clone()));
             let (written, until) = (day - KEPT_DAYS, state.end_of(day - KEPT_DAYS) + HOUR);
             let before = self.used_on(state, written).await?;
             let (files, tasks) = self.code_before(state, written, until, &before, Vec::new()).await?;
@@ -827,13 +919,14 @@ impl House {
                     tally.use_too(used_in(&basis.stood));
                     (setup_in(&basis.stood), plans_stood(&basis.stood, basis.measure, &read))
                 }
-                None => ((!tally.is_empty()).then(|| on.clone()), read),
+                // What was on then is not kept.
+                None => (None, read),
             };
             let begin = state.span(day).0;
             // Change records go within days, and the sessions of agents after them.
             let partial: &[&str] = if begin + DELETE_AFTER_MS as i64 > now { &["code"] } else { &["code", "models", "providers"] };
-            let (wrote, setup) = (BTreeSet::new(), setup.as_ref());
-            let closing = Closing { begin, tally, before: Some(&before), wrote, setup, plans, looked, told: false, partial };
+            let (wrote, setup) = (Default::default(), setup.as_ref());
+            let closing = Closing { begin, tally, before: Some(&before), after: Some(&after), wrote, setup, plans, looked, told: false, partial };
             let (epoch, report) = (state.epoch.clone(), closing.closed(now).report);
             if !self.write(move |conn| share::tell_untold(conn, &epoch, day, report.as_ref())).await? {
                 return Ok(false);
@@ -858,9 +951,9 @@ impl House {
         Ok(tally)
     }
 
-    /// The tasks that wrote code on `day`, and what was looked at for its reports.
-    async fn code_of(&self, day: i64) -> Result<(BTreeSet<String>, Looked), Failed> {
-        self.read(false, move |conn| Ok((share::wrote(conn, day)?, share::looked(conn, day)?))).await
+    /// The tasks that wrote code on `day`, those that did on the day before, and what was looked at for the reports of `day`.
+    async fn code_of(&self, day: i64) -> Result<([BTreeSet<String>; 2], Looked), Failed> {
+        self.read(false, move |conn| Ok(([share::wrote(conn, day)?, share::wrote(conn, day - 1)?], share::looked(conn, day)?))).await
     }
 
     /// Takes or renews the lease on what is asked of the server.
@@ -930,7 +1023,8 @@ impl House {
         Ok(made)
     }
 
-    /// The report of the open day, where it is due and another than the last. Whether anything was counted since is asked first.
+    /// The report of the open day, where it is due and another than the last. Whether anything was counted since is asked first. A day
+    /// is told of once without use as well: the server counts the accounts of all who take part.
     async fn draft(&self, state: &State, now: i64) -> Result<Option<Draft>, Failed> {
         let (day, last) = (open_day(state, now), state.told.clone());
         let early = last.as_ref().is_some_and(|last| (0..EVERY).contains(&(now - last.at)));
@@ -942,9 +1036,10 @@ impl House {
         }
         let (_, code) = self.code_of(day).await?;
         let looked = code.standing.len() as i64;
-        let untold = otherwise || last.as_ref().is_some_and(|last| looked != if last.day == day { last.looked } else { 0 });
+        let begun = last.as_ref().is_some_and(|last| last.day < day);
+        let untold = otherwise || begun || last.as_ref().is_some_and(|last| looked != if last.day == day { last.looked } else { 0 });
         // Written behind the requests counted so far.
-        self.write(share::note_ends).await?;
+        self.write(move |conn| share::note_ends(conn, now)).await?;
         let of = state.clone();
         let rows = self.read(false, move |conn| share::rows_of(conn, &of, day)).await?;
         if !untold && last.as_ref().is_some_and(|last| rows == if last.day == day { last.rows } else { 0 }) {
@@ -956,36 +1051,41 @@ impl House {
         if last.is_some() && !otherwise && ((tally.is_empty() && !untold) || (early && !ended)) {
             return Ok(None);
         }
-        let known = known_plans(last.as_ref(), now);
-        let planned = last.as_ref().filter(|_| !known.is_empty()).map_or(now, |last| last.planned);
+        let known = known_plans(last.as_ref(), day, now);
         // A day without use says nothing of the extensions, but for that of joining.
         let used = !tally.is_empty() || last.as_ref().is_none_or(|last| last.day == day && setup_in(&last.body).is_some());
-        let (body, plans) = self.body_so_far(state.span(day), tally, used, rows_in(&code), &known).await?;
+        let (body, plans) = self.body_so_far(state.span(day), tally, used, rows_in(&code), &known, last.as_ref()).await?;
         let plans = serde_json::json!({ "plans": plans }).to_string();
         if let Some(last) = last.clone().filter(|last| last.day == day && last.body == body) {
             let epoch = state.epoch.clone();
-            self.write(move |conn| share::told(conn, &epoch, Told { rows, ended, looked, plans, planned, ..last })).await?;
+            self.write(move |conn| share::told(conn, &epoch, Told { rows, ended, looked, plans, planned: now, ..last })).await?;
             return Ok(None);
         }
         let last = last.map(|last| last.revision);
-        let told = Told { day, at: now, revision: 0, rows, ended, looked, plans, planned, body };
+        let told = Told { day, at: now, revision: 0, rows, ended, looked, plans, planned: now, body };
         Ok(Some(Draft { epoch: state.epoch.clone(), last, told }))
     }
 
-    /// The report of a `day` that is not over, and the plans in it.
+    /// What is on, or, where that cannot be read just now, what was when the app `told` of it last; none where it did not.
+    async fn setup(&self, told: Option<&Told>) -> Option<Setup> {
+        self.app.setup().await.or_else(|| setup_told(told))
+    }
+
+    /// The report of a `day` that is not over, and the plans in it; `told` is the last one.
     async fn body_so_far(
         &self,
         day: (i64, i64),
         mut tally: Tally,
         used: bool,
         code: Vec<CodeRow>,
-        known: &[AccountPlan],
+        known: &Known,
+        told: Option<&Told>,
     ) -> Result<(String, Vec<AccountPlan>), Failed> {
         if let Some(before) = self.before(&tally, day.0).await? {
             tally.go_on(&before, day.0);
         }
         let plans = self.app.plans(known, day).await;
-        let setup = if used { Some(self.app.setup().await) } else { None };
+        let setup = if used { self.setup(told).await } else { None };
         Ok((tally.report(setup.as_ref(), plan_rows(plans.clone()), code).body(), plans))
     }
 
@@ -1017,7 +1117,7 @@ impl House {
         }
         let open = state.end_of(state.sealed);
         let sent = self.read(false, move |conn| share::sent(conn, open, to)).await?;
-        let changes = self.code.changes(&sent, (from, to)).await;
+        let changes = self.placed(self.code.changes(&sent, (from, to)).await).await;
         let known = if changes.is_empty() { Vec::new() } else { self.read(false, |conn| share::code(conn, None)).await? };
         let files = self.code.written(changes, known, |ts| state.day_of(ts)).await.ok_or("the lines agents wrote were not looked at")?;
         self.whole()?;
@@ -1025,23 +1125,31 @@ impl House {
         self.write(move |conn| share::note_code(conn, &epoch, from, to, &files)).await
     }
 
+    /// The `changes`, those made in a copy of a project with where that is of.
+    async fn placed(&self, mut changes: Vec<Change>) -> Vec<Change> {
+        for change in &mut changes {
+            let Some(session) = change.session_of_copy() else { continue };
+            change.copied = self.app.copied(session).await;
+        }
+        changes
+    }
+
     /// What was looked at is kept only where no task started meanwhile.
     fn whole(&self) -> Result<(), Failed> {
         if self.code.stopped() { Err("a task started".to_owned()) } else { Ok(()) }
     }
 
-    /// Looks at the noted files whose 24 hours are over, each once: what of them stands counts for the day they ended on. Of a file
-    /// whose time was a while ago it is what stood then. What was looked at of a day and a repository is kept before the next.
+    /// Looks at the noted files whose 24 hours are over, each once, however long ago that was: what of them stands now counts for the
+    /// day they ended on. What was looked at of a day and a project is kept before the next.
     async fn look_again(&self, state: &State, now: i64) -> Result<(), Failed> {
         let of = state.clone();
         let mut groups: BTreeMap<(i64, String), Vec<Due>> = BTreeMap::new();
         for due in self.read(false, move |conn| share::due(conn, &of, now)).await? {
-            groups.entry((due.day, due.file.repo.clone())).or_default().push(due);
+            groups.entry((due.day, due.file.project().to_owned())).or_default().push(due);
         }
         for ((day, _), files) in groups {
             let (wanted, others): (Vec<_>, Vec<_>) = files.into_iter().partition(|due| due.wanted);
-            let at = |due: &Due| (now - due.file.due() > ON_TIME).then(|| due.file.due());
-            let standing = self.code.standing(wanted.iter().map(|due| (due.file.clone(), at(due))).collect()).await;
+            let standing = self.code.standing(wanted.iter().map(|due| (due.file.clone(), None)).collect()).await;
             self.whole()?;
             let files = wanted.into_iter().zip(standing).chain(others.into_iter().map(|due| (due, None))).collect();
             let epoch = state.epoch.clone();
@@ -1106,47 +1214,84 @@ impl House {
                 let (provider, model) = (last.provider.clone(), last.model.clone());
                 tasks.insert(turn.clone(), Spent { role, provider, model, effort, ..Spent::default() });
             }
-            changes.push(Change::past(turn, since, last.at, record));
+            changes.push(Change::past(session, turn, since, last.at, record));
         }
         if tasks.is_empty() {
             return Ok(Default::default());
         }
-        let files = self.code.written(changes, noted, |ts| state.day_of(ts)).await.ok_or("the lines agents wrote were not looked at")?;
+        let files = self.code.written(self.placed(changes).await, noted, |ts| state.day_of(ts)).await.ok_or("the lines agents wrote were not looked at")?;
         tasks.extend(tally.spent(&tasks.keys().cloned().collect()));
+        tasks.extend(self.over_midnight(state, day, &sessions, &tasks).await?);
         let files = files.into_iter().filter(|(of, file)| *of == day && tasks.contains_key(&file.turn)).map(|(_, file)| file).collect();
         Ok((files, tasks))
+    }
+
+    /// What those of the `tasks` that wrote code on `day` took that were at work the day before already and wrote none then: with what
+    /// they had taken by then.
+    async fn over_midnight(&self, state: &State, day: i64, sessions: &BTreeMap<String, Vec<Ran>>, tasks: &Tasks) -> Result<Tasks, Failed> {
+        let (from, _) = state.span(day);
+        let mut over: BTreeSet<String> = tasks.keys().filter(|turn| began_at(turn).is_some_and(|at| at < from)).cloned().collect();
+        if over.is_empty() {
+            return Ok(Tasks::new());
+        }
+        let before = self.used_on(state, day - 1).await?;
+        for (session, _, record) in self.code.records(sessions.keys().map(String::as_str), (from - DAY_MS, from)).await {
+            self.whole()?;
+            if let Some(checkpoint) = record.get("checkpointId").and_then(Value::as_str)
+                && let Some(Turn { turn, .. }) = self.app.turn(&session, checkpoint).await
+            {
+                over.remove(before.task_of(&turn).unwrap_or(&turn));
+            }
+        }
+        let mut tally = self.used_on(state, day).await?;
+        tally.go_on(&before, from);
+        Ok(tally.spent(&over))
     }
 
     /// Sums the days that ended since the last one closed, and keeps their reports for sending.
     async fn close_days(&self, state: State, now: i64) -> Result<(), Failed> {
         let last = closed_day(&state, now);
+        self.write(move |conn| share::note_ends(conn, now)).await?;
         let mut days = self.tallies(&state, last, false).await?;
-        if let Some(told) = state.told.as_ref().filter(|told| (state.sealed + 1..=last).contains(&told.day)) {
-            days.entry(told.day).or_default();
-        }
         for day in state.sealed + 1..=last {
             // One without a request tells of the accounts, and of this.
             if !self.read(false, move |conn| share::wrote(conn, day - KEPT_DAYS)).await?.is_empty() {
                 days.entry(day).or_default();
             }
         }
-        days.retain(|day, _| last - day < LATE_DAYS);
         let mut closed = Vec::new();
+        for told in state.all_told().filter(|told| (state.sealed + 1..=last).contains(&told.day)) {
+            if days.contains_key(&told.day) || told.looked != 0 || measure_of(&told.body) != MEASURE {
+                days.entry(told.day).or_default();
+            } else {
+                closed.push((told.day, without_use(told)));
+            }
+        }
+        days.retain(|day, _| last - day < LATE_DAYS);
         if !days.is_empty() {
             // As the day ended: what was told of it had them as they were read during it.
             let plans = self.app.plans_at(&days.keys().map(|day| state.span(*day)).collect::<Vec<_>>()).await;
-            let setup = self.app.setup().await;
+            let on = self.app.setup().await;
             for ((day, tally), mut plans) in days.into_iter().zip(plans) {
                 let (begin, _) = state.span(day);
-                let before = self.before(&tally, begin).await?;
+                let (before, after) = (self.before(&tally, begin).await?, self.after(&tally, begin + DAY_MS).await?);
                 let (wrote, looked) = self.code_of(day).await?;
-                let told = state.told.as_ref().filter(|told| told.day == day);
+                let told = state.all_told().find(|told| told.day == day);
                 // Since a day that ended a while ago other accounts may have signed in.
                 if let Some(told) = told.filter(|told| day != last && measure_of(&told.body) == MEASURE) {
-                    plans = plans_stood(&told.plans, MEASURE, &plans);
+                    let mut stood = plans_stood(&told.plans, MEASURE, &plans);
+                    // The limits it was told with may have been read long before its end.
+                    for plan in &mut stood {
+                        let read = plans.iter().find(|read| read.account == plan.account);
+                        plan.row.week_pct = read.map_or(plan.row.week_pct, |read| read.row.week_pct);
+                    }
+                    plans = stood;
                 }
-                let setup = (told.is_some() || !tally.is_empty()).then_some(&setup);
-                let closing = Closing { begin, tally, before: before.as_ref(), wrote, setup, plans, looked, told: told.is_some(), partial: &[] };
+                // As in the reports of the day while it was open.
+                let used = !tally.is_empty() || told.is_some_and(|told| setup_in(&told.body).is_some());
+                let setup = on.clone().or_else(|| setup_told(told.or(state.told.as_ref()))).filter(|_| used);
+                let (before, after, setup) = (before.as_ref(), after.as_ref(), setup.as_ref());
+                let closing = Closing { begin, tally, before, after, wrote, setup, plans, looked, told: told.is_some(), partial: &[] };
                 closed.push((day, closing.closed(now + some_of(SPREAD))));
             }
         }
@@ -1173,6 +1318,11 @@ impl House {
     /// What was counted on the day before that of `tally`, which began at `begin`, where a task went on from it.
     async fn before(&self, tally: &Tally, begin: i64) -> Result<Option<Tally>, Failed> {
         if tally.goes_on(begin) { self.tally((begin - DAY_MS, begin)).await.map(Some) } else { Ok(None) }
+    }
+
+    /// What was counted since the day of `tally` ended, at `end`, for the day after it.
+    async fn after(&self, tally: &Tally, end: i64) -> Result<Option<Tally>, Failed> {
+        if tally.is_empty() { Ok(None) } else { self.tally((end, end + DAY_MS)).await.map(Some) }
     }
 
     async fn tallies(&self, state: &State, last: i64, waited_for: bool) -> Result<BTreeMap<i64, Tally>, Failed> {
@@ -1204,7 +1354,8 @@ impl House {
         // A day that ended and is not summed yet goes first.
         let (day, tally) = days.pop_first().unwrap_or((today, Tally::default()));
         let (_, code) = self.code_of(day).await?;
-        let (body, _) = self.body_so_far(state.span(day), tally, true, rows_in(&code), &known_plans(state.told.as_ref(), now)).await?;
+        let (known, told) = (known_plans(state.told.as_ref(), day, now), state.told.as_ref());
+        let (body, _) = self.body_so_far(state.span(day), tally, true, rows_in(&code), &known, told).await?;
         Ok(Some(Next { day: day_text(day), body, closed: false }))
     }
 
@@ -1341,14 +1492,29 @@ impl House {
     async fn wait(&self, epoch: String, untaken: Option<i64>, before: Retry, answer: Option<&Answer>) -> Result<bool, Failed> {
         let tries = before.tries.saturating_add(1);
         let own = RETRY << (tries - 1).min(5);
-        let wait = (own / 2 + some_of(own)).max(answer.map_or(0, Answer::retry_after_ms));
-        let retry = Retry { at: (self.now)() + wait, tries };
+        let (now, named) = ((self.now)(), answer.map_or(0, Answer::retry_after_ms));
+        let told = if named > 0 { now + named } else { 0 };
+        let retry = Retry { at: (now + own / 2 + some_of(own)).max(told), tries, told, ..before };
         self.write(move |conn| share::retry(conn, &epoch, untaken, retry)).await?;
         Ok(false)
     }
 
-    /// The app looks for an update: the published file is asked for with it, whether the person takes part or not. So the window
-    /// opens at once, and the server counts how many PCs are on. The request says nothing but the app's version and, until the
+    /// The server answered for a published file: what waits since a failure goes out soon, at a random time, as many PCs notice at
+    /// once that it is back. Not before the time the server named, and once for each time it could not be reached: where the files
+    /// come and the reports still fail, the waits grow as before.
+    async fn reached(&self, waited_for: bool, now: i64) -> Result<(), Failed> {
+        let away = self.away.swap(false, Ordering::Relaxed);
+        let Some(retry) = self.read(waited_for, share::waiting).await? else { return Ok(()) };
+        let at = retry.told.max(now) + some_of(RETRY);
+        if (away || !retry.hastened) && at < retry.at {
+            self.write(move |conn| share::hasten(conn, retry, Retry { at, hastened: true, ..retry })).await?;
+            self.open_rest.fetch_min(at, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    /// The app is on, as it says every few minutes: the published file is asked for, whether the person takes part or not. So the
+    /// window opens at once, and the server counts how many PCs are on. The request says nothing but the app's version and, until the
     /// server has given a tag, whether the installation is a new one.
     pub fn look_in(self: &Arc<Self>) {
         if self.offered() {
@@ -1357,9 +1523,15 @@ impl House {
         }
     }
 
+    fn turn_of(&self, page: &Page) -> Arc<tokio::sync::Semaphore> {
+        let mut fetching = self.fetching.lock().unwrap_or_else(PoisonError::into_inner);
+        fetching.entry(page.clone()).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(1))).clone()
+    }
+
     /// What fails, or finds one still under way, is left to the next look.
     pub(super) async fn look(&self) {
-        if let Ok(_one) = self.fetching.try_acquire() {
+        if let Ok(_one) = self.turn_of(&DEFAULT).try_acquire() {
+            let _slot = self.asking.acquire().await.expect("semaphore is never closed");
             let _ = self.ask_file(&DEFAULT, (self.now)(), true).await;
         }
     }
@@ -1375,7 +1547,7 @@ impl House {
         answered.or(asked.map(|asked| asked.at))
     }
 
-    /// Asks for the file of `page`, under `fetching`, and writes what changed. A `look` leaves it at saying that this PC is on
+    /// Asks for the file of `page`, under `fetching` and `asking`, and writes what changed. A `look` leaves it at saying that this PC is on
     /// while the file held is `FRESH`.
     async fn ask_file(&self, page: &Page, now: i64, look: bool) -> Result<bool, Failed> {
         let (kept, asked) = self.kept(page, !look).await?;
@@ -1397,24 +1569,35 @@ impl House {
         if minimal {
             headers.push(("prefer".to_owned(), "return=minimal".to_owned()));
         }
-        let Some(answer) = self.server.ask("GET", &format!("/v1/public/{}.json", page.name()), headers, Vec::new()).await else { return Ok(false) };
+        let Some(answer) = self.server.ask("GET", &format!("/v1/public/{}.json", page.name()), headers, Vec::new()).await else {
+            self.away.store(true, Ordering::Relaxed);
+            return Ok(false);
+        };
         let etag = answer.header("etag").map_or_else(|| asked.etag.clone(), str::to_owned);
+        // The server's clock decides, and only what it says once the day is settled is the last of it.
+        let for_good = answer.date().is_some_and(|at| page.is_settled(at));
         let (file, refused) = match answer.status {
             200 => {
                 let file = String::from_utf8(answer.body).ok().filter(|file| published::open(file, &self.keys, page).is_some());
                 let refused = file.is_none();
                 (file, refused)
             }
-            // Not changed, or none made yet.
-            304 | 404 => (None, asked.refused),
-            _ => return Ok(false),
+            304 => (None, asked.refused),
+            // None made yet, or none ever.
+            404 => (None, asked.refused && !for_good),
+            _ => {
+                self.away.store(true, Ordering::Relaxed);
+                return Ok(false);
+            }
         };
+        let settled = (for_good && !refused).then_some(answer.status != 404);
+        self.reached(!look, now).await?;
         // Then nobody said that the file held is the newest.
         let unsaid = minimal && file.is_none();
-        if file.is_some() || etag != asked.etag || refused != asked.refused {
+        if file.is_some() || etag != asked.etag || refused != asked.refused || settled != asked.settled {
             let at = if refused || unsaid { asked.at } else { now };
-            let (page, oldest) = (page.clone(), day_text(now.div_euclid(DAY_MS) - LATE_DAYS));
-            self.write(move |conn| share::keep(conn, page.name(), file.as_deref(), &Asked { at, etag, refused }, &oldest)).await?;
+            let page = page.clone();
+            self.write(move |conn| share::keep(conn, page.name(), file.as_deref(), &Asked { at, etag, refused, settled })).await?;
         }
         if refused {
             return Ok(false);
@@ -1430,26 +1613,40 @@ impl House {
     async fn newest(&self, page: &Page) -> Result<bool, Failed> {
         let fetched = || self.fetched.lock().unwrap_or_else(PoisonError::into_inner).get(page).copied().unwrap_or_default();
         let before = fetched().count;
-        let _one = self.fetching.acquire().await.expect("semaphore is never closed");
-        let (last, now) = (fetched(), (self.now)());
-        if last.count != before || (last.reached && (0..JUST).contains(&(now - last.ended))) {
+        let turn = self.turn_of(page);
+        let _one = turn.acquire().await.expect("semaphore is never closed");
+        let last = fetched();
+        if last.count != before || (last.reached && (0..JUST).contains(&((self.now)() - last.ended))) {
             return Ok(last.reached);
         }
-        let reached = self.ask_file(page, now, false).await?;
+        let _slot = self.asking.acquire().await.expect("semaphore is never closed");
+        let reached = self.ask_file(page, (self.now)(), false).await?;
         let this = Fetched { count: last.count + 1, ended: (self.now)(), reached };
         self.fetched.lock().unwrap_or_else(PoisonError::into_inner).insert(page.clone(), this);
         Ok(reached)
     }
 
-    /// The newest figures of `page`, or those `held` without asking the server.
+    /// The figures of `page` this PC has, and whether they, or that there are none, stay so for good.
+    async fn here(&self, page: &Page) -> Result<(Figures, bool), Failed> {
+        let (kept, asked) = self.kept(page, true).await?;
+        let figures = kept.and_then(|file| published::open(&file, &self.keys, page));
+        let checked_at = self.answered_at(page, asked.as_ref()).filter(|_| figures.is_some());
+        let settled = asked.and_then(|asked| asked.settled).is_some_and(|has_file| has_file == figures.is_some());
+        Ok((Figures { checked_at, figures, unreachable: false }, settled))
+    }
+
+    /// The newest figures of `page`, or those `held` without asking the server. It is not asked for a day that is settled here.
     pub async fn figures(&self, page: &Page, held: bool) -> Result<Figures, Failed> {
         if !self.offered() {
             return Ok(Figures::default());
         }
-        let unreachable = !held && !self.newest(page).await?;
-        let (kept, asked) = self.kept(page, true).await?;
-        let figures = kept.and_then(|file| published::open(&file, &self.keys, page));
-        let checked_at = self.answered_at(page, asked.as_ref()).filter(|_| figures.is_some());
-        Ok(Figures { checked_at, figures, unreachable })
+        if held || matches!(page, Page::Day(_)) {
+            let (figures, settled) = self.here(page).await?;
+            if held || settled {
+                return Ok(figures);
+            }
+        }
+        let unreachable = !self.newest(page).await?;
+        Ok(Figures { unreachable, ..self.here(page).await?.0 })
     }
 }

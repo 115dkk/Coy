@@ -16,6 +16,7 @@
     <string name="allow_session">Allow for this conversation</string>
     <string name="allow_session_means">The same kind of request is allowed in this conversation without asking you again.</string>
     <string name="allowed">Allowed</string>
+    <string name="another_conversation">Another conversation</string>
     <string name="answer">Answer</string>
     <string name="answered">Answered</string>
     <string name="app_must_update">Update this app</string>
@@ -1412,6 +1413,7 @@
     <string name="note_limit">Task stopped at a usage limit</string>
     <string name="note_question">A question is waiting for your answer</string>
     <string name="note_request">A request is waiting for your approval</string>
+    <string name="nothing_new">Nothing new to tell.</string>
     <string name="nothing_to_show">Nothing to show.</string>
     <string name="notifications">Notifications</string>
     <string name="notify_allow">Turn on notifications</string>
@@ -1583,6 +1585,7 @@
     <string name="send_unsure">It’s unclear whether this was delivered</string>
     <string name="sending">Sending</string>
     <string name="sends_later">Will be sent when connected</string>
+    <string name="sent_by_automation">Sent by the automation</string>
     <string name="sent_elsewhere">To see how far the files are, look on the phone (%1$s) or on the computer.</string>
     <string name="sent_forgotten">The outcome is no longer on record.</string>
     <string name="setting_not_saved">The setting could not be saved.</string>

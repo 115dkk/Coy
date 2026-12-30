@@ -55,6 +55,14 @@ data class Row(
     val content: Content,
 )
 
+/** Who wrote a message that is not the person's own. */
+sealed interface Sender {
+    data object Automation : Sender
+
+    /** An agent of another conversation. [title]: that conversation's, as it was then, where the message tells. */
+    data class Session(val ref: SessionRef, val title: String?) : Sender
+}
+
 sealed interface Content {
     /** [sentAs]: the names that its senders gave it. [attached]: the names of what came with it. */
     data class Person(
@@ -66,10 +74,15 @@ sealed interface Content {
         val returns: Boolean = false,
         /** The skills that it called. */
         val skills: List<String> = emptyList(),
+        /** Who wrote it, when it was not the person. */
+        val from: Sender? = null,
     ) : Content
 
     /** A part of the reply, in Markdown. It grows while the turn runs. */
     data class Reply(val text: String) : Content
+
+    /** The reply of an automation's run that has nothing to tell. */
+    data object NothingNew : Content
 
     data class Thought(val line: String?, val text: String, val running: Boolean) : Content
 

@@ -6,6 +6,7 @@
   "allow_session": "在這段對話中允許",
   "allow_session_means": "在這段對話中，系統會自動允許後續的同類請求，不再詢問你。",
   "allowed": "已允許",
+  "another_conversation": "另一個對話",
   "answer": "回答",
   "answered": "已回答",
   "app_must_update": "請更新應用程式",

@@ -64,10 +64,12 @@ use super::acp_wire::NoticeChunkKind;
 use super::acp_wire::PermissionDecision;
 use super::acp_wire::PermissionRequest;
 use super::acp_wire::PromptResult;
+use super::acp_wire::ReplayedEnd;
 use super::acp_wire::TrailingNoticeEnd;
 use super::acp_wire::TrailingNoticeHold;
 use super::acp_wire::add_usage;
 use super::acp_wire::classify_acp_error;
+use super::acp_wire::classify_rpc_error;
 use super::acp_wire::find_config_option;
 use super::acp_wire::initialize_media_wire;
 use super::acp_wire::initialize_supports_close;
@@ -100,9 +102,12 @@ use super::reconcile::hash_system_and_tools;
 use super::reconcile::message_digest;
 use super::reconcile::plan_turn;
 use super::reconcile::sha256_hex;
+use super::session_files::COPY;
+use super::session_files::POINT;
 use super::session_files::ProcessFiles;
 use super::session_files::RECORDS;
 use super::session_files::checkpoint_key;
+use super::session_files::write_record;
 use crate::oauth::CredentialFile;
 use crate::oauth::CredentialIo;
 use crate::registry::egress::media::check_wire;
@@ -132,8 +137,9 @@ pub const CANCEL_TIMEOUT_MS: u64 = 5_000;
 /// Maximum wait for an active `session/prompt` to settle after `session/cancel`.
 pub const CANCEL_TIMEOUT: Duration = Duration::from_millis(CANCEL_TIMEOUT_MS);
 
-/// Maximum wait for a previous `session/prompt` to settle when a concurrent steering prompt is sent.
-pub const STEER_SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Maximum wait for a previous `session/prompt` to settle when a concurrent steering prompt is sent. A starved `agy` was
+/// measured to take up to 37 s, and starting another in its place over 60 s, so it gets as long as a new one gets to answer.
+pub const STEER_SETTLE_TIMEOUT: Duration = STARTUP_TIMEOUT;
 
 /// Idle duration (ms) after which an unused host shuts down its child `agy acp` process at the latest.
 pub const IDLE_STOP_MS: u64 = 1_800_000;
@@ -249,7 +255,10 @@ pub trait AcpConnection: Send + Sync {
     }
     async fn new_session_with_meta(&self, cwd: &Path, mcp_servers: Vec<Value>, meta: Option<Value>, timeout: Duration)
     -> Result<AgySessionConfig, AcpRpcError>;
-    async fn fork_session(&self, _session_id: &str, _cwd: &Path, _mcp_servers: Vec<Value>, _timeout: Duration) -> Result<String, AcpRpcError> {
+    async fn fork_session(&self, _session_id: &str, _cwd: &Path, _timeout: Duration) -> Result<String, AcpRpcError> {
+        Err(AcpRpcError::Rpc { code: METHOD_NOT_FOUND_CODE, message: "session/fork is not supported".to_owned(), data: Value::Null })
+    }
+    async fn fork_session_at(&self, _session_id: &str, _message: &str, _cwd: &Path, _timeout: Duration) -> Result<String, AcpRpcError> {
         Err(AcpRpcError::Rpc { code: METHOD_NOT_FOUND_CODE, message: "session/fork is not supported".to_owned(), data: Value::Null })
     }
     async fn close_session(&self, _session_id: &str, _timeout: Duration) -> Result<(), AcpRpcError> {
@@ -290,8 +299,12 @@ impl AcpConnection for AcpClient {
         AcpClient::new_session_with_meta(self, cwd, mcp_servers, meta, timeout).await
     }
 
-    async fn fork_session(&self, session_id: &str, cwd: &Path, mcp_servers: Vec<Value>, timeout: Duration) -> Result<String, AcpRpcError> {
-        AcpClient::fork_session(self, session_id, cwd, mcp_servers, timeout).await
+    async fn fork_session(&self, session_id: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+        AcpClient::fork_session(self, session_id, cwd, timeout).await
+    }
+
+    async fn fork_session_at(&self, session_id: &str, message: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+        AcpClient::fork_session_at(self, session_id, message, cwd, timeout).await
     }
 
     async fn close_session(&self, session_id: &str, timeout: Duration) -> Result<(), AcpRpcError> {
@@ -552,25 +565,21 @@ impl Checkpoint {
     async fn save(&self, ledger: &Ledger) -> std::io::Result<()> {
         let path = self.path.clone();
         let bytes = serde_json::to_vec(&Stored { ledger, session: &self.session })?;
-        self.io
-            .write_required(move |lane| {
-                mixdog_fsio::create_dir_all(lane, path.parent().expect("session directory"))?;
-                let tmp = path.with_extension(format!("{}.tmp", rand::random::<u64>()));
-                let result = mixdog_fsio::write(lane, &tmp, &bytes).and_then(|()| mixdog_fsio::rename(lane, &tmp, &path));
-                if result.is_err() {
-                    let _ = mixdog_fsio::remove_file(lane, &tmp);
-                }
-                result
-            })
-            .await
+        self.io.write_required(move |lane| write_record(lane, &path, &bytes)).await
     }
 
     fn at(&self, path: PathBuf) -> Self {
         Self { io: self.io, path, session: self.session.clone() }
     }
 
-    fn completed(&self, held: usize) -> Self {
-        self.at(self.path.with_extension(format!("{held}.completed")))
+    /// The earlier turn that ended after `held` messages: a point of a conversation that went on, or the copy an earlier
+    /// version made there.
+    fn ended(&self, held: usize, kind: &str) -> Self {
+        self.at(self.path.with_extension(format!("{held}.{kind}")))
+    }
+
+    fn is_point(&self) -> bool {
+        self.path.extension().is_some_and(|kind| kind == POINT)
     }
 
     async fn matching(&self, request: &ModelRequest, system: &str, tools: &str) -> Option<(Ledger, Vec<AcpContentBlock>)> {
@@ -590,28 +599,50 @@ impl Checkpoint {
             if pair[0].role != Role::Assistant || !pair[0].tool_calls.is_empty() || !matches!(pair[1].role, Role::User | Role::Developer) {
                 continue;
             }
-            let slot = self.completed(i + 1);
-            if let Some((record, blocks)) = slot.matching(request, system, tools).await {
-                return Some((slot, record, blocks));
+            for slot in [POINT, COPY].map(|kind| self.ended(i + 1, kind)) {
+                if let Some((record, blocks)) = slot.matching(request, system, tools).await {
+                    return Some((slot, record, blocks));
+                }
             }
         }
         None
     }
 
-    async fn preserve(&self, connection: &dyn AcpConnection, cwd: &Path, record: &Ledger, timeout: Duration, cancel: &CancellationToken) {
-        let id = &record.conversation_id;
-        let Ok(Ok(fork)) = race_cancel(cancel, connection.fork_session(id, cwd, Vec::new(), timeout)).await else {
-            return;
-        };
-        if fork.trim().is_empty() || fork == *id {
-            return;
+    /// Keeps where `record` ended, at message `message`, before its conversation goes on.
+    async fn keep_point(&self, record: &Ledger, message: Option<&str>) {
+        let Some(message) = message else { return };
+        let point = Ledger { message_id: Some(message.to_owned()), ..record.clone() };
+        if let Err(err) = self.ended(record.message_digests.len(), POINT).save(&point).await {
+            tracing::warn!(kind = ?err.kind(), "Antigravity recovery checkpoint unavailable");
         }
-        if matches!(race_cancel(cancel, connection.close_session(&fork, timeout)).await, Ok(Ok(()))) {
-            let mut snapshot = record.clone();
-            snapshot.conversation_id = fork;
-            if let Err(err) = self.completed(record.message_digests.len()).save(&snapshot).await {
-                tracing::warn!(kind = ?err.kind(), "Antigravity recovery checkpoint unavailable");
-            }
+    }
+}
+
+/// A conversation of its own, open in no process, that ends with the turn of `message` in `source`. One that is refused after
+/// it was made goes with `files`.
+async fn fork_at(
+    connection: &dyn AcpConnection,
+    files: &ProcessFiles,
+    source: &str,
+    message: &str,
+    cwd: &Path,
+    timeout: Duration,
+    cancel: &CancellationToken,
+) -> Result<String, (ProviderError, bool)> {
+    let refused = |err| (map_rpc_error(err, false).0, true);
+    let fork = race_cancel(cancel, connection.fork_session_at(source, message, cwd, timeout)).await.map_err(|err| (err, false))?.map_err(refused)?;
+    if fork == source {
+        return Err((lost_session_error("Antigravity CLI gave the conversation itself for a fork of it"), true));
+    }
+    let closed = race_cancel(cancel, async {
+        files.claim(&fork).await.map_err(|err| (unclaimed_error(&err), true))?;
+        connection.close_session(&fork, timeout).await.map_err(refused)
+    });
+    match closed.await.unwrap_or_else(|err| Err((err, false))) {
+        Ok(()) => Ok(fork),
+        Err(err) => {
+            files.throw_away(&fork);
+            Err(err)
         }
     }
 }
@@ -771,6 +802,8 @@ pub struct AgyHost {
     pub(super) step_disposition: Option<crate::registry::accounted::StepDispositionSlot>,
     prompt_cost: Option<UsdTicks>,
     settled_cost: Option<UsdTicks>,
+    /// The last message of the main conversation in this step.
+    last_message: Option<String>,
     context_tokens: u64,
     reported_context_window: Option<u64>,
     active_prompt: Option<PromptFuture>,
@@ -811,6 +844,7 @@ impl AgyHost {
             step_disposition: None,
             prompt_cost: None,
             settled_cost: None,
+            last_message: None,
             context_tokens: 0,
             reported_context_window: None,
             active_prompt: None,
@@ -921,8 +955,14 @@ impl AgyHost {
                         }
                         None => SessionStart::Fresh,
                     };
-                    let result = self.start_fresh_turn(&params, &system_prompt, &system_hash, &tools_hash, &cwd, &replay_blocks, start, &cancel).await;
-                    load_failed = loading && result.is_err();
+                    let mut result = self.start_fresh_turn(&params, &system_prompt, &system_hash, &tools_hash, &cwd, &replay_blocks, start, &cancel).await;
+                    load_failed |= loading && result.is_err();
+                    // The turn may have used its retry for a session it lost before: the text must not depend on another.
+                    if loading && matches!(result, Err((_, true))) && !cancel.is_cancelled() {
+                        self.reset_session().await;
+                        let start = SessionStart::Fresh;
+                        result = self.start_fresh_turn(&params, &system_prompt, &system_hash, &tools_hash, &cwd, &replay_blocks, start, &cancel).await;
+                    }
                     result
                 }
                 TurnPlan::Resume(delta) if rotating => {
@@ -1344,19 +1384,38 @@ impl AgyHost {
             shutdown_started(&connection, started.mcp_bridge).await;
             return Err((lost_session_error("Antigravity CLI cannot reload the parked conversation"), true));
         }
-        if supports_load && let Some(id) = load_id {
+        let mut replayed = ReplayedEnd::default();
+        let point = match start {
+            SessionStart::Saved(slot, record, _) if slot.is_point() => Some(record.message_id.as_deref().unwrap_or_default()),
+            _ => None,
+        };
+        let can_open = supports_load && point.is_none_or(|message| !message.is_empty() && supports_fork && supports_close);
+        if can_open && let Some(id) = load_id {
             // Before `agy` opens it, and before the checkpoint that names it is taken.
             if let Err(err) = files.claim(id).await {
                 shutdown_started(&connection, started.mcp_bridge).await;
                 return Err((unclaimed_error(&err), false));
             }
-            let load = connection.load_session(id, cwd, started.mcp_servers.clone(), meta.clone(), startup_timeout);
+            let id = match point {
+                None => id.to_owned(),
+                Some(message) => match fork_at(&*connection, &files, id, message, cwd, startup_timeout, cancel).await {
+                    Ok(fork) => fork,
+                    Err(refused) => {
+                        shutdown_started(&connection, started.mcp_bridge).await;
+                        return Err(refused);
+                    }
+                },
+            };
+            let load = connection.load_session(&id, cwd, started.mcp_servers.clone(), meta.clone(), startup_timeout);
             match race_cancel(cancel, load).await {
                 Ok(Ok(config)) => {
                     loaded = Some(config);
                     blocks = candidate;
                 }
                 failed => {
+                    if point.is_some() {
+                        files.throw_away(&id);
+                    }
                     shutdown_started(&connection, started.mcp_bridge).await;
                     return Err(match failed {
                         Err(err) => (err, false),
@@ -1366,9 +1425,18 @@ impl AgyHost {
                 }
             }
             while let Ok(incoming) = started.acp_incoming.try_recv() {
-                if let AcpIncoming::Permission(req) = incoming {
-                    let _ = connection.respond_permission(req.rpc_id, PermissionDecision::RejectOnce, &req.options);
+                match incoming {
+                    AcpIncoming::Permission(req) => {
+                        let _ = connection.respond_permission(req.rpc_id, PermissionDecision::RejectOnce, &req.options);
+                    }
+                    AcpIncoming::Update { session_id, update } if session_id == id => replayed.see(update),
+                    _ => {}
                 }
+            }
+            if point.is_some_and(|message| replayed.message() != Some(message)) {
+                files.throw_away(&id);
+                shutdown_started(&connection, started.mcp_bridge).await;
+                return Err((lost_session_error("Antigravity CLI did not fork the conversation where it was asked to"), true));
             }
         }
         if loaded.is_none()
@@ -1407,16 +1475,17 @@ impl AgyHost {
             return Err(err);
         }
 
-        if supports_load && let SessionStart::Saved(slot, record, _) = start {
+        // A point stays: the conversation it is in did not go on.
+        if supports_load
+            && let SessionStart::Saved(slot, record, _) = start
+            && !slot.is_point()
+        {
             if !matches!(slot.take().await, Ok(Some(actual)) if actual == *record) {
                 shutdown_started(&connection, started.mcp_bridge).await;
                 return Err((lost_session_error("Antigravity session checkpoint was already claimed"), true));
             }
-            if supports_fork
-                && supports_close
-                && let Some(store) = Checkpoint::for_step(params, cwd)
-            {
-                store.preserve(&*connection, cwd, record, startup_timeout, cancel).await;
+            if let Some(store) = Checkpoint::for_step(params, cwd) {
+                store.keep_point(record, record.message_id.as_deref().or(replayed.message())).await;
             }
             if cancel.is_cancelled() {
                 let _ = slot.save(record).await;
@@ -1478,9 +1547,7 @@ impl AgyHost {
             {
                 match store.take().await {
                     Ok(Some(saved)) if saved == *record => {
-                        if session.supports_fork && session.supports_close.load(Ordering::Acquire) {
-                            store.preserve(&*session.connection, &session.cwd, record, self.timers.startup_timeout, cancel).await;
-                        }
+                        store.keep_point(record, record.message_id.as_deref()).await;
                         if cancel.is_cancelled() {
                             let _ = store.save(record).await;
                             self.reset_session().await;
@@ -1584,12 +1651,20 @@ impl AgyHost {
                         return Err((err, is_lost));
                     }
                 };
-                self.active_prompt = Some(next_prompt);
+                let next_prompt = self.active_prompt.insert(next_prompt);
 
                 if let Some(prev) = previous {
-                    let settle_res = race_cancel(cancel, mixdog_rt::time::timeout(self.timers.steer_settle_timeout, prev)).await;
+                    // A refused steering prompt leaves the previous one open for as long as the tool is held.
+                    let settled = async {
+                        tokio::select! {
+                            biased;
+                            res = prev => res.map(Some),
+                            res = next_prompt => res.map(|_| None),
+                        }
+                    };
+                    let settle_res = race_cancel(cancel, mixdog_rt::time::timeout(self.timers.steer_settle_timeout, settled)).await;
                     match settle_res {
-                        Ok(Ok(Ok(prev_result))) => {
+                        Ok(Ok(Ok(Some(prev_result)))) => {
                             let settled_at = Instant::now();
                             self.drain_settled_prompt_cost(&session_id);
                             self.prompt_timing.settle_at(prev_result.usage.as_ref(), settled_at);
@@ -1603,14 +1678,12 @@ impl AgyHost {
                             self.reset_session().await;
                             return Err((err, is_lost));
                         }
-                        Ok(Err(_elapsed)) => {
+                        Ok(Ok(Ok(None)) | Err(_)) => {
                             for (parked, _) in parked_replies {
                                 let _ = parked.reply.send(McpToolReply::error("Antigravity CLI did not accept steering."));
                             }
                             self.reset_session().await;
-                            let mut err = transient_error("Antigravity CLI did not accept steering", DeliveryState::Accepted);
-                            err.timed_out = true;
-                            return Err((err, false));
+                            return Err((lost_session_error("Antigravity CLI did not accept steering"), true));
                         }
                         Err(mut cancelled) => {
                             for (parked, _) in parked_replies {
@@ -1711,6 +1784,7 @@ impl AgyHost {
         allow_lost_retry: bool,
     ) -> TurnOutcome {
         self.prompt_timing.running_since = Some(Instant::now());
+        self.last_message = None;
         let Some(mut active_prompt) = self.active_prompt.take() else {
             let _ = tx.send(Err(transient_error("Antigravity CLI has no active prompt for this turn", DeliveryState::NotSent))).await;
             return TurnOutcome::Done;
@@ -1892,6 +1966,10 @@ impl AgyHost {
                     return Ok(());
                 }
                 match update {
+                    AcpNotification::Message(id) => {
+                        self.last_message = Some(id);
+                        Ok(())
+                    }
                     update @ (AcpNotification::ThoughtChunk(_) | AcpNotification::TextChunk(_)) => {
                         let (kind, chunk) = match update {
                             AcpNotification::ThoughtChunk(chunk) => (NoticeChunkKind::Thought, chunk),
@@ -1942,9 +2020,11 @@ impl AgyHost {
                         announced_mcp_calls.remove(&id);
                         Ok(())
                     }
-                    AcpNotification::ToolCallUpdate { .. } | AcpNotification::ResourceChunk(_) | AcpNotification::PromptSettled | AcpNotification::Other => {
-                        Ok(())
-                    }
+                    AcpNotification::ToolCallUpdate { .. }
+                    | AcpNotification::ResourceChunk(_)
+                    | AcpNotification::PromptSettled
+                    | AcpNotification::Turn
+                    | AcpNotification::Other => Ok(()),
                     AcpNotification::TurnUsage => {
                         if let Some(session) = &mut self.session {
                             session.tools_sent_in_turn = Some(false);
@@ -2169,6 +2249,7 @@ impl AgyHost {
         let mut message = Message::new(Role::Assistant, Content::Text(std::mem::take(&mut output.text).into()));
         message.tool_calls = calls;
         let mut ledger = Ledger::from_request(session_id, request);
+        ledger.message_id = self.last_message.take().filter(|_| message.tool_calls.is_empty());
         ledger.message_digests.push(message_digest(&message));
         self.ledger = Some(ledger);
     }
@@ -2641,7 +2722,7 @@ impl AgyHost {
         let fork_cwd = cwd.clone();
         // Nothing loads this fork: it ends with the process, whichever path below lets go of it.
         let mut fork_fut: Pin<Box<dyn Future<Output = Result<String, AcpRpcError>> + Send>> = Box::pin(async move {
-            let fork = fork_conn.fork_session(&fork_main_sid, &fork_cwd, Vec::new(), fork_timeout).await?;
+            let fork = fork_conn.fork_session(&fork_main_sid, &fork_cwd, fork_timeout).await?;
             if fork != fork_main_sid {
                 files.throw_away(&fork);
             }
@@ -2767,12 +2848,14 @@ impl AgyHost {
                                 }
                             }
                         },
-                        AcpNotification::RestrictedTool(_)
+                        AcpNotification::Message(_)
+                        | AcpNotification::RestrictedTool(_)
                         | AcpNotification::ToolCall { .. }
                         | AcpNotification::ToolCallUpdate { .. }
                         | AcpNotification::ResourceChunk(_)
                         | AcpNotification::TurnUsage
                         | AcpNotification::PromptSettled
+                        | AcpNotification::Turn
                         | AcpNotification::Other => {}
                     }
                 }
@@ -4505,20 +4588,9 @@ fn classify_closed_error(exit_code: Option<i32>, stderr_tail: &str) -> ProviderE
 fn map_rpc_error(err: AcpRpcError, accepted: bool) -> (ProviderError, bool, bool) {
     let delivery = if accepted { DeliveryState::Accepted } else { DeliveryState::NotSent };
     match err {
-        AcpRpcError::Rpc { code, message, data } => match classify_acp_error(&message, Some(code)) {
+        AcpRpcError::Rpc { code, message, data } => match classify_rpc_error(&message, Some(code), &data) {
             AcpSessionError::LostSession(msg) => (lost_session_error(sanitize_diagnostic(&msg)), true, true),
             AcpSessionError::Provider(mut provider_err) => {
-                if !data.is_null() {
-                    match classify_acp_error(&data.to_string(), None) {
-                        AcpSessionError::LostSession(_) => {
-                            return (lost_session_error(sanitize_diagnostic(&message)), true, true);
-                        }
-                        AcpSessionError::Provider(data_err) if provider_err.kind == ErrorKind::Unknown && data_err.kind != ErrorKind::Unknown => {
-                            provider_err = data_err;
-                        }
-                        AcpSessionError::Provider(_) => {}
-                    }
-                }
                 provider_err.delivery = delivery;
                 provider_err.message = sanitize_diagnostic(&provider_err.message);
                 (provider_err, false, false)
@@ -4569,7 +4641,8 @@ mod tests {
         prompts_tx: mpsc::UnboundedSender<FakePromptCall>,
         session_metas: Mutex<Vec<Option<Value>>>,
         load_error: Mutex<Option<AcpRpcError>>,
-        fork_calls: Mutex<Vec<(String, PathBuf, Vec<Value>)>>,
+        fork_calls: Mutex<Vec<(String, PathBuf)>>,
+        fork_points: Mutex<Vec<(String, String)>>,
         fork_results: Mutex<VecDeque<Result<String, AcpRpcError>>>,
         fork_waiters: Mutex<VecDeque<oneshot::Receiver<Result<String, AcpRpcError>>>>,
         auto_fork: Mutex<bool>,
@@ -4644,6 +4717,7 @@ mod tests {
                     session_metas: Mutex::new(Vec::new()),
                     load_error: Mutex::new(None),
                     fork_calls: Mutex::new(Vec::new()),
+                    fork_points: Mutex::new(Vec::new()),
                     fork_results: Mutex::new(VecDeque::new()),
                     fork_waiters: Mutex::new(VecDeque::new()),
                     auto_fork: Mutex::new(false),
@@ -4679,7 +4753,7 @@ mod tests {
             lock(&self.fork_waiters).push_back(rx);
         }
 
-        fn fork_calls(&self) -> Vec<(String, PathBuf, Vec<Value>)> {
+        fn fork_calls(&self) -> Vec<(String, PathBuf)> {
             lock(&self.fork_calls).clone()
         }
 
@@ -4775,8 +4849,8 @@ mod tests {
             Ok(self.session_config.clone())
         }
 
-        async fn fork_session(&self, session_id: &str, cwd: &Path, mcp_servers: Vec<Value>, timeout: Duration) -> Result<String, AcpRpcError> {
-            lock(&self.fork_calls).push((session_id.to_owned(), cwd.to_path_buf(), mcp_servers));
+        async fn fork_session(&self, session_id: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+            lock(&self.fork_calls).push((session_id.to_owned(), cwd.to_path_buf()));
             self.fork_notify.notify_waiters();
             let waiter = lock(&self.fork_waiters).pop_front();
             if let Some(rx) = waiter {
@@ -4794,6 +4868,11 @@ mod tests {
                 return Ok(format!("fork-{n}"));
             }
             Err(AcpRpcError::Rpc { code: METHOD_NOT_FOUND_CODE, message: "session/fork is not supported".to_owned(), data: Value::Null })
+        }
+
+        async fn fork_session_at(&self, session_id: &str, message: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+            lock(&self.fork_points).push((session_id.to_owned(), message.to_owned()));
+            self.fork_session(session_id, cwd, timeout).await
         }
 
         async fn close_session(&self, session_id: &str, timeout: Duration) -> Result<(), AcpRpcError> {
@@ -5464,7 +5543,7 @@ mod tests {
         let mut host = AgyHost::with_transport(AgyHostTimers::default(), FakeAgyTransport::single(Arc::clone(&conn), inc_rx, mcp_rx));
 
         let user_msg = Message::new(Role::User, Content::Text("Read huge file and screenshot".into()));
-        let large_body = "x".repeat(10 * 1024);
+        let large_body = "x".repeat(super::super::reconcile::MAX_INLINE_TOOL_RESULT_BYTES + 1);
         let expected_body = large_body.clone();
 
         let driver = mixdog_rt::spawn("test.split_driver", TaskClass::Work, async move {
@@ -5496,7 +5575,7 @@ mod tests {
             let _ = mcp_tx.send(ParkedToolCall::new("call_big".to_owned(), "read_file".to_owned(), json!({"path": "big.txt"}), reply1_tx));
             let _ = mcp_tx.send(ParkedToolCall::new("call_img".to_owned(), "list_dir".to_owned(), json!({"path": "."}), reply2_tx));
 
-            // Step 2 must send a concurrent steering prompt carrying both >8 KiB text AND image block.
+            // Step 2 must send a concurrent steering prompt carrying both the text over the inline limit AND the image block.
             let steer_prompt = prompts_rx.recv().await.expect("steering prompt");
             let steer_text: String = steer_prompt.blocks.iter().filter_map(AcpContentBlock::as_text).collect();
             let has_image =
@@ -5871,6 +5950,102 @@ mod tests {
             .collect();
         assert_eq!(text, "Recovered with real result");
         assert!(matches!(events2.last(), Some(Ok(StreamEvent::Completed { stop: Some(StopReason::EndTurn), .. }))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn steering_waits_for_a_slow_program_replaces_a_hung_one_and_tells_a_refusal() {
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        enum Case {
+            Slow,
+            Hung,
+            Refused,
+            Cancelled,
+        }
+        let _ = mixdog_rt::testing::tokens();
+        let done = || Ok(PromptResult { stop_reason: Some("end_turn".into()), usage: None, raw: Value::Null });
+        for case in [Case::Slow, Case::Hung, Case::Refused, Case::Cancelled] {
+            let mut slots = Vec::new();
+            let mut ends = Vec::new();
+            for id in ["sess-first", "sess-second"] {
+                let (connection, prompts) = FakeAcpConnection::new(id);
+                let (incoming, incoming_rx) = mpsc::unbounded_channel();
+                let (mcp, mcp_rx) = mpsc::unbounded_channel();
+                slots.push(FakeSessionSlot { connection, incoming_rx, mcp_rx });
+                ends.push((prompts, incoming, mcp));
+            }
+            let (mut second, incoming2, _mcp2) = ends.pop().unwrap();
+            let (mut first, incoming1, mcp) = ends.pop().unwrap();
+            let answer = |incoming: &mpsc::UnboundedSender<AcpIncoming>, id: &str| {
+                let _ = incoming.send(AcpIncoming::Update { session_id: id.to_owned(), update: AcpNotification::TextChunk("Summary".to_owned()) });
+            };
+            let transport = FakeAgyTransport::sequence(slots);
+            let mut host = AgyHost::with_transport(AgyHostTimers::default(), Arc::clone(&transport) as Arc<dyn AgyTransport>);
+            let user = Message::new(Role::User, Content::Text("Check file".into()));
+            let (reply_tx, reply) = oneshot::channel();
+            let _ = mcp.send(ParkedToolCall::new("call_1".to_owned(), "read_file".to_owned(), json!({"path": "a.rs"}), reply_tx));
+            let (tx, rx) = mpsc::channel(64);
+            host.run_step(make_step_params(vec![user.clone()], sample_tools()), tx, CancellationToken::new()).await;
+            let call = collect_events(rx).await.into_iter().find_map(|event| match event {
+                Ok(StreamEvent::ToolCallDone(call)) => Some(call),
+                _ => None,
+            });
+            let old = first.recv().await.expect("first prompt");
+
+            let mut assistant = Message::new(Role::Assistant, Content::Text("".into()));
+            assistant.tool_calls = vec![call.expect("tool call")];
+            let mut result = Message::new(Role::Tool, Content::Text("the result".into()));
+            result.tool_call_id = Some("call_1".to_owned());
+            let steer = Message::new(Role::User, Content::Text("also summarize".into()));
+            let (tx, rx) = mpsc::channel(64);
+            let (started, cancel) = (Instant::now(), CancellationToken::new());
+            let step = host.run_step(make_step_params(vec![user, assistant, result, steer], sample_tools()), tx, cancel.clone());
+            let driver = async {
+                let steered = first.recv().await.expect("steering prompt");
+                match case {
+                    Case::Slow => {
+                        tokio::time::sleep(Duration::from_secs(37)).await;
+                        let _ = old.responder.send(done());
+                        assert_eq!(reply.await.expect("tool reply"), McpToolReply::text("the result"));
+                        answer(&incoming1, "sess-first");
+                        let _ = steered.responder.send(done());
+                    }
+                    Case::Hung => {
+                        let replay = second.recv().await.expect("replay");
+                        let text: String = replay.blocks.iter().filter_map(AcpContentBlock::as_text).collect();
+                        assert_eq!((text.matches("the result").count(), text.matches("also summarize").count()), (1, 1), "{text}");
+                        assert!(reply.await.expect("tool reply").is_error);
+                        answer(&incoming2, "sess-second");
+                        let _ = replay.responder.send(done());
+                    }
+                    Case::Refused => {
+                        let refusal = "Invalid prompt: prompt[5]: total inline media exceeds 30MB limit";
+                        let _ = steered.responder.send(Err(AcpRpcError::Rpc { code: -32602, message: refusal.to_owned(), data: Value::Null }));
+                        assert!(reply.await.expect("tool reply").is_error);
+                    }
+                    Case::Cancelled => {
+                        cancel.cancel();
+                        assert!(reply.await.expect("tool reply").is_error);
+                        let cancelled = PromptResult { stop_reason: Some("cancelled".into()), usage: None, raw: Value::Null };
+                        let _ = steered.responder.send(Ok(cancelled));
+                    }
+                }
+            };
+            tokio::join!(step, driver);
+            let took = started.elapsed().as_secs();
+            let expected = match case {
+                Case::Slow => 37,
+                Case::Hung => STEER_SETTLE_TIMEOUT.as_secs(),
+                Case::Refused | Case::Cancelled => 0,
+            };
+            assert_eq!(took, expected, "{case:?}");
+            assert_eq!(transport.start_count(), if case == Case::Hung { 2 } else { 1 }, "{case:?}");
+            let events = collect_events(rx).await;
+            match case {
+                Case::Slow | Case::Hung => assert!(matches!(events.last(), Some(Ok(StreamEvent::Completed { .. }))), "{case:?}: {events:?}"),
+                Case::Refused => assert!(matches!(events.last(), Some(Err(err)) if err.message.contains("30MB limit")), "{events:?}"),
+                Case::Cancelled => assert!(events.is_empty(), "{events:?}"),
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -6864,7 +7039,7 @@ mod tests {
             history.push(Message::new(Role::Assistant, Content::Text("ok".into())));
         }
         assert_eq!(transport.start_count(), 2);
-        assert_eq!(second.close_calls(), ["fork-1", "first"]);
+        assert_eq!(second.close_calls(), ["first"]);
         host.shutdown().await;
     }
 
@@ -7851,7 +8026,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn parked_transport_loss_reloads_the_completed_fork_not_the_advanced_session() {
+    async fn parked_transport_loss_branches_at_the_completed_turn_not_the_advanced_session() {
         let tokens = mixdog_rt::testing::tokens();
         let root = tempfile::tempdir().unwrap();
         let (conn, mut calls) = FakeAcpConnection::with_session_capabilities("original", true, true);
@@ -7867,7 +8042,9 @@ mod tests {
         let (tx, rx) = mpsc::channel(16);
         let complete = async {
             let prompt = calls.recv().await.unwrap();
-            incoming.send(AcpIncoming::Update { session_id: prompt.session_id, update: AcpNotification::TextChunk(history.clone()) }).unwrap();
+            for update in [AcpNotification::Message("step-1".into()), AcpNotification::TextChunk(history.clone())] {
+                incoming.send(AcpIncoming::Update { session_id: prompt.session_id.clone(), update }).unwrap();
+            }
             prompt.responder.send(Ok(PromptResult::default())).unwrap();
         };
         tokio::join!(host.run_step(params.clone(), tx, CancellationToken::new()), complete);
@@ -7902,11 +8079,11 @@ mod tests {
         Arc::make_mut(&mut params.request).messages.extend([assistant, result]);
 
         let (next, mut prompts) = FakeAcpConnection::with_session_capabilities("fresh", true, true);
-        next.push_fork_result(Ok("fork-2".into()));
         lock(&next.init_result)["agentCapabilities"]["loadSession"] = json!(true);
         let (incoming, incoming_rx) = mpsc::unbounded_channel();
         let (_tools, mcp_rx) = mpsc::unbounded_channel();
-        let mut restarted = AgyHost::with_transport(AgyHostTimers::default(), FakeAgyTransport::single(next, incoming_rx, mcp_rx));
+        incoming.send(AcpIncoming::Update { session_id: "fork-1".into(), update: AcpNotification::Message("step-1".into()) }).unwrap();
+        let mut restarted = AgyHost::with_transport(AgyHostTimers::default(), FakeAgyTransport::single(next.clone(), incoming_rx, mcp_rx));
         let (tx, rx) = mpsc::channel(16);
         let step = restarted.run_step(params.clone(), tx, CancellationToken::new());
         tokio::pin!(step);
@@ -7915,19 +8092,155 @@ mod tests {
             call = prompts.recv() => call.unwrap(),
         };
         assert_eq!(prompt.session_id, "fork-1");
-        assert_eq!(conn.close_calls(), ["fork-1"]);
+        assert!(conn.fork_calls().is_empty(), "no copy for a turn that ended");
+        assert_eq!(*lock(&next.fork_points), [("original".to_owned(), "step-1".to_owned())]);
+        assert_eq!(next.close_calls(), ["fork-1"]);
         assert_eq!(prompt.blocks[0], AcpContentBlock::text(LOAD_NOTICE));
         assert_eq!(prompt.blocks[1..], build_replay_checkpoint(&params.request.messages[2..]));
         let store = Checkpoint::for_step(&params, &resolve_cwd(None, params.io).await).unwrap();
         let (system, tools) = hash_system_and_tools("", &params.request.tools);
         let (_, recovered, _) = store.previous(&params.request, &system, &tools).await.expect("second disconnect must remain recoverable");
-        assert_eq!(recovered.conversation_id, "fork-2");
+        assert_eq!((recovered.conversation_id.as_str(), recovered.message_id.as_deref()), ("original", Some("step-1")));
         incoming.send(AcpIncoming::Update { session_id: prompt.session_id, update: AcpNotification::TextChunk("Done".into()) }).unwrap();
         prompt.responder.send(Ok(PromptResult::default())).unwrap();
         step.await;
         assert!(matches!(collect_events(rx).await.last(), Some(Ok(StreamEvent::Completed { .. }))));
         Arc::make_mut(&mut params.request).messages.push(Message::new(Role::Assistant, Content::Text("Done".into())));
         assert_eq!(store.take().await.unwrap().unwrap(), Ledger::from_request("fork-1", &params.request));
+    }
+
+    /// Only a branch that ends where the turn did may go on. Anything else is given the whole history as text, and is not kept.
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "Test-only fixture setup and checks.")]
+    async fn a_point_that_is_not_branched_exactly_is_replayed_and_an_old_copy_is_loaded() {
+        let tokens = mixdog_rt::testing::tokens();
+        let refused = || AcpRpcError::Rpc { code: -32602, message: "no such step".into(), data: Value::Null };
+        let forked = || vec![Ok("fork-1".to_owned())];
+        let message =
+            |id: &str| vec![AcpNotification::Turn, AcpNotification::Message(id.into()), AcpNotification::TextChunk("Done".into()), AcpNotification::Other];
+        let and = |more: AcpNotification| [message("step-3"), vec![more, AcpNotification::Other]].concat();
+        let tool = AcpNotification::ToolCallUpdate { tool_call_id: "c".into(), status: None, content: Vec::new(), raw_output: None };
+        for (case, kind, supports_fork, forks, replay, expected) in [
+            ("branched", POINT, true, forked(), message("step-3"), "fork-1"),
+            ("refused", POINT, true, vec![Err(refused())], message("step-3"), "new"),
+            ("branched at the end", POINT, true, forked(), message("step-9"), "new"),
+            ("a cancelled turn after it", POINT, true, forked(), and(AcpNotification::Turn), "new"),
+            ("a failed tool call after it", POINT, true, forked(), and(tool), "new"),
+            ("a message without an id after it", POINT, true, forked(), and(AcpNotification::TextChunk("more".into())), "new"),
+            ("its source for a fork", POINT, true, vec![Ok("saved".to_owned())], message("step-3"), "new"),
+            ("no forks", POINT, false, Vec::new(), message("step-3"), "new"),
+            ("copy", COPY, true, Vec::new(), message("step-3"), "saved"),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let mut params = make_step_params(
+                vec![Message::new(Role::User, Content::Text("First".into())), Message::new(Role::Assistant, Content::Text("Done".into()))],
+                sample_tools(),
+            );
+            params.gemini_dir = root.path().to_owned();
+            params.io = Some(CredentialIo { read: tokens.interactive_io, write: tokens.durability_io });
+            Arc::make_mut(&mut params.request).options.session_id = Some("thread".into());
+            let conversations = root.path().join("antigravity-cli").join("conversations");
+            std::fs::create_dir_all(&conversations).unwrap();
+            let database = |id: &str| conversations.join(format!("{id}.db"));
+            for id in ["saved", "fork-1"] {
+                std::fs::write(database(id), b"turns").unwrap();
+            }
+            let store = Checkpoint::for_step(&params, &resolve_cwd(None, params.io).await).unwrap();
+            let point = Ledger { message_id: Some("step-3".into()), ..Ledger::from_request("saved", &params.request) };
+            let stored = if kind == COPY { Ledger { message_id: None, ..point.clone() } } else { point.clone() };
+            store.ended(2, kind).save(&stored).await.unwrap();
+            Arc::make_mut(&mut params.request).messages.push(Message::new(Role::User, Content::Text("Continue".into())));
+
+            let mut keep = Vec::new();
+            let mut slots = Vec::new();
+            let (prompted, mut prompts) = mpsc::unbounded_channel();
+            for _ in 0..2 {
+                let (mut conn, _) = FakeAcpConnection::with_session_capabilities("new", supports_fork, true);
+                Arc::get_mut(&mut conn).unwrap().prompts_tx = prompted.clone();
+                lock(&conn.init_result)["agentCapabilities"]["loadSession"] = json!(true);
+                lock(&conn.fork_results).extend(forks.iter().cloned());
+                let (incoming, incoming_rx) = mpsc::unbounded_channel();
+                for id in ["fork-1", "saved"] {
+                    for update in replay.clone() {
+                        incoming.send(AcpIncoming::Update { session_id: id.into(), update }).unwrap();
+                    }
+                }
+                let (tools, mcp_rx) = mpsc::unbounded_channel();
+                slots.push(FakeSessionSlot { connection: conn, incoming_rx, mcp_rx });
+                keep.push((incoming, tools));
+            }
+            let mut host = AgyHost::with_transport(AgyHostTimers::default(), FakeAgyTransport::sequence(slots));
+            let (tx, rx) = mpsc::channel(16);
+            let prompt = tokio::select! {
+                () = host.run_step(params.clone(), tx, CancellationToken::new()) => panic!("{case}: {:?}", collect_events(rx).await),
+                call = prompts.recv() => call.unwrap(),
+            };
+            assert_eq!(prompt.session_id, expected, "{case}");
+            if expected == "new" {
+                assert_eq!(prompt.blocks, build_replay_checkpoint(&params.request.messages), "{case}");
+            } else {
+                assert_eq!(prompt.blocks, [AcpContentBlock::text(LOAD_NOTICE), AcpContentBlock::text("Continue")], "{case}");
+            }
+            let left = store.ended(2, POINT).take().await.unwrap();
+            assert_eq!(left, Some(point), "{case}: it can be branched from again");
+            let is_rejected = expected == "new" && forks.first().is_some_and(|fork| fork.as_deref().is_ok_and(|fork| fork == "fork-1"));
+            for _ in 0..200 {
+                if database("fork-1").exists() != is_rejected {
+                    break;
+                }
+                mixdog_rt::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!((database("saved").exists(), database("fork-1").exists()), (true, !is_rejected), "{case}");
+        }
+    }
+
+    /// The live conversation is lost at a turn's prompt, which spent the turn's one retry, and its point cannot be branched.
+    #[tokio::test]
+    async fn a_lost_live_conversation_whose_point_is_refused_is_replayed_as_text() {
+        let tokens = mixdog_rt::testing::tokens();
+        let root = tempfile::tempdir().unwrap();
+        let lost = || AcpRpcError::Rpc { code: -32001, message: "Session not found".into(), data: Value::Null };
+        let mut slots = Vec::new();
+        let mut ends = Vec::new();
+        for id in ["live", "refusing", "fresh"] {
+            let (conn, prompts) = FakeAcpConnection::with_session_capabilities(id, true, true);
+            lock(&conn.init_result)["agentCapabilities"]["loadSession"] = json!(true);
+            conn.push_fork_result(Err(lost()));
+            let (incoming, incoming_rx) = mpsc::unbounded_channel();
+            let (tools, mcp_rx) = mpsc::unbounded_channel();
+            slots.push(FakeSessionSlot { connection: conn, incoming_rx, mcp_rx });
+            ends.push((prompts, incoming, tools));
+        }
+        let [(mut live, told, _tools), _refusing, (mut fresh, told_fresh, _)] = <[_; 3]>::try_from(ends).ok().unwrap();
+        let transport = FakeAgyTransport::sequence(slots);
+        let mut host = AgyHost::with_transport(AgyHostTimers::default(), transport.clone());
+        let mut params = make_step_params(vec![Message::new(Role::User, Content::Text("First".into()))], sample_tools());
+        params.gemini_dir = root.path().to_owned();
+        params.io = Some(CredentialIo { read: tokens.interactive_io, write: tokens.durability_io });
+        Arc::make_mut(&mut params.request).options.session_id = Some("thread".into());
+        let (tx, _rx) = mpsc::channel(16);
+        tokio::join!(host.run_step(params.clone(), tx, CancellationToken::new()), async {
+            let call = live.recv().await.unwrap();
+            for update in [AcpNotification::Message("step-1".into()), AcpNotification::TextChunk("Done".into())] {
+                told.send(AcpIncoming::Update { session_id: "live".into(), update }).unwrap();
+            }
+            call.responder.send(Ok(PromptResult::default())).unwrap();
+        });
+
+        Arc::make_mut(&mut params.request)
+            .messages
+            .extend([Message::new(Role::Assistant, Content::Text("Done".into())), Message::new(Role::User, Content::Text("Continue".into()))]);
+        let (tx, rx) = mpsc::channel(16);
+        let expected = build_replay_checkpoint(&params.request.messages);
+        tokio::join!(host.run_step(params, tx, CancellationToken::new()), async {
+            live.recv().await.unwrap().responder.send(Err(lost())).unwrap();
+            let call = fresh.recv().await.expect("the history as text");
+            assert_eq!((call.session_id.as_str(), &call.blocks), ("fresh", &expected));
+            told_fresh.send(AcpIncoming::Update { session_id: "fresh".into(), update: AcpNotification::TextChunk("ok".into()) }).unwrap();
+            call.responder.send(Ok(PromptResult::default())).unwrap();
+        });
+        assert!(matches!(collect_events(rx).await.last(), Some(Ok(StreamEvent::Completed { .. }))));
+        assert_eq!(transport.start_count(), 3);
     }
 
     #[tokio::test]
@@ -8700,7 +9013,6 @@ mod tests {
         let forks = conn.fork_calls();
         assert_eq!(forks.len(), 1);
         assert_eq!(forks[0].0, "sess-keepalive");
-        assert!(forks[0].2.is_empty(), "fork_session must pass empty mcpServers");
         assert!(conn.permission_decisions().contains(&(json!(77), PermissionDecision::RejectOnce)));
 
         // Lock for Turn 2 and verify keepalive preserved ledger and context_tokens.
@@ -10200,6 +10512,67 @@ mod tests {
             .await;
         driver.await.expect("driver finished");
         collect_events(ev_rx).await
+    }
+
+    /// A request Google turned down ends the step as final, whether the CLI tells it as a reply or as the prompt's error;
+    /// details beside the message still make it a limit.
+    #[tokio::test]
+    async fn a_refused_request_ends_the_step_as_final() {
+        use crate::providers::google::error::is_rejected_request;
+        let _ = mixdog_rt::testing::tokens();
+        const BARE: &str = "RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).";
+        let ended = PromptResult { stop_reason: Some("end_turn".to_owned()), usage: None, raw: Value::Null };
+        let rpc = |data: Value| Err(AcpRpcError::Rpc { code: -32603, message: BARE.to_owned(), data });
+        let bare_data = json!({"error":{"code":429,"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}});
+        let limit = json!({"status":"RESOURCE_EXHAUSTED","details":[{"reason":"RATE_LIMIT_EXCEEDED"}]});
+        for (updates, result, refused) in [
+            (vec![AcpNotification::TextChunk(format!("⚠ {BARE}"))], Ok(ended), true),
+            (Vec::new(), rpc(Value::Null), true),
+            (Vec::new(), rpc(bare_data), true),
+            (Vec::new(), rpc(limit), false),
+        ] {
+            let events = run_single_turn_script("sess-refused", "Go on", updates, result).await;
+            let error = events.into_iter().find_map(Result::err).expect("the refusal");
+            assert_eq!((error.kind, error.status), (ErrorKind::RateLimited, Some(429)));
+            assert_eq!((is_rejected_request(&error), error.should_retry), (refused, Some(!refused)), "{error:?}");
+        }
+    }
+
+    /// Whatever field of the RPC error's data names a limit makes it one, for the time it names, and the person reads the
+    /// provider's sentence; data that names nothing leaves the refusal.
+    #[test]
+    fn a_limit_named_beside_the_bare_sentence_decides_by_its_fields() {
+        use crate::providers::google::error::is_rejected_request;
+        const SENTENCE: &str = "Resource has been exhausted (e.g. check quota).";
+        let mapped = |message: &str, data: Value| map_rpc_error(AcpRpcError::Rpc { code: -32603, message: message.to_owned(), data }, true).0;
+        let retry_info = json!({"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"12s"});
+        let quota = json!({"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"QUOTA_EXHAUSTED","metadata":{"quotaResetDelay":"2h"}});
+        let twelve = Some(Duration::from_secs(12));
+        for (data, kind, wait) in [
+            (json!({"details":[retry_info]}), ErrorKind::RateLimited, twelve),
+            (json!({"code":429,"details":[{"reason":"RATE_LIMIT_EXCEEDED"}]}), ErrorKind::RateLimited, None),
+            (json!({"error":{"code":429,"message":SENTENCE,"status":"RESOURCE_EXHAUSTED","details":[retry_info]}}), ErrorKind::RateLimited, twelve),
+            (json!([retry_info]), ErrorKind::RateLimited, twelve),
+            (json!(json!({"details":[retry_info]}).to_string()), ErrorKind::RateLimited, twelve),
+            (json!({"metadata":{"quotaResetDelay":"12s"}}), ErrorKind::RateLimited, twelve),
+            (json!({"retryDelay":"0s"}), ErrorKind::RateLimited, None),
+            (json!("Resets in 12s."), ErrorKind::RateLimited, twelve),
+            (json!({"details":[quota]}), ErrorKind::QuotaExhausted, Some(Duration::from_secs(7200))),
+        ] {
+            let error = mapped(SENTENCE, data.clone());
+            assert_eq!((error.kind, error.status, error.retry_after), (kind, Some(429), wait), "{data}");
+            assert!(!is_rejected_request(&error), "{data}");
+            assert_eq!(error.message, SENTENCE, "{data}");
+        }
+        let stamp = json!({"metadata":{"quotaResetTimeStamp":"2099-01-01T00:00:00Z"}});
+        assert!(mapped(SENTENCE, stamp).retry_after.is_some_and(|wait| wait > Duration::from_secs(3600)), "a reset time is a wait too");
+        for data in [Value::Null, json!({}), json!({"traceId":"abc"}), json!({"error":{"code":429,"message":SENTENCE,"status":"RESOURCE_EXHAUSTED"}})] {
+            let error = mapped(SENTENCE, data.clone());
+            assert!(is_rejected_request(&error), "{data}");
+            assert_eq!(error.message, format!("Antigravity API 429 request rejected: {SENTENCE}"), "{data}");
+        }
+        let inner = mapped("Internal error", json!({"error":{"code":429,"message":SENTENCE,"details":[retry_info]}}));
+        assert_eq!((inner.kind, inner.retry_after, inner.message.as_str()), (ErrorKind::RateLimited, twelve, SENTENCE));
     }
 
     #[tokio::test]

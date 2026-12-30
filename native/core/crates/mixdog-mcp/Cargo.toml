@@ -33,6 +33,7 @@ mixdog-core-api = { workspace = true }
 mixdog-core-files = { workspace = true }
 mixdog-js = { workspace = true }
 mixdog-statefile = { workspace = true }
+mixdog-store = { workspace = true }
 mixdog-workspace = { workspace = true }
 mixdog-tools = { workspace = true }
 mixdog-secrets = { workspace = true }

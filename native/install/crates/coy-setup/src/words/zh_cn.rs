@@ -2,11 +2,11 @@ use super::Words;
 
 pub const WORDS: Words = Words {
     tag: "zh-CN",
-    kind: "AI 编程智能体",
+    kind: "AI 使用工具",
 
     install_title: "安装 Coy",
     remove_title: "卸载 Coy",
-    welcome: "将安装 AI 编程智能体 Coy。",
+    welcome: "将安装 AI 使用工具 Coy。",
     for_me: "仅供我使用",
     for_all: "这台电脑的所有账户",
     no_rights_needed: "安装和更新都不需要管理员权限。",

@@ -2157,6 +2157,41 @@ impl Feed for RecFeed {
     }
 }
 
+/// The runtime of commands whose every end notice leaves out one line earlier results gave, `GIVEN`, until that is forgotten.
+#[derive(Default)]
+pub struct TestEnds {
+    pub forgotten: std::sync::atomic::AtomicBool,
+    /// The executions whose end counts as told.
+    pub told: Mutex<Vec<String>>,
+}
+
+impl TestEnds {
+    pub fn bound(wakes: &mixdog_tools::exec::WakeHub) -> Arc<Self> {
+        let ends = Arc::new(Self::default());
+        let weak = Arc::downgrade(&ends);
+        wakes.bind_notices(weak);
+        ends
+    }
+}
+
+impl mixdog_tools::exec::EndNotices for TestEnds {
+    fn forget_given(&self, _: &ThreadId) {
+        self.forgotten.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn take_whole(&self, _: &ThreadId, _: &str) -> Option<String> {
+        Some("GIVEN LAST".to_owned())
+    }
+
+    fn given_stands(&self, _: &ThreadId, _: &str) -> bool {
+        !self.forgotten.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn end_stored(&self, execution_id: &str) {
+        lock(&self.told).push(execution_id.to_owned());
+    }
+}
+
 #[derive(Default)]
 pub struct TestAdmission {
     pub seen: Arc<Mutex<Vec<String>>>,
@@ -2733,7 +2768,7 @@ impl mixdog_core_run::run_host::guards::RunningWork for TestWork {
     async fn has_active(&self, _: &str, surface: &str, _: bool) -> bool {
         self.runs(surface)
     }
-    fn running(&self, _: &str, surface: &str, _: bool) -> Vec<mixdog_agent::agent_tool::flow::seams::RunningTask> {
+    fn running(&self, _: &str, surface: &str) -> Vec<mixdog_agent::agent_tool::flow::seams::RunningTask> {
         let running = self.runs(surface);
         running
             .then(|| mixdog_agent::agent_tool::flow::seams::RunningTask {
@@ -3026,6 +3061,7 @@ impl Rig {
             worker_turns: hook("workerTurns"),
             agent_status: hook("agentStatus"),
             compaction_archive: hook("compactionArchive"),
+            shell_logs: hook("shellLogs"),
             scratch_dir: hook("scratchDir"),
             retention: hook("retention"),
         }

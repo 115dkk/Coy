@@ -4,6 +4,50 @@ Principais mudanças, das mais recentes para as mais antigas. O pipeline de Depl
 
 ## Unreleased
 
+Esta atualização abre arquivos grandes e vídeos na hora no celular, permite ver as páginas `localhost` do PC pelo celular e adiciona conversas mais largas e fórmulas matemáticas nas frases.
+
+### Novos recursos
+
+- **Largura da conversa** — Adicionada a opção de escolher Padrão, Ampla ou Largura total para as conversas em Configurações → Tema (#711).
+- **`localhost` no celular** — Adicionada a abertura de links `localhost` do PC no painel de navegador do celular. Páginas que o celular não consegue exibir abrem como uma visualização do navegador do PC.
+- **Fórmulas em frases e tabelas** — Adicionada a exibição de `$...$` como fórmulas matemáticas dentro de frases e tabelas. Preços como `$10` e variáveis como `$PATH` continuam como texto (#712).
+
+### Alterações
+
+- Arquivos no celular agora abrem independentemente do tamanho. Vídeos reproduzem enquanto baixam e permitem pular para qualquer ponto.
+- A visualização do navegador do PC no celular foi ajustada para ficar mais nítida e se mover com mais suavidade.
+- Todas as páginas de Estatísticas agora oferecem 7 dias, 30 dias ou datas escolhidas (30 dias em assinaturas, 7 nas demais), e Desempenho lista os modelos por nível de raciocínio.
+- Em Estatísticas, o nível recomendado agora usa sempre os últimos 30 dias qualquer que seja o período e só aparece quando economiza claramente o limite.
+- O Valor dos planos Claude em Estatísticas agora exclui o Fable e mostra o número próprio do Fable ao lado.
+- Comandos que continuam rodando, como servidores, não deixam mais uma conversa marcada como em andamento. Apenas um comando que o agente está aguardando faz isso.
+- No Windows, o aplicativo agora fica menos lento enquanto builds ou testes usam todo o processador.
+- Respostas e conversas muito longas agora abrem mais rápido, começando pelo final (#709).
+- Páginas, vídeos e Visualizar que não estão visíveis agora descansam e usam menos memória. Chamadas, áudio em reprodução e picture-in-picture continuam normalmente.
+- Imagens anexadas agora são enviadas no maior tamanho que o modelo consegue ler.
+- A limpeza de Worktrees agora remove as que já têm suas alterações na branch principal e mantém qualquer uma com arquivos que não existem em outro lugar.
+- O ícone do aplicativo foi ajustado para remover a borda prateada e ficar mais nítido em tamanhos pequenos.
+- Os botões foram padronizados: na parte inferior da janela no celular eles dividem a largura, os de adicionar sob um título usam um ícone de mais e Excluir/Remover usam texto vermelho e confirmação em vermelho sólido.
+- Em tablets e PCs com tela sensível ao toque, botões que só apareciam com o mouse agora surgem ao tocar, como remover anexos ou abrir e descartar arquivos alterados; branches têm um menu `⋯`.
+- Mensagens enviadas por outra sessão ou por um bot agora mostram remetente e horário sobre um balão contornado; toque no nome para abrir essa sessão.
+
+### Correções de bugs
+
+- Corrigido o problema em que projetos em uma unidade de rede mapeada como `P:` eram salvos pelo caminho `\\server`, impedindo que fossem encontrados novamente e quebrando builds (#713).
+- Corrigido o problema em que respostas não continuavam quando o aplicativo reiniciava enquanto aguardavam um comando.
+- Corrigido o problema em que as mensagens se deslocavam para cima e para baixo logo após abrir uma conversa ou um chat de bot.
+- Corrigido o Antigravity tentando novamente por minutos uma solicitação recusada e o limite de um modelo bloqueando os outros modelos da conta.
+- Corrigidas as falhas nas respostas do Antigravity quando uma mensagem era enviada enquanto ele trabalhava.
+- Corrigido o terminal de uma conversa abrindo em uma pasta diferente da sua pasta de trabalho.
+- Corrigida a visualização do navegador do PC no celular trocando de vídeo para imagens estáticas ou mostrando a página anterior.
+- Corrigidos menus suspensos e botões de menu no celular abrindo ao começar a rolar sobre eles; agora eles só abrem com um toque (#717).
+- Corrigido tocar em uma sessão na lista no celular acionando o botão oculto de favoritos ou Arquivar; agora ambos aparecem apenas na sessão selecionada.
+- Corrigido o toque em tablets e PCs com tela sensível ao toque acionando botões ocultos, como excluir uma imagem no Studio ou fechar outra aba.
+- Corrigido tocar em qualquer parte da linha de uma tarefa em andamento do Studio no celular cancelando-a.
+- Corrigidos alguns planos ausentes em Estatísticas e alguns trabalhos contados duas vezes.
+- Corrigido o problema em que, ao escolher o modelo de um agente, o campo de modelo e os menus que ele abre se esticavam por toda a janela.
+- Corrigido o problema em que não era possível ver nem escolher o modelo em Ramificar sessão.
+- Corrigido o problema em que uma imagem recusada pelo Dreamina ficava em andamento e travava as seguintes; agora ela falha com o motivo do Dreamina e novas solicitações aguardam alguns minutos.
+
 ## v1.5.10 - 2026-12-28
 
 <!-- release banner

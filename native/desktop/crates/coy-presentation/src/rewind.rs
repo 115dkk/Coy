@@ -37,6 +37,7 @@ pub fn point(row: &Row) -> Option<Point> {
     let began = details.steered != Some(true)
         && details.sender.is_none()
         && details.from_agent.is_none()
+        && details.from_session.is_none()
         && details.routine_trigger.is_none()
         && matches!(details.source, None | Some(MessageSource::Import));
     let position = position.clone().filter(|_| began)?;
@@ -765,7 +766,13 @@ mod tests {
         assert_eq!(point(&row(json!({ "typed": true }), Some("h"), Some("t"))), at(false));
         assert_eq!(point(&row(json!({}), Some("h"), None)), at(true), "a copy's messages have no turn");
         assert_eq!(point(&row(json!({}), None, Some("t"))), None, "it still waits");
-        for other in [json!({ "steered": true }), json!({ "source": "steering" }), json!({ "sender": "lead" }), json!({ "fromAgent": "bot" })] {
+        for other in [
+            json!({ "steered": true }),
+            json!({ "source": "steering" }),
+            json!({ "sender": "lead" }),
+            json!({ "fromAgent": "bot" }),
+            json!({ "fromSession": "sess_other" }),
+        ] {
             assert_eq!(point(&row(other.clone(), Some("h"), Some("t"))), None, "{other}");
         }
     }

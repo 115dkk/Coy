@@ -62,6 +62,7 @@ mod compose_media_lease;
 pub mod compose_screen;
 #[cfg(test)]
 mod compose_test_support;
+mod compose_web_page;
 pub mod computer_control;
 pub mod computer_gate;
 pub mod computer_pointer_service;
@@ -170,7 +171,7 @@ pub enum ServeError {
 }
 
 /// Starts the process's executors (RT-C, RT-W and the lanes) and installs them as the one backend, once. Every production entry point that submits lane jobs or spawns
-/// through `mixdog_rt` calls this before it does; the `Arc` is what the stall monitor reads and must outlive them.
+/// through `mixdog_rt` calls this before it does, but for [`run`], whose threads answer the app's window; the `Arc` is what the stall monitor reads and must outlive them.
 pub fn boot_executors() -> Result<(Arc<Executors>, LaneTokens), ServeError> {
     Ok(mixdog_rt::exec::boot(RtConfig::detect())?)
 }
@@ -178,7 +179,7 @@ pub fn boot_executors() -> Result<(Arc<Executors>, LaneTokens), ServeError> {
 /// `owner`: the core ends with its launcher, which holds the other end of its stdin pipe (`serve --owner-stdin`).
 pub fn run(desktop_confirmation_pipe: bool, owner: bool) -> Result<(), ServeError> {
     adopt_login_shell_environment(std::io::IsTerminal::is_terminal(&std::io::stdin()));
-    let (executors, tokens) = boot_executors()?;
+    let (executors, tokens) = mixdog_rt::exec::boot(RtConfig { foreground: true, ..RtConfig::detect() })?;
     startup_end(executors.handle(TaskClass::Work).block_on(serve(&executors, tokens, desktop_confirmation_pipe, owner)))
 }
 
@@ -446,9 +447,7 @@ fn start_after_ready_tasks(
     // version's sessions are still converting.
     let migration_ready = Arc::new(std::sync::atomic::AtomicBool::new(behind.is_none()));
     let sweep = core.sweep_store(sweep_dir, stop.clone());
-    if acp_tools::DELETES_STORED_DATA {
-        sweep.attach_blobs(sweep_store::BlobReaper::new(sweep_dir, maintenance_io, started.ownership().clone(), migration_ready.clone()));
-    }
+    sweep.attach_blobs(sweep_store::BlobReaper::new(sweep_dir, maintenance_io, started.ownership().clone(), migration_ready.clone()));
     // Node's idle cleanup starts with the session runtime (`runtime-bootstrap.mjs:97`): first cycle one interval after the start, then every interval; it ends with the run token.
     mixdog_rt::spawn("idle-sweep", mixdog_rt::TaskClass::Work, session_sweep::run(started.clone(), sweep, session_sweep::CLEANUP_INTERVAL, stop.clone()));
     // Not on the idle-time maintenance schedule: a core that is never idle as a whole is the one that fills the disk.

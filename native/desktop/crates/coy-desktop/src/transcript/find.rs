@@ -58,7 +58,7 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
     let markdown = || drawn.map(|drawn| (Part::Markdown, drawn.as_str().to_owned()));
     match row {
         Row::UserMessage { text, details, .. } => {
-            vec![(Part::Words, automation_row::words(text, details))]
+            vec![(Part::Words, sender::words(text, details))]
         }
         Row::AgentMessage { .. } | Row::Reasoning { .. } => markdown().into_iter().collect(),
         Row::ToolCall { card, .. } if card.run.is_some() || rows::goal_ended(card).is_some() => Vec::new(),

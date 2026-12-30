@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use super::accounts;
 use super::dreamina;
 use super::edits::{self, EditRequest};
-use super::hold::{self, Gates, Held, HeldJob, HeldRefusal, Hold, MAX_HOLD, RestartInput};
+use super::hold::{self, Admits, Gates, Held, HeldJob, HeldRefusal, Hold, LanePauses, LaneWait, MAX_HOLD, RestartInput};
 use super::ledger::{MediaUsageCall, MediaUsageLedger};
 use super::renditions::StillRenditions;
 use super::store::MediaStore;
@@ -234,8 +234,12 @@ struct Who {
 struct JobSubmissionHook {
     jobs: Arc<MediaJobs>,
     id: String,
+    /// The [`hold::pause_key`] of its lane and who pays for it, kept here as its row may leave the table while it runs.
+    pause_key: String,
     /// When its run is asked about for the last time.
     follow_until: Instant,
+    /// How long ago its journaled run was submitted; zero for a job started now.
+    ran_for: Duration,
     /// The job has ended as timed out and its run is asked about once.
     late: bool,
     /// Set once a run of the job gave no result in the time it had.
@@ -300,6 +304,49 @@ impl dreamina::SubmissionHook for JobSubmissionHook {
                 s.shift_remove("waitReason");
             }
         });
+    }
+
+    fn refused(&self, reason: &str) {
+        self.jobs.pause_lane(&self.pause_key, |lane, now| self.jobs.pauses.refused(lane, &self.id, reason, Duration::ZERO, now));
+        self.jobs.release(&self.id);
+    }
+
+    fn refused_before(&self, reason: &str) {
+        // A run of this session was told when it was answered.
+        if !self.ran_for.is_zero() {
+            self.jobs.pause_lane(&self.pause_key, |lane, now| self.jobs.pauses.refused(lane, &self.id, reason, self.ran_for, now));
+        }
+    }
+
+    fn unclear(&self) {
+        self.jobs.pause_lane(&self.pause_key, |lane, now| self.jobs.pauses.unclear(lane, &self.id, now));
+    }
+
+    fn taken(&self) {
+        self.jobs.lane_took(&self.pause_key, &self.id);
+    }
+
+    fn lane_wait(&self) -> Option<LaneWait> {
+        self.jobs.lane_wait(&self.pause_key, &self.id)
+    }
+}
+
+/// Lets go of the lane a job asks for when its work ends, however that ends and whether or not its row is still there.
+struct LaneTurn {
+    jobs: Arc<MediaJobs>,
+    id: String,
+    /// A run of the job is still asked about late.
+    open: bool,
+}
+
+impl Drop for LaneTurn {
+    fn drop(&mut self) {
+        // Without a runtime the core is stopping and no job is started.
+        if let Some(key) = self.jobs.pauses.ended(&self.id, self.open)
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            self.jobs.serve(hold::key_lane(&key));
+        }
     }
 }
 
@@ -452,10 +499,43 @@ fn all_in_line(jobs: &IndexMap<String, Job>) -> Vec<Value> {
 
 fn waiting_in_line(job: &Job, behind: &[Value], ahead: usize) -> Value {
     let mut snapshot = job.snapshot.clone();
-    snapshot["waitingFor"] = json!("laneSlot");
+    if snapshot.get("waitingFor").is_none() {
+        snapshot["waitingFor"] = json!("laneSlot");
+    }
     snapshot["waitingBehind"] = json!(behind);
     snapshot["queuedAhead"] = json!(ahead);
     snapshot
+}
+
+const WAITING_KEYS: [&str; 3] = ["waitingFor", "waitUntil", "waitReason"];
+
+/// Says on the snapshot `s` that the job waits for its provider's limit `until` a time (epoch ms), or for the answer to
+/// a request in flight, and why.
+fn say_waiting(s: &mut Map<String, Value>, until: Option<i64>, reason: Option<&str>) {
+    s.insert("waitingFor".into(), json!(if until.is_some() { "providerLimit" } else { "providerInFlight" }));
+    let at = until.and_then(chrono::DateTime::from_timestamp_millis).map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    s.insert("waitUntil".into(), json!(at));
+    if let Some(reason) = reason {
+        s.insert("waitReason".into(), json!(mixdog_js::slice_utf16(&dreamina::redact_cli_text(reason), dreamina::MAX_ERROR_CHARS)));
+    }
+}
+
+fn unsay_waiting(s: &mut Map<String, Value>) {
+    for key in WAITING_KEYS {
+        s.shift_remove(key);
+    }
+}
+
+/// Whether a job already at work waits in it for its lane's pause to end.
+fn waits_out_pause(job: &Job) -> bool {
+    job.launch.is_none() && job.overdue_at.is_some() && job.snapshot["status"] == "queued"
+}
+
+/// Whether the job is on its way to submit a run that the pause of `key` holds back.
+fn to_submit(job: &Job, key: &str) -> bool {
+    job.launch.is_none()
+        && job.pause_key == key
+        && (job.snapshot["status"] == "queued" || (job.snapshot["status"] == "running" && job.snapshot["submitted"] != true))
 }
 
 /// A job's whole generation, held while the job waits for a slot.
@@ -466,7 +546,7 @@ struct Job {
     cancel: CancellationToken,
     /// Set exactly while the job is queued.
     launch: Option<Launch>,
-    /// Past its slot time, or a charged run collected after a restart: it goes on without one of its lane's slots.
+    /// Past its slot time, refused, or a charged run collected after a restart: it goes on without one of its lane's slots.
     released: bool,
     /// When it ends as timed out; none where it runs on no Dreamina run.
     overdue_at: Option<Instant>,
@@ -474,11 +554,14 @@ struct Job {
     collecting: bool,
     /// The held record a cancel is closing: a restored job that starts meanwhile takes it as its own.
     closing: Option<Arc<Mutex<HeldRecord>>>,
+    /// The [`hold::pause_key`] of its lane and who pays for it.
+    pause_key: String,
 }
 
 impl Job {
     fn new(snapshot: Value, cancel: CancellationToken, launch: Option<Launch>) -> Self {
-        Self { snapshot, cancel, launch, released: false, overdue_at: None, collecting: false, closing: None }
+        let pause_key = hold::pause_key(snapshot["lane"].as_str().unwrap_or_default(), "");
+        Self { snapshot, cancel, launch, released: false, overdue_at: None, collecting: false, closing: None, pause_key }
     }
 }
 
@@ -547,6 +630,8 @@ pub struct MediaJobs {
     ledger: Option<Arc<dyn MediaUsageLedger>>,
     /// Per lane and account: the provider limit its jobs wait behind.
     gates: Gates,
+    /// Per lane and account: what sends nothing for a while after a refusal.
+    pauses: LanePauses,
     /// Per job of a lane that can hold it: what starts it again.
     restartable: Mutex<std::collections::HashMap<String, Restartable>>,
 }
@@ -617,11 +702,12 @@ impl MediaJobs {
             let mut snapshot = record.snapshot("running");
             match run {
                 // Collected at once, never in line and without a lane slot: a charged run is only followed, a cancel cannot
-                // take it back, and its queries take their turn among the other runs followed so.
+                // take it back, and its queries take their turn among those of all runs followed.
                 Ok(submission) => {
                     let ran_for = Duration::from_millis(u64::try_from(now - record.started_at).unwrap_or(0));
-                    // One handed over has its answer: only its pictures are left to fetch.
-                    let late = submission.handover.is_none() && ran_for >= dreamina::run_limit(&record.kind);
+                    // One handed over has its answer: only its pictures are left to fetch. One answered with an error
+                    // is asked about first: it may be a refusal, not a run without a result.
+                    let late = submission.handover.is_none() && submission.said.is_none() && ran_for >= dreamina::run_limit(&record.kind);
                     if late {
                         let failure = dreamina::post_submit_failure(&submission, dreamina::timed_out());
                         snapshot["status"] = json!("failed");
@@ -657,6 +743,7 @@ impl MediaJobs {
             snapshot["recovered"] = json!(true);
             initial_jobs.insert(held.id.clone(), Job::new(snapshot, CancellationToken::new(), None));
         }
+        let pauses = LanePauses::read(&dir, now);
         let this = Arc::new(Self {
             store,
             generator,
@@ -666,6 +753,7 @@ impl MediaJobs {
             renditions,
             ledger,
             gates: Gates::default(),
+            pauses,
             restartable: Mutex::default(),
         });
         for held in &held_jobs {
@@ -709,6 +797,9 @@ impl MediaJobs {
             }
             for (id, cancel) in overdue {
                 handle.spawn(this.clone().collect_late(id, cancel, Duration::ZERO));
+            }
+            for (key, until) in this.pauses.ends() {
+                this.serve_at(hold::key_lane(&key).to_owned(), until);
             }
         }
         this
@@ -880,6 +971,7 @@ impl MediaJobs {
             snapshot["edit"] = json!(name);
         }
         let lane = resolved.lane.clone();
+        let pause_key = hold::pause_key(&lane, &payer);
         let launch: Launch = {
             let (this, id, cancel) = (self.clone(), id.clone(), cancel.clone());
             let who = Who { account, payer, session_id, source_type };
@@ -894,15 +986,20 @@ impl MediaJobs {
             // updates always publish in table-mutation order (a stale `queued` never follows `running`).
             let mut jobs = self.jobs.lock().unwrap();
             self.sweep(&mut jobs);
-            // A job held for its provider's limit keeps its slot.
-            let running = jobs.iter().filter(|(other, j)| **other != id && holds_slot(j, &lane)).count();
-            let queued = running >= self.at_once(&lane);
+            // A job held for its provider's limit keeps its slot. One that waits for the lane is served before a later one
+            // of its account.
+            let waiting = jobs.iter().any(|(other, job)| *other != id && job.launch.is_some() && job.pause_key == pause_key);
+            let (free, sends) = self.room(&jobs, &pause_key, &id);
+            let queued = waiting || free.min(sends) == 0;
             if queued {
                 snapshot["status"] = json!("queued");
                 snapshot["startedAt"] = Value::Null;
+                if let Some((until, reason)) = self.lane_reason(&pause_key) {
+                    say_waiting(snapshot.as_object_mut().expect("snapshot is an object"), until, Some(&reason));
+                }
             }
             let (ready, waiting) = if queued { (None, Some(launch)) } else { (Some(launch), None) };
-            jobs.insert(id.clone(), Job::new(snapshot.clone(), cancel, waiting));
+            jobs.insert(id.clone(), Job { pause_key, ..Job::new(snapshot.clone(), cancel, waiting) });
             let _ = self.updates.send(JobEvent::Changed(snapshot));
             (ready, in_line(&jobs, &jobs[&id]))
         };
@@ -925,6 +1022,7 @@ impl MediaJobs {
         let ready = {
             let mut jobs = self.jobs.lock().unwrap();
             let Some(job) = jobs.get_mut(id) else { return };
+            unsay_waiting(job.snapshot.as_object_mut().expect("snapshot is an object"));
             change(job);
             let settled = job.snapshot.clone();
             let _ = self.updates.send(JobEvent::Changed(settled.clone()));
@@ -954,23 +1052,141 @@ impl MediaJobs {
         self.max_active.or_else(|| super::lanes::lane_at_once(lane)).unwrap_or(DEFAULT_MAX_ACTIVE_JOBS)
     }
 
-    /// The jobs in line for `lane` that a free slot now takes, in the order they were started, each marked running.
+    /// The slots of the lane of `key`, a [`hold::pause_key`], that a job of it besides `id` finds free now, and how many jobs
+    /// may take one: after a refusal none while the pause lasts, then one to ask with, unless a job already on its way
+    /// asks. A job that waits out the pause of another account keeps its slot from that account's jobs only.
+    fn room(&self, jobs: &IndexMap<String, Job>, key: &str, id: &str) -> (usize, usize) {
+        let lane = hold::key_lane(key);
+        let others = || jobs.iter().filter(|(other, _)| *other != id).map(|(_, job)| job);
+        let taken = others().filter(|job| holds_slot(job, lane) && (job.pause_key == key || !waits_out_pause(job))).count();
+        let sends = match self.pauses.admits(key) {
+            Admits::All => usize::MAX,
+            Admits::One if !others().any(|job| to_submit(job, key)) => 1,
+            Admits::One | Admits::None => 0,
+        };
+        (self.at_once(lane).saturating_sub(taken), sends)
+    }
+
+    /// The jobs in line for `lane` that a free slot now takes, in the order they were started, each marked running; the
+    /// others say what they wait for.
     fn admit(&self, jobs: &mut IndexMap<String, Job>, lane: &Value) -> Vec<Launch> {
         let lane = lane.as_str().unwrap_or_default();
-        let mut free = self.at_once(lane).saturating_sub(jobs.values().filter(|job| holds_slot(job, lane)).count());
-        let mut ready = Vec::new();
-        for job in jobs.values_mut().filter(|job| job.snapshot["lane"] == lane) {
-            if free == 0 {
-                break;
+        let mut lines = std::collections::HashMap::new();
+        for job in jobs.values().filter(|job| job.launch.is_some() && job.snapshot["lane"] == lane) {
+            if !lines.contains_key(&job.pause_key) {
+                lines.insert(job.pause_key.clone(), (self.room(jobs, &job.pause_key, ""), self.lane_reason(&job.pause_key)));
             }
-            let Some(launch) = job.launch.take() else { continue };
-            job.snapshot["status"] = json!("running");
-            job.snapshot["startedAt"] = json!((self.store.marks().now)());
+        }
+        let mut ready = Vec::new();
+        for job in jobs.values_mut().filter(|job| job.launch.is_some() && job.snapshot["lane"] == lane) {
+            let Some(((free, sends), why)) = lines.get_mut(&job.pause_key) else { continue };
+            let s = job.snapshot.as_object_mut().expect("snapshot is an object");
+            if ready.len() < *free && *sends > 0 {
+                unsay_waiting(s);
+                s.insert("status".into(), json!("running"));
+                s.insert("startedAt".into(), json!((self.store.marks().now)()));
+                ready.extend(job.launch.take());
+                *sends -= 1;
+            } else {
+                let said = WAITING_KEYS.map(|key| s.get(key).cloned());
+                match why {
+                    Some((until, reason)) => say_waiting(s, *until, Some(reason)),
+                    None => unsay_waiting(s),
+                }
+                if said == WAITING_KEYS.map(|key| s.get(key).cloned()) {
+                    continue;
+                }
+            }
             let _ = self.updates.send(JobEvent::Changed(job.snapshot.clone()));
-            ready.push(launch);
-            free -= 1;
         }
         ready
+    }
+
+    /// [`admit`](Self::admit) for a lane whose pause changed, handing what it admits to its worker.
+    fn serve(&self, lane: &str) {
+        let ready = self.admit(&mut self.jobs.lock().unwrap(), &json!(lane));
+        for launch in ready {
+            tokio::spawn(launch);
+        }
+    }
+
+    /// Until when (epoch ms) and why the jobs the pause of `key` holds back wait.
+    fn lane_reason(&self, key: &str) -> Option<(Option<i64>, String)> {
+        let (until, said) = self.pauses.why(key)?;
+        let next =
+            if until.is_some() { "After the wait it sends one job to see whether that has cleared" } else { "One job now asks whether that has cleared" };
+        let reason = format!(
+            "Dreamina refused a generation: {}. Coy sends no more meanwhile. {next}; the others follow once Dreamina takes it.",
+            said.trim_end_matches('.')
+        );
+        Some((until, reason))
+    }
+
+    /// A submission of a job of `key`, a [`hold::pause_key`], was not taken: what `pause` makes of that now (epoch ms), its
+    /// queue is told and served once the wait ends.
+    fn pause_lane(self: &Arc<Self>, key: &str, pause: impl FnOnce(&str, i64) -> Option<Instant>) {
+        let Some(until) = pause(key, (self.store.marks().now)()) else { return };
+        let lane = hold::key_lane(key);
+        self.serve(lane);
+        self.keep_pauses();
+        self.serve_at(lane.to_owned(), until);
+    }
+
+    /// Serves `lane` once its pause is over.
+    fn serve_at(self: &Arc<Self>, lane: String, until: Instant) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            mixdog_rt::time::sleep_until(until).await;
+            this.serve(&lane);
+        });
+    }
+
+    /// Dreamina took the submission of job `id` of `key`: a lane that waited for that goes on as usual.
+    fn lane_took(self: &Arc<Self>, key: &str, id: &str) {
+        if self.pauses.taken(key, id) {
+            self.serve(hold::key_lane(key));
+            self.keep_pauses();
+        }
+    }
+
+    /// Writes the lanes' pauses as they are once it runs, so the last of several writes holds the latest.
+    fn keep_pauses(self: &Arc<Self>) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            let jobs = this.clone();
+            let written = this.store.run(move |store| jobs.pauses.write(&media_dir_of(store))).await;
+            if let Err(error) = written.map_err(|e| e.to_string()).and_then(|w| w.map_err(|e| e.to_string())) {
+                mixdog_rt::node_console_error!("[media] a lane's pause is not kept across a restart: {error}");
+            }
+        });
+    }
+
+    /// What job `id` of `key` waits for before it may submit, which its snapshot says; `None` once it may.
+    fn lane_wait(&self, key: &str, id: &str) -> Option<LaneWait> {
+        let mut jobs = self.jobs.lock().unwrap();
+        let wait = self.pauses.claim(key, id);
+        let Some(job) = jobs.get_mut(id) else { return wait };
+        let s = job.snapshot.as_object_mut().expect("snapshot is an object");
+        match self.lane_reason(key).filter(|_| wait.is_some()) {
+            Some((until, reason)) => {
+                s.insert("status".into(), json!("queued"));
+                say_waiting(s, until, Some(&reason));
+            }
+            None if s["status"] == "queued" => {
+                s.insert("status".into(), json!("running"));
+                unsay_waiting(s);
+                // The time a run of it has starts now, not before the wait.
+                let limit = dreamina::run_limit(s["kind"].as_str().unwrap_or_default());
+                job.overdue_at = job.overdue_at.map(|at| at.max(Instant::now() + limit));
+            }
+            None => return wait,
+        }
+        let _ = self.updates.send(JobEvent::Changed(job.snapshot.clone()));
+        wait
+    }
+
+    fn waits_for_lane(&self, id: &str) -> bool {
+        self.jobs.lock().unwrap().get(id).is_some_and(waits_out_pause)
     }
 
     /// What an edit sends and how its result is finished: a Dreamina rework of the picture, or a
@@ -1045,6 +1261,7 @@ impl MediaJobs {
 
     /// Settles the snapshot `s` as canceled.
     fn canceled(&self, s: &mut Map<String, Value>) {
+        unsay_waiting(s);
         s.insert("status".into(), json!("canceled"));
         s.insert("error".into(), json!("canceled"));
         s.insert("errorCode".into(), json!("MEDIA_CANCELED"));
@@ -1105,6 +1322,12 @@ impl MediaJobs {
     /// a run whose job has ended as timed out is only asked about once. Whether it is still to be asked about late.
     async fn resume(self: Arc<Self>, mut record: PersistedJob, submission: dreamina::DreaminaSubmission, cancel: CancellationToken, late: bool) -> bool {
         let late = late.then(|| record.snapshot("failed"));
+        if record.payer.is_empty() {
+            record.payer = self.generator.payer(&record.lane, &record.account).await;
+        }
+        if let Some(job) = self.jobs.lock().unwrap().get_mut(&record.id) {
+            job.pause_key = hold::pause_key(&record.lane, &record.payer);
+        }
         let resolved = ResolvedMedia {
             kind: record.kind,
             lane: record.lane,
@@ -1129,8 +1352,9 @@ impl MediaJobs {
                 }
             }
         }
-        // A charged run is collected where it was charged, whoever pays for new runs now.
-        let who = Who { payer: record.account.clone(), account: record.account, session_id: record.session_id, source_type: record.source_type };
+        // A charged run is collected where it was charged, whoever pays for new runs now; a cutout it still owes is charged
+        // only to who paid for it.
+        let who = Who { payer: record.payer, account: record.account, session_id: record.session_id, source_type: record.source_type };
         let record_last_used = record.record_last_used
             && record.edit_name.is_none()
             && !record.edit_meta.contains_key("edit")
@@ -1193,6 +1417,7 @@ impl MediaJobs {
                     options: work.options.clone(),
                     board_id: board_id.clone(),
                     account: who.account.clone(),
+                    payer: who.payer.clone(),
                     session_id: who.session_id.clone(),
                     source_type: who.source_type.clone(),
                     edit_meta: work.meta.clone(),
@@ -1267,22 +1492,22 @@ impl MediaJobs {
         let mut gen_options = options.clone();
         if tracked && let Some(map) = gen_options.as_object_mut() {
             map.insert(dreamina::JOB_ID_OPTION.into(), json!(id));
-            match &resume {
-                Some(sub) => {
-                    map.insert(dreamina::RESUME_OPTION.into(), serde_json::to_value(sub).unwrap_or(Value::Null));
-                }
-                None if !who.payer.is_empty() => {
-                    map.insert(dreamina::PAYER_OPTION.into(), json!(who.payer));
-                }
-                None => {}
+            if let Some(sub) = &resume {
+                map.insert(dreamina::RESUME_OPTION.into(), serde_json::to_value(sub).unwrap_or(Value::Null));
+            }
+            if !who.payer.is_empty() {
+                map.insert(dreamina::PAYER_OPTION.into(), json!(who.payer));
             }
         }
         let (timed_out, settled) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let mut turn = LaneTurn { jobs: self.clone(), id: id.clone(), open: false };
         let _submitted_guard = tracked.then(|| {
             let hook = JobSubmissionHook {
                 jobs: self.clone(),
                 id: id.clone(),
+                pause_key: hold::pause_key(&resolved.lane, &who.payer),
                 follow_until,
+                ran_for,
                 late: late.is_some(),
                 timed_out: timed_out.clone(),
                 settled: settled.clone(),
@@ -1334,12 +1559,20 @@ impl MediaJobs {
                 }
             };
             tokio::pin!(generation);
-            tokio::select! {
-                biased;
-                result = &mut generation => result,
-                () = mixdog_rt::time::sleep_until(release_at) => {
-                    self.release(&id);
-                    generation.await
+            let mut release_at = release_at;
+            loop {
+                tokio::select! {
+                    biased;
+                    result = &mut generation => break result,
+                    () = mixdog_rt::time::sleep_until(release_at) => {
+                        // A job waiting for its paused lane keeps its slot: its run is still to come.
+                        if self.waits_for_lane(&id) {
+                            release_at = Instant::now() + slot_time(&resolved.kind);
+                            continue;
+                        }
+                        self.release(&id);
+                        break generation.await;
+                    }
                 }
             }
         };
@@ -1435,7 +1668,10 @@ impl MediaJobs {
                         }
                         meta.extend(output.meta);
                         match self.save_output(&resolved, &prompt, &options, output.mime, output.bytes, meta).await {
-                            Ok(asset) => assets.push(asset),
+                            Ok(asset) => {
+                                mixdog_rt::uses::note("media");
+                                assets.push(asset);
+                            }
                             Err(error) => {
                                 save_stage_failed = true;
                                 failure.get_or_insert(error);
@@ -1498,6 +1734,7 @@ impl MediaJobs {
         }
         let settled = settled.load(Ordering::Relaxed) || matches!(&outcome, RunOutcome::Failed { failure, .. } if failure.definite);
         let owed = open && !settled && !cancel.is_cancelled() && Instant::now() < follow_until && (late.is_some() || timed_out.load(Ordering::Relaxed));
+        turn.open = owed;
         if let (Some(_), true, RunOutcome::Failed { failure, .. }) = (&late, owed, &outcome) {
             // Still open: the job's row stays as it ended, saying what the run waits for.
             if matches!(failure.code.as_deref(), Some(dreamina::MEDIA_TIMEOUT | "MEDIA_LANE_UNAUTHENTICATED")) {
@@ -1528,6 +1765,8 @@ impl MediaJobs {
             // Its row may have left the table since it ended.
             self.jobs.lock().unwrap().entry(id.clone()).or_insert_with(|| Job::new(row, cancel.clone(), None));
         }
+        // Before the job settles: that serves the lane.
+        drop(turn);
         self.finish_job(&id, |job| {
             job.collecting = owed;
             let s = job.snapshot.as_object_mut().expect("snapshot is an object");
@@ -1610,6 +1849,7 @@ impl MediaJobs {
                 Err(_) => {}
             }
         }
+        self.pauses.ended(&id, false);
         if let Some(job) = self.jobs.lock().unwrap().get_mut(&id) {
             job.collecting = false;
         }
@@ -1681,9 +1921,7 @@ impl MediaJobs {
             if waited {
                 self.update(id, |s| {
                     s.insert("status".into(), json!("running"));
-                    for key in ["waitingFor", "waitUntil", "waitReason"] {
-                        s.shift_remove(key);
-                    }
+                    unsay_waiting(s);
                 });
             }
             let result = self.generator.generate(request()).await;
@@ -1714,13 +1952,7 @@ impl MediaJobs {
         let until = wait.map(after);
         self.update(id, |s| {
             s.insert("status".into(), json!("queued"));
-            s.insert("waitingFor".into(), json!(if until.is_some() { "providerLimit" } else { "providerInFlight" }));
-            let at = until.and_then(chrono::DateTime::from_timestamp_millis).map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-            s.insert("waitUntil".into(), json!(at));
-            if let Some(failure) = refusal {
-                let message = mixdog_js::slice_utf16(&dreamina::redact_cli_text(&failure.message), dreamina::MAX_ERROR_CHARS);
-                s.insert("waitReason".into(), json!(message));
-            }
+            say_waiting(s, until, refusal.map(|failure| failure.message.as_str()));
         });
         let Some(snapshot) = self.get(id) else { return };
         let (record, state) = {

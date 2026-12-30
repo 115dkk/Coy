@@ -223,6 +223,8 @@ struct StoreState {
     /// The last moment each earlier runtime is known to have been alive: its work that ends with no moment of its own ended
     /// by then, as far as this runtime can know.
     alive: HashMap<Arc<str>, u64>,
+    /// The first such moment.
+    began: HashMap<Arc<str>, u64>,
     /// The suppressions added since the last write, by task id.
     unsaved_suppressions: HashSet<String>,
     /// Something changed that a journal entry cannot say (a record taken back): the next write is the whole file.
@@ -237,6 +239,14 @@ impl StoreState {
         let name: Arc<str> = Arc::from(text);
         self.names.insert(name.clone());
         name
+    }
+
+    /// The earlier runtime `runtime_id` was at work `at`.
+    fn seen_alive(&mut self, runtime_id: Arc<str>, at: u64) {
+        let began = self.began.entry(runtime_id.clone()).or_insert(at);
+        *began = (*began).min(at);
+        let alive = self.alive.entry(runtime_id).or_default();
+        *alive = (*alive).max(at);
     }
 
     /// Lets go of the shared texts no record names any more, after a record was replaced, changed or taken back.
@@ -271,8 +281,7 @@ impl StoreState {
         let mut state = persisted.records.0;
         let mut reconciled_agents = false;
         if let (Some(saved_at), Some(saved_by)) = (persisted.saved_at_ms, persisted.saved_by) {
-            let at = state.alive.entry(saved_by.into()).or_default();
-            *at = (*at).max(saved_at);
+            state.seen_alive(saved_by.into(), saved_at);
         }
         for (id, record) in &mut state.records {
             record.unsaved = false;
@@ -357,13 +366,19 @@ impl LeaseBook {
     /// A lease on `task_id` ended. `refused`: it was the lease of an admission that was refused, which released nothing: only a
     /// lease that ended beside it says when the work was let go.
     fn end(&self, task_id: &str, running: bool, at_ms: Option<u64>, refused: bool) {
-        let (threads, at) = {
+        let (threads, work, at) = {
             let mut state = lock(&self.state);
             let Some(leased) = state.leases.get_mut(task_id) else { return };
             let count = if running { &mut leased.running } else { &mut leased.reports };
             *count = count.saturating_sub(1);
             leased.ended_at = leased.ended_at.max(at_ms);
             if leased.running + leased.reports > 0 {
+                let reported = !running && leased.reports == 0;
+                drop(state);
+                // The processes an awaited command left hold no loop once its end was taken in.
+                if reported {
+                    self.tell_of_survivors(task_id, None);
+                }
                 return;
             }
             let ended_at = leased.ended_at;
@@ -378,12 +393,28 @@ impl LeaseBook {
                     }
                 }
             }
-            (WorkProvenanceStore::loop_threads_locked(&state, task_id), at)
+            // Work with no record names no thread to tell.
+            let Some(work) = state.records.get(task_id).map(Kept::full) else { return };
+            (WorkProvenanceStore::loop_threads_locked(&state, task_id), work, at)
         };
+        self.tell(&threads, &work, Some(at));
+    }
+
+    fn tell(&self, threads: &[String], work: &LaunchProvenance, at: Option<u64>) {
         let listeners = self.listeners.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
         for listener in listeners {
-            listener(&threads, at);
+            listener(threads, work, at);
         }
+    }
+
+    /// Tells of the awaited command `task_id` when only processes it left still run.
+    fn tell_of_survivors(&self, task_id: &str, at: Option<u64>) {
+        let (threads, work) = {
+            let state = lock(&self.state);
+            let Some(work) = state.records.get(task_id).map(Kept::full).filter(|work| work.awaited && work.has_survivors) else { return };
+            (WorkProvenanceStore::loop_threads_locked(&state, task_id), work)
+        };
+        self.tell(&threads, &work, at);
     }
 }
 
@@ -538,8 +569,7 @@ fn replay(persisted: &mut PersistedState<RestoredRecords>, entries: Vec<Persiste
     let state = &mut persisted.records.0;
     for record in records.into_values() {
         let runtime_id = state.name(&record.runtime_id);
-        let at = state.alive.entry(runtime_id).or_default();
-        *at = (*at).max(record.admitted_at_ms);
+        state.seen_alive(runtime_id, record.admitted_at_ms);
         state.put(record);
     }
     state.tidy();
@@ -794,6 +824,8 @@ impl WorkProvenanceStore {
         if record.completion_qid.is_none() && !record.task_id.is_empty() {
             record.completion_qid = Some(crate::completion_receipts::queue_id(&record.task_id, ""));
         }
+        // A command admitted again as it starts from its wait for capacity keeps its mark.
+        record.awaited |= state.records.get(&record.task_id).is_some_and(|kept| kept.full().awaited);
         record
     }
 
@@ -955,7 +987,37 @@ impl WorkProvenance for WorkProvenanceStore {
             }
             state.tidy();
         }
-        self.flush().await
+        let stored = self.flush().await;
+        self.book.tell_of_survivors(task_id, Some(current_time_ms()));
+        stored
+    }
+
+    async fn set_awaited(&self, task_ids: &[String], awaited: bool) {
+        let changed: Vec<(Vec<String>, LaunchProvenance)> = {
+            let mut state = lock(&self.state);
+            task_ids
+                .iter()
+                .filter_map(|id| {
+                    let (running, reporting) = state.leases.get(id).map_or((false, false), |leased| (leased.running > 0, leased.reports > 0));
+                    let kept = state.records.get_mut(id)?;
+                    let work = kept.full();
+                    let due = reporting || (running && !work.has_survivors);
+                    if work.kind != WorkKind::ShellJob || work.awaited == awaited || (awaited && !due) {
+                        return None;
+                    }
+                    kept.change(|work| work.awaited = awaited);
+                    Some((Self::loop_threads_locked(&state, id), work))
+                })
+                .collect()
+        };
+        if changed.is_empty() {
+            return;
+        }
+        // A mark whose write fails is lost with this runtime at most.
+        let _ = self.flush().await;
+        for (threads, work) in changed.iter().filter(|(_, work)| work.awaited) {
+            self.book.tell(threads, work, None);
+        }
     }
 
     async fn bind_worker_session(&self, task_id: &str, worker_session_id: &str, owns_worker_session: bool) {
@@ -1101,6 +1163,14 @@ impl WorkProvenance for WorkProvenanceStore {
             .collect()
     }
 
+    fn succeeded_at(&self, runtime_id: &str, since_ms: u64) -> Option<u64> {
+        if runtime_id == self.runtime_id {
+            return None;
+        }
+        let state = lock(&self.state);
+        state.began.iter().filter(|(id, at)| &***id != runtime_id && **at > since_ms).map(|(_, at)| *at).min()
+    }
+
     fn released_at(&self, task_id: &str) -> Option<u64> {
         let state = lock(&self.state);
         match state.records.get(task_id) {
@@ -1221,6 +1291,7 @@ mod tests {
             owns_worker_session: true,
             promoted: false,
             has_survivors: false,
+            awaited: false,
             host_pid: 0,
             runtime_id: String::new(),
             state: WorkState::Admitted,
@@ -1368,7 +1439,9 @@ mod tests {
         let store = WorkProvenanceStore::in_memory();
         let told = Arc::new(Mutex::new(Vec::new()));
         let tell = told.clone();
-        store.on_release(Arc::new(move |threads: &[String], at: u64| tell.lock().unwrap().push((threads.to_vec(), at))));
+        store.on_release(Arc::new(move |threads: &[String], _: &LaunchProvenance, at: Option<u64>| {
+            tell.lock().unwrap().push((threads.to_vec(), at.expect("an end is dated")));
+        }));
         let silent = store.admit(record("silent", "lead", Some("turn-1"), None)).await.unwrap();
         let reported = store.admit(record("reported", "lead", Some("turn-1"), None)).await.unwrap();
         let child = store.admit(record("child", "worker-1", Some("w1-turn-1"), Some("reported"))).await.unwrap();
@@ -1406,6 +1479,31 @@ mod tests {
         assert_eq!(held(), [(true, false, true)], "the report is had: only the survivors hold it");
         drop(run);
         assert!(held().is_empty());
+    }
+
+    /// A command waiting for capacity keeps the mark when it is admitted again as it starts. One that ended takes it while its
+    /// report is on its way, and none once nothing of it is.
+    #[tokio::test]
+    async fn a_mark_outlives_the_wait_for_capacity_and_is_only_for_commands_with_a_report_to_come() {
+        let store = WorkProvenanceStore::in_memory();
+        let shell = |id: &str| {
+            let mut shell = record(id, "lead", Some("turn-1"), None);
+            shell.kind = WorkKind::ShellJob;
+            shell
+        };
+        let _waiting = store.admit(shell("waiting")).await.unwrap();
+        for id in ["ended", "reporting"] {
+            admitted(&store, shell(id)).await;
+            store.mark_settled(id, WorkState::Completed, 200).await;
+        }
+        let report = store.hold("reporting");
+        store.set_awaited(&["waiting".into(), "ended".into(), "reporting".into(), "unknown".into()], true).await;
+        let _started = store.admit(shell("waiting")).await.unwrap();
+        assert_eq!(["waiting", "ended", "reporting"].map(|id| store.get(id).unwrap().awaited), [true, false, true]);
+        let holds = |id: &str| store.holding("lead").iter().any(|held| held.work.task_id == id && held.holds_loops());
+        assert!(holds("reporting"));
+        drop(report);
+        assert!(!holds("reporting"));
     }
 
     /// What an earlier runtime left that may still run holds its loops after the restart until what adopts it here decides: its

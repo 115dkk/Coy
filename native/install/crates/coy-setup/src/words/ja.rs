@@ -2,11 +2,11 @@ use super::Words;
 
 pub const WORDS: Words = Words {
     tag: "ja",
-    kind: "AI コーディングエージェント",
+    kind: "AI を使うためのツール",
 
     install_title: "Coy のインストール",
     remove_title: "Coy の削除",
-    welcome: "AI コーディングエージェント Coy をインストールします。",
+    welcome: "AI を使うためのツール Coy をインストールします。",
     for_me: "自分だけが使う",
     for_all: "このコンピューターのすべてのアカウント",
     no_rights_needed: "インストールと更新に管理者の権限は必要ありません。",

@@ -48,6 +48,7 @@ import dev.dkk115.coy.core.RowEdit
 import dev.dkk115.coy.core.RowItem
 import dev.dkk115.coy.core.Run
 import dev.dkk115.coy.core.RunState
+import dev.dkk115.coy.core.Sender
 import dev.dkk115.coy.core.SessionEdit
 import dev.dkk115.coy.core.SessionItem
 import dev.dkk115.coy.core.SideAnswerer
@@ -582,8 +583,8 @@ class Shown(internal val korean: Boolean) {
 
     fun homeNow() = homeOf(cores.computers.value, cores.fates.value, emptyList())
 
-    private fun person(id: String, text: String, vararg attached: String) =
-        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }, true, emptyList()))
+    private fun person(id: String, text: String, vararg attached: String, from: Sender? = null) =
+        RowItem(id, NOW - 6 * MINUTE, RowContent.Person(text, listOf("n$id"), attached.map { Attachment(it, "", null) }, true, emptyList(), from))
 
     private fun reply(id: String, text: String) = RowItem(id, NOW - 2 * MINUTE, RowContent.Reply(text))
 
@@ -703,6 +704,25 @@ class Shown(internal val korean: Boolean) {
     }
 
     private val two get() = sent("s1", sentFile(build, "f2", size = 48_200_000), sentFile(film, "f1", size = 1_240_000_000))
+
+    /** An automation ran twice, and an agent of another conversation has written. */
+    fun talkSenders(): Talk {
+        online()
+        val watch = say("새 이슈를 살펴보고 급한 것만 알려 주세요.", "Sieh die neuen Issues durch und melde nur dringende.")
+        val asked = say("릴리스 노트 초안을 검토해 주세요. 파일은 docs/notes.md입니다.", "Prüfe bitte den Entwurf der Versionshinweise in docs/notes.md.")
+        val title = say("릴리스 노트 자동 생성", "Versionshinweise automatisch erzeugen")
+        val rows =
+            listOf(
+                person("u1", watch, from = Sender.Automation),
+                RowItem("a1", NOW, RowContent.NothingNew),
+                end("e1", ms = 9_000),
+                person("u2", asked, from = Sender.Session("notes", title)),
+                reply("a2", say("검토했습니다. 고칠 곳은 없습니다.", "Geprüft. Es gibt nichts zu ändern.")),
+                end("e2"),
+                person("u3", asked, from = Sender.Session("other", null)),
+            )
+        return talk(rows, state(working = false))
+    }
 
     /** One is there, and the other on its way. */
     fun sentMoving() = talkSent(

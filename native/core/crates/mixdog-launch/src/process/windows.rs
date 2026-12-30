@@ -3,6 +3,8 @@
 
 use std::io;
 use std::net::Ipv4Addr;
+use std::net::Ipv6Addr;
+use std::net::SocketAddr;
 use std::net::SocketAddrV4;
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::io::FromRawHandle;
@@ -22,12 +24,16 @@ use windows_sys::Win32::Foundation::STILL_ACTIVE;
 use windows_sys::Win32::Foundation::UNICODE_STRING;
 use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
 use windows_sys::Win32::NetworkManagement::IpHelper::GetExtendedTcpTable;
+use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCP_STATE_LISTEN;
+use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCP6TABLE_OWNER_PID;
 use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCPROW_OWNER_PID;
 use windows_sys::Win32::NetworkManagement::IpHelper::MIB_TCPTABLE_OWNER_PID;
 use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_CLASS;
+use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_ALL;
 use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_CONNECTIONS;
 use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_LISTENER;
 use windows_sys::Win32::Networking::WinSock::AF_INET;
+use windows_sys::Win32::Networking::WinSock::AF_INET6;
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 use windows_sys::Win32::System::Threading::GetExitCodeProcess;
@@ -40,8 +46,10 @@ use windows_sys::Win32::System::Threading::PROCESS_SYNCHRONIZE;
 use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
+use super::Holders;
 use super::ProcessIdentity;
 use super::ProcessInfo;
+use super::TcpRow;
 
 /// 100 ns intervals between 1601-01-01 and 1970-01-01.
 const UNIX_EPOCH_FILETIME: u64 = 116_444_736_000_000_000;
@@ -92,6 +100,11 @@ fn is_ending(pid: u32) -> bool {
 }
 
 pub fn start_ms(handle: &OwnedHandle) -> io::Result<u64> {
+    Ok(created(handle)?.saturating_sub(UNIX_EPOCH_FILETIME) / 10_000)
+}
+
+/// When the process of `handle` was made, as the system noted it then.
+fn created(handle: &OwnedHandle) -> io::Result<u64> {
     let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
     let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
     // SAFETY: valid handle and out-pointers.
@@ -99,8 +112,54 @@ pub fn start_ms(handle: &OwnedHandle) -> io::Result<u64> {
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-    Ok(ticks.saturating_sub(UNIX_EPOCH_FILETIME) / 10_000)
+    Ok((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQuerySystemInformation(class: i32, information: *mut std::ffi::c_void, length: u32, needed: *mut u32) -> i32;
+}
+
+/// [`created`] of a process this user may not open, from the list of all of them.
+fn created_as_listed(pid: u32) -> io::Result<Option<u64>> {
+    const SYSTEM_PROCESS_INFORMATION: i32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
+    // Where an entry (`SYSTEM_PROCESS_INFORMATION`) has its creation time and its id, in 64-bit words; the first word's low half is
+    // how many bytes on the next entry begins.
+    const CREATED: usize = 4;
+    const ID: usize = 10;
+    let mut list = vec![0u64; 64 * 1024];
+    loop {
+        let mut needed = 0u32;
+        // SAFETY: the buffer is the size given in bytes, aligned as its entries are.
+        let status = unsafe { NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, list.as_mut_ptr().cast(), (list.len() * 8) as u32, &mut needed) };
+        match status {
+            // Room for the ones that start in between.
+            STATUS_INFO_LENGTH_MISMATCH => list = vec![0u64; (needed as usize / 8).max(list.len()) + 8 * 1024],
+            0.. => break,
+            _ => return Err(io::Error::other(format!("the list of processes: NTSTATUS {status:#x}"))),
+        }
+    }
+    let mut at = 0;
+    loop {
+        if list[at + ID] == u64::from(pid) {
+            return Ok(Some(list[at + CREATED]));
+        }
+        match list[at] as u32 {
+            0 => return Ok(None),
+            next => at += next as usize / 8,
+        }
+    }
+}
+
+/// The creation time: a clock set later leaves it.
+pub(super) fn start_mark(pid: u32) -> io::Result<Option<String>> {
+    let created = match open(pid, 0)? {
+        Opened::Running(handle) => Some(created(&handle)?),
+        Opened::Denied => created_as_listed(pid)?,
+        Opened::Gone => None,
+    };
+    Ok(created.map(|created| created.to_string()))
 }
 
 fn image(handle: &OwnedHandle) -> Option<PathBuf> {
@@ -158,13 +217,13 @@ pub(super) fn query(pid: u32) -> io::Result<Option<ProcessInfo>> {
     })
 }
 
-/// The IPv4 TCP table of `class`, each socket with the pid that owns it.
-fn tcp_rows(class: TCP_TABLE_CLASS) -> io::Result<Vec<MIB_TCPROW_OWNER_PID>> {
+/// The TCP table of `family` and `class`, as the system fills it in.
+fn tcp_table(family: u16, class: TCP_TABLE_CLASS) -> io::Result<Vec<u32>> {
     let mut buffer = vec![0u32; 1024];
     loop {
         let mut size = (buffer.len() * 4) as u32;
         // SAFETY: the buffer is `size` bytes, 4-byte aligned.
-        let rc = unsafe { GetExtendedTcpTable(buffer.as_mut_ptr().cast(), &mut size, 0, u32::from(AF_INET), class, 0) };
+        let rc = unsafe { GetExtendedTcpTable(buffer.as_mut_ptr().cast(), &mut size, 0, u32::from(family), class, 0) };
         if rc == ERROR_INSUFFICIENT_BUFFER {
             buffer = vec![0u32; (size as usize).div_ceil(4)];
             continue;
@@ -172,14 +231,49 @@ fn tcp_rows(class: TCP_TABLE_CLASS) -> io::Result<Vec<MIB_TCPROW_OWNER_PID>> {
         if rc != NO_ERROR {
             return Err(io::Error::from_raw_os_error(rc as i32));
         }
-        // SAFETY: on success the buffer holds a MIB_TCPTABLE_OWNER_PID with
-        // `dwNumEntries` rows.
-        let rows = unsafe {
-            let table = &*(buffer.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
-            std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize)
-        };
-        return Ok(rows.to_vec());
+        return Ok(buffer);
     }
+}
+
+/// The IPv4 TCP table of `class`, each socket with the pid that owns it.
+fn tcp_rows(class: TCP_TABLE_CLASS) -> io::Result<Vec<MIB_TCPROW_OWNER_PID>> {
+    let buffer = tcp_table(AF_INET, class)?;
+    // SAFETY: the buffer holds a MIB_TCPTABLE_OWNER_PID with `dwNumEntries` rows.
+    let rows = unsafe {
+        let table = &*(buffer.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+        std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize)
+    };
+    Ok(rows.to_vec())
+}
+
+/// Every TCP socket of both families with the pid that owns it: none once its process has let go of it.
+fn tcp_sockets() -> io::Result<Vec<TcpRow<u32>>> {
+    let owner = |pid: u32| (pid != 0).then_some(pid);
+    let mut sockets: Vec<TcpRow<u32>> = tcp_rows(TCP_TABLE_OWNER_PID_ALL)?
+        .iter()
+        .map(|row| TcpRow {
+            local: endpoint(row.dwLocalAddr, row.dwLocalPort).into(),
+            remote: (row.dwState != MIB_TCP_STATE_LISTEN as u32).then(|| endpoint(row.dwRemoteAddr, row.dwRemotePort).into()),
+            owner: owner(row.dwOwningPid),
+        })
+        .collect();
+    let buffer = tcp_table(AF_INET6, TCP_TABLE_OWNER_PID_ALL)?;
+    // SAFETY: the buffer holds a MIB_TCP6TABLE_OWNER_PID with `dwNumEntries` rows.
+    let rows = unsafe {
+        let table = &*(buffer.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
+        std::slice::from_raw_parts(table.table.as_ptr(), table.dwNumEntries as usize)
+    };
+    let end = |addr: [u8; 16], port: u32| SocketAddr::from((Ipv6Addr::from(addr), u16::from_be(port as u16)));
+    sockets.extend(rows.iter().map(|row| TcpRow {
+        local: end(row.ucLocalAddr, row.dwLocalPort),
+        remote: (row.dwState != MIB_TCP_STATE_LISTEN as u32).then(|| end(row.ucRemoteAddr, row.dwRemotePort)),
+        owner: owner(row.dwOwningPid),
+    }));
+    Ok(sockets)
+}
+
+pub(super) fn holders(theirs: SocketAddr, ours: SocketAddr, _likely: Option<u32>) -> io::Result<Holders> {
+    super::holding(&tcp_sockets()?, theirs, ours, |pids| Ok(pids.iter().map(|pid| (*pid, *pid)).collect()))
 }
 
 fn endpoint(addr: u32, port: u32) -> SocketAddrV4 {

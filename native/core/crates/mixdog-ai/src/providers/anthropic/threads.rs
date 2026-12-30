@@ -33,6 +33,9 @@ use futures::future::select;
 use mixdog_protocol::ProviderId;
 use mixdog_rt::TaskClass;
 use regex::Regex;
+use serde::Serialize;
+use serde::Serializer;
+use serde::ser::SerializeMap;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
@@ -42,6 +45,8 @@ use sha2::Sha256;
 use super::decoder::AnthropicDecoder;
 use super::decoder::ReceiptSnapshot;
 use super::decoder::Shared as SharedDecoder;
+use crate::sha_feed::ShaFeed;
+use crate::sha_feed::hex;
 use crate::transport::http::BodyStream;
 
 pub const MESSAGE_THREADS_BETA: &str = "message-threads-2026-08-12";
@@ -69,7 +74,7 @@ static EXPLICIT_THREAD_REJECTION: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn sha(text: &str) -> String {
-    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    hex(&Sha256::digest(text.as_bytes()))
 }
 
 /// `threadsSupportModel`: the models the feature documents, as family floors (`claude_floors::MESSAGE_THREADS`).
@@ -86,66 +91,74 @@ pub fn account_key(provider: &str, parts: &[&str]) -> String {
 
 // What the server holds, as digests
 
-fn without_block_marker(block: &Value) -> Value {
-    match block {
-        Value::Object(map) if map.contains_key("cache_control") => {
-            let mut bare = map.clone();
-            bare.shift_remove("cache_control");
-            Value::Object(bare)
+/// One wire message as the server stores it, minus breakpoints: written from the message as it stands (the whole conversation is
+/// hashed for every send).
+struct StoredForm<'a>(&'a Value);
+
+impl Serialize for StoredForm<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = serializer.serialize_map(None)?;
+        for (key, value) in self.0.as_object().into_iter().flatten() {
+            if key == "content" {
+                out.serialize_entry(key, &BareContent(value))?;
+            } else {
+                out.serialize_entry(key, value)?;
+            }
         }
-        other => other.clone(),
+        out.end()
     }
 }
 
 /// A message's content blocks without their breakpoints. A breakpoint is the `cache_control` property of a
 /// content block itself, or of a block inside a `tool_result`'s content list; everything else is kept byte for
 /// byte. A string content is one text block on the wire, so both compare equal.
-fn blocks_without_breakpoints(content: &Value) -> Value {
-    let blocks = match content {
-        Value::String(text) if !text.is_empty() => json!([{ "type": "text", "text": text }]),
-        other => other.clone(),
-    };
-    let Value::Array(items) = blocks else { return blocks };
-    Value::Array(
-        items
-            .iter()
-            .map(|block| {
-                let mut bare = without_block_marker(block);
-                if bare["type"] == "tool_result"
-                    && let Some(Value::Array(inner)) = bare.get("content").cloned()
-                {
-                    bare["content"] = Value::Array(inner.iter().map(without_block_marker).collect());
-                }
-                bare
-            })
-            .collect(),
-    )
-}
+struct BareContent<'a>(&'a Value);
 
-/// One wire message as the server stores it, minus breakpoints.
-fn message_key(message: &Value) -> String {
-    let mut keyed = message.as_object().cloned().unwrap_or_default();
-    if let Some(content) = message.get("content") {
-        keyed.insert("content".into(), blocks_without_breakpoints(content));
+impl Serialize for BareContent<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::String(text) if !text.is_empty() => serializer.collect_seq([TextBlock { kind: "text", text }]),
+            Value::Array(blocks) => serializer.collect_seq(blocks.iter().map(|block| BareBlock { block, nested: false })),
+            other => other.serialize(serializer),
+        }
     }
-    Value::Object(keyed).to_string()
 }
 
-fn update_prefix_hash(hash: &mut Sha256, messages: &[Value]) {
+#[derive(Serialize)]
+struct TextBlock<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: &'a str,
+}
+
+struct BareBlock<'a> {
+    block: &'a Value,
+    /// A block of a `tool_result`'s own content list.
+    nested: bool,
+}
+
+impl Serialize for BareBlock<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Value::Object(map) = self.block else { return self.block.serialize(serializer) };
+        let holds_blocks = !self.nested && map.get("type").and_then(Value::as_str) == Some("tool_result");
+        let mut out = serializer.serialize_map(None)?;
+        for (key, value) in map.iter().filter(|(key, _)| *key != "cache_control") {
+            match value {
+                Value::Array(inner) if holds_blocks && key == "content" => {
+                    out.serialize_entry(key, &inner.iter().map(|block| BareBlock { block, nested: true }).collect::<Vec<_>>())?;
+                }
+                other => out.serialize_entry(key, other)?,
+            }
+        }
+        out.end()
+    }
+}
+
+fn update_prefix_hash(hash: &mut ShaFeed, messages: &[Value]) {
     for message in messages {
-        hash.update(message_key(message).as_bytes());
+        hash.json(&StoredForm(message));
         hash.update(b"\n");
     }
-}
-
-fn finish_hex(hash: Sha256) -> String {
-    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
-}
-
-fn prefix_hash(messages: &[Value], count: usize) -> String {
-    let mut hash = Sha256::new();
-    update_prefix_hash(&mut hash, &messages[..count]);
-    finish_hex(hash)
 }
 
 /// A streamed `tool_use` names its caller; `{type: "direct"}` is what a request block without one means, so it
@@ -164,8 +177,8 @@ fn request_form(block: &Value) -> Value {
 /// streamed response and the transcript's lowered copy of it digest equal only when the next request would
 /// replay exactly what the API stored.
 pub fn response_digest(content: &Value) -> String {
-    match blocks_without_breakpoints(content) {
-        Value::Array(blocks) => sha(&mixdog_js::json_stringify_sorted(&Value::Array(blocks.iter().map(request_form).collect()))),
+    match serde_json::to_value(BareContent(content)) {
+        Ok(Value::Array(blocks)) => sha(&mixdog_js::json_stringify_sorted(&Value::Array(blocks.iter().map(request_form).collect()))),
         _ => String::new(),
     }
 }
@@ -307,8 +320,24 @@ pub struct PlanInput<'a> {
 
 /// Hash of every create-only and fixed field, the beta set and the per-layer cache TTLs.
 fn fingerprint(body: &Value, betas: &[String], cache_ttls: &str) -> String {
-    let field = |name: &str| body.get(name).cloned().unwrap_or(Value::Null);
-    let mcp = match body.get("mcp_servers") {
+    #[derive(Serialize)]
+    struct Fixed<'a> {
+        model: Option<&'a Value>,
+        system: Option<&'a Value>,
+        tools: Option<&'a Value>,
+        tool_choice: Option<&'a Value>,
+        thinking: Option<&'a Value>,
+        mcp_servers: Value,
+        context_management: Option<&'a Value>,
+        output_config: Option<&'a Value>,
+        container_skills: Option<&'a Value>,
+        cache_control: Option<&'a Value>,
+        fallbacks: bool,
+        betas: Vec<&'a str>,
+        #[serde(rename = "cacheTtls")]
+        cache_ttls: &'a str,
+    }
+    let mcp_servers = match body.get("mcp_servers") {
         Some(Value::Array(servers)) => Value::Array(
             servers
                 .iter()
@@ -328,27 +357,28 @@ fn fingerprint(body: &Value, betas: &[String], cache_ttls: &str) -> String {
     let mut names: Vec<&str> = betas.iter().map(String::as_str).collect();
     names.sort_unstable();
     names.dedup();
-    sha(&json!({
-        "model": field("model"),
-        "system": field("system"),
-        "tools": field("tools"),
-        "tool_choice": field("tool_choice"),
-        "thinking": field("thinking"),
-        "mcp_servers": mcp,
-        "context_management": field("context_management"),
-        "output_config": field("output_config"),
-        "container_skills": body.get("container").and_then(|c| c.get("skills")).cloned().unwrap_or(Value::Null),
-        "cache_control": field("cache_control"),
-        "fallbacks": body.get("fallbacks").is_some(),
-        "betas": names,
-        "cacheTtls": cache_ttls,
-    })
-    .to_string())
+    let mut hash = ShaFeed::default();
+    hash.json(&Fixed {
+        model: body.get("model"),
+        system: body.get("system"),
+        tools: body.get("tools"),
+        tool_choice: body.get("tool_choice"),
+        thinking: body.get("thinking"),
+        mcp_servers,
+        context_management: body.get("context_management"),
+        output_config: body.get("output_config"),
+        container_skills: body.get("container").and_then(|c| c.get("skills")),
+        cache_control: body.get("cache_control"),
+        fallbacks: body.get("fallbacks").is_some(),
+        betas: names,
+        cache_ttls,
+    });
+    hex(&hash.finish())
 }
 
 /// Why a continue is not possible for `messages` (`None` when it is), along with the in-progress SHA-256
 /// state over `messages[..n]` when computed so the caller can extend it instead of rehashing the prefix.
-fn continue_blocker(state: Option<&State>, account: &str, fingerprint: &str, messages: &[Value], now: u64) -> (Option<&'static str>, Option<(usize, Sha256)>) {
+fn continue_blocker(state: Option<&State>, account: &str, fingerprint: &str, messages: &[Value], now: u64) -> (Option<&'static str>, Option<(usize, ShaFeed)>) {
     let Some(state) = state.filter(|s| !s.response_id.is_empty()) else { return (Some("no-thread"), None) };
     if state.account != account {
         return (Some("account"), None);
@@ -363,9 +393,9 @@ fn continue_blocker(state: Option<&State>, account: &str, fingerprint: &str, mes
     if messages.len() <= n {
         return (Some("prefix"), None);
     }
-    let mut hash = Sha256::new();
+    let mut hash = ShaFeed::default();
     update_prefix_hash(&mut hash, &messages[..n]);
-    if finish_hex(hash.clone()) != state.prefix_hash {
+    if hex(&hash.digest()) != state.prefix_hash {
         return (Some("prefix"), Some((n, hash)));
     }
     let stored = &messages[n];
@@ -535,13 +565,9 @@ impl Threads {
             return Plan::unthreaded(input.betas);
         }
         let prefix_count = messages.len();
-        let full_prefix_hash = match prefix_state {
-            Some((hashed, mut hash)) => {
-                update_prefix_hash(&mut hash, &messages[hashed..]);
-                finish_hex(hash)
-            }
-            None => prefix_hash(messages, prefix_count),
-        };
+        let (hashed, mut hash) = prefix_state.unwrap_or_default();
+        update_prefix_hash(&mut hash, &messages[hashed..]);
+        let full_prefix_hash = hex(&hash.finish());
 
         between_phases();
 

@@ -529,9 +529,11 @@ message, or the data of one binary relay frame (never marked `droppable`).
     small record (a streaming delta, a call, a cancel) sealed during a large
     reply or a media stream waits for the bulk sealed ahead of it. On a direct
     carrier bulk is admitted only while the app channel holds at most what the
-    path drains in two round trips (`path::PathDrain`: the highest rate the
-    phone acknowledged over the last 5 s times the shortest smoothed round trip
-    of the last 10 s, at least 64 KiB), which the carrier measures, reports as
+    path holds 1.75 times over (`path::PathDrain`: the delivery rate the
+    association measured times its shortest round trip,
+    `native/core/vendor/rtc-sctp/MIXDOG.md`, at least 64 KiB; two round trips
+    of what the phone acknowledged under upstream's congestion control, which
+    measures no rate), which the carrier reads, reports as
     `Window` from its open on, and sets as the app channel's
     `bufferedAmountLowThreshold`; on the relay it is `BUFFER_LOW_BYTES`. What
     the app channel holds counts its `bufferedAmount` and what its writer still
@@ -790,7 +792,8 @@ of them, charged 8 MiB, however small they really are.
 - Droppable traffic is coalesced or dropped before sealing, when `canAdmit()`
   is false.
 - The PC's notice of a reply the relay refused as too large
-  (`relayPayloadRejected`, from a `frame-too-large` naming the phone) is not
+  (`relayPayloadRejected`, from a `frame-too-large` naming the phone; phones
+  after 1.5.10 pass over it, and it goes when no older one connects) is not
   droppable, and is outstanding one at a time per session: the next is told
   only once the one before it has entered the stream, and a refusal named
   meanwhile is not told again (`Wait::Notice`, `access/runtime.rs`). On the
@@ -1004,12 +1007,66 @@ of them, charged 8 MiB, however small they really are.
 - On a session with binary records a `chunk` travels as a media record
   (`0x03 | u8 id length | id | frame`, §3): the frame's own bytes, never
   base64, never deflated. The page's media client hands them to the worker
-  unchanged (`receiveFrame`); `public/sw-media.js` already takes frames as
-  bytes and needs no change.
+  unchanged (`receiveFrame`); `public/sw-media.js` takes frames as bytes.
 - These semantics are unchanged: the 64 KiB segment grid, the 1 MiB and 8 MiB
   windows, the authenticated `version`, and the lease and device checks.
 - The session is the stream's own, so a request has no `sid`.
 - At most 32 streams run concurrently.
+
+What the worker (`public/sw-media.js`) does with the windows, on both lanes:
+
+- It asks for the next window while 512 KiB of the open one are still to come,
+  so a stream waits no round trip between two.
+- A stream cut off (the direct path changed to the relay or back) is asked for
+  again from its last byte, four times over some five seconds.
+- A direct window silent for 10 s has the page that carries it asked
+  (`probe`) whether it still does. The page answers `alive` itself, however
+  slow the link is; without an answer in 5 s the page is gone, and the file
+  goes on over the relay.
+- A request whose URL names a version (`fv`) is answered by that version or
+  with 412.
+- It keeps what it streamed on the phone, in blocks of 256 KiB under the
+  version the host names (`mediaVersion`, in the page's URL as `fv`, which the
+  worker does not pass on). A block that is kept does not cross again, for a
+  second opening, a seek back or a download of the same file. The files used
+  longest ago go as each block past 512 MiB is stored. They are sealed with a key derived from the
+  phone app's key store and the pairing (`heldMediaKey`), so a browser without
+  that store keeps nothing, and they go with the PC (`clearHeldMedia`).
+- At most 4 MiB of blocks wait to be stored, over all streams: one that comes
+  while the phone's storage is that far behind is shown and not kept.
+
+### Files in the panel and in previews
+
+- **Pictures.** The page asks what the file is (`paneFile`,
+  `projectFs/previewFile`) with `fit: {width, height, known?}`, the pixels of
+  its screen. The host answers with the picture made for that box (WebP, or the
+  file's own bytes up to 128 KiB) and the original's size, all in one round
+  trip; for the version the page holds (`known`) it answers without the
+  picture. The original crosses once the picture is drawn larger than the copy
+  is, or is saved. An older host ignores `fit`: its pictures come as before.
+- **Sound and video of a page.** The frame of a page can use neither the lane
+  nor the worker, so its player gets a `MediaSource` the app feeds piece by
+  piece (`remote-media-stream.ts`), an MP4 or QuickTime file by its own index
+  (`mp4-fragments.ts`), one cut without encoding it again included. iPhones
+  have `ManagedMediaSource` for it. It is read two seconds ahead before it
+  plays and 30 seconds ahead while it does. What no player takes in pieces (a
+  WAV, a track that starts late, a browser with neither source) is read whole.
+- **What a page holds.** The built page holds its text, its fonts and pictures
+  up to 16 KiB: only these count against the 64 MiB it may be. Any other
+  picture, one of a stylesheet or a poster too, and every sound and video is
+  asked for once the page is shown. Pictures past the first 16 MiB of a page
+  are read once they are within a screen of what is shown or a script of the
+  page asks for them, and stay. A page's file may be 256 MiB for a phone that
+  says it takes that (`large`), 64 MiB for one of 1.5.10 or before.
+- **Large files.** A file over 8 MiB that a page asks for, or a picture or
+  sound that large inside it, comes in pieces of 4 MiB, each once the page
+  takes it, all of one version. A file over 64 MiB
+  the lane does not serve is read in pieces the browser may put on its disk.
+- **One version.** What an answer tells of a file, its bytes and its lease are
+  of one version: a file that changes meanwhile has the answer made anew,
+  three times at most, then refused as changed.
+- **Saving a pane's file** goes the way of any other download: progress, stop,
+  going on after a lost connection.
 
 ## 4. Bounds and payload parity
 
@@ -1458,7 +1515,12 @@ Log lines (prefix `[mixdog-remote-transport]`):
   `path=relay reason=…` on every promotion and demotion; `carrying path=direct`
   once, at the first application record written to a direct carrier;
   `ended … tx= rx= direct-tx= direct-rx=` when the session ends (the direct
-  share is what really moved on the direct path). The daemon has no
+  share is what really moved on the direct path); `direct-closed …` when a
+  direct carrier ends, whose `sctp=` field tells how fast its association
+  sent: `cc:` the congestion control, `delivered:` payload bytes the phone
+  acknowledged, `rate:` the measured delivery rate in bytes/s, `busy-ms:` how
+  long anything was in flight and `dry-ms:` how much of that nothing waited to
+  be sent although more could have left. The daemon has no
   diagnostics file, so these lines also reach the app as the
   `remote-transport-log` desktop event and are written to
   `%APPDATA%\mixdog-desktop\logs\desktop-diagnostics.jsonl` as
@@ -1602,7 +1664,7 @@ drop the `REMOTE_TRANSPORT_` prefix (`apps/desktop/src/shared/remote-transport.t
 | `MAX_MEDIA_STREAMS`                                        | 32                                                                                                                                 | (b) `MAX_MEDIA_STREAMS` `relay-media-proxy.mjs:24`                                                                                                                                                                                                        | Concurrent media streams                                                                                                 |
 | `BUFFER_LOW_BYTES`                                         | 1 MiB                                                                                                                              | (b) `SKIP_PUSH_BUFFER_BYTES` `relay-transport.mjs:194` (where the relay sheds low-priority frames)                                                                                                                                                        | `bufferedAmountLowThreshold`; bulk gate                                                                                  |
 | `BUFFER_HIGH_BYTES`                                        | 8 MiB                                                                                                                              | (b) per-leg queue `relay-transport.mjs:198-199`                                                                                                                                                                                                           | Stop writing; pause readers                                                                                              |
-| `MAX_APPLICATION_MESSAGE_BYTES`                            | 64 MiB                                                                                                                             | (b) `MAX_FRAME_BYTES` `relay-transport.mjs:13` (`RELAY_DEFAULT_MAX_FRAME_BYTES`, `shared/remote-payload-limit.ts:140`)                                                                                                                                    | Message cap, both directions                                                                                             |
+| `MAX_APPLICATION_MESSAGE_BYTES`                            | 64 MiB                                                                                                                             | (b) `MAX_FRAME_BYTES` `relay-transport.mjs:13`                                                                                                                                                                                                            | Message cap, both directions                                                                                             |
 | `FRAGMENT_BYTES` / `MAX_FRAGMENTS`                         | 786 348 / 86                                                                                                                       | derived: largest multiple of 3 whose base64url plus the largest envelope fits one record                                                                                                                                                                  | Fragmentation                                                                                                            |
 | `PART_BYTES` / `MAX_PARTS` / `LARGE_OUTSTANDING_BYTES`     | 262 144 / 256 / 4 MiB                                                                                                              | Mixdog choice: a part small enough that an overtaking message waits for at most one part's seal; half the window kept free for the messages that overtake                                                                                                 | Binary records (§3)                                                                                                      |
 | `ASSEMBLY_POOL_BYTES`                                      | 72 MiB                                                                                                                             | (b) 64 MiB frame `relay-transport.mjs:13` + 8 MiB queue `:198-199`                                                                                                                                                                                        | Large-message assembly of the PC's replies; the PC takes none of a phone's (`AssemblyPool::for_phones`)                  |

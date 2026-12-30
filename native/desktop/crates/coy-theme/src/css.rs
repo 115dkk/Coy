@@ -2,10 +2,10 @@
 //! reader for the custom properties they declare on the root, and an evaluator that gives each its final value the way
 //! Chromium computes it.
 //!
-//! Only two selectors declare tokens: `:root` (the dark default, also in the selector list it shares with the chat
-//! scope) and `:root[data-mixdog-theme="light"]`, which overrides it in light. Component rules, media queries,
-//! pseudo-elements and the ligature switch are not tokens and are skipped. A theme's declarations sit on more specific
-//! root selectors and override both.
+//! Three selectors declare tokens: `:root` (the dark default, also in the selector list it shares with the chat
+//! scope), `:root[data-mixdog-theme="light"]`, which overrides it in light, and the same for the built-in look alone.
+//! Component rules, media queries, pseudo-elements and the ligature switch are not tokens and are skipped. A theme's
+//! declarations sit on more specific root selectors and override both.
 //!
 //! A custom property's computed value is its declared text (trimmed) with every `var()` replaced by the referenced
 //! property's computed value, or by its fallback when that property is missing or invalid; a property in a reference
@@ -46,6 +46,8 @@ const UI_TOKENS_CSS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/.
 
 const ROOT: &str = ":root";
 const LIGHT: &str = ":root[data-mixdog-theme=\"light\"]";
+/// The built-in light look, without a theme or a skin.
+const OWN_LIGHT: &str = ":root[data-mixdog-theme=\"light\"]:not([data-mixdog-user-theme]):not([data-mixdog-skin])";
 
 /// The font size CSS starts from (`medium`), which `rem` and `em` on the root's own `font-size` resolve against.
 const INITIAL_FONT_SIZE: f64 = 16.0;
@@ -68,6 +70,8 @@ pub(crate) struct Rule {
 pub(crate) struct Sheet {
     root: Vec<Declaration>,
     light: Vec<Declaration>,
+    /// Those that a theme takes away.
+    pub own_light: Vec<Declaration>,
 }
 
 /// A theme's declaration, on its root selector: `specificity` orders the two Mixdog used (the base one, then the one
@@ -89,15 +93,19 @@ impl Sheet {
     pub fn read(sources: &[&str]) -> Sheet {
         let mut root = Vec::new();
         let mut light = Vec::new();
+        let mut own_light = Vec::new();
         for rule in sources.iter().flat_map(|source| rules(source)) {
             if rule.selectors.iter().any(|selector| selector == LIGHT) {
                 light.extend(rule.declarations.iter().cloned());
+            }
+            if rule.selectors.iter().any(|selector| selector == OWN_LIGHT) {
+                own_light.extend(rule.declarations.iter().cloned());
             }
             if rule.selectors.iter().any(|selector| selector == ROOT) {
                 root.extend(rule.declarations);
             }
         }
-        Sheet { root, light }
+        Sheet { root, light, own_light }
     }
 
     /// What the root declares in `mode` with `painted` on top: every custom property's declared text, and the root's
@@ -635,11 +643,13 @@ mod tests {
             .chat { --c: 3px; }
             @media (min-resolution: 1.5dppx) { :root { --a: 0.5px; } }
             :root[data-mixdog-theme='light'] { --a: 4px; }
+            :root[data-mixdog-theme="light"]:not([data-mixdog-user-theme]):not([data-mixdog-skin]) { --e: 6px; }
             :root::after { --d: 5px; }
         "#]);
         let names = |declarations: &[Declaration]| declarations.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&sheet.root), ["--a", "color", "--b"]);
         assert_eq!(names(&sheet.light), ["--a"]);
+        assert_eq!(names(&sheet.own_light), ["--e"]);
         let dark = sheet.cascade(Mode::Dark, &[]);
         let light = sheet.cascade(Mode::Light, &[]);
         assert_eq!(dark.custom.get("--a").map(String::as_str), Some("1px"));

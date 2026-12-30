@@ -500,6 +500,11 @@ pub fn initialize_supports_close(init_result: &Value) -> bool {
 /// The first `agy` that takes a video, as an embedded resource (its release notes). The protocol has no flag for video.
 const VIDEO_SINCE: &str = "1.5.27";
 
+/// Whether `agy` of this version forks a conversation after a message (its release notes). `initialize` does not tell.
+pub(super) fn forks_at_message(version: &str) -> bool {
+    is_semver(version) && compare_semver(version, "1.5.28").is_ge()
+}
+
 /// The audio and video the program takes in a prompt, by its ACP `initialize` result.
 pub fn initialize_media_wire(init_result: &Value) -> MediaWire {
     let takes = |kind: &str| init_result.pointer("/agentCapabilities/promptCapabilities").and_then(|caps| caps.get(kind)) == Some(&Value::Bool(true));
@@ -767,16 +772,59 @@ pub fn add_usage(a: &AcpUsage, b: &AcpUsage) -> AcpUsage {
 /// Parsed payload of an ACP `session/update` notification.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AcpNotification {
+    /// The id of the message the next chunk is of, which `session/fork` takes as a point.
+    Message(String),
     ThoughtChunk(String),
     TextChunk(String),
     ResourceChunk(Value),
     RestrictedTool(String),
-    ToolCall { tool_call_id: String, name: String, mcp_server: Option<String>, mcp_tool: Option<String>, raw_input: Value, status: Option<String> },
-    ToolCallUpdate { tool_call_id: String, status: Option<String>, content: Vec<Value>, raw_output: Option<Value> },
-    UsageUpdate { used: u64, size: u64, cost: Option<mixdog_core_api::domain::provider::UsdTicks> },
+    ToolCall {
+        tool_call_id: String,
+        name: String,
+        mcp_server: Option<String>,
+        mcp_tool: Option<String>,
+        raw_input: Value,
+        status: Option<String>,
+    },
+    ToolCallUpdate {
+        tool_call_id: String,
+        status: Option<String>,
+        content: Vec<Value>,
+        raw_output: Option<Value>,
+    },
+    UsageUpdate {
+        used: u64,
+        size: u64,
+        cost: Option<mixdog_core_api::domain::provider::UsdTicks>,
+    },
     TurnUsage,
     PromptSettled,
+    /// Something of a turn nothing here reads: what the user said, or a kind of a later version.
+    Turn,
+    /// Something of the session, or nothing at all.
     Other,
+}
+
+/// The message a replayed conversation ends with: none once anything else of a turn came after it, or a message without an id.
+#[derive(Default)]
+pub(super) struct ReplayedEnd {
+    message: Option<String>,
+    is_named: bool,
+}
+
+impl ReplayedEnd {
+    pub(super) fn see(&mut self, update: AcpNotification) {
+        match update {
+            AcpNotification::Message(id) => (self.message, self.is_named) = (Some(id), true),
+            AcpNotification::ThoughtChunk(_) | AcpNotification::TextChunk(_) | AcpNotification::ResourceChunk(_) if self.is_named => self.is_named = false,
+            AcpNotification::UsageUpdate { .. } | AcpNotification::TurnUsage | AcpNotification::PromptSettled | AcpNotification::Other => {}
+            _ => self.message = None,
+        }
+    }
+
+    pub(super) fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
 }
 
 /// Extracts `(mcp_server, mcp_tool)` from an ACP tool call or permission payload.
@@ -865,7 +913,8 @@ pub fn parse_session_update(params: &Value) -> Option<(String, AcpNotification)>
                 .and_then(mixdog_core_api::domain::provider::UsdTicks::from_usd);
             AcpNotification::UsageUpdate { used, size, cost }
         }
-        _ => AcpNotification::Other,
+        "available_commands_update" | "current_mode_update" | "config_option_update" | "session_info_update" => AcpNotification::Other,
+        _ => AcpNotification::Turn,
     };
 
     Some((session_id, parsed))
@@ -927,6 +976,11 @@ pub(super) fn dispatch_update(params: &Value, mut send: impl FnMut(AcpIncoming))
         && ["name", "tool", "title", "rawInput", "kind", "locations", "_meta"].iter().any(|k| update.get(*k).is_some())
     {
         emit(tool_header(update));
+    }
+    if matches!(update["sessionUpdate"].as_str(), Some("agent_message_chunk" | "agent_thought_chunk"))
+        && let Some(id) = update["messageId"].as_str().filter(|id| !id.is_empty())
+    {
+        emit(AcpNotification::Message(id.to_owned()));
     }
     let has_output = matches!(notification, AcpNotification::ToolCall { .. })
         && (update.get("rawOutput").is_some() || update.get("content").is_some() || update.get("status").is_some());
@@ -1480,8 +1534,19 @@ impl AcpClient {
     }
 
     /// Forks an existing ACP session via `session/fork` and returns the new `sessionId`.
-    pub async fn fork_session(&self, session_id: &str, cwd: &Path, mcp_servers: Vec<Value>, timeout: Duration) -> Result<String, AcpRpcError> {
-        let params = build_fork_session_params(session_id, cwd, mcp_servers);
+    pub async fn fork_session(&self, session_id: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+        self.fork(build_fork_session_params(session_id, cwd), timeout).await
+    }
+
+    /// Forks an existing ACP session after the turn of message `message`. A version before 1.5.28 ignores the message and forks at
+    /// the end: the caller asks the fork what it ends with.
+    pub async fn fork_session_at(&self, session_id: &str, message: &str, cwd: &Path, timeout: Duration) -> Result<String, AcpRpcError> {
+        let mut params = build_fork_session_params(session_id, cwd);
+        params["_meta"] = json!({ "jetbrains": { "air": { "fork": { "messageId": message } } } });
+        self.fork(params, timeout).await
+    }
+
+    async fn fork(&self, params: Value, timeout: Duration) -> Result<String, AcpRpcError> {
         let response = self.request_with_abandon("session/fork", params, timeout, true).await?;
         parse_fork_session_id(&response)
     }
@@ -1613,11 +1678,11 @@ fn build_new_session_params(cwd: &Path, mcp_servers: Vec<Value>, meta: Option<Va
     params
 }
 
-fn build_fork_session_params(session_id: &str, cwd: &Path, mcp_servers: Vec<Value>) -> Value {
+fn build_fork_session_params(session_id: &str, cwd: &Path) -> Value {
     json!({
         "sessionId": session_id,
         "cwd": cwd.to_string_lossy(),
-        "mcpServers": mcp_servers,
+        "mcpServers": [],
     })
 }
 
@@ -2179,13 +2244,15 @@ pub fn classify_acp_error(message: &str, rpc_code: Option<i64>) -> AcpSessionErr
         return AcpSessionError::Provider(err);
     }
 
-    if is_rate_limit_text(message) {
+    // The CLI hands on Google's message alone, so its wording has to tell a refused request from a limit.
+    if crate::providers::google::error::is_bare_refusal(message) {
         let mut err = ProviderError::new(ErrorKind::RateLimited, DeliveryState::Accepted);
-        err.status = Some(429);
-        err.code = Some("RESOURCE_EXHAUSTED".to_owned());
-        err.should_retry = Some(true);
-        err.message = safe_message;
+        crate::providers::google::error::reject_request(&mut err, &safe_message);
         return AcpSessionError::Provider(err);
+    }
+
+    if is_rate_limit_text(message) {
+        return AcpSessionError::Provider(rate_limited(message, safe_message));
     }
 
     if is_auth_error_text(message) {
@@ -2220,6 +2287,53 @@ pub fn classify_acp_error(message: &str, rpc_code: Option<i64>) -> AcpSessionErr
     AcpSessionError::Provider(err)
 }
 
+/// A rate limit that comes back when `text` says.
+fn rate_limited(text: &str, message: String) -> ProviderError {
+    let mut err = ProviderError::new(ErrorKind::RateLimited, DeliveryState::Accepted);
+    err.status = Some(429);
+    err.code = Some("RESOURCE_EXHAUSTED".to_owned());
+    err.retry_after = quota_reset_in(text);
+    err.should_retry = Some(true);
+    err.message = message;
+    err
+}
+
+/// [`classify_acp_error`] with the `data` of the RPC error: a limit its fields name decides over the message, and what
+/// is told is the message, or the words of a `data` that says more than an unknown one, never JSON.
+pub(super) fn classify_rpc_error(message: &str, rpc_code: Option<i64>, data: &serde_json::Value) -> AcpSessionError {
+    use crate::providers::google::error as google;
+    let told = match classify_acp_error(message, rpc_code) {
+        AcpSessionError::Provider(told) if !data.is_null() => told,
+        settled => return settled,
+    };
+    let text = data.as_str().map_or_else(|| data.to_string(), str::to_owned);
+    let AcpSessionError::Provider(beside) = classify_acp_error(&text, None) else {
+        return AcpSessionError::LostSession(sanitize_diagnostic(message));
+    };
+    let unknown = told.kind == ErrorKind::Unknown;
+    let words = sanitize_diagnostic(&google::data_words(data).filter(|_| unknown).unwrap_or_else(|| message.to_owned()));
+    let limited = told.kind == ErrorKind::RateLimited || (unknown && (beside.kind == ErrorKind::RateLimited || google::states_429(data)));
+    if limited && let Some(mut limit) = google::named_limit(data, SystemTime::now()) {
+        limit.retry_after = limit.retry_after.or(told.retry_after);
+        limit.message = words;
+        return AcpSessionError::Provider(limit);
+    }
+    let refused = google::is_rejected_request(&told);
+    let mut err = if (unknown || refused) && beside.kind != ErrorKind::Unknown {
+        beside
+    } else if refused && !google::is_bare_refusal(&format!("{message} {text}")) {
+        rate_limited(&text, String::new())
+    } else {
+        return AcpSessionError::Provider(told);
+    };
+    if google::is_rejected_request(&err) {
+        google::reject_request(&mut err, &words);
+    } else {
+        err.message = words;
+    }
+    AcpSessionError::Provider(err)
+}
+
 fn is_context_overflow_text(text: &str) -> bool {
     wording_kind(ErrorKind::Unknown, text) == ErrorKind::ContextOverflow || text.to_ascii_lowercase().contains("context_window_exceeded")
 }
@@ -2236,7 +2350,7 @@ fn is_plan_quota_text(text: &str) -> bool {
     RE_PLAN_QUOTA.is_match(&lower) || lower.contains("usage limit reached")
 }
 
-/// The countdown a plan-quota notice names: `Resets in 4h10m37s`, `Your limit will reset in 3 days`.
+/// The countdown a quota or rate-limit notice names: `Resets in 4h10m37s`, `Your limit will reset in 3 days`.
 fn quota_reset_in(text: &str) -> Option<Duration> {
     let lower = text.to_ascii_lowercase();
     let span = RE_RESET_IN.captures(&lower)?.get(1)?.as_str();
@@ -2840,6 +2954,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_comes_after_the_id_of_its_message() {
+        for (kind, id, told) in [
+            ("agent_message_chunk", json!("step-3"), true),
+            ("agent_thought_chunk", json!("step-3"), true),
+            ("agent_message_chunk", json!(null), false),
+            ("user_message_chunk", json!("step-2"), false),
+        ] {
+            let mut events = Vec::new();
+            dispatch_update(&json!({"sessionId":"s","update":{ "sessionUpdate":kind, "messageId":id, "content":{"type":"text","text":"x"} }}), |event| {
+                events.push(event)
+            });
+            let first = matches!(&events[0], AcpIncoming::Update { update: AcpNotification::Message(id), .. } if id == "step-3");
+            assert_eq!((events.len(), first), (1 + usize::from(told), told), "{kind} {id}");
+        }
+    }
+
+    #[test]
     fn extract_mcp_tool_handles_prefixed_name_meta_and_raw_input() {
         let by_name = json!({ "name": "mcp_mixdog_read_file", "toolCallId": "tc1" });
         assert_eq!(extract_mcp_tool(&by_name), (Some("mixdog".to_owned()), Some("read_file".to_owned())));
@@ -2940,6 +3071,25 @@ mod tests {
                 }
                 other => panic!("expected RateLimited for {msg}, got {other:?}"),
             }
+        }
+
+        for bare in [
+            "RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).",
+            "agent executor error: generating and executing: transport error (ResourceExhausted, HTTP 429): Resource has been exhausted (e.g. check quota).: RESOURCE_EXHAUSTED (code 429): Resource has been exhausted (e.g. check quota).",
+        ] {
+            match classify_acp_error(bare, None) {
+                AcpSessionError::Provider(err) => {
+                    assert!(crate::providers::google::error::is_rejected_request(&err), "msg={bare}");
+                    assert_eq!((err.kind, err.status, err.should_retry), (ErrorKind::RateLimited, Some(429), Some(false)), "msg={bare}");
+                }
+                other => panic!("expected a refused request for {bare}, got {other:?}"),
+            }
+        }
+        match classify_acp_error("RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. Resets in 5s.", None) {
+            AcpSessionError::Provider(err) => {
+                assert_eq!((err.kind, err.retry_after, err.should_retry), (ErrorKind::RateLimited, Some(Duration::from_secs(5)), Some(true)));
+            }
+            other => panic!("expected RateLimited, got {other:?}"),
         }
 
         let before = SystemTime::now();
@@ -3173,7 +3323,7 @@ mod tests {
 
         // 1. Successful session/fork.
         let c1 = Arc::clone(&client);
-        let fork_task = tokio::spawn(async move { c1.fork_session("sess-main", Path::new("/tmp/work"), Vec::new(), Duration::from_secs(2)).await });
+        let fork_task = tokio::spawn(async move { c1.fork_session("sess-main", Path::new("/tmp/work"), Duration::from_secs(2)).await });
         let raw = stdin_rx.recv().await.expect("fork request frame");
         let parsed: Value = serde_json::from_str(raw.trim()).expect("valid json");
         assert_eq!(parsed["method"], "session/fork");
@@ -3189,9 +3339,15 @@ mod tests {
         );
         assert_eq!(fork_task.await.expect("join").expect("fork ok"), "sess-fork-1");
 
+        // 1b. A fork after a message names it where `agy` looks for it.
+        let at = client.fork_session_at("sess-main", "step-3", Path::new("/tmp/work"), Duration::from_millis(1));
+        assert!(matches!(at.await, Err(AcpRpcError::Timeout { .. })));
+        let parsed: Value = serde_json::from_str(stdin_rx.recv().await.expect("fork request frame 1b").trim()).expect("valid json");
+        assert_eq!(parsed["params"]["_meta"], json!({ "jetbrains": { "air": { "fork": { "messageId": "step-3" } } } }));
+
         // 2. Empty sessionId returns Protocol error.
         let c2 = Arc::clone(&client);
-        let empty_task = tokio::spawn(async move { c2.fork_session("sess-main", Path::new("/tmp/work"), Vec::new(), Duration::from_secs(2)).await });
+        let empty_task = tokio::spawn(async move { c2.fork_session("sess-main", Path::new("/tmp/work"), Duration::from_secs(2)).await });
         let raw2 = stdin_rx.recv().await.expect("fork request frame 2");
         let parsed2: Value = serde_json::from_str(raw2.trim()).expect("valid json");
         let id2 = parsed2["id"].as_u64().expect("rpc id");
@@ -3207,7 +3363,7 @@ mod tests {
 
         // 3. -32601 method-not-found surfaces as AcpRpcError::Rpc.
         let c3 = Arc::clone(&client);
-        let err_task = tokio::spawn(async move { c3.fork_session("sess-main", Path::new("/tmp/work"), Vec::new(), Duration::from_secs(2)).await });
+        let err_task = tokio::spawn(async move { c3.fork_session("sess-main", Path::new("/tmp/work"), Duration::from_secs(2)).await });
         let raw3 = stdin_rx.recv().await.expect("fork request frame 3");
         let parsed3: Value = serde_json::from_str(raw3.trim()).expect("valid json");
         let id3 = parsed3["id"].as_u64().expect("rpc id");
@@ -3297,8 +3453,7 @@ mod tests {
 
         // 4. Timing out fork_session atomically moves the rpc id to abandoned_forks, auto-closes late
         //    responses, and propagates -32601 on the auto-close reply to `is_close_unsupported`.
-        let fork_err =
-            client.fork_session("sess-main", Path::new("/tmp/work"), Vec::new(), Duration::from_millis(20)).await.expect_err("expected fork timeout");
+        let fork_err = client.fork_session("sess-main", Path::new("/tmp/work"), Duration::from_millis(20)).await.expect_err("expected fork timeout");
         assert!(matches!(fork_err, AcpRpcError::Timeout { ref method, .. } if method == "session/fork"));
         let raw_fork = stdin_rx.recv().await.expect("timed-out fork frame");
         let parsed_fork: Value = serde_json::from_str(raw_fork.trim()).expect("valid json");
@@ -3336,7 +3491,7 @@ mod tests {
         // 5. Dispatcher-first race (Case 1): response delivered to rx before fork_session future drops unpolled.
         close_unsupported.store(false, Ordering::Release);
         {
-            let mut fork_fut = Box::pin(client.fork_session("sess-main", Path::new("/tmp/work"), Vec::new(), Duration::from_secs(30)));
+            let mut fork_fut = Box::pin(client.fork_session("sess-main", Path::new("/tmp/work"), Duration::from_secs(30)));
             let waker = std::task::Waker::noop();
             let mut cx = Context::from_waker(waker);
             assert!(matches!(fork_fut.as_mut().poll(&mut cx), Poll::Pending));

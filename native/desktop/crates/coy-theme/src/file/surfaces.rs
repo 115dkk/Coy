@@ -40,7 +40,7 @@ const fn token_ink(id: &'static str, paint: &'static str, token: &'static str) -
 
 /// The inks, in the reference's fitting order: the accent first (the bot chat's sent bubble is mixed from it), the
 /// text next (the user bubble is mixed from it), then the inks read on those.
-pub(crate) static INKS: [Ink; 23] = [
+pub(crate) static INKS: [Ink; 24] = [
     ink("accent", "var(--mx-text-accent)", Role::Accent),
     ink("text", "var(--mx-text)", Role::Text),
     ink("text-muted", "var(--mx-text-muted)", Role::TextMuted),
@@ -56,6 +56,7 @@ pub(crate) static INKS: [Ink; 23] = [
     token_ink("skill-mention", "var(--mx-skill-token-ink)", "--mx-skill-token-ink"),
     // Mixed from danger and warning (23-route-editor.css): fitted as its own token so those two keep their values.
     token_ink("route-ultra", "var(--mx-route-ultra-ink, color-mix(in srgb, var(--mx-danger) 50%, var(--mx-warning)))", "--mx-route-ultra-ink"),
+    token_ink("quiet-danger", "var(--mx-quiet-danger-ink)", "--mx-quiet-danger-ink"),
     token_ink("syntax-comment", "var(--mx-syntax-comment)", "--mx-syntax-comment"),
     token_ink("syntax-keyword", "var(--mx-syntax-keyword)", "--mx-syntax-keyword"),
     token_ink("syntax-control", "var(--mx-syntax-control)", "--mx-syntax-control"),
@@ -136,7 +137,6 @@ const TOKEN_SHEET_ROOT: &[(&str, &str)] = &[
     ("--mx-persistent", "var(--mx-tone-dark-persistent)"),
     ("--mx-popup-bg", "var(--mx-bg-base)"),
     ("--mx-card-header-surface", "var(--mx-surface-plate)"),
-    ("--mx-flat-press-danger", "linear-gradient(var(--mx-pressed), var(--mx-pressed)), var(--mx-danger-bg)"),
 ];
 /// `01-tokens.css`, `:root[data-mixdog-theme="light"]`.
 const TOKEN_SHEET_LIGHT: &[(&str, &str)] = &[
@@ -198,13 +198,14 @@ struct Block {
     tokens: &'static [(&'static str, &'static str)],
 }
 
-static STYLESHEET_TOKENS: [Block; 6] = [
+static STYLESHEET_TOKENS: [Block; 7] = [
     Block { light_only: false, tokens: TOKEN_SHEET_ROOT },
     Block { light_only: true, tokens: TOKEN_SHEET_LIGHT },
     Block { light_only: false, tokens: COMPOSER_ROOT },
     Block { light_only: true, tokens: COMPOSER_LIGHT },
     Block { light_only: false, tokens: USAGE_EXPLORER_ROOT },
     Block { light_only: true, tokens: USAGE_EXPLORER_LIGHT },
+    Block { light_only: false, tokens: &[("--mx-quiet-danger-ink", "var(--mx-danger)")] },
 ];
 
 type Scope = HashMap<&'static str, &'static str>;
@@ -260,7 +261,6 @@ const CODE_INKS: &[&str] = &[
 const MENU_CHOSEN_ACTIVE: &str = "linear-gradient(var(--mx-hover), var(--mx-hover)), var(--mx-bg-layer-2)";
 const DIFF_ADDED: &str = "var(--mx-diff-added-fill, color-mix(in srgb, var(--mx-success) 20%, transparent))";
 const DIFF_REMOVED: &str = "var(--mx-diff-removed-fill, color-mix(in srgb, var(--mx-danger) 20%, transparent))";
-const DANGER_BUTTON_HOVER: &str = "linear-gradient(var(--mx-hover), var(--mx-hover)), var(--mx-danger-bg)";
 const INLINE_CODE: &str = "color-mix(in srgb, var(--mx-text) 6%, transparent)";
 const SENT_BUBBLE: &str = "color-mix(in srgb, var(--mx-accent) 20%, var(--mx-user-bubble))";
 const CODE_CARD: &str = "var(--mx-code-surface, color-mix(in srgb, var(--mx-text) 4%, transparent))";
@@ -268,7 +268,7 @@ const CODE_CARD: &str = "var(--mx-code-surface, color-mix(in srgb, var(--mx-text
 const DRAG_GHOST_OPACITY: f64 = 0.9;
 
 /// The reading surfaces (`READING_SURFACES`), in the reference's order: a surface's `over` comes before it.
-static SURFACES: [Surface; 38] = [
+static SURFACES: [Surface; 43] = [
     surface("canvas", "var(--mx-workspace-sheet)", None, STATUS_AND_MORE),
     // The canvas under a hover plate, the model chip below the composer included.
     surface("canvas-hover", "var(--mx-hover)", None, &["text", "accent", "persistent", "route-ultra"]),
@@ -295,10 +295,14 @@ static SURFACES: [Surface; 38] = [
     surface("tool-row", "var(--mx-card-header-surface)", None, &["text", "text-muted"]),
     surface("diff-added-on-row", DIFF_ADDED, Some("tool-row"), &["success"]),
     surface("diff-removed-on-row", DIFF_REMOVED, Some("tool-row"), &["danger"]),
-    // A destructive confirmation's button at rest, hovered and pressed, in its dialog.
-    surface("danger-button", "var(--mx-danger-bg)", Some("surface"), &["danger"]),
-    surface("danger-button-hover", DANGER_BUTTON_HOVER, Some("surface"), &["danger"]),
-    surface("danger-button-pressed", "var(--mx-flat-press-danger)", Some("surface"), &["danger"]),
+    surface("quiet-button-on-canvas", "var(--mx-hover)", Some("canvas"), &["quiet-danger"]),
+    surface("quiet-button-pressed-on-canvas", "var(--mx-pressed)", Some("canvas"), &["quiet-danger"]),
+    surface("quiet-button-on-menu", "var(--mx-hover)", Some("menu"), &["quiet-danger"]),
+    surface("quiet-button-pressed-on-menu", "var(--mx-pressed)", Some("menu"), &["quiet-danger"]),
+    surface("quiet-button-on-sidebar", "var(--mx-hover)", Some("sidebar"), &["quiet-danger"]),
+    surface("quiet-button-pressed-on-sidebar", "var(--mx-pressed)", Some("sidebar"), &["quiet-danger"]),
+    surface("studio-kept", "var(--mx-bg-layer-1)", None, &["quiet-danger"]),
+    surface("studio-kept-hover", "var(--mx-hover)", Some("studio-kept"), &["quiet-danger"]),
     // The Studio's "Drop to remove" label, in the dragged ghost over the canvas.
     Surface { id: "drop-label", paint: "var(--mx-danger-bg)", over: None, veil: Some(DRAG_GHOST_OPACITY), inks: &["danger"] },
     // Inline code inside a link takes the link's ink on its own wash.
@@ -328,13 +332,7 @@ pub(crate) struct Wash {
 pub(crate) static WASHES: [Wash; 4] = [
     // theme-tokens.ts paints these two from the status role at 16% over the background.
     Wash { name: "warning-bg", surfaces: &["notice-warn"], ink: "warning", weight: 16.0, under_background: true },
-    Wash {
-        name: "danger-bg",
-        surfaces: &["notice-error", "danger-button", "danger-button-hover", "danger-button-pressed", "drop-label"],
-        ink: "danger",
-        weight: 16.0,
-        under_background: true,
-    },
+    Wash { name: "danger-bg", surfaces: &["notice-error", "drop-label"], ink: "danger", weight: 16.0, under_background: true },
     Wash { name: "diff-added-fill", surfaces: &["diff-added", "diff-added-on-row"], ink: "success", weight: 20.0, under_background: false },
     Wash { name: "diff-removed-fill", surfaces: &["diff-removed", "diff-removed-on-row"], ink: "danger", weight: 20.0, under_background: false },
 ];
@@ -627,10 +625,7 @@ mod tests {
         assert_eq!(ink_color(ink_named("route-ultra"), &none, Mode::Dark), Some(Hex::new(0xff, 0x92, 0x4c)));
         let danger = ink_backdrops(ink_named("danger"), &none, Mode::Dark);
         let ids: Vec<&str> = danger.iter().map(|backdrop| backdrop.id).collect();
-        assert_eq!(
-            ids,
-            ["canvas", "notice-error", "diff-removed", "diff-removed-on-row", "danger-button", "danger-button-hover", "danger-button-pressed", "drop-label"]
-        );
+        assert_eq!(ids, ["canvas", "notice-error", "diff-removed", "diff-removed-on-row", "drop-label"]);
         let drop = danger.last().and_then(|backdrop| backdrop.veil);
         assert_eq!(drop.map(|veil| veil.opacity), Some(0.9));
     }

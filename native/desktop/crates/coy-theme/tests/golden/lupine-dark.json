@@ -41,13 +41,10 @@
     ["--mx-scrim","#08060f99"],
     ["--mx-terminal-bg","#100d18"],
     ["--mx-terminal-fg","#e0d9ee"],
-    ["--mx-skill-token-ink","#c5b0ff"],
-    ["--mx-danger-bg","color-mix(in srgb, #3a2333 95%, #15121f)"],
-    ["--mx-diff-removed-fill","color-mix(in srgb, #ff7f9b 20%, transparent)"]
+    ["--mx-skill-token-ink","#c5b0ff"]
   ],
   "adjustments": [
-    {"role":"skill-mention","from":"#b69cff","to":"#c5b0ff","against":["composer-mention","user-mention","sent-mention"]},
-    {"role":"danger-bg","from":"#3a2333","to":"#382232","against":["notice-error","danger-button","danger-button-hover","danger-button-pressed","drop-label"]}
+    {"role":"skill-mention","from":"#b69cff","to":"#c5b0ff","against":["composer-mention","user-mention","sent-mention"]}
   ],
   "unset": [],
   "tokens": {
@@ -108,17 +105,14 @@
     "--mx-control-sm": {"css":"28px","kind":"length","value":28},
     "--mx-control-xs": {"css":"24px","kind":"length","value":24},
     "--mx-danger": {"css":"#ff7f9b","kind":"color","value":[1,0.498039,0.607843,1]},
-    "--mx-danger-bg": {"css":"color-mix(in srgb, #3a2333 95%, #15121f)","kind":"color","value":[0.220196,0.133922,0.196078,1]},
+    "--mx-danger-bg": {"css":"color-mix(in srgb, #ff7f9b 16%, #15121f)","kind":"color","value":[0.229176,0.13898,0.199373,1]},
     "--mx-dialog-inset": {"css":"20px","kind":"length","value":20},
     "--mx-dialog-z-index": {"css":"940","kind":"number","value":940},
-    "--mx-diff-removed-fill": {"css":"color-mix(in srgb, #ff7f9b 20%, transparent)","kind":"color","value":[1,0.498039,0.607843,0.2]},
     "--mx-ease-emphasized": {"css":"cubic-bezier(0.2, 0.8, 0.2, 1)","kind":"raw","value":"cubic-bezier(0.2, 0.8, 0.2, 1)"},
     "--mx-ease-exit": {"css":"cubic-bezier(0.4, 0, 1, 1)","kind":"raw","value":"cubic-bezier(0.4, 0, 1, 1)"},
     "--mx-ease-standard": {"css":"ease-out","kind":"raw","value":"ease-out"},
     "--mx-flat-hover-contrast": {"css":"linear-gradient(#0000003d, #0000003d), #5c5c61","kind":"raw","value":"linear-gradient(#0000003d, #0000003d), #5c5c61"},
     "--mx-flat-press": {"css":"linear-gradient(#c9b8ef21, #c9b8ef21), #221d30","kind":"raw","value":"linear-gradient(#c9b8ef21, #c9b8ef21), #221d30"},
-    "--mx-flat-press-contrast": {"css":"linear-gradient(#0000003d, #0000003d),\n    linear-gradient(#0000003d, #0000003d), #5c5c61","kind":"raw","value":"linear-gradient(#0000003d, #0000003d),\n    linear-gradient(#0000003d, #0000003d), #5c5c61"},
-    "--mx-flat-press-danger": {"css":"linear-gradient(#c9b8ef21, #c9b8ef21), color-mix(in srgb, #3a2333 95%, #15121f)","kind":"raw","value":"linear-gradient(#c9b8ef21, #c9b8ef21), color-mix(in srgb, #3a2333 95%, #15121f)"},
     "--mx-floating": {"css":"0 8px 16px #0000004d, 0 4px 8px #0000004d,\n    0 0 0 1px #ffffff29, 0 -0.5px 0 #ffffff0f","kind":"raw","value":"0 8px 16px #0000004d, 0 4px 8px #0000004d,\n    0 0 0 1px #ffffff29, 0 -0.5px 0 #ffffff0f"},
     "--mx-focus": {"css":"#b69cff80","kind":"color","value":[0.713725,0.611765,1,0.5]},
     "--mx-font-body": {"css":"calc(15px * 1)","kind":"length","value":15},
@@ -221,6 +215,7 @@
     "--mx-popup-shadow": {"css":"0 12px 28px rgb(0 0 0 / 28%), 0 2px 6px rgb(0 0 0 / 16%)","kind":"raw","value":"0 12px 28px rgb(0 0 0 / 28%), 0 2px 6px rgb(0 0 0 / 16%)"},
     "--mx-pressed": {"css":"#c9b8ef21","kind":"color","value":[0.788235,0.721569,0.937255,0.13]},
     "--mx-pressed-opaque": {"css":"#383149","kind":"color","value":[0.219608,0.192157,0.286275,1]},
+    "--mx-quiet-danger-ink": {"css":"#ff7f9b","kind":"color","value":[1,0.498039,0.607843,1]},
     "--mx-radius-hair": {"css":"2px","kind":"length","value":2},
     "--mx-radius-lg": {"css":"10px","kind":"length","value":10},
     "--mx-radius-md": {"css":"6px","kind":"length","value":6},

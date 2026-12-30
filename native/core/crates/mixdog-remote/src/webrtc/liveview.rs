@@ -12,6 +12,8 @@
 //! channel writes go through [`Outbound`], every awaited step runs under the connection's
 //! [`PeerBudget`], and coming up under [`peer::SETUP_BUDGET`].
 
+use std::collections::HashMap;
+use std::collections::VecDeque;
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::Ordering;
@@ -50,6 +52,7 @@ use rtc::rtp_transceiver::rtp_sender::RTCRtpCodec;
 use rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters;
 use rtc::rtp_transceiver::rtp_sender::RTCRtpCodingParameters;
 use rtc::rtp_transceiver::rtp_sender::RTCRtpEncodingParameters;
+use rtc::rtp_transceiver::rtp_sender::RTCRtpHeaderExtensionCapability;
 use rtc::rtp_transceiver::rtp_sender::RtpCodecKind;
 use rtc::sansio::Protocol;
 use rtc::shared::error::Error as RtcError;
@@ -77,6 +80,7 @@ use super::config::PeerConfig;
 use super::config::PeerFailure;
 use super::config::PeerFault;
 use super::config::RemoteCertificate;
+use super::fine_timers::FineTimers;
 use super::outbound::Frame;
 use super::outbound::Outbound;
 use super::peer;
@@ -94,9 +98,9 @@ pub(crate) static SKIP_FIRST_KEYFRAME: std::sync::atomic::AtomicBool = std::sync
 const VP8_PAYLOAD_TYPE: u8 = 96;
 const VIDEO_CLOCK_RATE: u32 = 90_000;
 /// Where the congestion estimator starts, floors and tops out.
-const INITIAL_BITRATE_BPS: f64 = 1_000_000.0;
+const INITIAL_BITRATE_BPS: f64 = 4_000_000.0;
 const MIN_BITRATE_BPS: f64 = 100_000.0;
-const MAX_BITRATE_BPS: f64 = 8_000_000.0;
+const MAX_BITRATE_BPS: f64 = 20_000_000.0;
 /// What may wait to be written to the input channel (the phone's state pushes are small).
 const INPUT_QUEUE_BYTES: usize = 1024 * 1024;
 
@@ -119,6 +123,8 @@ pub enum LiveViewEvent {
         text: String,
         received_at_ms: u64,
     },
+    /// The phone's end closed the input channel: it left the view, or its page did. The connection is over.
+    PhoneClosed,
     Failed(PeerFault),
 }
 
@@ -219,8 +225,8 @@ async fn request_stats(budget: &PeerBudget, commands: &mpsc::UnboundedSender<Com
 /// Passes inbound keyframe requests (PLI and FIR) on to the application and drops every other
 /// inbound RTCP packet: the rest is for the interceptors that already acted on it.
 struct KeyframeRequests {
-    read_queue: std::collections::VecDeque<TaggedPacket>,
-    write_queue: std::collections::VecDeque<TaggedPacket>,
+    read_queue: VecDeque<TaggedPacket>,
+    write_queue: VecDeque<TaggedPacket>,
 }
 
 impl KeyframeRequests {
@@ -272,6 +278,67 @@ impl Protocol<TaggedPacket, TaggedPacket, ()> for KeyframeRequests {
 impl Interceptor for KeyframeRequests {
     fn bind_local_stream(&mut self, _info: &StreamInfo) {}
     fn unbind_local_stream(&mut self, _info: &StreamInfo) {}
+    fn bind_remote_stream(&mut self, _info: &StreamInfo) {}
+    fn unbind_remote_stream(&mut self, _info: &StreamInfo) {}
+}
+
+/// The header extension by which a sender bounds how long a receiver may hold a picture back, and its value: from no time to none.
+const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
+const NO_DELAY: &[u8] = &[0, 0, 0];
+
+/// Has the phone show each picture as it comes. A receiver otherwise evens out the time between them, for which it holds every one back
+/// by some 50 ms: right for a film, and felt under a finger.
+#[derive(Default)]
+struct ShownAtOnce {
+    /// The extension's id on each stream whose receiver knows it.
+    streams: HashMap<u32, u8>,
+    read_queue: VecDeque<TaggedPacket>,
+    write_queue: VecDeque<TaggedPacket>,
+}
+
+impl Protocol<TaggedPacket, TaggedPacket, ()> for ShownAtOnce {
+    type Rout = TaggedPacket;
+    type Wout = TaggedPacket;
+    type Eout = ();
+    type Error = RtcError;
+    type Time = Instant;
+
+    fn handle_read(&mut self, msg: TaggedPacket) -> Result<(), Self::Error> {
+        self.read_queue.push_back(msg);
+        Ok(())
+    }
+
+    fn poll_read(&mut self) -> Option<Self::Rout> {
+        self.read_queue.pop_front()
+    }
+
+    fn handle_write(&mut self, mut msg: TaggedPacket) -> Result<(), Self::Error> {
+        if let Packet::Rtp(packet) = &mut msg.message.packet
+            && let Some(id) = self.streams.get(&packet.header.ssrc)
+        {
+            packet.header.set_extension(*id, bytes::Bytes::from_static(NO_DELAY))?;
+        }
+        self.write_queue.push_back(msg);
+        Ok(())
+    }
+
+    fn poll_write(&mut self) -> Option<Self::Wout> {
+        self.write_queue.pop_front()
+    }
+}
+
+impl Interceptor for ShownAtOnce {
+    fn bind_local_stream(&mut self, info: &StreamInfo) {
+        let id = info.rtp_header_extensions.iter().find(|extension| extension.uri == PLAYOUT_DELAY_URI);
+        if let Some(id) = id.and_then(|extension| u8::try_from(extension.id).ok()).filter(|id| *id != 0) {
+            self.streams.insert(info.ssrc, id);
+        }
+    }
+
+    fn unbind_local_stream(&mut self, info: &StreamInfo) {
+        self.streams.remove(&info.ssrc);
+    }
+
     fn bind_remote_stream(&mut self, _info: &StreamInfo) {}
     fn unbind_remote_stream(&mut self, _info: &StreamInfo) {}
 }
@@ -337,6 +404,9 @@ fn media_setup(target: watch::Sender<f64>) -> Result<MediaSetup, PeerFault> {
     let registry = register_default_interceptors(registry, &mut engine).map_err(fault)?;
     // Application-most, so every interceptor has seen all inbound RTCP before it is narrowed.
     let registry = registry.with(Slot::from(14_000), KeyframeRequests::new());
+    engine.register_header_extension(RTCRtpHeaderExtensionCapability { uri: PLAYOUT_DELAY_URI.to_owned() }, RtpCodecKind::Video, None).map_err(fault)?;
+    // Before the packets are kept to be sent again.
+    let registry = registry.with(Slot::from(13_900), ShownAtOnce::default());
     Ok(MediaSetup { engine, registry })
 }
 
@@ -366,8 +436,9 @@ async fn run(
         let _ = events.send(event);
     };
     if negotiate_codec(&receive_codecs).is_none() {
-        return emit(LiveViewEvent::Failed(PeerFault::new(PeerFailure::Unsupported, "no common video codec")));
+        return emit(LiveViewEvent::Failed(PeerFault::own(PeerFailure::Unsupported, "no common video codec")));
     }
+    let _fine = FineTimers::begin();
     let (target, estimate) = watch::channel(INITIAL_BITRATE_BPS);
     let setup = match media_setup(target) {
         Ok(setup) => setup,
@@ -450,7 +521,7 @@ async fn run(
                 }
             },
             () = &mut setup_deadline, if !live.connected && !live.failed => {
-                fail(&mut live, &emit, PeerFault::new(PeerFailure::IceFailed, "setup timed out"));
+                fail(&mut live, &emit, PeerFault::own(PeerFailure::IceFailed, "setup timed out"));
             }
         }
     }
@@ -631,7 +702,15 @@ fn on_input_event(event: DataChannelEvent, live: &mut Live, emit: &impl Fn(LiveV
                 emit(LiveViewEvent::Channel { text, received_at_ms: wall_clock_ms() });
             }
         }
-        DataChannelEvent::OnClose | DataChannelEvent::OnError => fail(live, emit, PeerFault::bare(PeerFailure::ChannelFailed)),
+        // This end closes only by dropping the connection, which ends its events: an open channel that closes was closed by the phone.
+        DataChannelEvent::OnClose if live.input_open => {
+            if !live.failed {
+                live.failed = true;
+                emit(LiveViewEvent::PhoneClosed);
+            }
+        }
+        DataChannelEvent::OnClose => fail(live, emit, PeerFault::own(PeerFailure::ChannelFailed, "input channel never opened")),
+        DataChannelEvent::OnError => fail(live, emit, PeerFault::own(PeerFailure::ChannelFailed, "input channel error")),
         _ => {}
     }
 }
@@ -647,7 +726,7 @@ async fn on_command(command: Command, live: &mut Live, emit: &impl Fn(LiveViewEv
         Command::ChannelSend(text) => {
             // Queued for the channel's writer task; a full queue means the phone is not reading.
             if live.input_open && !live.failed && live.input.push(Frame::Text(text)).is_err() {
-                fail(live, emit, PeerFault::new(PeerFailure::ChannelFailed, "input send queue overflow"));
+                fail(live, emit, PeerFault::own(PeerFailure::ChannelFailed, "input send queue overflow"));
             }
         }
         Command::Stats(reply) => {

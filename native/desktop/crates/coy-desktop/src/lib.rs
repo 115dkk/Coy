@@ -29,6 +29,7 @@ pub mod confirm;
 pub mod connection;
 pub mod context_settings;
 pub mod context_size;
+pub mod conversation_width;
 pub mod copy_button;
 pub mod drafts;
 pub mod ends;

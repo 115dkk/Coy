@@ -15,6 +15,7 @@ use crate::error::ScmFailure;
 use crate::repo::discover;
 use crate::repo::on_lane;
 use crate::repo::resolve_refs;
+use crate::worktree::in_base::Asked;
 use crate::worktree::manager::Worktrees;
 use crate::worktree::measure::GONE;
 use crate::worktree::measure::covered_by;
@@ -65,7 +66,8 @@ struct Work {
     mark: Mark,
     dirty: u64,
     unmerged: u64,
-    /// Its files and folders as they were: the worktree holds work as long as none of them changed.
+    /// Its files and folders as they were, and those of the project they were compared with: the worktree holds work as long as none
+    /// of them changed.
     files: Vec<(PathBuf, String)>,
 }
 
@@ -85,6 +87,8 @@ struct Known {
     work: Option<Work>,
     /// A write some look found: the last use is no earlier.
     used_at: i64,
+    /// What the base branch's history was last asked for, and whether it has all of it.
+    in_base: Option<(Asked, bool)>,
 }
 
 /// By worktree id, for this process.
@@ -107,6 +111,14 @@ impl Looked {
 
     pub(crate) fn used_at(&self, record: &WorktreeRecord) -> i64 {
         self.with(record, |known| known.used_at)
+    }
+
+    pub(crate) fn known_in_base(&self, record: &WorktreeRecord, asked: &Asked) -> Option<bool> {
+        self.with(record, |known| known.in_base.as_ref().filter(|(known, _)| known == asked).map(|(_, all)| *all))
+    }
+
+    pub(crate) fn found_in_base(&self, record: &WorktreeRecord, asked: Asked, all: bool) {
+        self.with(record, |known| known.in_base = Some((asked, all)));
     }
 
     /// A look found no work, and a write at `used_at`.
@@ -172,12 +184,16 @@ impl Worktrees {
             let base = PathBuf::from(&mark.record.path);
             let base = std::fs::canonicalize(&base).unwrap_or(base);
             let own = |rel: &str| !rel.contains('\u{fffd}') && !includes.iter().any(|root| covered_by(root, rel.trim_end_matches('/')));
-            let entries = local.dirty.iter().map(|rel| (rel, rel.ends_with('/'))).chain(local.ignored.iter().map(|rel| (rel, true)));
+            let entries = local.dirty.iter().map(|rel| (rel, rel.ends_with('/')));
             let mut files = Vec::new();
             let whole = unmerged > 0 || entries.filter(|(rel, _)| own(rel)).all(|(rel, folder)| add_entry(&base, rel, folder, &mut files));
+            if !whole {
+                files.clear();
+            }
+            files.extend(local.told_by);
             let nested = nested.map(|rel| below(&base, &rel).join(".git"));
             files.extend(nested.and_then(|at| stamp_of(&at, true).filter(|stamp| stamp != GONE).map(|stamp| (at, stamp))));
-            Work { mark, dirty, unmerged, files: if whole { files } else { Vec::new() } }
+            Work { mark, dirty, unmerged, files }
         })
         .await?;
         let record = work.mark.record.clone();

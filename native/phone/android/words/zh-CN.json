@@ -6,6 +6,7 @@
   "allow_session": "在此对话中允许",
   "allow_session_means": "在此对话中，系统会自动允许后续的同类请求，不再询问你。",
   "allowed": "已允许",
+  "another_conversation": "另一个对话",
   "answer": "回答",
   "answered": "已回答",
   "app_must_update": "请更新应用",

@@ -537,7 +537,8 @@ impl AccountRotation {
             let (until, server_scheduled, reset) = until_for(with_reset, reason);
             Verdict { exhausted: true, auth: None, evidence, credit_measured: false, until, server_scheduled, reset, capped: false }
         };
-        if is_server_side(error.kind) {
+        // Google turned this request down, whichever account carries it.
+        if is_server_side(error.kind) || crate::providers::google::error::is_rejected_request(error) {
             return Ok(Verdict::not_exhausted());
         }
         // Only an explicit quota / plan / billing refusal advances the roster
@@ -931,7 +932,9 @@ impl AccountRotation {
         } else if expired {
             Some(0)
         } else {
-            earliest_cooldown_ms(&rows, now, model)
+            // An account this send tried and does not release has nothing left to wait for.
+            let open: Vec<Account> = rows.iter().filter(|r| !ledger.attempted.contains(&r.id) || ledger.cooled.contains(&r.id)).cloned().collect();
+            earliest_cooldown_ms(&open, now, model)
         };
         let Some(wait) = wait.filter(|w| ledger.waited_ms + w <= bound) else {
             return Err(self.exhausted_send_error(provider, &pool, model, &ledger.evidenced, error.map(Cause::Provider), ids));
@@ -949,6 +952,8 @@ impl AccountRotation {
             () = self.pace.wait(Duration::from_millis(wait as u64)) => {}
         }
         ledger.waited_ms += wait;
+        // The wait is over: the client is back to its plain reconnecting status until the send answers.
+        sender.notify(Stage::Reconnecting { message: String::new(), wait_ms: None, retry_at: Some(0) });
         let lifted = self.now();
         for row in unless_cancelled(ctx, self.store.pool(provider)).await??.accounts {
             if ledger.cooled.contains(&row.id) && cooling_until(&row, model) <= lifted {
@@ -1070,7 +1075,8 @@ impl AccountRotation {
             {
                 return Err(PoolError::of(Cause::Provider(error)));
             }
-            let failed = match sender.send(&row.id, true).await {
+            let began = self.now();
+            let mut failed = match sender.send(&row.id, true).await {
                 Ok(mut result) => {
                     self.state().quota_strikes.remove(&format!("{provider}:{}", row.id));
                     let binding = Binding {
@@ -1090,6 +1096,7 @@ impl AccountRotation {
                 }
                 Err(failed) => failed,
             };
+            let failed_at = self.now();
             // The session's cache owner refused this account's attempt before transport: no account failed, and the
             // rebuilt attempt is admitted against whichever account serves it then.
             if ctx.cancel.is_cancelled() || failed.error.tail_refusal.is_some() {
@@ -1100,10 +1107,26 @@ impl AccountRotation {
             if !verdict.exhausted {
                 return Err(PoolError::of(Cause::Provider(failed.error)));
             }
+            // Counted from the failure: judging it can wait for a usage reading.
+            let (attempt_ms, cooldown_ms) = (failed_at - began, verdict.until - failed_at);
+            mixdog_rt::turn_trace!(
+                "[accounts] refused session={} provider={provider} model={model} account={} kind={:?} status={} evidence={} attempt_ms={attempt_ms} cooldown_ms={cooldown_ms}",
+                ctx.session_id.as_deref().unwrap_or("-"),
+                row.id.get(..8).unwrap_or(&row.id),
+                failed.error.kind,
+                failed.error.status.map_or_else(|| "-".to_owned(), |status| status.to_string()),
+                verdict.evidence,
+            );
             if verdict.evidence {
                 ledger.evidenced.insert(row.id.clone());
             } else if verdict.auth.is_none() {
-                ledger.cooled.insert(row.id.clone());
+                // An attempt that outlasted its cooldown waited the limit out itself (the Antigravity CLI repeats a 429 for
+                // over two minutes): this send does not go back to that account, nor is it repeated once none is left.
+                if attempt_ms < cooldown_ms {
+                    ledger.cooled.insert(row.id.clone());
+                } else {
+                    failed.error.should_retry = Some(false);
+                }
             }
             self.record_block(provider, &row.id, model, &failed, &verdict).await?;
             if failed.emitted || failed.unsafe_to_retry || failed.error.exposure != Default::default() || !failed.error.partial_tool_calls.is_empty() {
@@ -1128,7 +1151,7 @@ impl AccountRotation {
             } else {
                 "Rate limited (cooldown)"
             };
-            sender.notify(Stage::Reconnecting { message: format!("{reason} — switching to the next account"), wait_ms: None, retry_at: None });
+            sender.notify(Stage::Reconnecting { message: format!("{reason} — switching to the next account"), wait_ms: None, retry_at: Some(0) });
         }
         let pool = unless_cancelled(ctx, self.pool_for_send(provider, ctx)).await??;
         // Node: `lastError || new Error('Provider account attempts exhausted.')`.

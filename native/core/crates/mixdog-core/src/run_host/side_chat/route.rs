@@ -116,6 +116,7 @@ impl Route {
                 retry_529: false,
                 prompt_cache: PromptCache::Route,
                 single_attempt: false,
+                task: None,
             },
         };
         (shot, call)
