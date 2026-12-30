@@ -24,6 +24,7 @@ mod rows;
 pub mod search;
 pub mod sender;
 mod sent_files;
+mod session_call;
 mod sessions;
 pub mod settings;
 pub mod side_chat;
