@@ -198,6 +198,19 @@ class TellerTest {
     }
 
     @Test
+    fun `a run of an automation without news tells nothing`() = runTest {
+        val shelf = PlainShelf()
+        teller(shelf)
+        told(works(true, first = true))
+        told(works(false))
+        val rows = arrayOf(reply("1", "Two issues are urgent."), RowItem("2", null, RowContent.NothingNew), end(Ending.DONE))
+        told(PhoneUpdate.Conversation("a", listOf(rowsAt(0, 0, *rows)), state()))
+        advanceTimeBy(11_000)
+        runCurrent()
+        assertTrue(shelf.notes.isEmpty())
+    }
+
+    @Test
     fun `a computer that does not say how it ended leaves it at that`() = runTest {
         val shelf = PlainShelf()
         teller(shelf)

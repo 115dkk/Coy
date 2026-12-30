@@ -146,7 +146,9 @@ class Teller(
             }
 
             Ending.Done, null -> {
-                put(Note.Ended(ref, name, computer, conversation?.let(::lastWords)))
+                val last = conversation?.rows?.map { it.content }?.lastOrNull { it.isWords() }
+                // A run of an automation without news tells nothing, as on the computer.
+                if (last != Content.NothingNew) put(Note.Ended(ref, name, computer, (last as? Content.Reply)?.text))
             }
         }
     }
@@ -159,10 +161,7 @@ class Teller(
         is Content.Person, is Content.Reply, Content.NothingNew, is Content.Thought, is Content.Tool, is Content.Sent, is Content.TurnEnd -> true
     }
 
-    private fun lastWords(conversation: dev.dkk115.coy.model.Conversation): String? =
-        (conversation.rows.map { it.content }.lastOrNull { it.isWords() } as? Content.Reply)?.text
-
-    private fun Content.isWords() = this == Content.NothingNew || this is Content.Reply && text.isNotBlank()
+    private fun Content.isWords() = this == Content.NothingNew || (this is Content.Reply && text.isNotBlank())
 
     private fun Session?.name() = this?.title?.lineSequence()?.firstOrNull().orEmpty()
 
