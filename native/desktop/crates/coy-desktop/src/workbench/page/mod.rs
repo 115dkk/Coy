@@ -1307,7 +1307,7 @@ impl PageDocument {
             button("reload", Icon::new(gpui_kit::assets::IconName::RotateCw), "Reload", known, Self::reload, cx)
         };
         h_flex()
-            .h(px(BAR))
+            .h(widgets::grown(BAR, app))
             .w_full()
             .flex_none()
             .px(px(8.))

@@ -18,6 +18,7 @@ use crate::ChangeSet;
 use crate::context_edit::ContextEdit;
 use crate::jobs::{Agent, Board, Job, JobState, Lives};
 use crate::sent_files::{Deliveries, SentCard, names_in_call};
+use crate::session_call::SessionCall;
 use crate::steps::Deed;
 use crate::ultracode::{RunCard, Runs, name_in_call};
 use crate::ways_on::Stop;
@@ -414,6 +415,8 @@ impl Row {
                 {
                     fields["result"] = output.into();
                 }
+                let about_session = SessionCall::read(&name, &fields["args"], fields["result"].as_str().unwrap_or_default());
+                let about_session = about_session.filter(|_| run.aggregate.is_none());
                 if let Some(group) = &run.aggregate {
                     fields["aggregate"] = json!(true);
                     fields["categories"] = json!(group.categories);
@@ -459,6 +462,17 @@ impl Row {
                 }
                 if let Some(names) = sends {
                     (card.summary_text, card.summary_is_prose) = (names, true);
+                }
+                if let Some(call) = about_session {
+                    if let Some(summary) = call.summary {
+                        (card.summary_text, card.summary_is_prose) = (summary, true);
+                    }
+                    if let Some(said) = call.body {
+                        card.displayed_result_body_text = said;
+                    }
+                    if call.data {
+                        card.detail_line.clear();
+                    }
                 }
                 (card.run, card.sent) = (about_run.map(Box::new), sent.map(Box::new));
                 Self::ToolCall { meta: common(meta), name, card, verdict }

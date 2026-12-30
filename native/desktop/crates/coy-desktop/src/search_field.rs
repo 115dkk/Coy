@@ -11,6 +11,7 @@ use crate::palette::Palette;
 use crate::shell::Shell;
 use crate::strings::t;
 use crate::theme::AppTheme;
+use crate::widgets;
 use crate::workbench::side::band_button;
 
 /// How many lines a page is.
@@ -140,7 +141,8 @@ impl SearchField {
 
 impl Render for SearchField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let size = AppTheme::global(cx).font_ui;
+        let app = AppTheme::global(cx).clone();
+        let input = Input::new(&self.input).aria_label(self.label.clone()).appearance(false).bordered(false).px(px(0.));
         div()
             .flex_1()
             .min_w_0()
@@ -151,7 +153,7 @@ impl Render for SearchField {
             .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.move_by(1, cx)))
             .capture_action(cx.listener(|this, _: &MovePageUp, _, cx| this.move_by(-PAGE, cx)))
             .capture_action(cx.listener(|this, _: &MovePageDown, _, cx| this.move_by(PAGE, cx)))
-            .child(Input::new(&self.input).aria_label(self.label.clone()).appearance(false).bordered(false).px(px(0.)).h(px(28.)).text_size(size))
+            .child(widgets::typed_line(input, 28., &app))
     }
 }
 
@@ -159,7 +161,7 @@ impl Render for SearchField {
 pub fn plate(field: &Entity<SearchField>, icon: Option<IconName>, after: impl IntoIterator<Item = AnyElement>, app: &AppTheme) -> Div {
     h_flex()
         .w_full()
-        .h(px(32.))
+        .h(widgets::grown(32., app))
         .flex_none()
         .pl(px(8.))
         .pr(px(2.))

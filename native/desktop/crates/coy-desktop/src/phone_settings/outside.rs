@@ -229,12 +229,18 @@ impl PhonePanel {
 
     fn address_field(&self, ready: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
         let entering = self.page.is_entering();
-        let field = Input::new(&self.address).disabled(!ready).appearance(false).bordered(false).text_size(app.font_ui);
-        let field = field.aria_label(t(cx, "Fixed address"));
+        let field = Input::new(&self.address).disabled(!ready).appearance(false).bordered(false);
+        let field = widgets::typed_line(field.aria_label(t(cx, "Fixed address")), 30., app);
         // Where the example does not fit beside the button, the button goes below.
-        // The Kit's field grows with the text and the plate does not, so it is held by its middle.
-        let plate =
-            h_flex().flex_1().min_w(app.font_ui * 13.).h(px(32.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(field);
+        let plate = h_flex()
+            .flex_1()
+            .min_w(app.font_ui * 13.)
+            .h(widgets::grown(32., app))
+            .rounded(app.radius_md)
+            .bg(app.bg_base)
+            .border_1()
+            .border_color(app.border)
+            .child(field);
         let apply = self.apply_button(ready && (entering || self.typed(cx).address), app, cx);
         v_flex().w_full().gap(px(6.)).child(h_flex().w_full().flex_wrap().gap(px(8.)).child(plate).child(apply)).children(self.below_address(app, cx))
     }

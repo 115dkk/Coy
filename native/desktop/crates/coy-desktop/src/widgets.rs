@@ -269,6 +269,17 @@ pub fn text_plate_or_text(id: &'static str, state: &Entity<TextareaState>, reado
         .child(field)
 }
 
+/// What is `height` high at the interface's usual size, as high as larger text needs it.
+pub fn grown(height: f32, app: &AppTheme) -> Pixels {
+    px(height - 20.) + app.line_ui.max(px(20.))
+}
+
+/// The text of a field in the interface's size, on a line of its own height. The Kit's line is 20 pixels high whatever the text, and
+/// larger text slips down in it.
+pub fn typed_line(input: Input, height: f32, app: &AppTheme) -> Input {
+    input.h(grown(height, app)).text_size(app.font_ui).line_height(app.line_ui)
+}
+
 /// A text field on the page's plate (`.settings-form-controls input`).
 pub fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
     field_or_text(state, false, app)
@@ -276,14 +287,11 @@ pub fn field(state: &Entity<InputState>, app: &AppTheme) -> Div {
 
 /// The same, or while `readonly` a line that can be read and copied and not changed.
 pub fn field_or_text(state: &Entity<InputState>, readonly: bool, app: &AppTheme) -> Div {
-    div()
-        .w_full()
-        .h(px(32.))
-        .rounded(app.radius_md)
-        .bg(app.bg_base)
-        .border_1()
-        .border_color(app.border)
-        .child(Input::new(state).readonly(readonly).appearance(false).bordered(false).h(px(30.)).text_size(app.font_ui))
+    div().w_full().h(grown(32., app)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(typed_line(
+        Input::new(state).readonly(readonly).appearance(false).bordered(false),
+        30.,
+        app,
+    ))
 }
 
 /// The title of a part that is folded away until somebody wants it. Tab reaches it, and Enter folds it out.
