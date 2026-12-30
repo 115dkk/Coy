@@ -249,3 +249,27 @@ async fn a_second_install_joins_and_cancel_waits_for_the_partial_to_go() {
     assert_eq!(call(INSTALL).await.unwrap().state, GeckoState::Downloading);
     assert_eq!(call(CANCEL).await.unwrap().state, GeckoState::Absent);
 }
+
+/// Windows goes on ending the engine's other processes for a moment after the engine is gone, and refuses to delete a program that runs.
+#[tokio::test(start_paused = true)]
+async fn a_removal_waits_until_the_system_has_let_go_of_the_files() {
+    let tries = std::cell::Cell::new(0);
+    let refused = |until: u32, kind: io::ErrorKind| {
+        tries.set(0);
+        let tries = &tries;
+        move || async move {
+            tries.set(tries.get() + 1);
+            if tries.get() > until { Ok(()) } else { Err(io::Error::from(kind)) }
+        }
+    };
+    once_let_go(refused(3, io::ErrorKind::ResourceBusy)).await.unwrap();
+    assert_eq!(tries.get(), 4);
+
+    let began = Instant::now();
+    let error = once_let_go(refused(u32::MAX, io::ErrorKind::ResourceBusy)).await.unwrap_err();
+    assert_eq!((error.kind(), began.elapsed()), (io::ErrorKind::ResourceBusy, LET_GO), "it says so in the end");
+
+    // What no waiting changes is told at once.
+    once_let_go(refused(u32::MAX, io::ErrorKind::StorageFull)).await.unwrap_err();
+    assert_eq!(tries.get(), 1);
+}

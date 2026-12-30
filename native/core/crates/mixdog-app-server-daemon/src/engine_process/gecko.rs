@@ -19,7 +19,7 @@ use mixdog_app_server::Outgoing;
 use mixdog_core_api::ids::Method;
 use mixdog_core_base::support::on_lane_wait;
 use mixdog_fsio as fs;
-use mixdog_rt::time::{Instant, timeout};
+use mixdog_rt::time::{Instant, sleep, timeout};
 use mixdog_rt::{CancellationToken, CpuBulk, MaintenanceIo, TaskClass};
 use mixdog_services::model_install::{fsio, sha256_file};
 use serde::Deserialize;
@@ -35,6 +35,9 @@ const UPDATED: Method = Method("browser/gecko/updated");
 const MANIFEST: &str = include_str!("../../../../../coy-gecko/version.json");
 const MOZILLA: &str = "https://ftp.mozilla.org/pub/firefox/releases";
 const MARKER: &str = "coy.json";
+/// How long the system may take to let go of Gecko's files after the engine has ended. One that does not close in time is ended with all its
+/// processes, and Windows is still ending those when the first is gone.
+const LET_GO: Duration = Duration::from_secs(10);
 const PROGRAM: &str = if cfg!(windows) { "firefox.exe" } else { "firefox-bin" };
 
 #[derive(Deserialize)]
@@ -259,10 +262,11 @@ impl Installer {
         if method == REMOVE {
             let _hold = engine.hold().await?;
             let target = self.target();
-            on_lane_wait(self.writes, &self.stop, move |lane| discard(lane, &target))
-                .await
-                .map_err(|e| NoPage::Failed(text(e)))?
-                .map_err(|e| NoPage::Failed(text(e)))?;
+            let removed = once_let_go(|| {
+                let target = target.clone();
+                async { on_lane_wait(self.writes, &self.stop, move |lane| discard(lane, &target)).await.map_err(io::Error::other)? }
+            });
+            removed.await.map_err(|e| NoPage::Failed(text(e)))?;
             self.set(&mut locked(&self.progress), GeckoState::Absent, None);
         }
         Ok(locked(&self.progress).status.clone())
@@ -335,6 +339,19 @@ impl Installer {
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+/// Does `work` again while the system refuses it because a program still has the files, for [`LET_GO`] at most.
+async fn once_let_go<F: Future<Output = io::Result<()>>>(mut work: impl FnMut() -> F) -> io::Result<()> {
+    // Windows denies the access to a program's file that is in use, as it does where a right is missing.
+    let held = |error: &io::Error| fs::is_held_open(error) || cfg!(windows) && error.raw_os_error() == Some(5);
+    let until = Instant::now() + LET_GO;
+    loop {
+        match work().await {
+            Err(error) if held(&error) && Instant::now() < until => sleep(Duration::from_millis(200)).await,
+            done => return done,
+        }
+    }
 }
 
 fn discard(lane: &impl fs::WriteProof, path: &Path) -> io::Result<()> {
