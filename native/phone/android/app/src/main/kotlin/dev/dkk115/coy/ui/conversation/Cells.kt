@@ -165,7 +165,8 @@ private fun SentBy(from: Sender, onOpen: (SessionRef) -> Unit) {
 
         is Sender.Session -> {
             val title = from.title?.let { Fact(it, Coy.colors.text, givesWay = true) }
-            Pressable({ onOpen(from.ref) }, shape = InnerShape, says = text(R.string.open_conversation)) {
+            // Its words end where the bubble ends, and the plate of a press reaches beyond them.
+            Pressable({ onOpen(from.ref) }, Modifier.offset(x = 8.dp), InnerShape, says = text(R.string.open_conversation)) {
                 line(Icons.Talk, listOfNotNull(title) + facts(text(R.string.another_conversation)), Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
             }
         }
