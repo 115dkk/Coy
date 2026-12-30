@@ -34,6 +34,8 @@ use mixdog_store::schema::record::Header;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+mod hold;
+
 use super::compose_parts::LateDirectory;
 use super::side_question_store::{SendWarmth, SideMaterial, SideQuestionStore};
 use super::warm_ports::{StoredSend, WarmStore};
@@ -262,21 +264,24 @@ impl CacheKeeper {
             return None;
         }
         let agent = self.parts.config.agent();
-        let settings = match PromptCache::rule(&agent) {
+        let rule = PromptCache::rule(&agent);
+        if rule == Rule::Off || self.rests(thread) {
+            return Some(self.stopped_keep(thread, rule, auto_compact(&agent)));
+        }
+        let settings = match rule {
             Rule::Share(settings) => settings.applied(auto_compact(&agent)),
-            Rule::Off => return Some(CacheKeep { acts_at: None, action: CacheKeepAction::Refresh, done: 0, most: 0, stopped: Some(CacheKeepStopped::Off) }),
             // Upstream's rule has no moment and no count to tell.
-            Rule::Learned => return None,
+            Rule::Learned | Rule::Off => return None,
         };
         // Written already, and held until somebody comes back after the end: nothing more is done.
         if settings.before == Before::Summary && self.parts.store.summary_prep(thread).holds() {
-            return Some(CacheKeep { acts_at: None, action: CacheKeepAction::Summary, done: 0, most: 0, stopped: None });
+            return Some(CacheKeep { acts_at: None, action: CacheKeepAction::Summary, held: None, done: 0, most: 0, stopped: None });
         }
         // A summary is the session's own timer's: a route without a refresh has one all the same.
         if settings.before == Before::Summary
             && let Some(at) = self.summary_at(thread, header)
         {
-            return Some(CacheKeep { acts_at: Some(at as i64), action: CacheKeepAction::Summary, done: 0, most: 0, stopped: None });
+            return Some(CacheKeep { acts_at: Some(at as i64), action: CacheKeepAction::Summary, held: None, done: 0, most: 0, stopped: None });
         }
         let keeping = self.parts.warmer.keeping(thread.as_str())?;
         Some(CacheKeep {
@@ -285,6 +290,7 @@ impl CacheKeeper {
             done: keeping.done,
             most: keeping.most,
             stopped: keeping.stopped.map(stopped),
+            held: None,
         })
     }
 
@@ -294,14 +300,14 @@ impl CacheKeeper {
         let agent = self.parts.config.agent();
         let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
         let settings = settings.applied(auto_compact(&agent));
-        if settings.before != Before::Summary || !is_kept(header) {
+        if settings.before != Before::Summary || !is_kept(header) || self.rests(thread) {
             return None;
         }
         let status = self.status(thread, header);
         let (touched_at, ttl_ms) = (status.touched_at? as f64, status.ttl_ms.filter(|_| status.state == State::Live)? as f64);
         let at = acts_at(&settings, touched_at, ttl_ms, None);
         let moment = Moment {
-            now: at,
+            now: at.max(self.now() as f64),
             touched_at,
             ttl_ms,
             latency_ms: None,
@@ -361,6 +367,9 @@ impl CacheKeeper {
         }
         if let Some(keep) = status.keep {
             out["keep"] = json!({ "action": keep.action, "at": keep.acts_at.map(time), "done": keep.done, "most": keep.most, "stopped": keep.stopped });
+            if let Some(held) = keep.held {
+                out["keep"]["held"] = json!(held);
+            }
         }
         out
     }
@@ -495,12 +504,16 @@ fn stopped(stopped: Stopped) -> CacheKeepStopped {
 struct Keeps(Weak<CacheKeeper>);
 
 impl KeepPolicy for Keeps {
+    fn archived(&self, id: &str) -> bool {
+        self.0.upgrade().is_some_and(|keeper| keeper.archived(id))
+    }
+
     fn terms(&self, request: &dyn WarmRequest) -> Option<Terms> {
         let keeper = self.0.upgrade()?;
         let agent = keeper.parts.config.agent();
         let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
         let id = request.session_id();
-        let kept = request.owner_session_id().is_none() && keeper.sent(id).is_some_and(|sent| sent.kept) && !keeper.archived(id);
+        let kept = request.owner_session_id().is_none() && keeper.sent(id).is_some_and(|sent| sent.kept);
         kept.then(|| Terms { settings, auto_compact: auto_compact(&agent) })
     }
 

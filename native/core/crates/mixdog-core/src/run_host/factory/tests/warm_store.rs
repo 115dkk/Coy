@@ -717,6 +717,8 @@ async fn a_kept_conversation_says_until_when_and_is_refreshed_across_a_restart()
     let refreshed = keeper.shown(&id, &handle.header_snapshot());
     assert_eq!((refreshed.expires_at, refreshed.keep.map(|keep| keep.done)), (Some((SENT + 114.0 * MINUTE) as i64), Some(1)));
 
+    keeper.check_hold(&id, &handle.header_snapshot()).await;
+
     let mut repinned = (*handle.header_snapshot()).clone();
     repinned.insert("account".into(), json!(ACCOUNT));
     let moved = keeper.shown(&id, &repinned);
@@ -757,6 +759,22 @@ async fn an_archived_conversation_is_not_refreshed() {
     let away = opened[0].0.as_str().to_owned();
     let entry = (away.clone(), mixdog_store::archive_state::ArchiveEntry::Archived(SENT));
     p.world.directory.deps().archive.commit(move |_, _| Ok(((), vec![entry]))).await.expect("archived");
+    p.warmer.renewal_changed(&away).await;
+    assert!(p.warmer.chain_state(&away).is_none() && p.touches.get(&away).is_some());
+    assert_eq!(p.warmer.rearm_after_restart().await, 0);
+    for held in [false, true] {
+        if held {
+            p.warmer.set_keep(&away, false).await;
+        }
+        let entry = (away.clone(), mixdog_store::archive_state::ArchiveEntry::Restored(SENT));
+        p.world.directory.deps().archive.commit(move |_, _| Ok(((), vec![entry]))).await.unwrap();
+        p.warmer.renewal_changed(&away).await;
+        assert_eq!(p.warmer.chain_state(&away).is_some(), !held);
+        let entry = (away.clone(), mixdog_store::archive_state::ArchiveEntry::Archived(SENT));
+        p.world.directory.deps().archive.commit(move |_, _| Ok(((), vec![entry]))).await.unwrap();
+        p.warmer.renewal_changed(&away).await;
+    }
+    p.warmer.set_keep(&away, true).await;
     p.advance(SENT + 55.0 * MINUTE).await;
     assert_eq!(lock(&provider.warms).len(), 1, "only the one that is still there");
     assert!(p.warmer.chain_state(&away).is_none() && p.warmer.chain_state(opened[1].0.as_str()).is_some());

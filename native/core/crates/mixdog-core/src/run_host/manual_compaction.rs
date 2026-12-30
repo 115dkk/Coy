@@ -788,6 +788,7 @@ impl HostManualCompaction {
         // is sent.
         let wanted = || {
             still_idle()
+                && !self.cache.as_ref().is_some_and(|keeper| keeper.rests(thread))
                 && parts.config.run_settings(thread, &snapshot.header).compact.is_some_and(|settings| {
                     (settings.idle_precompute || self.chosen_summary_at(thread, &snapshot.header).is_some()) && auto_compact::allowed(&snapshot.header, None)
                 })
@@ -823,11 +824,18 @@ impl ManualCompaction for HostManualCompaction {
 
     fn idle_prep_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
         let saved = self.saved.as_ref()?;
+        if self.cache.as_ref().is_some_and(|keeper| keeper.rests(thread)) {
+            return None;
+        }
         if let Some(at) = self.chosen_summary_at(thread, header) {
             return Some(at);
         }
         self.parts.config.run_settings(thread, header).compact.filter(|settings| settings.idle_precompute && auto_compact::allowed(header, None))?;
         saved.idle_prep_at(thread).map(|at| at as f64)
+    }
+
+    async fn cache_keep(&self, thread: &ThreadId, header: &Header, keep: Option<bool>) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        self.cache.as_ref()?.cache_keep(thread, header, keep).await
     }
 
     fn cache_shown(&self, thread: &ThreadId, header: &Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {

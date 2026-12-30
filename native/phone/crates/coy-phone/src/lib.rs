@@ -36,11 +36,12 @@ pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, Retu
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Asks, Became, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice, Closing,
-    ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState, Here,
-    Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork, Passage, PhoneFailure,
-    PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run,
-    RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Asks, Became, CacheAct, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice,
+    Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState,
+    Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork, Passage,
+    PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind,
+    RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn,
+    WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -418,6 +419,11 @@ impl CoreConnection {
     pub async fn send(&self, session: String, message: Message) -> Result<String, PhoneFailure> {
         let connection = self.connection.clone();
         run(async move { connection.send(&session, message.into()).await }).await
+    }
+
+    pub async fn set_cache_keep(&self, session: String, keep: bool) -> Result<(), SettingsRefused> {
+        let connection = self.connection.clone();
+        settings::run(async move { connection.set_cache_keep(&session, keep).await }).await
     }
 
     /// Switches ultracode for the next turn.

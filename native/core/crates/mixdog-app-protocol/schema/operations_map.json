@@ -6040,6 +6040,14 @@
     },
     {
       "list": "actions",
+      "name": "setCacheKeep",
+      "target": {
+        "kind": "method",
+        "target": "thread/setCacheKeep"
+      }
+    },
+    {
+      "list": "actions",
       "name": "setUltracode",
       "target": {
         "kind": "method",

@@ -340,6 +340,15 @@ pub trait ManualCompaction: Send + Sync {
     fn summary_chosen(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> bool {
         false
     }
+    /// A replay reads the status without applying the change again.
+    async fn cache_keep(
+        &self,
+        _thread: &ThreadId,
+        _header: &mixdog_store::schema::record::Header,
+        _keep: Option<bool>,
+    ) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {
+        None
+    }
     /// Until when the provider holds the prompt cache of the conversation whose header is `header`, for clients; `None` where nobody
     /// says so.
     fn cache_shown(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> Option<mixdog_app_protocol::v2::cache::CacheStatus> {

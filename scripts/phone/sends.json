@@ -223,6 +223,7 @@
       "window",
       "window.lastItems"
     ],
+    "thread/setCacheKeep": ["keep", "opId", "threadId"],
     "thread/setOutputStyle": ["opId", "value"],
     "thread/setUltracode": ["on", "opId", "threadId"],
     "thread/startingContext": ["cwd", "model", "provider", "ultracode"],

@@ -413,6 +413,9 @@ impl ArchiveTrees {
             tracing::warn!("[mixdog-session] The catalog did not take the archive change of {root} yet: {error}");
         }
         if committed.answer {
+            for id in &committed.changed {
+                self.directory.deps().warm.archive_changed(id).await;
+            }
             let ids: Vec<String> = std::iter::once(root.as_str().to_owned()).chain(descendants).collect();
             let worktrees = self.worktrees.clone();
             let shown = root.clone();
@@ -517,6 +520,9 @@ impl ArchiveTrees {
         let root = ThreadId::from(prep.root.as_str());
         drop(prep);
         if let TreeOutcome::Archived(ids) = &outcome {
+            for id in ids {
+                self.directory.deps().warm.archive_changed(id).await;
+            }
             self.notify(&root, true);
             if let Err(error) = self.worktrees.set_archived(ids, true).await {
                 tracing::warn!("[mixdog-session] Could not update the worktrees of {root}: {error}");

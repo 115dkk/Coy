@@ -21,7 +21,10 @@ use super::run::InputState;
 use super::run::ModelContext;
 
 /// `noteCacheWarmTurn(sessionId, cacheWarmTurnKind(input, messages))` over the production warmer.
+#[async_trait::async_trait]
 pub trait TurnWarmth: Send + Sync {
+    fn person_typed(&self, _thread: &ThreadId) {}
+    async fn archive_changed(&self, _id: &str) {}
     /// The turn of `thread` opened; dropping the guard is `endCacheWarmTurn`. `messages` are the
     /// session's model messages as the turn found them, read only for a retry
     /// (`cacheWarmTurnKind(input, claimed.preSession?.messages)`).

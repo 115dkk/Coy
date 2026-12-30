@@ -5231,6 +5231,8 @@
     "request thread/selectBranch /input/txId",
     "request thread/selectBranch /opId",
     "request thread/selectBranch /threadId",
+    "request thread/setCacheKeep /opId",
+    "request thread/setCacheKeep /threadId",
     "request thread/setCwd /opId",
     "request thread/setCwd /threadId",
     "request thread/setEffort /opId",

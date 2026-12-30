@@ -291,6 +291,7 @@ const CAPABILITIES: &[(&str, &str, &[&str])] = &[
     ("thread/setOrchestrationMode", "setOrchestrationMode", &["mode"]),
     ("thread/setOutputStyle", "setOutputStyle", &["value"]),
     ("thread/setToolMode", "setToolMode", &["mode"]),
+    ("thread/setCacheKeep", "setCacheKeep", &["keep"]),
     ("thread/setUltracode", "setUltracode", &["on"]),
     ("thread/setWorkflow", "setWorkflow", &["workflowId"]),
     ("thread/stageAttachmentOriginal", "stageAttachmentOriginal", &["input"]),

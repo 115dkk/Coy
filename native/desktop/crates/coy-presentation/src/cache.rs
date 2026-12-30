@@ -33,6 +33,7 @@ pub enum Keeps {
     Refresh { at: i64 },
     Summary { at: i64 },
     Ready,
+    Held,
     Stopped(CacheKeepStopped),
 }
 
@@ -41,7 +42,7 @@ impl Keeps {
     pub fn at(self) -> Option<i64> {
         match self {
             Self::Refresh { at } | Self::Summary { at } => Some(at),
-            Self::Ready | Self::Stopped(_) => None,
+            Self::Ready | Self::Held | Self::Stopped(_) => None,
         }
     }
 }
@@ -56,11 +57,38 @@ pub enum Next {
     AsIs,
 }
 
+/// What a person can do about the renewal now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeepAct {
+    Stop,
+    Resume,
+}
+
 impl Cache {
+    pub fn act(self, now: i64) -> Option<KeepAct> {
+        if !matches!(self.stand(now), Stand::Live { .. }) {
+            return None;
+        }
+        self.renewal()
+    }
+
+    /// For a phone that counts down on its own clock. Hide this once `ends_at` has passed.
+    pub fn renewal(self) -> Option<KeepAct> {
+        if self.gone.is_some() || self.open {
+            return None;
+        }
+        match self.keeps? {
+            Keeps::Refresh { .. } | Keeps::Summary { .. } => Some(KeepAct::Stop),
+            Keeps::Held => Some(KeepAct::Resume),
+            Keeps::Ready | Keeps::Stopped(_) => None,
+        }
+    }
+
     pub fn of(status: &CacheStatus) -> Self {
         let gone = (status.state == CacheState::Gone).then(|| status.gone_why.unwrap_or(CacheGoneWhy::Expired));
         let open = gone.is_none() && (status.state != CacheState::Live || status.expires_at.is_none());
         let keeps = status.keep.as_ref().and_then(|keep| match (keep.stopped, keep.action, keep.acts_at) {
+            _ if keep.held == Some(true) => Some(Keeps::Held),
             (Some(why), _, _) => Some(Keeps::Stopped(why)),
             (_, CacheKeepAction::Refresh, at) => at.map(|at| Keeps::Refresh { at }),
             (_, CacheKeepAction::Summary, Some(at)) => Some(Keeps::Summary { at }),
@@ -120,4 +148,25 @@ pub fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
     };
     let acts = cache.keeps.and_then(Keeps::at).map(|at| at.saturating_sub(now)).filter(|wait| *wait > 0);
     Some(acts.map_or(step, |acts| acts.min(step)).unsigned_abs())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_live_entry_offers_a_change() {
+        let view = |keep| Cache::of(&serde_json::from_value(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep})).unwrap());
+        for action in ["refresh", "summary"] {
+            let scheduled = view(json!({"action":action,"actsAt":90,"done":1,"most":19}));
+            assert_eq!(scheduled.act(95), Some(KeepAct::Stop));
+            assert_eq!(scheduled.act(100), None);
+            let held = view(json!({"action":action,"held":true,"stopped":"off","done":1,"most":19}));
+            assert_eq!(held.act(99), Some(KeepAct::Resume));
+            assert_eq!(held.act(100), None);
+            assert_eq!(view(json!({"action":action,"stopped":"off","done":0,"most":0})).act(1), None);
+            assert_eq!(view(json!({"action":action,"done":0,"most":0})).act(1), None);
+        }
+    }
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use mixdog_app_protocol::v2::params::ThreadSetCacheKeepParams;
 use mixdog_app_protocol::v2::params::ThreadSetCwdParams;
 use mixdog_app_protocol::v2::params::ThreadSetEffortParams;
 use mixdog_app_protocol::v2::params::ThreadSetToolModeParams;
@@ -61,9 +62,10 @@ pub const UNARCHIVE: &str = "thread/unarchive";
 pub const SET_CWD: &str = "thread/setCwd";
 pub const SET_EFFORT: &str = "thread/setEffort";
 pub const SET_TOOL_MODE: &str = "thread/setToolMode";
+pub const SET_CACHE_KEEP: &str = "thread/setCacheKeep";
 pub const SET_ULTRACODE: &str = "thread/setUltracode";
 /// The methods the service answers.
-pub const METHODS: &[&str] = &[READ_STATE_UPDATE, METADATA_UPDATE, ARCHIVE, UNARCHIVE, SET_CWD, SET_EFFORT, SET_TOOL_MODE, SET_ULTRACODE];
+pub const METHODS: &[&str] = &[READ_STATE_UPDATE, METADATA_UPDATE, ARCHIVE, UNARCHIVE, SET_CWD, SET_EFFORT, SET_TOOL_MODE, SET_ULTRACODE, SET_CACHE_KEEP];
 
 const DOMAIN: &str = "thread";
 /// `Number.MAX_SAFE_INTEGER`.
@@ -887,6 +889,17 @@ impl DomainService for ThreadSettings {
                 let thread = thread_of(params.thread_id)?;
                 let mode = normalize_tool_mode(&params.mode);
                 ops.run(&req, None, || self.set_tool_mode(&thread, &params.mode), || async { Ok(json!(mode)) }).await
+            }
+            SET_CACHE_KEEP => {
+                let params: ThreadSetCacheKeepParams = decode(&req)?;
+                let thread = &params.thread_id;
+                let change = |keep| async move {
+                    let handle = self.open(thread).await?;
+                    let host = &self.parts.directory.deps().compaction;
+                    let status = host.cache_keep(thread, &handle.header_snapshot(), keep).await;
+                    status.map(|status| json!(status)).ok_or_else(|| failed(DOMAIN, "Coy does not keep this conversation's prompt cache."))
+                };
+                ops.run(&req, None, || change(Some(params.keep)), || change(None)).await
             }
             SET_ULTRACODE => {
                 let params: ThreadSetUltracodeParams = decode(&req)?;

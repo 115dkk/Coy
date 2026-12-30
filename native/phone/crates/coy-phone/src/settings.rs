@@ -168,7 +168,7 @@ impl From<core::Refused> for SettingsRefused {
         }
     }
 }
-pub(super) async fn run(work: impl Future<Output = Result<core::SettingsPage, core::Refused>> + Send + 'static) -> Result<SettingsPage, SettingsRefused> {
+pub(super) async fn run<T: Send + 'static, U: From<T>>(work: impl Future<Output = Result<T, core::Refused>> + Send + 'static) -> Result<U, SettingsRefused> {
     match RUNTIME.spawn(work).await {
         Ok(done) => Ok(done?.into()),
         Err(e) => Err(SettingsRefused::Client { error: PhoneFailure::Protocol { why: e.to_string() } }),
