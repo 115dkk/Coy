@@ -22,7 +22,7 @@ use crate::workbench::page;
 
 const KEY: &str = "desktop.browserControl";
 
-const USE: (&str, &str) = ("Web pages for agents", "Agents open pages in a tab beside the conversation. You can watch there and step in.");
+const USE: &str = "Web pages for agents";
 /// What clears it: the title, what goes, the button, and the question before it.
 const CLEAR: (&str, &str, &str) = ("Cookies and site data of agents", "Signs agents out of the sites where you have signed in for them.", "Clear");
 const CLEAR_QUESTION: (&str, &str) = ("Clear cookies and site data of agents", "Agents will be signed out of all sites, and their open pages will close.");
@@ -158,7 +158,7 @@ pub fn rows(browser: &Entity<AgentsBrowser>, app: &AppTheme, cx: &App) -> [AnyEl
     let said = now.cleared.then(|| widgets::muted(t(cx, "Cleared"), app));
     let button = h_flex().gap(px(10.)).children(said).child(button);
     [
-        widgets::setting(t(cx, USE.0), Some(t(cx, USE.1)), switch, false, app).into_any_element(),
+        widgets::setting(t(cx, USE), None, switch, false, app).into_any_element(),
         widgets::setting(t(cx, CLEAR.0), Some(t(cx, CLEAR.1)), button, true, app).into_any_element(),
     ]
 }
@@ -177,7 +177,7 @@ mod tests {
 
     #[test]
     fn what_is_said_of_it_is_said_in_every_language() {
-        let said = [USE.0, USE.1, CLEAR.0, CLEAR.1, CLEAR.2, CLEAR_QUESTION.0, CLEAR_QUESTION.1, "Could not clear the data."];
+        let said = [USE, CLEAR.0, CLEAR.1, CLEAR.2, CLEAR_QUESTION.0, CLEAR_QUESTION.1, "Could not clear the data."];
         assert_eq!(crate::strings::tests::untranslated(said), [""; 0]);
     }
 }

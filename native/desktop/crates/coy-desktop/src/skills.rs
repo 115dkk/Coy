@@ -548,13 +548,7 @@ impl SkillsPanel {
         let add = button("add-skill", t(cx, "Add skill"), Look::Primary, connected, app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, Draft::default(), window, cx))));
         let search = search_field(&self.filter, app).flex_1().min_w_0();
-        let about = t(cx, "A skill tells the agent how to do one kind of work. The agent reads it when a task calls for it.");
-        v_flex()
-            .w_full()
-            .gap(px(24.))
-            .child(v_flex().w_full().gap(px(12.)).child(widgets::muted(about, app)).child(h_flex().w_full().gap(px(12.)).child(search).child(add)))
-            .children(groups)
-            .into_any_element()
+        v_flex().w_full().gap(px(24.)).child(h_flex().w_full().gap(px(12.)).child(search).child(add)).children(groups).into_any_element()
     }
 
     /// What stands under a skill's name in the list and when it is open: which other one is in use, why it is off, whom it is for.
@@ -650,7 +644,7 @@ impl SkillsPanel {
             let skill = skill.clone();
             cx.listener(move |this, on: &bool, _, cx| this.only_when_asked(&skill, *on, cx))
         });
-        let about = t(cx, settings_words::THE_MODEL_DOES_NOT_SEE_THE_SKILL);
+        let about = t(cx, settings_words::THE_SKILL_IS_READ_ONLY_WHEN_YOU_WRITE);
         let rows = vec![
             v_flex().w_full().py(px(16.)).gap(px(10.)).border_b_1().border_color(app.border_muted).children(facts).into_any_element(),
             widgets::setting(t(cx, settings_words::ONLY_WHEN_I_ASK), Some(about), only_asked, true, app),
@@ -702,9 +696,7 @@ impl SkillsPanel {
                 .into_any_element(),
             section(description.clone(), described, false, app).child(area(description, &form.description, app)).into_any_element(),
             section(trigger.clone(), triggered, false, app).child(area(trigger, &form.trigger, app)).into_any_element(),
-            section(text.clone(), vec![help(settings_words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_SKILL_WORKS)], true, app)
-                .child(area(text, &form.text, app))
-                .into_any_element(),
+            section(text.clone(), vec![], true, app).child(area(text, &form.text, app)).into_any_element(),
         ];
         let problem = form.problem.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, app));
         v_flex().w_full().gap(px(16.)).child(top).children(problem).child(widgets::card(fields, app)).into_any_element()

@@ -78,7 +78,6 @@ internal fun StartDetail(start: StartContext, onPage: (String) -> Unit, modifier
             if (start.waiting.isNotEmpty()) {
                 Text(text(R.string.start_waiting, start.waiting.joinToString()), color = colors.muted, style = Type.body.breaking)
             }
-            Text(text(R.string.start_about), color = colors.muted, style = Type.body.breaking)
         }
     }
 }

@@ -855,11 +855,7 @@ impl McpPanel {
         };
         let servers = connectors::sorted(servers).1;
         if servers.is_empty() {
-            let about = t(cx, settings_words::MCP_SERVERS_GIVE_THE_AGENT_MORE_TOOLS);
-            let words = v_flex()
-                .gap(px(4.))
-                .child(div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "No MCP servers yet")))
-                .child(widgets::muted(about, app));
+            let words = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "No MCP servers yet"));
             let empty = v_flex().w_full().items_start().py(px(20.)).gap(px(14.)).child(words).child(self.add_button(app, cx));
             return widgets::card(vec![empty.into_any_element()], app).into_any_element();
         }
@@ -1035,10 +1031,10 @@ impl McpPanel {
                 cx.notify();
             }))
         });
-        fields.push(section(t(cx, "Connection"), vec![(t(cx, form.kind.about()), muted)], false).child(h_flex().gap(px(6.)).children(kinds)));
+        fields.push(section(t(cx, "Connection"), vec![], false).child(h_flex().gap(px(6.)).children(kinds)));
         match form.kind {
             Kind::Command => {
-                let help = t(cx, settings_words::THE_PROGRAM_THAT_STARTS_THE_SERVER_YOU);
+                let help = t(cx, settings_words::YOU_CAN_PASTE_A_WHOLE_COMMAND_LINE);
                 fields.push(section(t(cx, settings_words::COMMAND), vec![(help, muted)], false).child(widgets::field(&form.command, app)));
                 let arguments: Vec<_> = form.arguments.iter().map(|argument| self.argument(argument, form.arguments.len() == 1, app, cx)).collect();
                 let add = self.button("add-argument", t(cx, "Add"), Look::Plain, true, app).on_click(cx.listener(|this, _, window, cx| {
@@ -1051,11 +1047,11 @@ impl McpPanel {
             }
             Kind::Address => fields.push(section(t(cx, settings_words::ADDRESS), vec![], false).child(widgets::field(&form.address, app))),
         }
-        let (_, title, help) = form.kind.pairs();
+        let (_, title) = form.kind.pairs();
         let hidden = t(cx, "Saved values are not shown. Write ${NAME} to use an environment variable of this computer.");
         let lines: Vec<_> = form.pairs().iter().map(|pair| self.pair(pair, app, cx)).collect();
         let add = self.button("add-pair", t(cx, "Add"), Look::Plain, true, app).on_click(cx.listener(|this, _, window, cx| this.add_pair(None, window, cx)));
-        fields.push(section(t(cx, title), vec![(t(cx, help), muted), (hidden, muted)], true).children(lines).child(h_flex().child(add)));
+        fields.push(section(t(cx, title), vec![(hidden, muted)], true).children(lines).child(h_flex().child(add)));
         widgets::card(fields.into_iter().map(IntoElement::into_any_element).collect(), app).into_any_element()
     }
 
@@ -1399,7 +1395,7 @@ mod tests {
     fn the_words_kept_in_tables_are_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
         let states = [State::Connected, State::Connecting, State::SignIn, State::Failed, State::Off, State::Away].map(|state| state.words().0);
-        let kinds = Kind::ALL.iter().flat_map(|kind| [kind.label(), kind.about(), kind.pairs().1, kind.pairs().2]);
+        let kinds = Kind::ALL.iter().flat_map(|kind| [kind.label(), kind.pairs().1]);
         let reasons = ["The server did not respond in time.", "The server ended before it was ready.", KEY_MISSING, KEY_REFUSED];
         for text in FAILURES.iter().map(|(_, key)| *key).chain(states).chain(kinds).chain(reasons) {
             assert_ne!(ko.t(text), text);

@@ -739,7 +739,7 @@ impl AgentsPanel {
             }
             let rows = agents.iter().enumerate().map(|(at, agent)| self.row(agent, at + 1 == agents.len(), app, cx)).collect();
             let group = match title {
-                settings_words::SUB_AGENTS => told_group(t(cx, title), t(cx, ABOUT), action, rows, app),
+                settings_words::SUB_AGENTS => told_group(t(cx, title), None, action, rows, app),
                 _ => widgets::group(t(cx, title), action, rows, app),
             };
             groups.push(group.into_any_element());
@@ -851,11 +851,7 @@ impl AgentsPanel {
         let on = widgets::setting(on, None, self.on_switch(agent, cx), false, app);
         let help = agent.route.is_none().then(|| match agent.id.as_str() {
             // Only the titles make do with the main model.
-            MAINTAINER => t(
-                cx,
-                "The Maintainer runs background jobs such as memory sorting, session titles, and conversation summaries, and those jobs do not run while it \
-                is off. Turn it on and pick a model.",
-            ),
+            MAINTAINER => t(cx, "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model."),
             _ => agent.without_one(&strings).into(),
         });
         let help = help.map(|help| widgets::muted(help, app));
@@ -955,11 +951,10 @@ impl AgentsPanel {
 
     /// The core keeps a fallback only behind a model of the agent's own, so without one there is nothing to pick yet.
     fn fallback_choice(&self, agent: &Agent, ready: bool, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let help = t(cx, settings_words::USED_IN_PLACE_OF_THE_MODEL_WHEN);
         // Only other ways of changing the settings make more than one.
         let more = agent.fallbacks.len().saturating_sub(1);
         let more = (more > 0).then(|| t_with(cx, "Further fallback models after it: {{total}}", &[("total", Arg::Int(more as i64))]));
-        let help = [help].into_iter().chain(more).map(|help| widgets::muted(help, app));
+        let help = more.map(|more| widgets::muted(more, app));
         let control = if agent.route.is_none() {
             h_flex().min_h(px(28.)).child(widgets::muted(t(cx, settings_words::PICK_A_MODEL_FOR_THIS_AGENT_FIRST), app))
         } else {
@@ -999,16 +994,14 @@ impl AgentsPanel {
             .cursor_text()
             .on_click(move |_, window, cx| state.update(cx, |state, cx| state.focus(window, cx)))
             .child(Textarea::new(&editor.text).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui));
-        let about_text = t(cx, settings_words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_AGENT_WORKS);
         let card = if shipped {
             plate.bg(app.bg_layer_1).rounded(app.radius_lg).border_color(app.border_muted).px(px(10.)).py(px(10.)).into_any_element()
         } else {
             let long = editor.draft(cx).name_too_long().then(|| t_with(cx, "At most {{max}} characters.", &[("max", Arg::Int(LONGEST_NAME as i64))]));
             let name = section(settings_words::NAME, None, false, cx).child(widgets::field(&editor.name, app));
             let name = name.children(long.map(|long| widgets::muted(long, app).text_color(app.danger)));
-            let about = section(settings_words::WHEN_TO_USE, Some(t(cx, settings_words::WHEN_TO_DELEGATE_TO_THIS_AGENT)), false, cx)
-                .child(widgets::field(&editor.about, app));
-            let text = section(settings_words::INSTRUCTIONS, Some(about_text.clone()), true, cx).child(plate);
+            let about = section(settings_words::WHEN_TO_USE, None, false, cx).child(widgets::field(&editor.about, app));
+            let text = section(settings_words::INSTRUCTIONS, None, true, cx).child(plate);
             widgets::card(vec![name.into_any_element(), about.into_any_element(), text.into_any_element()], app).into_any_element()
         };
         if editor.id.is_none() {
@@ -1016,7 +1009,7 @@ impl AgentsPanel {
         }
         let title = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text);
         let title = title.child(t(cx, if shipped { settings_words::INSTRUCTIONS } else { "Edit agent" }));
-        let heading = v_flex().flex_1().min_w_0().gap(px(4.)).child(title).children(shipped.then(|| widgets::muted(about_text, app)));
+        let heading = v_flex().flex_1().min_w_0().gap(px(4.)).child(title);
         let buttons = editor.typed(cx).then(|| {
             let discard = self
                 .button("discard-agent", t(cx, "Discard"), Look::Plain, !editor.saving, app)
@@ -1044,9 +1037,9 @@ impl AgentsPanel {
 }
 
 /// A [`widgets::group`] with a line under its heading that says what stands in it.
-pub fn told_group(name: SharedString, about: SharedString, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
+pub fn told_group(name: SharedString, about: impl Into<Option<SharedString>>, action: Option<AnyElement>, rows: Vec<AnyElement>, app: &AppTheme) -> Div {
     let name = div().text_size(app.font_body).line_height(app.line_ui).font_weight(fonts::TITLE).text_color(app.text).child(name);
-    let words = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).child(widgets::muted(about, app));
+    let words = v_flex().flex_1().min_w_0().gap(px(4.)).child(name).children(about.into().map(|about| widgets::muted(about, app)));
     let head = h_flex().w_full().items_start().gap(px(24.)).child(words).children(action.map(|action| div().flex_none().child(action)));
     v_flex().w_full().gap(px(12.)).child(head).child(widgets::card(rows, app))
 }
@@ -1361,7 +1354,6 @@ mod tests {
             "Saving…",
             NO_FALLBACK,
             CONVERSATION,
-            super::ABOUT,
             super::HEAD_NAME,
             super::HEAD_ABOUT,
             super::ALL_BUT_ONE,

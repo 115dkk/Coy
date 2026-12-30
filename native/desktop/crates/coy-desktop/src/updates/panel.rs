@@ -153,10 +153,7 @@ impl UpdatesPanel {
     fn choice(&self, seen: &Seen, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let title = t(cx, "New versions");
         let select = Select::new(&self.choices).id("new-versions").accessibility_label(title.clone());
-        let help = match (seen.kind, holds(seen)) {
-            (Kind::Unpacked, Choice::Tell) => "A mark at the lower left says that there is a new version.",
-            (kind, choice) => words::choice(choice, kind).1,
-        };
+        let help = words::choice(holds(seen), seen.kind).1;
         widgets::setting(title, Some(t(cx, help)), div().w(px(200.)).child(select), true, app)
     }
 
@@ -215,14 +212,10 @@ impl Render for UpdatesPanel {
         if seen.kind != Kind::NoRelease {
             rows.push(self.choice(&seen, &app, cx));
         }
-        // Who is asked is said where it is chosen.
-        let asks = seen.kind != Kind::NoRelease && chosen != Choice::Never;
-        let asks = asks.then(|| widgets::muted(t(cx, "Coy asks GitHub about every four hours."), &app).px(px(4.)));
         let group = v_flex()
             .w_full()
             .gap(px(12.))
             .child(widgets::group(t(cx, "Updates"), None, rows, &app))
-            .children(asks)
             .children(self.way_back(&seen, &app, cx).map(|back| div().w_full().pt(px(4.)).child(back)));
         v_flex().w_full().gap(px(24.)).children(notice).child(group)
     }

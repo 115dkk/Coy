@@ -12,8 +12,6 @@ pub const LONGEST_NAME: usize = 64;
 
 /// Reads `None`.
 pub const NO_FALLBACK: &str = words::FALLBACK_MODEL_NONE;
-/// What the sub-agents are, below their heading.
-pub const ABOUT: &str = words::A_SUB_AGENT_IS_A_HELPER_THAT;
 /// What an agent works with that has no model of its own.
 pub const CONVERSATION: &str = words::THE_MODEL_OF_THE_CONVERSATION;
 

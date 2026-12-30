@@ -197,7 +197,7 @@ impl Render for FontsPanel {
                 v_flex()
                     .gap(px(4.))
                     .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Fonts")))
-                    .child(widgets::muted(t(cx, "Choose an installed font; missing characters use built-in."), &app)),
+                    .child(widgets::muted(t(cx, "Characters that a font lacks are shown in the built-in one."), &app)),
             )
             .child(widgets::card(rows.into(), &app))
             .child(sample)

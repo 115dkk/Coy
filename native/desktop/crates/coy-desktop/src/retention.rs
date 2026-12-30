@@ -263,19 +263,19 @@ impl Render for SessionsGroup {
             }
         }));
         let about_copies = if deletes {
-            t(cx, settings_words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM)
+            t(cx, settings_words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM_SO)
         } else {
             t(cx, settings_words::SET_A_DELETION_PERIOD_FOR_ARCHIVED_SESSIONS)
         };
         let rows = vec![
+            widgets::setting(t(cx, ARCHIVE), None, list(&self.archive, ARCHIVE, cx), false, &app),
             widgets::setting(
-                t(cx, ARCHIVE),
-                Some(t(cx, settings_words::MOVES_IDLE_SESSIONS_TO_THE_ARCHIVE_RESTORE)),
-                list(&self.archive, ARCHIVE, cx),
+                t(cx, DELETE),
+                Some(t(cx, settings_words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED)),
+                list(&self.delete, DELETE, cx),
                 false,
                 &app,
             ),
-            widgets::setting(t(cx, DELETE), Some(t(cx, settings_words::COUNTED_FROM_THE_DAY_A_SESSION_WAS)), list(&self.delete, DELETE, cx), false, &app),
             widgets::setting(t(cx, settings_words::DELETE_THEIR_COPIES_OF_CHANGED_FILES_TOO), Some(about_copies), copies, true, &app),
         ];
         let when = if self.idle_known == Some(false) {

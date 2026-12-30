@@ -15,13 +15,13 @@ pub fn words(list: CommandList) -> Words {
     match list {
         CommandList::Allow => Words {
             title: ALLOWED,
-            about: words::THEY_RUN_WITHOUT_AN_APPROVAL_AND_WITHOUT,
+            about: words::IF_A_LINE_HAS_SEVERAL_COMMANDS_ALL_OF,
             example: words::FOR_EXAMPLE_NPM_TEST_IT_ALSO_ALLOWS,
             know: words::COY_STILL_BLOCKS_A_FEW_COMMANDS_THAT,
         },
         CommandList::Deny => Words {
             title: FORBIDDEN,
-            about: words::THEY_ARE_BLOCKED_WITHOUT_AN_APPROVAL_AND,
+            about: words::IF_ONE_OF_SEVERAL_COMMANDS_IN_A_LINE,
             example: words::FOR_EXAMPLE_GIT_PUSH_FORCE_IT_ALSO,
             know: words::A_SCRIPT_OR_NPM_RUN_CAN_RUN,
         },

@@ -92,7 +92,7 @@ impl Render for ResumeSetting {
             .disabled(self.on.is_none())
             .on_click(cx.listener(|this, on: &bool, _, cx| this.set(*on, cx)));
         let error = self.error.clone().map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), &app));
-        let row = widgets::setting(t(cx, TITLE), Some(t(cx, HELP)), switch, true, &app);
+        let row = widgets::setting(t(cx, TITLE), None, switch, true, &app);
         v_flex().w_full().gap(px(12.)).children(error).child(widgets::card(vec![row], &app))
     }
 }
@@ -101,13 +101,13 @@ impl Render for ResumeSetting {
 mod tests {
     use serde_json::json;
 
-    use super::{HELP, TITLE, is_on};
+    use super::{TITLE, is_on};
     use crate::strings::tests::untranslated;
 
     #[test]
     fn it_goes_on_unless_the_person_has_said_no() {
         assert!(is_on(&json!({ "config": {} })) && is_on(&json!({ "config": { "quotaAutoResume": true } })));
         assert!(!is_on(&json!({ "config": { "quotaAutoResume": false } })));
-        assert_eq!(untranslated([TITLE, HELP]), [] as [String; 0]);
+        assert_eq!(untranslated([TITLE]), [] as [String; 0]);
     }
 }

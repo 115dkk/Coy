@@ -114,19 +114,15 @@ pub fn size_word(strings: &Strings, size: i64, is_default: bool) -> String {
 
 /// What a larger context costs.
 fn cost(provider: &str) -> &'static str {
-    if has_plan(provider) {
-        "The whole context goes with every request, so a larger one uses up more of the plan."
-    } else {
-        "The whole context goes with every request, so a larger one costs more."
-    }
+    if has_plan(provider) { "A larger one uses up more of the plan." } else { "A larger one costs more." }
 }
 
 /// What becomes of a conversation that has no room in the size, by whether Auto-compact is on.
 fn no_room(auto: bool) -> &'static str {
     if auto {
-        "This conversation holds {{used}} tokens. With your next message, a summary takes its place."
+        "This conversation holds {{used}} tokens and is compacted with your next message."
     } else {
-        "This conversation holds {{used}} tokens. Auto-compact is off, so it stays whole and goes past the size."
+        "This conversation holds {{used}} tokens and goes past the size, because Auto-compact is off."
     }
 }
 

@@ -177,7 +177,7 @@ impl GoalStrip {
         let limits: Vec<_> = limits.collect();
         let title = div().text_size(app.font_ui).line_height(app.line_ui).font_weight(fonts::LABEL).text_color(app.text);
         let title = title.child(t(cx, if self.has_goal() { "Edit goal" } else { "Set a goal" }));
-        let about = "The agent goes on turn after turn until this is true, it gives up, or the time is used up. It uses more tokens the longer it takes.";
+        let about = "It uses more tokens the longer it takes.";
         let field = Textarea::new(&form.words).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui);
         let field = div().w_full().px(px(10.)).py(px(6.)).rounded(app.radius_md).bg(app.bg_base).border_1().border_color(app.border).child(field);
         let ready = self.enabled && long > 0 && long <= LONGEST;

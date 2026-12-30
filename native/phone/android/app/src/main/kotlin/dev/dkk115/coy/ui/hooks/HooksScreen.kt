@@ -381,7 +381,6 @@ private fun All(page: HookPage, any: Boolean, shown: HooksShown, actions: HooksA
                 )
             })
         }
-        Text(text(R.string.hooks_about), Modifier.padding(horizontal = 14.dp), color = Coy.colors.muted, style = Type.meta.breaking)
     }
 }
 

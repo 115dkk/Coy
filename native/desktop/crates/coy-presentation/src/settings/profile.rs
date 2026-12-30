@@ -44,7 +44,7 @@ impl Profile {
 }
 
 pub const EXPERIENCE: &str = words::DEVELOPMENT_EXPERIENCE;
-pub const EXPERIENCE_HELP: &str = words::HOW_MUCH_DEVELOPMENT_EXPERIENCE_DO_YOU_HAVE;
+pub const EXPERIENCE_HELP: &str = words::ADJUSTS_THE_TERMS_AND_HOW_MUCH_IS_EXPLAINED;
 
 /// What each of the core's levels changes in an answer (`EXPERIENCE_PROMPTS` in `rules_lead.rs`), by its id.
 pub const LEVELS: [(&str, &str); 4] = [
@@ -56,7 +56,5 @@ pub const LEVELS: [(&str, &str); 4] = [
 /// The answer of who does not want to say it, and what comes of it.
 pub const NOBODYS_BUSINESS: (&str, &str) = (words::NONE_OF_YOUR_BUSINESS, words::NOTHING_ABOUT_IT_GOES_INTO_THE_PROMPT);
 
-pub const COMPACTION: [(&str, &str, &str); 2] = [
-    ("auto", words::AUTO_COMPACT, words::COMPACT_AUTOMATICALLY_AS_THE_ACTIVE_CONTEXT_REACHES),
-    ("onModelChange", words::AUTO_COMPACT_ON_MODEL_CHANGE, words::COMPACTS_BEFORE_SWITCHING_MODELS_IF_USAGE_REMAINS),
-];
+pub const COMPACTION: [(&str, &str, &str); 2] =
+    [("auto", words::AUTO_COMPACT, ""), ("onModelChange", words::AUTO_COMPACT_ON_MODEL_CHANGE, words::COMPACTS_ONLY_IF_USAGE_REMAINS)];

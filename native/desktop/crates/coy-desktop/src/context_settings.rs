@@ -197,7 +197,7 @@ impl ContextSizes {
             buttons = buttons.child(button.when(ready && !on, |button| button.on_click(cx.listener(move |this, _, _, cx| this.choose(choice, cx)))));
         }
         let help = format!("{} {}", t(cx, self.common.does()), t(cx, COST));
-        widgets::wrapping_setting(t(cx, TITLE), help.into(), buttons, last, app)
+        widgets::wrapping_setting(t(cx, TITLE), SharedString::from(help), buttons, last, app)
     }
 
     fn own_row(&self, at: usize, own: Own, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {

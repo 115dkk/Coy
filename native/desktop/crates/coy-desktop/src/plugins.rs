@@ -81,8 +81,7 @@ fn is_path(source: &str) -> bool {
     source.starts_with(['/', '~', '.', '\\']) || source.as_bytes().get(1) == Some(&b':')
 }
 
-const WARNING: &str = "The hooks and MCP servers of a plugin are programs. They run on this computer with your permissions, from the moment it is added. Add \
-    only plugins you trust.";
+const WARNING: &str = "The hooks and MCP servers of a plugin run on this computer with your permissions. Add only plugins you trust.";
 
 /// What may stand in the field, and what it means.
 const EXAMPLES: [(&str, &str); 4] = [
@@ -507,7 +506,7 @@ impl PluginsPanel {
         let question = Question {
             title: t(cx, settings_words::REMOVE_PLUGIN),
             about: match plugin.local {
-                true => t_with(cx, settings_words::COY_WILL_NO_LONGER_USE_NAME_ITS, &named),
+                true => t_with(cx, settings_words::COY_WILL_NO_LONGER_USE_NAME, &named),
                 false => t_with(cx, settings_words::NAME_WILL_BE_REMOVED, &named),
             },
             confirm: t(cx, settings_words::REMOVE),
@@ -559,7 +558,6 @@ impl PluginsPanel {
         if none {
             return v_flex().w_full().gap(px(16.)).children(running).child(self.first(claude, app, cx)).into_any_element();
         }
-        let about = t(cx, settings_words::A_PLUGIN_IS_A_FOLDER_THAT_BRINGS);
         let members = self.members(cx);
         let mut rows: Vec<_> = plugins.iter().enumerate().map(|(at, plugin)| self.row(plugin, members.as_ref(), at + 1 == plugins.len(), app, cx)).collect();
         if rows.is_empty() {
@@ -567,9 +565,7 @@ impl PluginsPanel {
         }
         let allot = plugins.iter().any(|plugin| plugin.is_offered() && plugin.is_coys_to_allot()).then(|| self.allot_button(app, cx));
         let buttons = h_flex().flex_none().gap(px(8.)).children(allot).child(self.add_button(app, cx));
-        // In a narrow window the buttons go below the words.
-        let about = widgets::muted(about, app).flex_1().min_w(px(200.));
-        let top = h_flex().w_full().flex_wrap().gap_x(px(24.)).gap_y(px(8.)).child(about).child(buttons);
+        let top = h_flex().w_full().justify_end().child(buttons);
         let updates = self.updates(&plugins, app, cx);
         let installed = v_flex().w_full().gap(px(16.)).child(top).children(running).children(claude).children(updates).child(widgets::card(rows, app));
         v_flex().w_full().gap(px(32.)).child(installed).children(self.marketplaces(app, cx)).into_any_element()
@@ -577,8 +573,7 @@ impl PluginsPanel {
 
     /// What a person sees who has no plugin yet.
     fn first(&self, claude: Option<Div>, app: &AppTheme, cx: &mut Context<Self>) -> Div {
-        let about = "A plugin gives Coy more to work with: skills, tools, and steps that run by themselves. Add one by its address, or add a marketplace, \
-            which is a list of plugins to choose from.";
+        let about = "Add a plugin or a marketplace by its address.";
         let words = v_flex().gap(px(4.)).child(title(t(cx, "No plugins yet"), app)).child(widgets::muted(t(cx, about), app));
         let start = v_flex().w_full().py(px(20.)).gap(px(14.)).child(words).child(h_flex().child(self.add_button(app, cx)));
         let rows = [Some(start), claude.map(|claude| v_flex().w_full().py(px(12.)).border_t_1().border_color(app.border_muted).child(claude))];
@@ -931,8 +926,8 @@ impl PluginsPanel {
             page = page.child(widgets::group(t(cx, "MCP servers"), None, self.servers(plugin, app, cx), app).gap(px(10.)));
         }
         if plugin.hooks {
-            let words = t(cx, "Its hooks run programs on this computer when something happens in a session, such as before a tool runs.");
-            let row = div().w_full().py(px(12.)).child(widgets::muted(words, app)).into_any_element();
+            // The page Hooks lists them, once the core has read them.
+            let row = div().w_full().py(px(12.)).child(widgets::muted(t(cx, "Its hooks run programs on this computer."), app)).into_any_element();
             let link = self.hooks_link(plugin, app, cx).map(IntoElement::into_any_element);
             page = page.child(widgets::group(t(cx, "Hooks"), link, vec![row], app).gap(px(10.)));
         }
@@ -1026,7 +1021,7 @@ impl PluginsPanel {
             h_flex().w_full().flex_wrap().gap_x(px(12.)).child(example).child(widgets::muted(t(cx, meaning), app).flex_1().min_w(px(180.)))
         });
         let examples = v_flex().w_full().gap(px(4.)).pb(px(4.)).children(examples);
-        let about = t(cx, "The address of a plugin, or of a marketplace, which is a list of plugins. Coy finds out which of the two it is.");
+        let about = t(cx, "The address of a plugin or of a marketplace.");
         let source = section(t(cx, "Source"), vec![(about, app.text_muted)], true, app);
         let source = source.child(field).child(examples).child(widgets::warning_notice(t(cx, WARNING), app));
         let problem = form.problem.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, app));

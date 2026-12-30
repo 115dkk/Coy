@@ -125,10 +125,7 @@ pub(crate) static ENGLISH: LazyLock<Catalog> = LazyLock::new(|| {
         ("{{count}} plugins", "{{count}} plugin"),
         ("{{count}} hooks", "{{count}} hook"),
         ("{{count}} new hooks", "{{count}} new hook"),
-        (
-            "This folder has {{count}} hooks. Hooks are programs that run on this computer by themselves at certain moments.",
-            "This folder has {{count}} hook. Hooks are programs that run on this computer by themselves at certain moments.",
-        ),
+        ("This folder has {{count}} hooks.", "This folder has {{count}} hook. Hooks are programs that run on this computer by themselves at certain moments."),
         ("{{count}} updates available", "{{count}} update available"),
         ("Remove its {{count}} plugins too", "Remove its {{count}} plugin too"),
         ("Searched {{count}} times", "Searched {{count}} time"),

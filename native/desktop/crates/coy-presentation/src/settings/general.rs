@@ -14,7 +14,7 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     let mut about = vec![];
     if let Some(value) = optional(get(c, "config/getProfile").await)? {
         let p = profile::Profile::from_value(&value);
-        about.push(written("title", words::PROFILE_TITLE, p.title, false).hint(words::YOUR_NAME_OR_ROLE).help(words::HOW_YOU_ARE_ADDRESSED));
+        about.push(written("title", words::PROFILE_TITLE, p.title, false).hint(words::YOUR_NAME_OR_ROLE));
         let mut levels: Vec<_> = p
             .levels
             .into_iter()
@@ -27,10 +27,7 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
         let (name, help) = profile::NOBODYS_BUSINESS;
         levels.push(option("", name).help(help));
         about.push(one("experienceLevel", profile::EXPERIENCE, p.experience_level, levels).help(profile::EXPERIENCE_HELP));
-        about.push(
-            one("language", words::RESPONSE_LANGUAGE, p.language, p.languages.into_iter().map(|(id, name)| option(id, words::known(name))))
-                .help(words::EVERY_REPLY_FOLLOWS_THIS_LANGUAGE),
-        );
+        about.push(one("language", words::RESPONSE_LANGUAGE, p.language, p.languages.into_iter().map(|(id, name)| option(id, words::known(name)))));
     }
     if let Some(answer) = optional(get(c, "config/getOutputStyle").await)? {
         let styles = answer["styles"].as_array().into_iter().flatten().filter_map(|s| {
@@ -40,8 +37,7 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
             entry.under = s["description"].as_str().filter(|d| !d.trim().is_empty()).map(label);
             Some(entry)
         });
-        about
-            .push(one("style", words::OUTPUT_STYLE, answer["current"]["id"].as_str().unwrap_or_default(), styles).help(words::HOW_MUCH_AN_ANSWER_SAYS_AND_HOW));
+        about.push(one("style", words::OUTPUT_STYLE, answer["current"]["id"].as_str().unwrap_or_default(), styles));
     }
     if !about.is_empty() {
         groups.push(group(words::ABOUT_YOU, about).help(words::A_CHANGE_COUNTS_FROM_YOUR_NEXT_MESSAGE));
@@ -56,7 +52,7 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
     }
     let stored = optional(config(c, &[resume::KEY, context::SECTION, ARCHIVE, DELETE, COPIES]).await)?;
     if let Some(s) = &stored {
-        groups.push(group(words::CONVERSATION, vec![switch(resume::KEY, resume::TITLE, resume::is_on(&json!({"config":s}))).help(resume::HELP)]));
+        groups.push(group(words::CONVERSATION, vec![switch(resume::KEY, resume::TITLE, resume::is_on(&json!({"config":s})))]));
     }
     let prompt_cache = optional(get(c, "config/getPromptCacheSettings").await)?.and_then(|answer| serde_json::from_value(answer).ok());
     if let Some(held) = &prompt_cache {
@@ -98,13 +94,13 @@ fn sessions(held: retention::Kept) -> SettingsGroup {
     let days = |id, title, chosen: Option<i64>, values: &[i64]| {
         one(id, title, chosen.map(|n| n.to_string()).unwrap_or_default(), values.iter().map(|n| option(*n, retention::label(*n))))
     };
-    let archive = days(ARCHIVE, retention::ARCHIVE, held.archive, &retention::ARCHIVE_AFTER).help(words::MOVES_IDLE_SESSIONS_TO_THE_ARCHIVE_RESTORE);
-    let mut delete = days(DELETE, retention::DELETE, held.delete, &retention::DELETE_AFTER).help(words::COUNTED_FROM_THE_DAY_A_SESSION_WAS);
+    let archive = days(ARCHIVE, retention::ARCHIVE, held.archive, &retention::ARCHIVE_AFTER);
+    let mut delete = days(DELETE, retention::DELETE, held.delete, &retention::DELETE_AFTER).help(words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED);
     if !held.deletes() {
-        delete = delete.asks(words::DELETE_ARCHIVED_SESSIONS_AUTOMATICALLY, words::COUNTED_FROM_THE_DAY_A_SESSION_WAS, words::TURN_ON);
+        delete = delete.asks(words::DELETE_ARCHIVED_SESSIONS_AUTOMATICALLY, words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED, words::TURN_ON);
     }
     let copies = switch(COPIES, words::DELETE_THEIR_COPIES_OF_CHANGED_FILES_TOO, held.copies).enabled(held.deletes()).help(if held.deletes() {
-        words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM
+        words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM_SO
     } else {
         words::SET_A_DELETION_PERIOD_FOR_ARCHIVED_SESSIONS
     });
@@ -133,7 +129,7 @@ fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
     let when = say(words::HOUR_BEFORE_THE_END_OF_AN_HOUR).with("hour", time(HOUR_MS)).with("five", time(FIVE_MINUTES_MS));
-    let keep = switch("keep", words::KEEP_THE_CACHE_DURING_BREAKS, on).help(words::COY_PROLONGS_THE_PROVIDER_S_CACHE_WHILE);
+    let keep = switch("keep", words::KEEP_THE_CACHE_DURING_BREAKS, on).help(words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
     let share = item("share", words::WHEN_TO_ACT, SettingKind::Number { value: held.share.into(), least: SHARES.0.into(), most: SHARES.1.into() })
         .enabled(on)
         .help(when);

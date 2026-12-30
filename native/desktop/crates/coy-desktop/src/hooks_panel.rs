@@ -505,12 +505,11 @@ impl HooksPanel {
         if groups.is_empty() {
             groups.push(widgets::card(vec![Self::nothing(t(cx, "No matching hooks"), app)], app));
         }
-        let about = t(cx, "A hook runs by itself when something happens in a conversation, such as before a tool runs. It can refuse what the agent does.");
-        let top = v_flex().w_full().gap(px(12.)).child(widgets::muted(about, app));
+        let top = v_flex().w_full().gap(px(12.));
         // Without a hook there is nothing to switch off, unless that is what was done.
         let top = top.children((any || !page.all.on).then(|| self.all(page, app, cx))).children(any.then(|| search_field(&self.filter, app).w_full()));
         let problems = (!searches).then(|| Self::problems(&page.problems, app, cx)).flatten();
-        v_flex().w_full().gap(px(24.)).child(top).children(groups).children(problems)
+        v_flex().w_full().gap(px(24.)).children((any || !page.all.on).then_some(top)).children(groups).children(problems)
     }
 }
 

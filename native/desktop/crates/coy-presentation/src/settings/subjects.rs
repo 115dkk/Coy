@@ -35,8 +35,7 @@ fn agent_list(agents: &[Agent]) -> Vec<SettingsGroup> {
             .map(|a| further(&format!("agents/{}", a.id), own(&a.name), Some(enabled(a.on))).help(about(a)))
             .collect();
         if !items.is_empty() {
-            let g = group(title, items);
-            groups.push(if i == 0 { g.help(agents::ABOUT) } else { g });
+            groups.push(group(title, items));
         }
     }
     groups
@@ -63,7 +62,7 @@ async fn agent_page(c: Client<'_>, id: &str, a: Agent) -> Result<SettingsPage> {
         model("fallback", words::FALLBACK_MODEL, a.fallback().as_ref(), Some(agents::NO_FALLBACK)).enabled(a.route.is_some()).help(if a.route.is_none() {
             words::PICK_A_MODEL_FOR_THIS_AGENT_FIRST
         } else {
-            words::USED_IN_PLACE_OF_THE_MODEL_WHEN
+            ""
         }),
     ];
     if a.id != MAINTAINER
@@ -71,9 +70,9 @@ async fn agent_page(c: Client<'_>, id: &str, a: Agent) -> Result<SettingsPage> {
     {
         if a.shipped().is_none() {
             items.push(written("name", words::NAME, &t.name, false));
-            items.push(written("description", words::WHEN_TO_USE, &t.about, false).help(words::WHEN_TO_DELEGATE_TO_THIS_AGENT));
+            items.push(written("description", words::WHEN_TO_USE, &t.about, false));
         }
-        items.push(written("body", words::INSTRUCTIONS, t.text, true).help(words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_AGENT_WORKS));
+        items.push(written("body", words::INSTRUCTIONS, t.text, true));
         if a.shipped().is_none() {
             items.push(press("delete", words::DELETE).asks(
                 words::DELETE_AGENT,
@@ -100,7 +99,7 @@ fn new_server() -> SettingsPage {
         vec![
             written("name", words::NAME, "", false).help(words::LETTERS_A_TO_Z_DIGITS_DOTS_HYPHENS),
             written("url", servers::Kind::Address.label(), "", false),
-            written("command", servers::Kind::Command.label(), "", false).help(words::THE_PROGRAM_THAT_STARTS_THE_SERVER_YOU),
+            written("command", servers::Kind::Command.label(), "", false).help(words::YOU_CAN_PASTE_A_WHOLE_COMMAND_LINE),
             press("add", words::ADD_MCP_SERVER),
         ],
     );
@@ -125,7 +124,7 @@ fn add_server(fields: &[(String, String)]) -> Result<Value> {
     Ok(json!({"input":input}))
 }
 fn remove(title: &'static str, name: &str, local: bool) -> Setting {
-    let what = if local { words::COY_WILL_NO_LONGER_USE_NAME_ITS } else { words::NAME_WILL_BE_REMOVED };
+    let what = if local { words::COY_WILL_NO_LONGER_USE_NAME } else { words::NAME_WILL_BE_REMOVED };
     press("remove", words::REMOVE).asks(title, say(what).with("name", name), words::REMOVE)
 }
 fn server_page(id: &str, s: Server) -> SettingsPage {
@@ -177,14 +176,14 @@ fn skill_list(all: &[Skill], plugins: &[Plugin]) -> Vec<SettingsGroup> {
 async fn skill_page(c: Client<'_>, id: &str, s: Skill) -> Result<SettingsPage> {
     let mut items = vec![
         switch("enabled", words::ENABLED, s.is_on()).enabled(s.switchable).help(description(&s)),
-        switch("userOnly", words::ONLY_WHEN_I_ASK, s.only_asked).help(words::THE_MODEL_DOES_NOT_SEE_THE_SKILL),
+        switch("userOnly", words::ONLY_WHEN_I_ASK, s.only_asked).help(words::THE_SKILL_IS_READ_ONLY_WHEN_YOU_WRITE),
     ];
     if s.source == Source::Own
         && s.editable
         && let Some(value) = optional(call(c, "skills/skillContent", json!({"name":s.key})).await)?
     {
         let body = skills::body(&value);
-        items.push(written("body", words::INSTRUCTIONS, body, true).help(words::INSTRUCTIONS_THAT_DEFINE_HOW_THIS_SKILL_WORKS));
+        items.push(written("body", words::INSTRUCTIONS, body, true));
     }
     Ok(single(id, own(s.name), items))
 }
@@ -209,23 +208,20 @@ pub(super) async fn read(c: Client<'_>, id: &str, category: &str, key: &str, tit
                 let page = if s.name == "new" || s.name.starts_with('/') { format!("mcp//{}", s.name) } else { format!("mcp/{}", s.name) };
                 further(&page, own(s.name), Some(say(s.state.words().0)))
             }));
-            vec![group("", items).help(words::MCP_SERVERS_GIVE_THE_AGENT_MORE_TOOLS)]
+            vec![group("", items)]
         }
         ("mcp", _) => return Ok(server_page(id, servers(c).await?.into_iter().find(|s| s.name == key.strip_prefix('/').unwrap_or(key)).ok_or(Refused::Gone)?)),
-        ("plugins", "") => vec![
-            group(
-                "",
-                plugins(c)
-                    .await?
-                    .into_iter()
-                    .map(|p| {
-                        further(&format!("plugins/{}", p.id), own(p.title), Some(if p.gone { say(words::UNAVAILABLE) } else { enabled(p.enabled) }))
-                            .help(own(p.description))
-                    })
-                    .collect(),
-            )
-            .help(words::A_PLUGIN_IS_A_FOLDER_THAT_BRINGS),
-        ],
+        ("plugins", "") => vec![group(
+            "",
+            plugins(c)
+                .await?
+                .into_iter()
+                .map(|p| {
+                    further(&format!("plugins/{}", p.id), own(p.title), Some(if p.gone { say(words::UNAVAILABLE) } else { enabled(p.enabled) }))
+                        .help(own(p.description))
+                })
+                .collect(),
+        )],
         ("plugins", _) => return Ok(plugin_page(id, plugins(c).await?.into_iter().find(|p| p.id == key).ok_or(Refused::Gone)?)),
         ("skills", "") => {
             let all = skills(c).await?;

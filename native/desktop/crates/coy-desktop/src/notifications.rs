@@ -249,7 +249,7 @@ impl NotificationsPanel {
         });
         let days = div().w(px(150.)).child(Select::new(&quiet.days).id("quiet-days").accessibility_label(t(cx, settings_words::DAYS)).disabled(!told));
         vec![
-            widgets::setting(t(cx, settings_words::USE_QUIET_HOURS), Some(t(cx, settings_words::IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION)), on, false, app),
+            widgets::setting(t(cx, settings_words::USE_QUIET_HOURS), None, on, false, app),
             widgets::setting(t(cx, "Time"), whole_day, v_flex().items_end().gap(px(6.)).child(times).children(no_time), false, app),
             widgets::setting(t(cx, settings_words::DAYS), Some(t(cx, settings_words::WHAT_COUNTS_IS_THE_DAY_ON_WHICH)), days, false, app),
             widgets::setting(
@@ -289,10 +289,9 @@ impl Render for NotificationsPanel {
         let flash = self.switch("taskbarFlash", self.saved.taskbar_flash, told, |name, on| json!({ name: on }), cx);
         let test = widgets::action("test-notification", t(cx, "Send"), Look::Plain, connected, &app)
             .when(connected, |button| button.on_click(cx.listener(|this, _, _, cx| this.test(cx))));
-        let help = t(cx, settings_words::SEND_A_TEST_NOTIFICATION_WITH_CURRENT_SETTINGS);
         let here = vec![
             widgets::setting(t(cx, settings_words::TASKBAR_FLASH), None, flash, false, &app),
-            widgets::setting(t(cx, settings_words::SEND_TEST_NOTIFICATION), Some(help), test, true, &app),
+            widgets::setting(t(cx, settings_words::SEND_TEST_NOTIFICATION), None, test, true, &app),
         ];
         v_flex()
             .w_full()

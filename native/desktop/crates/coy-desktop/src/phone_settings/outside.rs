@@ -64,7 +64,7 @@ impl PhonePanel {
             return None;
         }
         let name = t(cx, "Connect from other networks");
-        let help = t(cx, "Paired phones can also connect over mobile data or another Wi-Fi network. Coy opens a port to the Internet for this.");
+        let help = t(cx, "Coy opens a port to the Internet for this.");
         let switch = Switch::new("connect-from-outside")
             .checked(self.page.outside_on())
             .disabled(self.core.is_none())
@@ -190,14 +190,14 @@ impl PhonePanel {
         // The buttons are on the line of the name: below what they do, they would move from under the pointer with each choice.
         let name = h_flex().w_full().flex_wrap().justify_between().gap_x(px(24.)).gap_y(px(8.)).child(title(t(cx, "Outside connection"), app)).child(buttons);
         let port = self.page.port().unwrap_or_default().to_string();
-        let about = chosen.map(|kind| match kind {
-            Kind::Auto => t(cx, "Coy asks the router."),
-            Kind::Forward => t_with(
+        let about = chosen.and_then(|kind| match kind {
+            Kind::Auto => None,
+            Kind::Forward => Some(t_with(
                 cx,
                 "You have set up port forwarding on the router. Forward the outside port to port {{port}} of this computer.",
                 &[("port", Arg::Str(&port))],
-            ),
-            Kind::Fixed => t(cx, "An address or name that leads to your router, with the outside port."),
+            )),
+            Kind::Fixed => Some(t(cx, "An address or name that leads to your router, with the outside port.")),
         });
         let field = match chosen {
             Some(Kind::Forward) => Some(self.port_field(ready, app, cx)),

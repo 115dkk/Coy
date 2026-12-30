@@ -25,7 +25,7 @@ async fn auto(c: Client<'_>, mode: auto_mode::AutoMode) -> Result<SettingsPage> 
     let two = mode.two_judges();
     let probability = mode.probability();
     let field = |field: &Field| written(field.path[1], field.title, mode.text(field), true).usual(field.own(probability)).help(field.help(probability));
-    let on = switch("enabled", words::AUTO_MODE, mode.enabled()).help(words::A_MODEL_OF_YOUR_CHOICE_READS_EACH);
+    let on = switch("enabled", words::AUTO_MODE, mode.enabled()).help(words::EACH_CHECK_IS_ONE_MORE_REQUEST_TO_THE);
     let stages = one("stages", words::HOW_CALLS_ARE_JUDGED, if two { 2 } else { 1 }, [option(1, words::ONE_JUDGE), option(2, words::TWO_JUDGES)])
         .help(if two { words::THE_FIRST_JUDGE_LETS_PLAIN_CALLS_THROUGH } else { words::ONE_JUDGE_READS_EVERY_CALL_AND_DECIDES });
     let mut groups = vec![group("", vec![on]), group(words::JUDGES_AND_RULES, vec![stages])];
@@ -68,7 +68,7 @@ async fn auto(c: Client<'_>, mode: auto_mode::AutoMode) -> Result<SettingsPage> 
             );
         }
         rows.push(field(&FIELDS[CRITERIA]));
-        groups.push(group(words::FIRST_JUDGE, rows).help(words::IT_ANSWERS_ONE_QUESTION_AND_ITS_PROVIDER));
+        groups.push(group(words::FIRST_JUDGE, rows).help(words::ITS_PROVIDER_RECEIVES_THE_CALL_S_ARGUMENTS));
     }
     let judge = model("judge", words::MODEL, judge.as_ref(), None)
         .under((mode.enabled() && judge.is_none()).then(|| say(words::CHOOSE_A_MODEL_WITHOUT_ONE_EVERY_CHECK)));
@@ -215,7 +215,7 @@ fn ultracode(id: &str, subject: &str, section: &Value) -> Result<SettingsPage> {
         })
         .collect();
     let mut guide_rows =
-        vec![written("guide", words::GUIDE, guide(section).unwrap_or(GUIDE), true).usual(Some(GUIDE)).help(words::TEACHES_THE_MODEL_HOW_TO_WRITE_THESE)];
+        vec![written("guide", words::GUIDE, guide(section).unwrap_or(GUIDE), true).usual(Some(GUIDE)).help(words::CLAUDE_MODELS_DO_NOT_GET_THIS_TEXT)];
     if guide(section).is_some() {
         guide_rows.push(press("reset", words::RESET_TO_DEFAULTS).asks(words::RESET_TO_DEFAULT, words::YOUR_GUIDE_IS_DELETED_AND_COY_S, words::RESET));
     }
@@ -232,10 +232,10 @@ fn ultracode(id: &str, subject: &str, section: &Value) -> Result<SettingsPage> {
         id,
         words::ULTRACODE,
         vec![
-            group("", switches).help(words::WITH_ULTRACODE_THE_MODEL_CAN_HAND_A),
-            group(words::LIMITS, limits).help(words::EVERY_AGENT_USES_TOKENS_A_RUN_WITH),
+            group("", switches),
+            group(words::LIMITS, limits).help(words::A_RUN_WITH_A_HUNDRED_AGENTS_COSTS_ABOUT),
             group("", guide_rows),
-            group(words::DIRECTIVES, rows).help(words::YOUR_OWN_INSTRUCTIONS_FOR_THE_MODEL_THAT),
+            group(words::DIRECTIVES, rows).help(words::THE_AGENTS_OF_A_SCRIPT_DO_NOT_GET),
         ],
     ))
 }
@@ -291,7 +291,7 @@ fn notify(title: &'static str, section: &Value) -> SettingsPage {
     let mut events = vec![one("scope", words::NOTIFICATION_SCOPE, scope_name(saved.scope).0, choices)];
     events.extend(EVENTS.map(|(key, title, help, on)| switch(key, title, on(&saved.events)).under(help.map(say)).enabled(told)));
     let q = saved.quiet_hours;
-    let mut quiet = vec![switch("enabled", words::USE_QUIET_HOURS, q.enabled).help(words::IN_THESE_HOURS_COY_SHOWS_NO_NOTIFICATION)];
+    let mut quiet = vec![switch("enabled", words::USE_QUIET_HOURS, q.enabled)];
     for ((key, title), time) in TIMES.into_iter().zip([&q.start, &q.end]) {
         quiet.push(item(key, title, SettingKind::Time { at: time.clone() }));
     }
@@ -304,10 +304,7 @@ fn notify(title: &'static str, section: &Value) -> SettingsPage {
     if q.start == q.end {
         quiet = quiet.help(words::START_AND_END_ARE_THE_SAME_SO);
     }
-    let here = vec![
-        switch("taskbarFlash", words::TASKBAR_FLASH, saved.taskbar_flash).enabled(told),
-        press("test", words::SEND_TEST_NOTIFICATION).help(words::SEND_A_TEST_NOTIFICATION_WITH_CURRENT_SETTINGS),
-    ];
+    let here = vec![switch("taskbarFlash", words::TASKBAR_FLASH, saved.taskbar_flash).enabled(told), press("test", words::SEND_TEST_NOTIFICATION)];
     sheet("notifications", title, vec![group(words::WHAT_TO_NOTIFY, events), quiet, group(words::ON_THIS_PC, here)])
 }
 fn notification_patch(id: &str, change: SettingChange) -> Result<Value> {

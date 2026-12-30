@@ -13,13 +13,13 @@ pub const FIVE_MINUTES_MS: u64 = 300_000;
 /// Some choices of which one holds.
 pub struct Choices<T: 'static> {
     pub id: &'static str,
-    /// Each with what its button says and what it does.
+    /// Each with what its button says, and what there is to know about it, if anything.
     pub all: &'static [(T, &'static str, &'static str)],
     pub change: fn(T) -> PromptCacheChange,
 }
 
 impl<T: Copy + PartialEq> Choices<T> {
-    /// What the choice that holds does.
+    /// What there is to know about the choice that holds; empty where its name says it.
     pub fn does(&self, held: T) -> &'static str {
         self.all.iter().find(|(choice, ..)| *choice == held).map_or("", |(.., help)| help)
     }
@@ -27,17 +27,14 @@ impl<T: Copy + PartialEq> Choices<T> {
 
 pub const BEFORE: Choices<CacheBefore> = Choices {
     id: "cache-before",
-    all: &[
-        (CacheBefore::Refresh, words::REFRESH_IT, words::THE_CONVERSATION_STAYS_AS_IT_IS),
-        (CacheBefore::Summary, words::PREPARE_A_SUMMARY, words::IT_IS_WRITTEN_BEFORE_THE_END_AND),
-    ],
+    all: &[(CacheBefore::Refresh, words::REFRESH_IT, ""), (CacheBefore::Summary, words::PREPARE_A_SUMMARY, words::IT_IS_WRITTEN_BEFORE_THE_END_AND)],
     change: |before| PromptCacheChange { before: Some(before), ..PromptCacheChange::default() },
 };
 pub const WHEN_GONE: Choices<CacheWhenGone> = Choices {
     id: "cache-when-gone",
     all: &[
-        (CacheWhenGone::HeadEdits, words::THE_HEAD_TIDIES_ITS_CONTEXT, words::IT_TAKES_OUT_WHAT_IT_NO_LONGER),
-        (CacheWhenGone::Summarise, words::SUMMARIZE, words::THE_HEAD_GOES_ON_FROM_A_SUMMARY),
+        (CacheWhenGone::HeadEdits, words::THE_HEAD_TIDIES_ITS_CONTEXT, ""),
+        (CacheWhenGone::Summarise, words::SUMMARIZE, ""),
         (CacheWhenGone::Leave, words::LEAVE_EVERYTHING, words::YOUR_NEXT_MESSAGE_SENDS_THE_WHOLE_CONVERSATION),
     ],
     change: |when_gone| PromptCacheChange { when_gone: Some(when_gone), ..PromptCacheChange::default() },

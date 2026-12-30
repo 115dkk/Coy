@@ -32,7 +32,6 @@ use findings::{COUNTS, Finding, Level, PROBLEMS, Way, as_text, counted, number};
 use hidden::Hidden;
 
 const NAME: &str = "Check for problems";
-const ABOUT: &str = "Checks the connection, the provider and the parts of Coy.";
 const NO_PROBLEM: &str = "No problems found";
 const SLOW: &str = "The check has not finished after a minute.";
 const BUSY: &str = "Another check is running. Try again when it finishes.";
@@ -147,17 +146,17 @@ impl Checkup {
         let line = |sign: Option<AnyElement>, says: Vec<Fact>| h_flex().gap(px(6.)).children(sign).child(widgets::quiet(facts(says), app).flex_1());
         let sign = |icon: IconName, ink: Hsla| Some(Icon::new(icon).size(px(14.)).flex_none().text_color(ink).into_any_element());
         let (below, buttons) = match &self.state {
-            State::Idle => (widgets::muted(t(cx, ABOUT), app), vec![start("Start check", cx)]),
+            State::Idle => (None, vec![start("Start check", cx)]),
             State::Runs { long } => {
                 let mark = WorkingMark::new(app.status_running).with_size(Size::Size(px(14.))).into_any_element();
                 let stop = widgets::button("checkup-stop", t(cx, "Stop"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| this.stop(cx)));
                 let buttons = if *long { vec![stop.into_any_element()] } else { Vec::new() };
-                (line(Some(mark), vec![fact(t(cx, if *long { SLOW } else { "Checking…" }))]), buttons)
+                (Some(line(Some(mark), vec![fact(t(cx, if *long { SLOW } else { "Checking…" }))])), buttons)
             }
             State::Failed(what, why) => {
                 let why = why.clone().map(|why| widgets::muted(why, app));
                 let what = line(sign(IconName::TriangleAlert, app.warning), vec![fact(t(cx, what)).ink(app.text)]);
-                (v_flex().gap(px(4.)).child(what).children(why), vec![start("Check again", cx)])
+                (Some(v_flex().gap(px(4.)).child(what).children(why)), vec![start("Check again", cx)])
             }
             State::Done(done) => {
                 let problems = number(&done.findings, Level::is_problem);
@@ -170,10 +169,10 @@ impl Checkup {
                 let copy = widgets::button("checkup-copy", t(cx, if self.copied.is_some() { "Copied" } else { COPY }), Look::Plain, true, app);
                 let copy = copy.on_click(cx.listener(|this, _, _, cx| this.copy(cx)));
                 let says = [fact(says).counts(app.text)].into_iter().chain(when).collect();
-                (line(sign, says), vec![copy.into_any_element(), start("Check again", cx)])
+                (Some(line(sign, says)), vec![copy.into_any_element(), start("Check again", cx)])
             }
         };
-        let words = v_flex().flex_1().min_w(px(180.)).gap(px(4.)).child(title(t(cx, NAME), app)).child(below);
+        let words = v_flex().flex_1().min_w(px(180.)).gap(px(4.)).child(title(t(cx, NAME), app)).children(below);
         let more = matches!(self.state, State::Done(_));
         h_flex()
             .w_full()
@@ -300,13 +299,13 @@ impl Render for Checkup {
 
 #[cfg(test)]
 mod tests {
-    use super::{ABOUT, BUSY, COPY, FAILED, NAME, NO_PROBLEM, SLOW};
+    use super::{BUSY, COPY, FAILED, NAME, NO_PROBLEM, SLOW};
     use crate::strings::tests::untranslated;
 
     #[test]
     fn its_words_are_in_the_catalogs() {
         let words =
-            [NAME, ABOUT, NO_PROBLEM, SLOW, BUSY, FAILED, COPY, "Start check", "Check again", "Checking…", "Stop", "Open settings", "Proxy settings", "Copied"];
+            [NAME, NO_PROBLEM, SLOW, BUSY, FAILED, COPY, "Start check", "Check again", "Checking…", "Stop", "Open settings", "Proxy settings", "Copied"];
         assert_eq!(untranslated(words), [] as [String; 0]);
     }
 }

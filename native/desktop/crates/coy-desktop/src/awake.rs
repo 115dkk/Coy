@@ -13,8 +13,8 @@ use crate::strings::t;
 /// awake for good.
 const COMMAND_HOLD_MS: i64 = 2 * 60 * 60 * 1000;
 
-/// The switch in Settings: its title and what it is for.
-pub const SETTING: (&str, &str) = ("Keep system awake while working", "Prevent sleep while agents work so long runs don’t stall.");
+/// The title of the switch in Settings.
+pub const SETTING: &str = "Keep system awake while working";
 
 /// What there is to stay awake for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,7 +61,7 @@ impl Awake {
             Work::Until(until) => Some(Duration::from_millis(until.saturating_sub(now_ms).max(0) as u64)),
             Work::Running => None,
         };
-        let asked = cx.prevent_idle_sleep(&t(cx, SETTING.0));
+        let asked = cx.prevent_idle_sleep(&t(cx, SETTING));
         // The new promise is asked for before the old one goes.
         self.holding = Some(cx.spawn(async move |cx| {
             let _promise = match asked.await {
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn the_setting_is_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in [SETTING.0, SETTING.1, "General"] {
+        for text in [SETTING, "General"] {
             assert_ne!(ko.t(text), text);
         }
     }

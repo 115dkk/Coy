@@ -492,13 +492,12 @@ impl AutomationsView {
             let switch = switch.on_click(cx.listener(move |view, on: &bool, _, cx| view.write(|editor| set(&mut editor.may, *on), cx)));
             widgets::setting(t(cx, title), Some(t(cx, help)), switch, last, app)
         };
-        let about = "A run asks nobody. What waits for your approval in another task is done here at once.";
-        let edit = "Without it a run has no tools that change files. It can still run commands, and a command can change files.";
+        let about = "A run asks nobody for approval.";
+        let edit = "When off, a run can still change files through commands.";
         let send = "Sends messages and mail, comments, publishes, submits forms on web pages, and moves mail to the trash.";
         let never = "Payments are always refused, and so is deleting for good what is not on this computer, such as a repository. The commands on your \
             forbidden list do not run either, and auto mode judges here too when it is on.";
-        let waits = "If the agent asks a question anyway, the run waits for your answer, and the automation does not run again before that. Coy tells the \
-            agent not to ask.";
+        let waits = "If the agent asks a question, the automation does not run again before you answer.";
         let edits = toggle("may-edit", "Change files", edit, editor.may.edit, |may, on| may.edit = on, false, cx);
         let sends = toggle("may-send", "Send and publish", send, editor.may.send, |may, on| may.send = on, false, cx);
         let head = widgets::section(t(cx, "What a run may do"), Some(t(cx, about)), true, app).pb(px(0.));

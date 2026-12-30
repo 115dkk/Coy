@@ -33,7 +33,6 @@ const TRIES: u8 = 10;
 const LINES: usize = 4;
 
 const TITLE: &str = "Expected starting context";
-const ABOUT: &str = "This goes with every request, together with the conversation.";
 const WAITING: &str = "Still connecting, not counted yet: {{names}}";
 const OPEN: &str = "Open {{name}}";
 pub const STARTS_WITH: &str = "Starts with about {{tokens}} tokens";
@@ -247,10 +246,9 @@ impl Render for StartLine {
             let names = strings::t_with(cx, WAITING, &[("names", Arg::Str(&known.waiting.join(", ")))]);
             widgets::muted(names, &app)
         });
-        let about = widgets::muted(t(cx, ABOUT), &app);
         // The rows stand out to both sides by as much as their ground is wider than their text.
         let parts = v_flex().mx(px(-8.)).children(parts);
-        v_flex().w_full().gap(px(10.)).child(line).children(bar).child(parts).children(waiting).child(about)
+        v_flex().w_full().gap(px(10.)).child(line).children(bar).child(parts).children(waiting)
     }
 }
 
@@ -262,7 +260,7 @@ pub fn start_ink(start: &StartContext, app: &AppTheme) -> Hsla {
 mod tests {
     use serde_json::json;
 
-    use super::{ABOUT, Begins, Core, Leads, OPEN, STARTS_WITH, TITLE, WAITING, page};
+    use super::{Begins, Core, Leads, OPEN, STARTS_WITH, TITLE, WAITING, page};
     use crate::connection::tests::{answered, connected};
     use crate::settings::Category;
     use crate::strings::tests::untranslated;
@@ -288,7 +286,7 @@ mod tests {
     fn it_is_said_in_every_language() {
         // Some languages have these two as English has them.
         let names = Kind::ALL.into_iter().filter(|kind| !matches!(kind, Kind::Agents | Kind::Skills)).map(Kind::name);
-        let words = names.chain([TITLE, ABOUT, WAITING, OPEN, STARTS_WITH]);
+        let words = names.chain([TITLE, WAITING, OPEN, STARTS_WITH]);
         assert_eq!(untranslated(words), [] as [String; 0]);
     }
 

@@ -263,7 +263,7 @@ impl PluginsPanel {
         let mut rows: Vec<_> =
             known.all.iter().enumerate().map(|(at, marketplace)| self.marketplace_row(marketplace, at + 1 == known.all.len(), app, cx)).collect();
         if !any {
-            let none = t(cx, "No marketplaces. Add the address of one to choose plugins from its list.");
+            let none = t(cx, "No marketplaces");
             rows.push(div().py(px(16.)).child(widgets::muted(none, app)).into_any_element());
         }
         let checked = self.checked.max(known.last_check).and_then(|at| checked_at(at, chrono::Utc::now().timestamp_millis(), cx));
@@ -274,8 +274,7 @@ impl PluginsPanel {
         let heading = title(t(cx, "Marketplaces"), app).text_size(app.font_body).font_weight(crate::fonts::TITLE);
         let heading = h_flex().w_full().min_h(px(28.)).gap(px(12.)).child(heading.flex_none()).child(div().flex_1());
         let heading = heading.when(any, |heading| heading.children(checked).child(check));
-        let about = "A marketplace is a list of plugins that somebody publishes. With automatic updates on, Coy updates the plugins that you installed from \
-            it once a day, while no task runs.";
+        let about = "Automatic updates run once a day, while no task runs.";
         let head = v_flex().w_full().gap(px(4.)).child(heading).child(widgets::muted(t(cx, about), app));
         Some(v_flex().w_full().gap(px(10.)).child(head).child(widgets::card(rows, app)))
     }

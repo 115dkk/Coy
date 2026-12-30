@@ -43,10 +43,7 @@ use crate::workbench::page::{self, gecko::Gecko};
 use coy_presentation::settings::profile::COMPACTION;
 
 /// Whether the page tab opens the web: the title and what it does.
-const WEB: (&str, &str) = (
-    "Open websites in page tabs",
-    "An address such as github.com opens in the tab where you type it. Some sites do not work there yet. When off, websites open in your browser.",
-);
+const WEB: (&str, &str) = ("Open websites in page tabs", "Some sites do not work there yet. When off, websites open in your browser.");
 
 /// What clears it: the title, what goes, the button, and the question before it.
 const CLEAR: (&str, &str, &str) =
@@ -324,8 +321,7 @@ impl Render for GeneralPanel {
             Prefs::update(cx, |prefs| prefs.sleep_while_working = !on);
             cx.notify();
         }));
-        let (title, help) = awake::SETTING;
-        let awake = widgets::setting(t(cx, title), Some(t(cx, help)), awake, true, &app);
+        let awake = widgets::setting(t(cx, awake::SETTING), None, awake, true, &app);
         let rail = Switch::new("message-list").checked(!Prefs::get(cx).hide_message_rail).on_click(cx.listener(|_, on: &bool, _, cx| {
             Prefs::update(cx, |prefs| prefs.hide_message_rail = !on);
             cx.notify();
@@ -342,7 +338,8 @@ impl Render for GeneralPanel {
                 .checked(on.unwrap_or_default())
                 .disabled(on.is_none() || idle)
                 .on_click(cx.listener(move |this, on: &bool, _, cx| this.compaction(Some(json!({ *field: on })), cx)));
-            widgets::setting(t(cx, title), Some(t(cx, help)), switch, at + 1 == COMPACTION.len(), &app)
+            let help = (!help.is_empty()).then(|| t(cx, help));
+            widgets::setting(t(cx, title), help, switch, at + 1 == COMPACTION.len(), &app)
         });
         let compaction = compaction.collect();
         let core = self.core.clone();
@@ -389,7 +386,7 @@ mod tests {
     #[test]
     fn the_switches_are_named_in_the_catalogs() {
         let ko = Strings::new(Locale::Ko);
-        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).chain([
+        for text in COMPACTION.iter().flat_map(|(_, title, help)| [*title, *help]).filter(|text| !text.is_empty()).chain([
             "Compaction",
             "Conversation",
             "Page tab",

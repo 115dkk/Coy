@@ -101,7 +101,7 @@ impl Shell {
         }
         let about = t_with(
             cx,
-            "{{count}} agents of “{{name}}” are working and stop with it. The answers that are already there are kept.",
+            "{{count}} agents of “{{name}}” are working and stop with it.",
             &[("count", Arg::Int(working.into())), ("name", Arg::Str(&goes_on.name))],
         );
         let shell = cx.entity().downgrade();

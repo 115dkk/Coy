@@ -6,7 +6,7 @@ pub const SECTION: &str = "ultracode";
 
 /// A switch of the section: its key, whether it is on when nothing is stored, its title and what it does.
 pub const SWITCHES: [(&str, bool, &str, &str); 2] = [
-    ("newTasks", false, words::NEW_TASKS_START_WITH_ULTRACODE, words::YOU_CAN_STILL_TURN_IT_ON_OR),
+    ("newTasks", false, words::NEW_TASKS_START_WITH_ULTRACODE, ""),
     ("word", true, words::TURN_ON_WITH_THE_WORD, words::A_MESSAGE_THAT_CONTAINS_ULTRACODE_OR_TURNS),
 ];
 
@@ -20,8 +20,8 @@ pub struct Bound {
 }
 
 pub const BOUNDS: [Bound; 2] = [
-    Bound { key: "atOnce", most: 16, default: 8, title: words::AGENTS_AT_ONCE, help: words::HOW_MANY_WORK_AT_THE_SAME_TIME },
-    Bound { key: "agents", most: 1_000, default: 1_000, title: words::AGENTS_PER_RUN, help: words::HOW_MANY_A_RUN_MAY_START_IN },
+    Bound { key: "atOnce", most: 16, default: 8, title: words::AGENTS_AT_ONCE, help: words::UP_TO_MOST },
+    Bound { key: "agents", most: 1_000, default: 1_000, title: words::AGENTS_PER_RUN, help: words::UP_TO_MOST },
 ];
 
 impl Bound {

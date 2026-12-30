@@ -77,7 +77,7 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
     let (at, summary) = match keep {
         Keeps::Refresh { at } => (at, false),
         Keeps::Summary { at } => (at, true),
-        Keeps::Ready => return words("A summary is ready. It is used only if you come back after the end."),
+        Keeps::Ready => return words("A summary is ready."),
         Keeps::Held { summary } => return words(if summary { NO_SUMMARY } else { NO_REFRESH }),
         Keeps::Stopped(why) => {
             return match why {
@@ -120,7 +120,7 @@ impl Core {
 
 fn next_words(next: Next) -> &'static str {
     match next {
-        Next::HeadEdits => "With your next message, the head first looks for what it can take out of its context.",
+        Next::HeadEdits => "With your next message, the head first tidies its context.",
         Next::Summary => "Your next message goes on from a summary of the conversation.",
         Next::Held => HELD,
         Next::Whole => "Your next message sends the whole conversation again.",
@@ -317,7 +317,7 @@ mod tests {
         assert!(does("refresh", Some(60_000)).starts_with("Coy refreshes it at "));
         assert!(does("summary", Some(60_000)).starts_with("Coy writes a summary at "));
         assert_eq!([does("refresh", Some(0)), does("summary", Some(-5))], ["Coy is refreshing it.", "Coy is writing a summary."]);
-        assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready. It is used only if you come back after the end."]);
+        assert_eq!([does("refresh", None), does("summary", None)], ["", "A summary is ready."]);
         let stopped = |why: &str| below(json!({ "action": "refresh", "done": 0, "most": 19, "stopped": why }));
         assert_eq!(stopped("off"), "", "the person knows");
         // Every one of this conversation counts, and not only those since the last message.
@@ -357,7 +357,7 @@ mod tests {
         assert_eq!(changes_in(&ended, NOW), None);
         let next = |cache: &CacheStatus, when_gone, applies, used| told(cache, Some(&settings(when_gone, applies)), used).1;
         let whole = "Your next message sends the whole conversation again.";
-        assert_eq!(next(&ended, "headEdits", true, 50_000), "With your next message, the head first looks for what it can take out of its context.");
+        assert_eq!(next(&ended, "headEdits", true, 50_000), "With your next message, the head first tidies its context.");
         assert_eq!(next(&ended, "headEdits", true, 19_999), whole, "there is little to save");
         assert_eq!(next(&ended, "summarise", true, 50_000), "Your next message goes on from a summary of the conversation.");
         assert_eq!([next(&ended, "summarise", false, 50_000), next(&ended, "leave", true, 50_000)], [whole, whole]);
@@ -414,7 +414,7 @@ mod tests {
             "There is not enough time left to refresh it.",
             "The provider had dropped it when Coy went to refresh it.",
             "Coy could not refresh it.",
-            "A summary is ready. It is used only if you come back after the end.",
+            "A summary is ready.",
             "Coy is writing a summary.",
             "Coy is refreshing it.",
             "Coy writes a summary at {{time}}.",

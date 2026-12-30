@@ -46,9 +46,9 @@ pub const FIELDS: [Field; 6] = [
     Field {
         path: ["firstJudge", "criteria"],
         title: words::WHAT_IT_IS_ASKED,
-        help: words::A_YES_SENDS_THE_CALL_TO_THE,
+        help: words::A_YES_SENDS_THE_CALL_TO_THE_SECOND,
         own: Some(FIRST_JUDGE_CRITERIA),
-        probability: Some((words::THE_JUDGE_GIVES_THE_PROBABILITY_THAT_THE, FIRST_JUDGE_CRITERIA_PROBABILITY)),
+        probability: Some((words::THE_JUDGE_GIVES_THE_PROBABILITY_THAT_THE_ANSWER, FIRST_JUDGE_CRITERIA_PROBABILITY)),
     },
     Field {
         path: ["judge", "denialAnswer"],

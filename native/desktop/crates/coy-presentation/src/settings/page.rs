@@ -189,8 +189,10 @@ impl Setting {
         self.under = under;
         self
     }
+    /// An empty text is none.
     pub(super) fn help(self, key: impl Into<Say>) -> Self {
-        self.under(Some(key.into()))
+        let help = key.into();
+        self.under((!help.text.is_empty()).then_some(help))
     }
     pub(super) fn hint(mut self, key: &'static str) -> Self {
         if let SettingKind::Written { hint, .. } = &mut self.kind {

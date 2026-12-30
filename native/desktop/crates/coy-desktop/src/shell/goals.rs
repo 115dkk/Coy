@@ -100,7 +100,7 @@ impl Shell {
                 self.send(index, Prompt { text, ..Prompt::default() }, window, cx);
             }
             GoalAct::End => {
-                let about = t(cx, "The agent stops, and the session has no goal any more. What was done so far stays.");
+                let about = t(cx, "The agent stops, and the session has no goal any more.");
                 let question = Question { title: t(cx, "End goal"), about, confirm: t(cx, "End goal"), look: ButtonVariant::Danger };
                 let shell = cx.entity().downgrade();
                 ask(question, window, cx, move |_, cx| {

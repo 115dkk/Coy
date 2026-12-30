@@ -679,7 +679,7 @@ impl PullDocument {
         let entry = &looked.detail.entry;
         let repo = identifier(&looked.repo.name);
         let branches = format!("{} → {}", identifier(&entry.head), identifier(&entry.base));
-        let note = t(cx, "Its commits stay on the branch, and it can be opened again on GitHub.");
+        let note = t(cx, "It can be opened again on GitHub.");
         let question = Question {
             title: t_with(cx, "Close pull request #{{number}} without merging", &[("number", Arg::Str(&self.number.to_string()))]),
             about: format!("{}\n{repo}\n{branches}\n{note}", one_line(&entry.title)).into(),

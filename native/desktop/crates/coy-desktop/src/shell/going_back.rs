@@ -149,11 +149,7 @@ impl Shell {
         let look = |way: Way| if way == Way::KeepFiles { ButtonVariant::Default } else { ButtonVariant::Danger };
         let choice = Choice {
             title: t(cx, "Edit message"),
-            about: t(
-                cx,
-                "Everything after this message is removed from the conversation. The message goes back into the message field, where you can change it and \
-                send it again.",
-            ),
+            about: t(cx, "Everything after this message is removed from the conversation, and the message goes back into the message field."),
             more: more(asked),
             ways: ways.iter().map(|way| (t(cx, way.label()), look(*way))).collect(),
         };

@@ -75,8 +75,7 @@ fn read(key: &str, notice: &Value, called: &dyn Fn(&str) -> Option<String>, stri
             None,
         ),
         "worktrees-first-cleanup" => {
-            let words = "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay, and a folder comes back when \
-                         its task goes on.";
+            let words = "Task folders that are no longer needed: {{count}}. They are deleted in a day. Their branches stay.";
             (strings.t_with(words, &[("count", Arg::Str(given("count")))]), Some(To::Page(Category::General, "Task folders")))
         }
         _ => (

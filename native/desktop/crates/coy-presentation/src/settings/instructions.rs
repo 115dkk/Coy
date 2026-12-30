@@ -88,11 +88,11 @@ pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<Setti
                         .help(words::THESE_LINES_CANNOT_BE_CHANGED_HERE),
                     );
                 }
-                groups.push(group(words::YOUR_OWN, held.texts.iter().filter(|t| t.own).map(link).collect()).help(words::THEY_COME_AFTER_THOSE_OF_COY_FOR));
+                groups.push(group(words::YOUR_OWN, held.texts.iter().filter(|t| t.own).map(link).collect()).help(words::SUB_AGENTS_GET_THEM_TOO));
                 if let Some(settings) = optional(get(c, "config/getToolModuleSettings").await)? {
                     let kinds = files::FILE_KINDS.iter().zip(files::files_read(&settings));
                     let items = kinds.map(|((kind, name, about), on)| switch(&format!("{READS}{kind}"), own(*name), on).help(*about)).collect();
-                    groups.push(group(words::INSTRUCTION_FILES, items).help(words::FILES_WITH_RULES_FOR_AGENTS_WHAT_THEY));
+                    groups.push(group(words::INSTRUCTION_FILES, items));
                 }
                 groups.push(group(words::WAY_OF_WORKING, held.texts.iter().filter(|t| !t.own && !t.tools).map(link).collect()));
                 groups.push(
@@ -112,7 +112,7 @@ pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<Setti
                         .help(own(files::first_line(&l.body)))
                     })
                     .collect();
-                groups.push(group(words::MODEL_INSTRUCTIONS, items).help(words::YOUR_OWN_TEXT_FOR_THE_MODEL_AFTER));
+                groups.push(group(words::MODEL_INSTRUCTIONS, items).help(words::A_NEW_CONVERSATION_TAKES_A_CHANGE_AT_ONCE));
             }
             if groups.is_empty() {
                 return Err(Refused::OldComputer);

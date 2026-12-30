@@ -158,7 +158,7 @@ impl Refusal {
     /// Its sentence, for one of those that are GitHub's.
     pub fn key(&self) -> &'static str {
         match self {
-            Refusal::NoGh => "Coy needs GitHub CLI, GitHub's own program, to show pull requests. It is not installed.",
+            Refusal::NoGh => "Pull requests need GitHub CLI. It is not installed.",
             Refusal::SignIn => "Sign in to GitHub to see the pull requests of this folder.",
             Refusal::NoRemote => "This folder belongs to no repository on GitHub.",
             Refusal::Off { fixed: false } => "GitHub is switched off in Coy. While it is on, the agents can use it as well.",
