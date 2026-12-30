@@ -954,7 +954,6 @@ dependencies = [
  "mixdog-app-wire",
  "mixdog-protocol",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -1083,7 +1082,6 @@ dependencies = [
  "mixdog-protocol",
  "mixdog-termtext",
  "mixdog-tui-style",
- "serde",
  "serde_json",
 ]
 

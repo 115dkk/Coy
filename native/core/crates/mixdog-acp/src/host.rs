@@ -961,6 +961,7 @@ mod tests {
     use crate::agents::Refusals;
     use crate::agents::Windows;
     use crate::connection::Incoming;
+    use crate::connection::tests::ScriptedEvents;
 
     struct NoRefusals;
 
@@ -1002,15 +1003,6 @@ mod tests {
         async fn replace(&self, path: AbsPath, text: String) -> Result<(), String> {
             lock(&self.files).insert(path.as_path().to_path_buf(), text);
             Ok(())
-        }
-    }
-
-    struct ChannelEvents(mpsc::UnboundedReceiver<ProcessEvent>);
-
-    #[async_trait]
-    impl EventSource<ProcessEvent> for ChannelEvents {
-        async fn next(&mut self) -> Option<ProcessEvent> {
-            self.0.recv().await
         }
     }
 
@@ -1064,7 +1056,7 @@ mod tests {
                 self.spawn_release.notified().await;
                 let (tx, rx) = mpsc::unbounded_channel();
                 lock(&self.events).insert(request.handle.clone(), tx);
-                Ok((SpawnedProcess { handle: request.handle, pid: 100 }, Box::new(ChannelEvents(rx))))
+                Ok((SpawnedProcess { handle: request.handle, pid: 100 }, Box::new(ScriptedEvents(rx))))
             }
             fn subscribe(&self, _: &ProcessHandle, _: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
                 Err(ProcessError::UnknownHandle)
@@ -1144,14 +1136,14 @@ mod tests {
         });
 
         // Wait until the old-account open is inside `Connection::start_in` (slot is `Starting`).
-        mixdog_rt::time::timeout(Duration::from_secs(5), entered).await.expect("open reached spawn");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, entered).await.expect("open reached spawn");
 
         // Sign-in adopts the new account and calls `retire_preset` once while the old open is still `Starting`.
         agents.adopt_sign_in(&preset, &staging).await.expect("adopt_sign_in succeeds");
 
         // Now release the old-account spawn: it must see the cancelled start / old epoch and close itself cleanly.
         processes.spawn_release.notify_waiters();
-        let outcome = mixdog_rt::time::timeout(Duration::from_secs(5), open_task).await.expect("open task finished").expect("join");
+        let outcome = mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, open_task).await.expect("open task finished").expect("join");
         assert!(outcome.is_err(), "old-account start must be rejected after adopt_sign_in");
         agents.await_preset_stops(&preset.id).await;
         assert!(processes.stdin_closed.load(Ordering::SeqCst), "rejected old-account server must be closed via EOF");
@@ -1187,7 +1179,7 @@ mod tests {
             async fn spawn_subscribed(&self, request: SpawnRequest) -> Result<(SpawnedProcess, Box<dyn EventSource<ProcessEvent>>), ProcessError> {
                 let (tx, rx) = mpsc::unbounded_channel();
                 *lock(&self.tx) = Some(tx);
-                Ok((SpawnedProcess { handle: request.handle, pid: 101 }, Box::new(ChannelEvents(rx))))
+                Ok((SpawnedProcess { handle: request.handle, pid: 101 }, Box::new(ScriptedEvents(rx))))
             }
             fn subscribe(&self, _: &ProcessHandle, _: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
                 Err(ProcessError::UnknownHandle)
@@ -1294,7 +1286,7 @@ mod tests {
         let session = owned.session().clone();
         let (mut seen, mut rx) = session.attach(false);
         while seen.len() < 2 {
-            let next = mixdog_rt::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("router delivered early message").expect("open stream");
+            let next = mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, rx.recv()).await.expect("router delivered early message").expect("open stream");
             seen.push(next);
         }
         assert!(
@@ -1342,7 +1334,7 @@ mod tests {
                 self.spawns.fetch_add(1, Ordering::SeqCst);
                 let (tx, rx) = mpsc::unbounded_channel();
                 lock(&self.events).insert(request.handle.clone(), tx);
-                Ok((SpawnedProcess { handle: request.handle, pid: 200 }, Box::new(ChannelEvents(rx))))
+                Ok((SpawnedProcess { handle: request.handle, pid: 200 }, Box::new(ScriptedEvents(rx))))
             }
             fn subscribe(&self, _: &ProcessHandle, _: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
                 Err(ProcessError::UnknownHandle)
@@ -1431,14 +1423,14 @@ mod tests {
                 mixdog_rt::time::sleep(Duration::from_millis(5)).await;
             }
         };
-        mixdog_rt::time::timeout(Duration::from_secs(5), ready).await.expect("standby initialized");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, ready).await.expect("standby initialized");
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 1);
 
         // Account epoch change (`adopt_sign_in`) bumps epoch and reaps the old standby.
         let epoch_before = agents.account_epoch(&preset.id);
         agents.adopt_sign_in(&preset, &staging).await.expect("adopt_sign_in succeeds");
         assert!(agents.account_epoch(&preset.id) > epoch_before);
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("standby reaped on epoch bump");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("standby reaped on epoch bump");
         assert!(!agents.has_own_server_of(&preset.id));
         assert_eq!(processes.stdin_closes.load(Ordering::SeqCst), 1);
 
@@ -1456,11 +1448,11 @@ mod tests {
                 mixdog_rt::time::sleep(Duration::from_millis(5)).await;
             }
         };
-        mixdog_rt::time::timeout(Duration::from_secs(5), ready_again).await.expect("second standby initialized");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, ready_again).await.expect("second standby initialized");
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 2);
 
         agents.release_all();
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("standby reaped on release_all");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("standby reaped on release_all");
         assert!(!agents.has_own_server_of(&preset.id));
         assert_eq!(processes.stdin_closes.load(Ordering::SeqCst), 2);
         agents.shutdown().await;
@@ -1529,13 +1521,13 @@ mod tests {
             if !matches!(&request.command, mixdog_core_api::domain::process::CommandSpec::Argv { program, .. } if program == "fake-agent") {
                 let seq = self.seq.fetch_add(1, Ordering::Relaxed);
                 let _ = tx.send(ProcessEvent::Exited { seq, exit: ProcessExit { status: ExitStatus::Code(1), killed: None } });
-                return Ok((SpawnedProcess { handle: request.handle, pid: 300 }, Box::new(ChannelEvents(rx))));
+                return Ok((SpawnedProcess { handle: request.handle, pid: 300 }, Box::new(ScriptedEvents(rx))));
             }
             self.spawns.fetch_add(1, Ordering::SeqCst);
             let now_live = self.live.fetch_add(1, Ordering::SeqCst) + 1;
             self.max_live.fetch_max(now_live, Ordering::SeqCst);
             lock(&self.events).insert(request.handle.clone(), tx);
-            Ok((SpawnedProcess { handle: request.handle, pid: 300 }, Box::new(ChannelEvents(rx))))
+            Ok((SpawnedProcess { handle: request.handle, pid: 300 }, Box::new(ScriptedEvents(rx))))
         }
         fn subscribe(&self, _: &ProcessHandle, _: Option<u64>) -> Result<Box<dyn EventSource<ProcessEvent>>, ProcessError> {
             Err(ProcessError::UnknownHandle)
@@ -1624,7 +1616,7 @@ mod tests {
                 mixdog_rt::time::sleep(Duration::from_millis(5)).await;
             }
         };
-        mixdog_rt::time::timeout(Duration::from_secs(5), ready).await.expect("standby initialized");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, ready).await.expect("standby initialized");
     }
 
     /// Defect 1: reserving a standby before `turn/start` ACKs protects it from draft-promotion
@@ -1679,7 +1671,7 @@ mod tests {
         assert_eq!(processes.stdin_closes.load(Ordering::SeqCst), 0, "dropping reservation after claim must not close thread host");
         drop(owned);
         drop(opening);
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("thread A stopped");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("thread A stopped");
 
         // 2. Unclaimed reservation dropped after draft demand cleared immediately reaps the standby.
         agents.sync_standby(std::slice::from_ref(&preset.provider));
@@ -1689,7 +1681,7 @@ mod tests {
         agents.sync_standby(&[]);
         assert!(agents.has_own_server_of(&preset.id));
         drop(reservation_b);
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("aborted reservation reaped");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("aborted reservation reaped");
         assert!(!agents.has_own_server_of(&preset.id));
 
         // 3. Unclaimed reservation dropped while another draft still demands the provider returns it to idle Standby.
@@ -1700,7 +1692,7 @@ mod tests {
         assert!(agents.has_own_server_of(&preset.id), "still-demanded standby must return to idle Standby");
         assert!(!agents.has_active_own_server_of(&preset.id), "returned standby must be idle Standby again");
         agents.sync_standby(&[]);
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("returned standby reaped");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("returned standby reaped");
         agents.shutdown().await;
     }
 
@@ -1722,7 +1714,7 @@ mod tests {
 
         let init_entered = processes.init_entered.notified();
         agents.warm_standby(&preset);
-        mixdog_rt::time::timeout(Duration::from_secs(5), init_entered).await.expect("standby reached held initialize");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, init_entered).await.expect("standby reached held initialize");
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 1);
 
         let thread = ThreadId::from("sess_epoch_abort");
@@ -1759,7 +1751,7 @@ mod tests {
         });
 
         // Wait until `claim_standby` promotes the initializing standby to `Thread`.
-        mixdog_rt::time::timeout(Duration::from_secs(5), async {
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, async {
             loop {
                 if agents.has_active_own_server_of(&preset.id) {
                     break;
@@ -1775,7 +1767,7 @@ mod tests {
         processes.hold_init.store(false, Ordering::SeqCst);
         processes.init_release.notify_waiters();
 
-        let err = mixdog_rt::time::timeout(Duration::from_secs(5), open_task).await.expect("open finishes").expect("join").err();
+        let err = mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, open_task).await.expect("open finishes").expect("join").err();
         assert!(matches!(err, Some(Fault::Start(ref msg)) if msg == "its start was ended"), "expected epoch abort, got: {err:?}");
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 1, "must not cold-spawn on the new account epoch");
         agents.shutdown().await;
@@ -1836,7 +1828,7 @@ mod tests {
         // Toggle OFF: close_stdin fires, process exit is held in `self.stops`.
         let exit_entered = processes.exit_entered.notified();
         agents.sync_standby(&[]);
-        mixdog_rt::time::timeout(Duration::from_secs(5), exit_entered).await.expect("first standby closing");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, exit_entered).await.expect("first standby closing");
 
         // Rapidly toggle ON -> OFF -> ON while the first standby is still stopping.
         agents.sync_standby(std::slice::from_ref(&preset.provider));
@@ -1884,7 +1876,7 @@ mod tests {
         let reservation = agents.reserve_standby(&preset, &thread).expect("standby reserved");
         agents.sync_standby(&[]);
         agents.adopt_sign_in(&preset, &staging).await.expect("adopt_sign_in");
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("retired reserved standby stopped");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("retired reserved standby stopped");
 
         let opening = agents.begin_opening(thread.clone());
         let err = agents
@@ -1921,7 +1913,7 @@ mod tests {
         wait_standby_ready(&agents).await;
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 2);
         agents.account_left(&preset.id, crate::agents::AccountEvent::Left);
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("standby released on AccountEvent::Left");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("standby released on AccountEvent::Left");
         assert!(!agents.has_own_server_of(&preset.id));
 
         // 3. Account refusal (`refused`) immediately releases a warm standby.
@@ -1929,7 +1921,7 @@ mod tests {
         wait_standby_ready(&agents).await;
         assert_eq!(processes.spawns.load(Ordering::SeqCst), 3);
         agents.refused(&preset, "account refused").await;
-        mixdog_rt::time::timeout(Duration::from_secs(5), agents.await_preset_stops(&preset.id)).await.expect("standby released on refused");
+        mixdog_rt::time::timeout(mixdog_testkit::HANG_LIMIT, agents.await_preset_stops(&preset.id)).await.expect("standby released on refused");
         assert!(!agents.has_own_server_of(&preset.id));
 
         agents.shutdown().await;

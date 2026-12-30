@@ -31,6 +31,7 @@ use mixdog_core_api::domain::provider::SendEnd;
 use mixdog_core_api::domain::provider::SendStages;
 use mixdog_core_api::domain::provider::StopReason;
 use mixdog_core_api::domain::provider::StreamEvent;
+use mixdog_core_api::domain::provider::TransportFault;
 use mixdog_core_api::domain::provider::WireCodec;
 use mixdog_core_api::domain::provider::WireDecoder;
 use mixdog_core_api::domain::provider::WireRequest;
@@ -419,9 +420,17 @@ impl GoogleAdapter {
     ) -> Result<(HttpResponse, AttemptHandle), ProviderError> {
         let mut authorization = self.admitted(self.auth.authorize().await?)?;
         let mut sent = self.send_authorized(driver, request, wire, &authorization, recovery).await?;
-        if sent.0.status == 401 && !crate::providers::compat::login::opencode_go::gateway_owns_auth_recovery() && self.auth.rejected(&authorization).await {
-            authorization = self.admitted(self.auth.authorize().await?)?;
-            sent = self.send_authorized(driver, request, wire, &authorization, recovery).await?;
+        if sent.0.status == 401 && !crate::providers::compat::login::opencode_go::gateway_owns_auth_recovery() {
+            let (status, attempt) = (sent.0.status, sent.1);
+            let refused = sent.0.read_all().await;
+            // A 401 can also ask for a policy the request lacks, which no other credential brings.
+            let about_credential = refused.as_ref().map_or(true, |read| self.codec.classify(read).kind != ErrorKind::Policy);
+            if about_credential && self.auth.rejected(&authorization).await {
+                authorization = self.admitted(self.auth.authorize().await?)?;
+                return self.send_authorized(driver, request, wire, &authorization, recovery).await;
+            }
+            let ErrorResponse { headers, body, .. } = refused?;
+            sent = (HttpResponse { status, headers, body: Box::new(ReadBody(Some(body.into()))) }, attempt);
         }
         Ok(sent)
     }
@@ -931,7 +940,7 @@ impl ProviderAdapter for GoogleAdapter {
         // Decode the entire answer before returning any events: a refused unary answer must not dispatch tools.
         let (events, token) =
             if continuation.is_some() { decoder.unary_hop(payload).map_err(unary_failure)? } else { (decoder.unary(payload).map_err(unary_failure)?, None) };
-        let mut stream = GoogleStream::with_decoder(Box::new(EmptyBody), Decoder::Gemini(Box::new(decoder)));
+        let mut stream = GoogleStream::with_decoder(Box::new(ReadBody(None)), Decoder::Gemini(Box::new(decoder)));
         stream.gemini_ladder = self.gemini_ladder(&request.model);
         stream.require_answer(&request);
         stream.publish_usage();
@@ -1005,16 +1014,6 @@ impl ProviderAdapter for GoogleAdapter {
                 Err(error)
             }
         }
-    }
-}
-
-/// Nothing left to read: the unary answer, already decoded, or a continued hop's given-up response.
-struct EmptyBody;
-
-#[async_trait]
-impl BodyStream for EmptyBody {
-    async fn next(&mut self) -> Option<Result<bytes::Bytes, mixdog_core_api::domain::provider::TransportFault>> {
-        None
     }
 }
 
@@ -1172,6 +1171,16 @@ impl Continuation {
         let answered = response.read_all().await.ok()?;
         let payload: Value = serde_json::from_slice(&answered.body).ok()?;
         payload.get("candidates").and_then(Value::as_array).is_some_and(|c| !c.is_empty()).then_some(payload)
+    }
+}
+
+/// The body of a response already read whole; `None` when nothing is left to read.
+struct ReadBody(Option<bytes::Bytes>);
+
+#[async_trait]
+impl BodyStream for ReadBody {
+    async fn next(&mut self) -> Option<Result<bytes::Bytes, TransportFault>> {
+        self.0.take().map(Ok)
     }
 }
 
@@ -1568,7 +1577,7 @@ impl GoogleStream {
         if self.continuation.as_ref().is_some_and(|c| c.hop.is_some()) {
             // The hop's response is given up: let go of now, so it is reset, never left for the completion of a later hop
             // or of the re-issue to mark.
-            self.body = Box::new(EmptyBody);
+            self.body = Box::new(ReadBody(None));
             self.advance(HopStep::Failed(err, true)).await;
         } else {
             self.fail_turn(err);

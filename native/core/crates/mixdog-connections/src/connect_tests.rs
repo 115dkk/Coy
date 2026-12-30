@@ -2,12 +2,10 @@
 //! helper and the connection the answers are pushed to. No ssh runs and nothing is bound.
 
 use std::collections::{HashSet, VecDeque};
-use std::future::Future;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use async_trait::async_trait;
 use mixdog_app_protocol::v2::connections::{SshAgentState, SshAgentStatus, SshAskpass, SshHopKey, SshHopRole};
@@ -23,27 +21,13 @@ use tokio::sync::{Notify, mpsc};
 use super::*;
 use crate::attempts::{ConnectionsPush, ServerLinks};
 use crate::host_list_ops::{LocalForget, forget_saved};
+use crate::link::tests::{trusted, within};
 use crate::login::{AskpassControl, StartedAskpass};
 use crate::paths::ConnectionsPaths;
 
 const ONE: ConnectionId = ConnectionId(1);
 const TWO: ConnectionId = ConnectionId(2);
 const TARGET: &str = "dev@build.example";
-
-async fn within<T>(work: impl Future<Output = T>) -> T {
-    mixdog_rt::time::timeout(Duration::from_secs(5), work).await.expect("timed out")
-}
-
-fn trusted() -> HostKeyInspection {
-    HostKeyInspection {
-        hops: Vec::new(),
-        check: SshHostKeyCheck::Trusted { authority: None, hops: None },
-        pin: None,
-        replace: None,
-        summary: None,
-        reviewed: None,
-    }
-}
 
 async fn unknown(line: &str) -> HostKeyInspection {
     HostKeyInspection {

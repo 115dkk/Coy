@@ -16,7 +16,7 @@ use tokio::sync::oneshot;
 
 use crate::callback_forward::{CallbackForwardError, open_callback_forward};
 use crate::command::{FailureClass, TunnelBackoff, parse_ssh_target};
-use crate::context::{ChildExit, ConfigFiles, Platform, PreparedSpawn, SshChild, SshConfigFiles, SshEnv, SshSpawner, ToolOutput, ToolRunner};
+use crate::context::{ChildExit, ConfigFiles, NoConfigs, Platform, PreparedSpawn, SshChild, SshEnv, SshSpawner, ToolOutput, ToolRunner};
 use crate::diagnostics::Diagnostics;
 use crate::tunnel::{LocalForward, SshTunnel, Timing, TunnelSpec, TunnelState};
 
@@ -33,18 +33,6 @@ impl ConfigFiles for NoFiles {
 
     fn is_file(&self, _path: &Path) -> bool {
         false
-    }
-}
-
-struct NoConfigs;
-
-impl SshConfigFiles for NoConfigs {
-    fn for_args(&self, _args: &[String]) -> Option<PathBuf> {
-        None
-    }
-
-    fn generic(&self) -> Option<PathBuf> {
-        None
     }
 }
 
@@ -351,7 +339,7 @@ async fn callback_a_clean_ssh_exit_still_delivers_the_whole_answer() {
     spawner.probe(0).finish(0, "").await;
     socket.shutdown().await.unwrap();
     let mut answer = Vec::new();
-    timeout(Duration::from_secs(5), socket.read_to_end(&mut answer)).await.expect("the answer did not end").unwrap();
+    timeout(mixdog_testkit::HANG_LIMIT, socket.read_to_end(&mut answer)).await.expect("the answer did not end").unwrap();
     assert_eq!(answer, b"server:GET /done");
     forward.close().await;
 }
@@ -367,7 +355,7 @@ async fn callback_a_failed_ssh_drops_the_browser_connection_at_once() {
     until(|| spawner.count() == 1).await;
     spawner.probe(0).finish(255, "channel 0: open failed: connect failed: Connection refused\n").await;
     let mut answer = [0_u8; 16];
-    let outcome = timeout(Duration::from_secs(5), socket.read(&mut answer)).await.expect("the connection was kept");
+    let outcome = timeout(mixdog_testkit::HANG_LIMIT, socket.read(&mut answer)).await.expect("the connection was kept");
     assert!(matches!(outcome, Ok(0) | Err(_)));
     assert!(spawner.probe(0).killed());
     forward.close().await;

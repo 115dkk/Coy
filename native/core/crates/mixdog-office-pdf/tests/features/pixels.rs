@@ -1,7 +1,6 @@
 //! Page rendering asserted by pixels for small synthetic pages: what a drawn rectangle, a clip and a transform put on the raster
 //! follows from the PDF drawing rules, so the expected colours are read off the geometry, not off a recording.
 
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use mixdog_fonts::registry::Registry;
@@ -9,13 +8,7 @@ use mixdog_office_base::write_note::WriteNote;
 use mixdog_office_pdf::{RenderPagesOptions, render_pdf_pages};
 use mixdog_raster::image::Image;
 
-struct Noted(Mutex<Vec<PathBuf>>);
-
-impl WriteNote for Noted {
-    fn note_write(&self, path: &Path) {
-        self.0.lock().expect("lock").push(path.to_path_buf());
-    }
-}
+use crate::Noted;
 
 /// A one-page 100 x 100 point PDF whose page content is `content`, with a correct cross-reference table.
 fn page_pdf(content: &str) -> Vec<u8> {
@@ -42,8 +35,7 @@ fn page_pdf(content: &str) -> Vec<u8> {
 
 /// The page drawn 200 pixels wide (a scale of 2 over its 100 points) and read back from the PNG written beside it.
 fn raster_of(name: &str, content: &str) -> Image {
-    let directory = std::env::temp_dir().join(format!("mixdog-office-pdf-pixels-{}-{name}", std::process::id()));
-    mixdog_testkit::create_dir_all(&directory);
+    let directory = tempfile::Builder::new().prefix(&format!("mixdog-office-pdf-pixels-{name}-")).tempdir().expect("a folder of its own").keep();
     let path = directory.join("page.pdf");
     std::fs::write(&path, page_pdf(content)).expect("written");
     let note: Arc<dyn WriteNote> = Arc::new(Noted(Mutex::new(Vec::new())));
@@ -73,8 +65,7 @@ fn at(image: &Image, x: f64, y: f64) -> [u8; 3] {
 #[test]
 fn a_preview_render_writes_nothing_beside_the_users_pdf() {
     use mixdog_office_pdf::preview::{PageRenderer, RasterPages};
-    let directory = std::env::temp_dir().join(format!("mixdog-office-pdf-preview-beside-{}", std::process::id()));
-    mixdog_testkit::create_dir_all(&directory);
+    let directory = tempfile::Builder::new().prefix("mixdog-office-pdf-preview-beside-").tempdir().expect("a folder of its own").keep();
     let path = directory.join("price.pdf");
     std::fs::write(&path, page_pdf("1 0 0 rg 20 30 40 20 re f")).expect("written");
     // The user's own file under the name a page image beside the PDF would take.

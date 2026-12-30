@@ -1,5 +1,6 @@
 use super::*;
 use crate::actions::flow::WaitReport;
+use crate::actions::forms::ASK_BEFORE_ENTER;
 use crate::actions::forms::FormContext;
 use crate::actions::forms::Mutation;
 use crate::actions::forms::StoredLoginFill;
@@ -207,8 +208,9 @@ impl StepRunner for SequenceSteps<'_> {
 
     async fn observe(&self, _cancel: &CancelView) -> Result<String, ActionError> {
         match self.page.snapshot_reply(&json!({"action": "snapshot"}), &ReplyOptions::default()).await {
-            Ok(reply) => Ok(reply.text),
-            Err(RunError::Reply(reply)) => Ok(reply.text),
+            // Redacted here: the failure it is added to may leave as it stands.
+            Ok(reply) => Ok(self.page.redact(&reply.text)),
+            Err(RunError::Reply(reply)) => Ok(self.page.redact(&reply.text)),
             Err(error) => Err(error.into_action()),
         }
     }
@@ -284,7 +286,7 @@ impl FormContext for FormCtx<'_> {
         let page = self.page;
         with_ref_recovery(page.recovery_host(), &mut *self.recovery, source_ref, |candidate| {
             let actions = actions.clone();
-            async move { actions.list_select_options(&candidate).await.map_err(ref_to_host) }
+            async move { actions.list_select_options(&candidate).await.map_err(RefError::into_host_error) }
         })
         .await
         .map_err(|error| match error {
@@ -299,6 +301,24 @@ impl FormContext for FormCtx<'_> {
             HostBrowserCredentialsFillParams { page_id: self.page.page_id.clone(), account: account.to_owned(), expect: Some(self.page.page_precondition()) };
         let filled = self.page.host().credentials_fill(params, self.page.token()).await.map_err(RefError::Host)?;
         Ok(StoredLoginFill { password_filled: filled.password_filled, reason: filled.reason })
+    }
+
+    async fn approve_enter(&mut self) -> Result<(), RefError> {
+        if !truthy(self.command.get(ASK_BEFORE_ENTER)) {
+            return Ok(());
+        }
+        let mut enter = json!({"action": "press", "key": "Enter"});
+        if let Some(life) = self.command.get("session_life") {
+            enter["session_life"] = life.clone();
+        }
+        let marked = |value: &Value| value.get("sensitive") == Some(&Value::Bool(true));
+        if marked(self.command) || self.command.get("fields").and_then(Value::as_array).is_some_and(|fields| fields.iter().any(marked)) {
+            enter["sensitive"] = Value::Bool(true);
+        }
+        let page = self.page;
+        // Boxed for the frame size, as the arms of `act`.
+        let asked = Box::pin(page.inner.approve(&page.thread, &mut enter, Some(page), None, &page.cancel, &page.user_wait)).await;
+        asked.map(|_| ()).map_err(RunError::into_ref)
     }
 
     fn invalidate_interaction(&mut self) {

@@ -1036,10 +1036,7 @@ impl Agent {
                 let used: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(260_687);
                 let size: u64 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(1_048_576);
                 self.update(json!({ "sessionUpdate": "usage_update", "used": used, "size": size }));
-                // As in `midcompact`: an MCP call does not travel behind what was said, so the round's call waits for
-                // the client's answer to a request behind the usage. Made at once, the call could reach Mixdog first and
-                // end before Mixdog read the usage; the usage then armed the rollover after the round, and the next call
-                // was taken as the round instead of refused (seen on loaded CI runners).
+                // As in `midcompact`: the client's answer tells that it has read the usage before each MCP call is made.
                 self.request("fs/read_text_file", json!({ "path": "" }), Asked::CancelErrorRound1 { used, size }, true);
                 self.session().asked = Some(id);
             }
@@ -2070,7 +2067,6 @@ impl Agent {
                 let _ = self.call_tool("e0", "read", json!({}));
                 self.update(json!({ "sessionUpdate": "usage_update", "used": used, "size": size }));
                 self.update(mcp_call("tool_call", "e1", "read", "in_progress", &json!({})));
-                // Again the client's answer tells that it has read the usage before the MCP call is made.
                 self.request("fs/read_text_file", json!({ "path": "" }), Asked::CancelErrorCall, true);
                 self.session().asked = Some(prompt);
                 return;
@@ -2637,8 +2633,10 @@ pub fn run(args: Vec<String>) {
             while !std::path::Path::new(eof_marker).exists() {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            if let Some(ms) = mode.strip_prefix("delay:").and_then(|value| value.parse::<u64>().ok()) {
-                std::thread::sleep(std::time::Duration::from_millis(ms));
+            if let Some(gate) = mode.strip_prefix("until:") {
+                while !std::path::Path::new(gate).exists() {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
                 return;
             }
             loop {

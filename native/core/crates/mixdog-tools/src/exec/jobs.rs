@@ -160,6 +160,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What became of the end a [`TaskNotifier`] was given.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Told {
+    /// The owner has it.
+    Taken,
+    /// Nobody is ever told: the owner is gone, or its work was undone.
+    Never,
+    /// The owner could not take it now: the next start tells it.
+    Owed,
+}
+
 /// Pushed to the owner when a detached job finishes. Awaited in the completing job's task, so a
 /// slow consumer pushes back on the job instead of queueing behind it. `surface` is the
 /// completion's execution surface (`"shell"`, `"agent"`, `"tool"`), given by the caller.
@@ -189,6 +200,12 @@ pub trait TaskNotifier: Send + Sync {
     /// (`toolCompletionMeta`, `ctx.hop`). A notifier that keeps none ignores it.
     async fn finished_at_hop(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, _hop: u32) -> bool {
         self.finished(owner, surface, task_id, status, notification).await
+    }
+
+    /// [`Self::finished_at_hop`] for a job whose end the next start tells when this one could not. A notifier that leaves nothing to
+    /// a next start (the default) never owes one.
+    async fn told_at_hop(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, hop: u32) -> Told {
+        if self.finished_at_hop(owner, surface, task_id, status, notification, hop).await { Told::Taken } else { Told::Never }
     }
 
     /// [`Self::finished_tracked`] with the report's hold on the turn loops waiting on the job: a notifier that hands the report on
@@ -1564,7 +1581,7 @@ mod tests {
                     let _ = runtime.is_delivered(&id);
                     let _ = done_tx.send(());
                 });
-                if done_rx.recv_timeout(Duration::from_secs(2)).is_err() {
+                if done_rx.recv_timeout(mixdog_testkit::HANG_LIMIT).is_err() {
                     self.blocked.store(true, std::sync::atomic::Ordering::SeqCst);
                     // Let the caller return and drop any held Job.state so the probe thread cannot hang the test process.
                     std::mem::drop(handle);
@@ -1866,18 +1883,19 @@ mod tests {
             );
             let _ = done_tx.send(());
         });
-        entered_rx.recv_timeout(Duration::from_secs(2)).expect("purge_expired reached j1.state()");
+        entered_rx.recv_timeout(mixdog_testkit::HANG_LIMIT).expect("purge_expired reached j1.state()");
         let rt_probe = runtime.clone();
         let (probe_tx, probe_rx) = std::sync::mpsc::channel();
         let probe = std::thread::spawn(move || {
             let found = rt_probe.get_by_id("j2");
             let _ = probe_tx.send(found.is_some());
         });
-        let found_j2 = probe_rx.recv_timeout(Duration::from_secs(2)).expect("ExecRuntime.jobs lookup must not block while purge_expired waits on Job.state");
+        let found_j2 =
+            probe_rx.recv_timeout(mixdog_testkit::HANG_LIMIT).expect("ExecRuntime.jobs lookup must not block while purge_expired waits on Job.state");
         assert!(found_j2);
         probe.join().unwrap();
         drop(held_state);
-        done_rx.recv_timeout(Duration::from_secs(2)).expect("purge_expired completed after Job.state release");
+        done_rx.recv_timeout(mixdog_testkit::HANG_LIMIT).expect("purge_expired completed after Job.state release");
         worker.join().unwrap();
     }
 

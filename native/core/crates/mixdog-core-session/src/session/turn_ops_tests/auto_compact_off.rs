@@ -103,6 +103,27 @@ async fn only_the_person_compacts() {
     directory.shutdown().await;
 }
 
+/// The switch went off after the head had asked, while its turn still ran: the compaction is not made, now or by the next start.
+#[tokio::test(start_paused = true)]
+async fn what_the_head_asked_for_goes_with_the_switch() {
+    let rig = Rig::new();
+    let gate = held(&rig);
+    let directory = SessionDirectory::new(rig.deps());
+    auto_compact(&rig, true);
+    let handle = start_thread(&directory).await;
+    turn(&handle, "work", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || (!idle(&handle)).then_some(())).await;
+    call(&handle, "thread/compact/schedule", json!({}), "k-1").await.expect("scheduled");
+    let owed = || handle.cell.header.load().contains_key("compactionOwed");
+    assert!(owed());
+    auto_compact(&rig, false);
+    gate.notify_one();
+    eventually_on!(&[&handle.cell.stepped], || (completed(&rig, &handle) == 1 && !owed()).then_some(())).await;
+    settled(&handle).await;
+    assert_eq!(summaries(&rig), Vec::<String>::new());
+    directory.shutdown().await;
+}
+
 /// The summary written before the cache ends is only of use to the idle rule, which does not run.
 #[tokio::test(start_paused = true)]
 async fn no_summary_is_written_ahead_for_an_idle_conversation() {

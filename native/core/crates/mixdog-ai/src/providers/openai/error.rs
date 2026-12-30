@@ -1,7 +1,8 @@
 //! Classification of a failed OpenAI response, run once at the adapter
 //! boundary from typed fields only: HTTP status, headers, the parsed error
 //! object (`code`, `type`, `resets_at`, `resets_in_seconds`) and WS close
-//! codes. Message text is carried for logs and never inspected.
+//! codes. Message text decides a kind only through the shared wording
+//! fallback (`wording_kind_scoped`).
 
 use std::time::Duration;
 use std::time::SystemTime;
@@ -11,6 +12,7 @@ use mixdog_core_api::domain::provider::DeliveryState;
 use mixdog_core_api::domain::provider::ErrorKind;
 use mixdog_core_api::domain::provider::ErrorResponse;
 use mixdog_core_api::domain::provider::ProviderError;
+use mixdog_core_api::domain::provider::QuotaLimitScope;
 use mixdog_core_api::domain::provider::TransportFault;
 use serde_json::Value;
 
@@ -51,7 +53,7 @@ fn rank(kind: ErrorKind) -> usize {
 /// The kind a wire code names (`CODE_KINDS`, the OpenAI-relevant rows).
 pub(super) fn kind_from_code(code: &str) -> Option<ErrorKind> {
     Some(match code {
-        "cyber_policy" | "bio_policy" | "content_filter" | "safety" | "recitation" | "invalid_prompt" => ErrorKind::Policy,
+        "cyber_policy" | "bio_policy" | "content_filter" | "safety" | "recitation" | "invalid_prompt" | "inference_hook_denied" => ErrorKind::Policy,
         c if c.ends_with("_policy_violation") => ErrorKind::Policy,
         "insufficient_quota"
         | "credit_balance_exhausted"
@@ -291,13 +293,27 @@ pub(super) fn classify(failure: &Failure<'_>) -> ProviderError {
         .filter(|m| !m.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| truncated(failure.message_fallback));
-    // `providerErrorKind`'s wording fallback: a 400 whose only signal is its text.
+    // `providerErrorKind`'s wording fallback: a 400 whose only signal is its text, or a rate limit that says the budget is spent.
     err.kind = crate::retry::classify::wording_kind_scoped(err.kind, &err.message, err.quota_scope, err.retry_after);
+    if [err.code.as_deref(), kind_type.as_deref()].contains(&Some("usage_limit_reached"))
+        && let Some((id, name)) = separate_limit(failure.headers)
+    {
+        err.quota_limit = Some(id.replace('-', "_").into_boxed_str());
+        err.quota_limit_scope = Some(QuotaLimitScope::Model { models: vec![name.to_lowercase()], except: Vec::new() });
+    }
     err
 }
 
+/// The limit apart from the plan's own that a refusal names: its id, and the model it is for.
+fn separate_limit(headers: &[(String, String)]) -> Option<(String, String)> {
+    let id = header(headers, "x-codex-active-limit")?.to_lowercase().replace('_', "-");
+    let name = header(headers, &format!("x-{id}-limit-name"))
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("codex") && !name.eq_ignore_ascii_case("gpt-reserve"))?;
+    Some((id, name.to_owned()))
+}
+
 /// A non-success HTTP response (or a WebSocket upgrade rejection).
-pub(super) fn classify_http(response: &ErrorResponse, now_ms: u64) -> ProviderError {
+pub(crate) fn classify_http(response: &ErrorResponse, now_ms: u64) -> ProviderError {
     let text = String::from_utf8_lossy(&response.body);
     let json: Option<Value> = serde_json::from_str(&text).ok();
     let header_error = header(&response.headers, "x-error-json").and_then(|encoded| {
@@ -368,8 +384,7 @@ const QUOTA_EXCEEDED_CODES: [&str; 5] = [
 fn typed_wire_message(code: &str, kind_type: &str, error: Option<&Value>, headers: &[(String, String)], reset_ms: Option<f64>, now_ms: u64) -> String {
     let named = |name: &str| header(headers, name).map(str::trim).unwrap_or_default().to_owned();
     if kind_type == "usage_limit_reached" || code == "usage_limit_reached" {
-        let limit_id = named("x-codex-active-limit").to_lowercase().replace('_', "-");
-        let limit_name = if limit_id.is_empty() { String::new() } else { named(&format!("x-{limit_id}-limit-name")) };
+        let limit_name = separate_limit(headers).map(|(_, name)| name).unwrap_or_default();
         let plan = error.and_then(|e| e.get("plan_type")).and_then(Value::as_str).unwrap_or_default();
         return usage_limit_message(plan, reset_ms, &named("x-codex-promo-message"), &named("x-codex-rate-limit-reached-type"), &limit_name, now_ms);
     }
@@ -385,6 +400,7 @@ fn typed_wire_message(code: &str, kind_type: &str, error: Option<&Value>, header
     let fallback = match code {
         "websocket_connection_limit_reached" => "Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
         "previous_response_not_found" => "Previous response was not found. Retrying the full request.",
+        "inference_hook_denied" => "Your workspace's own rules refused this request.",
         _ => return String::new(),
     };
     let own = error.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or_default();
@@ -396,9 +412,8 @@ fn usage_limit_message(plan: &str, reset_ms: Option<f64>, promo: &str, reached_t
     let at = reset_ms.filter(|ms| *ms != 0.0).map(|ms| retry_timestamp(ms, now_ms as f64)).unwrap_or_default();
     let suffix = if at.is_empty() { " Try again later.".to_owned() } else { format!(" Try again at {at}.") };
     let suffix_or = if at.is_empty() { " or try again later.".to_owned() } else { format!(" or try again at {at}.") };
-    let name = limit_name.trim();
-    if !name.is_empty() && !name.eq_ignore_ascii_case("codex") && !name.eq_ignore_ascii_case("gpt-reserve") {
-        return format!("You’ve hit your usage limit for {name}. Switch to another model now,{suffix_or}");
+    if !limit_name.is_empty() {
+        return format!("You’ve hit your usage limit for {limit_name}. Switch to another model now,{suffix_or}");
     }
     let workspace = match reached_type.to_lowercase().as_str() {
         "workspace_owner_credits_depleted" => Some("Your workspace is out of credits. Add credits to continue."),

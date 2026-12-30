@@ -1,4 +1,4 @@
-//! What a card asks about a `gh` command the outbound gate holds: a merge, a comment, a publishing, a changed setting, a
+//! What a card asks about a `gh` command the outbound gate of rooms and runs holds: a merge, a comment, a publishing, a changed setting, a
 //! deletion, or a write whose effect is not known. Wording only: which commands are held, and how strictly, is
 //! [`gh_outbound_kind`]'s answer alone.
 
@@ -17,7 +17,7 @@ use super::plain::is_harmless;
 use super::plain::plain_effects;
 
 /// Of several effects the card asks about the gravest; one that is not known comes right after a deletion.
-const GRAVITY: [ActionKind; 7] =
+pub(super) const GRAVITY: [ActionKind; 7] =
     [ActionKind::Delete, ActionKind::RemoteWrite, ActionKind::Merge, ActionKind::Setting, ActionKind::Publish, ActionKind::Review, ActionKind::Comment];
 
 /// What the `gh` that `words` run changes, `None` for a read or a help page.
@@ -28,7 +28,8 @@ pub(super) fn effect(words: &[String]) -> Option<ActionKind> {
     }
     let command = GhCommand::read(args);
     if command.words == ["api"] {
-        return api_effect(&GhApi::read(&args[command.ends[0]..]));
+        let api = GhApi::read(&args[command.ends[0]..]);
+        return (!api.only_reads()).then(|| request_effect(&api));
     }
     match (GhVerb::of(&command, args), command.words.as_slice()) {
         (Some(verb), _) if verb.applies(args) => Some(verb.asks),
@@ -37,13 +38,11 @@ pub(super) fn effect(words: &[String]) -> Option<ActionKind> {
     }
 }
 
-fn api_effect(api: &GhApi) -> Option<ActionKind> {
-    if api.only_reads() {
-        return None;
-    }
+/// What a `gh api` request that writes changes.
+pub(super) fn request_effect(api: &GhApi) -> ActionKind {
     let (method, path) = api.request();
     let path: Vec<&str> = path.split('/').filter(|segment| !segment.is_empty()).collect();
-    let kind = match (method.as_str(), path.as_slice()) {
+    match (method.as_str(), path.as_slice()) {
         ("DELETE", _) => ActionKind::Delete,
         _ if api.is_unknown() => ActionKind::RemoteWrite,
         ("PUT", ["repos", _, _, "pulls", _, "merge"]) | ("POST", ["repos", _, _, "merges"]) => ActionKind::Merge,
@@ -58,8 +57,7 @@ fn api_effect(api: &GhApi) -> Option<ActionKind> {
             | ["repos", _, _, "actions", "permissions" | "secrets" | "variables", ..],
         ) => ActionKind::Setting,
         _ => ActionKind::RemoteWrite,
-    };
-    Some(kind)
+    }
 }
 
 /// What the card asks about `command`, `None` where the gate holds nothing. A comment or a review it judges as one asks as one.

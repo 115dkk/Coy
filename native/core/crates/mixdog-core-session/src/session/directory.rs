@@ -45,6 +45,7 @@ use mixdog_store::schema::record::Record;
 use mixdog_store::schema::record::SESSION_RECORD_VERSION;
 use mixdog_store::schema::record::SessionRecord;
 use mixdog_store::schema::record::TurnEndForm;
+use mixdog_tools::exec::Told;
 use serde_json::Value;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -185,6 +186,8 @@ pub trait RowWrites: Send + Sync {
     /// Stops taking writes bound for a session's header, then resolves once every row write accepted before that was
     /// put or refused.
     async fn drain(&self);
+    /// Resolves once every row write accepted before the call was put or refused.
+    async fn stored(&self) {}
     /// The cutoff: the directory drains its slots next, and the header writes a drain that overran left are settled
     /// here, before this returns, not when their session's put comes back. One still queued was provably not submitted
     /// and is answered refused; one at its put may have reached its journal and is answered indeterminate, never
@@ -282,6 +285,15 @@ struct Opened {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Waits until what `closing` holds for the thread is over. The next runtime cannot open while the previous one still
+/// closes; the registration stays visible meanwhile, so shutdown can also join it.
+async fn wait_closing(closing: &Mutex<HashMap<ThreadId, watch::Receiver<()>>>, id: &ThreadId) {
+    let pending = lock(closing).get(id).cloned();
+    if let Some(mut finished) = pending {
+        let _ = finished.changed().await;
+    }
 }
 
 /// The members of `header` named in `fields`, in the header's own order (all of it for `None`).
@@ -422,6 +434,98 @@ fn fold_opened(lane: &InLane<CpuInteractive>, deps: &SessionDeps, log: OpenedLog
         SeededTail { units: tail_units, older }
     });
     Opened { state, control: log.control, log_id: log.log_id, next_ordinal, log: LogInit::Open(log.append), seeded_tail }
+}
+
+#[cfg(test)]
+mod while_closed_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    async fn closed(directory: &SessionDirectory, id: &ThreadId) -> u64 {
+        directory.create_with_id(id.clone(), Default::default(), json!({})).await.unwrap();
+        directory.release(id).await;
+        directory.unload_settled(id).await;
+        assert!(directory.handle(id).is_none(), "{id} is closed");
+        mixdog_store::log_epoch::settled(id.as_str()).unwrap()
+    }
+
+    /// While work runs on one closed session, another session whose slot lies under the same lock opens; the one worked on opens
+    /// after the work, is not created anew and not worked on twice at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn work_on_a_closed_session_holds_up_that_session_alone() {
+        let rig = crate::session::testing::Rig::new();
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let worked = ThreadId::from("held-closed");
+        let beside = (0..).map(|n| ThreadId::from(format!("beside-{n}"))).find(|id| DirInner::shard_index(id) == DirInner::shard_index(&worked)).unwrap();
+        closed(&directory, &beside).await;
+        let version = closed(&directory, &worked).await;
+        let open = |id: &ThreadId| {
+            let (directory, id) = (directory.clone(), id.clone());
+            tokio::spawn(async move { directory.open_handle(&id, &CallContext::internal("test")).await.is_ok() })
+        };
+        let mut waiting = None;
+        let runtime = tokio::runtime::Handle::current();
+        let ran = tokio::task::block_in_place(|| {
+            directory.while_closed(&worked, version, &mut || {
+                assert!(!directory.while_closed(&worked, version, &mut || panic!("it is worked on")));
+                let again = directory.create_with_id(worked.clone(), Default::default(), json!({}));
+                assert!(runtime.block_on(again).is_err(), "it is there");
+                let opening = open(&worked);
+                let other = runtime.block_on(tokio::time::timeout(Duration::from_secs(30), open(&beside)));
+                assert!(other.expect("the other session does not wait").unwrap());
+                std::thread::sleep(Duration::from_millis(100));
+                assert!(!opening.is_finished(), "its own open waits");
+                waiting = Some(opening);
+            })
+        });
+        assert!(ran && waiting.unwrap().await.unwrap(), "it opens after the work");
+        assert!(!directory.while_closed(&worked, version, &mut || panic!("it is open")));
+    }
+
+    /// An open that waits for work the shutdown did not outlast loads nothing once the work ends; the shutdown waits for the work
+    /// as long as it waits for any close work, and none begins after it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn an_open_that_waited_past_the_shutdown_loads_nothing() {
+        let rig = crate::session::testing::Rig::new();
+        let directory = Arc::new(SessionDirectory::new(rig.deps()));
+        let id = ThreadId::from("held-past-shutdown");
+        let version = closed(&directory, &id).await;
+        let loads = directory.inner.loads.load(std::sync::atomic::Ordering::SeqCst);
+        let (began, begun) = oneshot::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let work = {
+            let (directory, id, mut began) = (directory.clone(), id.clone(), Some(began));
+            std::thread::spawn(move || {
+                directory.while_closed(&id, version, &mut || {
+                    let _ = began.take().unwrap().send(());
+                    let _ = ended.recv();
+                })
+            })
+        };
+        begun.await.unwrap();
+        let opening = {
+            let (directory, id) = (directory.clone(), id.clone());
+            tokio::spawn(async move { directory.open_handle(&id, &CallContext::internal("test")).await.is_ok() })
+        };
+        while directory.held_ids().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        let stopping = {
+            let directory = directory.clone();
+            tokio::spawn(async move { directory.shutdown().await })
+        };
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let waited = !stopping.is_finished();
+        stopping.await.unwrap();
+        end.send(()).unwrap();
+        assert!(work.join().unwrap());
+        assert!(!opening.await.unwrap(), "the open is refused");
+        assert_eq!(directory.inner.loads.load(std::sync::atomic::Ordering::SeqCst), loads, "nothing was loaded");
+        assert!(waited, "the shutdown waited for the work");
+        let version = mixdog_store::log_epoch::settled(id.as_str()).unwrap();
+        assert!(!directory.while_closed(&id, version, &mut || panic!("the directory is shut down")));
+    }
 }
 
 #[cfg(test)]
@@ -628,6 +732,8 @@ impl DeleteHold {
     }
 }
 
+/// Told a task whose report is stored, or never will be.
+type ReportStored = Arc<dyn Fn(&str) + Send + Sync>;
 type ListedKey = (ThreadId, Option<&'static [&'static str]>);
 /// A record read under way, for as long as a caller awaits it.
 type ListedRead = futures::future::WeakShared<futures::future::BoxFuture<'static, Result<Option<Header>, CoreError>>>;
@@ -686,6 +792,8 @@ pub(crate) struct DirState {
     exit_close: std::sync::OnceLock<Arc<dyn ExitClose>>,
     /// The row writes drained before the threads stop (`RowWrites`).
     row_writes: std::sync::OnceLock<Arc<dyn RowWrites>>,
+    /// Told the task of each agent's report its owner has stored, or never will.
+    report_stored: std::sync::OnceLock<ReportStored>,
     /// The threads that are listed before they are there (`ArrivingThreads`).
     arriving: std::sync::OnceLock<Arc<dyn ArrivingThreads>>,
     /// Where a thread's moved live facts republish its roster row (every cell holds it).
@@ -700,6 +808,9 @@ pub(crate) struct DirState {
     sealed: std::sync::atomic::AtomicBool,
     /// The close work of each unloaded runtime still running, by thread: the next open of the thread waits for it.
     teardowns: Mutex<HashMap<ThreadId, watch::Receiver<()>>>,
+    /// The closed threads something runs on that no open may overlap ([`SessionDirectory::while_closed`]): the next open waits for
+    /// it. Registered under the thread's shard lock, like a slot, and only where there is no slot.
+    held_closed: Mutex<HashMap<ThreadId, watch::Receiver<()>>>,
     /// The journal writer of each loaded runtime, by thread ([`Journal`]). Locked after the thread's shard.
     journals: Mutex<HashMap<ThreadId, Journal>>,
     /// The retirement of each unloaded runtime's journal writer still under way, by thread: closed once it has settled. The
@@ -857,6 +968,8 @@ impl mixdog_workspace::release::FolderRelease for SessionHeadRelease {
         }
     }
 }
+/// What the owner of a background tool call that the core's end cut reads.
+const CUT_CALL: &str = "Error: process restart: the daemon restarted while this tool call was running";
 /// `CLOSE_ALL_DEADLINE_MS` (`teardown.mjs`).
 const CLOSE_ALL_DEADLINE: std::time::Duration = std::time::Duration::from_millis(5000);
 
@@ -894,6 +1007,10 @@ impl mixdog_tools::exec::TaskNotifier for SessionDirectory {
     /// The same, for a job the turn at bot-chain `hop` started: the card's meta and the queued entry carry the hop, and the
     /// completion returns at it (`toolCompletionMeta`, `ctx.hop`).
     async fn finished_at_hop(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, hop: u32) -> bool {
+        self.told_at_hop(owner, surface, task_id, status, notification, hop).await == Told::Taken
+    }
+
+    async fn told_at_hop(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, hop: u32) -> Told {
         self.report(owner, surface, task_id, status, notification, None, hop).await
     }
 
@@ -908,7 +1025,7 @@ impl mixdog_tools::exec::TaskNotifier for SessionDirectory {
         card: Option<Value>,
         hold: Option<mixdog_core_api::work_provenance::WorkLease>,
     ) -> bool {
-        let taken = self.report(owner, surface, task_id, status, notification, card, 0).await;
+        let taken = self.report(owner, surface, task_id, status, notification, card, 0).await == Told::Taken;
         drop(hold);
         taken
     }
@@ -941,9 +1058,9 @@ impl SessionDirectory {
     /// [`TaskNotifier::finished_at_hop`](mixdog_tools::exec::TaskNotifier::finished_at_hop) with what the completion's card shows
     /// beyond `notification` (`card`).
     #[allow(clippy::too_many_arguments)]
-    async fn report(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, card: Option<Value>, hop: u32) -> bool {
+    async fn report(&self, owner: &ThreadId, surface: &str, task_id: &str, status: &str, notification: String, card: Option<Value>, hop: u32) -> Told {
         if self.completion_suppressed(owner, task_id) || self.is_past(owner, task_id).await {
-            return false;
+            return Told::Never;
         }
         let mut meta = json!({ "execution_surface": surface, "execution_id": task_id, "status": status });
         if hop > 0 {
@@ -953,6 +1070,16 @@ impl SessionDirectory {
             meta["card"] = card.clone();
         }
         self.show_completion(owner, notification.clone(), meta).await;
+        if surface == "agent" {
+            // The agent's row says it ended, and that this report is owed, before the owner has the report: a crash in between
+            // would have the next start tell the owner that the agent was cut.
+            if let Some(writes) = self.inner.row_writes.get()
+                && mixdog_rt::time::timeout(CLOSE_ALL_DEADLINE, writes.stored()).await.is_err()
+            {
+                tracing::warn!(owner = owner.as_str(), "an agent's report is told before its row was saved");
+            }
+            super::new_task::crash_gate("agent-report-unstored");
+        }
         // An agent's owner waits for the report with no turn running, and may have been unloaded meanwhile: the report wakes it
         // all the same.
         self.queue_notice(owner, surface, task_id, status, notification, card, hop, surface == "agent").await
@@ -987,7 +1114,7 @@ impl SessionDirectory {
         if !awaited() {
             return true;
         }
-        self.inner.settle_teardowns(id).await;
+        wait_closing(&self.inner.teardowns, id).await;
         let released = self.inner.while_vacant(id, || (self.inner.take_queue_holds(id), self.inner.adopt_sends(id, &|_| true)));
         released.is_some() || !awaited()
     }
@@ -1043,15 +1170,41 @@ impl SessionDirectory {
     /// `submitSession(.. mode: 'task-notification', origin: 'channel')` of the channel session
     /// router (`channel-session-router.mjs:19-29`): the text joins the thread's queue by the
     /// same path as a completion. A submit starts its turn on a thread it had to open too.
-    /// False when the thread could not be opened or is gone.
+    /// True once it is stored there; false when the thread could not be opened, is gone or did not store it.
     pub async fn queue_channel_notification(&self, owner: &ThreadId, text: String) -> bool {
-        self.send_notice(owner, "", "", "", text, None, Some(super::completions::ORIGIN_CHANNEL), None, 0, true).await
+        let (durable, stored) = oneshot::channel();
+        self.send_notice(owner, "", "", "", text, None, Some(super::completions::ORIGIN_CHANNEL), Some(durable), 0, true).await
+            && matches!(stored.await, Ok(Ok(())))
+    }
+
+    /// Tells the owners of the background tool calls that ended with the last core that they were cut. A call's record stays open
+    /// until its owner stored that, so what this start cannot tell is the next one's.
+    pub async fn tell_cut_calls(&self) {
+        let Some(provenance) = self.provenance() else { return };
+        for lease in provenance.adopt(&mixdog_core_api::work_provenance::LaunchProvenance::ends_with_core) {
+            let Some(call) = provenance.get(lease.task_id()) else { continue };
+            let (owner, task) = (ThreadId::from(call.origin_thread.as_str()), call.task_id.as_str());
+            let text = mixdog_agent::agent_tool::board::render_failed_call(task, call.operation.as_deref().unwrap_or("tool"), CUT_CALL);
+            if !self.completion_suppressed(&owner, task) {
+                let meta = json!({ "execution_surface": "tool", "execution_id": task, "status": "failed" });
+                self.show_completion(&owner, text.clone(), meta).await;
+            }
+            let (durable, stored) = oneshot::channel();
+            self.send_notice(&owner, "tool", task, "failed", text, None, None, Some(durable), 0, false).await;
+            if matches!(stored.await, Ok(Ok(()) | Err(super::run::RunError::Closed))) {
+                let ended = call.settled_at_ms.unwrap_or(call.admitted_at_ms);
+                provenance.mark_settled(task, mixdog_core_api::work_provenance::WorkState::Failed, ended).await;
+            } else {
+                tracing::warn!(owner = owner.as_str(), task, "a cut tool call's owner was not told; the next start tells it");
+            }
+        }
     }
 
     /// [`Self::send_notice`]. The end of a command counts as told once `owner` has stored it, and is given up where it never will
-    /// ([`RunError::Closed`](super::run::RunError::Closed)); any other is left to the next start.
+    /// ([`RunError::Closed`](super::run::RunError::Closed)); any other is left to the next start. That an agent's
+    /// report was stored is told to [`Self::set_report_stored`].
     #[allow(clippy::too_many_arguments)]
-    async fn queue_notice(
+    pub(super) async fn queue_notice(
         &self,
         owner: &ThreadId,
         surface: &str,
@@ -1061,19 +1214,32 @@ impl SessionDirectory {
         card: Option<Value>,
         hop: u32,
         wakes_opened: bool,
-    ) -> bool {
-        if surface != "shell" {
-            return self.send_notice(owner, surface, task_id, status, text, card, None, None, hop, wakes_opened).await;
-        }
+    ) -> Told {
         let (durable, stored) = oneshot::channel();
         let taken = self.send_notice(owner, surface, task_id, status, text, card, None, Some(durable), hop, wakes_opened).await;
-        let (wakes, task) = (self.inner.deps.wakes.clone(), task_id.to_owned());
-        drop(mixdog_rt::spawn("command-end-stored", TaskClass::Work, async move {
+        let told: ReportStored = match (surface, self.inner.report_stored.get()) {
+            ("shell", _) => {
+                let wakes = self.inner.deps.wakes.clone();
+                Arc::new(move |task| wakes.end_stored(task))
+            }
+            ("agent", Some(told)) => told.clone(),
+            // The board that kept a tool call closes its record by this answer.
+            ("tool", _) => {
+                return match stored.await {
+                    Ok(Ok(())) if taken => Told::Taken,
+                    Ok(Ok(()) | Err(super::run::RunError::Closed)) => Told::Never,
+                    _ => Told::Owed,
+                };
+            }
+            _ => return if taken { Told::Taken } else { Told::Owed },
+        };
+        let task = task_id.to_owned();
+        drop(mixdog_rt::spawn("completion-stored", TaskClass::Work, async move {
             if matches!(stored.await, Ok(Ok(()) | Err(super::run::RunError::Closed))) {
-                wakes.end_stored(&task);
+                told(&task);
             }
         }));
-        taken
+        if taken { Told::Taken } else { Told::Owed }
     }
 
     /// `wakes_opened`: a thread opened for the notice starts its turn, as a loaded one does; so does one opened for the end of a
@@ -1188,7 +1354,8 @@ impl DirInner {
     }
 
     /// Whether a slot may still be taken for `id`: not once the shutdown drains the slots. Asked under the shard lock
-    /// the drain takes after it set the seal, so whoever takes a slot either finds the seal or has the slot drained.
+    /// the drain takes after it set the seal, so whoever takes a slot either finds the seal or has the slot drained. An open asks
+    /// again once it has waited: its slot may have been drained meanwhile.
     fn admitting(&self, id: &ThreadId) -> Result<(), CoreError> {
         if self.sealed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(CoreError::ThreadClosing { thread_id: id.clone() });
@@ -1229,11 +1396,16 @@ impl DirInner {
         }
     }
 
+    /// Whether the thread `id`, which has no slot, still closes down or is held closed. Asked under the shard lock.
+    fn is_occupied(&self, id: &ThreadId) -> bool {
+        lock(&self.teardowns).contains_key(id) || lock(&self.held_closed).contains_key(id)
+    }
+
     /// Holds the minted `id` of a control start ([`Starting`]).
     fn start(&self, id: &ThreadId) -> Result<Starting, CoreError> {
         let mut shard = self.lock_shard(id);
         self.admitting(id)?;
-        if shard.contains_key(id) || lock(&self.teardowns).contains_key(id) {
+        if shard.contains_key(id) || self.is_occupied(id) {
             return Err(exists());
         }
         let mark = Arc::new(Liveness::default());
@@ -1393,15 +1565,6 @@ impl DirInner {
         #[cfg(any(test, feature = "test-support"))]
         self.left.notify_waiters();
         Some(stop)
-    }
-
-    /// The next runtime cannot open while the previous one still closes. Keep the registration
-    /// visible while waiting so shutdown can also join it.
-    async fn settle_teardowns(&self, id: &ThreadId) {
-        let pending = lock(&self.teardowns).get(id).cloned();
-        if let Some(mut finished) = pending {
-            let _ = finished.changed().await;
-        }
     }
 
     pub(crate) fn deps(&self) -> &Arc<SessionDeps> {
@@ -1721,6 +1884,7 @@ impl SessionDirectory {
             owner_teardown: std::sync::OnceLock::new(),
             exit_close: std::sync::OnceLock::new(),
             row_writes: std::sync::OnceLock::new(),
+            report_stored: std::sync::OnceLock::new(),
             arriving: std::sync::OnceLock::new(),
             live_rows: Default::default(),
             stop_latches: Default::default(),
@@ -1728,6 +1892,7 @@ impl SessionDirectory {
             closed: Default::default(),
             sealed: Default::default(),
             teardowns: Default::default(),
+            held_closed: Default::default(),
             journals: Default::default(),
             unloading: Default::default(),
             agent_idle_due: Default::default(),
@@ -1929,20 +2094,6 @@ impl SessionDirectory {
         let deps = &self.inner.deps;
         let (history, _) = super::reads::history_tail(&deps.store, &deps.transcript, deps.lanes, id, rows).await?;
         Ok(history.rows.into_iter().map(|(item, _)| item).collect())
-    }
-
-    /// `rt.pendingCompactSessionIds.add(id)` of the `session` tool's compact: the loaded thread compacts
-    /// when its turn settles (once, whatever the turn's outcome). A thread that is not loaded has no turn to wait for.
-    pub fn schedule_compact_after_turn(&self, id: &ThreadId) -> Result<(), CoreError> {
-        let Some(handle) = self.inner.loaded(id).filter(|handle| !handle.cell.closed.load(std::sync::atomic::Ordering::SeqCst)) else {
-            return Err(mixdog_core_base::support::failed("session", format!("session: {} is not loaded", id.as_str())));
-        };
-        let header = handle.cell.header.load_full();
-        if !super::auto_compact::allowed(&header, self.inner.deps.compaction.synced_compaction(&header, false).as_ref()) {
-            return Err(mixdog_core_base::support::failed("session", super::auto_compact::HEAD_MAY_NOT_COMPACT));
-        }
-        handle.cell.pending_compact.store(true, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
     }
 
     /// `abortSession({sessionId})` for the `session` tool's cancel: the user's interrupt of the
@@ -2401,15 +2552,37 @@ impl SessionDirectory {
         None
     }
 
-    /// Runs `work` while session `id` is closed and its log at `version`, under the lock an open takes its slot by: no turn of it
-    /// can begin meanwhile. `false`, without running it, when the session is open, being opened or created, or was written to.
+    /// Runs `work` while session `id` is closed and its log at `version`: an open of it waits until `work` ended, so no turn of it
+    /// can begin meanwhile. `false`, without running it, when the session is open, being opened or created, was written to, or is
+    /// held closed already, or the shutdown drains the slots. The shard's lock is not held over `work`: other sessions share it.
     pub fn while_closed(&self, id: &ThreadId, version: u64, work: &mut dyn FnMut()) -> bool {
-        let shard = self.inner.lock_shard(id);
-        let closed = !shard.contains_key(id) && mixdog_store::log_epoch::settled(id.as_str()) == Some(version);
-        if closed {
-            work();
+        struct Held<'a> {
+            directory: &'a DirInner,
+            id: &'a ThreadId,
+            // Dropped after the registration went: it wakes the open that waits.
+            _done: watch::Sender<()>,
         }
-        closed
+        impl Drop for Held<'_> {
+            fn drop(&mut self) {
+                lock(&self.directory.held_closed).remove(self.id);
+            }
+        }
+        let _held = {
+            let shard = self.inner.lock_shard(id);
+            let mut held_closed = lock(&self.inner.held_closed);
+            if self.inner.admitting(id).is_err()
+                || shard.contains_key(id)
+                || held_closed.contains_key(id)
+                || mixdog_store::log_epoch::settled(id.as_str()) != Some(version)
+            {
+                return false;
+            }
+            let (done, finished) = watch::channel(());
+            held_closed.insert(id.clone(), finished);
+            Held { directory: &self.inner, id, _done: done }
+        };
+        work();
+        true
     }
 
     /// Deletes of `candidates`, old tool results of session `own`, those no stored conversation references
@@ -2688,6 +2861,11 @@ impl SessionDirectory {
         self.inner.row_writes.set(writes).map_err(|_| "the row writes are already bound")
     }
 
+    /// Binds who is told the task of each agent's report its owner has stored, or never will; once.
+    pub fn set_report_stored(&self, told: Arc<dyn Fn(&str) + Send + Sync>) -> Result<(), &'static str> {
+        self.inner.report_stored.set(told).map_err(|_| "the stored reports are already bound")
+    }
+
     /// Binds the threads that are listed before they are there; once.
     pub fn set_arriving(&self, arriving: Arc<dyn ArrivingThreads>) -> Result<(), &'static str> {
         self.inner.arriving.set(arriving).map_err(|_| "the arriving threads are already bound")
@@ -2733,7 +2911,7 @@ impl SessionDirectory {
     /// retirement has settled (the session's last write is in the catalog and, retired clean, its row is no longer marked
     /// for a writer). At once when none is.
     pub async fn unload_settled(&self, id: &ThreadId) {
-        self.inner.settle_teardowns(id).await;
+        wait_closing(&self.inner.teardowns, id).await;
     }
 
     /// [`Self::shutdown_for`] with the reason of a daemon stop.
@@ -2845,7 +3023,7 @@ impl SessionDirectory {
     }
 
     /// Stops every drained thread (a live run is cancelled) and waits, up to [`SHUTDOWN_INGEST_DEADLINE`], for the memory ingest of
-    /// each and for the teardowns of the unloaded. Returns the wait for the retirement of the stopped threads' journal writers,
+    /// each, for the teardowns of the unloaded and for the work on those held closed. Returns the wait for the retirement of the stopped threads' journal writers,
     /// which has no bound of its own.
     async fn stop_loaded(&self, handles: Vec<Arc<SessionHandle>>) -> impl std::future::Future<Output = ()> + Send + 'static + use<> {
         // Every runtime still loaded is about to stop: its writer is retired once its actor has ended, while the index and
@@ -2882,7 +3060,8 @@ impl SessionDirectory {
             }));
             futures::join!(loaded, unloaded);
         });
-        let pending: Vec<_> = lock(&self.inner.teardowns).values().cloned().collect();
+        let mut pending: Vec<_> = lock(&self.inner.teardowns).values().cloned().collect();
+        pending.extend(lock(&self.inner.held_closed).values().cloned());
         wait_without_cancelling(SHUTDOWN_INGEST_DEADLINE, async move {
             let loaded = futures::future::join_all(ingests.into_iter().map(|ingest| async move {
                 if let Ok(ingest) = ingest.await {

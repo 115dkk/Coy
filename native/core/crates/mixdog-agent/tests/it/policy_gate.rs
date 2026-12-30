@@ -275,6 +275,7 @@ async fn a_routed_call_is_judged_under_its_schema_name() {
         cwd: None,
         connector_account: None,
         auto_approved: false,
+        user_edits: None,
     };
     let surface = SessionSurface { schema_allowed: Some(vec!["web_fetch".into()]), ..SessionSurface::default() };
     let r = rig(Connectors::default(), surface, false);

@@ -997,14 +997,10 @@ mod tests {
     }
 
     mod ceiling {
-        use std::path::Path;
         use std::path::PathBuf;
         use std::time::Duration;
 
-        use bytes::Bytes;
         use mixdog_browser_engine::ApprovalPort;
-        use mixdog_browser_engine::BlobPort;
-        use mixdog_browser_engine::FilePort;
         use mixdog_browser_engine::HostCallError;
         use mixdog_browser_engine::HostWire;
         use mixdog_browser_engine::TakeoverPort;
@@ -1018,11 +1014,12 @@ mod tests {
         use mixdog_browser_engine::runner::runner::EnginePorts;
         use mixdog_browser_engine::types::ApprovalAnswer;
         use mixdog_browser_engine::types::BrowserApprovalPrompt;
-        use mixdog_browser_engine::types::FileFacts;
         use mixdog_browser_engine::types::TakeoverGuard;
         use mixdog_browser_policy::url_policy::UrlPolicy;
 
         use super::*;
+        use crate::desktop::browser_bridge_run::tests::NoBlobs;
+        use crate::desktop::browser_bridge_run::tests::NoFiles;
 
         /// A desktop whose host lane never answers a request.
         struct Silent;
@@ -1062,28 +1059,6 @@ mod tests {
         impl TakeoverPort for Free {
             fn begin(&self, _: &str) -> Result<TakeoverGuard, String> {
                 Ok(TakeoverGuard::new(mixdog_rt::CancellationToken::new(), None))
-            }
-        }
-
-        struct NoBlobs;
-
-        #[async_trait]
-        impl BlobPort for NoBlobs {
-            async fn read(&self, _: &str) -> Result<Bytes, String> {
-                Err("no blobs".to_owned())
-            }
-        }
-
-        struct NoFiles;
-
-        #[async_trait]
-        impl FilePort for NoFiles {
-            async fn stat(&self, _: &Path) -> FileFacts {
-                FileFacts::default()
-            }
-
-            async fn write_frame(&self, run_dir: &Path, _: Bytes, _: &str) -> std::io::Result<PathBuf> {
-                Ok(run_dir.to_path_buf())
             }
         }
 
@@ -1133,7 +1108,7 @@ mod tests {
             let tool = tool.clone();
             running.push(tokio::spawn(async move { tool.call(&crate::orch::tests::ctx(), json!({ "action": "list_tabs" })).await }));
         }
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
             while host.reached.load(Ordering::SeqCst) < MAX_CONCURRENT {
                 tokio::task::yield_now().await;
             }
@@ -1150,7 +1125,7 @@ mod tests {
             let tool = tool.clone();
             async move { tool.call(&other, json!({ "action": "list_tabs" })).await }
         });
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
             while host.reached.load(Ordering::SeqCst) <= MAX_CONCURRENT {
                 tokio::task::yield_now().await;
             }
@@ -1167,7 +1142,7 @@ mod tests {
             let tool = tool.clone();
             async move { tool.call(&crate::orch::tests::ctx(), json!({ "action": "list_tabs" })).await }
         });
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
             while host.reached.load(Ordering::SeqCst) <= MAX_CONCURRENT + 1 {
                 tokio::task::yield_now().await;
             }
@@ -1184,7 +1159,7 @@ mod tests {
         let mut tool = BrowserTool::browser(host.clone());
         tool.running = &COUNT;
         let task = tokio::spawn(async move { tool.call(&crate::orch::tests::ctx(), json!({ "action": "list_tabs" })).await });
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
             while host.reached.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }

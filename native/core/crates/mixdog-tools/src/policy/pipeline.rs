@@ -41,6 +41,7 @@ use super::action::GrantKey;
 use super::action::kind_name;
 use super::auto_mode::{Judge, JudgeCall, JudgeContext, JudgeDecision, JudgeFailure, JudgeFailurePolicy, JudgeNotice, workspace_edit};
 use super::card::CardEnricher;
+use super::card::PAYLOAD_BYTES;
 use super::card::apply_edited_args;
 use super::command_rules::Judgement;
 use super::command_rules::Reading;
@@ -187,6 +188,8 @@ pub struct AuthorizeRequest<'a> {
 pub struct Authorized {
     pub name: String,
     pub args: Value,
+    /// The arguments the user changed on the approval card, as they run.
+    pub user_edits: serde_json::Map<String, Value>,
     /// "Always allow" for a connector tool was chosen but could not be saved:
     /// this call runs, the next one asks again.
     pub allow_not_saved: bool,
@@ -311,6 +314,7 @@ fn response_name(response: HumanGateResponse) -> &'static str {
         HumanGateResponse::ProvideSecret => "provide-secret",
         HumanGateResponse::Skip => "skip",
         HumanGateResponse::Done => "done",
+        HumanGateResponse::Instead => "instead",
     }
 }
 
@@ -410,7 +414,16 @@ impl ToolPolicy {
                     HookAction::Allow => {}
                 }
             }
-            return Ok((Authorized { name: name.to_owned(), args: args.unwrap_or(rq.args), allow_not_saved: false, auto_approved: false }, None));
+            return Ok((
+                Authorized {
+                    name: name.to_owned(),
+                    args: args.unwrap_or(rq.args),
+                    user_edits: Default::default(),
+                    allow_not_saved: false,
+                    auto_approved: false,
+                },
+                None,
+            ));
         }
 
         let mut allowed = listed(&rq.settings, resolved.as_deref(), &rq.args)?;
@@ -461,11 +474,14 @@ impl ToolPolicy {
         } else {
             false
         };
-        let asks = called.filter(|_| !kinds.is_empty()).and_then(|tool| tool.outbound_question(&call_args));
+        let own_chat = rq.facts.bots_own_chat();
+        let called = called.filter(|_| !kinds.is_empty());
+        let asks = called.as_ref().and_then(|tool| tool.outbound_question(&call_args, own_chat));
         let cx = self.gate_cx(&rq, self.enricher.as_deref());
         let identity = self.connectors.tool_identity(&call_name);
         let mut outbound_approved = false;
         let mut judged = false;
+        let asked_args = call_args.clone();
         loop {
             let verdict = decide(
                 &cx,
@@ -521,7 +537,13 @@ impl ToolPolicy {
                         }
                         continue;
                     }
-                    let AskPlan { reason, request, audit } = *plan;
+                    let AskPlan { reason, mut request, audit } = *plan;
+                    if own_chat
+                        && let (AskRequest::Outbound { card, .. }, Some(tool)) = (&mut request, &called)
+                        && let Some(text) = tool.outbound_text(&call_args, rq.cwd, PAYLOAD_BYTES).await
+                    {
+                        card.show_sent(&text);
+                    }
                     let answer = self
                         .ask(&rq, AskSpec { name: &call_name, args: &call_args, reason: &reason, request: Some(&request), audit: Some(&audit), account })
                         .await?;
@@ -544,7 +566,9 @@ impl ToolPolicy {
         }
 
         let allow_not_saved = self.connector_approval(&rq, &call_name, &call_args, outbound_approved, account).await?;
-        Ok((Authorized { name: call_name, args: call_args, allow_not_saved, auto_approved }, bound.map(|bound| bound.binding)))
+        let changed = |(name, value): &(&String, &Value)| asked_args.get(name.as_str()) != Some(*value);
+        let user_edits = call_args.as_object().into_iter().flatten().filter(changed).map(|(name, value)| (name.clone(), value.clone())).collect();
+        Ok((Authorized { name: call_name, args: call_args, user_edits, allow_not_saved, auto_approved }, bound.map(|bound| bound.binding)))
     }
 
     async fn auto_approval(
@@ -963,6 +987,7 @@ mod tests {
     use mixdog_protocol::command_rules::ForbiddenCommand;
 
     use super::super::auto_mode::{Denial, FirstJudge, Screening};
+    use super::super::gate::tests::bot;
     use super::super::grants::MemoryGrantStore;
     use super::super::grants::PermissionMode;
     use super::super::run_policy::RunKind;
@@ -992,12 +1017,16 @@ mod tests {
             self.kind
         }
 
-        fn bot_outbound_kinds(&self, _args: &Value) -> Vec<ActionKind> {
+        fn bot_outbound_kinds(&self, _args: &Value, _attended: bool) -> Vec<ActionKind> {
             self.bot_kinds.clone()
         }
 
-        fn outbound_question(&self, _args: &Value) -> Option<ActionKind> {
+        fn outbound_question(&self, _args: &Value, _attended: bool) -> Option<ActionKind> {
             self.bot_kinds.first().map(|kind| if *kind == ActionKind::Delete { ActionKind::Merge } else { *kind })
+        }
+
+        async fn outbound_text(&self, _args: &Value, _cwd: &Path, _limit: usize) -> Option<String> {
+            (!self.bot_kinds.is_empty()).then(|| "from the file".to_owned())
         }
 
         async fn call(&self, _ctx: &ToolContext, _args: Value) -> ToolOutcome {
@@ -1091,17 +1120,6 @@ mod tests {
             device: "Pixel".into(),
             connection_kind: ConnectionKind::Phone,
             at: 0,
-        }
-    }
-
-    fn bot() -> SessionFacts {
-        SessionFacts {
-            agent_id: "mailer".into(),
-            acting_bot: Some("mailer".into()),
-            contact_bot: Some("mailer".into()),
-            connector_agent_id: "mailer".into(),
-            run: None,
-            life: Some("life".into()),
         }
     }
 
@@ -1762,7 +1780,8 @@ mod tests {
         let describes = Arc::new(Describes(Mutex::default()));
         let policy = h.policy(allow_hook()).with_enricher(describes.clone());
         let args = json!({"ids": ["1", "2", "3", "4", "5"]});
-        let got = h.run(&policy, &bot(), "mcp__gmail__trash_emails", args.clone()).await.expect("ok");
+        let room = SessionFacts { run: Some(RunKind::Room), ..bot() };
+        let got = h.run(&policy, &room, "mcp__gmail__trash_emails", args.clone()).await.expect("ok");
         assert_eq!(got.args, args);
         assert_eq!(*describes.0.lock().expect("asked"), [(None, "mcp__gmail__trash_emails".to_owned())]);
         let asks = h.asks();
@@ -2077,6 +2096,7 @@ mod tests {
             h.answer(decided(true, None));
             h.run(&h.policy(None), &bot(), "shell", args.clone()).await.expect("approved on the card");
             assert_eq!(h.asks().len(), 1, "{kind:?}: an acting bot is asked");
+            assert_eq!(h.asks()[0].payload["outbound"]["payload"], "from the file");
             if kind == ActionKind::Delete {
                 let ask = &h.asks()[0];
                 assert_eq!((&ask.payload["outbound"]["category"], ask.action_kind), (&json!("merge"), Some(ActionKind::Delete)), "asks as a merge");
@@ -2087,6 +2107,7 @@ mod tests {
             let room = SessionFacts { run: Some(RunKind::Room), ..bot() };
             h.run(&h.policy(None), &room, "shell", args.clone()).await.expect("approved on the card");
             assert_eq!(h.asks().len(), 1, "{kind:?}: a room run is asked");
+            assert_eq!(h.asks()[0].payload["outbound"]["payload"], "", "on the card it always had");
             let h = shell();
             h.run(&h.policy(None), &lead, "shell", args.clone()).await.expect("a coding Lead is not gated");
             assert!(h.asks().is_empty(), "{kind:?}: a coding Lead is not asked");
@@ -2347,7 +2368,7 @@ mod tests {
         fn spec(&self) -> &ToolSpec {
             &self.spec
         }
-        fn bot_outbound_kinds(&self, _args: &Value) -> Vec<ActionKind> {
+        fn bot_outbound_kinds(&self, _args: &Value, _attended: bool) -> Vec<ActionKind> {
             self.kind.into_iter().collect()
         }
         fn command_line<'a>(&self, args: &'a Value) -> Option<CommandLine<'a>> {

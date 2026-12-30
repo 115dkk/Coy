@@ -1191,11 +1191,13 @@ pub struct GateCall {
     pub cwd: Option<std::path::PathBuf>,
     pub connector_account: Option<mixdog_core_api::domain::tool::ConnectorAccountBinding>,
     pub auto_approved: bool,
+    /// The arguments the user changed on the approval card, as they run: the model is told of them beside the result.
+    pub user_edits: Option<Box<JsonValue>>,
 }
 
 impl GateCall {
     pub fn new(name: impl Into<String>, args: JsonValue) -> Self {
-        Self { name: name.into(), args, schema_name: None, cwd: None, connector_account: None, auto_approved: false }
+        Self { name: name.into(), args, schema_name: None, cwd: None, connector_account: None, auto_approved: false, user_edits: None }
     }
 
     /// The call with the folder it was prepared in.
@@ -1756,6 +1758,7 @@ impl PolicyGate {
                     let mut rewritten = GateCall::new(authorized.name, args);
                     rewritten.connector_account = connector_account;
                     rewritten.auto_approved = auto_approved;
+                    rewritten.user_edits = (!authorized.user_edits.is_empty()).then(|| Box::new(JsonValue::Object(authorized.user_edits)));
                     GateDecision::Rewrite(rewritten)
                 }
             }
