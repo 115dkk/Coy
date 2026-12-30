@@ -434,7 +434,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "Le protezioni hanno interrotto la risposta di {{from}} e {{to}} non ha potuto continuare. Riformula il messaggio o scegli un altro modello di fallback nelle impostazioni.",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "Le protezioni hanno interrotto anche la risposta di {{to}}, che continuava al posto di {{from}}. Riformula il messaggio e invialo di nuovo.",
   "When a safeguard stops an answer": "Quando una protezione interrompe una risposta",
-  "This holds for all conversations and agents.": "Vale per tutte le conversazioni e tutti gli agenti.",
+  "This holds for all conversations, and for agents without a fallback model.": "Vale per tutte le conversazioni e per gli agenti senza modello di fallback.",
   "Who goes on": "Modello di fallback",
   "The provider's pick": "Scelta del provider",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "Subentra un altro modello Claude scelto da Anthropic. Con gli altri provider la risposta si interrompe.",

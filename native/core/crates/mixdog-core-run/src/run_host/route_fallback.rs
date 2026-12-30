@@ -1771,14 +1771,19 @@ impl RouteHop {
         notice_payload: Option<mixdog_agent::env::NoticePayload>,
     ) -> Result<RouteSwitch, String> {
         let window = self.host.raw_context_window(&text(next.get("provider")), &text(next.get("model")), next);
+        let lent = write.lent_for.is_some();
         let Some(updated) = self.host.apply_hop(route_fields(next, window), write).await? else {
             return Err("agent session closed during model fallback".to_owned());
         };
         let (effort, text_only) = self.host.wiring(&updated, &provider);
-        let request = match (&self.request_for_route, updated.as_object()) {
+        let mut request = match (&self.request_for_route, updated.as_object()) {
             (Some(build), Some(fields)) => build(fields),
             _ => RouteSwitchRequest::default(),
         };
+        // Coy: as at the start of the turn (ADR 0037). Nobody of the agent's own is asked after the model of a lent turn.
+        if !lent && self.agent_has_fallback().await {
+            mixdog_ai::service::when_stopped::ask_no_pick(&text(updated.get("provider")), &mut request.options.model_parameters);
+        }
         Ok(RouteSwitch { provider, model: text(updated.get("model")), notice, notice_payload, request, effort, text_only })
     }
 

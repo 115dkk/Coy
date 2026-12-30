@@ -137,12 +137,37 @@ pub fn provider_picks() -> bool {
     PROVIDER_PICKS.load(Ordering::Acquire)
 }
 
+/// The requests with `parameters` ask `provider` for no pick, because an agent goes on with its own fallback model. Only Anthropic has a pick, and
+/// others would be sent a parameter that they do not know.
+pub fn ask_no_pick(provider: &str, parameters: &mut Option<Value>) {
+    if !provider.starts_with("anthropic") {
+        return;
+    }
+    let mut asked = parameters.take().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    asked["serverFallback"] = Value::Bool(false);
+    *parameters = Some(asked);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn agent(stored: Value) -> Doc {
         json!({ KEY: stored }).as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn only_anthropic_is_asked_for_no_pick() {
+        for provider in ["anthropic", "anthropic-oauth"] {
+            let (mut none, mut some) = (None, Some(json!({ "cacheStrategy": { "messages": "1h" } })));
+            ask_no_pick(provider, &mut none);
+            ask_no_pick(provider, &mut some);
+            assert_eq!(none, Some(json!({ "serverFallback": false })));
+            assert_eq!(some, Some(json!({ "cacheStrategy": { "messages": "1h" }, "serverFallback": false })), "what else is asked stays");
+        }
+        let mut other = None;
+        ask_no_pick("openai-oauth", &mut other);
+        assert_eq!(other, None);
     }
 
     #[test]

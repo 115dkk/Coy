@@ -434,7 +434,7 @@
   "Safeguards stopped the answer of {{from}}, and {{to}} could not go on in its place. Rephrase the message, or pick another model for this in the settings.": "Система защиты прервала ответ {{from}}, а модели {{to}} не удалось его продолжить. Переформулируйте сообщение или выберите в настройках другую модель.",
   "The safeguards of {{to}}, which went on in place of {{from}}, stopped the answer as well. Rephrase the message, then send it again.": "Защита модели {{to}}, сменившей {{from}}, тоже прервала ответ. Переформулируйте сообщение и отправьте его снова.",
   "When a safeguard stops an answer": "Когда система защиты прерывает ответ",
-  "This holds for all conversations and agents.": "Действует для всех бесед и агентов.",
+  "This holds for all conversations, and for agents without a fallback model.": "Действует для всех бесед и для агентов без резервной модели.",
   "Who goes on": "Кто продолжит ответ",
   "The provider's pick": "Выбор провайдера",
   "Another Claude model that Anthropic picks goes on. With other providers the answer ends.": "Ответ продолжит другая модель Claude по выбору Anthropic. У других провайдеров ответ на этом заканчивается.",

@@ -1023,7 +1023,7 @@
     <string name="core_this_connector_or_server_is_not_configured">Este conector ou servidor não está configurado.</string>
     <string name="core_this_connector_or_server_is_turned_off">Este conector ou servidor está desativado.</string>
     <string name="core_this_filesystem_doesn_t_support_safe_file_restore">este sistema de arquivos não oferece suporte à restauração segura de arquivos</string>
-    <string name="core_this_holds_for_all_conversations_and_agents">Vale para todas as conversas e agentes.</string>
+    <string name="core_this_holds_for_all_conversations_and_for_agents_without">Vale para todas as conversas e para agentes sem modelo substituto.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">A opção passa a valer quando você insere um endereço.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Vale assim que você escolher um modelo.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Este modelo não está disponível para esta conta.</string>

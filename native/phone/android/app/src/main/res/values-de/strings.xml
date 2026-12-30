@@ -989,7 +989,7 @@
     <string name="core_this_connector_or_server_is_not_configured">Dieser Konnektor oder Server ist nicht konfiguriert.</string>
     <string name="core_this_connector_or_server_is_turned_off">Dieser Konnektor oder Server ist ausgeschaltet.</string>
     <string name="core_this_filesystem_doesn_t_support_safe_file_restore">dieses Dateisystem unterstützt keine sichere Dateiwiederherstellung</string>
-    <string name="core_this_holds_for_all_conversations_and_agents">Gilt für alle Unterhaltungen und Agenten.</string>
+    <string name="core_this_holds_for_all_conversations_and_for_agents_without">Gilt für alle Unterhaltungen und für Agenten ohne Fallback-Modell.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">Gilt, sobald Sie eine Adresse eingegeben haben.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Gilt, sobald Sie ein Modell ausgewählt haben.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Dieses Modell ist für dieses Konto nicht verfügbar.</string>

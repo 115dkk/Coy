@@ -393,6 +393,20 @@ pub async fn next_turn_route(session: &Value, config: &Obj, bots: &dyn BotRoutes
     Ok(Some(route))
 }
 
+/// Coy: the fallback models of the agent that `session` works as, in their order and without the model that it is on (ADR 0037). It counts who the
+/// agent is and not how it was started: a call that names a model has no chain ([`live_route_chain`]), and the agent is the person's all the
+/// same. None for a conversation, and for an agent without a model of its own.
+pub(super) async fn agent_fallbacks(session: &Value, config: &Obj, bots: &dyn BotRoutes) -> Result<Vec<Value>, RouteReadUnavailable> {
+    let agent = clean_or_empty(session.get("agent"));
+    if agent.is_empty() || !resolve_session_mode(session).1.is_empty() {
+        return Ok(Vec::new());
+    }
+    let own = route_candidates(config, &agent, bots).await?.iter().find_map(normalized_or_null);
+    let mut fallbacks = own.and_then(|route| execution_fallbacks(&route).ok()).unwrap_or_default();
+    fallbacks.retain(|entry| !same_route_model(Some(entry), Some(session)));
+    Ok(fallbacks)
+}
+
 /// Like [`next_route_fallback_index`], optionally scanning from index 0 when the live settings
 /// primary moved ahead of the session's current fallback route so untried routes before it are not
 /// skipped.

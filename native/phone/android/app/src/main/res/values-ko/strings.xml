@@ -955,7 +955,7 @@
     <string name="core_this_connector_or_server_is_not_configured">이 커넥터 또는 서버가 구성되어 있지 않습니다.</string>
     <string name="core_this_connector_or_server_is_turned_off">이 커넥터 또는 서버가 꺼져 있습니다.</string>
     <string name="core_this_filesystem_doesn_t_support_safe_file_restore">이 파일 시스템에서는 안전한 파일 복원을 지원하지 않음</string>
-    <string name="core_this_holds_for_all_conversations_and_agents">모든 대화와 에이전트에 적용됩니다.</string>
+    <string name="core_this_holds_for_all_conversations_and_for_agents_without">모든 대화와 보조 모델이 없는 에이전트에 적용됩니다.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">주소를 입력하면 적용됩니다.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">모델을 선택하면 적용됩니다.</string>
     <string name="core_this_model_isn_t_available_for_this_account">이 계정에서는 이 모델을 사용할 수 없습니다.</string>

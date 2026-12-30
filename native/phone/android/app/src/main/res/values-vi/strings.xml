@@ -955,7 +955,7 @@
     <string name="core_this_connector_or_server_is_not_configured">Trình kết nối hoặc máy chủ này chưa được cấu hình.</string>
     <string name="core_this_connector_or_server_is_turned_off">Trình kết nối hoặc máy chủ này đang tắt.</string>
     <string name="core_this_filesystem_doesn_t_support_safe_file_restore">hệ thống tệp này không hỗ trợ khôi phục tệp an toàn</string>
-    <string name="core_this_holds_for_all_conversations_and_agents">Áp dụng cho mọi cuộc trò chuyện và agent.</string>
+    <string name="core_this_holds_for_all_conversations_and_for_agents_without">Áp dụng cho mọi cuộc trò chuyện và cho agent không có mô hình dự phòng.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">Có hiệu lực khi bạn nhập địa chỉ.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Có hiệu lực khi bạn đã chọn mô hình.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Mô hình này không khả dụng cho tài khoản này.</string>

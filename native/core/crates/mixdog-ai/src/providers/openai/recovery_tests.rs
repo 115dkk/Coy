@@ -1082,3 +1082,35 @@ async fn program_refusals_surface_the_reason_without_renewal_or_replay() {
         }
     }
 }
+
+/// Coy: the loop goes by the code of a safeguard's stop (ADR 0037), with what the answer had said and called by then. OpenAI sends an `error` and
+/// then the failed response. Neither wire of the ChatGPT sign-in sends anything again for it.
+#[tokio::test]
+async fn a_safeguards_stop_is_told_by_its_code_and_nothing_is_sent_again() {
+    let message = "This content was flagged for possible cybersecurity risk.";
+    let refusal = json!({"message":message, "type":"invalid_request", "param":null, "code":"cyber_policy"});
+    let advisory = json!({"type":"error", "sequence_number":4, "error":refusal}).to_string();
+    let failed =
+        json!({"type":"response.failed", "sequence_number":5, "response":{"id":"r", "status":"failed", "error":{"code":"cyber_policy", "message":message}}});
+    let failed = failed.to_string();
+    for (before, calls) in [(vec![CREATED], 0), (vec![CREATED, TEXT], 0), (vec![CREATED, TEXT, CALL], 1)] {
+        for stop in [vec![advisory.as_str(), failed.as_str()], vec![failed.as_str()]] {
+            for over_http in [false, true] {
+                let frames = [before.clone(), stop.clone()].concat();
+                let http = Arc::new(Http::default());
+                let dial = ScriptedDial::with(vec![socket(&frames)]);
+                let provider = codex_adapter(TransportMode::Auto, context(None), Arc::default(), dial.clone(), http.clone());
+                if over_http {
+                    provider.pool.mark_http("scope");
+                    http.replies.lock().unwrap().push_back((200, sse(&frames)));
+                }
+                let (events, failure) = result(&provider, request()).await;
+                let failure = failure.expect("it was stopped");
+                assert_eq!((failure.kind, failure.code.as_deref()), (ErrorKind::Policy, Some("cyber_policy")), "{frames:?} {over_http}");
+                assert_eq!(events.iter().filter(|event| matches!(event, StreamEvent::ToolCallDone(_))).count(), calls);
+                assert_eq!((failure.exposure.tool_dispatched, failure.exposure.tool_input_cut), (calls > 0, false));
+                assert_eq!((sent_frames(&dial).len(), http.requests.lock().unwrap().len()), (usize::from(!over_http), usize::from(over_http)));
+            }
+        }
+    }
+}

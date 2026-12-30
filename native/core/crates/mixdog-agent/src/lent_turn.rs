@@ -1,6 +1,7 @@
 //! Coy: a turn that another model finishes, because a safeguard of the provider stopped the session's own (ADR 0037).
 //!
-//! The person has picked who goes on (`agent.whenStopped`, `mixdog_ai::service::when_stopped`). The turn is lent and not given away: the
+//! The person has picked who goes on: the fallback model of the agent, or one for all of Coy (`agent.whenStopped`,
+//! `mixdog_ai::service::when_stopped`). The turn is lent and not given away: the
 //! picked model has the turn's tools and the conversation, and with the turn's end the session is as it was before the loan. So nothing of the
 //! conversation is changed for the other model: what the session's own model has written keeps its thinking, which the other one is not sent,
 //! and nothing is compacted to fit a smaller window.
@@ -16,6 +17,7 @@ pub mod stop;
 pub mod tell;
 
 pub(crate) use run::Ended;
+pub(crate) use run::Lending;
 pub(crate) use run::Lent;
 
 pub use stop::Stop;

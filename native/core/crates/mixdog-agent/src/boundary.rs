@@ -487,7 +487,8 @@ impl Run {
                 self.calls_leave();
                 self.env.sink.replace(&self.messages, &Rewrite::default());
             }
-            if let Some(compactor) = self.env.compactor.clone() {
+            // Coy: what is too large for the model of a lent turn need not be for the session's own, which has the conversation back afterwards.
+            if let Some(compactor) = self.env.compactor.clone().filter(|_| self.lent.is_none()) {
                 let pre_key = PreparedTranscriptKey::of(compactor.as_ref(), &self.messages);
                 if let Some(preflight) = compactor.preflight_attachments(&self.messages).await {
                     let mut messages = preflight.messages;

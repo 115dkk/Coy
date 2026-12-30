@@ -1515,14 +1515,16 @@ impl Run {
         }
         let input_cut = error.exposure.tool_input_cut;
         let recoverable = !partial.tool_calls.is_empty() && (!input_cut || partial.tool_calls.iter().all(|c| self.stream_dispatched(&c.id)));
-        if is_stream_cut(&error) && recoverable {
+        // Coy: calls that had come whole before a safeguard stopped the answer run too, where another model goes on (ADR 0037).
+        let stopped = recoverable && self.hand_on_after_calls(&error, &partial).await?;
+        if (is_stream_cut(&error) || stopped) && recoverable {
             self.emit(RunEvent::PartialToolRecovery(PartialToolRecovery {
                 iteration: self.iterations + 1,
                 tool_calls: partial.tool_calls.len(),
                 dropped_incomplete_input: input_cut,
                 partial_content_len: mixdog_js::utf16_len(&partial.content),
             }));
-            let recovery_notice = input_cut.then(|| AgentMessage::sourced(Source::StreamCutRecovery, TOOL_INPUT_CUT_NOTICE));
+            let recovery_notice = (input_cut && !stopped).then(|| AgentMessage::sourced(Source::StreamCutRecovery, TOOL_INPUT_CUT_NOTICE));
             return Ok(Recovery::Proceed(Box::new(ModelResponse { stop: Some(StopReason::ToolUse), recovery_notice, ..partial })));
         }
         let Exposure { reasoning_only, exposed, kept, retractable, keep_shown } = self.exposure(&error, &partial, shown_chars, reasoning_shown);

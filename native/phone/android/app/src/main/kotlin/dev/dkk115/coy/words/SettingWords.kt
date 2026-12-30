@@ -326,7 +326,7 @@ internal val SETTINGS: Map<String, Int> =
         "This computer does not trust the certificate of {{host}}." to R.string.core_this_computer_does_not_trust_the_certificate_of_host,
         "This connector or server is not configured." to R.string.core_this_connector_or_server_is_not_configured,
         "This connector or server is turned off." to R.string.core_this_connector_or_server_is_turned_off,
-        "This holds for all conversations and agents." to R.string.core_this_holds_for_all_conversations_and_agents,
+        "This holds for all conversations, and for agents without a fallback model." to R.string.core_this_holds_for_all_conversations_and_for_agents_without,
         "This holds once you have entered an address." to R.string.core_this_holds_once_you_have_entered_an_address,
         "This holds once you have picked a model." to R.string.core_this_holds_once_you_have_picked_a_model,
         "This server does not use OAuth sign-in." to R.string.core_this_server_does_not_use_oauth_sign_in,

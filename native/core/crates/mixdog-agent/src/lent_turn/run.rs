@@ -9,6 +9,7 @@ use mixdog_core_api::domain::provider::ProviderAdapter;
 use mixdog_core_api::domain::provider::ProviderError;
 use mixdog_core_api::domain::provider::Role;
 use mixdog_core_api::domain::provider::StopReason;
+use mixdog_core_api::domain::provider::Usage;
 use serde_json::Value;
 
 use super::Stop;
@@ -28,6 +29,7 @@ use crate::response::ModelResponse;
 use crate::run::AgentError;
 use crate::run::CacheReadings;
 use crate::run::Run;
+use crate::run::add_usage;
 
 /// The first model had begun to write, and what it wrote stays. The picked model reads it as an answer that broke off: some providers take no
 /// request that ends with an answer.
@@ -38,6 +40,13 @@ const GO_ON_PROMPT: &str =
 pub(crate) enum First {
     Answer(Box<ModelResponse>),
     Error(Box<ProviderError>),
+}
+
+/// A loan that begins once the calls of the stopped answer have run ([`Run::begin_loan`]).
+pub(crate) struct Lending {
+    switch: Box<RouteSwitch>,
+    stop: Stop,
+    first: First,
 }
 
 pub(crate) struct Lent {
@@ -68,9 +77,14 @@ impl Run {
         compactor.estimate_tokens(&self.messages).max(read)
     }
 
-    async fn ask_for_the_picked(&mut self, stop: &Stop) -> Result<TakeOver, AgentError> {
+    /// `unsettled`: what the stopped answer used, where the run has not counted it yet. It is the session's own model's.
+    async fn ask_for_the_picked(&mut self, stop: &Stop, unsettled: Option<&Usage>) -> Result<TakeOver, AgentError> {
         let Some(route) = self.env.route.clone() else { return Ok(TakeOver::Nobody) };
-        let (tokens, usage) = (self.conversation_tokens().await, self.last_usage.clone());
+        let (tokens, counted) = (self.conversation_tokens().await, self.last_usage.clone());
+        let usage = match unsettled {
+            Some(used) => Some(add_usage(counted, used)),
+            None => counted,
+        };
         or_cancelled(&self.cancel, route.take_over(stop, tokens, usage.as_ref())).await.ok_or(AgentError::Aborted)
     }
 
@@ -103,7 +117,7 @@ impl Run {
             return Ok(Some(Ended::Turn));
         }
         let Some(stop) = Stop::of_answer(self.provider.id().as_str(), &self.model, response) else { return Ok(None) };
-        match self.ask_for_the_picked(&stop).await? {
+        match self.ask_for_the_picked(&stop, None).await? {
             TakeOver::Nobody => Ok(None),
             TakeOver::Cannot(told) => {
                 self.tell(told);
@@ -126,7 +140,7 @@ impl Run {
     pub(crate) async fn hand_on_error(&mut self, error: &ProviderError, kept: Option<(&ModelResponse, bool)>) -> Result<bool, AgentError> {
         // A stop of the picked model ends the loan ([`Self::lent_turn_failed`]).
         let Some(stop) = Stop::of_error(error).filter(|_| self.lent.is_none()) else { return Ok(false) };
-        match self.ask_for_the_picked(&stop).await? {
+        match self.ask_for_the_picked(&stop, None).await? {
             TakeOver::Nobody => Ok(false),
             TakeOver::Cannot(told) => {
                 self.tell(told);
@@ -140,6 +154,41 @@ impl Run {
                 self.go_on_after_narration().await?;
                 Ok(true)
             }
+        }
+    }
+
+    /// As [`Self::hand_on_error`], where calls of the stopped answer had come whole. They run first, as those of a stream that broke off do, and
+    /// the picked model reads what they say. The answer and its calls are still the session's own model's.
+    pub(crate) async fn hand_on_after_calls(&mut self, error: &ProviderError, partial: &ModelResponse) -> Result<bool, AgentError> {
+        let Some(stop) = Stop::of_error(error).filter(|_| self.lent.is_none()) else { return Ok(false) };
+        match self.ask_for_the_picked(&stop, Some(&partial.usage)).await? {
+            TakeOver::Nobody => Ok(false),
+            TakeOver::Cannot(told) => {
+                self.tell(told);
+                Ok(false)
+            }
+            TakeOver::Goes(switch) => {
+                self.lending = Some(Lending { switch, stop, first: First::Error(Box::new(error.clone())) });
+                Ok(true)
+            }
+        }
+    }
+
+    /// The same for an answer that ended with a refusal after calls of it had come whole. Its calls run in any case, as they always did. Where
+    /// nobody goes on the same model is asked again, and says for itself whether that was the end.
+    pub(crate) async fn hand_on_answer_with_calls(&mut self, response: &ModelResponse) -> Result<(), AgentError> {
+        let stop = Stop::of_answer(self.provider.id().as_str(), &self.model, response);
+        let Some(stop) = stop.filter(|_| self.lent.is_none()) else { return Ok(()) };
+        if let TakeOver::Goes(switch) = self.ask_for_the_picked(&stop, None).await? {
+            self.lending = Some(Lending { switch, stop, first: First::Answer(Box::new(response.clone())) });
+        }
+        Ok(())
+    }
+
+    /// The calls of the stopped answer have run: from here on the picked model has the turn.
+    pub(crate) fn begin_loan(&mut self) {
+        if let Some(Lending { switch, stop, first }) = self.lending.take() {
+            self.lend(*switch, stop, first);
         }
     }
 

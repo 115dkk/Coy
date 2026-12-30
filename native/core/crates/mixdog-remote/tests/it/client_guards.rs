@@ -99,6 +99,8 @@ async fn an_old_opens_frame_is_never_sealed_for_the_replacement_that_authenticat
     runtime.watch_connected().wait_for(|up| *up).await.expect("the runtime ended");
 
     let _first = relay.pair_phone(&identity, "p1", CRED).await;
+    // One that is replaced before the bridge has dialed for it is never dialed for.
+    counts.dialed.subscribe().wait_for(|count| *count == 1).await.expect("the first open was bridged");
     let mut second = relay.pair_phone(&identity, "p1", CRED).await;
     counts.dialed.subscribe().wait_for(|count| *count == 2).await.expect("the replacement was bridged");
     let sink = runtime.sink();

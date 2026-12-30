@@ -349,7 +349,7 @@ impl ExplorerHost for ConfigExplorerHost {
             Chosen::NoModel => return Err(NO_MODEL.to_owned()),
             chosen => chosen,
         };
-        let Chosen::Route(route) = chosen else {
+        let Chosen::Route(mut route) = chosen else {
             self.facts.sender(Some(&Map::new()), "undefined").await?;
             return Err(not_ready("undefined"));
         };
@@ -366,6 +366,9 @@ impl ExplorerHost for ConfigExplorerHost {
         });
         match self.resolve_provider(&config, &route.provider, &route.model).await {
             Ok(provider) => {
+                if !route.fallbacks.is_empty() {
+                    mixdog_ai::service::when_stopped::ask_no_pick(&route.provider, &mut route.model_parameters);
+                }
                 let effort = resolved_effort(&route.provider, &route.model, route.effort, route.fast, route.model_parameters.as_ref());
                 Ok(ExplorerRoute {
                     model: route.model,

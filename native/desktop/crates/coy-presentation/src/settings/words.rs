@@ -332,7 +332,7 @@ keys! {
     THIS_COMPUTER_DOES_NOT_TRUST_THE_CERTIFICATE => "This computer does not trust the certificate of {{host}}.",
     THIS_CONNECTOR_OR_SERVER_IS_NOT_CONFIGURED => "This connector or server is not configured.",
     THIS_CONNECTOR_OR_SERVER_IS_TURNED_OFF => "This connector or server is turned off.",
-    THIS_HOLDS_FOR_ALL_CONVERSATIONS_AND_AGENTS => "This holds for all conversations and agents.",
+    THIS_HOLDS_FOR_ALL_CONVERSATIONS_AND_FOR_AGENTS => "This holds for all conversations, and for agents without a fallback model.",
     THIS_HOLDS_ONCE_YOU_HAVE_ENTERED_AN => "This holds once you have entered an address.",
     THIS_HOLDS_ONCE_YOU_HAVE_PICKED_A => "This holds once you have picked a model.",
     THIS_SERVER_DOES_NOT_USE_OAUTH_SIGN => "This server does not use OAuth sign-in.",
