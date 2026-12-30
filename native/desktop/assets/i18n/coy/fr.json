@@ -898,7 +898,6 @@
   "No marketplaces": "Aucun catalogue",
   "No matching plugins.": "Aucun plugin correspondant.",
   "No model is chosen for it.": "Aucun modèle n'est choisi pour lui.",
-  "No model set, so it works with the model of the conversation.": "Aucun modèle défini. L’agent utilise donc celui de la conversation.",
   "No model set.": "Aucun modèle défini.",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "Aucun téléphone ne peut se connecter pour le moment, mais le réglage n’a pas été enregistré. Au redémarrage de Coy, les téléphones pourraient se reconnecter. Vérifiez l’espace libre sur le disque et enregistrez à nouveau.",
   "No phone can connect now. The phones stay in the list.": "Aucun téléphone ne peut se connecter pour le moment. Les téléphones restent dans la liste.",

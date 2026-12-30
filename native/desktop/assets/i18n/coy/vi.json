@@ -899,7 +899,6 @@
   "No marketplaces": "Chưa có danh mục nào",
   "No matching plugins.": "Không có plugin nào phù hợp.",
   "No model is chosen for it.": "Chưa chọn mô hình cho bộ phán xét.",
-  "No model set, so it works with the model of the conversation.": "Chưa chọn mô hình nên agent dùng mô hình của cuộc trò chuyện.",
   "No model set.": "Chưa chọn mô hình.",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "Hiện không điện thoại nào có thể kết nối nhưng không lưu được cài đặt này. Khi bạn khởi động lại Coy, các điện thoại có thể kết nối trở lại. Hãy kiểm tra dung lượng trống trên ổ đĩa rồi lưu lại.",
   "No phone can connect now. The phones stay in the list.": "Hiện không điện thoại nào có thể kết nối. Các điện thoại vẫn có trong danh sách.",

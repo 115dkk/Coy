@@ -898,7 +898,6 @@
   "No marketplaces": "マーケットプレイスはありません",
   "No matching plugins.": "一致するプラグインがありません。",
   "No model is chosen for it.": "判定者のモデルが選択されていません。",
-  "No model set, so it works with the model of the conversation.": "モデルが設定されていないため、会話のモデルを使用します。",
   "No model set.": "モデルが設定されていません。",
   "No phone can connect now, but this could not be saved, so phones could connect again after Coy is restarted. Check that the disk has space, then save again.": "現在はどのスマートフォンも接続できませんが、設定を保存できませんでした。Coy を再起動すると、スマートフォンが再び接続できるようになる場合があります。ディスクの空き容量を確認し、もう一度保存してください。",
   "No phone can connect now. The phones stay in the list.": "現在、どのスマートフォンも接続できません。リストにはそのまま残ります。",

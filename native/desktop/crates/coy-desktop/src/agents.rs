@@ -81,7 +81,7 @@ impl AgentWords for Agent {
     fn without_one(&self, strings: &Strings) -> String {
         match () {
             () if self.wants_model() => strings.t(settings_words::PICK_A_MODEL_TO_TURN_THIS_AGENT),
-            () if self.follows => strings.t("No model set, so it works with the model of the conversation."),
+            () if self.follows => strings.t(settings_words::THE_MODEL_OF_THE_CONVERSATION),
             () => strings.t("No model set."),
         }
         .into_owned()
@@ -1100,6 +1100,7 @@ impl Render for AgentsPanel {
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
+    use coy_presentation::settings::words as settings_words;
     use serde_json::{Value, json};
 
     use super::{
@@ -1155,7 +1156,7 @@ mod tests {
         let own = json!({ "routeConfigured": true, "route": { "provider": "p", "model": "own", "effort": "high" } });
         assert_eq!(says(&agent("worker", own.clone())), format!("Local | Own One | {}", ko.t("Effort: High")));
         let follows = agent("worker", json!({ "routeFollows": "conversation" }));
-        assert_eq!(says(&follows), ko.t("No model set, so it works with the model of the conversation."), "and not the core's main one, which is in the row");
+        assert_eq!(says(&follows), ko.t(settings_words::THE_MODEL_OF_THE_CONVERSATION), "and not the core's main one, which is in the row");
         assert_eq!(says(&agent("worker", json!({}))), ko.t("No model set."), "the core does not say what it works with");
         assert_eq!(says(&agent(MAINTAINER, json!({}))), ko.t("No model set."), "it takes the main model for some of its work only");
         assert_eq!(says(&agent(EXPLORE, json!({}))), ko.t("Pick a model to turn this agent on."), "it never takes the main model");
