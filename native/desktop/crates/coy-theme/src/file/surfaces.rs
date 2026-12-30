@@ -332,13 +332,7 @@ pub(crate) struct Wash {
 pub(crate) static WASHES: [Wash; 4] = [
     // theme-tokens.ts paints these two from the status role at 16% over the background.
     Wash { name: "warning-bg", surfaces: &["notice-warn"], ink: "warning", weight: 16.0, under_background: true },
-    Wash {
-        name: "danger-bg",
-        surfaces: &["notice-error", "drop-label"],
-        ink: "danger",
-        weight: 16.0,
-        under_background: true,
-    },
+    Wash { name: "danger-bg", surfaces: &["notice-error", "drop-label"], ink: "danger", weight: 16.0, under_background: true },
     Wash { name: "diff-added-fill", surfaces: &["diff-added", "diff-added-on-row"], ink: "success", weight: 20.0, under_background: false },
     Wash { name: "diff-removed-fill", surfaces: &["diff-removed", "diff-removed-on-row"], ink: "danger", weight: 20.0, under_background: false },
 ];
