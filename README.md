@@ -2,7 +2,9 @@
 
 **English** | [한국어](README.ko.md)
 
-Coy is a coding agent forked from [Mixdog 1.5.7](https://github.com/tribgames/mixdog) and rebuilt to go its own way: a native desktop app for Windows and Linux, its own names and data folder so it runs beside Mixdog, and prompts and a harness chosen per model. The core accepts direct connections from paired Android phones without a developer-run server.
+Coy is a tool for using AI. The AI works on your computer with its files, its commands and its browser. Writing code is what Coy is built for first, and one conversation for whatever comes up is as good a use of it. Why it is made the way it is stands in [What Coy is](docs/what-coy-is.md).
+
+Coy is forked from [Mixdog 1.5.7](https://github.com/tribgames/mixdog) and goes its own way: a native desktop app for Windows and Linux, its own names and data folder so it runs beside Mixdog, and instructions chosen per model. The core accepts direct connections from paired Android phones without a developer-run server.
 
 The decisions behind the rebuild are in [docs/adr/](docs/adr/), and the words the project uses are defined in [CONTEXT.md](CONTEXT.md).
 
@@ -24,9 +26,7 @@ What a pre-release holds:
 
 What is not there yet:
 
-- **Your own tabs and your own browser for agents.** Agents work in tabs of their own. Sharing one of yours, and extensions for Chrome, Edge and Firefox, come next.
 - **Pages rendered for the other tools.** `web_fetch` cannot read pages that only a browser can render, and Office documents cannot be authored from HTML.
-- **Harness profiles per model** ([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)), chosen by measuring on Terminal-Bench.
 - macOS and iOS are not planned.
 
 ## Installation
@@ -97,7 +97,7 @@ Contributions are paused while Coy is rebuilt from the ground up; see [CONTRIBUT
 
 ## License
 
-Coy is licensed under the Apache License 2.0 ([LICENSE](LICENSE)), as Mixdog is. Mixdog's notices are kept in [NOTICE.md](NOTICE.md) and [LICENSES/](LICENSES/). Coy plans to move to GPL-3.0-or-later in the commit that first brings in code from Zed ([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
+Coy is licensed under the Apache License 2.0 ([LICENSE](LICENSE)), as Mixdog is. Mixdog's notices are kept in [NOTICE.md](NOTICE.md) and [LICENSES/](LICENSES/). It moves to GPL-3.0-or-later only if it has to take in code that is under the GPL ([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
 
 Mixdog is the name of tribgames' project. Coy is a separate project.
 

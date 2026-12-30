@@ -3,7 +3,7 @@
   "version": "1.5.10",
   "private": true,
   "type": "module",
-  "description": "Open-source coding agent that matches Codex on Terminal-Bench 2.1 with 63% fewer tokens.",
+  "description": "A tool for using AI that works with the files, the commands and the browser of your computer.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

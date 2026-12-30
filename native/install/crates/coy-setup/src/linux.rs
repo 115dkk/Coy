@@ -234,7 +234,7 @@ mod tests {
         };
         assert!(desktop_entry(&shortcut("/a\nExec=evil")).is_err());
         let entry = desktop_entry(&shortcut("/home/a b")).unwrap();
-        assert!(entry.contains("\nExec=\"/home/a b/Coy\"\nIcon=/home/a b/coy.svg\n") && entry.contains("\nComment[ko]=AI 코딩 에이전트\n"), "{entry}");
+        assert!(entry.contains("\nExec=\"/home/a b/Coy\"\nIcon=/home/a b/coy.svg\n") && entry.contains("\nComment[ko]=AI 사용 툴\n"), "{entry}");
         assert!(entry.contains("\nComment[pt_BR]=") && entry.contains("\nComment[zh_TW]="), "{entry}");
     }
 }

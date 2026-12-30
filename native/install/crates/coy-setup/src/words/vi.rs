@@ -2,11 +2,11 @@ use super::Words;
 
 pub const WORDS: Words = Words {
     tag: "vi",
-    kind: "Tác nhân lập trình AI",
+    kind: "Công cụ sử dụng AI",
 
     install_title: "Cài đặt Coy",
     remove_title: "Gỡ cài đặt Coy",
-    welcome: "Coy, tác nhân lập trình AI, sẽ được cài đặt.",
+    welcome: "Coy, công cụ sử dụng AI, sẽ được cài đặt.",
     for_me: "Chỉ dành cho tôi",
     for_all: "Cho mọi tài khoản trên máy tính này",
     no_rights_needed: "Việc cài đặt và cập nhật không cần quyền quản trị viên.",

@@ -2,7 +2,9 @@
 
 [English](README.md) | **한국어**
 
-Coy는 오픈소스 코딩 에이전트 [Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로 다시 만들고 있는 코딩 에이전트입니다. 윈도와 리눅스용 네이티브 데스크톱 앱이 있고, 이름과 데이터 폴더가 따로 있어 Mixdog와 함께 설치해 쓸 수 있으며, 프롬프트와 하네스를 모델마다 따로 정합니다. 안드로이드 휴대폰을 연결하면 개발자가 운영하는 서버를 거치지 않고 원격으로 조종할 수 있습니다.
+Coy는 AI 사용 툴입니다. AI가 컴퓨터의 파일과 명령어, 브라우저를 직접 다루며 일합니다. 코딩에 가장 공을 들이지만, 대화 하나에 이런저런 일을 맡기는 용도로 써도 좋습니다. 왜 이렇게 만드는지는 [Coy는 무엇인가](docs/what-coy-is.ko.md)에 썼습니다.
+
+[Mixdog 1.5.7](https://github.com/tribgames/mixdog)을 바탕으로 다시 만들고 있습니다. 윈도와 리눅스용 네이티브 데스크톱 앱이 있고, 이름과 데이터 폴더가 따로 있어 Mixdog와 함께 설치해 쓸 수 있으며, 지침을 모델마다 따로 정할 수 있습니다. 안드로이드 휴대폰을 연결하면 개발자가 운영하는 서버를 거치지 않고 휴대폰에서 일을 시킬 수 있습니다.
 
 다시 만드는 이유와 결정은 [docs/adr/](docs/adr/)에, 프로젝트에서 쓰는 용어는 [CONTEXT.md](CONTEXT.md)에 정리했습니다.
 
@@ -14,8 +16,9 @@ Coy는 프리릴리스만 배포합니다. 1.0.0보다 낮은 버전은 모두 �
 
 - **네이티브 데스크톱 앱**([ADR 0001](docs/adr/0001-desktop-on-gpui-phone-on-compose.md), [ADR 0015](docs/adr/0015-desktop-keeps-mixdog-screens-on-gpui-kit.md)): GPUI와 GPUI Kit로 만든 앱으로, 세션 목록, 대화 기록, 입력창, 승인 카드, 모델 제공자와 화면 설정, 처음 실행할 때의 설정 과정이 있습니다. Mixdog의 Electron 앱을 대신합니다.
 - **코어와 터미널 프로그램**: 데스크톱과 터미널이 함께 연결하는 코어 `coyd`와 터미널 프로그램 `coy`입니다. `coyd`는 필요한 파일을 실행 파일 안에 담고 있어 자바스크립트 런타임 없이 동작합니다([ADR 0018](docs/adr/0018-coyd-carries-the-files-it-reads.md)).
-- **페이지 탭**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)): 작업 중인 사이트나 웹사이트를 대화 옆에서 볼 수 있습니다. 엔진은 격리된 별도 프로세스에서 실행되는 Servo이고, Servo로 볼 수 없는 사이트는 게코 엔진으로 열 수 있습니다. 게코 엔진은 처음 쓸 때 한 번 내려받습니다. Coy는 WebKit과 Blink를 쓰지 않습니다.
-- **안드로이드 앱**([docs/phone.md](docs/phone.md)): 같은 네트워크에서 휴대폰으로 대화를 이어 가고 파일을 주고받을 수 있습니다.
+- **페이지 탭**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md), [ADR 0040](docs/adr/0040-gecko-shows-what-servo-cannot.md)): 작업 중인 사이트나 웹사이트를 대화 옆에서 볼 수 있습니다. 엔진은 격리된 별도 프로세스에서 실행되는 Servo이고, Servo로 볼 수 없는 사이트는 게코 엔진으로 열 수 있습니다. 게코 엔진은 처음 쓸 때 한 번 내려받습니다. Coy는 WebKit과 Blink를 쓰지 않습니다. 에이전트는 여기에 자기 탭을 따로 열어 사용하며, 로그인 정보도 따로 씁니다([ADR 0055](docs/adr/0055-agents-browse-in-tabs-of-their-own.md)).
+- **평소 쓰는 Chrome, Edge, Firefox 연결**([ADR 0056](docs/adr/0056-a-person-shares-a-tab-of-their-own-browser.md)): 확장 프로그램을 설치하면 탭 하나를 골라 대화 하나에 맡길 수 있습니다. Chrome과 Edge에서는 사이트를 미리 허용해 둘 수도 있으며, 그러면 브라우저가 꺼져 있어도 Coy가 직접 엽니다. 설정에서 켜야 사용할 수 있습니다.
+- **안드로이드 앱**([docs/phone.md](docs/phone.md)): 집에서는 물론 USB 케이블이나 [다른 네트워크](docs/phone.md#from-another-network)로 연결해 대화를 이어 가고 파일을 주고받을 수 있습니다.
 - **설치와 업데이트**([ADR 0028](docs/adr/0028-coy-installs-beside-its-older-version.md)): 관리자 권한 없이 설치하고 업데이트하거나, 관리자 권한으로 컴퓨터의 모든 계정에 설치할 수 있습니다. 이전 버전으로 되돌릴 수도 있습니다.
 - **별개의 신원**([ADR 0007](docs/adr/0007-coy-coexists-with-mixdog.md)): Coy는 데이터를 `~/.coy`에 저장하고, 설치된 Mixdog의 데이터는 읽거나 바꾸지 않습니다. Coy를 처음 실행할 때 Mixdog 폴더가 있으면 그 폴더의 설정, 세션, 키를 Coy로 복사할지 고르는 화면이 나옵니다([ADR 0016](docs/adr/0016-mixdog-import-copies-a-quiet-folder.md)).
 - **프롬프트 레이어**: 모델 계열별, 모델별로 직접 쓴 텍스트를 기본 규칙에 덧붙일 수 있습니다([ADR 0011](docs/adr/0011-user-prompt-layers-per-family-and-model.md), [docs/prompt-layers.md](docs/prompt-layers.md)).
@@ -23,9 +26,7 @@ Coy는 프리릴리스만 배포합니다. 1.0.0보다 낮은 버전은 모두 �
 
 아직 없는 것은 다음과 같습니다.
 
-- **에이전트가 쓰는 브라우저**([ADR 0002](docs/adr/0002-browser-engine-in-a-daemon-owned-process.md)). 페이지 탭의 엔진은 아직 사람만 쓸 수 있습니다. 그래서 `web_fetch`로는 브라우저로 렌더링해야 하는 페이지를 읽을 수 없고, HTML로 Office 문서를 만들 수 없습니다.
-- **집 밖에서 쓰는 휴대폰 연결**. 휴대폰 앱은 컴퓨터와 같은 네트워크에 있을 때만 연결됩니다.
-- **모델별 하네스 프로필**([ADR 0006](docs/adr/0006-per-model-harness-profiles.md)). Terminal-Bench로 측정해 정할 예정입니다.
+- **다른 도구를 위한 페이지 렌더링**. `web_fetch`로는 브라우저로 렌더링해야 하는 페이지를 읽을 수 없고, HTML로 Office 문서를 만들 수 없습니다.
 - macOS와 iOS는 지원할 계획이 없습니다.
 
 ## 설치
@@ -94,7 +95,7 @@ cargo run -p coy-desktop
 
 ## 라이선스
 
-Coy는 Mixdog와 같은 Apache License 2.0입니다([LICENSE](LICENSE)). Mixdog의 고지는 [NOTICE.md](NOTICE.md)와 [LICENSES/](LICENSES/)에 그대로 남겨 두었습니다. Zed의 코드를 처음 들여오는 커밋에서 GPL-3.0-or-later로 바꿀 예정입니다([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
+Coy는 Mixdog와 같은 Apache License 2.0입니다([LICENSE](LICENSE)). Mixdog의 고지는 [NOTICE.md](NOTICE.md)와 [LICENSES/](LICENSES/)에 그대로 남겨 두었습니다. GPL 코드를 꼭 들여와야 할 때만 GPL-3.0-or-later로 바꿉니다([ADR 0005](docs/adr/0005-gpl-switch-when-zed-code-lands.md)).
 
 Mixdog는 tribgames의 프로젝트 이름입니다. Coy는 별개의 프로젝트입니다.
 
