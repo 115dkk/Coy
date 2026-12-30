@@ -22,6 +22,8 @@ test('what is gone or another is found, and what is new is not', () => {
 test('things with an id are compared by it, and what moves with the use of a home is left alone', () => {
   const [one, two] = ['one', 'two'].map((id) => ({ id, title: id, activityAt: 1 }));
   assert.deepEqual(lost({ data: [one, two] }, { data: [two, { ...one, activityAt: 2 }] }), []);
+  // It is there once the core has worked it out, a moment after its first answer.
+  assert.deepEqual(lost({ data: [{ ...one, ledgerToken: '0.1.4.1' }, two] }, { data: [one, two] }), []);
   const renamed = lost({ data: [one, two] }, { data: [two, { ...one, title: 'other' }] });
   assert.deepEqual(renamed, [{ path: '/data/one/title', was: 'one', is: 'other' }]);
   assert.deepEqual(
