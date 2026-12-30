@@ -26,6 +26,7 @@ use mixdog_protocol::item::{AttachmentKind, MessageAttachment};
 
 use crate::attachments::{self, Thumbnails};
 use crate::composer;
+use crate::conversation_width::{self, column};
 use crate::copy_button::{self, CopyButton};
 use crate::fonts::{self, CodeText};
 use crate::network;
@@ -58,8 +59,6 @@ use find::Part;
 pub use run_card::stop_button;
 pub use ways_on::WaysOn;
 
-/// The reading column: 768px of text plus the pane and text insets on each side (12-transcript.css `--pane-column`).
-pub const COLUMN: f32 = 768.0 + 2.0 * (24.0 + 16.0);
 /// The inset rows and the composer's typed text share.
 pub const TEXT_INSET: f32 = 24.0 + 16.0;
 /// The key context of everything in the transcript.
@@ -185,7 +184,7 @@ impl TranscriptView {
         self.compacting.as_ref().filter(|compacting| compacting.before == self.last_compaction())?;
         let mark = WorkingMark::new(app.status_running).with_size(Size::XSmall);
         let line = h_flex().min_w_0().gap(px(8.)).child(mark).child(div().min_w_0().text_center().child(t(cx, "Compacting conversation")));
-        let line = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).pb(px(12.)).child(between_rules(line, app));
+        let line = div().w_full().max_w(column(cx)).px(px(TEXT_INSET)).pb(px(12.)).child(between_rules(line, app));
         Some(div().w_full().flex_none().flex().justify_center().child(line))
     }
 
@@ -274,10 +273,10 @@ impl TranscriptView {
     /// are another passage then. Drawn before the rows, so that it runs before they are laid out; at the end of the
     /// conversation the list stays there anyway, and a message that was jumped to is held.
     fn keep_place(&self, cx: &App) -> impl IntoElement {
-        let (laid_out, scroller, text) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply);
+        let (laid_out, scroller, text, widest) = (self.laid_out.clone(), self.scroller.clone(), AppTheme::global(cx).font_reply, column(cx));
         let rail = self.rail.clone();
         let measure = move |bounds: Bounds<Pixels>, _: &mut Window, cx: &mut App| {
-            let now = (bounds.size.width, text);
+            let now = (bounds.size.width.min(widest), text);
             if laid_out.replace(Some(now)).is_some_and(|before| before != now) {
                 scroller.update(cx, |scroller, cx| scroller.remeasure(cx));
             }
@@ -338,12 +337,13 @@ impl Render for TranscriptView {
         let is_own: Vec<bool> = self.mirror.rows().iter().map(|row| rows::shape(row) == Shape::User).collect();
         let drawn = self.rail.read(cx).drawn();
         let laid_out = self.finding.laid_out.clone();
+        let widest = column(cx);
         laid_out.borrow_mut().clear();
         let list = MessageScroller::new(SharedString::from(format!("transcript-{}", self.thread_id)), self.scroller.clone(), move |index, _, _| {
             // A long stretch that is closed has hundreds of these in the view.
             let Some(room) = rooms[index] else { return Empty.into_any_element() };
             laid_out.borrow_mut().insert(index);
-            let row = div().w_full().max_w(px(COLUMN)).px(px(TEXT_INSET)).child(rows[index].clone());
+            let row = div().w_full().max_w(widest).px(px(TEXT_INSET)).child(rows[index].clone());
             let row = div().w_full().flex().justify_center().pt(px(room)).child(row);
             if !is_own[index] {
                 return row.into_any_element();

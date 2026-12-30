@@ -13,6 +13,7 @@ use std::thread;
 use serde::{Deserialize, Serialize};
 
 use crate::automations::row::{Awaited, awaited_leniently};
+use crate::conversation_width::ConversationWidth;
 use crate::fonts::FontPrefs;
 use crate::last_window::LastWindow;
 use crate::standby::WhenClosed;
@@ -192,6 +193,9 @@ pub struct DesktopPrefs {
     /// Whether a conversation goes without the dots that stand for the person's messages. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hide_message_rail: bool,
+    /// How wide the text of a conversation runs. Written only when it is not as at first.
+    #[serde(skip_serializing_if = "ConversationWidth::is_plain")]
+    pub conversation_width: ConversationWidth,
     /// Whether a website that is typed into the page tab opens in the person's browser. Written only when it does.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub web_in_browser: bool,

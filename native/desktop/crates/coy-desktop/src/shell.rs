@@ -29,6 +29,7 @@ use crate::command_rules;
 use crate::composer::{Composer, ComposerEvent, RouteLabel, Running, Wait};
 use crate::connection::{Begin, Core, DEVICE, LinkState, LinkStatus};
 use crate::context_settings;
+use crate::conversation_width;
 use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_view::ImportView;
@@ -50,7 +51,7 @@ use crate::settings::{Category, SettingsView};
 use crate::strings::{I18n, t, t_with};
 use crate::task_folder::{chip, rules::works_in};
 use crate::theme::{self, AppTheme};
-use crate::transcript::{COLUMN, TranscriptEvent, TranscriptView};
+use crate::transcript::{TranscriptEvent, TranscriptView};
 use crate::ultracode_settings;
 use crate::widgets;
 use crate::windows;
@@ -2071,7 +2072,7 @@ impl Shell {
                 h_flex().w_full().flex_none().justify_center().child(
                     v_flex()
                         .w_full()
-                        .max_w(px(COLUMN))
+                        .max_w(conversation_width::column(cx))
                         .px(px(24.))
                         .when_some(approval, |dock, approval| {
                             dock.child(div().pt(px(8.)).child(match self.questions.get(&request_key(&approval)) {
