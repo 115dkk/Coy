@@ -131,6 +131,7 @@ on:
       - "!native/install/*.md"
       - scripts/check-windows-imports.mjs
       - scripts/shell/tools.mjs
+      - native/coy-shell/**
       - native/core/crates/mixdog-tools/src/exec/own_shell.rs
 
 permissions:

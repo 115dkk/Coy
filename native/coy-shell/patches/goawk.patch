@@ -1,0 +1,110 @@
+diff --git a/goawk.go b/goawk.go
+index 9b4dff9..c93c5a2 100644
+--- a/goawk.go
++++ b/goawk.go
+@@ -102,7 +102,7 @@ func main() {
+ 	coverProfile := ""
+ 	coverAppend := false
+ 	useChars := false
+-	newlineOutput := interp.SmartNewlineMode
++	newlineOutput := interp.RawNewlineMode
+ 
+ 	var i int
+ argsLoop:
+@@ -257,7 +257,7 @@ argsLoop:
+ 					errorExit(err)
+ 				}
+ 			} else {
+-				f, err := os.Open(progFile)
++				f, err := os.Open(interp.NativePath(progFile))
+ 				if err != nil {
+ 					errorExit(err)
+ 				}
+diff --git a/interp/coy.go b/interp/coy.go
+new file mode 100644
+index 0000000..dcff988
+--- /dev/null
++++ b/interp/coy.go
+@@ -0,0 +1,48 @@
++package interp
++
++import (
++	"os"
++	"path/filepath"
++	"runtime"
++	"strings"
++)
++
++// shellRoot is the folder that Coy's bash calls "/". Bash names it to every program it starts (docs/adr/0054 of 115dkk/Coy).
++func shellRoot() string {
++	if runtime.GOOS != "windows" {
++		return ""
++	}
++	return os.Getenv("WINUXSH_ROOT")
++}
++
++// NativePath gives the Windows path of a file that bash calls by a POSIX one: /c/x, /tmp/x, /dev/null or /etc/x. Any other name
++// stays as it is. Bash leaves the arguments of awk alone, since /mid/ is a program and no path.
++func NativePath(name string) string {
++	root := shellRoot()
++	if root == "" || !strings.HasPrefix(name, "/") || strings.HasPrefix(name, "//") {
++		return name
++	}
++	switch {
++	case name == "/dev/null":
++		return "NUL"
++	case len(name) >= 2 && (len(name) == 2 || name[2] == '/') && (name[1]|32) >= 'a' && (name[1]|32) <= 'z':
++		return strings.ToUpper(name[1:2]) + ":/" + strings.TrimPrefix(name[2:], "/")
++	case name == "/tmp" || strings.HasPrefix(name, "/tmp/"):
++		return filepath.Join(os.TempDir(), filepath.FromSlash(name[4:]))
++	case strings.HasPrefix(name, "/dev/") || strings.HasPrefix(name, "/proc/"):
++		return name
++	}
++	return filepath.Join(root, filepath.FromSlash(name))
++}
++
++// coyShell runs a command of an awk program in the bash beside this program. The command goes in a variable: bash takes a command
++// line apart as Cygwin does, where a backslash counts for more than Go's quoting allows for.
++func coyShell(command string) (program string, args, env []string, ok bool) {
++	root := shellRoot()
++	if root == "" {
++		return "", nil, nil, false
++	}
++	env = append(os.Environ(), "COY_AWK_COMMAND="+command)
++	run := `c=$COY_AWK_COMMAND; unset COY_AWK_COMMAND; eval "$c"`
++	return filepath.Join(root, "usr", "bin", "bash.exe"), []string{"-c", run}, env, true
++}
+diff --git a/interp/io.go b/interp/io.go
+index a207d88..9ca1464 100644
+--- a/interp/io.go
++++ b/interp/io.go
+@@ -34,15 +34,15 @@ import (
+ type osFS struct{}
+ 
+ func (osFS) Open(name string) (fs.File, error) {
+-	return os.Open(name)
++	return os.Open(NativePath(name))
+ }
+ 
+ func (osFS) Create(name string) (io.WriteCloser, error) {
+-	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
++	return os.OpenFile(NativePath(name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+ }
+ 
+ func (osFS) Append(name string) (io.WriteCloser, error) {
+-	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
++	return os.OpenFile(NativePath(name), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+ }
+ 
+ // awkFS wraps the fs.FS given by Config.FileSystem, converting AWK filenames
+@@ -273,6 +273,10 @@ func shellExec(shellCommand []string) ExecFunc {
+ 	return func(ctx context.Context, cmdline string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+ 		args := append(shellCommand[1:len(shellCommand):len(shellCommand)], cmdline)
+ 		cmd := exec.CommandContext(ctx, shellCommand[0], args...)
++		if program, args, env, ok := coyShell(cmdline); ok {
++			cmd = exec.CommandContext(ctx, program, args...)
++			cmd.Env = env
++		}
+ 		cmd.Stdin = stdin
+ 		cmd.Stdout = stdout
+ 		cmd.Stderr = stderr

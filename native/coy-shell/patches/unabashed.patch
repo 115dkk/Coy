@@ -1,0 +1,393 @@
+diff --git a/src/paths.cpp b/src/paths.cpp
+index 668a817..5eabf2d 100644
+--- a/src/paths.cpp
++++ b/src/paths.cpp
+@@ -15,6 +15,15 @@
+ //
+ // This is free and unencumbered software released into the public domain.
+ 
++// Built for Coy (-DCOYARGS=1), an msys shell gives programs other
++// arguments than Git Bash does (docs/adr/0054 of 115dkk/Coy). The tools
++// beside it are native programs that know /tmp and /c/x by themselves:
++// they get theirs as typed. Any other program gets a path converted only
++// if it has a place on Windows, so /api/v1 and /F stay.
++#ifndef COYARGS
++#define COYARGS 0
++#endif
++
+ enum PathMode : i32 {
+     PM_POSIX,   // paths pass through: Linux and friends
+     PM_MSYS,    // a mount table: "/" is the install root, /c/x is C:/x
+@@ -1200,7 +1209,7 @@ static ArgType argtype(Str s, iz beg, iz end)
+ 
+     if (s[i] == '/') {
+         i++;
+-        if (argalpha(byteat(s, i)) && byteat(s, i+1)==':') {
++        if (argalpha(byteat(s, i)) && byteat(s, i+1)==':' && (!COYARGS || i+1<end)) {
+             r.type = AT_ESCAPED;
+         } else if (byteat(s, i)=='.' && byteat(s, i+1)=='.') {
+             r.type = AT_SIMPLE;
+@@ -1299,6 +1308,25 @@ static void argcopy(Buf *b, Str s, iz beg, iz end, b32 flip)
+     }
+ }
+ 
++// Coy: has a rooted path a place on Windows? One on a drive has (/c/x,
++// but not /c, a switch), and one below a mount of fstab, such as /tmp.
++// The rest is in the install root at most: /, /usr/lib, /api/v1.
++static b32 hasplace(PathCtx *ctx, Str p)
++{
++    if (p == "/dev/null") return 1;
++    if (p.len>=3 && letter(p[1]) && p[2]=='/') {
++        return !ctx->drives || (ctx->drives>>(upcase(p[1])-'A') & 1);
++    }
++    for (iz i = 0; i < ctx->mounts.len; i++) {
++        Mount *m = &ctx->mounts[i];
++        if (m->posix!="/" && m->posix!="/bin"
++                && pathprefix(m->posix, p, m->flags&MNT_NOCASE)) {
++            return 1;
++        }
++    }
++    return 0;
++}
++
+ // Convert a rooted path s[beg, end) for a native child: /dev/null is
+ // nul, anything with no Windows form stays as typed. A quote ending the
+ // whole argument is kept out of the path.
+@@ -1309,7 +1337,10 @@ static void argrooted(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+         realend--;
+     }
+     Str p = span(s.data+beg, s.data+realend);
+-    if (p == "/dev/null") {
++    if (COYARGS && !(p.len && hasplace(ctx, posixnorm(b->a, p)))) {
++        argcopy(b, s, beg, end, 0);
++        return;
++    } else if (p == "/dev/null") {
+         print(b, "nul");
+     } else if (p.len) {
+         Str n = posixnative(ctx, b->a, posixnorm(b->a, p), PX_ARG);
+@@ -1321,21 +1352,42 @@ static void argrooted(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+ 
+ static void argconvert(PathCtx *ctx, Buf *b, Str s, i32 type, iz beg, iz end);
+ 
+-// One element of a POSIX path list, its slashes then made backslashes.
+-static void argelement(PathCtx *ctx, Buf *b, Str s, iz beg, iz end, b32 url)
++// One element of a POSIX path list, its slashes then made backslashes
++// unless the list keeps its colons.
++static void argelement(PathCtx *ctx, Buf *b, Str s, iz beg, iz end, b32 url,
++                       b32 keep)
+ {
+     ArgType t = url ? ArgType{AT_UNC, beg} : argtype(s, beg, end);
+     argcopy(b, s, beg, t.beg, 0);
+     if (t.type == AT_NONE) return;
+     iz start = b->len;
+     argconvert(ctx, b, s, t.type, t.beg, end);
+-    for (iz i = start; !url && i < b->len; i++) {
++    for (iz i = start; !url && !keep && i < b->len; i++) {
+         if (b->data[i] == '/') b->data[i] = '\\';
+     }
+ }
+ 
++// Coy: names a list of paths one without a place on Windows? Then it is
++// no list for Windows, and its colons stay: -v /c/x:/work.
++static b32 straylist(PathCtx *ctx, Arena scratch, Str s, iz beg, iz end)
++{
++    for (iz i = beg; COYARGS && i < end;) {
++        iz stop = i;
++        for (; stop<end && s[stop]!=':'; stop++) {}
++        ArgType t = argtype(s, i, stop);
++        if (t.type == AT_ROOTED) {
++            Arena a = scratch;
++            Str   p = span(s.data+t.beg, s.data+stop);
++            if (!hasplace(ctx, posixnorm(&a, p))) return 1;
++        }
++        i = stop + 1;
++    }
++    return 0;
++}
++
+ static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+ {
++    b32 keep = straylist(ctx, *b->a, s, beg, end);
+     iz  ebeg = beg;
+     b32 sep  = 0;  // the previous byte was a separating ':'
+     b32 url  = 0;
+@@ -1351,15 +1403,15 @@ static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+                 if (url) continue;
+             }
+             sep = 1;
+-            argelement(ctx, b, s, ebeg, i, url);
++            argelement(ctx, b, s, ebeg, i, url, keep);
+             url = 0;
+-            putbyte(b, ';');
++            putbyte(b, keep ? ':' : ';');
+         } else if (sep) {
+             sep  = 0;
+             ebeg = i;
+         }
+     }
+-    if (!sep) argelement(ctx, b, s, ebeg, i, url);
++    if (!sep) argelement(ctx, b, s, ebeg, i, url, keep);
+ }
+ 
+ static void argconvert(PathCtx *ctx, Buf *b, Str s, i32 type, iz beg, iz end)
+@@ -1487,14 +1539,15 @@ static b32 exportless(Str *a, Str *b)
+ // plain POSIX zone, nameless entries dropped, !X: restored to =X:,
+ // sorted byte-wise, and PATH=<root>\usr appended if PATH is missing
+ // or empty. The platform adds SYSTEMROOT and WINDIR if absent (not
+-// MSYSTEM: spawn.cpp, nativechildenv).
+-static Slice<Str> msysenv(PathCtx *ctx, Arena *a, Slice<Str> env)
++// MSYSTEM: spawn.cpp, nativechildenv). With raw the other values stay as
++// they are: Coy's tools take them so.
++static Slice<Str> msysenv(PathCtx *ctx, Arena *a, Slice<Str> env, b32 raw = 0)
+ {
+     static Str lists[] = {"PATH", "ORIGINAL_PATH", "LD_LIBRARY_PATH"};
+     static Str paths[] = {"HOME", "SHELL", "TMPDIR", "TMP", "TEMP"};
+ 
+     Str excl   = envlookup(env, "MSYS2_ENV_CONV_EXCL", 1);
+-    b32 noconv = envlookup(env, "MSYS_NO_PATHCONV", 0).data != 0;
++    b32 noconv = raw || envlookup(env, "MSYS_NO_PATHCONV", 0).data;
+     b32 path   = 0;
+ 
+     Slice<Str> r = {};
+diff --git a/src/spawn.cpp b/src/spawn.cpp
+index 809f9d6..563b806 100644
+--- a/src/spawn.cpp
++++ b/src/spawn.cpp
+@@ -485,11 +485,33 @@ static Slice<Str> msyschildenv(Shell *sh, Arena *a, Slice<Str> env)
+     return envexes(sh, a, r);
+ }
+ 
++// Coy: note which of the drives that arguments name exist (/q/x is a path
++// only if there is a drive Q), and those in a value of the environment.
++static void knowdrives(Shell *sh, Arena scratch, PathCtx *c, Slice<Str> argv, Slice<Str> env)
++{
++    u32 asked = 0;
++    c->drives = (u32)1 << 31;  // known, with no letter's bit
++    for (iz i = 0; COYARGS && i < argv.len+env.len; i++) {
++        Str s   = i<argv.len ? argv[i] : cut(env[i-argv.len], '=').tail;
++        iz  end = i<argv.len ? s.len : 1;
++        for (iz k = 0; k<end && k+2<s.len; k++) {
++            if (s[k]!='/' || !letter(s[k+1]) || s[k+2]!='/') continue;
++            u32 bit = (u32)1 << (upcase(s[k+1])-'A');
++            if (asked & bit) continue;
++            asked |= bit;
++            Arena t = scratch;
++            Stat  x = os_stat(sh->os, t, drivepath(c, &t, s[k+1], {}, 0), 1|ST_OWN);
++            c->drives |= x.err ? 0 : bit;
++        }
++    }
++    if (!COYARGS) c->drives = 0;
++}
++
+ // The environment for a native program started by an msys shell:
+ // msysenv's conversions, the drives' directories (=X:) as they are,
+ // and SYSTEMROOT and WINDIR when missing, as the MSYS2 runtime adds
+ // them (recorded: MSYSTEM is not added).
+-static Slice<Str> nativechildenv(Shell *sh, Arena *a, Slice<Str> env)
++static Slice<Str> nativechildenv(Shell *sh, Arena *a, Slice<Str> env, b32 raw = 0)
+ {
+     if (sh->pathmode != PM_MSYS) return env;
+     Slice<Str> rest   = {};
+@@ -497,13 +519,20 @@ static Slice<Str> nativechildenv(Shell *sh, Arena *a, Slice<Str> env)
+     for (iz i = 0; i < env.len; i++) {
+         if (env[i].len && env[i][0]=='=') {
+             drives = push(a, drives, env[i]);
++        } else if (COYARGS && startswith(env[i], "WINUXSH_ROOT=")) {
++            continue;
+         } else {
+             rest = push(a, rest, env[i]);
+         }
+     }
+     PathCtx    c = pathctx(sh, a, {});
+-    Slice<Str> r = envexes(sh, a, msysenv(&c, a, rest));
++    knowdrives(sh, *a, &c, {}, rest);
++    Slice<Str> r = envexes(sh, a, msysenv(&c, a, rest, raw));
+     for (iz i = 0; i < drives.len; i++) r = push(a, r, drives[i]);
++    if (COYARGS && rootnative(&c).len) {
++        // Where WinuxCmd's tools, awk and jq find /tmp, /usr/bin and /
++        r = push(a, r, concat(a, "WINUXSH_ROOT=", slashify(a, rootnative(&c), '\\')));
++    }
+     Str windir = sh->paths->windir;
+     if (windir.len) {
+         windir = slashify(a, windir, '\\');
+@@ -668,6 +697,121 @@ static b32 overridden(Slice<Str> env, Str applet)
+     return 0;
+ }
+ 
++// Coy: is a program, by its Windows path, one of the tools beside this shell?
++static b32 owntool(Shell *sh, Str native)
++{
++    Str dir = takehead(native, native.len-lastpart(native).len);
++    return COYARGS && sh->pathmode==PM_MSYS && dir.len && equalfold(dir, selfdir(sh));
++}
++
++static Str toolname(Str native)
++{
++    Str name = lastpart(native);
++    return hasext(name, ".exe") ? cuttail(name, 4) : name;
++}
++
++// Tools that start the program named in their arguments
++static b32 starter(Str name)
++{
++    static Str names[] = {"env", "nice", "nohup", "stdbuf", "timeout"};
++    for (iz i = 0; i < countof(names); i++) {
++        if (name == names[i]) return 1;
++    }
++    return 0;
++}
++
++// Must a program that xargs or find starts go through this shell, for its
++// arguments to be converted? Not a tool that takes them as they are, and
++// not one that is nowhere: a .cmd is found by the tool itself.
++static b32 needsshell(Shell *sh, Arena scratch, Str word)
++{
++    Str path = word;
++    if (find(word, "/")<0 && find(word, "\\")<0) {
++        path = pathlookup(sh, &scratch, word);
++        if (!path.data) return 0;
++    }
++    Located l = locate(sh, &scratch, path);
++    if (l.err || isbatch(l.native)) return 0;
++    Str name = toolname(l.native);
++    return !owntool(sh, l.native) || starter(name) || name=="xargs" || name=="find";
++}
++
++// The place of the program in the arguments of xargs, or argv.len.
++static iz xargsprogram(Slice<Str> argv)
++{
++    static Str longs[] = {
++        "--arg-file", "--delimiter", "--max-args", "--max-chars", "--max-procs",
++        "--process-slot-var",
++    };
++    iz i = 0;
++    for (; i<argv.len && argv[i].len>1 && argv[i][0]=='-'; i++) {
++        Str o = argv[i];
++        if (o == "--") return i + 1;
++        if (o[1] == '-') {
++            for (iz k = 0; k < countof(longs); k++) i += o == longs[k];
++            continue;
++        }
++        for (iz k = 1; k < o.len; k++) {
++            if (find("eil", takehead(cuthead(o, k), 1)) >= 0) break;  // its value is attached
++            if (find("adEILnPs", takehead(cuthead(o, k), 1)) >= 0) {
++                i += k+1 == o.len;
++                break;
++            }
++        }
++    }
++    return i;
++}
++
++// Coy: the environment of a tool. WinuxCmd takes TMPDIR for its /tmp and
++// the shell what TEMP was when it began, so a script that sets TMPDIR
++// would write /tmp/x and not find it. Only what makes files of its own
++// there, or prints the variable, or hands it on, gets it.
++static Slice<Str> ownenv(Shell *sh, Arena *a, Str name, Slice<Str> env)
++{
++    static Str takes[] = {"find", "mktemp", "printenv", "sort", "xargs"};
++    for (iz i = 0; i < countof(takes); i++) {
++        if (name == takes[i]) return env;
++    }
++    if (starter(name)) return env;
++    Slice<Str> r = {};
++    for (iz i = 0; i < env.len; i++) {
++        Str n = cut(env[i], '=').head;
++        if (equalfold(n, "TMPDIR") || equalfold(n, "TEMP") || equalfold(n, "TMP")) continue;
++        r = push(a, r, env[i]);
++    }
++    if (sh->paths->temp.len) {
++        r = push(a, r, Str("TEMP=/tmp"));
++        r = push(a, r, Str("TMP=/tmp"));
++    }
++    return r;
++}
++
++// The arguments of a tool of Coy's own: as typed. What starts another
++// program gets them converted for that. xargs and find add some later, so
++// they start it through this shell (--coy-run, unabashed.cpp).
++static Slice<Str> ownargs(Shell *sh, Arena *a, Str native, Slice<Str> argv, Slice<Str> env)
++{
++    Str name = toolname(native);
++    if (starter(name)) {
++        PathCtx c = pathctx(sh, a, {});
++        knowdrives(sh, *a, &c, argv, {});
++        return msysargv(&c, a, argv, env);
++    }
++    if (name!="xargs" && name!="find") return argv;
++    iz         at = name=="xargs" ? xargsprogram(argv) : -1;
++    Slice<Str> r  = {};
++    for (iz i = 0; i < argv.len; i++) {
++        Str before = i ? argv[i-1] : Str{};
++        b32 exec   = before=="-exec" || before=="-execdir" || before=="-ok" || before=="-okdir";
++        if ((at<0 ? exec : i==at) && needsshell(sh, *a, argv[i])) {
++            r = push(a, r, sh->exe);
++            r = push(a, r, Str("--coy-run"));
++        }
++        r = push(a, r, argv[i]);
++    }
++    return r;
++}
++
+ // A PE image as a target.
+ static Target imagetarget(Shell *sh, Arena *a, Str native, Stat st, Sniff s,
+                           Slice<Str> argv, Slice<Str> env)
+@@ -723,12 +867,16 @@ static Target imagetarget(Shell *sh, Arena *a, Str native, Stat st, Sniff s,
+     // An msys shell's native child, as Git Bash starts it: argv[0] is
+     // the image's Windows path, the arguments and the environment go
+     // through the path conversion
+-    Slice<Str> cenv = nativechildenv(sh, a, env);
++    b32 own = owntool(sh, native);
++    Str name = toolname(native);
++    Slice<Str> cenv = nativechildenv(sh, a, own ? ownenv(sh, a, name, env) : env,
++                                     own && !starter(name));
+     Slice<Str> v    = {};
+     v = push(a, v, slashify(a, native, '\\'));
+     PathCtx    c    = pathctx(sh, a, {});
+     Slice<Str> rest = {argv.data+1, argv.len-1, argv.len-1};
+-    rest = msysargv(&c, a, rest, env);
++    knowdrives(sh, *a, &c, own ? Slice<Str>{} : rest, {});
++    rest = own ? ownargs(sh, a, native, rest, env) : msysargv(&c, a, rest, env);
+     for (iz i = 0; i < rest.len; i++) v = push(a, v, rest[i]);
+     t.cmdline = cmdline(a, v, SPLIT_MSYS);
+     t.env     = cenv;
+@@ -747,6 +895,7 @@ static Target batchtarget(Shell *sh, Arena *a, Str native, Slice<Str> argv, Slic
+     if (sh->pathmode == PM_MSYS) {
+         PathCtx    c    = pathctx(sh, a, {});
+         Slice<Str> rest = {argv.data+1, argv.len-1, argv.len-1};
++        knowdrives(sh, *a, &c, rest, {});
+         rest = msysargv(&c, a, rest, env);
+         Slice<Str> v = {};
+         v = push(a, v, argv[0]);
+diff --git a/src/unabashed.cpp b/src/unabashed.cpp
+index 0b12a1c..7421944 100644
+--- a/src/unabashed.cpp
++++ b/src/unabashed.cpp
+@@ -2032,12 +2032,26 @@ static i32 sh_main(Os *os, OsInfo *osinfo)
+     if (!jmpset(top.jmp)) {
+         pathsetup(sh, info, &perm, scratch);
+         nativeoptions(sh);
++        b32 coyrun = COYARGS && sh->win32 && info->nargs>2 && info->args[1]=="--coy-run";
++        if (coyrun) {
++            // Coy: xargs and find start a program through the shell, which
++            // converts its arguments. They come from a native program, so
++            // the platform has split them right: no quotes or globs of Cygwin's.
++            Slice<Str> run = {};
++            run = push(&perm, run, info->args[0]);
++            run = push(&perm, run, Str("-c"));
++            run = push(&perm, run, Str("\"$@\""));
++            run = push(&perm, run, Str("bash"));
++            for (iz k = 2; k < info->nargs; k++) run = push(&perm, run, info->args[k]);
++            info->args  = run.data;
++            info->nargs = run.len;
++        }
+         sh->rshell = startsrestricted(info);
+         sh->importing = startimport(sh, info);
+         initvars(sh, info, scratch);
+         sh->importing = 0;
+         entrytraps(sh);
+-        if (sh->pathmode==PM_MSYS && !msysargv(sh, info, &perm, scratch)) {
++        if (!coyrun && sh->pathmode==PM_MSYS && !msysargv(sh, info, &perm, scratch)) {
+             sh->status = 1;
+             escape(sh, ESC_FATAL);
+         }
