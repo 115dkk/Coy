@@ -213,6 +213,7 @@
     <string name="core_a_file_is_not_as_expected">檔案狀態與預期不同</string>
     <string name="core_a_file_would_overwrite_other_content">有檔案會覆寫其他內容</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">上下文越大，消耗的方案額度越多，或費用越高。</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">每則記憶最多可包含 %1$s 個字元。</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">如果訊息中包含「ultracode」或「울트라코드」，Ultracode 就會開啟，直到這項任務結束。</string>
     <string name="core_a_model_that_i_pick">自行選擇</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">變更會在新對話中立即生效。已開啟的對話則會在壓縮對話或切換模型時套用變更。</string>
@@ -227,6 +228,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">設定中已關閉 ACP 代理程式。</string>
     <string name="core_add_directive">新增額外指令</string>
     <string name="core_add_mcp_server">新增 MCP 伺服器</string>
+    <string name="core_add_memory">新增記憶</string>
     <string name="core_add_to_favorites">加入我的最愛</string>
     <string name="core_address">位址</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">調整術語和解釋的詳細程度。</string>
@@ -265,6 +267,7 @@
     <string name="core_agents_per_run">每次執行的代理數</string>
     <string name="core_all_conversations">所有對話</string>
     <string name="core_all_models">所有模型</string>
+    <string name="core_all_projects">所有專案</string>
     <string name="core_allowed_commands">允許的命令</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">已僅允許一次。無法儲存該設定。</string>
     <string name="core_already_done">已經完成</string>
@@ -508,6 +511,7 @@
     <string name="core_document_reading">讀取文件</string>
     <string name="core_document_work">文件處理</string>
     <string name="core_download_and_run_ai_models_on_this_device">在此裝置上下載並執行 AI 模型。</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">正在首次下載記憶資料庫，可能需要幾分鐘。</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">每次檢查都會向你所選模型的提供者多傳送一次請求，內容包含呼叫引數和你最近傳送的訊息。</string>
     <string name="core_earlier_conversations">先前的對話</string>
     <string name="core_earlier_name_taken">原名稱已被佔用</string>
@@ -525,6 +529,7 @@
     <string name="core_enter_instructions">請輸入內容。</string>
     <string name="core_enter_instructions_to_apply_to_this_model">輸入要額外套用於此模型的指令。</string>
     <string name="core_enter_the_proxy_address">請輸入 Proxy 位址。</string>
+    <string name="core_enter_the_text_of_the_memory">請輸入記憶內容。</string>
     <string name="core_enter_your_own">自行輸入</string>
     <string name="core_every_day">每天</string>
     <string name="core_exceptions">例外位址</string>
@@ -670,10 +675,15 @@
     <string name="core_media_cancellation">取消媒體任務</string>
     <string name="core_media_catalog">媒體目錄</string>
     <string name="core_media_status">媒體狀態</string>
+    <string name="core_memory_could_not_start">記憶功能無法啟動。</string>
     <string name="core_memory_deletion">刪除記憶</string>
+    <string name="core_memory_enabled">啟用記憶</string>
+    <string name="core_memory_is_temporarily_unavailable">記憶功能暫時無法使用。</string>
     <string name="core_memory_listing">列出記憶</string>
     <string name="core_memory_lookup">尋找記憶</string>
     <string name="core_memory_saving">儲存記憶</string>
+    <string name="core_memory_scope">記憶範圍</string>
+    <string name="core_memory_text">記憶內容</string>
     <string name="core_merge_agent_changes">合併代理的變更</string>
     <string name="core_message_for_the_agent">給代理的訊息</string>
     <string name="core_minimal">精簡</string>
@@ -698,6 +708,7 @@
     <string name="core_no_proxy">不使用 Proxy</string>
     <string name="core_no_record">無記錄</string>
     <string name="core_no_results">無結果</string>
+    <string name="core_no_saved_memories">沒有已儲存的記憶</string>
     <string name="core_nobody">無</string>
     <string name="core_none_of_your_business">要你管</string>
     <string name="core_not_a_regular_file">不是一般檔案</string>
@@ -874,6 +885,7 @@
     <string name="core_stage_count_changes">暫存 %1$d 項變更</string>
     <string name="core_stale">無回應</string>
     <string name="core_start_and_end_are_the_same_so_this_is">開始時間和結束時間相同，因此「請勿打擾」會套用一整天。</string>
+    <string name="core_starting_memory">正在啟動記憶功能…</string>
     <string name="core_status">狀態</string>
     <string name="core_step_updates">更新步驟</string>
     <string name="core_still_notify_questions_and_approvals">仍然通知提問與核准</string>
@@ -883,6 +895,7 @@
     <string name="core_storage_and_n_more">另有 %1$s 個</string>
     <string name="core_storage_total">總計</string>
     <string name="core_sub_agents_get_them_too">子代理也會收到這些指示。</string>
+    <string name="core_summarize_recent_sessions">為最近的工作階段產生摘要</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">請切換到標準層級，或稍後再試。</string>
     <string name="core_system_locale">系統語言</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">負責需要仔細分析的程式碼變更與錯誤修正。</string>
@@ -978,6 +991,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">適用於所有對話，以及沒有後備模型的代理。</string>
     <string name="core_this_holds_once_you_have_entered_an_address">輸入位址後生效。</string>
     <string name="core_this_holds_once_you_have_picked_a_model">選擇模型後生效。</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">這則記憶在此期間已變更。</string>
+    <string name="core_this_memory_is_saved_already">這則記憶先前已儲存。</string>
     <string name="core_this_model_isn_t_available_for_this_account">此帳戶無法使用這個模型。</string>
     <string name="core_this_model_isn_t_included_in_your_plan">此模型不包含在你的方案中。</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">此提供者帳戶額度已用盡或已達支出上限。</string>

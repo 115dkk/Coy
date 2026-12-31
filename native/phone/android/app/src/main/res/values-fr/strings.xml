@@ -217,6 +217,7 @@
     <string name="core_a_file_is_not_as_expected">un fichier n’est pas dans l’état attendu</string>
     <string name="core_a_file_would_overwrite_other_content">un fichier écraserait d’autres contenus</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Un contexte plus long consomme davantage du quota de votre abonnement ou coûte plus cher.</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">Un souvenir peut contenir jusqu’à %1$s caractères.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Si votre message contient « ultracode » ou « 울트라코드 », Ultracode s’active pour le reste de la tâche.</string>
     <string name="core_a_model_that_i_pick">Mon choix</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">Les modifications s’appliquent immédiatement aux nouvelles conversations. Dans une conversation en cours, elles prennent effet dès que la conversation est compactée ou que vous changez de modèle.</string>
@@ -231,6 +232,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">Les agents ACP sont désactivés dans les Paramètres.</string>
     <string name="core_add_directive">Ajouter une consigne</string>
     <string name="core_add_mcp_server">Ajouter un serveur MCP</string>
+    <string name="core_add_memory">Ajouter une mémoire</string>
     <string name="core_add_to_favorites">Ajouter aux favoris</string>
     <string name="core_address">Adresse</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">Adapte la terminologie et le niveau de détail des explications.</string>
@@ -271,6 +273,7 @@
     <string name="core_agents_per_run">Agents par exécution</string>
     <string name="core_all_conversations">Toutes les conversations</string>
     <string name="core_all_models">Tous les modèles</string>
+    <string name="core_all_projects">Tous les projets</string>
     <string name="core_allowed_commands">Commandes autorisées</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">Autorisé une seule fois. Le réglage n\'a pas pu être enregistré.</string>
     <string name="core_already_done">déjà fait</string>
@@ -564,6 +567,7 @@
     <string name="core_document_reading">Lecture du document</string>
     <string name="core_document_work">Travail sur les documents</string>
     <string name="core_download_and_run_ai_models_on_this_device">Téléchargez et exécutez des modèles d’IA sur cet appareil.</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">Téléchargement de la base de données de la mémoire pour la première fois. Cela peut prendre quelques minutes.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">Chaque vérification envoie au fournisseur du modèle de votre choix une requête supplémentaire contenant les arguments de l’appel et vos derniers messages.</string>
     <string name="core_earlier_conversations">Conversations précédentes</string>
     <string name="core_earlier_name_taken">Ancien nom déjà pris</string>
@@ -583,6 +587,7 @@
     <string name="core_enter_instructions">Saisissez le contenu.</string>
     <string name="core_enter_instructions_to_apply_to_this_model">Saisissez les instructions supplémentaires pour ce modèle.</string>
     <string name="core_enter_the_proxy_address">Saisissez l’adresse du proxy.</string>
+    <string name="core_enter_the_text_of_the_memory">Saisissez le texte du souvenir.</string>
     <string name="core_enter_your_own">Saisir le vôtre</string>
     <string name="core_every_day">Tous les jours</string>
     <string name="core_exceptions">Exclusions</string>
@@ -728,10 +733,15 @@
     <string name="core_media_cancellation">Annulation du média</string>
     <string name="core_media_catalog">Catalogue des médias</string>
     <string name="core_media_status">État du média</string>
+    <string name="core_memory_could_not_start">La mémoire n’a pas pu démarrer.</string>
     <string name="core_memory_deletion">Suppression de mémoire</string>
+    <string name="core_memory_enabled">Mémoire activée</string>
+    <string name="core_memory_is_temporarily_unavailable">La mémoire est temporairement indisponible.</string>
     <string name="core_memory_listing">Liste de la mémoire</string>
     <string name="core_memory_lookup">Recherche en mémoire</string>
     <string name="core_memory_saving">Enregistrement en mémoire</string>
+    <string name="core_memory_scope">Étendue de la mémoire</string>
+    <string name="core_memory_text">Texte de la mémoire</string>
     <string name="core_merge_agent_changes">Fusion des modifications de l’agent</string>
     <string name="core_message_for_the_agent">Message pour l’agent</string>
     <string name="core_minimal">Minimaliste</string>
@@ -756,6 +766,7 @@
     <string name="core_no_proxy">Sans proxy</string>
     <string name="core_no_record">Aucun enregistrement</string>
     <string name="core_no_results">Aucun résultat</string>
+    <string name="core_no_saved_memories">Aucun souvenir enregistré</string>
     <string name="core_nobody">Aucun</string>
     <string name="core_none_of_your_business">Occupe-toi de tes oignons</string>
     <string name="core_not_a_regular_file">pas un fichier ordinaire</string>
@@ -942,6 +953,7 @@
     <string name="core_stage_count_changes">Indexer %1$d modifications</string>
     <string name="core_stale">Inactif</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Les heures de début et de fin sont identiques. Les heures calmes couvrent donc toute la journée.</string>
+    <string name="core_starting_memory">Démarrage de la mémoire…</string>
     <string name="core_status">État</string>
     <string name="core_step_updates">Mises à jour des étapes</string>
     <string name="core_still_notify_questions_and_approvals">Toujours notifier les questions et les approbations</string>
@@ -951,6 +963,7 @@
     <string name="core_storage_and_n_more">et %1$s autres</string>
     <string name="core_storage_total">Total</string>
     <string name="core_sub_agents_get_them_too">Les sous-agents les reçoivent aussi.</string>
+    <string name="core_summarize_recent_sessions">Résumer les sessions récentes</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Passez au niveau standard ou réessayez plus tard.</string>
     <string name="core_system_locale">Système (paramètres régionaux)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Se charge des modifications et des bugs qui demandent beaucoup de réflexion.</string>
@@ -1046,6 +1059,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">S’applique à toutes les conversations et aux agents sans modèle de secours.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">Ce réglage s’applique dès que vous saisissez une adresse.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">S’applique dès que vous avez choisi un modèle.</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">Ce souvenir a été modifié entre-temps.</string>
+    <string name="core_this_memory_is_saved_already">Ce souvenir est déjà enregistré.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Ce modèle n\'est pas disponible pour ce compte.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Ce modèle n\'est pas inclus dans votre offre.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">Ce compte fournisseur n’a plus de crédits ou a atteint sa limite de dépenses.</string>

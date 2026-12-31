@@ -31,6 +31,7 @@
     "config/read": ["keys"],
     "config/setCacheWarmingEnabled": ["enabled", "opId"],
     "config/setCompactionSettings": ["input", "input.auto", "input.onModelChange", "opId"],
+    "config/setMemoryToolsEnabled": ["enabled", "opId"],
     "config/setNetworkProxy": [
       "opId",
       "options",
@@ -50,6 +51,7 @@
       "input.whenStopped",
       "opId"
     ],
+    "config/setRecapEnabled": ["enabled", "opId"],
     "config/setSystemShell": ["input", "input.command", "opId"],
     "config/setWhenStopped": [
       "input",
@@ -129,6 +131,18 @@
     "mcp/setMcpServerEnabled": ["enabled", "name", "opId"],
     "mcp/signOutMcpServer": ["name", "opId"],
     "model/list": ["quick"],
+    "memory/changeEntry": [
+      "change",
+      "change.id",
+      "change.project",
+      "change.revision",
+      "change.text",
+      "change.to",
+      "change.to.project",
+      "change.type",
+      "opId"
+    ],
+    "memory/readEntries": [],
     "notify/test": ["opId", "target"],
     "op/status": ["fence", "opIds", "scope"],
     "plugins/pluginsStatus": [],

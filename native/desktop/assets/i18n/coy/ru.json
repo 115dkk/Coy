@@ -1915,6 +1915,7 @@
   "A memory can have up to {{limit}} characters.": "Запись может содержать до {{limit}} символов.",
   "This memory has changed in the meantime.": "За это время запись была изменена.",
   "This memory is saved already.": "Эта запись уже сохранена.",
+  "Enter the text of the memory.": "Введите текст записи.",
   "Starting memory…": "Запуск функции «Память»…",
   "Memory deleted": "Запись удалена",
   "No saved memories": "Нет сохранённых записей",

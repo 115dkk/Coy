@@ -213,6 +213,7 @@
     <string name="core_a_file_is_not_as_expected">ファイルの状態が想定と違います</string>
     <string name="core_a_file_would_overwrite_other_content">ファイルが他の内容を上書きします</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">サイズが大きいほどプランの利用枠を多く消費するか、費用が高くなります。</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">メモリ1件につき、最大%1$s文字まで保存できます。</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">メッセージに「ultracode」または「울트라코드」を含めると、そのタスクが終わるまで Ultracode がオンになります。</string>
     <string name="core_a_model_that_i_pick">自分で選択</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">新しい会話には変更がすぐに反映されます。進行中の会話では、会話の圧縮時またはモデルの切り替え時に反映されます。</string>
@@ -227,6 +228,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">設定で ACP エージェントがオフになっています。</string>
     <string name="core_add_directive">追加指示を登録</string>
     <string name="core_add_mcp_server">MCP サーバーを追加</string>
+    <string name="core_add_memory">メモリを追加</string>
     <string name="core_add_to_favorites">お気に入りに追加</string>
     <string name="core_address">アドレス</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">用語と説明の詳しさを調整します。</string>
@@ -265,6 +267,7 @@
     <string name="core_agents_per_run">実行1回あたりのエージェント数</string>
     <string name="core_all_conversations">すべての会話</string>
     <string name="core_all_models">すべてのモデル</string>
+    <string name="core_all_projects">すべてのプロジェクト</string>
     <string name="core_allowed_commands">許可するコマンド</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">今回のみ許可しました。設定を保存できませんでした。</string>
     <string name="core_already_done">既に完了しています</string>
@@ -508,6 +511,7 @@
     <string name="core_document_reading">ドキュメントの読み取り</string>
     <string name="core_document_work">ドキュメント作業</string>
     <string name="core_download_and_run_ai_models_on_this_device">このデバイスにAIモデルをダウンロードして実行します。</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">メモリデータベースを初めてダウンロードしています。数分かかることがあります。</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">チェックのたびに、選択したモデルのプロバイダーにリクエストを1件追加で送信します。リクエストには呼び出しの引数と直近に送信したメッセージが含まれます。</string>
     <string name="core_earlier_conversations">以前の会話</string>
     <string name="core_earlier_name_taken">以前の名前が使用中</string>
@@ -525,6 +529,7 @@
     <string name="core_enter_instructions">内容を入力してください。</string>
     <string name="core_enter_instructions_to_apply_to_this_model">このモデルに追加で適用する指示を入力してください。</string>
     <string name="core_enter_the_proxy_address">プロキシのアドレスを入力してください。</string>
+    <string name="core_enter_the_text_of_the_memory">メモリの内容を入力してください。</string>
     <string name="core_enter_your_own">直接入力</string>
     <string name="core_every_day">毎日</string>
     <string name="core_exceptions">除外アドレス</string>
@@ -670,10 +675,15 @@
     <string name="core_media_cancellation">メディアのキャンセル</string>
     <string name="core_media_catalog">メディア一覧</string>
     <string name="core_media_status">メディアの状態</string>
+    <string name="core_memory_could_not_start">メモリを起動できませんでした。</string>
     <string name="core_memory_deletion">メモリの削除</string>
+    <string name="core_memory_enabled">メモリ有効</string>
+    <string name="core_memory_is_temporarily_unavailable">メモリを一時的に利用できません。</string>
     <string name="core_memory_listing">メモリ一覧</string>
     <string name="core_memory_lookup">メモリの検索</string>
     <string name="core_memory_saving">メモリの保存</string>
+    <string name="core_memory_scope">メモリスコープ</string>
+    <string name="core_memory_text">メモリ内容</string>
     <string name="core_merge_agent_changes">エージェントの変更をマージ</string>
     <string name="core_message_for_the_agent">エージェントへのメッセージ</string>
     <string name="core_minimal">簡潔</string>
@@ -698,6 +708,7 @@
     <string name="core_no_proxy">プロキシを使わない</string>
     <string name="core_no_record">記録なし</string>
     <string name="core_no_results">結果なし</string>
+    <string name="core_no_saved_memories">保存済みのメモリはありません</string>
     <string name="core_nobody">なし</string>
     <string name="core_none_of_your_business">余計なお世話</string>
     <string name="core_not_a_regular_file">通常のファイルではありません</string>
@@ -874,6 +885,7 @@
     <string name="core_stage_count_changes">%1$d 件の変更をステージング</string>
     <string name="core_stale">応答停止</string>
     <string name="core_start_and_end_are_the_same_so_this_is">開始時刻と終了時刻が同じなので、サイレント時間帯が終日適用されます。</string>
+    <string name="core_starting_memory">メモリを起動しています…</string>
     <string name="core_status">状態</string>
     <string name="core_step_updates">ステップの更新</string>
     <string name="core_still_notify_questions_and_approvals">質問と承認は引き続き通知</string>
@@ -883,6 +895,7 @@
     <string name="core_storage_and_n_more">ほか %1$s 件</string>
     <string name="core_storage_total">合計</string>
     <string name="core_sub_agents_get_them_too">サブエージェントにも送ります。</string>
+    <string name="core_summarize_recent_sessions">最近のセッションを要約する</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">標準ティアに切り替えるか、後でもう一度お試しください。</string>
     <string name="core_system_locale">システムの言語</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">慎重な検討が必要なコードの変更やバグの修正を引き受けます。</string>
@@ -978,6 +991,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">すべての会話と、フォールバックモデルのないエージェントに適用されます。</string>
     <string name="core_this_holds_once_you_have_entered_an_address">アドレスを入力すると適用されます。</string>
     <string name="core_this_holds_once_you_have_picked_a_model">モデルを選ぶと適用されます。</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">このメモリはその後変更されました。</string>
+    <string name="core_this_memory_is_saved_already">このメモリはすでに保存されています。</string>
     <string name="core_this_model_isn_t_available_for_this_account">このモデルはこのアカウントでは利用できません。</string>
     <string name="core_this_model_isn_t_included_in_your_plan">このモデルはご利用のプランに含まれていません。</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">このプロバイダーアカウントのクレジットが不足しているか、利用上限に達しています。</string>

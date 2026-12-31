@@ -47,6 +47,7 @@ fn recorded(method: &str, params: &Value) -> Value {
         "skills/skillsStatus" => json!({"skills":[{"key":"global:notes","name":"notes","sourceKey":"global","editable":true,"switchable":true}]}),
         "skills/skillContent" => json!({"content":"A note."}),
         "plugins/pluginsStatus" => json!({"plugins":[{"id":"mine","version":"1.0"}]}),
+        "memory/readEntries" => memories(&["Speaks Korean", "Uses Rust"], &["Releases from main"]),
         "storage/getStorageSummary" => json!({"totalBytes":1200000,"safeBytes":34000,"safeCount":2,"measuring":false,"kinds":[
             {"kind":"worktrees","bytes":1100000,"measuring":false,"cleanable":true},
             {"kind":"other","bytes":100000,"measuring":false,"cleanable":false}
@@ -57,6 +58,13 @@ fn recorded(method: &str, params: &Value) -> Value {
         }
         _ => panic!("unexpected call {method}"),
     }
+}
+fn memories(everywhere: &[&str], coy: &[&str]) -> Value {
+    let entries = |held: &[&str]| -> Vec<Value> { held.iter().enumerate().map(|(at, text)| json!({ "id": at + 1, "text": text })).collect() };
+    json!({"enabled":true,"state":"ready","failure":null,"historyPaused":true,"groups":[
+        {"project":null,"revision":format!("all{}", everywhere.len()),"entries":entries(everywhere)},
+        {"project":"coy","name":"Coy","folder":"/home/a/coy","revision":"coy1","entries":entries(coy)}
+    ]})
 }
 /// The computer can alter a list before a change, and the page is read again after the write.
 async fn exchange(core: &mut Core, request: impl Future<Output = Result<SettingsPage, Refused>>, expected: Option<(&str, Value)>) -> SettingsPage {
@@ -147,8 +155,8 @@ async fn every_page_is_read_from_the_paired_computer() {
     let (_net, phone, _app, mut core) = online().await;
     core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
     let root = phone.settings_page("").await.unwrap();
-    assert_eq!(root.groups[0].items.len(), 11);
-    assert_eq!(root.groups[0].items[10].id, "storage");
+    assert_eq!(root.groups[0].items.len(), 12);
+    assert_eq!(root.groups[0].items[11].id, "storage");
     let mut pages = vec![];
     for category in &root.groups[0].items {
         let page = exchange(&mut core, phone.settings_page(&category.id), None).await;
@@ -695,4 +703,109 @@ async fn storage_stops_at_the_cores_limit_for_one_cleanup() {
     calls.push(report(run("completed")));
     let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
     assert_eq!(page.groups[0].items[0].title.text, "{{size}} freed");
+}
+
+fn memory_page<'a>(page: &'a SettingsPage, says: &str) -> &'a str {
+    let rows = page.groups.iter().flat_map(|group| &group.items);
+    let mut found = rows.filter(|row| row.title.own && row.title.text == says).filter_map(|row| match &row.kind {
+        SettingKind::Further { page, .. } => Some(page.as_str()),
+        _ => None,
+    });
+    found.next().unwrap_or_else(|| panic!("no memory {says}"))
+}
+
+/// Serves one change of a memory: what holds before it, what the phone asks for, and what holds then.
+async fn changing_memory(
+    core: &mut Core,
+    request: impl Future<Output = Result<SettingsPage, Refused>>,
+    before: Value,
+    expected: Value,
+    answer: Result<Value, Value>,
+) -> Result<SettingsPage, Refused> {
+    let (page, ()) = tokio::join!(soon("a memory", request), async {
+        let read = core.asked("memory/readEntries").await;
+        core.answer(&read, before);
+        let write = core.asked("memory/changeEntry").await;
+        assert_eq!(write["params"]["change"], expected);
+        match answer {
+            Ok(now) => core.answer(&write, now),
+            Err(why) => core.refuse(&write, why),
+        }
+    });
+    page
+}
+
+#[tokio::test]
+async fn memories_are_listed_written_moved_and_deleted() {
+    let (_net, phone, _app, mut core) = online().await;
+    let page = exchange(&mut core, phone.settings_page("memory"), None).await;
+    assert_eq!((&find(&page, "enabled").kind, &find(&page, "recap").kind), (&SettingKind::Switch { on: true }, &SettingKind::Switch { on: false }));
+    let titles: Vec<_> = page.groups.iter().filter_map(|group| group.title.as_ref()).map(|title| (title.text.as_str(), title.own)).collect();
+    assert_eq!(titles, [(words::ALL_PROJECTS, false), ("Coy", true)]);
+    let rust = memory_page(&page, "Uses Rust").to_owned();
+
+    // At the computer the one before it was deleted meanwhile. It is still known, and written under the number that it has now.
+    let (before, edit) = (memories(&["Uses Rust"], &[]), json!({"type":"edit","project":null,"revision":"all1","id":1,"text":"Uses Go"}));
+    let change = phone.change_setting(&rust, "text", Text(" Uses Go ".into()));
+    let page = changing_memory(&mut core, change, before.clone(), edit, Ok(memories(&["Uses Go"], &[]))).await.unwrap();
+    assert!(matches!(&find(&page, "text").kind, SettingKind::Written { text, lines: true, .. } if text == "Uses Go"));
+    assert_ne!(page.id, rust);
+
+    let edit = json!({"type":"edit","project":null,"revision":"all1","id":1,"to":{"project":"coy"}});
+    let change = phone.change_setting(&rust, "project", Chosen("coy".into()));
+    let page = changing_memory(&mut core, change, before.clone(), edit, Ok(memories(&[], &["Uses Rust"]))).await.unwrap();
+    assert!(matches!(&find(&page, "project").kind, SettingKind::OneOf { chosen: Some(id), options } if id == "coy" && options.len() == 2));
+
+    let delete = json!({"type":"delete","project":null,"revision":"all1","id":1});
+    let page = changing_memory(&mut core, phone.change_setting(&rust, "delete", Pressed), before, delete, Ok(memories(&[], &[]))).await.unwrap();
+    assert_eq!(page.id, "memory");
+    assert_eq!(page.groups.last().unwrap().under.as_ref().unwrap().text, words::NO_SAVED_MEMORIES);
+    // It is gone, and so is its page.
+    let (gone, ()) = tokio::join!(soon("a memory that is gone", phone.settings_page(&rust)), async {
+        let read = core.asked("memory/readEntries").await;
+        core.answer(&read, memories(&[], &[]));
+    });
+    assert!(matches!(gone, Err(Refused::Gone)));
+}
+
+#[tokio::test]
+async fn a_new_memory_is_a_form_and_what_the_computer_refuses_is_said() {
+    let (_net, phone, _app, mut core) = online().await;
+    let form = exchange(&mut core, phone.settings_page("memory/new"), None).await;
+    assert!(form.draft);
+    let filled = |text: &str| Filled(vec![("text".into(), text.into()), ("project".into(), "coy".into())]);
+    let add = json!({"type":"add","project":"coy","text":"Uses Rust"});
+    let before = memories(&[], &[]);
+    let change = phone.change_setting("memory/new", "add", filled("Uses Rust"));
+    let page = changing_memory(&mut core, change, before.clone(), add.clone(), Ok(memories(&[], &["Uses Rust"]))).await.unwrap();
+    assert_eq!(page.id, "memory");
+    memory_page(&page, "Uses Rust");
+    let refused = json!({"reason":"domainError","code":"memoryTooLong","detail":{"limit":1000}});
+    let change = phone.change_setting("memory/new", "add", filled("Uses Rust"));
+    let Err(Refused::Said(why)) = changing_memory(&mut core, change, before, add, Err(refused)).await else { panic!("not refused") };
+    assert_eq!((why.text.as_str(), why.given), (words::A_MEMORY_CAN_HAVE, vec![("limit".into(), "1000".into())]));
+    let (empty, ()) = tokio::join!(soon("nothing", phone.change_setting("memory/new", "add", filled("  "))), async {
+        let read = core.asked("memory/readEntries").await;
+        core.answer(&read, memories(&[], &[]));
+    });
+    assert!(matches!(empty, Err(Refused::Said(why)) if why.text == words::ENTER_THE_MEMORY));
+}
+
+/// The first look at the memories starts their database.
+#[tokio::test]
+async fn the_page_comes_with_the_memories_and_the_switches_are_written() {
+    let (_net, phone, _app, mut core) = online().await;
+    let (page, ()) = tokio::join!(soon("the memories", phone.settings_page("memory")), async {
+        for state in ["starting", "starting", "ready"] {
+            let read = core.asked("memory/readEntries").await;
+            let mut held = memories(&["Uses Rust"], &[]);
+            held["state"] = json!(state);
+            core.answer(&read, held);
+        }
+    });
+    memory_page(&page.unwrap(), "Uses Rust");
+    for (setting, method) in [("enabled", "config/setMemoryToolsEnabled"), ("recap", "config/setRecapEnabled")] {
+        let page = exchange(&mut core, phone.change_setting("memory", setting, On(false)), Some((method, json!({"enabled":false})))).await;
+        assert_eq!(page.id, "memory");
+    }
 }

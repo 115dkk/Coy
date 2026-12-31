@@ -1901,6 +1901,7 @@
   "A memory can have up to {{limit}} characters.": "メモリ1件につき、最大{{limit}}文字まで保存できます。",
   "This memory has changed in the meantime.": "このメモリはその後変更されました。",
   "This memory is saved already.": "このメモリはすでに保存されています。",
+  "Enter the text of the memory.": "メモリの内容を入力してください。",
   "Starting memory…": "メモリを起動しています…",
   "Memory deleted": "メモリ削除済み",
   "No saved memories": "保存済みのメモリはありません",

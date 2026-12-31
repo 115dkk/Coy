@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use coy_i18n::Arg;
+use coy_presentation::settings::memory::{self, Kept, begins, change_of, deletion, refusal};
 use coy_presentation::settings::words as settings_words;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, InputEvent, TextareaState};
@@ -28,32 +29,9 @@ use crate::workbench::side::small_button;
 /// Somebody has changed a memory, or the database is there now.
 pub const CHANGED: &str = "memory/entriesChanged";
 
-const ALL_PROJECTS: &str = "All projects";
-const ADD: &str = "Add memory";
-const TEXT: &str = "Memory text";
 const UNREAD: &str = "Couldn't load settings.";
 const UNSAVED: &str = "The memory could not be saved.";
 const NOT_DELETED: &str = "The memory could not be deleted.";
-const TOO_LONG: &str = "A memory can have up to {{limit}} characters.";
-
-/// Why the core has not done it, where the person can do something about it.
-fn refusal(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "memoryChanged" => "This memory has changed in the meantime.",
-        "memoryExists" => "This memory is saved already.",
-        "memoryTooLong" => TOO_LONG,
-        "memoryOff" | "memoryStarting" => "Memory is temporarily unavailable.",
-        _ => return None,
-    })
-}
-
-/// What memory does before it can be read.
-fn begins(step: Option<&str>) -> &'static str {
-    match step {
-        Some("MEMORY_RUNTIME_INSTALLING") => "Downloading the memory database for the first time. This can take a few minutes.",
-        _ => "Starting memory…",
-    }
-}
 
 /// Where a memory holds: in one project, or everywhere.
 #[derive(Clone)]
@@ -71,23 +49,6 @@ impl SelectItem for Place {
 
     fn value(&self) -> &Self::Value {
         &self.project
-    }
-}
-
-/// An entry, with the group and the revision that its number belongs to.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Kept {
-    project: Option<String>,
-    revision: String,
-    entry: MemoryEntry,
-}
-
-impl Kept {
-    /// The same entry as it is numbered now. `None` if it is gone or says something else.
-    fn now(&self, held: &MemoryEntries) -> Option<Kept> {
-        let group = held.groups.iter().find(|group| group.project == self.project)?;
-        let entry = group.entries.iter().find(|entry| (&entry.text, &entry.topic) == (&self.entry.text, &self.entry.topic))?;
-        Some(Kept { project: group.project.clone(), revision: group.revision.clone(), entry: entry.clone() })
     }
 }
 
@@ -268,8 +229,7 @@ impl MemoryPanel {
     }
 
     fn delete(&mut self, kept: Kept, cx: &mut Context<Self>) {
-        let change = json!({ "type": "delete", "project": kept.project, "revision": kept.revision, "id": kept.entry.id });
-        self.change(change, NOT_DELETED, After::Deleted(kept), cx);
+        self.change(deletion(&kept), NOT_DELETED, After::Deleted(kept), cx);
     }
 
     fn bring_back(&mut self, cx: &mut Context<Self>) {
@@ -280,7 +240,7 @@ impl MemoryPanel {
 
     fn editor(&self, editor: &Editor, window: &Window, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let state = editor.text.clone();
-        let field = crate::command_rules::text_field("memory-text", &editor.text, t(cx, TEXT), window, app, cx);
+        let field = crate::command_rules::text_field("memory-text", &editor.text, t(cx, settings_words::MEMORY_TEXT), window, app, cx);
         let field = field.capture_action(cx.listener(move |this, _: &Escape, _, cx| {
             // The first one gives up a syllable that is being composed, not the memory.
             if !state.read(cx).is_composing() {
@@ -290,7 +250,7 @@ impl MemoryPanel {
             }
         }));
         let ready = self.changing.is_none() && !editor.text.read(cx).value().trim().is_empty();
-        let place = Select::new(&editor.place).id("memory-place").accessibility_label(t(cx, "Memory scope"));
+        let place = Select::new(&editor.place).id("memory-place").accessibility_label(t(cx, settings_words::MEMORY_SCOPE));
         let cancel = widgets::button("cancel-memory", t(cx, "Cancel"), Look::Plain, true, app).on_click(cx.listener(|this, _, _, cx| {
             this.editor = None;
             cx.notify();
@@ -332,7 +292,7 @@ impl MemoryPanel {
         let written = self.editor.as_ref().filter(|editor| editor.of.as_ref().is_some_and(|of| of.project == group.project));
         let last = group.entries.len();
         let rows = group.entries.iter().enumerate().map(|(at, entry)| {
-            let kept = Kept { project: group.project.clone(), revision: group.revision.clone(), entry: entry.clone() };
+            let kept = Kept::of(group, entry);
             match written.filter(|editor| editor.of.as_ref() == Some(&kept)) {
                 Some(editor) => self.editor(editor, window, app, cx),
                 None => self.row(kept, at + 1 == last, app, cx),
@@ -350,31 +310,27 @@ impl MemoryPanel {
             MemoryState::Starting => return Some(page.child(widgets::muted(t(cx, begins(held.step.as_deref())), app).px(px(4.)))),
             MemoryState::Failed => {
                 let detail = held.failure.as_ref().map(|failure| failure.detail.clone().into());
-                return Some(page.child(widgets::error_notice(t(cx, "Memory could not start."), detail, app)));
+                return Some(page.child(widgets::error_notice(t(cx, settings_words::MEMORY_COULD_NOT_START), detail, app)));
             }
             MemoryState::Ready => {}
         }
         let new = self.editor.as_ref().filter(|editor| editor.of.is_none());
         let idle = self.changing.is_none();
-        let add = widgets::button("add-memory", t(cx, ADD), Look::Plain, idle, app)
+        let add = widgets::button("add-memory", t(cx, settings_words::ADD_MEMORY), Look::Plain, idle, app)
             .when(idle, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, window, cx))));
         let new = match new {
             Some(editor) => widgets::card(vec![self.editor(editor, window, app, cx)], app),
             None => h_flex().w_full().child(add),
         };
         let groups: Vec<_> = held.groups.iter().filter_map(|group| self.group(group, window, app, cx)).collect();
-        let none = groups.is_empty().then(|| widgets::muted(t(cx, "No saved memories"), app).px(px(4.)));
+        let none = groups.is_empty().then(|| widgets::muted(t(cx, settings_words::NO_SAVED_MEMORIES), app).px(px(4.)));
         Some(page.child(new).children(self.undo_line(app, cx)).children(none).children(groups))
     }
 }
 
-/// The group's name for the person: the project's, or what it is known by where the project is not on this computer.
 fn name(group: &MemoryGroup, cx: &App) -> SharedString {
-    match (&group.project, &group.name) {
-        (None, _) => t(cx, ALL_PROJECTS),
-        (Some(_), Some(name)) => name.clone().into(),
-        (Some(project), None) => project.clone().into(),
-    }
+    let name = memory::name(group);
+    if name.own { name.text.into() } else { t(cx, &name.text) }
 }
 
 async fn call(client: Arc<Client>, method: &'static str, params: Value) -> Result<MemoryEntries, ClientError> {
@@ -390,23 +346,6 @@ async fn bring_back(client: Arc<Client>, gone: Kept) -> Result<MemoryEntries, Cl
     let (Some(topic), Some(now)) = (gone.entry.topic, plain.now(&held)) else { return Ok(held) };
     let change = json!({ "type": "edit", "project": now.project, "revision": now.revision, "id": now.entry.id, "text": now.entry.text, "topic": topic });
     call(client, "memory/changeEntry", json!({ "change": change })).await
-}
-
-/// What the core is asked for to make `of` say `text` in `project`. `None` if there is nothing to do.
-fn change_of(of: Option<&Kept>, text: &str, project: Option<String>) -> Option<Value> {
-    if text.is_empty() {
-        return None;
-    }
-    let Some(of) = of else { return Some(json!({ "type": "add", "project": project, "text": text })) };
-    let mut change = json!({ "type": "edit", "project": of.project, "revision": of.revision, "id": of.entry.id });
-    let (other_text, other_place) = (text != of.entry.text, project != of.project);
-    if other_text {
-        change["text"] = text.into();
-    }
-    if other_place {
-        change["to"] = json!({ "project": project });
-    }
-    (other_text || other_place).then_some(change)
 }
 
 fn told(error: &ClientError, failed: &'static str, cx: &App) -> (SharedString, Option<SharedString>) {
@@ -435,56 +374,20 @@ impl Render for MemoryPanel {
         let enabled = switch("memory-enabled", held.enabled, "config/setMemoryToolsEnabled", cx);
         let recap = held.enabled.then(|| {
             let control = switch("memory-recap", !held.history_paused, "config/setRecapEnabled", cx);
-            widgets::setting(t(cx, "Summarize recent sessions"), None, control, true, &app)
+            widgets::setting(t(cx, settings_words::SUMMARIZE_RECENT_SESSIONS), None, control, true, &app)
         });
-        let switches = [widgets::setting(t(cx, "Memory enabled"), None, enabled, recap.is_none(), &app)].into_iter().chain(recap).collect();
+        let switches = [widgets::setting(t(cx, settings_words::MEMORY_ENABLED), None, enabled, recap.is_none(), &app)].into_iter().chain(recap).collect();
         page.child(widgets::card(switches, &app)).children(error).children(self.entries(&held, window, &app, cx))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mixdog_app_protocol::v2::memory::{MemoryEntries, MemoryEntry};
-    use serde_json::json;
-
-    use super::{ADD, ALL_PROJECTS, Kept, NOT_DELETED, TEXT, TOO_LONG, UNREAD, UNSAVED, begins, change_of, refusal};
+    use super::{NOT_DELETED, UNREAD, UNSAVED};
     use crate::strings::tests::untranslated;
-
-    fn held(entries: serde_json::Value) -> MemoryEntries {
-        serde_json::from_value(json!({ "enabled": true, "state": "ready", "failure": null, "historyPaused": false, "groups": [
-            { "project": null, "revision": "r2", "entries": entries }] }))
-        .unwrap()
-    }
-
-    fn kept(id: u32, text: &str) -> Kept {
-        Kept { project: None, revision: "r1".into(), entry: MemoryEntry { id, text: text.into(), topic: None } }
-    }
-
-    #[test]
-    fn only_what_is_different_is_changed() {
-        let of = kept(2, "Uses Rust");
-        assert_eq!(change_of(None, "Uses Rust", Some("coy".into())), Some(json!({ "type": "add", "project": "coy", "text": "Uses Rust" })));
-        assert_eq!(change_of(Some(&of), "Uses Rust", None), None);
-        assert_eq!(change_of(Some(&of), "", None), None);
-        let (text, place) = (json!({ "type": "edit", "project": null, "revision": "r1", "id": 2, "text": "Uses Go" }), json!({ "project": "coy" }));
-        assert_eq!(change_of(Some(&of), "Uses Go", None), Some(text));
-        let moved = json!({ "type": "edit", "project": null, "revision": "r1", "id": 2, "to": place });
-        assert_eq!(change_of(Some(&of), "Uses Rust", Some("coy".into())), Some(moved));
-    }
-
-    #[test]
-    fn the_one_that_is_written_keeps_its_number_when_others_change() {
-        let now = held(json!([{ "id": 1, "text": "Uses Rust" }, { "id": 2, "text": "Speaks Korean" }]));
-        let of = kept(2, "Uses Rust").now(&now).unwrap();
-        assert_eq!((of.entry.id, of.revision.as_str()), (1, "r2"));
-        assert_eq!(kept(1, "Uses Go").now(&now), None);
-    }
 
     #[test]
     fn the_words_kept_in_tables_are_in_the_catalogs() {
-        let refusals = ["memoryChanged", "memoryExists", "memoryTooLong", "memoryOff", "memoryStarting"].map(|code| refusal(code).unwrap());
-        let words = [ALL_PROJECTS, ADD, TEXT, UNREAD, UNSAVED, NOT_DELETED, TOO_LONG, begins(None), begins(Some("MEMORY_RUNTIME_INSTALLING"))];
-        assert_eq!(untranslated(words.into_iter().chain(refusals)), [""; 0]);
-        assert_eq!(refusal("memoryRefused"), None, "the core says why");
+        assert_eq!(untranslated([UNREAD, UNSAVED, NOT_DELETED]), [""; 0]);
     }
 }

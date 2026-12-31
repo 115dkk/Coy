@@ -1902,6 +1902,7 @@
   "A memory can have up to {{limit}} characters.": "Mỗi mục ghi nhớ có thể chứa tối đa {{limit}} ký tự.",
   "This memory has changed in the meantime.": "Mục ghi nhớ này đã thay đổi trong thời gian đó.",
   "This memory is saved already.": "Mục ghi nhớ này đã được lưu trước đó.",
+  "Enter the text of the memory.": "Nhập nội dung ghi nhớ.",
   "Starting memory…": "Đang khởi động bộ nhớ…",
   "Memory deleted": "Đã xóa mục ghi nhớ",
   "No saved memories": "Không có mục ghi nhớ nào được lưu",

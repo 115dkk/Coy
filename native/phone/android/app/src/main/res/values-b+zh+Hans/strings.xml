@@ -213,6 +213,7 @@
     <string name="core_a_file_is_not_as_expected">文件状态与预期不同</string>
     <string name="core_a_file_would_overwrite_other_content">有文件会覆盖其他内容</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">上下文越大，消耗的套餐额度越多，或费用越高。</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">每条记忆最多可包含 %1$s 个字符。</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">如果消息中包含“ultracode”或“울트라코드”，Ultracode 就会开启，直到当前任务结束。</string>
     <string name="core_a_model_that_i_pick">自行选择</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">修改会在新对话中立即生效。对于已打开的对话，修改会在对话压缩或切换模型时生效。</string>
@@ -227,6 +228,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">设置中已关闭 ACP 代理。</string>
     <string name="core_add_directive">添加附加指令</string>
     <string name="core_add_mcp_server">添加 MCP 服务器</string>
+    <string name="core_add_memory">添加记忆</string>
     <string name="core_add_to_favorites">添加到收藏夹</string>
     <string name="core_address">地址</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">调整术语和解释的详细程度。</string>
@@ -265,6 +267,7 @@
     <string name="core_agents_per_run">每次运行的代理数</string>
     <string name="core_all_conversations">所有会话</string>
     <string name="core_all_models">所有模型</string>
+    <string name="core_all_projects">所有项目</string>
     <string name="core_allowed_commands">允许的命令</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">已允许此次操作，但无法保存该设置。</string>
     <string name="core_already_done">已经完成</string>
@@ -508,6 +511,7 @@
     <string name="core_document_reading">读取文档</string>
     <string name="core_document_work">文档处理</string>
     <string name="core_download_and_run_ai_models_on_this_device">在此设备上下载并运行 AI 模型。</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">正在首次下载记忆数据库，可能需要几分钟。</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">每次检查都会向你所选模型的提供商多发送一次请求，其中包含调用参数和你最近发送的消息。</string>
     <string name="core_earlier_conversations">以往的对话</string>
     <string name="core_earlier_name_taken">原名称已被占用</string>
@@ -525,6 +529,7 @@
     <string name="core_enter_instructions">请输入内容。</string>
     <string name="core_enter_instructions_to_apply_to_this_model">输入要额外应用于此模型的指令。</string>
     <string name="core_enter_the_proxy_address">请输入代理地址。</string>
+    <string name="core_enter_the_text_of_the_memory">请输入记忆内容。</string>
     <string name="core_enter_your_own">自行输入</string>
     <string name="core_every_day">每天</string>
     <string name="core_exceptions">例外地址</string>
@@ -670,10 +675,15 @@
     <string name="core_media_cancellation">取消媒体任务</string>
     <string name="core_media_catalog">媒体目录</string>
     <string name="core_media_status">媒体状态</string>
+    <string name="core_memory_could_not_start">记忆功能无法启动。</string>
     <string name="core_memory_deletion">删除记忆</string>
+    <string name="core_memory_enabled">启用记忆</string>
+    <string name="core_memory_is_temporarily_unavailable">记忆功能暂时不可用。</string>
     <string name="core_memory_listing">列出记忆</string>
     <string name="core_memory_lookup">查找记忆</string>
     <string name="core_memory_saving">保存记忆</string>
+    <string name="core_memory_scope">记忆范围</string>
+    <string name="core_memory_text">记忆内容</string>
     <string name="core_merge_agent_changes">合并代理的更改</string>
     <string name="core_message_for_the_agent">给代理的消息</string>
     <string name="core_minimal">精简</string>
@@ -698,6 +708,7 @@
     <string name="core_no_proxy">不使用代理</string>
     <string name="core_no_record">无记录</string>
     <string name="core_no_results">无结果</string>
+    <string name="core_no_saved_memories">暂无已保存的记忆</string>
     <string name="core_nobody">无</string>
     <string name="core_none_of_your_business">要你管</string>
     <string name="core_not_a_regular_file">不是普通文件</string>
@@ -874,6 +885,7 @@
     <string name="core_stage_count_changes">暂存 %1$d 项更改</string>
     <string name="core_stale">无响应</string>
     <string name="core_start_and_end_are_the_same_so_this_is">开始时间和结束时间相同，因此全天免打扰。</string>
+    <string name="core_starting_memory">正在启动记忆功能…</string>
     <string name="core_status">状态</string>
     <string name="core_step_updates">更新步骤</string>
     <string name="core_still_notify_questions_and_approvals">仍然通知提问和批准</string>
@@ -883,6 +895,7 @@
     <string name="core_storage_and_n_more">另有 %1$s 个</string>
     <string name="core_storage_total">总计</string>
     <string name="core_sub_agents_get_them_too">子代理也会收到这些指令。</string>
+    <string name="core_summarize_recent_sessions">总结最近的会话</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">请切换到标准层级，或稍后再试。</string>
     <string name="core_system_locale">系统语言</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">负责需要仔细分析的代码改动和错误修复。</string>
@@ -978,6 +991,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">适用于所有对话，以及没有备用模型的代理。</string>
     <string name="core_this_holds_once_you_have_entered_an_address">输入地址后生效。</string>
     <string name="core_this_holds_once_you_have_picked_a_model">选择模型后生效。</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">这条记忆在此期间已被修改。</string>
+    <string name="core_this_memory_is_saved_already">这条记忆已保存过。</string>
     <string name="core_this_model_isn_t_available_for_this_account">此账户无法使用该模型。</string>
     <string name="core_this_model_isn_t_included_in_your_plan">此模型不包含在当前套餐中。</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">此提供商账户额度已用尽或已达到支出上限。</string>

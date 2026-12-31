@@ -1901,6 +1901,7 @@
   "A memory can have up to {{limit}} characters.": "每則記憶最多可包含 {{limit}} 個字元。",
   "This memory has changed in the meantime.": "這則記憶在此期間已變更。",
   "This memory is saved already.": "這則記憶先前已儲存。",
+  "Enter the text of the memory.": "請輸入記憶內容。",
   "Starting memory…": "正在啟動記憶功能…",
   "Memory deleted": "記憶已刪除",
   "No saved memories": "沒有已儲存的記憶",

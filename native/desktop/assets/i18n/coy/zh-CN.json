@@ -1901,6 +1901,7 @@
   "A memory can have up to {{limit}} characters.": "每条记忆最多可包含 {{limit}} 个字符。",
   "This memory has changed in the meantime.": "这条记忆在此期间已被修改。",
   "This memory is saved already.": "这条记忆已保存过。",
+  "Enter the text of the memory.": "请输入记忆内容。",
   "Starting memory…": "正在启动记忆功能…",
   "Memory deleted": "记忆已删除",
   "No saved memories": "暂无已保存的记忆",

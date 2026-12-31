@@ -219,6 +219,7 @@
     <string name="core_a_file_is_not_as_expected">файл не в ожидаемом состоянии</string>
     <string name="core_a_file_would_overwrite_other_content">файл перезапишет другое содержимое</string>
     <string name="core_a_larger_one_uses_up_more_of_the_plan">Чем больше контекст, тем быстрее расходуется лимит подписки или тем выше стоимость.</string>
+    <string name="core_a_memory_can_have_up_to_limit_characters">Запись может содержать до %1$s символов.</string>
     <string name="core_a_message_that_contains_ultracode_or_turns_it_on">Если в сообщении есть слово «ultracode» или «울트라코드», Ultracode включается до конца задачи.</string>
     <string name="core_a_model_that_i_pick">Мой выбор</string>
     <string name="core_a_new_conversation_takes_a_change_at_once_an">В новых беседах изменения действуют сразу. В открытой беседе они вступают в силу при сжатии беседы или смене модели.</string>
@@ -233,6 +234,7 @@
     <string name="core_acp_agents_are_turned_off_in_settings">Агенты ACP отключены в Настройках.</string>
     <string name="core_add_directive">Добавить указание</string>
     <string name="core_add_mcp_server">Добавить сервер MCP</string>
+    <string name="core_add_memory">Добавить запись в память</string>
     <string name="core_add_to_favorites">Добавить в избранное</string>
     <string name="core_address">Адрес</string>
     <string name="core_adjusts_the_terms_and_how_much_is_explained">Влияет на выбор терминов и подробность объяснений.</string>
@@ -274,6 +276,7 @@
     <string name="core_agents_per_run">Агентов за запуск</string>
     <string name="core_all_conversations">Все беседы</string>
     <string name="core_all_models">Все модели</string>
+    <string name="core_all_projects">Все проекты</string>
     <string name="core_allowed_commands">Разрешённые команды</string>
     <string name="core_allowed_this_once_the_setting_could_not_be_saved">Разрешено только один раз. Не удалось сохранить настройку.</string>
     <string name="core_already_done">уже сделано</string>
@@ -592,6 +595,7 @@
     <string name="core_document_reading">Чтение документа</string>
     <string name="core_document_work">Работа с документами</string>
     <string name="core_download_and_run_ai_models_on_this_device">Скачивайте и запускайте модели ИИ на этом устройстве.</string>
+    <string name="core_downloading_the_memory_database_for_the_first_time_this">Первое скачивание базы данных памяти. Это может занять несколько минут.</string>
     <string name="core_each_check_is_one_more_request_to_the_provider">При каждой проверке провайдеру выбранной вами модели отправляется ещё один запрос с аргументами вызова и вашими последними сообщениями.</string>
     <string name="core_earlier_conversations">Прошлые беседы</string>
     <string name="core_earlier_name_taken">Прежнее имя занято</string>
@@ -612,6 +616,7 @@
     <string name="core_enter_instructions">Введите текст.</string>
     <string name="core_enter_instructions_to_apply_to_this_model">Введите дополнительные инструкции для этой модели.</string>
     <string name="core_enter_the_proxy_address">Введите адрес прокси.</string>
+    <string name="core_enter_the_text_of_the_memory">Введите текст записи.</string>
     <string name="core_enter_your_own">Ввести свой</string>
     <string name="core_every_day">Каждый день</string>
     <string name="core_exceptions">Исключения</string>
@@ -757,10 +762,15 @@
     <string name="core_media_cancellation">Отмена медиа</string>
     <string name="core_media_catalog">Каталог медиа</string>
     <string name="core_media_status">Состояние медиа</string>
+    <string name="core_memory_could_not_start">Не удалось запустить память.</string>
     <string name="core_memory_deletion">Удаление памяти</string>
+    <string name="core_memory_enabled">Память включена</string>
+    <string name="core_memory_is_temporarily_unavailable">Память временно недоступна.</string>
     <string name="core_memory_listing">Список памяти</string>
     <string name="core_memory_lookup">Поиск в памяти</string>
     <string name="core_memory_saving">Сохранение в памяти</string>
+    <string name="core_memory_scope">Область памяти</string>
+    <string name="core_memory_text">Текст записи</string>
     <string name="core_merge_agent_changes">Слияние изменений агента</string>
     <string name="core_message_for_the_agent">Сообщение для агента</string>
     <string name="core_minimal">Минимальный</string>
@@ -785,6 +795,7 @@
     <string name="core_no_proxy">Без прокси</string>
     <string name="core_no_record">Нет записи</string>
     <string name="core_no_results">Нет результатов</string>
+    <string name="core_no_saved_memories">Нет сохранённых записей</string>
     <string name="core_nobody">Никто</string>
     <string name="core_none_of_your_business">Не ваше дело</string>
     <string name="core_not_a_regular_file">не обычный файл</string>
@@ -976,6 +987,7 @@
     <string name="core_stage_count_changes">Индексация изменений: %1$d</string>
     <string name="core_stale">Зависло</string>
     <string name="core_start_and_end_are_the_same_so_this_is">Время начала и окончания совпадает, поэтому тихие часы действуют весь день.</string>
+    <string name="core_starting_memory">Запуск функции «Память»…</string>
     <string name="core_status">Статус</string>
     <string name="core_step_updates">Обновления шагов</string>
     <string name="core_still_notify_questions_and_approvals">Уведомлять о вопросах и одобрениях</string>
@@ -985,6 +997,7 @@
     <string name="core_storage_and_n_more">и ещё %1$s</string>
     <string name="core_storage_total">Всего</string>
     <string name="core_sub_agents_get_them_too">Субагенты их тоже получают.</string>
+    <string name="core_summarize_recent_sessions">Кратко излагать содержание последних сеансов</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Переключитесь на стандартный уровень или повторите попытку позже.</string>
     <string name="core_system_locale">Система (языковой стандарт)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Берётся за изменения и исправление ошибок, которые требуют глубокого анализа.</string>
@@ -1080,6 +1093,8 @@
     <string name="core_this_holds_for_all_conversations_and_for_agents_without">Действует для всех бесед и для агентов без резервной модели.</string>
     <string name="core_this_holds_once_you_have_entered_an_address">Настройка применится, когда вы введёте адрес.</string>
     <string name="core_this_holds_once_you_have_picked_a_model">Начнёт действовать, когда вы выберете модель.</string>
+    <string name="core_this_memory_has_changed_in_the_meantime">За это время запись была изменена.</string>
+    <string name="core_this_memory_is_saved_already">Эта запись уже сохранена.</string>
     <string name="core_this_model_isn_t_available_for_this_account">Эта модель недоступна для этого аккаунта.</string>
     <string name="core_this_model_isn_t_included_in_your_plan">Эта модель не входит в ваш тариф.</string>
     <string name="core_this_provider_account_is_out_of_credits_or_at">На этом аккаунте провайдера закончились средства или достигнут лимит расходов.</string>

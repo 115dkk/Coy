@@ -1965,6 +1965,7 @@
   "A memory can have up to {{limit}} characters.": "메모리는 {{limit}}자까지 저장할 수 있습니다.",
   "This memory has changed in the meantime.": "그사이에 메모리가 변경되었습니다.",
   "This memory is saved already.": "이미 저장된 메모리입니다.",
+  "Enter the text of the memory.": "메모리 내용을 입력하세요.",
   "Starting memory…": "메모리 시작 중…",
   "Memory deleted": "메모리 삭제됨",
   "No saved memories": "저장된 메모리 없음",

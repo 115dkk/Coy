@@ -1912,6 +1912,7 @@
   "A memory can have up to {{limit}} characters.": "Uma memória pode ter até {{limit}} caracteres.",
   "This memory has changed in the meantime.": "Esta memória foi alterada nesse meio-tempo.",
   "This memory is saved already.": "Esta memória já está salva.",
+  "Enter the text of the memory.": "Digite o texto da memória.",
   "Starting memory…": "Iniciando a memória…",
   "Memory deleted": "Memória excluída",
   "No saved memories": "Nenhuma memória salva",

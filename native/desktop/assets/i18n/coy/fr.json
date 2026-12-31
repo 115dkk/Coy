@@ -1911,6 +1911,7 @@
   "A memory can have up to {{limit}} characters.": "Un souvenir peut contenir jusqu’à {{limit}} caractères.",
   "This memory has changed in the meantime.": "Ce souvenir a été modifié entre-temps.",
   "This memory is saved already.": "Ce souvenir est déjà enregistré.",
+  "Enter the text of the memory.": "Saisissez le texte du souvenir.",
   "Starting memory…": "Démarrage de la mémoire…",
   "Memory deleted": "Souvenir supprimé",
   "No saved memories": "Aucun souvenir enregistré",
