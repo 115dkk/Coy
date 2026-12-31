@@ -1,10 +1,11 @@
 use super::words;
-use mixdog_app_protocol::v2::cache::{CacheBefore, CacheWhenGone, PromptCacheChange, PromptCacheSettings};
+use mixdog_app_protocol::v2::cache::{CacheBefore, CacheWhenGone, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
 /// The shares of the lifetime that the core takes, in percent.
 pub const SHARES: (u8, u8) = (2, 20);
-/// The least share at which the core begins a summary (`cache_keep::choose`), and the least time before the end at which it does
+/// The least share at which the core begins a rewrite (`cache_keep::choose`), and the least time before the end at which it does
 /// anything.
 pub const SUMMARY_SHARE: u8 = 15;
+const REWRITE_MS: u64 = 60_000;
 pub const MARGIN_MS: u64 = 15_000;
 
 pub const HOUR_MS: u64 = 3_600_000;
@@ -27,25 +28,62 @@ impl<T: Copy + PartialEq> Choices<T> {
 
 pub const BEFORE: Choices<CacheBefore> = Choices {
     id: "cache-before",
-    all: &[(CacheBefore::Refresh, words::REFRESH_IT, ""), (CacheBefore::Summary, words::PREPARE_A_SUMMARY, words::IT_IS_WRITTEN_BEFORE_THE_END_AND)],
+    all: &[
+        (CacheBefore::Refresh, words::REFRESH_THE_CACHE, ""),
+        (CacheBefore::Compact, words::COMPACT_THE_CONVERSATION, ""),
+        (CacheBefore::HeadEdits, words::THE_MODEL_TIDIES_ITS_CONTEXT, ""),
+    ],
     change: |before| PromptCacheChange { before: Some(before), ..PromptCacheChange::default() },
+};
+pub const WHEN_STOPPED: Choices<CacheWhenStopped> = Choices {
+    id: "cache-when-stopped",
+    all: &[
+        (CacheWhenStopped::Leave, words::LEAVE_EVERYTHING, ""),
+        (CacheWhenStopped::Compact, words::COMPACT_THE_CONVERSATION, ""),
+        (CacheWhenStopped::HeadEdits, words::THE_MODEL_TIDIES_ITS_CONTEXT, ""),
+    ],
+    change: |when_stopped| PromptCacheChange { when_stopped: Some(when_stopped), ..PromptCacheChange::default() },
 };
 pub const WHEN_GONE: Choices<CacheWhenGone> = Choices {
     id: "cache-when-gone",
     all: &[
-        (CacheWhenGone::HeadEdits, words::THE_HEAD_TIDIES_ITS_CONTEXT, ""),
-        (CacheWhenGone::Summarise, words::SUMMARIZE, ""),
+        (CacheWhenGone::HeadEdits, words::THE_MODEL_TIDIES_ITS_CONTEXT, ""),
+        (CacheWhenGone::Summarise, words::COMPACT_THE_CONVERSATION, ""),
         (CacheWhenGone::Leave, words::LEAVE_EVERYTHING, words::YOUR_NEXT_MESSAGE_SENDS_THE_WHOLE_CONVERSATION),
     ],
     change: |when_gone| PromptCacheChange { when_gone: Some(when_gone), ..PromptCacheChange::default() },
 };
 /// What is said of a summary that was chosen while Auto-compact is off.
 pub const BEFORE_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_THE_CACHE;
+pub const WHEN_STOPPED_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STAYS;
 pub const WHEN_GONE_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STAYS;
 
 /// How long before the end the core does something, for a cache that lasts `ttl`.
 pub fn lead(settings: &PromptCacheSettings, share: u8, ttl: u64) -> u64 {
-    let summary = settings.before == CacheBefore::Summary && settings.before_applies;
-    let share = if summary { share.max(SUMMARY_SHARE) } else { share };
-    (ttl * u64::from(share) / 100).max(MARGIN_MS)
+    let rewrite = settings.before != CacheBefore::Refresh && settings.before_applies;
+    let (share, margin) = if rewrite { (share.max(SUMMARY_SHARE), REWRITE_MS) } else { (share, MARGIN_MS) };
+    (ttl * u64::from(share) / 100).max(margin).min(ttl)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn compact_and_tidy_have_time_to_finish_even_on_a_short_cache() {
+        for before in ["summary", "compact", "headEdits"] {
+            let mut settings: PromptCacheSettings = serde_json::from_value(json!({
+                "keep":true,"rule":"share","share":2,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
+            }))
+            .unwrap();
+            assert_eq!(lead(&settings, 2, FIVE_MINUTES_MS), 60_000);
+            assert_eq!(lead(&settings, 2, HOUR_MS), 540_000);
+            assert_eq!(lead(&settings, 20, HOUR_MS), 720_000);
+            if before != "headEdits" {
+                settings.before_applies = false;
+                assert_eq!(lead(&settings, 2, FIVE_MINUTES_MS), 15_000);
+            }
+        }
+    }
 }

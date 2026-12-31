@@ -39,7 +39,7 @@
       "patch.url"
     ],
     "config/setProfile": ["input", "input.experienceLevel", "input.language", "input.title", "opId"],
-    "config/setPromptCacheSettings": ["input", "input.before", "input.keep", "input.share", "input.whenGone", "opId"],
+    "config/setPromptCacheSettings": ["input", "input.before", "input.keep", "input.share", "input.whenGone", "input.whenStopped", "opId"],
     "config/setSystemShell": ["input", "input.command", "opId"],
     "config/setWhenStopped": [
       "input",

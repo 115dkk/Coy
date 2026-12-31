@@ -320,6 +320,7 @@ fn merge_route(held: ThreadRoute, new: ThreadRoute) -> ThreadRoute {
 /// A context section update over the held one: a figure the update states replaces it.
 fn merge_context(held: ThreadContext, new: ThreadContext) -> ThreadContext {
     ThreadContext {
+        context_estimate: new.context_estimate.or(held.context_estimate),
         context_percent: new.context_percent.or(held.context_percent),
         context_tokens: new.context_tokens.or(held.context_tokens),
         context_default_percent: new.context_default_percent.or(held.context_default_percent),
@@ -1143,7 +1144,14 @@ impl SessionState {
             stats: Some(super::stats::SessionStats::opened(self.header.get("usageReadout")).json(0)),
             ..Default::default()
         };
-        merge_context(initial, self.sections.context.clone().unwrap_or_default())
+        let mut context = merge_context(initial, self.sections.context.clone().unwrap_or_default());
+        // A live measurement can precede the debounced write that retires the estimate.
+        if context.stats.as_ref().is_some_and(|stats| stats["currentContextTokens"].is_number()) {
+            context.context_estimate = None;
+        } else if let Some(tokens) = self.header.get("contextEstimate").and_then(Value::as_u64) {
+            context.context_estimate = Some(mixdog_app_protocol::v2::thread::ContextEstimate { tokens });
+        }
+        context
     }
 
     /// The route pick held for the next turn (`pendingRoute`, Node's `heldRoutePick`).

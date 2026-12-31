@@ -420,13 +420,23 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     assert!(after_msgs.iter().all(|m| m.source != Some(Source::ActiveTurnContinuation)));
     assert!(fresh_prompt_text_bytes(&project_for_wire(&after_msgs)) <= PROMPT_TEXT_LIMIT);
 
-    // The idle thread's summary is written ahead and held: nothing is committed until the auto-clear at the next send swaps
+    // A bot's idle summary is written ahead and held: nothing is committed until the auto-clear at the next send swaps
     // it in, with no summary request of its own, and its result says a held summary was used. Off by default: on here.
     let mut idle_header = make_header("anthropic", true);
     idle_header.insert("compaction".into(), json!({ "conversationThresholdTokens": 1, "idlePrecompute": true }));
     let mut idle_rows = make_rows(&base_latest);
     // What the summary stands for: the user's own words stay.
     idle_rows[1].1["content"] = json!("완료".repeat(6_000));
+    // A head uses the fork once, commits now and leaves no summary for the next turn.
+    let resting = Transcript { header: idle_header.clone(), rows: Mutex::new(idle_rows.clone()), commits: AtomicUsize::new(0) };
+    let summaries = calls.load(Ordering::SeqCst);
+    replies.lock().unwrap().push_back(CONCISE_SUMMARY.replace("OK599", "NOW42"));
+    let result = host.pass(&thread, CACHE_END, true, true, make_snapshot(idle_header.clone(), &idle_rows), &resting, &cancel).await.unwrap().unwrap();
+    assert_eq!(result["changed"], json!(true));
+    assert_eq!(resting.commits.load(Ordering::SeqCst), 1);
+    assert!(resting.rows.lock().unwrap().iter().any(|(_, row)| message_of(row).unwrap().text().contains("NOW42")));
+    assert_eq!(calls.load(Ordering::SeqCst), summaries, "no cold request");
+    assert_eq!(prepared.swap(0, Ordering::SeqCst), 1);
     let idle_tx = Transcript { header: idle_header.clone(), rows: Mutex::new(idle_rows.clone()), commits: AtomicUsize::new(0) };
     replies.lock().unwrap().push_back(CONCISE_SUMMARY.replace("OK599", "IDLE42"));
     host.prepare_idle_on(&thread, make_snapshot(idle_header.clone(), &idle_rows), &idle_tx, &|| false).await;

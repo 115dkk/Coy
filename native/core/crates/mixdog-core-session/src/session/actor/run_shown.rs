@@ -184,8 +184,19 @@ impl SessionActor {
                     let output = self.run.as_mut().and_then(|run| run.live_output.reset(now));
                     self.publish_live(output);
                 }
-                if let Some(books) = self.deps.compaction.books(&self.id, &self.projected.header) {
-                    let change = super::super::usage_books::pass_change(&self.projected.header, &pass, &books, self.deps.clock.now_ms() as f64);
+                let mut change = self
+                    .deps
+                    .compaction
+                    .books(&self.id, &self.projected.header)
+                    .and_then(|books| super::super::usage_books::pass_change(&self.projected.header, &pass, &books, self.deps.clock.now_ms() as f64));
+                if let mixdog_agent::env::PassStage::Done { changed: true, after_tokens, .. } = &pass.stage {
+                    let change = change.get_or_insert_with(HeaderChange::default);
+                    let estimate = super::status::snapshot_estimate(&change.set).unwrap_or(*after_tokens);
+                    // A reading started at adoption predates this pass's calibrated snapshot.
+                    self.status_applied = self.next_status_pass();
+                    change.set.insert("contextEstimate".into(), json!(estimate));
+                }
+                if change.is_some() {
                     self.accept_header(change);
                 }
             }
@@ -331,7 +342,10 @@ impl SessionActor {
     fn shown_settled(&mut self, settled: super::super::run::Settled) {
         let books = self.deps.compaction.books(&self.id, &self.projected.header);
         let now = self.deps.clock.now_ms();
-        let change = super::super::usage_books::settled_change(&self.projected.header, &settled, self.usage_incremental, books.as_ref(), now as f64);
+        let mut change = super::super::usage_books::settled_change(&self.projected.header, &settled, self.usage_incremental, books.as_ref(), now as f64);
+        if let Some(change) = &mut change {
+            self.retire_estimate(change);
+        }
         self.accept_header(change);
         let (estimated_tokens, turn_effort) = super::super::usage_books::gateway_facts(&self.projected.header, &settled, books.as_ref());
         // The log reads an input by its provider's name, whichever way the ask's adapter counts the cache.

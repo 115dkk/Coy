@@ -165,6 +165,9 @@ pub trait WarmDeps: Send + Sync {
     async fn provider_current(&self, request: &dyn WarmRequest) -> bool;
     /// Per-token dollars of a read, a write of `ttl_ms`'s tier and an output token.
     async fn prices(&self, request: &dyn WarmRequest, ttl_ms: f64, prompt_tokens: f64) -> Result<Prices, String>;
+    async fn refused(&self, _request: &dyn WarmRequest, _target: &WarmTarget) -> bool {
+        false
+    }
     /// One warm on `target`; `on_usage` hears the usage as it arrives.
     async fn send(
         &self,
@@ -682,7 +685,11 @@ impl Warmer {
     /// lead left, replaying the request its next turn rebuilds. An expired touch is dropped.
     /// Answers how many chains were armed.
     pub async fn rearm_after_restart(self: &Arc<Self>) -> usize {
-        self.rearm(self.touches.ids()).await
+        let armed = self.rearm(self.touches.ids()).await;
+        if let Some(policy) = self.policy.get() {
+            policy.settings_changed();
+        }
+        armed
     }
 
     pub(super) async fn rearm(self: &Arc<Self>, ids: Vec<String>) -> usize {
@@ -709,7 +716,11 @@ impl Warmer {
             if !self.enabled() && !self.keeps() {
                 return armed;
             }
-            if self.rests(&id) || self.state().chains.contains_key(&id) || self.touches.get(&id).as_ref() != Some(&touch) {
+            if self.rests(&id)
+                || self.policy.get().is_some_and(|policy| policy.attempted(&id))
+                || self.state().chains.contains_key(&id)
+                || self.touches.get(&id).as_ref() != Some(&touch)
+            {
                 continue;
             }
             // A session with nothing to repeat (closed, deleted, or never answered) or nothing a warm may keep has no chain to
@@ -748,7 +759,7 @@ impl Warmer {
     fn restart_candidates(&self, ids: Vec<String>) -> Vec<(String, Touch)> {
         let mut candidates = Vec::new();
         for id in ids {
-            if self.rests(&id) || self.state().chains.contains_key(&id) {
+            if self.rests(&id) || self.policy.get().is_some_and(|policy| policy.attempted(&id)) || self.state().chains.contains_key(&id) {
                 continue;
             }
             let Some(touch) = self.touches.get(&id) else { continue };
@@ -814,9 +825,17 @@ impl Warmer {
                 return self.reschedule(session_id, chain);
             }
             Some(Step::Stop(stopped)) => return self.stop_chain(session_id, chain, stopped.name(), false),
-            Some(Step::Summarised) => {
-                self.stop_chain(session_id, chain, "summary written", true);
-                return self.tell(session_id);
+            Some(Step::Check(at)) => {
+                if let Some(target) = Self::target_of(chain)
+                    && self.deps.refused(chain.request.as_ref(), &target).await
+                {
+                    return self.stop_chain(session_id, chain, "quota", false);
+                }
+                if self.is_current(session_id, chain) {
+                    chain.inner().asks_again = Some(at);
+                    self.reschedule(session_id, chain);
+                }
+                return;
             }
             None => {
                 let plan = match self.plan_for(session_id, chain, self.deps.now()).await {
@@ -912,6 +931,9 @@ impl Warmer {
             c.touch_at = sent_at;
             c.done = c.done.saturating_add(1);
             c.latency_ms = Some(reported_at.unwrap_or_else(|| self.deps.now()) - sent_at);
+        }
+        if let Some(policy) = self.policy.get() {
+            policy.refreshed(session_id, sent_at);
         }
         self.touches.count_refresh(session_id);
         self.record_touch(session_id, chain);

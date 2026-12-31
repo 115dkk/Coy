@@ -393,6 +393,8 @@ fn status_item(mut row: Row, ctx: &Ctx<'_>) -> ThreadItem {
             id: item_id(&id),
             summary: None,
             status: Some(mixdog_protocol::CompactionStatus::Compacted),
+            tokens_before: take_as(&mut row, "tokensBefore"),
+            tokens_after: take_as(&mut row, "tokensAfter"),
             meta: finish(meta, row),
         };
     }

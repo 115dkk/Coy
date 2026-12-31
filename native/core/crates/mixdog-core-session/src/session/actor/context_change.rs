@@ -21,6 +21,9 @@ impl SessionActor {
     /// `durable` runs once all of it is on disk.
     pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect) {
         self.write_context_change(turn, change, durable, None);
+        if turn.is_some() {
+            self.read_rewritten_context();
+        }
     }
 
     fn write_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect, clear: Option<(OpRef, Option<String>)>) {
@@ -62,6 +65,10 @@ impl SessionActor {
         } else {
             header_change(&self.projected.header, &self.deps.cache_tail, &self.id, now)
         };
+        // The row counts the conversation alone. It serves until the gauge reads the saved replacement, including its tools.
+        let estimate = if clear.is_some() { Some(0) } else { row.get(if first { "tokensAfter" } else { "tokensBefore" }).and_then(Value::as_u64) };
+        self.rewrite_estimate(&mut header, estimate);
+        self.status_applied = self.next_status_pass();
         if !first {
             header.set.insert(PUT_BACK_AT.into(), Value::from(now));
         }
@@ -104,7 +111,7 @@ impl SessionActor {
     pub(super) fn commit_context_change(&mut self, snapshot: Vec<(ItemId, Value)>, change: ContextChange, tx: oneshot::Sender<Result<bool, CoreError>>) {
         // What is not written yet is in none of the rows read below.
         let unwritten = self.outbox.last_id().is_some_and(|through| self.outbox.unwritten_through(through));
-        if unwritten || self.compaction_blocked() || self.compacting() {
+        if tx.is_closed() || unwritten || self.compaction_blocked() || self.compacting() {
             return drop(tx.send(Ok(false)));
         }
         let context = ModelContext {
@@ -127,7 +134,7 @@ impl SessionActor {
             Ok(rows) => rows,
             Err(error) => return drop(tx.send(Err(error))),
         };
-        if rows != snapshot || self.compaction_blocked() || self.compacting() || (self.runs_begun, self.context_moves) != seen {
+        if tx.is_closed() || rows != snapshot || self.compaction_blocked() || self.compacting() || (self.runs_begun, self.context_moves) != seen {
             return drop(tx.send(Ok(false)));
         }
         let (ack, durable) = oneshot::channel();

@@ -931,6 +931,13 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "codegen", ts(optional))]
         status: Option<CompactionStatus>,
+        /// Message estimates on the same scale, without the request reserve.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
+        tokens_after: Option<u64>,
         #[serde(default)]
         meta: ItemMeta,
     },

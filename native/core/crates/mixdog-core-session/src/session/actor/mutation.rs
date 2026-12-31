@@ -975,6 +975,10 @@ impl SessionActor {
         self.deps.side.forget(&self.id, crate::session::turn_ops::SideEnd::Transcript);
         let note = self.history_reset(HistoryResetReason::Rewind, previous);
         let mut records = vec![(record, Class::Normal, Display::None, vec![note])];
+        if self.projected.header.contains_key("contextEstimate") {
+            let change = HeaderChange { unset: vec!["contextEstimate".into()], ..Default::default() };
+            records.push((Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new()));
+        }
         // The provider continuation is keyed on the truncated prefix (`session-crud.mjs:473`).
         if let Some(reset) = self.provider_state_change(None) {
             records.push((reset, Class::Normal, Display::None, Vec::new()));
@@ -1014,6 +1018,7 @@ impl SessionActor {
         // copy a clear keeps records them), and so do the user's invocations of skills reserved for them.
         for key in [
             PROVIDER_STATE,
+            "contextEstimate",
             crate::session::turn_ops::AGENT_SESSION,
             crate::session::owner_opens::VISUAL_OPENS_KEY,
             crate::session::skill_grants::USER_INVOKED_KEY,

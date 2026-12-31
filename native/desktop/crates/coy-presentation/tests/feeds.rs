@@ -666,6 +666,23 @@ async fn every_prompt_the_core_gives_back_is_told_once() {
 }
 
 #[tokio::test]
+async fn a_rewritten_context_has_an_estimate_until_the_provider_counts_it() {
+    let mut peer = Peer::open().await;
+    let mut context = json!({"displayContextWindow":128_000,"contextEstimate":{"tokens":33_171},"stats":{"currentContextTokens":null}});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"context":context},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.percent(), it.estimated)), Some((33_171, 26, true)));
+    context["stats"]["currentContextTokens"] = json!(32_206);
+    peer.send("t", 2, "thread/context/updated", json!({"threadId":"t","value":context}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.estimated)), Some((32_206, false)));
+    let cleared = json!({"displayContextWindow":128_000,"contextEstimate":{"tokens":0},"stats":{"currentEstimatedContextTokens":33_171}});
+    peer.send("t", 3, "thread/context/updated", json!({"threadId":"t","value":cleared}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.percent(), it.estimated)), Some((0, 0, true)));
+}
+
+#[tokio::test]
 async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([])).await;
@@ -682,7 +699,7 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     assert_eq!(peer.model.context("t").map(|it| it.percent()), Some(50), "the provider's own count comes first");
     let use_of = peer.model.context("t").unwrap();
     assert_eq!([64_001, 64_000].map(|size| use_of.exceeds(size)), [false, true]);
-    let part = coy_presentation::ContextUse { used: 95_000, window: 190_000, size: 200_000 };
+    let part = coy_presentation::ContextUse { used: 95_000, estimated: false, window: 190_000, size: 200_000 };
     assert_eq!([100_001, 100_000].map(|size| part.exceeds(size)), [false, true], "of 100k, too, the model keeps a twentieth to itself");
 
     // The person's own compaction is no turn, and it is shown like the one inside a turn.

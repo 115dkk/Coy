@@ -237,6 +237,9 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
     async fn post_compact(&self, _: &ThreadId, trigger: &str) {
         lock(&self.calls).push(format!("post {trigger}"));
     }
+    fn idle_rewrite(&self, _: &mixdog_store::schema::record::Header) -> bool {
+        lock(&self.gone).is_some()
+    }
     fn idle_prep_at(&self, _: &ThreadId, _: &mixdog_store::schema::record::Header) -> Option<f64> {
         *lock(&self.idle_at)
     }

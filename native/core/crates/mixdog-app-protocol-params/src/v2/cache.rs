@@ -50,7 +50,7 @@ pub enum CacheGoneWhy {
 pub enum CacheKeepAction {
     /// The last request again with one token of output.
     Refresh,
-    /// A summary, held until somebody comes back after the end.
+    /// Compaction. The wire name stays `summary` for older clients.
     Summary,
 }
 
@@ -80,21 +80,39 @@ pub enum CacheKeepStopped {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct CacheKeep {
-    /// When it is done, in milliseconds since the Unix epoch; absent once nothing is.
+    /// When the next action is due, in milliseconds since the Unix epoch, even if renewal has stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub acts_at: Option<i64>,
     pub action: CacheKeepAction,
+    /// `true`: the head tidies its context instead of the action an older client knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<bool>,
     /// The refreshes since the conversation's last own request.
     pub done: u32,
     /// How many of them pay.
     pub most: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<CacheKeepStopped>,
-    /// Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that
-    /// a client knows that this core can stop it.
+    /// Whether the person has stopped renewal for this conversation and can take it up again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<bool>,
+    /// `true`: the person can stop what comes next, even after stopping renewal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_stop: Option<bool>,
+}
+
+/// Tools and system prompt still cached after the conversation was rewritten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CacheFront {
+    /// Estimated from the last request that read or wrote these blocks.
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub tokens: u64,
+    /// Milliseconds since the Unix epoch.
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub expires_at: i64,
 }
 
 /// Until when the provider holds a conversation's prompt cache. Times are milliseconds since the Unix epoch.
@@ -118,6 +136,8 @@ pub struct CacheStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gone_why: Option<CacheGoneWhy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<CacheFront>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<CacheKeep>,
     /// How often the core has refreshed an entry of this conversation, whatever became of it since. Absent where it never has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,7 +150,20 @@ pub struct CacheStatus {
 #[serde(rename_all = "camelCase")]
 pub enum CacheBefore {
     Refresh,
-    Summary,
+    #[serde(alias = "summary")]
+    Compact,
+    HeadEdits,
+}
+
+/// What is done before a live entry ends when renewal has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum CacheWhenStopped {
+    #[default]
+    Leave,
+    Compact,
+    HeadEdits,
 }
 
 /// What happens to a conversation whose cache is gone when its next turn begins.
@@ -165,11 +198,20 @@ pub struct PromptCacheSettings {
     /// 2 to 20 percent.
     pub share: u8,
     pub before: CacheBefore,
+    #[serde(default)]
+    pub when_stopped: CacheWhenStopped,
     pub when_gone: CacheWhenGone,
     pub rule: CacheRule,
-    /// `false`: a summary was chosen and Auto-compact is off, so the choice does nothing.
+    /// `false`: compaction was chosen and Auto-compact is off.
     pub before_applies: bool,
+    #[serde(default = "leave_applies")]
+    pub when_stopped_applies: bool,
     pub when_gone_applies: bool,
+}
+
+// Older cores leave the context alone when renewal stops, regardless of Auto-compact.
+fn leave_applies() -> bool {
+    true
 }
 
 /// The fields to change; the others stay as they are.
@@ -186,6 +228,8 @@ pub struct PromptCacheChange {
     pub share: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<CacheBefore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_stopped: Option<CacheWhenStopped>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when_gone: Option<CacheWhenGone>,
 }

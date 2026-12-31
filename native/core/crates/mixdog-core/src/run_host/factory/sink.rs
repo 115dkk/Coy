@@ -122,7 +122,7 @@ pub(super) enum Job {
         place: Option<RowPlace>,
         done: tokio::sync::oneshot::Sender<Result<(), RunError>>,
     },
-    Compact(u64, mixdog_core_session::session::run::Compaction),
+    Compact(u64, mixdog_core_session::session::run::Compaction, (u64, u64)),
     /// A rewrite that is not a compaction: the model context restarts at these rows, with no divider.
     Rewound(u64, Vec<(ItemId, Value)>),
     Draft(u64, Value),
@@ -415,8 +415,8 @@ impl PortSink {
                             handover.handed();
                             (n, queued.map(SaveWait::Queued), "[turn-checkpoint] write failed", false)
                         }
-                        Job::Compact(n, compaction) => {
-                            (n, worker.queue_compacted(compaction).await.map(SaveWait::Queued), "[session] compaction save failed", false)
+                        Job::Compact(n, compaction, sizes) => {
+                            (n, worker.queue_counted_compaction(compaction, sizes, None).await.map(SaveWait::Queued), "[session] compaction save failed", false)
                         }
                         Job::Rewound(n, replacement) => {
                             (n, worker.queue_context_rewound(replacement).await.map(SaveWait::Queued), "[session] context save failed", false)
@@ -695,6 +695,12 @@ impl crate::run_host::steer::SteerCommitter for PortSink {
     }
 }
 
+/// The same conversation-only estimate on both sides of a turn's divider, including a hand-over to an outside agent.
+pub(super) fn message_tokens(row: &Value) -> u64 {
+    use crate::run_host::context_edit::outline::tokens_of;
+    tokens_of(&row["content"].to_string()) + row.get("toolCalls").map_or(0, |calls| tokens_of(&calls.to_string()))
+}
+
 /// The compacted record's identities from the loop's report.
 pub(super) fn dropped_of(dropped: &mixdog_agent::env::Dropped) -> mixdog_core_session::session::run::Dropped {
     mixdog_core_session::session::run::Dropped { message_ids: dropped.message_ids.clone(), call_ids: dropped.call_ids.clone() }
@@ -779,22 +785,29 @@ impl TranscriptSink for PortSink {
                 (iid, row)
             })
             .collect();
+        // The pass reports its pressure only after the replacement. Count both conversations here, before losing the old base.
+        let sizes = rewrite.compaction.then(|| {
+            let old = lock(&self.base);
+            let turn = lock(&self.turn);
+            let before = old.rows.iter().map(|(_, row)| Base::body(row)).chain(turn.iter().skip(old.held).map(|message| row_of(message)));
+            (before.map(|row| message_tokens(&row)).sum(), replacement.iter().map(|(_, row)| message_tokens(row)).sum())
+        });
         self.restart(base);
         // Only a compaction pass writes a compaction record (and its divider, which an agent-mode session never shows).
         // Node splices any other rewrite into `state.messages` in place (`route-fallback.mjs:161` for a route's replay
         // strip): the context restarts silently.
-        if !rewrite.compaction {
+        let Some(sizes) = sizes else {
             let job = self.jobs.queue(&mut lock(&self.jobs.observed), |n| Job::Rewound(n, replacement));
             self.rewrite.store(job, Ordering::SeqCst);
             return;
-        }
+        };
         let compaction = mixdog_core_session::session::run::Compaction {
             replacement,
             at: self.clock.now_ms(),
             dropped_count: rewrite.dropped_count,
             dropped: rewrite.dropped.as_ref().map(dropped_of),
         };
-        let job = self.jobs.queue(&mut lock(&self.jobs.observed), |n| Job::Compact(n, compaction));
+        let job = self.jobs.queue(&mut lock(&self.jobs.observed), |n| Job::Compact(n, compaction, sizes));
         self.rewrite.store(job, Ordering::SeqCst);
     }
 

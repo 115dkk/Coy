@@ -57,7 +57,14 @@ pub enum RowContent {
     /// The end of a turn, and how long it worked.
     TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changes: Option<crate::TurnChanges>, failure: Option<Failure> },
     /// The conversation before this was summed up to make room.
-    Compacted { running: bool, failed: bool },
+    Compacted {
+        running: bool,
+        failed: bool,
+        #[uniffi(default = None)]
+        tokens_before: Option<u64>,
+        #[uniffi(default = None)]
+        tokens_after: Option<u64>,
+    },
     /// The session goes on with another model.
     ModelChanged { model: String },
     /// The session began as a copy of another.
@@ -230,9 +237,12 @@ impl RowContent {
                 changes: changes.as_ref().map(|files| coy_phone_core::TurnChanges::of(files, checkpoint_id.clone()).into()),
                 failure: failure.as_deref().map(|failure| Failure::of(failure, names)),
             },
-            Row::ContextCompaction { status, .. } => {
-                Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
-            }
+            Row::ContextCompaction { status, tokens_before, tokens_after, .. } => Self::Compacted {
+                running,
+                tokens_before: *tokens_before,
+                tokens_after: *tokens_after,
+                failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed),
+            },
             Row::ContextCleared { tokens_before, .. } => {
                 let size = reading::short_tokens(i64::try_from(*tokens_before).unwrap_or(i64::MAX));
                 Self::Line { facts: vec!["Context cleared".into(), format!("{size} tokens")] }

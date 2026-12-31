@@ -106,6 +106,9 @@ fn text(row: &Row) -> Option<(String, bool)> {
             _ => "- done".into(),
         }),
         Row::Notice { notice, .. } => whole(format!("! {}", notice.text)),
+        Row::ContextCompaction { tokens_before: Some(before), tokens_after: Some(after), .. } => {
+            whole(format!("= Conversation compacted ({before} -> {after} tokens)"))
+        }
         Row::ContextCompaction { .. } => whole("= what was said before is summed up from here on".into()),
         Row::ContextCleared { tokens_before, .. } => whole(format!("= Context cleared ({tokens_before} tokens)")),
         // What is printed cannot be taken back: neither that it goes on nor that it was undone is.
@@ -168,5 +171,16 @@ impl Printer {
             self.growing = None;
         }
         let _ = out.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_compaction_with_sizes_prints_both() {
+        let row = Row::read(&serde_json::json!({"type":"contextCompaction","id":"c","tokensBefore":38_413,"tokensAfter":246})).unwrap();
+        assert_eq!(text(&row), Some(("= Conversation compacted (38413 -> 246 tokens)".into(), true)));
     }
 }

@@ -192,7 +192,7 @@ impl super::SessionDirectory {
 
     /// Commits `change`, made of the context `snapshot`. `false`: a turn runs, or the context is another one by now, and nothing
     /// of it is written.
-    async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<(ItemId, Value)>, change: ContextChange) -> Result<bool, CoreError> {
+    pub async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<(ItemId, Value)>, change: ContextChange) -> Result<bool, CoreError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.actor_of(thread).await?.send(Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?

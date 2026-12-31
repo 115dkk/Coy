@@ -277,6 +277,7 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         rows: Vec::new(),
         working: false,
         cache: None,
+        context: None,
         printer: Printer::default(),
         lines: stdin(),
         asking: Vec::new(),
@@ -306,6 +307,7 @@ struct Screen {
     rows: Vec<Arc<Row>>,
     working: bool,
     cache: Option<CacheStatus>,
+    context: Option<coy_phone_core::ContextUse>,
     printer: Printer,
     lines: UnboundedReceiver<String>,
     /// The cards as they were printed last. A command can gain its context a little later.
@@ -433,13 +435,14 @@ impl Screen {
             Command::Cache(session, on) => {
                 self.open(&session).await?;
                 if let Some(on) = on {
-                    self.phone.set_cache_keep(&session, on).await.map_err(|refused| PhoneError::Refused { code: None, message: format!("{refused:?}") })?;
-                    let set = |cache: &CacheStatus| cache.keep.as_ref().is_some_and(|keep| keep.held == Some(!on));
-                    while !self.cache.as_ref().is_some_and(set) {
-                        self.follow(&session).await?;
-                    }
+                    let status =
+                        self.phone.set_cache_keep(&session, on).await.map_err(|refused| PhoneError::Refused { code: None, message: format!("{refused:?}") })?;
+                    self.cache = Some(status);
                 }
                 println!("{:?}", self.cache);
+                if let Some(context) = self.context {
+                    println!("{context:?}");
+                }
                 Ok(())
             }
             Command::Versions(act) => self.versions(act).await,
@@ -571,6 +574,7 @@ impl Screen {
                 if let Some(state) = state {
                     self.working = state.working;
                     self.cache.clone_from(&state.cache);
+                    self.context = state.context.map(|context| context.used);
                     for waiting in state.queued {
                         eprintln!("waiting {}: {}", waiting.id, waiting.text);
                     }

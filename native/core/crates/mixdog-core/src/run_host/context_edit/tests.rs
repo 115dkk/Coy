@@ -10,6 +10,8 @@ use mixdog_core_session::session::context_edit::undone;
 
 use super::*;
 
+mod idle;
+
 struct FixedWire;
 
 impl WireContext for FixedWire {

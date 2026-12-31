@@ -1585,7 +1585,7 @@ async fn a_run_counts_up_without_sending_the_rows_again() {
 #[tokio::test]
 async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
     let (_net, phone, _app, mut core) = reading().await;
-    for keep in [false, true] {
+    for (keep, at) in [(false, Some(80)), (false, None), (true, None)] {
         let phone = phone.clone();
         let setting = tokio::spawn(async move { phone.set_cache_keep("a", keep).await });
         let call = core.asked("thread/setCacheKeep").await;
@@ -1596,8 +1596,10 @@ async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
             core.refuse(&call, json!({"reason":"methodNotFound"}));
             assert!(matches!(setting.await.unwrap(), Err(coy_phone_core::SettingsRefused::OldComputer)));
         } else {
-            core.answer(&call, json!({"state":"none","proof":"declared"}));
-            setting.await.unwrap().unwrap();
+            let plan = json!({"action":"summary","actsAt":at,"held":true,"canStop":at.is_some(),"stopped":"off","done":0,"most":19});
+            core.answer(&call, json!({"state":"live","proof":"usage","expiresAt":100,"keep":plan}));
+            let answer = setting.await.unwrap().unwrap();
+            assert_eq!(answer.keep.unwrap().acts_at, at);
         }
     }
 }

@@ -158,6 +158,7 @@ struct TouchState {
     /// How often each session's entry was refreshed, over the session's whole life: a person is told of it.
     refreshed: Vec<(String, u32)>,
     held: Map<String, Value>,
+    final_held: Map<String, Value>,
 }
 
 /// How long what a session last sent is kept: past every lifetime a provider names, the entry is gone for its age alone.
@@ -215,6 +216,11 @@ impl TouchStore {
                 state.held.insert(id.clone(), at.clone());
             }
         }
+        for (id, at) in entries(stored.as_ref(), "finalHeld") {
+            if state.held.contains_key(id) {
+                state.final_held.insert(id.clone(), at.clone());
+            }
+        }
         for (id, count) in entries(stored.as_ref(), "refreshed") {
             if let Some(count) = count.as_u64().filter(|count| *count > 0) {
                 state.refreshed.push((id.clone(), u32::try_from(count).unwrap_or(u32::MAX)));
@@ -239,6 +245,9 @@ impl TouchStore {
         }
         if !state.held.is_empty() {
             doc["held"] = Value::Object(state.held.clone());
+        }
+        if !state.final_held.is_empty() {
+            doc["finalHeld"] = Value::Object(state.final_held.clone());
         }
         if !state.refreshed.is_empty() {
             doc["refreshed"] = Value::Object(state.refreshed.iter().map(|(id, count)| (id.clone(), json!(count))).collect());
@@ -285,6 +294,11 @@ impl TouchStore {
         }
     }
 
+    /// Includes entries whose renewal stopped and which therefore have no warm chain to rearm.
+    pub fn entry_ids(&self) -> Vec<String> {
+        lock(&self.state).entries.iter().map(|(id, _)| id.clone()).collect()
+    }
+
     /// What the session last sent ([`Self::record_entry`]).
     pub fn entry(&self, session_id: &str) -> Option<Value> {
         lock(&self.state).entries.iter().find(|(id, _)| id == session_id).map(|(_, entry)| entry.clone())
@@ -324,6 +338,21 @@ impl TouchStore {
         lock(&self.state).held.contains_key(session_id)
     }
 
+    pub fn final_held(&self, id: &str) -> bool {
+        lock(&self.state).final_held.contains_key(id)
+    }
+
+    pub(super) fn stop_final(&self, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        let mut state = lock(&self.state);
+        let at = number((self.now)());
+        state.held.entry(id).or_insert_with(|| at.clone());
+        state.final_held.insert(id.to_owned(), at);
+        self.changed(state);
+    }
+
     pub(super) fn set_held(&self, session_id: &str, held: bool) -> bool {
         let mut state = lock(&self.state);
         if session_id.is_empty() || state.held.contains_key(session_id) == held {
@@ -333,6 +362,7 @@ impl TouchStore {
             state.held.insert(session_id.to_owned(), number((self.now)()));
         } else {
             state.held.shift_remove(session_id);
+            state.final_held.shift_remove(session_id);
         }
         self.changed(state);
         true

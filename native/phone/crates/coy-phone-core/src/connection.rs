@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::asking::{self, ShellPromptOutcome};
+use coy_presentation::cache::CacheStatus;
 use coy_presentation::compaction::NotCompacted;
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
@@ -29,7 +30,7 @@ use tokio::task::JoinHandle;
 use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::{Asked, COMMAND};
 use crate::sessions::{PAGE, SessionList, shown};
-use crate::updates::{ConversationState, StepsNow, Updates};
+use crate::updates::{ConversationState, Damage, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
@@ -641,12 +642,12 @@ impl Connection {
         }
     }
 
-    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<(), SettingsRefused> {
+    /// The status after this press. Stopping twice can leave `held` true both times.
+    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<CacheStatus, SettingsRefused> {
         let gate = self.inner.gate(session);
         let _turn = gate.lock().await;
         let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
-        client.call_raw("thread/setCacheKeep", json!({"threadId": session, "keep": keep}), CallOptions::default()).await?;
-        Ok(())
+        Ok(client.call_typed("thread/setCacheKeep", &json!({"threadId": session, "keep": keep}), CallOptions::default()).await?)
     }
 
     /// Sets the switch for the next turn. The feed tells all devices where it stands.
