@@ -4,6 +4,7 @@
 //! ```text
 //! Coy                   the starter, the one program that a shortcut names
 //! coy-port.exe          the Windows program that listens for phones, at the same path for every version
+//! bin/coy               the starter for the terminal
 //! state.json            which version is to be started, which was before it, and how the last starts went
 //! versions/<version>/   what the archive of that version holds
 //! downloads/            what is on its way
@@ -43,6 +44,8 @@ pub const PROGRAM: &str = if cfg!(windows) { "coy-desktop.exe" } else { "coy-des
 pub const PORT: &str = "coy-port.exe";
 /// The starter, as it is called where it lies.
 pub const STARTER: &str = if cfg!(windows) { "Coy.exe" } else { "Coy" };
+/// The command has the same name in the home and in each version.
+pub const TERMINAL: &str = if cfg!(windows) { "coy.exe" } else { "coy" };
 /// The setup: in the home, for removing Coy, and beside the desktop in the folder of each version. A shared home takes no version without it.
 pub const SETUP: &str = if cfg!(windows) { "coy-setup.exe" } else { "coy-setup" };
 /// What the starter gives the desktop before all other arguments when it did not start the version that it should have, with that version

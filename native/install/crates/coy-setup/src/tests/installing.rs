@@ -5,6 +5,7 @@ fn whole(version: &str) -> Vec<String> {
     let icon = if cfg!(windows) { None } else { Some("programs/Coy/coy.svg".to_owned()) };
     let shortcut = if cfg!(windows) { "Coy.lnk".to_owned() } else { format!("{IDENTITY}.desktop") };
     let mut files = vec![
+        format!("programs/Coy/bin/{}", exe("coy")),
         format!("desktop/{shortcut}"),
         format!("menu/{shortcut}"),
         format!("programs/Coy/{}", exe("Coy")),

@@ -52,6 +52,7 @@ fn main() -> ExitCode {
         Some(Setup {
             version: v("0.1.0-pre.2"),
             starter: or_that("COY_TRIAL_STARTER").into(),
+            terminal: or_that("COY_TRIAL_TERMINAL").into(),
             program,
             places,
             for_all: Some(for_all),

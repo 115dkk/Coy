@@ -6,6 +6,10 @@ pub const HELP: &str = "\
 Installs Coy for you alone or for all accounts, repairs it, or removes it.
 
 Usage: coy-setup [--repair | --uninstall] [options]
+       coy-setup [--all-accounts] --command on|off|state
+
+  --command            enable or disable coy in a terminal, or print its state
+                       (on, off or taken). Changes for all accounts ask for rights.
 
   --all-accounts       for all accounts of this computer. It asks for an
                        administrator's rights, and with --quiet it has to have
@@ -33,9 +37,17 @@ working, 22 Coy did not close, 23 files cannot be deleted, 24 Coy did not start,
 uses Coy
 ";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandAction {
+    On,
+    Off,
+    State,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Arguments {
     pub all_accounts: bool,
+    pub command: Option<CommandAction>,
     /// Where a person's Coy has put the next version for all accounts.
     pub take: Option<PathBuf>,
     /// This is the second program, which the first one has started with an administrator's rights (for_all.rs). Nobody else needs the switch, so
@@ -59,6 +71,18 @@ impl Arguments {
         let mut given = given.into_iter();
         while let Some(argument) = given.next() {
             let switch = match argument.to_str() {
+                Some("--command") => {
+                    if arguments.command.is_some() {
+                        return Err("give --command only once".into());
+                    }
+                    arguments.command = Some(match given.next().as_deref().and_then(|value| value.to_str()) {
+                        Some("on") => CommandAction::On,
+                        Some("off") => CommandAction::Off,
+                        Some("state") => CommandAction::State,
+                        _ => return Err("--command needs on, off or state".into()),
+                    });
+                    continue;
+                }
                 Some("--take") => {
                     let folder = given.next().map(PathBuf::from).filter(|folder| is_here(folder));
                     arguments.take = Some(folder.ok_or("--take needs a folder of this computer, with its whole path")?);
@@ -78,6 +102,11 @@ impl Arguments {
                 _ => return Err(format!("{} is not known", argument.display())),
             };
             *switch = true;
+        }
+        if arguments.command.is_some()
+            && (arguments.repair || arguments.uninstall || arguments.take.is_some() || arguments.desktop_shortcut || arguments.end_work)
+        {
+            return Err("--command does not go with installing, repairing or removing".into());
         }
         if arguments.repair && arguments.uninstall {
             return Err("--repair and --uninstall do not go together".into());

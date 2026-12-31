@@ -30,6 +30,7 @@ impl Places {
         // The home lies in the folder that all of the person's programs share.
         let share = home.root().parent()?.to_owned();
         Some(Self {
+            command: crate::CommandPlace::usual(false)?,
             menu: share.join("applications"),
             desktop: None,
             entry: None,
@@ -45,6 +46,7 @@ impl Places {
 
     pub fn for_all() -> Option<Self> {
         Some(Self {
+            command: crate::CommandPlace::usual(true)?,
             home: Home::for_all()?,
             menu: "/usr/share/applications".into(),
             desktop: None,

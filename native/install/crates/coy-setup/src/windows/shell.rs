@@ -39,6 +39,7 @@ impl Places {
         let set = std::env::var_os("COY_HOME").filter(|set| !set.is_empty()).map(PathBuf::from);
         let home = Home::usual()?;
         Some(Self {
+            command: crate::CommandPlace::usual(false),
             part: home.part().map(Path::to_owned),
             home,
             menu: known_folder(&FOLDERID_Programs)?,
@@ -59,6 +60,7 @@ impl Places {
 
     pub fn for_all() -> Option<Self> {
         Some(Self {
+            command: crate::CommandPlace::usual(true),
             home: Home::for_all()?,
             menu: known_folder(&FOLDERID_CommonPrograms)?,
             desktop: known_folder(&FOLDERID_PublicDesktop),

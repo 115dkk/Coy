@@ -1,4 +1,5 @@
 //! The setup with a GitHub and a system of the tests' own (`examples/stand_in`). What Windows and Linux make of it is in `tests/`.
+mod command;
 mod crash;
 mod for_all;
 mod installing;
@@ -105,6 +106,7 @@ fn setup(root: &Path, paper: &Paper, own: &str, newest: &str) -> Setup {
     Setup {
         version: v(own),
         starter: format!("the starter of {own}").into_bytes().into(),
+        terminal: format!("the terminal of {own}").into_bytes().into(),
         program,
         places: Places { sign_in: Some(SignIn::on_trial(root, &registry(root))), ..places(root, "trial") },
         for_all: None,

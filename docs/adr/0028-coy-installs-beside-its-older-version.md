@@ -97,6 +97,16 @@ Tried on Linux in `/opt/coy` by an ordinary account and by root. Desktop and set
 - **After the setup the person may be writing again.** The restart after it waits for that, too, besides tasks and open questions.
 - **The way back stays until the next update,** and not for a day. It counts for one account, until the next version is there for all of them.
 
+## The command `coy` in a terminal (2026-12-31)
+
+The terminal program lay in the folder of each version, which stands on no path, so nobody could type its name.
+
+1. **The home gets a second small program, `bin/coy`,** which starts `core/coy` of the current version. Its path stays the same when the version changes, as that of the starter does. It writes nothing into `state.json`: whether the desktop of a version works is not to be seen from a terminal.
+2. **The setup makes the name known, and only when Coy is first installed.** Linux gets a link in `~/.local/bin` (`/usr/local/bin` for all accounts), Windows the folder `bin` at the end of the person's `Path` or the computer's. An update and a repair leave it as it is, so whoever has switched it off keeps it off. The switch is in Settings, General, and calls the setup of the running version.
+3. **Another program with the name `coy` stays.** Then the command is off, and the switch says why.
+4. **On Windows the small program waits for the terminal program and ends it with itself,** by a job that is closed with it. What the terminal program has started is not in the job: the core works for the desktop and the phone as well, and goes on when the terminal is closed.
+5. **A command that cannot be made or taken away stops neither installing nor removing.** It is written to the log.
+
 ## To be found out next
 
 - Whether Windows warns once more when the setup from the downloads folder starts itself as an administrator, and whether its question comes to the front.
