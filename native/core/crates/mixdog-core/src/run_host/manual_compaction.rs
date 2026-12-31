@@ -55,6 +55,8 @@ use super::rearm::{rearm_late_deferred_tools, rearm_prompt_settings_notice};
 use super::tool_exposure::native_request_tools;
 
 const DOMAIN: &str = "manual compaction";
+/// A fork-only automatic pass. Unlike auto-clear, it never waits for or saves a background summary.
+const CACHE_END: &str = "cache_end";
 
 /// What the host supplies besides the thread's ports.
 pub struct ManualParts {
@@ -75,6 +77,12 @@ pub struct ManualParts {
     pub blobs: Arc<dyn BlobReads>,
     /// The sessions' result caches: a compaction that replaced the transcript starts the session a new read epoch.
     pub reuses: Arc<super::result_reuse::LiveReuses>,
+}
+
+struct IdlePass<'a> {
+    keeper: &'a super::cache_keeper::CacheKeeper,
+    send: i64,
+    still_idle: &'a (dyn Fn() -> bool + Send + Sync),
 }
 
 /// The meters of a thread's pressure on one provider, as the latest `prepare_books` left them.
@@ -113,11 +121,6 @@ impl HostManualCompaction {
     pub fn with_cache(mut self, cache: Arc<super::cache_keeper::CacheKeeper>) -> Self {
         self.cache = Some(cache);
         self
-    }
-
-    /// When the summary somebody chose for the end of `thread`'s cache is written.
-    fn chosen_summary_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
-        self.cache.as_ref()?.summary_at(thread, header).filter(|_| auto_compact::allowed(header, None))
     }
 
     /// Switching the bots' summaries ahead off lets go of the ones `saved` holds for them.
@@ -218,6 +221,13 @@ fn summarizing(header: &Header) -> Header {
     header
 }
 
+/// Keep the route that was measured, even if the user switches during the clear hooks.
+fn rewrite_ratio(snapshot: &ContextSnapshot, messages: &[AgentMessage]) -> Option<Value> {
+    let header = &snapshot.header;
+    let ratio = with_status(snapshot, header, messages, provider_token_ratio)?;
+    Some(json!({"ratio":ratio, "provider":header.get("provider")?, "model":header.get("model")?}))
+}
+
 /// The header a manual pass builds its compactor over. A session whose agent still holds the conversation holds more than the
 /// stored rows show (what the agent did itself is not in them), so the rows' size says nothing of whether a summary is
 /// due: the pass summarizes them, as the agent's automatic compaction does. So does a user's own compaction (`summarize`):
@@ -257,6 +267,7 @@ fn forced_plan(snapshot: &ContextSnapshot, session_messages: &[AgentMessage]) ->
 /// Everything a commit's header is computed from besides the thread's header and the rows appended
 /// since the snapshot.
 pub(crate) struct CommitFacts {
+    pub automatic: bool,
     pub snapshot: Arc<ContextSnapshot>,
     /// The transcript the plan priced (with the request's system blocks), and its rows.
     pub messages: Vec<AgentMessage>,
@@ -298,7 +309,7 @@ pub(crate) fn committed_header(facts: &CommitFacts, header: &Header, appended: &
         commit_compaction(&CommitInput {
             status,
             plan: &facts.plan,
-            auto_mode: false,
+            auto_mode: facts.automatic,
             now: facts.now,
             started_at: facts.started_at,
             commit_started_at: facts.commit_started_at,
@@ -459,6 +470,7 @@ pub(crate) trait PassTranscript: Send + Sync {
         compaction: Compaction,
         header: CompactionHeader,
         cancel: &Cancel,
+        at_rest: bool,
     ) -> Result<CompactionCommit, CoreError>;
 }
 
@@ -474,8 +486,9 @@ impl PassTranscript for mixdog_core_session::session::SessionDirectory {
         compaction: Compaction,
         header: CompactionHeader,
         cancel: &Cancel,
+        at_rest: bool,
     ) -> Result<CompactionCommit, CoreError> {
-        self.commit_compaction_unless_aborted(thread, snapshot, compaction, Some(header), Some(cancel.clone())).await
+        self.commit_compaction_unless_aborted(thread, snapshot, compaction, Some(header), Some(cancel.clone()), at_rest).await
     }
 }
 
@@ -565,7 +578,7 @@ impl HostManualCompaction {
     /// The manual pass over `snapshot`'s thread (`runSessionCompaction` with `force`), reading and committing through
     /// `transcript`.
     #[allow(clippy::too_many_arguments, reason = "one pass, its pieces as the caller holds them")]
-    pub(crate) async fn pass(
+    async fn pass(
         &self,
         thread: &ThreadId,
         trigger: &str,
@@ -574,7 +587,10 @@ impl HostManualCompaction {
         snapshot: ContextSnapshot,
         transcript: &dyn PassTranscript,
         cancel: &Cancel,
+        idle: Option<IdlePass<'_>>,
     ) -> Result<Option<Value>, CoreError> {
+        let at_rest = trigger == CACHE_END;
+        let trigger = if at_rest { "auto_clear" } else { trigger };
         let parts = &self.parts;
         let context = transcript.context(thread).await?;
         let rows: Vec<Value> = context.iter().map(|(_, row)| row.clone()).collect();
@@ -584,11 +600,20 @@ impl HostManualCompaction {
         // Node prices the plan with synchronous blob reads: a stored text attachment counts its text, and a read that
         // fails for now throws out of `runSessionCompaction` before anything is recorded.
         snapshot.media.prepare(&messages).await.map_err(|message| failed(DOMAIN, message))?;
-        let plan = forced_plan(&snapshot, &session_messages).map_err(|message| failed(DOMAIN, message))?;
-        let Some(plan) = plan else { return Ok(None) };
+        let ineligible = || {
+            if let Some(idle) = &idle {
+                idle.keeper.cannot_compact(thread, idle.send);
+            }
+        };
+        let plan = forced_plan(&snapshot, &session_messages);
+        if !matches!(plan, Ok(Some(_))) {
+            ineligible();
+        }
+        let Some(plan) = plan.map_err(|message| failed(DOMAIN, message))? else { return Ok(None) };
 
         // The compactor of the thread's route: `runSessionHandoff`.
         let Some(mut settings) = parts.config.run_settings(thread, &snapshot.header).compact else {
+            ineligible();
             return Err(failed(DOMAIN, "no compaction policy for this session"));
         };
         settings.handoff_timeout_ms = handoff_summary_timeout_ms(&snapshot.header);
@@ -600,6 +625,7 @@ impl HostManualCompaction {
             blobs: parts.blobs.clone(),
         };
         let Some(compactor) = parts.compactors.compactor(thread, &pass_header(&snapshot.header, summarize), &rows, input).await else {
+            ineligible();
             return Err(failed(DOMAIN, "no compactor for this session"));
         };
         // `plan.requireReduction`: an explicit request (a manual pass is not automatic) unless the
@@ -620,6 +646,7 @@ impl HostManualCompaction {
             spent: None,
         };
         if require && !compactor.reduces(&request(true)).await {
+            ineligible();
             return Ok(Some(plan.no_token_reduction()));
         }
         // The manager's savings gate passed: `compactStartedAt`, then PreCompact (`onStageChange('compacting')`).
@@ -627,14 +654,39 @@ impl HostManualCompaction {
         parts.hooks.pre(thread, trigger).await;
         // `runFreshContextCompact`'s `signal.throwIfAborted()` and the summary send's signal: the session's abort ends the pass,
         // and dropping the pass's future (cancel-safe) ends the summary request in flight.
-        let prepared = match compactor.summary_prep().filter(|_| trigger == "auto_clear") {
-            Some(prep) => take_prepared(&prep, compactor.as_ref(), thread, &snapshot.header, &messages, &plan, cancel).await,
-            None => None,
-        };
-        let (compacted, swapped) = tokio::select! {
-            biased;
-            () = cancel.cancelled() => (Err(CompactError::Aborted), false),
-            compacted = summarize_pass(compactor.as_ref(), thread, prepared.as_ref(), || request(require)) => compacted,
+        let (compacted, swapped) = if at_rest {
+            let Some(writer) = compactor.pin_summary().filter(|writer| writer.can_prepare_summary().is_ok()) else {
+                ineligible();
+                return Ok(None);
+            };
+            if let Some(idle) = idle {
+                let action = mixdog_ai::cache_keep::Before::Compact;
+                if !(idle.still_idle)() || !idle.keeper.claim(thread, &snapshot.header, action, idle.send).await || !(idle.still_idle)() {
+                    return Ok(None);
+                }
+            }
+            let Some(summary) = writer.prepare_summary(&messages, plan.budget as u64, None).await else { return Ok(None) };
+            let summary = summary.map_err(|e| failed(DOMAIN, failure_message(e)))?;
+            let prepared = mixdog_agent::compact::prep::PreparedSummary {
+                text: summary.text,
+                summary_ms: summary.summary_ms,
+                route: summary.route,
+                anchor: messages.len(),
+            };
+            let mut output = writer.compact_prepared(request(true), &prepared).await.map_err(|e| failed(DOMAIN, failure_message(e)))?;
+            output.usage = summary.usage;
+            output.input_excludes_cache = summary.input_excludes_cache;
+            (Ok(output), false)
+        } else {
+            let prepared = match compactor.summary_prep().filter(|_| trigger == "auto_clear" && !self.kept_head(&snapshot.header)) {
+                Some(prep) => take_prepared(&prep, compactor.as_ref(), thread, &snapshot.header, &messages, &plan, cancel).await,
+                None => None,
+            };
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => (Err(CompactError::Aborted), false),
+                compacted = summarize_pass(compactor.as_ref(), thread, prepared.as_ref(), || request(require)) => compacted,
+            }
         };
         let output = match compacted {
             Ok(output) => output,
@@ -664,6 +716,7 @@ impl HostManualCompaction {
         let compaction = Compaction { replacement, at: now as i64, dropped_count: output.dropped_count, dropped };
         let clock = parts.clock.clone();
         let facts = CommitFacts {
+            automatic: at_rest,
             snapshot: snapshot.clone(),
             messages: session_messages.clone(),
             before_rows: rows.clone(),
@@ -681,6 +734,9 @@ impl HostManualCompaction {
         // continuation and the display as they are and writes only the header's compaction record.
         let (mut working, result) = committed_header(&facts, &snapshot.header, &[]);
         if result.get("changed") == Some(&Value::Bool(false)) {
+            if at_rest {
+                return Ok(None);
+            }
             manual_tail(&mut working, facts.now);
             let change = header_change(&snapshot.header, &working);
             self.parts
@@ -708,11 +764,12 @@ impl HostManualCompaction {
             header_change(header, &working)
         });
         let snapshot_ids: Vec<ItemId> = context.iter().map(|(iid, _)| iid.clone()).collect();
-        match transcript.commit(thread, snapshot_ids, compaction, header, cancel).await? {
+        match transcript.commit(thread, snapshot_ids, compaction, header, cancel, at_rest).await? {
             CompactionCommit::Applied => {
-                compactor.adopted(&adopted).await;
-                // `compaction-runner.mjs:699`: `resetReadStateAfterCompaction` once the changed transcript is adopted.
-                self.parts.reuses.compacted(thread.as_str());
+                if !at_rest {
+                    compactor.adopted(&adopted).await;
+                    self.parts.reuses.compacted(thread.as_str());
+                }
                 let mut result = answer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
                 if swapped && let Some(result) = result.as_mut().and_then(Value::as_object_mut) {
                     result.insert("preparedSummary".into(), Value::Bool(true));
@@ -721,6 +778,7 @@ impl HostManualCompaction {
             }
             // The conversation moved, or the compaction was aborted before its commit: nothing was applied, the summary's
             // usage still counts.
+            CompactionCommit::Moved if at_rest => Ok(None),
             CompactionCommit::Moved => {
                 let reason = cancel.is_aborted().then(|| cancel.reason());
                 let message = reason.as_deref().unwrap_or(TRANSCRIPT_MOVED_ERROR);
@@ -731,6 +789,48 @@ impl HostManualCompaction {
 }
 
 impl HostManualCompaction {
+    fn kept_head(&self, header: &Header) -> bool {
+        self.cache.is_some() && super::cache_keeper::is_kept(header)
+    }
+
+    /// Only the actor owns this future. A turn starts by dropping it, without waiting for a provider.
+    async fn at_rest(
+        &self,
+        keeper: &super::cache_keeper::CacheKeeper,
+        thread: &ThreadId,
+        snapshot: ContextSnapshot,
+        still_idle: &(dyn Fn() -> bool + Send + Sync),
+    ) -> bool {
+        use mixdog_ai::cache_keep::Before;
+        let Some(directory) = keeper.directory() else { return false };
+        let Some(saved) = &self.saved else { return false };
+        let Some((action, _)) = keeper.idle_action(thread, &snapshot.header) else { return false };
+        let Some(send) = keeper.send_time(thread) else { return false };
+        if !keeper.restore_fork(thread).await || !still_idle() {
+            return false;
+        }
+        match action {
+            Before::Refresh => false,
+            Before::Compact => {
+                if !auto_compact::allowed(&snapshot.header, None) {
+                    keeper.cannot_compact(thread, send);
+                    return false;
+                }
+                let idle = IdlePass { keeper, send, still_idle };
+                let result = self.pass(thread, CACHE_END, true, true, snapshot, &*directory, &Cancel::new(), Some(idle)).await;
+                matches!(result, Ok(Some(ref result)) if result.get("changed") == Some(&Value::Bool(true)))
+            }
+            Before::HeadEdits => {
+                let Ok(rows) = directory.context(thread).await else { return false };
+                let Some(list) = super::context_edit::idle_outline(&directory, thread, &rows, keeper.last_size(thread)).await else { return false };
+                let Some((material, _)) = saved.side_material(thread).await else { return false };
+                still_idle()
+                    && keeper.claim(thread, &snapshot.header, action, send).await
+                    && super::context_edit::tidy_at_rest(keeper, thread, rows, list, material, still_idle).await
+            }
+        }
+    }
+
     /// The idle thread's summary, written on the fork of its still-warm last request and held: the compactor and the
     /// budget are the ones the auto-clear's pass will swap it in with.
     pub(crate) async fn prepare_idle_on(
@@ -750,9 +850,8 @@ impl HostManualCompaction {
         }
         let Ok(Some(plan)) = forced_plan(&snapshot, &session_messages) else { return };
         // Switched off since the timer was armed (itself, or Auto-compact): no idle summary.
-        let chosen = self.chosen_summary_at(thread, &snapshot.header).is_some();
         let settings = parts.config.run_settings(thread, &snapshot.header).compact;
-        let wanted = |ahead: bool| (ahead || chosen) && auto_compact::allowed(&snapshot.header, None);
+        let wanted = |ahead: bool| ahead && auto_compact::allowed(&snapshot.header, None);
         let Some(mut settings) = settings.filter(|settings| wanted(settings.idle_precompute)) else { return };
         settings.handoff_timeout_ms = handoff_summary_timeout_ms(&snapshot.header);
         let input = CompactorInput {
@@ -789,9 +888,11 @@ impl HostManualCompaction {
         let wanted = || {
             still_idle()
                 && !self.cache.as_ref().is_some_and(|keeper| keeper.rests(thread))
-                && parts.config.run_settings(thread, &snapshot.header).compact.is_some_and(|settings| {
-                    (settings.idle_precompute || self.chosen_summary_at(thread, &snapshot.header).is_some()) && auto_compact::allowed(&snapshot.header, None)
-                })
+                && parts
+                    .config
+                    .run_settings(thread, &snapshot.header)
+                    .compact
+                    .is_some_and(|settings| settings.idle_precompute && auto_compact::allowed(&snapshot.header, None))
         };
         let meter = compactor.clone();
         let tail_tokens = |tail: &[AgentMessage]| meter.held_tokens(tail);
@@ -811,6 +912,48 @@ impl HostManualCompaction {
 
 #[async_trait]
 impl ManualCompaction for HostManualCompaction {
+    async fn before_clear(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<(u64, Option<Value>), CoreError> {
+        let Some(snapshot) = self.parts.world.snapshot(Some(thread)).await? else {
+            return Err(failed(DOMAIN, "The conversation is not available."));
+        };
+        let messages = rows.iter().map(|(_, row)| message_of(row).map_err(|e| failed(DOMAIN, e))).collect::<Result<Vec<_>, _>>()?;
+        let priced = priced(&snapshot.header, &messages);
+        let plan = forced_plan(&snapshot, &priced).ok().flatten();
+        let tokens = plan.map_or_else(
+            || with_status(&snapshot, &snapshot.header, &priced, |status| status.meter.messages(&priced)),
+            |plan| plan.before_tokens.round() as u64,
+        );
+        Ok((tokens, rewrite_ratio(&snapshot, &priced)))
+    }
+
+    async fn counted_ratio(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Option<Value> {
+        let snapshot = self.parts.world.snapshot(Some(thread)).await.ok()??;
+        let messages = rows.iter().map(|(_, row)| message_of(row)).collect::<Result<Vec<_>, _>>().ok()?;
+        rewrite_ratio(&snapshot, &priced(&snapshot.header, &messages))
+    }
+
+    async fn finish_idle_rewrite(&self, thread: &ThreadId, compacted: bool) {
+        self.parts.reuses.compacted(thread.as_str());
+        if compacted {
+            if let Some(saved) = &self.saved {
+                saved.retire_compaction_fork(thread);
+            }
+            self.post_compact(thread, "auto_clear").await;
+            self.rearm(thread).await;
+        } else {
+            self.release_thread(thread);
+        }
+        self.invalidate_context_status(thread);
+        self.settled_cache(thread);
+    }
+
+    fn context_cleared(&self, thread: &ThreadId) {
+        self.parts.reuses.compacted(thread.as_str());
+        self.drop_idle_prep(thread);
+        self.release_thread(thread);
+        self.invalidate_context_status(thread);
+    }
+
     /// `lastCacheWarmUseAt(sessionId)`: the last successful warm that used the thread's prompt cache.
     fn cache_warm_use_at(&self, thread: &ThreadId) -> f64 {
         self.warm_uses.as_ref().and_then(|touches| touches.warm_use(thread.as_str())).map_or(0.0, |warm| warm.at as f64)
@@ -819,16 +962,16 @@ impl ManualCompaction for HostManualCompaction {
     async fn compact(&self, thread: &ThreadId, trigger: &str, require_reduction: bool, summarize: bool, cancel: &Cancel) -> Result<Option<Value>, CoreError> {
         let Some(snapshot) = self.parts.world.snapshot(Some(thread)).await? else { return Ok(None) };
         let Some(directory) = self.parts.directory.directory() else { return Ok(None) };
-        self.pass(thread, trigger, require_reduction, summarize, snapshot, &*directory, cancel).await
+        self.pass(thread, trigger, require_reduction, summarize, snapshot, &*directory, cancel, None).await
     }
 
     fn idle_prep_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
         let saved = self.saved.as_ref()?;
+        if self.kept_head(header) {
+            return self.cache.as_ref()?.idle_action(thread, header).map(|(_, at)| at);
+        }
         if self.cache.as_ref().is_some_and(|keeper| keeper.rests(thread)) {
             return None;
-        }
-        if let Some(at) = self.chosen_summary_at(thread, header) {
-            return Some(at);
         }
         self.parts.config.run_settings(thread, header).compact.filter(|settings| settings.idle_precompute && auto_compact::allowed(header, None))?;
         saved.idle_prep_at(thread).map(|at| at as f64)
@@ -847,8 +990,14 @@ impl ManualCompaction for HostManualCompaction {
         Some(keeper as Arc<dyn mixdog_core_session::session::cache_gone::WhenGone>)
     }
 
-    fn summary_chosen(&self, thread: &ThreadId, header: &Header) -> bool {
-        self.chosen_summary_at(thread, header).is_some()
+    fn idle_rewrite(&self, header: &Header) -> bool {
+        self.kept_head(header)
+    }
+
+    fn settled_cache(&self, thread: &ThreadId) {
+        if let Some(keeper) = &self.cache {
+            keeper.changed(thread);
+        }
     }
 
     async fn prepare_idle(&self, thread: &ThreadId, still_idle: &(dyn Fn() -> bool + Send + Sync)) {
@@ -856,6 +1005,15 @@ impl ManualCompaction for HostManualCompaction {
             return;
         }
         let Ok(Some(snapshot)) = self.parts.world.snapshot(Some(thread)).await else { return };
+        if self.kept_head(&snapshot.header)
+            && let Some(keeper) = &self.cache
+        {
+            if !self.at_rest(keeper, thread, snapshot, still_idle).await {
+                tracing::debug!(thread=%thread,"cache-end work left the conversation whole");
+                keeper.changed(thread);
+            }
+            return;
+        }
         let Some(directory) = self.parts.directory.directory() else { return };
         self.prepare_idle_on(thread, snapshot, &*directory, still_idle).await;
     }

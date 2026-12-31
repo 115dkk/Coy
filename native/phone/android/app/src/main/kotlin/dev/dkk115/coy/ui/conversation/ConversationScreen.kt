@@ -78,6 +78,7 @@ import dev.dkk115.coy.model.Reading
 import dev.dkk115.coy.model.RequestRef
 import dev.dkk115.coy.model.Row
 import dev.dkk115.coy.model.SessionRef
+import dev.dkk115.coy.model.Uncleared
 import dev.dkk115.coy.model.Waiting
 import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.Work
@@ -177,6 +178,8 @@ data class Talk(
     val unasked: Unasked? = null,
     /** The hooks of the folder wait for a yes or a no. */
     val hooks: HookAsk? = null,
+    /** How far the repair of a damaged conversation is, or its copy. */
+    val mending: Mending? = null,
 ) {
     /** Nothing goes on in it, or waits: it can be put away. */
     val done: Boolean
@@ -190,6 +193,13 @@ data class Talk(
 
     /** What goes on. The computer tells of a compaction a moment after the person has asked for it here. */
     val doing: Doing? get() = conversation?.about?.doing ?: usage.compactingSince?.let { Doing(Work.Compacting, it) }
+
+    /** The computer refuses to empty the context while something is under way with it. */
+    val clears: Boolean
+        get() {
+            val stands = rests && !usage.compacting && !usage.clearing && conversation?.about?.waiting.orEmpty().isEmpty()
+            return stands && outgoing.all { it.state == Outgoing.State.Refused }
+        }
 
     /** The computer is there and no turn is at work: what was said can be changed. */
     val rests: Boolean get() = computer?.there == true && conversation?.about?.working == false
@@ -230,6 +240,7 @@ data class TalkActions(
     val goal: GoalActions = GoalActions(),
     /** Going back to a message, and on from it in a new conversation. */
     val returns: ReturnActions = ReturnActions(),
+    val damage: DamageActions = DamageActions(),
     val rename: (String) -> Unit = {},
     /** To the chat beside the conversation. */
     val side: () -> Unit = {},
@@ -306,6 +317,10 @@ fun ConversationScreen(
         following.follows = true
         actions.usage.compact()
     }
+    val clear = {
+        following.follows = true
+        actions.usage.clear()
+    }
     var picks by rememberSaveable { mutableStateOf(false) }
     val offered = remember(talk) { Command.entries.filter(talk::takes) }
     val give = { command: Command, words: String ->
@@ -316,6 +331,7 @@ fun ConversationScreen(
             Command.Goal -> if (words.isEmpty()) goal = true else actions.goal.set(words, null)
             Command.Side -> actions.side()
             Command.Compact -> compact()
+            Command.Clear -> clear()
             Command.Context -> look()
             Command.Archived -> actions.find()
             Command.Hooks -> actions.hooks()
@@ -324,6 +340,18 @@ fun ConversationScreen(
         Unit
     }
     val giving = rememberGiving(field, offered, give)
+    val uncleared =
+        when (talk.usage.uncleared) {
+            Uncleared.Empty -> text(R.string.clear_empty)
+            Uncleared.Failed -> text(R.string.clear_failed)
+            null -> null
+        }
+    LaunchedEffect(uncleared) {
+        if (uncleared != null) {
+            giving.tell(uncleared)
+            actions.usage.unclearedRead()
+        }
+    }
     val send = {
         if (talk.pieces.isNotEmpty() || !giving.gives()) {
             following.follows = true
@@ -439,6 +467,7 @@ private fun Talk.takes(command: Command): Boolean {
         Command.Goal -> there && listed
         Command.Side -> side
         Command.Compact -> usage.compacts && !usage.compacting
+        Command.Clear -> clears
         Command.Context -> conversation?.about?.use != null
         else -> there
     }
@@ -672,6 +701,11 @@ private fun Foot(
                 ModelChip(talk.model, Modifier.weight(1f, fill = false)) { onPicks(true) }
                 UltracodeChip(talk.model, short = largeText) { onPicks(true) }
             }
+        }
+        val damage = talk.conversation?.about?.damage
+        if (damage != null) {
+            DamageCard(damage, talk.mending, there, actions.damage, Modifier.padding(top = 8.dp).widthIn(max = FOOT))
+            return@Column
         }
         Composer(
             field,

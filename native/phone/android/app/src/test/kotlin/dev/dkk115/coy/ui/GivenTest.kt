@@ -64,7 +64,7 @@ class GivenTest {
         val actions =
             TalkActions(
                 send = { done += "sent ${field.text}" },
-                usage = UsageActions(compact = { done += "compact" }),
+                usage = UsageActions(compact = { done += "compact" }, clear = { done += "clear" }),
                 goal = GoalActions(set = { words, _ -> done += "goal $words" }),
                 fresh = { done += "fresh" },
                 page = { done += "page $it" },
@@ -104,6 +104,19 @@ class GivenTest {
         write("/mcp")
         send()
         assertEquals(listOf("compact", "goal all tests pass", "fresh", "page mcp"), done)
+        assertEquals("", field.text.toString())
+    }
+
+    @Test
+    fun `the context is not emptied by a touch in the list, only by what is sent`() {
+        write("/cle")
+        rule.onNodeWithText("Clear the context", substring = true, useUnmergedTree = true).performClick()
+        settle()
+        assertEquals(emptyList<String>(), done)
+        assertEquals("/clear ", field.text.toString())
+        assertFalse("the list is closed", shows("Clear the context"))
+        send()
+        assertEquals(listOf("clear"), done)
         assertEquals("", field.text.toString())
     }
 

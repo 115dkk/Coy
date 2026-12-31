@@ -634,6 +634,7 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "cancelSide", Target::Method("thread/cancelSide")),
     (InventoryList::Actions, "checkForUpdate", Target::Method("update/checkForUpdate")),
     (InventoryList::Actions, "clear", Target::Method("thread/clear")),
+    (InventoryList::Actions, "contextClear", Target::Method("thread/contextClear")),
     (InventoryList::Actions, "compact", Target::Method("thread/compact/start")),
     (InventoryList::Actions, "completeOnboarding", Target::Method("config/completeOnboarding")),
     (InventoryList::Actions, "completeOAuthProviderLogin", Target::Method("account/completeOAuthProviderLogin")),

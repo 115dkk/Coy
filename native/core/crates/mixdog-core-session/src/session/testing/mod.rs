@@ -163,8 +163,11 @@ pub struct TestCompaction {
     /// What the host says of the thread's prompt cache for the header it is asked about.
     pub cache: Mutex<Option<CacheOf>>,
     pub renewals: Mutex<Vec<(ThreadId, Option<bool>)>>,
+    /// Runs each time the host hears that what it said of the cache may have changed.
+    pub settled: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    pub cleanup_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 /// What [`TestCompaction::cache`] says for a header.
@@ -197,6 +200,12 @@ pub fn offload_store(data: &std::path::Path, thread: &ThreadId) -> mixdog_core_r
 
 #[async_trait::async_trait]
 impl super::turn_ops::ManualCompaction for TestCompaction {
+    fn settled_cache(&self, _: &ThreadId) {
+        let settled = lock(&self.settled).clone();
+        if let Some(settled) = settled {
+            settled();
+        }
+    }
     async fn compact_for_heir(
         &self,
         _: &ThreadId,
@@ -234,8 +243,20 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
             None => Ok(lock(&self.result).clone()),
         }
     }
+    async fn finish_idle_rewrite(&self, _: &ThreadId, compacted: bool) {
+        let hold = lock(&self.cleanup_hold).take();
+        if let Some(hold) = hold {
+            lock(&self.calls).push(format!("cleaning {compacted}"));
+            self.idle_called.notify_waiters();
+            hold.notified().await;
+        }
+        lock(&self.calls).push("cleaned".into());
+    }
     async fn post_compact(&self, _: &ThreadId, trigger: &str) {
         lock(&self.calls).push(format!("post {trigger}"));
+    }
+    fn idle_rewrite(&self, _: &mixdog_store::schema::record::Header) -> bool {
+        lock(&self.gone).is_some()
     }
     fn idle_prep_at(&self, _: &ThreadId, _: &mixdog_store::schema::record::Header) -> Option<f64> {
         *lock(&self.idle_at)
@@ -911,6 +932,7 @@ impl ThreadStore for MemStore {
             })
             .collect();
         Ok(OpenedLog {
+            damage: None,
             header,
             control,
             history_rev: 0,

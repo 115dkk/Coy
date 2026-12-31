@@ -44,11 +44,12 @@ impl BusLifecycleHooks {
 #[async_trait]
 impl LifecycleHooks for BusLifecycleHooks {
     /// `dispatchSessionStart`: every runtime-built session is a `startup` (`sessionStartSource` of
-    /// the daemon's create reasons: `reservation`, `turn`, `goal`, ...); `model` is the route's.
-    async fn session_start(&self, thread: &ThreadId, header: &Header) -> Vec<String> {
+    /// the daemon's create reasons: `reservation`, `turn`, `goal`, ...), one whose context a person
+    /// cleared starts with `clear`; `model` is the route's.
+    async fn session_start(&self, thread: &ThreadId, header: &Header, source: &str) -> Vec<String> {
         let (cwd, common) = self.context(header);
         let model = header.get("model").and_then(Value::as_str).filter(|model| !model.is_empty());
-        self.bus.session_start(thread.as_str(), "startup", model, &cwd, &common).await
+        self.bus.session_start(thread.as_str(), source, model, &cwd, &common).await
     }
 
     async fn prompt_submit(&self, thread: &ThreadId, header: &Header, prompt: &Value) -> PromptVerdict {

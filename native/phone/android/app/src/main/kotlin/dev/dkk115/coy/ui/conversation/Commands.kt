@@ -2,6 +2,7 @@ package dev.dkk115.coy.ui.conversation
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -23,13 +24,14 @@ import kotlinx.coroutines.flow.drop
  * leads there.
  */
 internal enum class Command(val about: Int, val names: List<String>, val page: String? = null) {
-    New(R.string.new_task, listOf("new", "clear")),
+    New(R.string.new_task, listOf("new")),
     Model(R.string.command_model, listOf("model")),
     Effort(R.string.command_effort, listOf("effort")),
     Ultracode(R.string.command_ultracode, listOf("ultracode")),
     Goal(R.string.goal_set, listOf("goal")),
     Side(R.string.side_chat, listOf("btw", "side")),
     Compact(R.string.command_compact, listOf("compact")),
+    Clear(R.string.command_clear, listOf("clear")),
     Context(R.string.context_usage, listOf("context", "usage")),
     Archived(R.string.archived_tasks, listOf("archived", "archive")),
     Settings(R.string.command_settings, listOf("settings", "setting", "config"), ""),
@@ -45,6 +47,9 @@ internal enum class Command(val about: Int, val names: List<String>, val page: S
     ;
 
     val shown: String get() = "/${names.first()}"
+
+    /** It reaches far: from the list it is only written out, and sending it does it. */
+    val typed: Boolean get() = this == Clear
 }
 
 /** A text that is a command and no message. */
@@ -100,6 +105,11 @@ internal class Giving(val commands: Commands, private val typed: () -> Given?, p
         return true
     }
 
+    /** What came of a command that has gone, for as long as nothing else is typed. */
+    fun tell(words: String) {
+        refused = words
+    }
+
     fun read() {
         refused = null
     }
@@ -113,8 +123,14 @@ internal fun rememberGiving(field: TextFieldState?, offered: List<Command>, give
     val giving =
         remember(field, offered, first, resources) {
             val touched = { command: Command ->
-                field?.clearText()
-                gives(command, "")
+                if (command.typed) {
+                    // The space closes the list.
+                    field?.setTextAndPlaceCursorAtEnd("${command.shown} ")
+                } else {
+                    field?.clearText()
+                    gives(command, "")
+                }
+                Unit
             }
             Giving(Commands(offered, touched), { field?.let { commandIn(it.text) } }) { given ->
                 when {

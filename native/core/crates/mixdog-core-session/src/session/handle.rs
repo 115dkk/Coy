@@ -1137,7 +1137,10 @@ fn run_stop_reply(
 fn fresh_heir_state(header: &mut mixdog_store::schema::record::Header) {
     const COMPACTION_CONFIG: [&str; 9] =
         ["auto", "model", "summaryModel", "timeoutMs", "memoryTimeoutMs", "bufferTokens", "mainBufferTokens", "reservedTokens", "boundaryTokens"];
-    const NOT_CARRIED: [&str; 51] = [
+    const NOT_CARRIED: [&str; 56] = [
+        "contextEstimate",
+        mixdog_agent::compact::pressure::REWRITE_RATIO,
+        "contextRewrittenAt",
         "offloadInheriting",
         "offloadInheritingBoot",
         "bp3Cursor",
@@ -1189,6 +1192,8 @@ fn fresh_heir_state(header: &mut mixdog_store::schema::record::Header) {
         "task_id",
         "taskId",
         "pendingUndo",
+        "repairedAt",
+        "repairCutOrdinal",
     ];
     for key in NOT_CARRIED {
         header.shift_remove(key);
@@ -1599,10 +1604,23 @@ impl SessionHandle {
             "thread/resume" => self.dispatch_resume(req),
             "thread/read" => self.dispatch_read(req),
             "thread/clear" => self.dispatch_clear(req),
+            "thread/contextClear" => Box::pin(async move {
+                // A retry after reopening must not clear the messages that came after the first receipt.
+                if let Some(op) = req.op.clone() {
+                    let (store, thread, key) = (self.deps.store.clone(), self.id.clone(), op.as_str().to_owned());
+                    let stored = on_lane_wait(self.deps.lanes.io, &req.ctx.cancel, move |lane| store.thread_op(lane, &thread, &key)).await??;
+                    if let Some(stored) = stored {
+                        return stored_receipt(stored, &req, op);
+                    }
+                }
+                self.to_actor(req).await
+            }),
             "thread/rewind" => self.dispatch_rewind(req),
             "thread/undo/preview" => self.dispatch_undo_preview(req),
             "thread/undo" => self.dispatch_undo_execute(req),
             "thread/undo/abandon" => self.dispatch_undo_abandon(req),
+            // The person's own request: nothing in the core repairs a conversation by itself.
+            "thread/repair" if matches!(req.ctx.caller, Caller::Connection(_)) => self.dispatch_repair(),
             "thread/fork" => self.dispatch_fork(req),
             "turn/start" => self.dispatch_turn_start(req),
             "turn/takeover" => self.dispatch_takeover(req),
@@ -1673,6 +1691,15 @@ impl SessionHandle {
     #[inline(never)]
     fn dispatch_undo_abandon<'a>(&'a self, req: CoreRequest) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
         Box::pin(self.undo_abandon(req))
+    }
+
+    #[inline(never)]
+    fn dispatch_repair<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Reply, CoreError>> + Send + 'a>> {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            self.cell.ctl_tx.send(Ctl::Repair(tx)).await.map_err(|_| self.closing())?;
+            rx.await.map_err(|_| self.closing())?
+        })
     }
 
     #[inline(never)]

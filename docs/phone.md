@@ -84,7 +84,7 @@ Tap a message of your own to see what can be done with it. **Edit message** take
 
 ## Commands
 
-Write `/` in the message field, and a list shows the commands: `/compact` shortens the conversation, `/model` and `/effort` open the choice of the model, `/goal` sets a goal, `/new` begins a task, and others open a page of the PC's settings. They have the names of the desktop. Tap one to run it, or write it whole and send it. A mistyped command stays in the field, and a line says that Coy does not know it: the agent never gets it as a message. The commands of your plugins stand in the same list. They go to the agent, with what you write behind them.
+Write `/` in the message field, and a list shows the commands: `/compact` shortens the conversation, `/model` and `/effort` open the choice of the model, `/goal` sets a goal, `/new` begins a task, `/clear` empties the model's context, and others open a page of the PC's settings. They have the names of the desktop. Tap one to run it, or write it whole and send it. `/clear` runs only when it is sent: a tap writes it into the field. What was said stays, a line shows where the context was cleared, and your next message names the conversation anew unless you had named it. A mistyped command stays in the field, and a line says that Coy does not know it: the agent never gets it as a message. The commands of your plugins stand in the same list. They go to the agent, with what you write behind them.
 
 `$` lists the skills and `@` the files of the project. A command or skill that Coy knows has its own colour in the field, and a skill keeps it in the message that you sent.
 
@@ -146,7 +146,7 @@ The ring at the top of a conversation shows how full the model's context is. Tap
 
 You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
-The same place says how long the provider still holds the conversation in its prompt cache, and what your next message does once the cache is gone. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
+The same place says how long the provider still holds the conversation in its prompt cache, what Coy does before the cache ends, and what your next message does once it is gone. A button stops what comes next. In the settings you choose whether Coy refreshes the cache, compacts the conversation or has the model tidy its context, also for a cache that is not refreshed any more. After a compaction the size of the context is an estimate until the next answer, and the first part of the request, with the tools and the instructions, stays in the cache for a while. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
 
 ## If a phone is lost
 

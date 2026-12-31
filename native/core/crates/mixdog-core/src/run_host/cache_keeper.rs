@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use async_trait::async_trait;
 use mixdog_agent::env::Clock;
 use mixdog_agent::response::ModelResponse;
+use mixdog_ai::cache_keep::choose::last_choice;
 use mixdog_ai::cache_keep::settings::auto_compact;
 use mixdog_ai::cache_keep::{
     Before, Choice, Entry, Facts, GoneWhy, Lifetime, Moment, PromptCache, Proof, Rule, State, Status, Stopped, acts_at, choose, entry_status, most_refreshes,
@@ -34,6 +35,7 @@ use mixdog_store::schema::record::Header;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+mod front;
 mod hold;
 
 use super::compose_parts::LateDirectory;
@@ -59,6 +61,10 @@ pub struct CacheKeeper {
     changes: mpsc::UnboundedSender<ThreadId>,
     /// What clients were last told of each thread.
     told: Mutex<HashMap<String, CacheStatus>>,
+    front_ends: Arc<Mutex<HashMap<String, i64>>>,
+    /// The quarter gate requires the transcript. Only the answer, keyed by the send, stays in memory.
+    removable: Mutex<HashMap<String, (i64, bool)>>,
+    cannot_compact: Mutex<HashMap<String, i64>>,
 }
 
 /// What a conversation's last answered request was, as its next one is compared with it.
@@ -73,13 +79,16 @@ struct Sent {
     /// The history was rewritten since.
     rewritten: bool,
     context_tokens: u64,
+    front: Option<front::Front>,
+    attempted: bool,
+    unkept: bool,
 }
 
 impl Sent {
     fn json(&self) -> Value {
         json!({
             "at": self.at, "provider": self.provider, "model": self.model, "account": self.account,
-            "kept": self.kept, "rewritten": self.rewritten, "contextTokens": self.context_tokens,
+            "kept": self.kept, "rewritten": self.rewritten, "contextTokens": self.context_tokens, "front":self.front, "attempted":self.attempted, "unkept":self.unkept,
         })
     }
 
@@ -92,6 +101,9 @@ impl Sent {
             model: text("model"),
             account: text("account"),
             kept: flag("kept"),
+            front: value.get("front").and_then(|v| serde_json::from_value(v.clone()).ok()),
+            attempted: flag("attempted"),
+            unkept: flag("unkept"),
             rewritten: flag("rewritten"),
             context_tokens: value.get("contextTokens").and_then(Value::as_u64).unwrap_or(0),
         })
@@ -142,7 +154,14 @@ impl CacheKeeper {
     /// The keeper over the process's warmer, whose rule it becomes. Sending the status starts with the runtime.
     pub fn new(parts: KeeperParts) -> Arc<Self> {
         let (changes, mut heard) = mpsc::unbounded_channel::<ThreadId>();
-        let keeper = Arc::new(Self { parts, changes, told: Mutex::default() });
+        let keeper = Arc::new(Self {
+            parts,
+            changes,
+            told: Mutex::default(),
+            front_ends: Default::default(),
+            removable: Default::default(),
+            cannot_compact: Default::default(),
+        });
         let weak = Arc::downgrade(&keeper);
         drop(mixdog_rt::spawn("cache-status", mixdog_rt::TaskClass::Work, async move {
             while let Some(thread) = heard.recv().await {
@@ -176,17 +195,53 @@ impl CacheKeeper {
         let _ = self.changes.send(thread.clone());
     }
 
-    async fn send_status(&self, thread: &ThreadId) {
-        // A thread nobody has loaded shows nothing; its load reads the status with its context figures.
-        let handle = self.parts.directory.directory().and_then(|directory| directory.handle(thread));
-        let Some(handle) = handle else {
-            self.told().remove(thread.as_str());
+    fn expire_front(&self, thread: &ThreadId, at: i64) {
+        let ends = self.front_ends.clone();
+        if ends.lock().unwrap_or_else(PoisonError::into_inner).insert(thread.as_str().to_owned(), at) == Some(at) {
             return;
+        }
+        let thread = thread.clone();
+        let changed = self.changes.clone();
+        let delay = std::time::Duration::from_millis(at.saturating_sub(self.now()).max(0) as u64);
+
+        drop(mixdog_rt::spawn("cache-front-end", mixdog_rt::TaskClass::Work, async move {
+            mixdog_rt::time::sleep_unrefed(delay).await;
+            let mut ends = ends.lock().unwrap_or_else(PoisonError::into_inner);
+            if ends.get(thread.as_str()) == Some(&at) {
+                ends.remove(thread.as_str());
+                let _ = changed.send(thread);
+            }
+        }));
+    }
+
+    async fn send_status(&self, thread: &ThreadId) {
+        let Some(directory) = self.directory() else { return };
+        let handle = match directory.handle(thread) {
+            Some(handle) => handle,
+            None => {
+                self.told().remove(thread.as_str());
+                // A restart loses actor timers. Open only a living head with an actual rewrite to schedule.
+                let settings = self.settings();
+                if last_choice(&settings, Stopped::Most).is_none() {
+                    return;
+                }
+                if !self.sent(thread.as_str()).is_some_and(|s| s.kept && !s.attempted && !s.rewritten && s.context_tokens >= WORTH_TOKENS) {
+                    return;
+                }
+                let Some(header) = directory.stored_header(thread).await else { return };
+                if self.idle_action(thread, &header).is_none() {
+                    return;
+                }
+                let ctx = mixdog_core_api::call::CallContext::internal("cache-end");
+                let Ok(handle) = directory.open_handle(thread, &ctx).await else { return };
+                handle
+            }
         };
         let header = handle.live_header().header();
         if !is_kept(&header) {
             return;
         }
+        self.check_removable(thread, &header).await;
         let status = self.shown(thread, &header);
         if self.told().get(thread.as_str()) == Some(&status) {
             return;
@@ -246,7 +301,11 @@ impl CacheKeeper {
     pub fn shown(&self, thread: &ThreadId, header: &Header) -> CacheStatus {
         let status = self.status(thread, header);
         let refreshed = Some(self.parts.touches.refreshed(thread.as_str())).filter(|count| *count > 0);
-        CacheStatus { keep: self.keep(thread, header, &status), refreshed, ..wire(&status) }
+        let front = self.front(thread, header, &status);
+        if let Some(front) = &front {
+            self.expire_front(thread, front.expires_at);
+        }
+        CacheStatus { keep: self.keep(thread, header, &status), refreshed, front, ..wire(&status) }
     }
 
     /// [`Self::shown`] for a caller that sends it to the thread's clients itself; `None` for a conversation this is not told of.
@@ -259,68 +318,6 @@ impl CacheKeeper {
         Some(status)
     }
 
-    fn keep(&self, thread: &ThreadId, header: &Header, status: &Status) -> Option<CacheKeep> {
-        if matches!(status.state, State::None | State::Gone(_)) && status.state != State::Gone(GoneWhy::Expired) {
-            return None;
-        }
-        let agent = self.parts.config.agent();
-        let rule = PromptCache::rule(&agent);
-        if rule == Rule::Off || self.rests(thread) {
-            return Some(self.stopped_keep(thread, rule, auto_compact(&agent)));
-        }
-        let settings = match rule {
-            Rule::Share(settings) => settings.applied(auto_compact(&agent)),
-            // Upstream's rule has no moment and no count to tell.
-            Rule::Learned | Rule::Off => return None,
-        };
-        // Written already, and held until somebody comes back after the end: nothing more is done.
-        if settings.before == Before::Summary && self.parts.store.summary_prep(thread).holds() {
-            return Some(CacheKeep { acts_at: None, action: CacheKeepAction::Summary, held: None, done: 0, most: 0, stopped: None });
-        }
-        // A summary is the session's own timer's: a route without a refresh has one all the same.
-        if settings.before == Before::Summary
-            && let Some(at) = self.summary_at(thread, header)
-        {
-            return Some(CacheKeep { acts_at: Some(at as i64), action: CacheKeepAction::Summary, held: Some(false), done: 0, most: 0, stopped: None });
-        }
-        let keeping = self.parts.warmer.keeping(thread.as_str())?;
-        Some(CacheKeep {
-            acts_at: keeping.acts_at.map(|at| at as i64),
-            action: if keeping.summary { CacheKeepAction::Summary } else { CacheKeepAction::Refresh },
-            done: keeping.done,
-            most: keeping.most,
-            stopped: keeping.stopped.map(stopped),
-            held: keeping.acts_at.map(|_| false),
-        })
-    }
-
-    /// When the session of `thread` writes the summary somebody chose for the end of its entry; `None` where the entry is
-    /// refreshed instead, or nothing is known of its end.
-    pub fn summary_at(&self, thread: &ThreadId, header: &Header) -> Option<f64> {
-        let agent = self.parts.config.agent();
-        let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
-        let settings = settings.applied(auto_compact(&agent));
-        if settings.before != Before::Summary || !is_kept(header) || self.rests(thread) {
-            return None;
-        }
-        let status = self.status(thread, header);
-        let (touched_at, ttl_ms) = (status.touched_at? as f64, status.ttl_ms.filter(|_| status.state == State::Live)? as f64);
-        let at = acts_at(&settings, touched_at, ttl_ms, None);
-        let moment = Moment {
-            now: at.max(self.now() as f64),
-            touched_at,
-            ttl_ms,
-            latency_ms: None,
-            context_tokens: self.sent(thread.as_str())?.context_tokens as f64,
-            done: 0,
-            most: 0,
-            refreshes: false,
-            refused: false,
-            auto_compact: true,
-        };
-        (choose(&settings, &moment) == Choice::Summary).then_some(at)
-    }
-
     /// `thread`'s main loop had `side` answered.
     fn answered(&self, thread: &ThreadId, provider_name: &str, side: &SideMaterial, sent_at: u64, reply: &ModelResponse) {
         // The names the session goes by, not the wire's: the next request is compared with the header.
@@ -328,20 +325,29 @@ impl CacheKeeper {
         let own = |key: &str, or: &str| header.as_deref().map(|header| text_of(header, key)).filter(|text| !text.is_empty()).unwrap_or(or).to_owned();
         let usage = &reply.usage;
         let excludes = mixdog_ai::registry::accounted::adapter_input_excludes_cache(&*side.provider);
+        let at = i64::try_from(sent_at).unwrap_or(i64::MAX);
+        let context_tokens = usage.input_tokens + if excludes { usage.cache_read_tokens + usage.cache_write_tokens } else { 0 };
         let sent = Sent {
-            at: i64::try_from(sent_at).unwrap_or(i64::MAX),
+            at,
+            attempted: false,
+            unkept: side.provider.cache_warm().is_none(),
+            front: front::measure(side, reply, header.as_deref(), at, context_tokens),
             provider: canonical_route_provider(&own("provider", provider_name)),
             model: own("model", &side.request.model),
             account: reply.account_routing.as_ref().map(|routing| routing.account_id.clone()).unwrap_or_default(),
             kept: header.as_deref().is_some_and(is_kept),
             rewritten: false,
-            context_tokens: usage.input_tokens + if excludes { usage.cache_read_tokens + usage.cache_write_tokens } else { 0 },
+            context_tokens,
         };
+        self.removable.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
+        self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
         self.parts.touches.record_entry(thread.as_str(), Some(sent.json()));
     }
 
     /// `thread`'s history was rewritten: nothing it sent is read again.
     fn rewritten(&self, thread: &ThreadId) {
+        self.removable.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
+        self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
         if let Some(sent) = self.sent(thread.as_str()) {
             self.parts.touches.record_entry(thread.as_str(), Some(Sent { rewritten: true, ..sent }.json()));
         }
@@ -365,8 +371,17 @@ impl CacheKeeper {
         if let Some(why) = status.gone_why {
             out["goneWhy"] = json!(why);
         }
+        if let Some(front) = status.front {
+            out["front"] = json!({"tokens":front.tokens,"expiresAt":time(front.expires_at)});
+        }
         if let Some(keep) = status.keep {
             out["keep"] = json!({ "action": keep.action, "at": keep.acts_at.map(time), "done": keep.done, "most": keep.most, "stopped": keep.stopped });
+            if let Some(edits) = keep.edits {
+                out["keep"]["edits"] = json!(edits);
+            }
+            if let Some(stop) = keep.can_stop {
+                out["keep"]["canStop"] = json!(stop);
+            }
             if let Some(held) = keep.held {
                 out["keep"]["held"] = json!(held);
             }
@@ -386,8 +401,6 @@ struct Return {
     state: State,
     /// The idle rule's window has passed since the last use, for an entry whose lifetime nobody names.
     rested: bool,
-    /// A summary written for the end of the entry is held.
-    held: bool,
     /// The size of the context at the last send, when it is on record.
     context_tokens: Option<u64>,
 }
@@ -405,8 +418,7 @@ fn lost(state: State, rested: bool) -> bool {
 
 /// What happens before the turn. In doubt the conversation stays whole.
 fn before(back: &Return) -> Gone {
-    // A summary somebody chose for the end takes the history's place once the end came, whatever else is chosen.
-    let summarises = back.settings.when_gone == mixdog_ai::cache_keep::WhenGone::Summarise || (back.held && back.settings.before == Before::Summary);
+    let summarises = back.settings.when_gone == mixdog_ai::cache_keep::WhenGone::Summarise;
     let gone = lost(back.state, back.rested);
     let worth = back.context_tokens.is_none_or(|tokens| tokens >= WORTH_TOKENS);
     if summarises && back.auto_compact && gone && worth { Gone::Summarise } else { Gone::Leave }
@@ -423,7 +435,6 @@ impl WhenGone for CacheKeeper {
             auto_compact: auto_compact(&self.parts.config.agent()),
             state: status.state,
             rested: self.rested(&header, status.touched_at),
-            held: self.parts.store.summary_prep(thread).holds(),
             // A provider that reports no usage leaves the size open.
             context_tokens: Some(self.last_size(thread)).filter(|tokens| *tokens > 0),
         })
@@ -452,7 +463,8 @@ fn broken(sent: &Sent, header: &Header) -> Option<GoneWhy> {
     if !pinned.is_empty() && !sent.account.is_empty() && pinned != sent.account {
         return Some(GoneWhy::Account);
     }
-    sent.rewritten.then_some(GoneWhy::Rewritten)
+    let rewritten = header.get("contextRewrittenAt").and_then(Value::as_i64).is_some_and(|at| at >= sent.at);
+    (sent.rewritten || rewritten).then_some(GoneWhy::Rewritten)
 }
 
 fn wire(status: &Status) -> CacheStatus {
@@ -485,6 +497,7 @@ fn wire(status: &Status) -> CacheStatus {
         gone_why,
         keep: None,
         refreshed: None,
+        front: None,
     }
 }
 
@@ -511,10 +524,16 @@ impl KeepPolicy for Keeps {
     fn terms(&self, request: &dyn WarmRequest) -> Option<Terms> {
         let keeper = self.0.upgrade()?;
         let agent = keeper.parts.config.agent();
-        let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
+        let Rule::Share(mut settings) = PromptCache::rule(&agent) else { return None };
         let id = request.session_id();
-        let kept = request.owner_session_id().is_none() && keeper.sent(id).is_some_and(|sent| sent.kept);
-        kept.then(|| Terms { settings, auto_compact: auto_compact(&agent) })
+        let sent = keeper.sent(id)?;
+        if request.owner_session_id().is_some() || !sent.kept {
+            return None;
+        }
+        if !keeper.eligible(id, sent.at, settings.before) {
+            settings.before = Before::Refresh;
+        }
+        Some(Terms { settings, auto_compact: auto_compact(&agent) })
     }
 
     fn keeps(&self) -> bool {
@@ -526,8 +545,14 @@ impl KeepPolicy for Keeps {
         most_refreshes(&prices, ttl_ms)
     }
 
-    fn summary_held(&self, session_id: &str) -> bool {
-        self.0.upgrade().is_some_and(|keeper| keeper.parts.store.summary_prep(&ThreadId::from(session_id)).holds())
+    fn refreshed(&self, id: &str, at: f64) {
+        if let Some(keeper) = self.0.upgrade() {
+            keeper.touch_front(&ThreadId::from(id), at as i64);
+        }
+    }
+
+    fn attempted(&self, id: &str) -> bool {
+        self.0.upgrade().and_then(|keeper| keeper.sent(id)).is_some_and(|sent| sent.attempted)
     }
 
     fn changed(&self, session_id: &str) {
@@ -538,7 +563,11 @@ impl KeepPolicy for Keeps {
 
     fn settings_changed(&self) {
         let Some(keeper) = self.0.upgrade() else { return };
-        let told: Vec<String> = keeper.told().keys().cloned().collect();
+        let mut told: std::collections::HashSet<String> = keeper.told().keys().cloned().collect();
+        let settings = keeper.settings();
+        if last_choice(&settings, Stopped::Most).is_some() {
+            told.extend(keeper.parts.touches.entry_ids());
+        }
         told.into_iter().for_each(|id| keeper.changed(&ThreadId::from(id)));
     }
 }
@@ -587,9 +616,34 @@ impl SendWarmth for KeptSends {
         self.inner.rested(thread, stored);
     }
     fn touched_at(&self, thread: &ThreadId, provider_name: &str, model: &str, account_id: &str) -> Option<u64> {
-        self.inner.touched_at(thread, provider_name, model, account_id)
+        self.inner.touched_at(thread, provider_name, model, account_id).or_else(|| {
+            // A stopped chain still has its last refreshed lifetime, also after the actor claimed it.
+            let sent = self.keeper.sent(thread.as_str())?;
+            if sent.rewritten || sent.model != model || sent.provider != canonical_route_provider(provider_name) || sent.account != account_id {
+                return None;
+            }
+            self.keeper
+                .parts
+                .touches
+                .get(thread.as_str())
+                .filter(|t| t.touch_at >= sent.at as f64 && t.account_id.as_deref().unwrap_or_default() == account_id)
+                .map(|t| t.touch_at as u64)
+        })
+    }
+    fn fork_time(&self) -> u64 {
+        self.keeper.now().max(0) as u64
+    }
+    fn forked_write(&self, thread: &ThreadId, provider_name: &str, model: &str, account_id: &str, at: u64) {
+        if self
+            .keeper
+            .sent(thread.as_str())
+            .is_some_and(|sent| sent.model == model && sent.account == account_id && sent.provider == canonical_route_provider(provider_name))
+        {
+            self.keeper.touch_front(thread, at as i64);
+        }
     }
     fn forked_read(&self, thread: &ThreadId, provider_name: &str, model: &str, account_id: &str, at: u64) {
+        self.forked_write(thread, provider_name, model, account_id, at);
         self.inner.forked_read(thread, provider_name, model, account_id, at);
     }
 }
@@ -613,6 +667,7 @@ impl CacheInStatus {
             (None, None) => None,
         };
         if let Some(header) = stored.filter(is_kept) {
+            self.keeper.check_removable(thread, &header).await;
             status.insert("cache".into(), json!(self.keeper.shown(thread, &header)));
         }
         Value::Object(status)

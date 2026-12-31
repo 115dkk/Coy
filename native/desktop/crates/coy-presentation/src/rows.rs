@@ -269,6 +269,13 @@ pub enum Row {
         meta: RowMeta,
         summary: Option<String>,
         status: Option<CompactionStatus>,
+        tokens_before: Option<u64>,
+        tokens_after: Option<u64>,
+    },
+    /// The person cleared the context. Earlier messages stay in the transcript.
+    ContextCleared {
+        meta: RowMeta,
+        tokens_before: u64,
     },
     /// The head took out of its own context what it no longer needs, or looked whether it could.
     ContextEdit {
@@ -348,6 +355,7 @@ impl Row {
             | Self::AgentMessage { meta, .. }
             | Self::Reasoning { meta, .. }
             | Self::ContextCompaction { meta, .. }
+            | Self::ContextCleared { meta, .. }
             | Self::ContextEdit { meta, .. }
             | Self::ToolCall { meta, .. }
             | Self::TurnEnd { meta, .. }
@@ -378,9 +386,10 @@ impl Row {
             }
             ThreadItem::AgentMessage { meta, text, .. } => Self::AgentMessage { meta: common(meta), text: inline(text).unwrap_or_default() },
             ThreadItem::Reasoning { meta, summary, content, .. } => Self::Reasoning { meta: common(meta), summary, content },
-            ThreadItem::ContextCompaction { meta, summary, status, .. } => {
-                Self::ContextCompaction { meta: common(meta), summary: summary.and_then(inline), status }
+            ThreadItem::ContextCompaction { meta, summary, status, tokens_before, tokens_after, .. } => {
+                Self::ContextCompaction { meta: common(meta), summary: summary.and_then(inline), status, tokens_before, tokens_after }
             }
+            ThreadItem::ContextCleared { meta, tokens_before, .. } => Self::ContextCleared { meta: common(meta), tokens_before },
             ThreadItem::ContextEdit { meta, state, tokens_before, tokens_after, entries, .. } => {
                 let edit = ContextEdit::read(state, (tokens_before, tokens_after), entries, meta.detail.as_deref(), meta.at);
                 Self::ContextEdit { meta: common(meta), edit: Box::new(edit) }

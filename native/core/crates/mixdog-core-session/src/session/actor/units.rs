@@ -612,8 +612,14 @@ impl SessionActor {
     }
 
     fn set_view(&mut self, view: SessionView) -> Arc<SessionView> {
+        let busy = |view: &SessionView| view.state.runtime.as_ref().is_some_and(|runtime| runtime.busy);
+        let settled = busy(&self.cell.view.load()) && !busy(&view);
         let view = Arc::new(view);
         self.cell.view.store(view.clone());
+        // What is due before the cache ends is another thing once nobody works, and this view is what says so.
+        if settled {
+            self.deps.compaction.settled_cache(&self.id);
+        }
         self.cell.view_behind.store(false, SeqCst);
         self.deferred_frames = 0;
         self.view_built_ms = self.deps.clock.now_ms();

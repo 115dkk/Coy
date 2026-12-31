@@ -2,6 +2,7 @@ package dev.dkk115.coy.words
 
 import android.content.res.Resources
 import dev.dkk115.coy.model.Cache
+import dev.dkk115.coy.model.changesIn
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -64,14 +65,42 @@ class CacheWordsTest {
     fun `it says what is done before the end, and why nothing is`() {
         fun below(keeps: Cache.Keeps) = said(live(600_000, keeps)).second
         assertEquals("Coy refreshes it at 14:41.", below(Cache.Keeps.Refresh(now + 9 * minute)))
-        assertEquals("Coy writes a summary at 14:41.", below(Cache.Keeps.Summary(now + 9 * minute)))
+        assertEquals("Coy compacts the conversation at 14:41.", below(Cache.Keeps.Compact(now + 9 * minute)))
+        assertEquals("The model tidies its context at 14:41.", below(Cache.Keeps.Tidy(now + 9 * minute)))
         assertEquals("Coy is refreshing it.", below(Cache.Keeps.Refresh(now)))
-        assertEquals("Coy is writing a summary.", below(Cache.Keeps.Summary(now - 5)))
+        assertEquals("Coy is compacting the conversation.", below(Cache.Keeps.Compact(now - 5)))
+        assertEquals("The model is tidying its context.", below(Cache.Keeps.Tidy(now)))
         assertEquals("A summary is ready.", below(Cache.Keeps.Ready))
         assertEquals("the person knows", "", below(Cache.Keeps.Stopped(Cache.Stop.Off)))
         assertEquals("Another one would cost more than it saves.", below(Cache.Keeps.Stopped(Cache.Stop.Most)))
         val others = (Cache.Stop.entries - Cache.Stop.Off).map { below(Cache.Keeps.Stopped(it)) }
         assertTrue("$others", others.all { it.isNotEmpty() } && others.distinct().size == others.size)
+    }
+
+    @Test
+    fun `what is due after the refreshes were stopped stands behind why they were`() {
+        val due = live(600_000, Cache.Keeps.Tidy(now + 9 * minute))
+        val stopped = "The refreshes are stopped. Your next message starts them again."
+        assertEquals("$stopped The model tidies its context at 14:41.", said(due.copy(stopped = Cache.Stop.Off, held = true)).second)
+        assertEquals("the person knows", "The model tidies its context at 14:41.", said(due.copy(stopped = Cache.Stop.Off)).second)
+        val provider = said(due.copy(stopped = Cache.Stop.Provider)).second
+        assertEquals("This provider's cache cannot be refreshed. The model tidies its context at 14:41.", provider)
+        fun held(work: Cache.Work) = said(live(600_000, Cache.Keeps.Held(work))).second
+        assertEquals(stopped, held(Cache.Work.Refresh))
+        assertEquals("The compaction is cancelled. Your next message schedules it again.", held(Cache.Work.Compact))
+        assertEquals("컨텍스트 정리가 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.", said(live(600_000, Cache.Keeps.Held(Cache.Work.Tidy)), "ko-rKR").second)
+    }
+
+    @Test
+    fun `what a change of the context leaves in the cache is told until it ends`() {
+        val cache = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = Cache.Front("11.8k", now + 9 * minute))
+        val left = { language: String, at: Long -> words(language).cacheSaid(cache, at).left.map { it.replace('\u00a0', ' ') } }
+        assertEquals(listOf("Cache left: about 11.8k", "until 14:41"), left("en-rUS", now))
+        assertEquals("잔여 캐시: 약 11.8k", left("ko-rKR", now).first())
+        assertEquals("gone" to "The context was changed since the last answer. Your next message sends it as it is now.", said(cache))
+        assertEquals(9 * minute, changesIn(cache, now))
+        assertEquals(emptyList<String>(), left("en-rUS", now + 9 * minute))
+        assertNull("the conversation has a line of its own about it", words("en-rUS").cacheGone(cache, now))
     }
 
     @Test

@@ -1,6 +1,6 @@
 //! A conversation's prompt cache (ADR 0026). The core names moments, not durations: a client can keep counting while disconnected.
 
-pub use mixdog_app_protocol::v2::cache::{CacheGoneWhy, CacheKeepStopped, CacheStatus, PromptCacheSettings};
+pub use mixdog_app_protocol::v2::cache::{CacheFront, CacheGoneWhy, CacheKeepStopped, CacheStatus, PromptCacheSettings};
 use mixdog_app_protocol::v2::cache::{CacheKeepAction, CacheProof, CacheState, CacheWhenGone};
 
 /// Below this many tokens the conversation goes out as it is (`cache_keep::choose::WORTH_TOKENS`).
@@ -13,10 +13,13 @@ pub struct Cache {
     pub ends_at: Option<i64>,
     pub about: bool,
     pub gone: Option<CacheGoneWhy>,
+    pub front: Option<CacheFront>,
     pub open: bool,
     pub keeps: Option<Keeps>,
-    /// The core can stop it for one conversation: an older one cannot.
-    stops: bool,
+    /// Renewal may have stopped even though a rewrite is due.
+    pub stopped: Option<CacheKeepStopped>,
+    pub held: bool,
+    can_stop: bool,
     /// How often Coy has refreshed it in this conversation.
     pub refreshed: u32,
 }
@@ -35,23 +38,47 @@ pub enum Keeps {
     Refresh {
         at: i64,
     },
+    /// Compaction. Older cores write a summary for later at this time.
     Summary {
         at: i64,
     },
+    HeadEdits {
+        at: i64,
+    },
+    /// An older core holds a prepared summary.
     Ready,
-    /// The person has stopped it for this conversation. `summary`: what was to come was a summary.
+    /// The person has stopped it for this conversation. `resumes`: what comes again once it is taken up.
     Held {
-        summary: bool,
+        resumes: Work,
     },
     Stopped(CacheKeepStopped),
+}
+
+/// What Coy does with an entry before its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Refresh,
+    Compact,
+    /// The model takes out of its context what it needs no longer.
+    Tidy,
 }
 
 impl Keeps {
     /// When a scheduled action is due the core may still be doing it.
     pub fn at(self) -> Option<i64> {
         match self {
-            Self::Refresh { at } | Self::Summary { at } => Some(at),
+            Self::Refresh { at } | Self::Summary { at } | Self::HeadEdits { at } => Some(at),
             Self::Ready | Self::Held { .. } | Self::Stopped(_) => None,
+        }
+    }
+
+    /// What this is about: what is due, or what was stopped.
+    pub fn work(self) -> Work {
+        match self {
+            Self::Summary { .. } => Work::Compact,
+            Self::HeadEdits { .. } => Work::Tidy,
+            Self::Held { resumes } => resumes,
+            Self::Refresh { .. } | Self::Ready | Self::Stopped(_) => Work::Refresh,
         }
     }
 }
@@ -83,37 +110,54 @@ impl Cache {
 
     /// For a phone that counts down on its own clock. Hide this once `ends_at` has passed.
     pub fn renewal(self) -> Option<KeepAct> {
-        if self.gone.is_some() || self.open || !self.stops {
+        if self.gone.is_some() || self.open {
             return None;
         }
-        match self.keeps? {
-            Keeps::Refresh { .. } | Keeps::Summary { .. } => Some(KeepAct::Stop),
-            Keeps::Held { .. } => Some(KeepAct::Resume),
-            Keeps::Ready | Keeps::Stopped(_) => None,
-        }
+        if self.can_stop { Some(KeepAct::Stop) } else { self.held.then_some(KeepAct::Resume) }
     }
 
     pub fn of(status: &CacheStatus) -> Self {
         let gone = (status.state == CacheState::Gone).then(|| status.gone_why.unwrap_or(CacheGoneWhy::Expired));
         let open = gone.is_none() && (status.state != CacheState::Live || status.expires_at.is_none());
-        let keeps = status.keep.as_ref().and_then(|keep| match (keep.stopped, keep.action, keep.acts_at) {
-            _ if keep.held == Some(true) => Some(Keeps::Held { summary: keep.action == CacheKeepAction::Summary }),
-            (Some(why), _, _) => Some(Keeps::Stopped(why)),
-            (_, CacheKeepAction::Refresh, at) => at.map(|at| Keeps::Refresh { at }),
-            (_, CacheKeepAction::Summary, Some(at)) => Some(Keeps::Summary { at }),
-            (_, CacheKeepAction::Summary, None) => Some(Keeps::Ready),
+        let keep = status.keep.as_ref();
+        let held = keep.is_some_and(|keep| keep.held == Some(true));
+        let stopped = keep.and_then(|keep| keep.stopped);
+        let keeps = keep.and_then(|keep| match keep.acts_at {
+            Some(at) if keep.edits == Some(true) => Some(Keeps::HeadEdits { at }),
+            Some(at) if keep.action == CacheKeepAction::Summary => Some(Keeps::Summary { at }),
+            Some(at) => Some(Keeps::Refresh { at }),
+            None if held => Some(Keeps::Held {
+                resumes: match keep.action {
+                    CacheKeepAction::Refresh => Work::Refresh,
+                    CacheKeepAction::Summary if keep.edits == Some(true) => Work::Tidy,
+                    CacheKeepAction::Summary => Work::Compact,
+                },
+            }),
+            None if stopped.is_some() => stopped.map(Keeps::Stopped),
+            None if keep.action == CacheKeepAction::Summary => Some(Keeps::Ready),
+            None => None,
         });
+        // Before canStop, a scheduled action with held: false meant the core could stop it.
+        let can_stop = keep.is_some_and(|keep| keep.can_stop.unwrap_or(keep.held == Some(false) && keep.acts_at.is_some()));
         // A core that keeps no count of its own knows those since the last message.
         let refreshed = status.refreshed.unwrap_or(0).max(status.keep.as_ref().map_or(0, |keep| keep.done));
         Self {
             ends_at: status.expires_at,
             about: status.proof == CacheProof::Declared,
             gone,
+            front: status.front,
             open,
             keeps,
-            stops: status.keep.as_ref().is_some_and(|keep| keep.held.is_some()),
+            stopped,
+            held,
+            can_stop,
             refreshed,
         }
+    }
+
+    /// The cached tools and system prompt can outlive the conversation's entry.
+    pub fn front_at(self, now: i64) -> Option<CacheFront> {
+        self.front.filter(|front| front.expires_at > now)
     }
 
     pub fn stand(self, now: i64) -> Stand {
@@ -154,7 +198,10 @@ pub fn shown_ms(left_ms: i64) -> i64 {
 /// In how many milliseconds the line says something else; `None` when time alone changes nothing any more.
 pub fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
     let cache = Cache::of(cache);
-    let Stand::Live { left_ms: left, .. } = cache.stand(now) else { return None };
+    let left = match cache.stand(now) {
+        Stand::Live { left_ms, .. } => left_ms,
+        _ => cache.front_at(now)?.expires_at.saturating_sub(now),
+    };
     let step = if left <= SECONDS {
         (left - 1) % 1_000 + 1
     } else if left < SECONDS + 60_000 {
@@ -171,6 +218,42 @@ pub fn changes_in(cache: &CacheStatus, now: i64) -> Option<u64> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn after_stopping_renewal_the_announced_work_can_be_stopped_too() {
+        let view = |keep| Cache::of(&serde_json::from_value(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep})).unwrap());
+        let mut keep = json!({"action":"summary","actsAt":80,"canStop":true,"stopped":"off","held":true,"done":1,"most":19});
+        let scheduled = view(keep.clone());
+        assert_eq!(scheduled.keeps.and_then(Keeps::at), Some(80));
+        assert_eq!(scheduled.act(70), Some(KeepAct::Stop));
+        keep["actsAt"] = json!(null);
+        keep["canStop"] = json!(false);
+        assert_eq!(view(keep.clone()).keeps, Some(Keeps::Held { resumes: Work::Compact }));
+        assert_eq!(view(keep.clone()).act(70), Some(KeepAct::Resume));
+        keep["edits"] = json!(true);
+        assert_eq!(view(keep).keeps.map(Keeps::work), Some(Work::Tidy));
+        let quota = json!({"action":"summary","edits":true,"actsAt":80,"canStop":true,"stopped":"quota","done":1,"most":19});
+        let tidy = view(quota);
+        assert_eq!((tidy.keeps, tidy.stopped, tidy.held), (Some(Keeps::HeadEdits { at: 80 }), Some(CacheKeepStopped::Quota), false));
+        assert_eq!(tidy.act(70), Some(KeepAct::Stop));
+        assert!(scheduled.held);
+        assert_eq!(scheduled.keeps, Some(Keeps::Summary { at: 80 }));
+        let busy = json!({"action":"refresh","actsAt":80,"canStop":false,"held":false,"done":1,"most":19});
+        assert_eq!(view(busy).act(70), None);
+    }
+
+    #[test]
+    fn a_rewritten_context_counts_down_only_the_front() {
+        let status = serde_json::from_value(json!({"state":"gone","goneWhy":"rewritten","proof":"usage","front":{"tokens":3500,"expiresAt":5150}})).unwrap();
+        assert_eq!(changes_in(&status, 4000), Some(150));
+        assert_eq!(changes_in(&status, 5150), None);
+        let cache = Cache::of(&status);
+        assert_eq!(cache.front_at(4000).map(|front| front.tokens), Some(3500));
+        assert_eq!(cache.front_at(5150), None);
+        assert_eq!(cache.stand(4000), Stand::Lost { why: CacheGoneWhy::Rewritten });
+        assert_eq!(cache.act(4000), None);
+        assert_eq!(cache.next(None, 35_000), Some(Next::AsIs));
+    }
 
     #[test]
     fn only_a_live_entry_offers_a_change() {

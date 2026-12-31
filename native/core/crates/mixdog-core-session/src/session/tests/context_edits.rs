@@ -119,6 +119,37 @@ async fn tool_text(directory: &SessionDirectory, id: &ThreadId) -> String {
     json!([shown, stored]).to_string()
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_edit_uses_the_full_gauge_not_the_header_only_reading_or_the_pressure_estimate() {
+    struct Gauge;
+    #[async_trait::async_trait]
+    impl super::super::thread_context::ContextStatusHost for Gauge {
+        async fn context_status(&self, _: Option<ThreadId>, _: Option<Value>) -> Result<Value, CoreError> {
+            Ok(json!({"usedTokens": 33_171, "currentEstimatedTokens": 51_635, "measurement": {"source": "pending"}}))
+        }
+        async fn header_status(&self, _: ThreadId) -> Result<Value, CoreError> {
+            Ok(json!({"usedTokens": 900, "measurement": {"source": "pending"}}))
+        }
+    }
+    let rig = Rig::new();
+    let mut deps = rig.deps_parts(rig.store.clone());
+    deps.context_status = Arc::new(Gauge);
+    let directory = SessionDirectory::new(Arc::new(deps));
+    let session = start_thread(&directory).await;
+    rig.set_script(works());
+    turn(&session, "test it", "start").await;
+    eventually_on!(&[&session.cell.stepped], || settled_idle(&session).then_some(())).await;
+    let estimate = |handle: &SessionHandle| json!(handle.cell.view.load_full().state.context)["contextEstimate"].clone();
+    assert_eq!(estimate(&session), Value::Null);
+    rig.set_script(tidies());
+    turn(&session, "and now", "next").await;
+    eventually_on!(&[&session.cell.stepped], || (settled_idle(&session) && estimate(&session) == json!({"tokens": 33_171})).then_some(())).await;
+    // A restart that has no gauge yet still publishes what the full one read.
+    let reopened = SessionDirectory::new(rig.deps());
+    let again = reopened.open_handle(&session.id, &CallContext::internal("test")).await.expect("open");
+    assert_eq!(estimate(&again), json!({"tokens": 33_171}));
+}
+
 fn words(error: CoreError) -> String {
     let CoreError::DomainError { message, .. } = error else { panic!("a plain error: {error:?}") };
     message.expect("a message").to_string()
@@ -150,6 +181,7 @@ async fn an_edit_changes_what_the_model_is_sent_and_nothing_the_person_has() {
         let Some(ThreadItem::ContextEdit { tokens_before, tokens_after, entries, state, .. }) = shown_edit(&handle) else { panic!("{when}: no row") };
         assert_eq!((tokens_before, tokens_after, state, entries.len()), (40_000, 28_000, ContextEditState::Done, 1), "{when}");
         assert_eq!(entries[0].note.as_deref(), Some("all green"));
+        assert_eq!(json!(handle.cell.view.load_full().state.context)["contextEstimate"], json!({"tokens": 28_000}), "{when}");
         let archived = handle.cell.view.load_full().items.iter().filter(|item| super::super::view::meta(item).ext.contains_key("archived")).count();
         assert_eq!(archived, 0, "{when}: nothing left the conversation");
         assert_eq!(directory.original_part(&id, "t1").await.expect("read"), Some(RESULT.to_owned()), "{when}");

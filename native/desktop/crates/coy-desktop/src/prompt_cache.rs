@@ -14,7 +14,7 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_protocol::error::METHOD_NOT_FOUND;
-use mixdog_app_protocol::v2::cache::{CacheRule, PromptCacheChange, PromptCacheSettings};
+use mixdog_app_protocol::v2::cache::{CacheRule, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
 use mixdog_app_server_client::engine::Client;
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClient, ProtocolClientExt};
 use serde_json::json;
@@ -42,6 +42,7 @@ fn with(mut settings: PromptCacheSettings, change: &PromptCacheChange) -> Prompt
     }
     settings.share = change.share.unwrap_or(settings.share);
     settings.before = change.before.unwrap_or(settings.before);
+    settings.when_stopped = change.when_stopped.unwrap_or(settings.when_stopped);
     settings.when_gone = change.when_gone.unwrap_or(settings.when_gone);
     settings
 }
@@ -231,25 +232,41 @@ impl Render for CacheGroup {
             .on_click(cx.listener(|this, on: &bool, _, cx| this.change(PromptCacheChange { keep: Some(*on), ..PromptCacheChange::default() }, cx)));
         let help = t(cx, settings_words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
         let keep = widgets::wrapping_setting(t(cx, settings_words::KEEP_THE_CACHE_DURING_BREAKS), help, keep, false, &app);
+        let asks = asks_when_stopped(&held);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), SharedString::from(when), self.slider(connected && on, &app, cx), false, &app);
+        let when = widgets::wrapping_setting(
+            t(cx, settings_words::WHEN_TO_ACT),
+            SharedString::from(when),
+            self.slider(connected && (on || (asks && held.when_stopped != CacheWhenStopped::Leave)), &app, cx),
+            false,
+            &app,
+        );
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
-        let how = widgets::wrapping_setting(t(cx, settings_words::HOW), t(cx, help), how, false, &app);
+        let how = widgets::wrapping_setting(t(cx, settings_words::BEFORE_THE_CACHE_ENDS), t(cx, help), how, asks, &app);
+        // It unfolds under the choice that it belongs to.
+        let stopped = asks.then(|| {
+            let choices = self.choices(&WHEN_STOPPED, held.when_stopped, connected, &app, cx);
+            let help = if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE };
+            let title = t(cx, settings_words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS);
+            let row = widgets::wrapping_setting(title, t(cx, help), choices, true, &app);
+            div().w_full().mt(px(-10.)).pl(px(20.)).border_b_1().border_color(app.border_muted).child(row).into_any_element()
+        });
         let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
         let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
         let gone = widgets::wrapping_setting(t(cx, settings_words::WHEN_THE_CACHE_IS_GONE), t(cx, help), gone, true, &app);
-        group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, vec![keep, when, how, gone], &app))
+        let rows = [Some(keep), Some(when), Some(how), stopped, Some(gone)].into_iter().flatten().collect();
+        group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, rows, &app))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use coy_i18n::{Locale, Strings};
-    use mixdog_app_protocol::v2::cache::{CacheBefore, CacheRule, CacheWhenGone, PromptCacheChange, PromptCacheSettings};
+    use mixdog_app_protocol::v2::cache::{CacheBefore, CacheRule, CacheWhenGone, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
 
-    use super::{BEFORE, BEFORE_IDLE, SHARES, WHEN_GONE, WHEN_GONE_IDLE, leads, with};
+    use super::{BEFORE, BEFORE_IDLE, SHARES, WHEN_GONE, WHEN_GONE_IDLE, WHEN_STOPPED, WHEN_STOPPED_IDLE, leads, with};
     use crate::strings::tests::untranslated;
 
     fn settings() -> PromptCacheSettings {
@@ -257,6 +274,8 @@ mod tests {
             keep: true,
             share: 10,
             before: CacheBefore::Refresh,
+            when_stopped: Default::default(),
+            when_stopped_applies: true,
             when_gone: CacheWhenGone::HeadEdits,
             rule: CacheRule::Share,
             before_applies: true,
@@ -270,8 +289,8 @@ mod tests {
         let said = |settings: &PromptCacheSettings, share| leads(&en, settings, share);
         assert_eq!(said(&settings(), 10), "6m before the end of an hour, 30s before the end of 5 minutes.");
         assert_eq!(said(&settings(), SHARES.0), "1m 12s before the end of an hour, 15s before the end of 5 minutes.", "never later than that");
-        let summary = PromptCacheSettings { before: CacheBefore::Summary, ..settings() };
-        assert_eq!(said(&summary, 10), "9m before the end of an hour, 45s before the end of 5 minutes.", "a summary takes its time");
+        let summary = PromptCacheSettings { before: CacheBefore::Compact, ..settings() };
+        assert_eq!(said(&summary, 10), "9m before the end of an hour, 1m before the end of 5 minutes.", "a summary takes its time");
         assert_eq!(said(&summary, SHARES.1), "12m before the end of an hour, 1m before the end of 5 minutes.");
         let refreshed = PromptCacheSettings { before_applies: false, ..summary };
         assert_eq!(said(&refreshed, 10), said(&settings(), 10), "without Auto-compact there is none");
@@ -283,12 +302,15 @@ mod tests {
         assert_eq!((off.keep, off.rule, off.share), (false, CacheRule::Off, 10));
         let later = with(off, &PromptCacheChange { when_gone: Some(CacheWhenGone::Leave), ..PromptCacheChange::default() });
         assert_eq!((later.when_gone, later.rule), (CacheWhenGone::Leave, CacheRule::Off));
+        let last = with(later, &PromptCacheChange { when_stopped: Some(CacheWhenStopped::Compact), ..PromptCacheChange::default() });
+        assert_eq!((last.when_stopped, last.when_gone), (CacheWhenStopped::Compact, CacheWhenGone::Leave));
     }
 
     #[test]
     fn the_choices_are_named_in_the_catalogs() {
         let words = BEFORE.all.iter().map(|(_, label, help)| [*label, *help]).chain(WHEN_GONE.all.iter().map(|(_, label, help)| [*label, *help]));
-        let texts = words.flatten().filter(|text| !text.is_empty()).chain([BEFORE_IDLE, WHEN_GONE_IDLE]);
+        let words = words.chain(WHEN_STOPPED.all.iter().map(|(_, label, help)| [*label, *help]));
+        let texts = words.flatten().filter(|text| !text.is_empty()).chain([BEFORE_IDLE, WHEN_STOPPED_IDLE, WHEN_GONE_IDLE]);
         assert_eq!(untranslated(texts), [] as [String; 0]);
     }
 }

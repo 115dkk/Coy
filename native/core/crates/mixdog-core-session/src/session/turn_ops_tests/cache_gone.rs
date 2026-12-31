@@ -62,6 +62,7 @@ async fn another_model_tells_clients_what_became_of_the_cache() {
             gone_why: moved.then_some(CacheGoneWhy::Model),
             keep: None,
             refreshed: None,
+            front: None,
         }
     });
     let handle = start_thread(&directory).await;
@@ -80,5 +81,32 @@ async fn another_model_tells_clients_what_became_of_the_cache() {
         frames.iter().rev().find(|(_, method, _)| method == "thread/context/updated").map(|(_, _, params)| params.pointer("/value/cache/goneWhy").cloned())
     };
     eventually_on!(&[&handle.cell.stepped], || (told() == Some(Some(json!("model")))).then_some(())).await;
+    directory.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_during_the_idle_fork_starts_with_the_whole_conversation() {
+    let rig = Rig::new();
+    rig.set_script(super::super::tests::echo());
+    let directory = SessionDirectory::new(rig.deps());
+    let handle = start_thread(&directory).await;
+    let writing = Arc::new(tokio::sync::Notify::new());
+    *lock(&rig.compaction.idle_hold) = Some(writing.clone());
+    answered(&rig, Gone::Leave);
+    idle_prep_route(&rig, json!({"enabled":true,"idleMs":3_600_000,"minContextPercent":0}), true);
+    turn(&handle, "first message", "op-1").await;
+    turn_settled(&handle).await;
+    rig.clock.0.fetch_add(IDLE_PREP_LEAD.as_millis() as u64, std::sync::atomic::Ordering::SeqCst);
+    tokio::time::advance(IDLE_PREP_LEAD).await;
+    eventually_on!(&[&rig.compaction.idle_called], || lock(&rig.compaction.idle_preps).iter().any(|s| s.starts_with("asked ")).then_some(())).await;
+    *lock(&rig.compaction.idle_at) = None;
+    turn(&handle, "second message", "op-2").await;
+    eventually_on!(&[&handle.cell.stepped], || (completed(&rig, &handle) == 2).then_some(())).await;
+    writing.notify_waiters();
+    idle_prep_settles().await;
+    assert_eq!(idle_prepared(&rig), 0);
+    let rows = directory.model_context(&handle.id).read().await.unwrap();
+    let history = json!(rows).to_string();
+    assert!(history.contains("first message") && history.contains("second message"), "{history}");
     directory.shutdown().await;
 }

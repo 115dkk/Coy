@@ -49,6 +49,7 @@ import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.ComputerUpdate.Act
 import dev.dkk115.coy.model.ComputerUpdate.Stand
 import dev.dkk115.coy.model.ComputerUpdate.WaitsFor
+import dev.dkk115.coy.model.Damage
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
@@ -61,6 +62,7 @@ import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.Mending
 import dev.dkk115.coy.ui.conversation.ModelsDetail
 import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
@@ -475,6 +477,9 @@ class Pictures(private val name: String, private val held: Held) {
                 "talk-working" to talk { talkWorking() },
                 "talk-senders" to talk { talkSenders() },
                 "talk-compacting" to talk { talkCompacting() },
+                "talk-cleared" to talk { talkCleared() },
+                "talk-damaged" to talk { talkDone().damaged(Damage(true, Shown.NOW - 3_600_000)) },
+                "talk-damaged-for-good" to talk { talkDone().damaged(Damage(false, null)).copy(mending = Mending.Failed) },
                 "talk-uncompacted" to talk { talkDone().copy(usage = UsageAsked(uncompacted = Uncompacted("Overloaded: try again in a moment."))) },
                 "steps" to talk { talkSteps() },
                 "steps-typing" to typing("OK") { talkSteps() },
@@ -601,11 +606,31 @@ class Pictures(private val name: String, private val held: Held) {
                     },
                 "cache-held" to
                     usage(asked = UsageAsked(compacts = true)) {
-                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Held(summary = false), refreshed = 3, act = Cache.Act.Resume))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Held(Cache.Work.Refresh), refreshed = 3, act = Cache.Act.Resume))
                     },
                 "cache-unkept" to
                     usage(asked = UsageAsked(compacts = true, unkept = true)) {
-                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Summary(inMinutes(36)), act = Cache.Act.Stop))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Compact(inMinutes(36)), act = Cache.Act.Stop))
+                    },
+                "cache-tidies" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        val due = Cache.Keeps.Tidy(inMinutes(33))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = due, refreshed = 3, act = Cache.Act.Stop, stopped = Cache.Stop.Off, held = true))
+                    },
+                "cache-front" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        val front = Cache.Front("11.8k", inMinutes(47))
+                        val rewritten = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = front)
+                        talkPlan().cached(rewritten).run {
+                            copy(
+                                conversation =
+                                    conversation?.let {
+                                        it.copy(
+                                            about = it.about?.copy(use = it.about.use?.copy(used = "33k", percent = 17, estimated = true)),
+                                        )
+                                    },
+                            )
+                        }
                     },
                 "cache-last-minute" to
                     usage {

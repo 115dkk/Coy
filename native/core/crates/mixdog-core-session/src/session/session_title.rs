@@ -18,6 +18,7 @@ use mixdog_core_ports::ports::memory_source::ThreadMessages;
 use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_js::{JsRegex, js_trim, utf16_len};
 use mixdog_rt::{CancellationToken, TaskClass};
+use mixdog_store::schema::record::HeaderChange;
 use mixdog_store::session_text::{is_session_preview_noise, session_message_text};
 use mixdog_store::title::clean_session_preview;
 use serde_json::{Map, Value, json};
@@ -79,10 +80,13 @@ fn fallback_title_from_text(content: &Value) -> String {
 /// `isHumanAuthoredTurn`: a turn the human typed. Provenance lives in `meta` (`source` of an injected goal,
 /// notification or compaction turn, `synthetic`), never on the message root.
 fn is_human_authored_turn(message: &Value) -> bool {
-    if message.get("role").and_then(Value::as_str) != Some("user")
-        || message.get("internal") == Some(&Value::Bool(true))
-        || message.get("synthetic") == Some(&Value::Bool(true))
-    {
+    message.get("role").and_then(Value::as_str) == Some("user")
+        && human_source(message)
+        && mixdog_store::user_message_kind::is_actual_user_instruction_message(message)
+}
+
+fn human_source(message: &Value) -> bool {
+    if message.get("internal") == Some(&Value::Bool(true)) || message.get("synthetic") == Some(&Value::Bool(true)) {
         return false;
     }
     if let Some(meta @ (Value::Object(_) | Value::Array(_))) = message.get("meta") {
@@ -94,40 +98,63 @@ fn is_human_authored_turn(message: &Value) -> bool {
             return false;
         }
     }
-    mixdog_store::user_message_kind::is_actual_user_instruction_message(message)
+    true
+}
+
+const GENERATION: &str = "titleGeneration";
+const PENDING: &str = "titleFallbackPending";
+
+fn user_named(header: &Map<String, Value>) -> bool {
+    match header.get("titleSource").and_then(Value::as_str) {
+        Some(source) => source == "user",
+        None => header.get("titleLocked") == Some(&Value::Bool(true)),
+    }
+}
+
+/// Part of the clear's own header write. Keep the visible name until the next human prompt,
+/// but retire all title work from the old model context, even across a restart.
+pub(crate) fn context_cleared(header: &Map<String, Value>, change: &mut HeaderChange, id: &str) {
+    change.set.insert(GENERATION.into(), json!(id));
+    if !user_named(header) {
+        change.set.insert(PENDING.into(), json!(true));
+        change.unset.extend(["titleSource", "titleLocked", "generatedTitleStage"].map(str::to_owned));
+    }
 }
 
 /// `backfillFallbackSessionTitle(session, [...history, this prompt])` (`precommitUserTurn`): the header change
 /// that names a titleless session from the earliest human turn in its history, else from this turn's prompt
 /// (`prompt` is `None` for a runtime-injected turn, which never names it). `None` when the session already has a
 /// usable title, a locked or generated one, or nothing in the transcript is usable.
-pub fn fallback_title_change(
-    header: &Map<String, Value>,
-    history: &[Value],
-    prompt: Option<&Value>,
-    now: i64,
-) -> Option<mixdog_store::schema::record::HeaderChange> {
+pub fn fallback_title_change(header: &Map<String, Value>, history: &[Value], prompt: Option<&Value>, now: i64) -> Option<HeaderChange> {
     if keeps_title(header) {
         return None;
     }
+    let mut change = HeaderChange::default();
+    // A clear waits for a new prompt. Neither compaction nor an injected turn should backfill it.
+    let history = if header.get(PENDING) == Some(&Value::Bool(true)) {
+        change.unset.push(PENDING.into());
+        &[][..]
+    } else {
+        history
+    };
     let title = history
         .iter()
         .chain(prompt)
         .filter(|message| is_human_authored_turn(message))
         .map(|message| fallback_title_from_text(message.get("content").unwrap_or(&Value::Null)))
         .find(|title| !title.is_empty())?;
-    let mut set = Map::new();
-    set.insert("title".to_owned(), json!(title));
-    set.insert("titleUpdatedAt".to_owned(), json!(now));
-    Some(mixdog_store::schema::record::HeaderChange { set, unset: Vec::new(), patch: Default::default() })
+    change.set.insert("title".to_owned(), json!(title));
+    change.set.insert("titleUpdatedAt".to_owned(), json!(now));
+    Some(change)
 }
 
-/// The session's title is not the fallback's to set: a usable one, a locked (user-given) one, or a generated title's stage.
+/// Also checked by the actor just before applying the fallback: a newer rename always wins.
 pub(crate) fn keeps_title(header: &Map<String, Value>) -> bool {
-    // `isUsableTitle(session.title)`: `String(title || '')`, so a stored number is its text.
-    header.get("title").is_some_and(|title| truthy(Some(title)) && is_usable_title(&mixdog_js::value_to_string(title)))
+    user_named(header)
         || header.get("titleLocked") == Some(&Value::Bool(true))
         || truthy(header.get("generatedTitleStage"))
+        || (header.get(PENDING) != Some(&Value::Bool(true))
+            && header.get("title").is_some_and(|title| truthy(Some(title)) && is_usable_title(&mixdog_js::value_to_string(title))))
 }
 
 /// Why a title could not be made.
@@ -156,7 +183,7 @@ pub trait TitleModel: Send + Sync {
 /// `promoteGeneratedTitle(sessionId, title, stage)`: `true` when the session took the title.
 #[async_trait]
 pub trait TitlePromote: Send + Sync {
-    async fn promote(&self, session_id: &str, title: &str, stage: &str) -> Result<bool, String>;
+    async fn promote(&self, session_id: &str, title: &str, stage: &str, generation: Option<&str>) -> Result<bool, String>;
 }
 
 /// The `llm-title` diagnostics, one line without its `[mixdog] llm-title ` prefix.
@@ -182,6 +209,8 @@ pub fn titled(header: &Map<String, Value>) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct TitleSession {
     pub id: String,
+    /// The last clear's row id, captured before reading exchanges or waiting for the turn.
+    pub generation: Option<String>,
     pub title_locked: bool,
     /// `generatedTitleStage`.
     pub stage: Option<String>,
@@ -219,10 +248,23 @@ impl Stage {
     }
 }
 
+/// A late request may finish (or fail) after another first or third has started for the same session.
+#[derive(Clone, PartialEq, Eq)]
+struct Attempt {
+    id: String,
+    generation: Option<String>,
+}
+
+impl Attempt {
+    fn matches(&self, session: &TitleSession) -> bool {
+        self.id == session.id && self.generation == session.generation
+    }
+}
+
 #[derive(Default)]
 struct State {
-    first: VecDeque<String>,
-    third: VecDeque<String>,
+    first: VecDeque<Attempt>,
+    third: VecDeque<Attempt>,
     /// Every session's title work ends with this token ([`SessionTitles::dispose_all`]).
     root: CancellationToken,
     /// The token each session's title work, waiting or running, ends with ([`SessionTitles::dispose_session`]).
@@ -231,34 +273,32 @@ struct State {
     /// The sessions the "no route" line was written for.
     said_unrouted: HashSet<String>,
     /// `(session, source)` of the third titles that failed: the same exchanges are not sent again each turn.
-    failed_third: VecDeque<(String, String)>,
+    failed_third: VecDeque<(Attempt, String)>,
 }
 
 impl State {
-    fn attempts(&mut self, stage: Stage) -> &mut VecDeque<String> {
+    fn attempts(&mut self, stage: Stage) -> &mut VecDeque<Attempt> {
         match stage {
             Stage::First => &mut self.first,
             Stage::Third => &mut self.third,
         }
     }
 
-    fn remember(&mut self, stage: Stage, id: &str) {
+    fn forget(&mut self, stage: Stage, attempt: &Attempt) {
+        self.attempts(stage).retain(|seen| seen != attempt);
+    }
+
+    fn lease(&mut self, titles: &Arc<SessionTitles>, session: &TitleSession, stage: Stage) -> Lease {
+        let attempt = Attempt { id: session.id.clone(), generation: session.generation.clone() };
         let attempts = self.attempts(stage);
-        attempts.retain(|seen| seen != id);
-        attempts.push_back(id.to_owned());
+        attempts.retain(|seen| seen != &attempt);
+        attempts.push_back(attempt.clone());
         while attempts.len() > ATTEMPT_LIMIT {
             attempts.pop_front();
         }
-    }
-
-    fn forget(&mut self, stage: Stage, id: &str) {
-        self.attempts(stage).retain(|seen| seen != id);
-    }
-
-    fn lease(&mut self, titles: &Arc<SessionTitles>, id: &str) -> Lease {
         let root = &self.root;
-        let slot = self.sessions.entry(id.to_owned()).or_insert_with(|| Slot { token: root.child_token(), holders: Arc::new(()) });
-        Lease { titles: titles.clone(), id: id.to_owned(), token: slot.token.clone(), holder: Some(slot.holders.clone()) }
+        let slot = self.sessions.entry(session.id.clone()).or_insert_with(|| Slot { token: root.child_token(), holders: Arc::new(()) });
+        Lease { titles: titles.clone(), attempt, token: slot.token.clone(), holder: Some(slot.holders.clone()) }
     }
 }
 
@@ -271,7 +311,7 @@ struct Slot {
 /// One title run's hold on its session's token; the token leaves the controller with the last run that held it.
 struct Lease {
     titles: Arc<SessionTitles>,
-    id: String,
+    attempt: Attempt,
     token: CancellationToken,
     holder: Option<Arc<()>>,
 }
@@ -288,8 +328,8 @@ impl Drop for Lease {
     fn drop(&mut self) {
         drop(self.holder.take());
         let mut state = self.titles.state();
-        if state.sessions.get(&self.id).is_some_and(|slot| Arc::strong_count(&slot.holders) == 1) {
-            state.sessions.remove(&self.id);
+        if state.sessions.get(&self.attempt.id).is_some_and(|slot| Arc::strong_count(&slot.holders) == 1) {
+            state.sessions.remove(&self.attempt.id);
         }
     }
 }
@@ -307,7 +347,7 @@ fn strip_think(text: &str) -> String {
 /// `titleMessageText(message, role)`.
 fn message_text(message: &Value, role: &str) -> String {
     let Some(object) = message.as_object() else { return String::new() };
-    if object.get("internal") == Some(&Value::Bool(true)) || object.get("synthetic") == Some(&Value::Bool(true)) {
+    if (role == "user" && !human_source(message)) || object.get("internal") == Some(&Value::Bool(true)) || object.get("synthetic") == Some(&Value::Bool(true)) {
         return String::new();
     }
     let content = object.get("content").filter(|v| !v.is_null()).or_else(|| object.get("text")).unwrap_or(&Value::Null);
@@ -389,11 +429,11 @@ impl SessionTitles {
     }
 
     /// The promotion, unless the session's title work was dropped (`session`) or the title is empty.
-    async fn promote(&self, id: &str, title: &str, stage: Stage, session: &CancellationToken) -> Result<bool, String> {
+    async fn promote(&self, id: &str, title: &str, stage: Stage, session: &Lease) -> Result<bool, String> {
         if session.is_cancelled() || title.is_empty() {
             return Ok(false);
         }
-        self.deps.promote.promote(id, title, stage.name()).await
+        self.deps.promote.promote(id, title, stage.name(), session.attempt.generation.as_deref()).await
     }
 
     /// The title work of a session that left the runtime ends here, whatever it came to.
@@ -402,7 +442,7 @@ impl SessionTitles {
     }
 
     /// The model's title promoted: `Ok(false)` when the session's work was dropped before it was written.
-    async fn generate(&self, id: &str, source: &str, stage: Stage, session: &CancellationToken) -> Result<bool, TitleError> {
+    async fn generate(&self, id: &str, source: &str, stage: Stage, session: &Lease) -> Result<bool, TitleError> {
         let locale = (self.deps.locale)();
         let cancel = session.child_token();
         let call = mixdog_rt::time::timeout(Duration::from_millis(self.deps.timeout_ms), self.deps.model.generate(source, id, &locale, &cancel));
@@ -445,13 +485,13 @@ impl SessionTitles {
 
     fn run(self: &Arc<Self>, id: &str, source: String, stage: Stage, session: Lease) {
         if session.is_cancelled() {
-            self.state().forget(stage, id);
+            self.state().forget(stage, &session.attempt);
             self.dropped(id, stage);
             return;
         }
         if !self.routed(id, stage) {
             // The route is asked again when title work is next due.
-            self.state().forget(stage, id);
+            self.state().forget(stage, &session.attempt);
             return;
         }
         self.log(&format!("start id={id} stage={} chars={}", stage.name(), utf16_len(&source)));
@@ -466,10 +506,10 @@ impl SessionTitles {
             // A dropped, unrouted, timed-out or failed generation may run again on the next trigger; a third one no route
             // answered usably only once its exchanges differ.
             let mut state = titles.state();
-            state.forget(stage, &id);
+            state.forget(stage, &session.attempt);
             // Cancelled is read again under the lock: a disposal in between has already cleared this session's failures.
             if stage == Stage::Third && !session.is_cancelled() && matches!(outcome, Err(TitleError::Unusable(_))) {
-                state.failed_third.push_back((id.clone(), source));
+                state.failed_third.push_back((session.attempt.clone(), source));
                 while state.failed_third.len() > ATTEMPT_LIMIT {
                     state.failed_third.pop_front();
                 }
@@ -492,7 +532,7 @@ impl SessionTitles {
             let state = self.state();
             if state.disposed
                 || id.is_empty()
-                || state.first.iter().any(|seen| seen == id)
+                || state.first.iter().any(|seen| seen.matches(session))
                 || session.title_locked
                 || matches!(session.stage.as_deref(), Some("first" | "third"))
             {
@@ -511,7 +551,7 @@ impl SessionTitles {
         let (titles, id) = (self.clone(), id.to_owned());
         mixdog_rt::spawn("session-title", TaskClass::Work, async move {
             if let Err(error) = titles.promote(&id, greeting, Stage::First, &session).await {
-                titles.state().forget(Stage::First, &id);
+                titles.state().forget(Stage::First, &session.attempt);
                 titles.log(&format!("failed id={id} stage=first error={error}"));
             }
         });
@@ -524,11 +564,7 @@ impl SessionTitles {
         let Some(source) = self.first_source_of(session, prompt) else {
             return false;
         };
-        let token = {
-            let mut state = self.state();
-            state.remember(Stage::First, id);
-            state.lease(self, id)
-        };
+        let token = self.state().lease(self, session, Stage::First);
         let greeting = greeting_title(&source);
         if !greeting.is_empty() {
             self.promote_greeting(id, greeting, token);
@@ -543,7 +579,7 @@ impl SessionTitles {
             let released = tokio::select! {
                 biased;
                 () = token.cancelled() => {
-                    titles.state().forget(Stage::First, &id);
+                    titles.state().forget(Stage::First, &token.attempt);
                     titles.dropped(&id, Stage::First);
                     return;
                 }
@@ -551,7 +587,7 @@ impl SessionTitles {
             };
             match released {
                 Ok(()) => titles.run(&id, source, Stage::First, token),
-                Err(()) => titles.state().forget(Stage::First, &id),
+                Err(()) => titles.state().forget(Stage::First, &token.attempt),
             }
         });
         true
@@ -563,7 +599,11 @@ impl SessionTitles {
         let id = session.id.as_str();
         {
             let state = self.state();
-            if state.disposed || id.is_empty() || state.third.iter().any(|seen| seen == id) || session.title_locked || session.stage.as_deref() == Some("third")
+            if state.disposed
+                || id.is_empty()
+                || state.third.iter().any(|seen| seen.matches(session))
+                || session.title_locked
+                || session.stage.as_deref() == Some("third")
             {
                 return false;
             }
@@ -578,14 +618,10 @@ impl SessionTitles {
         }
         let id = session.id.as_str();
         let source = third_source(&session.messages);
-        if source.is_empty() || self.state().failed_third.iter().any(|(seen, failed)| seen == id && *failed == source) {
+        if source.is_empty() || self.state().failed_third.iter().any(|(seen, failed)| seen.matches(session) && *failed == source) {
             return false;
         }
-        let token = {
-            let mut state = self.state();
-            state.remember(Stage::Third, id);
-            state.lease(self, id)
-        };
+        let token = self.state().lease(self, session, Stage::Third);
         self.run(id, source, Stage::Third, token);
         true
     }
@@ -607,7 +643,7 @@ impl SessionTitles {
     pub fn dispose_session(&self, id: &str) {
         let mut state = self.state();
         state.said_unrouted.remove(id);
-        state.failed_third.retain(|(seen, _)| seen != id);
+        state.failed_third.retain(|(seen, _)| seen.id != id);
         if let Some(slot) = state.sessions.remove(id) {
             slot.token.cancel();
         }
@@ -692,22 +728,26 @@ impl StoredTitles {
     pub async fn update_ai_title(&self, id: &str, title: &str) -> Result<AiTitle, String> {
         let thread = ThreadId::from(id);
         let normalized = normalize_title(title);
+        let mut header = match self.threads.header(&thread).await {
+            Ok(header) => header,
+            Err(PortError::NotFound { .. }) => return Ok(AiTitle::NotFound),
+            Err(error) => return Err(port(error)),
+        };
+        let generation = header.get(GENERATION).cloned().unwrap_or(Value::Null);
         loop {
-            let header = match self.threads.header(&thread).await {
-                Ok(header) => header,
-                Err(PortError::NotFound { .. }) => return Ok(AiTitle::NotFound),
-                Err(error) => return Err(port(error)),
-            };
             if header.get("closed") == Some(&Value::Bool(true)) {
                 return Ok(AiTitle::NotFound);
             }
             if normalized.is_empty() {
                 return Ok(AiTitle::Empty);
             }
-            if header.get("titleLocked") == Some(&Value::Bool(true)) && header.get("titleSource").and_then(Value::as_str) != Some("ai") {
+            if user_named(&header) {
                 return Ok(AiTitle::UserTitle);
             }
-            let expect: Map<String, Value> = ["title", "titleLocked", "titleSource", "closed"]
+            if header.get(GENERATION).unwrap_or(&Value::Null) != &generation {
+                return Err("The session context was cleared during the rename.".into());
+            }
+            let expect: Map<String, Value> = [GENERATION, "title", "titleLocked", "titleSource", "closed"]
                 .iter()
                 .map(|key| ((*key).to_owned(), header.get(*key).cloned().unwrap_or(Value::Null)))
                 .collect();
@@ -719,7 +759,7 @@ impl StoredTitles {
             ]);
             match self.threads.patch_header_if(&thread, expect, set, Vec::new()).await {
                 Ok(None) => return Ok(AiTitle::Set(normalized)),
-                Ok(Some(_)) => continue,
+                Ok(Some(current)) => header = current,
                 Err(PortError::NotFound { .. }) => return Ok(AiTitle::NotFound),
                 Err(error) => return Err(port(error)),
             }
@@ -739,7 +779,7 @@ impl StoredTitles {
 impl TitlePromote for StoredTitles {
     /// `updateSessionGeneratedTitle`: a locked session, a closed one or one already past this
     /// stage keeps its title. The write holds only while the keys it was computed from stand.
-    async fn promote(&self, session_id: &str, title: &str, stage: &str) -> Result<bool, String> {
+    async fn promote(&self, session_id: &str, title: &str, stage: &str, generation: Option<&str>) -> Result<bool, String> {
         let thread = ThreadId::from(session_id);
         let normalized = normalize_title(title);
         if normalized.is_empty() || !matches!(stage, "first" | "third") {
@@ -752,7 +792,9 @@ impl TitlePromote for StoredTitles {
                 Err(error) => return Err(port(error)),
             };
             let current = header.get("generatedTitleStage").and_then(Value::as_str);
-            if header.get("closed") == Some(&Value::Bool(true))
+            if header.get(GENERATION).and_then(Value::as_str) != generation
+                || header.get("closed") == Some(&Value::Bool(true))
+                || user_named(&header)
                 || header.get("titleLocked") == Some(&Value::Bool(true))
                 || current == Some("third")
                 || (stage == "first" && current == Some("first"))
@@ -760,7 +802,7 @@ impl TitlePromote for StoredTitles {
             {
                 return Ok(false);
             }
-            let expect: Map<String, Value> = ["title", "generatedTitleStage", "titleLocked", "closed"]
+            let expect: Map<String, Value> = [GENERATION, "title", "generatedTitleStage", "titleLocked", "titleSource", "closed"]
                 .iter()
                 .map(|key| ((*key).to_owned(), header.get(*key).cloned().unwrap_or(Value::Null)))
                 .collect();
@@ -788,7 +830,8 @@ pub struct TitleHooks {
 fn header_session(session_id: &str, header: &Map<String, Value>) -> TitleSession {
     TitleSession {
         id: session_id.to_owned(),
-        title_locked: header.get("titleLocked") == Some(&Value::Bool(true)),
+        generation: header.get(GENERATION).and_then(Value::as_str).map(str::to_owned),
+        title_locked: user_named(header) || header.get("titleLocked") == Some(&Value::Bool(true)),
         stage: header.get("generatedTitleStage").and_then(Value::as_str).map(str::to_owned),
         messages: Vec::new(),
     }
@@ -858,6 +901,7 @@ mod tests {
     struct Store {
         header: Mutex<Map<String, Value>>,
         rename_once: AtomicBool,
+        clear_once: AtomicBool,
         /// Woken by each header write and each log line: what [`Rig::until`] waits on.
         changed: Arc<tokio::sync::Notify>,
     }
@@ -896,6 +940,9 @@ mod tests {
             _: Vec<String>,
         ) -> Result<Option<Map<String, Value>>, PortError> {
             let mut header = self.header.lock().unwrap();
+            if self.clear_once.swap(false, Ordering::SeqCst) {
+                clear(&mut header, "clear-during-write");
+            }
             if self.rename_once.swap(false, Ordering::SeqCst) {
                 header.extend(Map::from_iter([
                     ("title".to_owned(), json!("My title")),
@@ -1050,6 +1097,107 @@ mod tests {
             .collect()
     }
 
+    fn clear(header: &mut Map<String, Value>, id: &str) {
+        let mut change = mixdog_store::schema::record::HeaderChange::default();
+        context_cleared(header, &mut change, id);
+        mixdog_store::header_patch::apply(header, &change);
+    }
+
+    #[tokio::test]
+    async fn clearing_keeps_personal_names_even_with_only_a_legacy_lock_or_user_source() {
+        for initial in [
+            json!({"title": "Mine", "titleLocked": true, "titleSource": "user"}),
+            json!({"title": "Mine", "titleLocked": true}),
+            json!({"title": "Mine", "titleSource": "user"}),
+        ] {
+            let mut header = initial.as_object().unwrap().clone();
+            clear(&mut header, "clear-1");
+            assert_eq!(header["title"], "Mine");
+            assert!(fallback_title_change(&header, &[], Some(&user("New question")), 42).is_none());
+            let rig = Rig::new(Ok("unused"), Value::Object(header));
+            assert!(!rig.prompt(Some(&user("New question"))).0);
+            assert_eq!(rig.turn_end(exchanges(3)), None);
+            let stored = StoredTitles::new(rig.store.clone(), rig.store.clone(), Arc::new(Now));
+            assert_eq!(stored.update_ai_title(ID, "Model name").await, Ok(AiTitle::UserTitle));
+        }
+    }
+
+    #[test]
+    fn clearing_keeps_an_ai_name_until_the_next_human_prompt_names_it_once() {
+        let mut header = json!({"title": "Old name", "titleLocked": true, "titleSource": "ai", "generatedTitleStage": "third"}).as_object().unwrap().clone();
+        clear(&mut header, "clear-1");
+        assert_eq!(header["title"], "Old name");
+        assert!(!header.contains_key("titleSource"));
+        assert!(!header.contains_key("titleLocked"));
+        assert!(!header.contains_key("generatedTitleStage"));
+        let notice = json!({"role": "user", "content": "Continue work", "meta": {"source": "goal-continuation"}});
+        assert!(fallback_title_change(&header, &[], Some(&notice), 41).is_none());
+        let synthetic = json!({"role": "user", "content": "Resume", "meta": {"synthetic": true}});
+        assert!(fallback_title_change(&header, &[], Some(&synthetic), 41).is_none());
+        assert!(fallback_title_change(&header, &exchanges(3), None, 41).is_none());
+        let change = fallback_title_change(&header, &[notice], Some(&user("Fix the lexer")), 42).unwrap();
+        mixdog_store::header_patch::apply(&mut header, &change);
+        assert_eq!(header["title"], "Fix the lexer");
+        assert_eq!(header["titleUpdatedAt"], 42);
+        assert!(fallback_title_change(&header, &[], Some(&user("Second question")), 43).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_clear_between_the_title_read_and_write_rejects_the_old_generation() {
+        let rig = Rig::new(Ok("unused"), json!({ "title": "Previous fallback" }));
+        let stored = StoredTitles::new(rig.store.clone(), rig.store.clone(), Arc::new(Now));
+        rig.store.clear_once.store(true, Ordering::SeqCst);
+        assert_eq!(stored.promote(ID, "Too late", "first", None).await, Ok(false));
+        assert!(!rig.store.clear_once.load(Ordering::SeqCst));
+        assert_eq!(rig.store.field("title"), "Previous fallback");
+        assert_eq!(rig.store.field("generatedTitleStage"), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_model_rename_cannot_retry_across_a_clear() {
+        let rig = Rig::new(Ok("unused"), json!({"title": "Old name", "titleLocked": true, "titleSource": "ai"}));
+        let stored = StoredTitles::new(rig.store.clone(), rig.store.clone(), Arc::new(Now));
+        rig.store.clear_once.store(true, Ordering::SeqCst);
+        assert!(stored.update_ai_title(ID, "Too late").await.is_err());
+        assert_eq!(rig.store.field("title"), "Old name");
+        assert_eq!(rig.store.field("titleLocked"), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_delayed_first_title_cannot_cross_a_clear_or_block_the_next_first_title() {
+        let rig = Rig::new(Ok("New name"), json!({"title": "Old fallback"}));
+        let (scheduled, late) = rig.prompt(Some(&user("Old question")));
+        assert!(scheduled);
+        clear(&mut rig.store.header.lock().unwrap(), "clear-1");
+        late.send();
+        rig.until("old model result", |rig| !rig.lines("generated").is_empty()).await;
+        assert_eq!(rig.store.field("title"), "Old fallback");
+        let (scheduled, release) = rig.prompt(Some(&user("New question")));
+        assert!(scheduled);
+        release.send();
+        rig.until("new model result", |rig| rig.store.field("generatedTitleStage") == "first").await;
+        assert_eq!(rig.store.field("title"), "New name");
+        assert_eq!(rig.asked(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_clear_restarts_the_third_title_after_three_new_human_exchanges() {
+        let rig = Rig::new(Ok("Parser fix"), json!({}));
+        assert_eq!(rig.turn_end(exchanges(3)), Some(true));
+        rig.until("third title", |rig| rig.store.field("generatedTitleStage") == "third").await;
+        clear(&mut rig.store.header.lock().unwrap(), "clear-1");
+        assert_eq!(rig.store.field("title"), "Parser fix");
+        let mut rows = vec![
+            json!({"role": "user", "content": "Continue work", "meta": {"source": "goal-continuation"}}),
+            json!({"role": "assistant", "content": "Work continued"}),
+        ];
+        rows.extend(exchanges(2));
+        assert_eq!(rig.turn_end(rows), Some(false));
+        assert_eq!(rig.turn_end(exchanges(3)), Some(true));
+        rig.until("new third title", |rig| rig.store.field("generatedTitleStage") == "third").await;
+        assert_eq!(rig.asked(), 2);
+    }
+
     #[tokio::test]
     async fn a_first_prompt_is_titled_by_the_model_once_the_turn_shows_output() {
         let rig = Rig::new(Ok("Parser crash fix"), json!({ "title": "Why does the parser crash on empty input" }));
@@ -1068,7 +1216,7 @@ mod tests {
     async fn a_rename_between_the_title_read_and_its_write_keeps_the_users_title() {
         let rig = Rig::new(Ok("unused"), json!({ "title": "Why does the parser crash" }));
         rig.store.rename_once.store(true, Ordering::SeqCst);
-        let promoted = StoredTitles::new(rig.store.clone(), rig.store.clone(), Arc::new(Now)).promote(ID, "Parser crash fix", "first").await;
+        let promoted = StoredTitles::new(rig.store.clone(), rig.store.clone(), Arc::new(Now)).promote(ID, "Parser crash fix", "first", None).await;
         assert_eq!(promoted, Ok(false));
         assert!(!rig.store.rename_once.load(Ordering::SeqCst), "the rename landed under the write");
         assert_eq!(rig.store.field("title"), json!("My title"));

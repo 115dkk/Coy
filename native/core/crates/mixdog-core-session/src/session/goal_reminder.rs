@@ -155,7 +155,7 @@ pub fn mark(header: &Header, reason: &str, now: i64) -> HeaderChange {
 }
 
 /// [`mark`] into `change`; the revision it marks.
-fn mark_into(change: &mut HeaderChange, header: &Header, reason: &str, now: i64) -> f64 {
+pub(super) fn mark_into(change: &mut HeaderChange, header: &Header, reason: &str, now: i64) -> f64 {
     let revision = pending_revision(header).max(count(header.get("goalReminderRevision"))) + 1.0;
     let reason = match js_trim(reason) {
         "" => "compaction",

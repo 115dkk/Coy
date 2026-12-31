@@ -13,18 +13,23 @@ class CacheMappingTest {
         val cache = Cache(900, true, null, false, Cache.Keeps.Refresh(800), Cache.Next.HeadEdits, "310k", 12, Cache.Act.Stop)
         assertEquals(cache, FakeCore.state(cache = view).toModel().cache)
         val summary = view.copy(keeps = CacheKeeps.Summary(700), next = CacheNext.SUMMARY)
-        assertEquals(cache.copy(keeps = Cache.Keeps.Summary(700), next = Cache.Next.Summary), FakeCore.state(cache = summary).toModel().cache)
+        assertEquals(cache.copy(keeps = Cache.Keeps.Compact(700), next = Cache.Next.Summary), FakeCore.state(cache = summary).toModel().cache)
         val ready = view.copy(keeps = CacheKeeps.Ready, next = CacheNext.HELD)
         assertEquals(cache.copy(keeps = Cache.Keeps.Ready, next = Cache.Next.Held), FakeCore.state(cache = ready).toModel().cache)
         val lost = view.copy(gone = CacheGone.REWRITTEN, keeps = null, next = CacheNext.AS_IS)
         assertEquals(cache.copy(gone = Cache.Gone.Rewritten, keeps = null, next = Cache.Next.AsIs), FakeCore.state(cache = lost).toModel().cache)
-        val stopped = view.copy(keeps = CacheKeeps.Stopped(CacheStopped.MOST), next = CacheNext.WHOLE)
-        assertEquals(cache.copy(keeps = Cache.Keeps.Stopped(Cache.Stop.Most), next = Cache.Next.Whole), FakeCore.state(cache = stopped).toModel().cache)
-        for (summary in listOf(false, true)) {
-            val held = view.copy(keeps = CacheKeeps.Held(summary), act = CacheAct.RESUME)
-            val shown = cache.copy(keeps = Cache.Keeps.Held(summary), act = Cache.Act.Resume)
+        val stopped = view.copy(keeps = CacheKeeps.Stopped(CacheStopped.MOST), next = CacheNext.WHOLE, stopped = CacheStopped.MOST)
+        val most = cache.copy(keeps = Cache.Keeps.Stopped(Cache.Stop.Most), next = Cache.Next.Whole, stopped = Cache.Stop.Most)
+        assertEquals(most, FakeCore.state(cache = stopped).toModel().cache)
+        val works = listOf(CacheWork.REFRESH to Cache.Work.Refresh, CacheWork.COMPACT to Cache.Work.Compact, CacheWork.TIDY to Cache.Work.Tidy)
+        for ((resumes, work) in works) {
+            val held = view.copy(keeps = CacheKeeps.Held(resumes), act = CacheAct.RESUME, held = true)
+            val shown = cache.copy(keeps = Cache.Keeps.Held(work), act = Cache.Act.Resume, held = true)
             assertEquals(shown, FakeCore.state(cache = held).toModel().cache)
         }
+        val tidy = view.copy(keeps = CacheKeeps.HeadEdits(700), stopped = CacheStopped.OFF, held = true, front = CacheFront("11.8k", 950))
+        val due = cache.copy(keeps = Cache.Keeps.Tidy(700), stopped = Cache.Stop.Off, held = true, front = Cache.Front("11.8k", 950))
+        assertEquals(due, FakeCore.state(cache = tidy).toModel().cache)
         assertNull(FakeCore.state(cache = view.copy(act = null)).toModel().cache!!.act)
     }
 }

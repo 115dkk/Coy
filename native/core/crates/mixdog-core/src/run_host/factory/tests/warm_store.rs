@@ -920,6 +920,35 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
     assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
 }
 
+/// The old prefix is still warm. The first send after a clear must not continue it or ask the head to edit it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_clear_starts_a_new_request_while_the_cache_is_warm() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![says("old answer"), says("new answer")]);
+    let (world, _clock) = editing(provider.clone(), store, data.path()).await;
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&world, header).await;
+    for (op, prompt) in [("op-1", "old request"), ("op-2", "fresh request")] {
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle.request(request("turn/start", json!({"threadId":id, "opId":op, "input":{"prompt":prompt}}), op)).await.expect("start");
+        let sent = mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.expect("a request").expect("alive");
+        let body = String::from_utf8(provider.codec.encode(&sent).expect("encodes").body.to_vec()).unwrap();
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+        assert!(body.contains(prompt), "{body}");
+        if op == "op-1" {
+            handle.request(request("thread/contextClear", json!({"threadId":id,"opId":"clear"}), "clear")).await.expect("clear");
+            assert_eq!(handle.header_snapshot()["title"], "old request");
+        } else {
+            assert!(!body.contains("old request") && !body.contains("old answer"), "{body}");
+            assert_eq!(handle.header_snapshot()["title"], "fresh request");
+        }
+    }
+    assert!(heard.try_recv().is_err());
+}
+
 /// Somebody puts back what the head took out and writes again hours later, when the cache is gone for its age too: the message goes
 /// out with the whole conversation, and the head is not asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1137,4 +1166,143 @@ async fn side_chat_leaves_the_main_request_and_its_cache_keeper_alone() {
         assert_eq!(keeper.last_size(&id), size);
         assert!(heard.try_recv().is_err());
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_send_after_restart_can_fork_the_last_request() {
+    let data = tempfile::tempdir().unwrap();
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![]);
+    let (p, keeper) = process_with(&provider, &store, data.path(), None, Some(json!({}))).await;
+    let mut header = anthropic();
+    header["promptBase"] = json!("shared instructions");
+    header["providerCacheOpts"] = json!({"cacheStrategy":strategy()});
+    let (id, handle) = started_thread(&p.world, header).await;
+    let handed = p.turn(&mut heard, &id, &handle, "first").await;
+    let started = handle.header_snapshot()["lastProviderSendAt"].as_f64().unwrap() as i64;
+    let keeper = keeper.unwrap();
+    assert_eq!(keeper.send_time(&id), Some(started));
+    let mut rewritten = (*handle.header_snapshot()).clone();
+    rewritten.insert("contextRewrittenAt".into(), json!(started));
+    let shown = keeper.shown(&id, &rewritten);
+    assert_eq!(shown.gone_why, Some(mixdog_app_protocol::v2::cache::CacheGoneWhy::Rewritten));
+    assert!(shown.front.is_some());
+    drop(handle);
+    p.unload(&id).await;
+    p.touches.flush().await;
+    drop(p);
+    let (next, keeper) = process_with(&provider, &store, data.path(), None, Some(json!({}))).await;
+    let keeper = keeper.unwrap();
+    assert!(keeper.restore_fork(&id).await);
+    let (restored, _) = next.world.store.side_material(&id).await.unwrap();
+    assert_eq!(body(&provider, &restored.request), body(&provider, &handed));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claim_is_on_disk_before_the_fork_can_start() {
+    use mixdog_ai::cache_keep::Before;
+    let data = tempfile::tempdir().unwrap();
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![]);
+    let agent = json!({"promptCache":{"before":"compact"}, "compaction":{"auto":true}});
+    let (p, keeper) = process_with(&provider, &store, data.path(), None, Some(agent)).await;
+    let keeper = keeper.unwrap();
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({"cacheStrategy":strategy()});
+    let (id, handle) = started_thread(&p.world, header).await;
+    p.turn(&mut heard, &id, &handle, "first").await;
+    let header = handle.header_snapshot();
+    let (action, due) = keeper.idle_action(&id, &header).expect("due");
+    assert_eq!(action, Before::Compact);
+    *lock(&p.mocked.now) = due;
+    // Read the file at the point where the provider would be called, without flushing it here.
+    assert!(keeper.claim(&id, &header, action, SENT as i64).await);
+    let io = mixdog_rt::testing::tokens().durability_io;
+    let disk = TouchStore::open(data.path().join("touches.json"), io, Arc::new(|_| {}), Arc::new(move || due)).await.unwrap();
+    assert_eq!(disk.entry(id.as_str()).unwrap()["attempted"], true);
+    assert!(!keeper.claim(&id, &header, action, SENT as i64).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ineligible_compaction_keeps_the_chain_and_refreshes_at_its_time() {
+    use crate::run_host::compaction_world::{ProcessCompactionWorld, tests::services_over};
+    use crate::run_host::compactors::SessionCompactors;
+    use crate::run_host::compose_parts::{LateDirectory, LateThreads};
+    use crate::run_host::manual_compaction::{HostManualCompaction, ManualParts};
+    use mixdog_app_protocol::v2::cache::CacheKeepAction;
+    use mixdog_core_session::session::turn_ops::ManualCompaction;
+    let data = tempfile::tempdir().unwrap();
+    let store = real_store(data.path()).await;
+    let mut answer = answered(None, false);
+    answer[1] = StreamEvent::TextDelta("long answer. ".repeat(12_000));
+    let (provider, mut heard) = claude("anthropic", vec![answer]);
+    let agent = json!({"promptCache":{"before":"compact"}, "compaction":{"auto":true}});
+    let (p, keeper) = process_with(&provider, &store, data.path(), None, Some(agent)).await;
+    let keeper = keeper.unwrap();
+    let mut header = anthropic();
+    header["contextWindow"] = json!(100_000);
+    header["providerCacheOpts"] = json!({"cacheStrategy":strategy()});
+    let (id, handle) = started_thread(&p.world, header).await;
+    p.turn(&mut heard, &id, &handle, "first").await;
+    let header = handle.header_snapshot();
+    let (_, due) = keeper.idle_action(&id, &header).expect("due");
+    *lock(&p.mocked.now) = due;
+    let config = json!({"compaction":{"summaryMode":"maintainer"}});
+    let services = services_over(p.world.workspace.path(), config, Arc::default(), p.world.store.clone(), p.world.registry.clone(), Default::default()).await;
+    let directory = Arc::new(LateDirectory::default());
+    directory.bind(&p.world.directory);
+    let threads = Arc::new(LateThreads(directory.clone()));
+    let tokens = mixdog_rt::testing::tokens();
+    let host = HostManualCompaction::new(ManualParts {
+        world: Arc::new(ManualWorld { threads: threads.clone(), window: 100_000 }),
+        threads,
+        config: Arc::new(Windowed { auto: true }),
+        compactors: Arc::new(SessionCompactors::new(Arc::new(ProcessCompactionWorld::new(services)), p.mocked.clone())),
+        directory,
+        hooks: Arc::new(ManualNoHooks),
+        gauge: Arc::new(ManualGauge),
+        clock: p.mocked.clone(),
+        recover: Arc::new(|_| {}),
+        io: ToolIo { interactive: tokens.interactive_io, durability: tokens.durability_io, maintenance: tokens.maintenance_io },
+        data_dir: data.path().to_owned(),
+        blobs: Arc::new(NoBlobs),
+        reuses: Arc::default(),
+    })
+    .with_saved_requests(p.world.store.clone())
+    .with_cache(keeper.clone());
+    host.prepare_idle(&id, &|| true).await;
+    assert!(heard.try_recv().is_err());
+    assert!(keeper.idle_action(&id, &header).is_none());
+    let next = keeper.shown(&id, &header).keep.unwrap();
+    assert_eq!(next.action, CacheKeepAction::Refresh);
+    assert_eq!(next.acts_at, Some((SENT + 54.0 * MINUTE) as i64));
+    assert_eq!(p.touches.entry(id.as_str()).unwrap()["attempted"], false);
+    p.advance(due).await;
+    assert!(lock(&provider.warms).is_empty());
+    p.advance(SENT + 54.0 * MINUTE).await;
+    assert_eq!(lock(&provider.warms).len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_clear_without_a_window_counts_the_messages() {
+    let (provider, _) = claude("anthropic", vec![]);
+    let world = turn_world_at(
+        provider,
+        Arc::new(NoMcp),
+        vec![],
+        false,
+        None,
+        None,
+        Arc::new(MockFileService::default()),
+        false,
+        Arc::new(Fixed),
+        Arc::new(Config),
+        true,
+    )
+    .await;
+    let (id, handle) = started_thread(&world, json!({"provider":"custom","model":"unknown"})).await;
+    assert!(!handle.header_snapshot().contains_key("contextWindow"));
+    let rows = vec![(mixdog_core_api::ids::ItemId::from("m"), json!({"role":"user","content":"hello"}))];
+    let (tokens, _) = world.manual.as_ref().unwrap().before_clear(&id, &rows).await.unwrap();
+    assert!(tokens > 0);
 }

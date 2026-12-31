@@ -29,7 +29,9 @@ pub use connection::goals::GoalAct;
 pub use connection::going_back::{Branch, GoingBack, Returned, ReturnedFile, Undo, WentBack};
 pub use connection::hooks::{HookFailure, HookTarget, HookView};
 pub use connection::side_chat::{SideAnswerer, SideInfo, SideItem};
-pub use connection::{Connection, ConnectionOptions, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Place, Project, Provider, SkillName, WaysOn};
+pub use connection::{
+    Connection, ConnectionOptions, ContextClear, CoreRef, Message, Model, ModelChoice, NewTask, OpenTask, Place, Project, Provider, SkillName, WaysOn,
+};
 pub use coy_presentation as presentation;
 pub use coy_presentation::computer_update::{Act as UpdateAct, ComputerUpdate};
 pub use coy_presentation::prompt::{FileRefusal, PromptFile};
@@ -43,5 +45,5 @@ pub use mixdog_app_server_client::{Connector, Target, TransportClosed, Transport
 pub use mixdog_protocol::{ApprovalRemember, QuestionAnswer};
 pub use requests::{Answer, CommandQuestion, CoreOnly, Request, RequestKind, ShellPromptKind};
 pub use sessions::{Found, FoundSession, Passage, Session, Sessions};
-pub use updates::{ConversationState, Edit, Run, StepsNow, Update, Updates};
+pub use updates::{ConversationState, Damage, Edit, Run, StepsNow, Update, Updates};
 pub use usage::{AmountKind, Context, ContextSize, Plan, PlanAmount, PlanLimit};

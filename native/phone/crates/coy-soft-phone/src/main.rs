@@ -51,6 +51,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
+  clear <session>         clears the context, keeping the transcript
   cache <session> [on|off]   how the prompt cache stands, after its renewal was stopped or taken up again
   versions [check | update | restart | restart-now | stop]
                           the versions of the Coy on the computer, or each step until that is done
@@ -91,6 +92,7 @@ enum Command {
     Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
+    Clear(String),
     Cache(String, Option<bool>),
     Versions(Option<UpdateAct>),
     Files(files::Command),
@@ -201,6 +203,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
+            ["clear", session] => Command::Clear(session.into()),
             ["cache", session] => Command::Cache(session.into(), None),
             ["cache", session, on] => Command::Cache(session.into(), Some(switch(on)?)),
             ["versions"] => Command::Versions(None),
@@ -274,6 +277,7 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
         rows: Vec::new(),
         working: false,
         cache: None,
+        context: None,
         printer: Printer::default(),
         lines: stdin(),
         asking: Vec::new(),
@@ -303,6 +307,7 @@ struct Screen {
     rows: Vec<Arc<Row>>,
     working: bool,
     cache: Option<CacheStatus>,
+    context: Option<coy_phone_core::ContextUse>,
     printer: Printer,
     lines: UnboundedReceiver<String>,
     /// The cards as they were printed last. A command can gain its context a little later.
@@ -421,17 +426,23 @@ impl Screen {
                 }
                 Ok(())
             }
+            Command::Clear(session) => {
+                let result = self.phone.clear_context(&session).await?;
+                println!("{}", serde_json::json!({"cleared":result.cleared,"tokensBefore":result.tokens_before}));
+                Ok(())
+            }
             Command::Switch(session, on) => self.phone.set_ultracode(&session, on).await,
             Command::Cache(session, on) => {
                 self.open(&session).await?;
                 if let Some(on) = on {
-                    self.phone.set_cache_keep(&session, on).await.map_err(|refused| PhoneError::Refused { code: None, message: format!("{refused:?}") })?;
-                    let set = |cache: &CacheStatus| cache.keep.as_ref().is_some_and(|keep| keep.held == Some(!on));
-                    while !self.cache.as_ref().is_some_and(set) {
-                        self.follow(&session).await?;
-                    }
+                    let status =
+                        self.phone.set_cache_keep(&session, on).await.map_err(|refused| PhoneError::Refused { code: None, message: format!("{refused:?}") })?;
+                    self.cache = Some(status);
                 }
                 println!("{:?}", self.cache);
+                if let Some(context) = self.context {
+                    println!("{context:?}");
+                }
                 Ok(())
             }
             Command::Versions(act) => self.versions(act).await,
@@ -563,6 +574,7 @@ impl Screen {
                 if let Some(state) = state {
                     self.working = state.working;
                     self.cache.clone_from(&state.cache);
+                    self.context = state.context.map(|context| context.used);
                     for waiting in state.queued {
                         eprintln!("waiting {}: {}", waiting.id, waiting.text);
                     }

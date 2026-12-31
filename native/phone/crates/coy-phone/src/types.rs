@@ -391,6 +391,18 @@ pub struct ConversationState {
     /// None where nothing was sent or the core said nothing about the cache.
     #[uniffi(default = None)]
     pub cache: Option<CacheView>,
+    /// The stored record is damaged, and the conversation takes no message.
+    #[uniffi(default = None)]
+    pub damage: Option<Damage>,
+}
+
+/// What is damaged in the stored record of a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Damage {
+    /// `repair_conversation` can cut it off there. Otherwise the conversation can only be read, copied and deleted.
+    pub repairable: bool,
+    /// When the last message before the damage was written (epoch ms), where it is known.
+    pub kept_until: Option<i64>,
 }
 
 /// The ways on at the end of a conversation, for the row that says why it has stopped.
@@ -454,6 +466,13 @@ pub struct NotCompacted {
     pub why: Option<String>,
 }
 
+/// Whether there was anything to clear, and how large the context was.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContextClear {
+    pub cleared: bool,
+    pub tokens_before: u64,
+}
+
 /// Time is counted on the phone. All moments are milliseconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CacheView {
@@ -472,6 +491,20 @@ pub struct CacheView {
     pub again: Option<String>,
     /// How often Coy has refreshed it in this conversation.
     pub refreshed: u32,
+    #[uniffi(default = None)]
+    pub stopped: Option<CacheStopped>,
+    #[uniffi(default = false)]
+    pub held: bool,
+    /// Hide the front at its own expiry, independently of the conversation's entry.
+    #[uniffi(default = None)]
+    pub front: Option<CacheFront>,
+}
+
+/// The first part of the request, which outlives the rest. `tokens`: as they are written, `11.8k`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CacheFront {
+    pub tokens: String,
+    pub expires_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -487,9 +520,18 @@ pub enum CacheGone {
 pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
+    HeadEdits { at: i64 },
     Ready,
-    Held { summary: bool },
+    Held { resumes: CacheWork },
     Stopped { why: CacheStopped },
+}
+
+/// What Coy does with an entry before its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheWork {
+    Refresh,
+    Compact,
+    Tidy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -520,7 +562,7 @@ pub enum CacheNext {
 
 impl CacheView {
     fn of(state: &core::ConversationState) -> Option<Self> {
-        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS};
+        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS, Work};
         let cache = Cache::of(state.cache.as_ref()?);
         let used = state.context.as_ref().map_or(0, |context| context.used.used);
         let gone = cache.gone.map(|why| match why {
@@ -542,15 +584,22 @@ impl CacheView {
         let keeps = cache.keeps.map(|keep| match keep {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
+            Keeps::HeadEdits { at } => CacheKeeps::HeadEdits { at },
             Keeps::Ready => CacheKeeps::Ready,
-            Keeps::Held { summary } => CacheKeeps::Held { summary },
+            Keeps::Held { resumes } => CacheKeeps::Held {
+                resumes: match resumes {
+                    Work::Refresh => CacheWork::Refresh,
+                    Work::Compact => CacheWork::Compact,
+                    Work::Tidy => CacheWork::Tidy,
+                },
+            },
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
         });
         let act = cache.renewal().map(|act| match act {
             KeepAct::Stop => CacheAct::Stop,
             KeepAct::Resume => CacheAct::Resume,
         });
-        let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
+        let next = cache.next(state.cache_settings.as_ref(), used);
         let next = next.map(|next| match next {
             Next::HeadEdits => CacheNext::HeadEdits,
             Next::Summary => CacheNext::Summary,
@@ -559,7 +608,21 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, act, next, again, refreshed: cache.refreshed })
+        let front = cache.front.map(|front| CacheFront { tokens: short_tokens(i64::try_from(front.tokens).unwrap_or(i64::MAX)), expires_at: front.expires_at });
+        Some(Self {
+            front,
+            ends_at: cache.ends_at,
+            about: cache.about,
+            gone,
+            open: cache.open,
+            keeps,
+            act,
+            next,
+            again,
+            refreshed: cache.refreshed,
+            stopped: cache.stopped.map(stopped),
+            held: cache.held,
+        })
     }
 }
 
@@ -581,6 +644,8 @@ pub struct ContextUse {
     pub by_plan: bool,
     /// The core puts a summary in the place of a conversation that has no room.
     pub compacts: bool,
+    #[uniffi(default = false)]
+    pub estimated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -724,6 +789,7 @@ impl From<core::Context> for ContextUse {
         };
         Self {
             used: short_tokens(used.used),
+            estimated: used.estimated,
             window: short_tokens(used.window),
             percent: u32::try_from(used.percent()).unwrap_or(0),
             nearly_full: used.is_nearly_full(),
@@ -1250,6 +1316,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             model,
             effort,
             ultracode: state.ultracode,
+            damage: state.damage.map(|damage| Damage { repairable: damage.repairable, kept_until: damage.kept_until }),
             runs: state.runs.into_iter().map(Into::into).collect(),
             context: state.context.map(Into::into),
             cache,

@@ -39,7 +39,15 @@
       "patch.url"
     ],
     "config/setProfile": ["input", "input.experienceLevel", "input.language", "input.title", "opId"],
-    "config/setPromptCacheSettings": ["input", "input.before", "input.keep", "input.share", "input.whenGone", "opId"],
+    "config/setPromptCacheSettings": [
+      "input",
+      "input.before",
+      "input.keep",
+      "input.share",
+      "input.whenGone",
+      "input.whenStopped",
+      "opId"
+    ],
     "config/setSystemShell": ["input", "input.command", "opId"],
     "config/setWhenStopped": [
       "input",
@@ -190,6 +198,7 @@
     "thread/archive": ["opId", "threadId"],
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
     "thread/compact/start": ["opId", "threadId"],
+    "thread/contextClear": ["opId", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",
@@ -211,6 +220,7 @@
     "thread/quotaResume/schedule": ["opId", "threadId"],
     "thread/read": ["threadId", "window", "window.lastItems"],
     "thread/reapplyTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
+    "thread/repair": ["threadId"],
     "thread/rewind": ["itemId", "opId", "threadId"],
     "thread/rewindTargets/list": ["cursor", "limit", "threadId"],
     "thread/undo": ["mode", "opId", "position", "previewToken", "threadId"],

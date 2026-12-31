@@ -91,8 +91,13 @@ async fn the_prompt_caches_settings_change_in_part_and_a_share_outside_its_range
     let (service, config, _) = human_service(dir.path(), false).await;
     let service = service.with_settings(Settings::new(config, Arc::new(NoEffects), Arc::new(|_| None)));
     let change = |patch: serde_json::Value| json!({ "action": "set_prompt_cache", "promptCache": patch });
+    let patch = change(json!({ "before": "headEdits", "whenStopped": "compact" }));
+    mixdog_tools::orch::setup_input::validate(&patch, &mixdog_tools::orch::setup_input::input_schema()).unwrap();
+    let chosen = settings_call(&service, &patch).await.unwrap();
+    assert_eq!(chosen["promptCache"]["before"], "headEdits");
     let answered = settings_call(&service, &change(json!({ "share": 20 }))).await.unwrap();
     assert_eq!((&answered["promptCache"]["share"], &answered["promptCache"]["keep"]), (&json!(20), &json!(true)));
+    assert_eq!(answered["promptCache"]["whenStopped"], "compact");
     let refused = settings_call(&service, &change(json!({ "share": 1 }))).await.unwrap_err();
     assert_eq!(refused, "usage: share is a whole number from 2 to 20");
 }

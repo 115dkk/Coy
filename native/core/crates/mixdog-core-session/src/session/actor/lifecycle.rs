@@ -134,6 +134,10 @@ impl SessionActor {
             self.retry_due |= self.outbox.awaits_retry();
             return;
         };
+        // A log that takes no write takes the delete mark alone: what waited for it is never written.
+        if self.acked.takes_no_write() && set.get(mixdog_store::summary::DELETED) == Some(&Value::Bool(true)) {
+            self.fail_all(CoreError::BarrierFailed { scope: "thread".into(), io_kind: "storeDamaged".into() });
+        }
         let meta = Record::Meta(MetaRecord { op: None, change: Slot::Inline(HeaderChange { set, ..Default::default() }) });
         self.accept_record(meta, Class::Control, Display::None, Vec::new(), vec![Effect::MarkAck(marked)]);
     }
@@ -261,6 +265,7 @@ impl SessionActor {
             || self.settling
             || self.quota.settling > 0
             || !self.settling_retries.is_empty()
+            || !self.repairs.is_empty()
             || self.starting
             || self.goal_checking
             || self.cell.attached() != 0
@@ -445,6 +450,11 @@ impl SessionActor {
             tracing::debug!(thread = %self.id, "an idle thread stays loaded while its idle summary may still run");
             self.idle_evict_extend = false;
             self.idle_evict_at = Some(tokio::time::Instant::now() + (super::IDLE_PREP_RETAIN - IDLE_EVICT));
+            return;
+        }
+        if self.idle_acks.is_empty() && self.cold_acks.is_empty() && self.idle_prep_pending() && self.deps.compaction.idle_rewrite(&self.acked.header) {
+            // A chosen action can be almost an hour away. Unloading now would quietly replace it with a refresh.
+            self.arm_idle_evict();
             return;
         }
         if self.idle_acks.is_empty() && self.cold_acks.is_empty() && self.bot_summary_pending() {

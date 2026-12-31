@@ -400,7 +400,7 @@ impl SessionDirectory {
     pub(super) async fn session_started(&self, handle: &Arc<SessionHandle>, ctx: &CallContext) {
         let header = handle.cell.header.load_full();
         let context = tokio::select! {
-            context = self.inner.deps.lifecycle.session_start(&handle.id, &header) => context,
+            context = self.inner.deps.lifecycle.session_start(&handle.id, &header, "startup") => context,
             () = ctx.cancel.cancelled() => return,
         };
         let Some(rows) = super::super::lifecycle_hooks::session_start_rows(&context) else { return };

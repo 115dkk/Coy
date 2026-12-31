@@ -666,6 +666,23 @@ async fn every_prompt_the_core_gives_back_is_told_once() {
 }
 
 #[tokio::test]
+async fn a_rewritten_context_has_an_estimate_until_the_provider_counts_it() {
+    let mut peer = Peer::open().await;
+    let mut context = json!({"displayContextWindow":128_000,"contextEstimate":{"tokens":33_171},"stats":{"currentContextTokens":null}});
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":{"context":context},"items":[]}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.percent(), it.estimated)), Some((33_171, 26, true)));
+    context["stats"]["currentContextTokens"] = json!(32_206);
+    peer.send("t", 2, "thread/context/updated", json!({"threadId":"t","value":context}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.estimated)), Some((32_206, false)));
+    let cleared = json!({"displayContextWindow":128_000,"contextEstimate":{"tokens":0},"stats":{"currentEstimatedContextTokens":33_171}});
+    peer.send("t", 3, "thread/context/updated", json!({"threadId":"t","value":cleared}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.context("t").map(|it| (it.used, it.percent(), it.estimated)), Some((0, 0, true)));
+}
+
+#[tokio::test]
 async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([])).await;
@@ -682,7 +699,7 @@ async fn an_open_session_says_how_full_its_context_is_and_that_it_is_compacted()
     assert_eq!(peer.model.context("t").map(|it| it.percent()), Some(50), "the provider's own count comes first");
     let use_of = peer.model.context("t").unwrap();
     assert_eq!([64_001, 64_000].map(|size| use_of.exceeds(size)), [false, true]);
-    let part = coy_presentation::ContextUse { used: 95_000, window: 190_000, size: 200_000 };
+    let part = coy_presentation::ContextUse { used: 95_000, estimated: false, window: 190_000, size: 200_000 };
     assert_eq!([100_001, 100_000].map(|size| part.exceeds(size)), [false, true], "of 100k, too, the model keeps a twentieth to itself");
 
     // The person's own compaction is no turn, and it is shown like the one inside a turn.
@@ -794,6 +811,18 @@ async fn an_open_session_says_until_when_its_cache_holds() {
 }
 
 #[tokio::test]
+async fn clearing_context_keeps_the_transcript_and_marks_its_previous_size() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "hello")])).await;
+    let marker = json!({"type":"contextCleared","id":"c","tokensBefore":38_413,"meta":{"at":7000}});
+    peer.send("t", 2, "item/completed", json!({"threadId":"t","item":marker}));
+    assert_eq!(peer.change().await.inserted, ["c"]);
+    let rows = peer.model.rows("t");
+    assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), ["a", "c"]);
+    assert!(matches!(rows[1].as_ref(), Row::ContextCleared { tokens_before: 38_413, meta } if meta.at == Some(7000)));
+}
+
+#[tokio::test]
 async fn the_heads_edit_of_its_context_is_one_row_from_its_start_to_its_undo() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([agent("a", "hello")])).await;
@@ -812,6 +841,24 @@ async fn the_heads_edit_of_its_context_is_one_row_from_its_start_to_its_undo() {
         assert_eq!(json!(edit.state), json!(state));
         assert_eq!(edit.parts.iter().map(|part| part.about.as_str()).collect::<Vec<_>>(), ["large.txt", "small.txt"]);
     }
+}
+
+#[tokio::test]
+async fn an_open_session_says_that_its_record_is_damaged_until_it_is_whole_again() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    assert_eq!(peer.model.damage("t"), None);
+    let state = json!({"damage":{"repairable":true,"keptUntil":1_700_000_000_000_i64}});
+    peer.send("t", 2, "thread/snapshot", json!({"thread":summary("Title"),"items":[],"state":state}));
+    assert!(peer.change().await.lanes_changed);
+    let damage = peer.model.damage("t").unwrap();
+    assert_eq!((damage.repairable, damage.kept_until), (true, Some(1_700_000_000_000)));
+    peer.send("t", 3, "thread/damage/updated", json!({"threadId":"t","value":null}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.damage("t"), None);
+    peer.send("t", 4, "thread/damage/updated", json!({"threadId":"t","value":{"repairable":false,"keptUntil":null}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.damage("t").map(|damage| damage.repairable), Some(false));
 }
 
 #[tokio::test]

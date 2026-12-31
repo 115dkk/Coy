@@ -2329,9 +2329,31 @@
       "description": "What is done when the chosen share of the lifetime is left.",
       "enum": [
         "refresh",
-        "summary"
+        "compact",
+        "headEdits"
       ],
       "type": "string"
+    },
+    "CacheFront": {
+      "description": "Tools and system prompt still cached after the conversation was rewritten.",
+      "properties": {
+        "expiresAt": {
+          "description": "Milliseconds since the Unix epoch.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tokens": {
+          "description": "Estimated from the last request that read or wrote these blocks.",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expiresAt",
+        "tokens"
+      ],
+      "type": "object"
     },
     "CacheGoneWhy": {
       "description": "Why the next request reads nothing of the entry.",
@@ -2373,10 +2395,17 @@
           "$ref": "#/definitions/CacheKeepAction"
         },
         "actsAt": {
-          "description": "When it is done, in milliseconds since the Unix epoch; absent once nothing is.",
+          "description": "When the next action is due, in milliseconds since the Unix epoch, even if renewal has stopped.",
           "format": "int64",
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "canStop": {
+          "description": "`true`: the person can stop what comes next, even after stopping renewal.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -2386,8 +2415,15 @@
           "minimum": 0.0,
           "type": "integer"
         },
+        "edits": {
+          "description": "`true`: the head tidies its context instead of the action an older client knows.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "held": {
-          "description": "Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that a client knows that this core can stop it.",
+          "description": "Whether the person has stopped renewal for this conversation and can take it up again.",
           "type": [
             "boolean",
             "null"
@@ -2427,7 +2463,7 @@
           "type": "string"
         },
         {
-          "description": "A summary, held until somebody comes back after the end.",
+          "description": "Compaction. The wire name stays `summary` for older clients.",
           "enum": [
             "summary"
           ],
@@ -2575,6 +2611,16 @@
             "null"
           ]
         },
+        "front": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheFront"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "goneWhy": {
           "anyOf": [
             {
@@ -2651,6 +2697,15 @@
           "type": "string"
         }
       ]
+    },
+    "CacheWhenStopped": {
+      "description": "What is done before a live entry ends when renewal has stopped.",
+      "enum": [
+        "leave",
+        "compact",
+        "headEdits"
+      ],
+      "type": "string"
     },
     "CapabilityState": {
       "oneOf": [
@@ -5163,6 +5218,20 @@
           "type": "string"
         }
       ]
+    },
+    "ContextEstimate": {
+      "description": "The size of the rewritten context until a request measures it.",
+      "properties": {
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tokens"
+      ],
+      "type": "object"
     },
     "CoreState": {
       "oneOf": [
@@ -16046,6 +16115,16 @@
               "type": "null"
             }
           ]
+        },
+        "whenStopped": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheWhenStopped"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "type": "object"
@@ -16057,7 +16136,7 @@
           "$ref": "#/definitions/CacheBefore"
         },
         "beforeApplies": {
-          "description": "`false`: a summary was chosen and Auto-compact is off, so the choice does nothing.",
+          "description": "`false`: compaction was chosen and Auto-compact is off.",
           "type": "boolean"
         },
         "keep": {
@@ -16076,6 +16155,14 @@
           "$ref": "#/definitions/CacheWhenGone"
         },
         "whenGoneApplies": {
+          "type": "boolean"
+        },
+        "whenStopped": {
+          "$ref": "#/definitions/CacheWhenStopped",
+          "default": "leave"
+        },
+        "whenStoppedApplies": {
+          "default": true,
           "type": "boolean"
         }
       },
@@ -25171,6 +25258,16 @@
             "null"
           ]
         },
+        "contextEstimate": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ContextEstimate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "contextPercent": {
           "default": null,
           "format": "double",
@@ -25220,6 +25317,40 @@
         },
         "stats": true
       },
+      "type": "object"
+    },
+    "ThreadContextClearParams": {
+      "additionalProperties": false,
+      "description": "Empty the model context without removing the transcript.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "opId",
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadContextClearResponse": {
+      "properties": {
+        "cleared": {
+          "type": "boolean"
+        },
+        "tokensBefore": {
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cleared",
+        "tokensBefore"
+      ],
       "type": "object"
     },
     "ThreadContextEditUndoParams": {
@@ -25292,6 +25423,28 @@
         "opId",
         "route",
         "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadDamage": {
+      "description": "What a client says of a thread whose stored log takes no write (`ThreadState.damage`).",
+      "properties": {
+        "keptUntil": {
+          "default": null,
+          "description": "When the newest message that stays was written (epoch ms); `null` when none tells its time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repairable": {
+          "description": "`thread/repair` can make the thread take writes again. `false`: contents the thread's state needs are missing, which a cut brings none of back; the thread can still be read, forked and deleted.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "repairable"
       ],
       "type": "object"
     },
@@ -25684,6 +25837,23 @@
                 }
               ]
             },
+            "tokensAfter": {
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "tokensBefore": {
+              "description": "Message estimates on the same scale, without the request reserve.",
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "type": {
               "enum": [
                 "contextCompaction"
@@ -25693,6 +25863,35 @@
           },
           "required": [
             "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Everything above this line remains in the transcript, but not in the model context.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "meta": {
+              "$ref": "#/definitions/ItemMeta",
+              "default": {}
+            },
+            "tokensBefore": {
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "contextCleared"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "tokensBefore",
             "type"
           ],
           "type": "object"
@@ -26616,6 +26815,40 @@
         "opId",
         "text",
         "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadRepairParams": {
+      "additionalProperties": false,
+      "description": "Params of `thread/repair`.",
+      "properties": {
+        "threadId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId"
+      ],
+      "type": "object"
+    },
+    "ThreadRepairResponse": {
+      "properties": {
+        "keptUntil": {
+          "default": null,
+          "description": "When the newest message the thread holds before the cut was written (epoch ms); `null` when none tells its time.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repaired": {
+          "description": "Always `true`: the thread takes writes, repaired now or found with nothing to repair. Any other end is an error.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "repaired"
       ],
       "type": "object"
     },
@@ -27639,6 +27872,17 @@
               "type": "null"
             }
           ]
+        },
+        "damage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ThreadDamage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The thread's stored log is damaged: it takes no write, or the model context cannot be read whole (`thread/damage/updated`); absent on a thread whose damage keeps nothing from it."
         },
         "goal": true,
         "pendingUndo": {
@@ -36428,6 +36672,14 @@
       },
       "result": true
     },
+    "thread/contextClear": {
+      "params": {
+        "$ref": "#/definitions/ThreadContextClearParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ThreadContextClearResponse"
+      }
+    },
     "thread/contextEdit/undo": {
       "params": {
         "$ref": "#/definitions/ThreadContextEditUndoParams"
@@ -36623,6 +36875,14 @@
         "$ref": "#/definitions/ThreadRememberPromptHistoryParams"
       },
       "result": true
+    },
+    "thread/repair": {
+      "params": {
+        "$ref": "#/definitions/ThreadRepairParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ThreadRepairResponse"
+      }
     },
     "thread/requestWorktree": {
       "params": {

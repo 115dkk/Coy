@@ -55,6 +55,10 @@
     <string name="cable_turn_on">Bật “Chia sẻ kết nối qua USB”.</string>
     <string name="cache">Bộ nhớ đệm</string>
     <string name="cache_as_is">Tin nhắn tiếp theo gửi ngữ cảnh như hiện tại.</string>
+    <string name="cache_compact_at">Coy nén cuộc trò chuyện lúc %1$s.</string>
+    <string name="cache_compact_cancel">Hủy nén</string>
+    <string name="cache_compact_cancelled">Đã hủy lịch nén. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.</string>
+    <string name="cache_compact_now">Đang nén cuộc trò chuyện.</string>
     <string name="cache_ended">Hết hạn: %1$s</string>
     <string name="cache_gone">không còn</string>
     <string name="cache_held">Tin nhắn tiếp theo sẽ tiếp tục từ bản tóm tắt đã viết trước khi hết hạn.</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">Dừng gia hạn</string>
     <string name="cache_refresh_stopped">Coy đã ngừng gia hạn bộ nhớ đệm. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ tiếp tục gia hạn.</string>
     <string name="cache_refreshed">Số lần đã gia hạn: %1$s.</string>
+    <string name="cache_rest">Bộ nhớ đệm còn lại: khoảng %1$s</string>
+    <string name="cache_rest_until">cho đến %1$s</string>
     <string name="cache_rewritten">Ngữ cảnh đã thay đổi kể từ câu trả lời gần nhất.</string>
+    <string name="cache_schedule_again">Lên lịch lại</string>
     <string name="cache_summary">Tin nhắn tiếp theo sẽ tiếp tục từ bản tóm tắt cuộc trò chuyện.</string>
-    <string name="cache_summary_again">Lên lịch lại</string>
-    <string name="cache_summary_at">Coy viết bản tóm tắt lúc %1$s.</string>
-    <string name="cache_summary_cancel">Hủy bản tóm tắt</string>
-    <string name="cache_summary_cancelled">Coy đã hủy lịch viết bản tóm tắt. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.</string>
-    <string name="cache_summary_now">Đang viết bản tóm tắt.</string>
     <string name="cache_tidies">Khi bạn gửi tin nhắn tiếp theo, agent chính sẽ dọn dẹp ngữ cảnh trước.</string>
+    <string name="cache_tidy_at">Mô hình thu gọn ngữ cảnh lúc %1$s.</string>
+    <string name="cache_tidy_cancel">Hủy thu gọn</string>
+    <string name="cache_tidy_cancelled">Đã hủy lịch thu gọn. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.</string>
+    <string name="cache_tidy_now">Mô hình đang thu gọn ngữ cảnh.</string>
     <string name="cache_unkept">Không đổi được cài đặt bộ nhớ đệm. Hãy thử lại.</string>
     <string name="cache_whole">Tin nhắn tiếp theo gửi lại toàn bộ cuộc trò chuyện.</string>
     <string name="camera">Camera</string>
@@ -111,9 +117,12 @@
     <string name="channel_questions">Câu hỏi</string>
     <string name="channel_requests">Yêu cầu cấp phép</string>
     <string name="channel_staying">Trạng thái kết nối</string>
+    <string name="clear_empty">Ngữ cảnh đã trống</string>
+    <string name="clear_failed">Không thể xóa ngữ cảnh</string>
     <string name="close">Đóng</string>
     <string name="command_agents">Agent phụ</string>
     <string name="command_answer">Trả lời câu hỏi của lệnh</string>
+    <string name="command_clear">Xóa ngữ cảnh</string>
     <string name="command_compact">Nén ngữ cảnh cuộc trò chuyện cũ</string>
     <string name="command_deaf">Với cách chạy hiện tại, lệnh không thể nhận câu trả lời.</string>
     <string name="command_effort">Đặt mức suy luận cho mô hình hiện tại</string>
@@ -135,6 +144,7 @@
     <string name="compact">Nén ngữ cảnh</string>
     <string name="compact_failed">Nén cuộc trò chuyện thất bại</string>
     <string name="compacted">Đã nén cuộc trò chuyện</string>
+    <string name="compacted_sizes">Đã nén cuộc trò chuyện: %1$s → %2$s token</string>
     <string name="compacting">Đang nén cuộc trò chuyện</string>
     <string name="computer_choice">Máy tính để làm việc</string>
     <string name="computer_must_update">Cập nhật Coy trên %1$s</string>
@@ -157,6 +167,8 @@
     <string name="connecting">Đang kết nối…</string>
     <string name="connection_failed">Không thể kết nối với %1$s</string>
     <string name="connection_failed_why">Kiểm tra xem Coy có đang chạy trên máy tính không, rồi kết nối lại.</string>
+    <string name="context_about">khoảng %1$s</string>
+    <string name="context_cleared">Đã xóa ngữ cảnh</string>
     <string name="context_cost_money">Ngữ cảnh càng lớn, chi phí càng cao.</string>
     <string name="context_cost_plan">Ngữ cảnh càng lớn, hạn mức của gói càng nhanh hết.</string>
     <string name="context_counts">Áp dụng từ tin nhắn tiếp theo.</string>
@@ -169,6 +181,7 @@
     <string name="context_unset">Không đổi được kích thước. Hãy thử lại.</string>
     <string name="context_usage">Mức sử dụng ngữ cảnh</string>
     <string name="context_use">Dùng %1$s</string>
+    <string name="continue_in_copy">Tiếp tục trong tác vụ mới</string>
     <string name="conversation_forked">Sao chép từ cuộc trò chuyện khác</string>
     <string name="conversation_gone">Cuộc trò chuyện này đã được lưu trữ hoặc xóa trên máy tính</string>
     <string name="conversation_refused">Không thể mở cuộc trò chuyện</string>
@@ -277,6 +290,7 @@
     <string name="core_background_output">Đầu ra của tác vụ nền</string>
     <string name="core_background_task">Tác vụ nền</string>
     <string name="core_background_work_didn_t_stop">công việc nền chưa dừng</string>
+    <string name="core_before_the_cache_ends">Trước khi bộ nhớ đệm hết hạn</string>
     <string name="core_beginner">Người mới bắt đầu</string>
     <string name="core_binary_or_too_large">Nhị phân hoặc quá lớn</string>
     <string name="core_block_the_call">Chặn lần gọi</string>
@@ -340,6 +354,7 @@
     <string name="core_command">Lệnh</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">Các thay đổi do lệnh tạo ra trong thư mục dùng chung với phiên khác không được theo dõi và không được hoàn tác.</string>
     <string name="core_compact_session">Nén phiên</string>
+    <string name="core_compact_the_conversation">Nén cuộc trò chuyện</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Nén cuộc trò chuyện hoặc bắt đầu cuộc trò chuyện mới.</string>
     <string name="core_compaction">Nén</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">Việc nén đã được lên lịch vào cuối lượt này.</string>
@@ -581,7 +596,6 @@
     <string name="core_host_cannot_be_reached">Không kết nối được tới %1$s.</string>
     <string name="core_host_is_reached_without_a_proxy">Kết nối tới %1$s không qua proxy.</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">%1$s trước khi hết hạn nếu thời hạn là một giờ, %2$s nếu là 5 phút.</string>
-    <string name="core_how">Cách thực hiện</string>
     <string name="core_how_calls_are_judged">Cách phán xét lệnh gọi</string>
     <string name="core_how_it_answers">Cách trả lời</string>
     <string name="core_how_it_words_a_denial">Cách diễn đạt khi từ chối</string>
@@ -614,7 +628,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">Không thể hủy nữa. Hãy thử lại để hoàn tất.</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">Mô hình này chỉ trả lời nốt câu đang dở. Tin nhắn tiếp theo sẽ lại được gửi đến mô hình ban đầu của cuộc trò chuyện.</string>
     <string name="core_it_is_still_queued">tin nhắn vẫn đang chờ</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">Bản tóm tắt được viết trước khi hết hạn và chỉ được dùng nếu bạn quay lại sau đó.</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">Mô hình có thể cho phép các lần gọi này và trả lời thay bạn khi có câu hỏi dành cho bạn.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Mô hình đọc lại toàn bộ cuộc trò chuyện nên mức dùng tăng lên. Mô hình không trả lời tiếp các yêu cầu gây hại hoặc yêu cầu tiết lộ quá trình suy luận.</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">Việc này dùng một phần nhỏ hạn mức, nhiều nhất bằng một lần mất bộ nhớ đệm.</string>
@@ -737,7 +750,6 @@
     <string name="core_pick_a_model_for_this_agent_first">Trước tiên, hãy chọn mô hình cho agent này.</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">Chọn mô hình để bật agent này.</string>
     <string name="core_plan_view">Xem kế hoạch</string>
-    <string name="core_prepare_a_summary">Chuẩn bị bản tóm tắt</string>
     <string name="core_probability">Xác suất</string>
     <string name="core_profile_title">Xưng hô</string>
     <string name="core_project_check">Kiểm tra dự án</string>
@@ -769,7 +781,7 @@
     <string name="core_reconnect">Kết nối lại</string>
     <string name="core_record_still_being_written">Đang ghi bản ghi</string>
     <string name="core_record_unreadable">Không đọc được bản ghi</string>
-    <string name="core_refresh_it">Gia hạn bộ nhớ đệm</string>
+    <string name="core_refresh_the_cache">Gia hạn bộ nhớ đệm</string>
     <string name="core_refused">Bị từ chối</string>
     <string name="core_reload">Tải lại</string>
     <string name="core_remove_from_favorites">Xóa khỏi yêu thích</string>
@@ -869,7 +881,6 @@
     <string name="core_storage_and_n_more">và %1$s mục khác</string>
     <string name="core_storage_total">Tổng</string>
     <string name="core_sub_agents_get_them_too">Agent phụ cũng nhận được các chỉ dẫn này.</string>
-    <string name="core_summarize">Tóm tắt</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Chuyển sang gói tiêu chuẩn hoặc thử lại sau.</string>
     <string name="core_system_locale">Hệ thống (ngôn ngữ vùng)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Xử lý các thay đổi và sửa các lỗi đòi hỏi phải phân tích kỹ.</string>
@@ -911,13 +922,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">Tệp đã thay đổi ở nơi khác khi không thể lưu chỉnh sửa này. Hủy chỉnh sửa để tải tệp hiện tại.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">Bộ phán xét thứ nhất không đưa ra phán quyết cho %1$s, nên bộ thứ hai quyết định. %2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">Bộ phán xét thứ nhất cho qua các lệnh gọi thông thường. Chỉ những gì bị đánh dấu mới chuyển cho bộ phán xét thứ hai quyết định.</string>
-    <string name="core_the_head_tidies_its_context">Agent thu gọn ngữ cảnh</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Bộ phán xét không đưa ra phán quyết cho %1$s, nên áp dụng cách phê duyệt thông thường. %2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">Bộ phán xét đưa ra xác suất câu trả lời là có.</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">Mô hình không trả lời kịp thời, từ chối trả lời hoặc đã hết hạn mức.</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">Mô hình sẽ không nhận được nội dung này nữa. Bạn không thể khôi phục chỉ dẫn đã xóa.</string>
     <string name="core_the_model_of_the_conversation">Mô hình của cuộc trò chuyện</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Mô hình từ chối phản hồi (chính sách an toàn) — thử lại hoặc diễn đạt lại prompt.</string>
+    <string name="core_the_model_tidies_its_context">Mô hình thu gọn ngữ cảnh</string>
     <string name="core_the_project_folder_changed">thư mục dự án đã thay đổi</string>
     <string name="core_the_project_folder_is_unavailable">không dùng được thư mục dự án</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Nhà cung cấp không tìm thấy mô hình hoặc điểm cuối được yêu cầu.</string>
@@ -1052,6 +1063,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">Quy định khi nào tác vụ được coi là hoàn tất, cách báo sự cố và cách xử lý khi bạn từ chối.</string>
     <string name="core_when_a_turn_stops_on_an_error">Khi một lượt dừng do lỗi</string>
     <string name="core_when_an_approval_is_requested">Khi có yêu cầu phê duyệt</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">Trước khi bộ nhớ đệm đã ngừng gia hạn hết hạn</string>
     <string name="core_when_the_cache_is_gone">Khi không còn bộ nhớ đệm</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">Quy định khi nào và bằng cách nào mô hình lập danh sách các bước.</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">Quy định khi nào mô hình xem lại các cuộc trò chuyện trước.</string>
@@ -1084,6 +1096,9 @@
     <string name="core_your_name_or_role">Tên hoặc vai trò của bạn</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Tin nhắn tiếp theo gửi lại toàn bộ cuộc trò chuyện với giá đầy đủ.</string>
     <string name="core_your_own">Chỉ dẫn của bạn</string>
+    <string name="damaged">Cuộc trò chuyện này bị hỏng</string>
+    <string name="damaged_for_good">Cuộc trò chuyện này không nhận thêm tin nhắn</string>
+    <string name="damaged_until">Bạn có thể nhập sau khi sửa chữa</string>
     <string name="dark">Tối</string>
     <string name="days_short">%1$s ngày</string>
     <string name="decision_failed">Không chuyển được câu trả lời của bạn. Hãy thử lại.</string>
@@ -1534,6 +1549,11 @@
     <string name="remove_computer_ask">Xóa máy tính này?</string>
     <string name="remove_computer_what">Thông tin kết nối với %1$s, danh sách cuộc trò chuyện trên máy tính đó và các bản nháp chưa gửi sẽ bị xóa khỏi điện thoại này. Máy tính sẽ không nhận được thông báo. Bạn cũng cần xóa điện thoại này trong mục Cài đặt › Điện thoại của Coy trên máy tính.</string>
     <string name="rename_task">Đổi tên</string>
+    <string name="repair">Sửa chữa</string>
+    <string name="repair_conversation">Sửa cuộc trò chuyện</string>
+    <string name="repair_failed">Không sửa chữa được. Vui lòng thử lại</string>
+    <string name="repair_from_damage">Mọi nội dung từ phần bị hỏng trở đi được lấy khỏi cuộc trò chuyện này và lưu riêng.</string>
+    <string name="repair_from_time">Mọi nội dung sau %1$s được lấy khỏi cuộc trò chuyện này và lưu riêng.</string>
     <string name="request_answerable_until">Có thể trả lời đến %1$s</string>
     <string name="request_over">Yêu cầu này đã được xử lý</string>
     <string name="request_over_why">Đã có câu trả lời từ thiết bị khác hoặc đã hết thời gian trả lời.</string>

@@ -131,7 +131,7 @@ class Cells {
                     cells += Cell.Sent(row.id, content)
                 }
 
-                is Content.Compacted, is Content.ModelChanged, Content.Forked -> {
+                is Content.Compacted, Content.Cleared, is Content.ModelChanged, Content.Forked -> {
                     cells += Cell.Break(row.id, content)
                 }
 

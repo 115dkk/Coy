@@ -276,7 +276,9 @@ impl LiveContextWorld {
         if !has_session(&header, &rows) {
             return Ok(Some(self.sessionless_snapshot(thread, &route, &header)));
         }
-        let active = self.session.has_user_conversation(&rows) || rows.iter().any(is_summary_anchor);
+        // An emptied context goes on being the conversation's: its next request carries the system prompt and the tools.
+        let emptied = header.contains_key("contextEstimate");
+        let active = emptied || self.session.has_user_conversation(&rows) || rows.iter().any(is_summary_anchor);
         // Header-only: the rows read are a tail, which the counts below must not take for the conversation.
         let rows = if header_only { Vec::new() } else { rows };
         // Node's `session.messages` lead with the system blocks the request is sent with; the turn builds its request from the
@@ -506,6 +508,35 @@ pub(crate) mod tests {
             watch,
         );
         gauge.context_status(Some(thread), None).await.unwrap()
+    }
+
+    /// A clear leaves the system prompt and the tools: the next request carries them, so the gauge does not say that nothing is in use.
+    #[tokio::test]
+    async fn an_emptied_context_still_holds_the_prompt_and_the_tools() {
+        let header = |more: Value| {
+            let mut header = json!({ "id": "s_a", "provider": "anthropic", "model": "m", "contextWindow": 200_000, "promptBase": "The rules of the house. ".repeat(200),
+                "tools": [{ "name": "read", "description": "Reads a file. ".repeat(100), "inputSchema": { "type": "object", "properties": {} } }] });
+            header.as_object_mut().expect("header").extend(more.as_object().expect("fields").clone());
+            header.as_object().expect("header").clone()
+        };
+        let new = new_thread_status(ThreadId::from("s_a"), header(json!({}))).await;
+        assert_eq!(new["usedTokens"], 0, "nothing was sent yet");
+        let cleared = new_thread_status(ThreadId::from("s_a"), header(json!({ "contextEstimate": null }))).await;
+        let (prompt, tools) = (cleared["messages"]["estimatedTokens"].as_u64().unwrap(), cleared["request"]["toolSchemaTokens"].as_u64().unwrap());
+        assert!(prompt > 500 && tools > 100, "{cleared}");
+        let used = cleared["usedTokens"].as_u64().unwrap();
+        assert!(used >= prompt + tools, "{cleared}");
+        let measured = |provider: &str, model: &str| {
+            header(json!({
+                "contextEstimate": null, "contextEstimateRatio": {"ratio":0.5, "provider":provider, "model":model}
+            }))
+        };
+        for other in [measured("another", "m"), measured("anthropic", "older"), header(json!({"contextEstimate":null,"contextEstimateRatio":0.5}))] {
+            let status = new_thread_status(ThreadId::from("s_a"), other).await;
+            assert_eq!(status["usedTokens"], used);
+        }
+        let counted = new_thread_status(ThreadId::from("s_a"), measured("anthropic", "m")).await;
+        assert_eq!((counted["usedTokens"].as_u64(), &counted["currentEstimatedTokens"]), (Some(used.div_ceil(2)), &cleared["currentEstimatedTokens"]));
     }
 
     /// During a turn the status counts the conversation the next request carries: what came before the turn (here a

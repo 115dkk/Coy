@@ -66,3 +66,68 @@ async fn renewal_from_a_phone_or_desktop_and_the_next_persons_message() {
     turn(&handle, "again", "op-9").await;
     assert_eq!(*lock(&notes.typed), [handle.id.clone()]);
 }
+
+/// While a turn runs its cache is only ever refreshed. What is due after it is told once nobody works any more, by what a reader sees then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_host_hears_of_the_end_of_a_turn_when_the_conversation_is_idle() {
+    let rig = Rig::new();
+    rig.set_script(echo());
+    let directory = Arc::new(SessionDirectory::new(rig.deps()));
+    let handle = start_thread(&directory).await;
+    let (seen, told) = tokio::sync::mpsc::unbounded_channel();
+    let (weak, id) = (Arc::downgrade(&directory), handle.id.clone());
+    *lock(&rig.compaction.settled) = Some(Arc::new(move || {
+        if let Some(directory) = weak.upgrade() {
+            use mixdog_services::bots::delivery::env::HomeThreads as _;
+            let _ = seen.send(crate::session::home_threads::DirectoryHomeThreads::new(directory).turn_in_flight(id.as_str()));
+        }
+    }));
+    turn(&handle, "hello", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    let mut told = told;
+    let heard: Vec<bool> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    assert_eq!(heard.last(), Some(&false), "{heard:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_waits_for_the_accepted_rewrite_even_if_the_caller_leaves() {
+    let (rig, directory, handle) = echo_thread().await;
+    give_conversation(&handle).await;
+    let snapshot = directory.model_context(&handle.id).read().await.unwrap().into_iter().map(|(id, _)| id).collect();
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *lock(&rig.compaction.cleanup_hold) = Some(gate.clone());
+    let host = rig.compaction.clone();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let reads = seen.clone();
+    rig.set_script(Arc::new(move |run| {
+        lock(&reads).push(lock(&host.calls).contains(&"cleaned".to_owned()));
+        echo()(run)
+    }));
+    let pending = directory.commit_compaction_unless_aborted(&handle.id, snapshot, compaction_record("sum", 50, 0), None, None, true);
+    let signals = [&rig.compaction.idle_called];
+    tokio::select! {
+        _ = eventually_on!(&signals, || lock(&rig.compaction.calls).contains(&"cleaning true".to_owned()).then_some(())) => (),
+        result = pending => panic!("commit ended before the gate: {result:?}"),
+    }
+    turn(&handle, "today", "next").await;
+    assert!(lock(&seen).is_empty());
+    assert_eq!(handle.cell.queue.load().len(), 1);
+    gate.notify_one();
+    eventually_on!(&[&handle.cell.stepped], || (settled_idle(&handle) && handle.cell.queue.load().is_empty()).then_some(())).await;
+    assert_eq!(*lock(&seen), [true]);
+    let rows = directory.model_context(&handle.id).read().await.unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].1["content"], "[summary] sum");
+    assert_eq!(rows[1].1["content"], "today");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_compaction_at_rest_marks_the_next_goal_and_todo_reminder() {
+    let (_rig, directory, handle) = echo_thread().await;
+    give_conversation(&handle).await;
+    let snapshot = directory.model_context(&handle.id).read().await.unwrap().into_iter().map(|(id, _)| id).collect();
+    directory.commit_compaction_unless_aborted(&handle.id, snapshot, compaction_record("sum", 50, 0), None, None, true).await.unwrap();
+    let header = handle.header_snapshot();
+    assert_eq!(header["pendingGoalReminder"]["reason"], "compaction");
+    assert!(header["contextRewrittenAt"].is_i64());
+}

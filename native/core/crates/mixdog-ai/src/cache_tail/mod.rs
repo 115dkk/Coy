@@ -215,6 +215,16 @@ impl Books {
         TailGateHandle(Arc::new(SessionGate { held, clock, auto_clear, sizing }))
     }
 
+    /// Prepare a journaled rewrite without invalidating a live request if the save fails.
+    pub fn planned_rebuild(&self, session_id: &str, persisted: Option<&Value>, now: i64) -> Value {
+        let mut book = match self.held(session_id).map(|held| lock(&held.book).to_json()) {
+            Some(current) => Book::from_json(&current, now, None),
+            None => self.open_book(session_id, persisted, now, false, None),
+        };
+        book.rebuilt();
+        book.to_json()
+    }
+
     /// A compaction outside any run (a manual one) replaced the session's transcript: the session's book, open here or else
     /// as `persisted` (the header's `cacheTailBook`) read at `now`, records the rewrite. Returns the book to persist with
     /// the compacted transcript.

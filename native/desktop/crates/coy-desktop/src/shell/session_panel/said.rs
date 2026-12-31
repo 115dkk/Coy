@@ -201,6 +201,8 @@ impl Shell {
             Command::Ultracode => ready && self.ultracode_of(tab).is_some(),
             // It stands among the shortcuts, with its keys.
             Command::SideChat => false,
+            // It is typed, and nothing else gives it.
+            Command::Clear => false,
         };
         commands::ALL.iter().filter(|entry| can(entry.command)).collect()
     }

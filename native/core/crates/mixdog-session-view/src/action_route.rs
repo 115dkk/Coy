@@ -97,6 +97,7 @@ fn namespace_of() -> &'static HashMap<&'static str, &'static str> {
 /// The actions whose method or params are not the verbatim form, in the order `resolve_action` checks them.
 const OVERRIDES: &[&str] = &[
     "clear",
+    "contextClear",
     "compact",
     "rewindToItem",
     "previewUndo",
@@ -187,6 +188,7 @@ fn override_of(action: &str, args: &[Value], ctx: &RouteContext<'_>) -> Option<R
     let thread = thread_value(ctx);
     match action {
         "clear" => request("thread/clear", defined(vec![("threadId", thread)])),
+        "contextClear" => request("thread/contextClear", defined(vec![("threadId", thread)])),
         "compact" => request("thread/compact/start", defined(vec![("threadId", thread), ("options", arg(args, 0))])),
         "rewindToItem" => {
             let restore = object(args.get(1)).get("restoreFiles").filter(|v| !v.is_null()).cloned().unwrap_or(Value::Bool(true));

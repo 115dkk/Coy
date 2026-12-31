@@ -19,11 +19,6 @@ pub(super) enum Handover {
 }
 
 impl Handover {
-    /// The port the row goes on: once the forwarder is gone, the one whose send outlives the run's cancel.
-    pub(super) fn port<'a>(&self, worker: &'a RunPort, unheld: &'a RunPort) -> &'a RunPort {
-        if matches!(self, Self::Gone) { unheld } else { worker }
-    }
-
     /// The row went: the forwarder takes the reports after it.
     pub(super) fn handed(self) {
         if let Self::Reached(handed) = self {

@@ -22,8 +22,8 @@ use async_trait::async_trait;
 use coy_phone_core::presentation::compaction::NotCompacted;
 use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
-    AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
-    PhoneError, Place, QuestionAnswer, Refused, RequestKind, Row, SkillName, Target, TransportHalves, Update, Updates, WayOn,
+    AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Damage, Edit, LinkState, Message,
+    NewTask, PhoneError, Place, QuestionAnswer, Refused, RequestKind, Row, SkillName, Target, TransportHalves, Update, Updates, WayOn,
 };
 use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 use serde_json::{Value, json};
@@ -1585,7 +1585,7 @@ async fn a_run_counts_up_without_sending_the_rows_again() {
 #[tokio::test]
 async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
     let (_net, phone, _app, mut core) = reading().await;
-    for keep in [false, true] {
+    for (keep, at) in [(false, Some(80)), (false, None), (true, None)] {
         let phone = phone.clone();
         let setting = tokio::spawn(async move { phone.set_cache_keep("a", keep).await });
         let call = core.asked("thread/setCacheKeep").await;
@@ -1596,8 +1596,10 @@ async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
             core.refuse(&call, json!({"reason":"methodNotFound"}));
             assert!(matches!(setting.await.unwrap(), Err(coy_phone_core::SettingsRefused::OldComputer)));
         } else {
-            core.answer(&call, json!({"state":"none","proof":"declared"}));
-            setting.await.unwrap().unwrap();
+            let plan = json!({"action":"summary","actsAt":at,"held":true,"canStop":at.is_some(),"stopped":"off","done":0,"most":19});
+            core.answer(&call, json!({"state":"live","proof":"usage","expiresAt":100,"keep":plan}));
+            let answer = setting.await.unwrap().unwrap();
+            assert_eq!(answer.keep.unwrap().acts_at, at);
         }
     }
 }
@@ -1619,6 +1621,31 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
         let text = if count == 1 { "go on" } else { "" };
         core.answer(&call, json!({"count":count,"text":text}));
         assert_eq!(taking.await.unwrap(), Ok((count == 1).then(|| "go on".into())));
+    }
+}
+
+#[tokio::test]
+async fn clearing_context_reports_its_size_or_a_busy_conversation() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut names = std::collections::HashSet::new();
+    for (session, cleared, before) in [("a", true, 38_413), ("b", false, 0), ("busy", false, 0)] {
+        let clearing = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.clear_context(session).await }
+        });
+        let call = core.asked("thread/contextClear").await;
+        let name = call["params"]["opId"].as_str().unwrap();
+        assert_eq!(uuid::Uuid::parse_str(name).unwrap().get_version_num(), 7);
+        assert!(names.insert(name.to_owned()));
+        assert_eq!(call["params"], json!({"opId":name,"threadId":session}));
+        if session == "busy" {
+            core.refuse(&call, json!({"reason":"domainError","domain":"session","code":"CONTEXT_BUSY","message":"Try later"}));
+            assert_eq!(clearing.await.unwrap(), Err(PhoneError::Refused { code: Some("CONTEXT_BUSY".into()), message: "Try later".into() }));
+        } else {
+            core.answer(&call, json!({"cleared":cleared,"tokensBefore":before}));
+            let result = clearing.await.unwrap().unwrap();
+            assert_eq!((result.cleared, result.tokens_before), (cleared, before));
+        }
     }
 }
 
@@ -1656,6 +1683,39 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
         }
     }
     soon("both writes", writes).await.unwrap();
+}
+
+/// The state says that the record is damaged, until the core has repaired it. One that cannot be repaired goes on in a copy.
+#[tokio::test]
+async fn a_damaged_conversation_is_repaired_or_copied() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    core.tell("a", 2, "thread/damage/updated", json!({ "value": { "repairable": true, "keptUntil": 5 } }));
+    app.until("the damage", |app| app.state.damage == Some(Damage { repairable: true, kept_until: Some(5) })).await;
+    let repairing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.repair("a").await }
+    });
+    let call = core.asked("thread/repair").await;
+    assert_eq!(call["params"], json!({ "threadId": "a" }));
+    core.answer(&call, json!({ "repaired": false }));
+    assert!(matches!(soon("no repair", repairing).await.unwrap(), Err(PhoneError::Refused { .. })), "it did not do it");
+    let repairing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.repair("a").await }
+    });
+    let call = core.asked("thread/repair").await;
+    core.tell("a", 3, "thread/damage/updated", json!({ "value": null }));
+    core.answer(&call, json!({ "repaired": true, "keptUntil": 5 }));
+    soon("the repair", repairing).await.unwrap().unwrap();
+    app.until("a whole one", |app| app.state.damage.is_none()).await;
+    let copying = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.copy_whole("a").await }
+    });
+    let call = core.asked("thread/fork").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    core.answer(&call, json!({ "thread": { "id": "b" } }));
+    assert_eq!(soon("the copy", copying).await.unwrap().unwrap(), "b");
 }
 
 /// The core answers at the end, and one that failed as it does one that was done. The session's own status knows nothing of it.

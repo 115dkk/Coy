@@ -70,6 +70,7 @@
   "connection_failed_why": "Check that Coy is running on the computer, then connect again.",
   "context_counts": "It counts from your next message.",
   "context_unset": "The size couldn’t be changed. Try again.",
+  "continue_in_copy": "Continue in a new task",
   "conversation_forked": "Copied from another conversation",
   "conversation_gone": "This conversation was archived or deleted on the computer",
   "conversation_refused": "The conversation could not be opened",

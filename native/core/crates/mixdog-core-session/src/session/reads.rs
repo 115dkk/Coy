@@ -1396,9 +1396,19 @@ pub fn transcript_row(item: &ThreadItem) -> Value {
                 row.insert("detail".into(), json!(detail));
             }
         }
-        ThreadItem::ContextCompaction { .. } => {
+        ThreadItem::ContextCompaction { tokens_before, tokens_after, .. } => {
             row.insert("kind".into(), json!("statusdone"));
             row.insert("status".into(), json!("compacted"));
+            if let Some(before) = tokens_before {
+                row.insert("tokensBefore".into(), json!(before));
+            }
+            if let Some(after) = tokens_after {
+                row.insert("tokensAfter".into(), json!(after));
+            }
+        }
+        ThreadItem::ContextCleared { tokens_before, .. } => {
+            row.insert("kind".into(), json!("contextCleared"));
+            row.insert("tokensBefore".into(), json!(tokens_before));
         }
         ThreadItem::ContextEdit { state, tokens_before, tokens_after, .. } => {
             row.insert("status".into(), json!(state));

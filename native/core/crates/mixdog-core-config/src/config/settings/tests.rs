@@ -51,13 +51,46 @@ async fn reopen(dir: &tempfile::TempDir) -> Settings {
 async fn the_prompt_caches_settings_are_stored_whole_and_a_refused_write_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let (s, effects) = settings(&dir, &json!({ "compaction": { "auto": false } }), None).await;
-    let first = json!({ "keep": true, "share": 10, "before": "refresh", "whenGone": "leave", "rule": "share", "beforeApplies": true, "whenGoneApplies": true });
+    let first = json!({
+        "keep": true, "share": 10, "before": "refresh", "whenStopped": "leave", "whenGone": "leave",
+        "rule": "share", "beforeApplies": true, "whenStoppedApplies": true, "whenGoneApplies": true
+    });
     assert_eq!(s.prompt_cache(), first);
-    let changed = s.set_prompt_cache(&json!({ "share": 5, "whenGone": "summarise" })).await.unwrap();
+    let changed = s.set_prompt_cache(&json!({ "share": 5, "whenStopped": "compact", "whenGone": "summarise" })).await.unwrap();
     assert_eq!((&changed["share"], &changed["whenGone"], &changed["whenGoneApplies"]), (&json!(5), &json!("summarise"), &json!(false)));
+    assert_eq!((&changed["whenStopped"], &changed["whenStoppedApplies"]), (&json!("compact"), &json!(false)));
     assert_eq!(*effects.0.lock().unwrap(), vec![json!(["promptCache"])]);
     assert!(s.set_prompt_cache(&json!({ "keep": false, "share": 21 })).await.is_err());
     assert_eq!(reopen(&dir).await.prompt_cache(), changed);
+}
+
+#[tokio::test]
+async fn an_older_prompt_cache_client_can_still_choose_a_summary_without_changing_when_renewal_stops() {
+    use mixdog_app_protocol::v2::cache::{CacheBefore, CacheWhenStopped, PromptCacheChange, PromptCacheSettings};
+
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _) = settings(&dir, &json!({ "promptCache": { "whenStopped": "headEdits" } }), None).await;
+    let change: PromptCacheChange = serde_json::from_value(json!({ "before": "summary" })).unwrap();
+    assert_eq!(json!(change), json!({ "before": "compact" }));
+    let answer = s.set_prompt_cache(&json!(change)).await.unwrap();
+    let settings: PromptCacheSettings = serde_json::from_value(answer).unwrap();
+    assert_eq!(settings.before, CacheBefore::Compact);
+    assert_eq!(settings.when_stopped, CacheWhenStopped::HeadEdits);
+    assert!(!settings.when_stopped_applies, "it is kept, and counts again under the refresh");
+}
+
+#[test]
+fn a_prompt_cache_answer_from_an_older_core_leaves_the_context_alone_when_renewal_stops() {
+    use mixdog_app_protocol::v2::cache::{CacheBefore, CacheWhenStopped, PromptCacheSettings};
+
+    let old = json!({
+        "keep": true, "share": 10, "before": "summary", "whenGone": "leave",
+        "rule": "share", "beforeApplies": true, "whenGoneApplies": true
+    });
+    let settings: PromptCacheSettings = serde_json::from_value(old).unwrap();
+    assert_eq!(settings.before, CacheBefore::Compact);
+    assert_eq!(settings.when_stopped, CacheWhenStopped::Leave);
+    assert!(settings.when_stopped_applies);
 }
 
 /// The phone cannot look on the computer whose shell it changes.

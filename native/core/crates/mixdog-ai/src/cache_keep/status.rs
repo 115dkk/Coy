@@ -92,6 +92,8 @@ pub fn entry_status(facts: &Facts) -> Status {
     let expires_at = touched_at.zip(ttl_ms).map(|(at, ttl_ms)| at.saturating_add(i64::try_from(ttl_ms).unwrap_or(i64::MAX)));
     let state = match (touched_at, facts.broken, expires_at) {
         (None, _, _) => State::None,
+        // The old tail's end says nothing about a rewritten history or its separately marked front.
+        (Some(_), Some(GoneWhy::Rewritten), _) => State::Gone(GoneWhy::Rewritten),
         // What ran out is gone for that reason, whatever else changed since: its end is known.
         (Some(_), _, Some(end)) if facts.now >= end => State::Gone(GoneWhy::Expired),
         (Some(_), Some(why), _) => State::Gone(why),
@@ -150,7 +152,7 @@ mod tests {
         let expired = entry_status(&Facts { now: 4_000_000, broken: Some(GoneWhy::Model), ..facts() });
         assert_eq!((expired.state, expired.expires_at), (State::Gone(GoneWhy::Expired), Some(4_000_000)));
         assert_eq!(expired.minutes_left(4_000_000), None);
-        let rewritten = entry_status(&Facts { broken: Some(GoneWhy::Rewritten), ..facts() });
+        let rewritten = entry_status(&Facts { now: 4_000_001, broken: Some(GoneWhy::Rewritten), ..facts() });
         assert!(rewritten.is_gone() && rewritten.state == State::Gone(GoneWhy::Rewritten));
         let nothing = entry_status(&Facts { last_send: None, broken: Some(GoneWhy::Model), ..facts() });
         assert_eq!((nothing.state, nothing.expires_at, nothing.touched_at), (State::None, None, None));

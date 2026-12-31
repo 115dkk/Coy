@@ -1040,6 +1040,26 @@ fn command_rules_are_checked_with_the_unsaved_section() {
 }
 
 #[test]
+fn context_clear_is_a_thread_mutation_a_paired_phone_may_send() {
+    use mixdog_app_protocol::common::{OpScope, Origin, SerializationScope};
+    let decode = |params| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: "thread/contextClear".into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+    };
+    let request = decode(json!({"threadId":"t", "opId":"o"})).unwrap();
+    assert!(request.spec().origins.contains(&Origin::Relay));
+    assert_eq!(request.serialization_scope(), Some(SerializationScope::Thread { thread_id: "t".into() }));
+    assert_eq!(request.op().unwrap().0, OpScope::Thread("t".into()));
+    assert!(decode(json!({"threadId":"t"})).is_err());
+    assert!(decode(json!({"threadId":"t", "opId":"o", "rebuildPrompt":true})).is_err());
+}
+
+#[test]
 fn cache_renewal_is_one_threads_mutation_on_every_device() {
     use mixdog_app_protocol::common::{OpScope, Origin, SerializationScope};
     let decode = |params: Value| {

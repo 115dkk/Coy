@@ -49,6 +49,9 @@ pub trait WarmProviders: Send + Sync {
     /// `request.opts.fast === true && supportsAnthropicFastMode(model) && fastModeAvailable()`:
     /// the real send went out in fast mode, so the warm is priced as it.
     fn fast_priced(&self, request: &dyn WarmRequest) -> bool;
+    async fn refused(&self, _request: &dyn WarmRequest, _target: &WarmTarget) -> bool {
+        false
+    }
     /// `provider.sendCacheWarm` on the request's registered provider.
     async fn send(
         &self,
@@ -173,6 +176,10 @@ impl WarmDeps for ProcessWarmDeps {
     /// in), at the request's own service tier.
     async fn prices(&self, request: &dyn WarmRequest, ttl_ms: f64, prompt_tokens: f64) -> Result<Prices, String> {
         Ok(self.prices_now(request, ttl_ms, prompt_tokens))
+    }
+
+    async fn refused(&self, request: &dyn WarmRequest, target: &WarmTarget) -> bool {
+        self.providers.refused(request, target).await
     }
 
     async fn send(

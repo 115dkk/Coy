@@ -102,6 +102,7 @@ const NEARLY_FULL: i64 = 80;
 pub struct ContextUse {
     /// Tokens, as the provider last counted them, else as the core estimates them.
     pub used: i64,
+    pub estimated: bool,
     /// So many can be used.
     pub window: i64,
     /// The size that `window` is, or a part of: some models keep a rest to themselves.
@@ -113,9 +114,12 @@ impl ContextUse {
     pub(crate) fn read(context: &Json) -> Option<Self> {
         let first = |values: [&Json; 2]| values.into_iter().find_map(|value| value.as_i64().filter(|n| *n > 0));
         let stats = &context["stats"];
-        let used = first([&stats["currentContextTokens"], &stats["currentEstimatedContextTokens"]])?;
+        let measured = stats["currentContextTokens"].as_i64().filter(|n| *n > 0);
+        // A clear can leave an explicit zero, unlike the missing counts in older stats.
+        let estimate = context["contextEstimate"]["tokens"].as_i64().filter(|n| *n >= 0);
+        let used = measured.or(estimate).or_else(|| stats["currentEstimatedContextTokens"].as_i64().filter(|n| *n > 0))?;
         let window = first([&context["displayContextWindow"], &context["contextWindow"]])?;
-        Some(Self { used, window, size: first([&context["rawContextWindow"], &Json::Null]).unwrap_or(window) })
+        Some(Self { used, estimated: measured.is_none(), window, size: first([&context["rawContextWindow"], &Json::Null]).unwrap_or(window) })
     }
 
     /// Whether what is used has no room in a context of `size`. Then the core puts a summary in the place of the conversation before the
@@ -126,7 +130,7 @@ impl ContextUse {
 
     /// Of a hundred, rounded; anything used is at least one.
     pub fn percent(&self) -> i64 {
-        ((self.used * 100 + self.window / 2) / self.window).max(1)
+        ((self.used * 100 + self.window / 2) / self.window).max(i64::from(self.used > 0))
     }
 
     /// From here on the figure warns.

@@ -55,6 +55,10 @@
     <string name="cable_turn_on">Turn on USB tethering.</string>
     <string name="cache">Cache</string>
     <string name="cache_as_is">Your next message sends it as it is now.</string>
+    <string name="cache_compact_at">Coy compacts the conversation at %1$s.</string>
+    <string name="cache_compact_cancel">Cancel the compaction</string>
+    <string name="cache_compact_cancelled">The compaction is cancelled. Your next message schedules it again.</string>
+    <string name="cache_compact_now">Coy is compacting the conversation.</string>
     <string name="cache_ended">ended at %1$s</string>
     <string name="cache_gone">gone</string>
     <string name="cache_held">Your next message goes on from the summary that was written before the end.</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">Stop refreshing</string>
     <string name="cache_refresh_stopped">The refreshes are stopped. Your next message starts them again.</string>
     <string name="cache_refreshed">Refreshes so far: %1$s.</string>
+    <string name="cache_rest">Cache left: about %1$s</string>
+    <string name="cache_rest_until">until %1$s</string>
     <string name="cache_rewritten">The context was changed since the last answer.</string>
+    <string name="cache_schedule_again">Schedule it again</string>
     <string name="cache_summary">Your next message goes on from a summary of the conversation.</string>
-    <string name="cache_summary_again">Schedule it again</string>
-    <string name="cache_summary_at">Coy writes a summary at %1$s.</string>
-    <string name="cache_summary_cancel">Cancel the summary</string>
-    <string name="cache_summary_cancelled">The summary is cancelled. Your next message schedules it again.</string>
-    <string name="cache_summary_now">Coy is writing a summary.</string>
     <string name="cache_tidies">With your next message, the head first tidies its context.</string>
+    <string name="cache_tidy_at">The model tidies its context at %1$s.</string>
+    <string name="cache_tidy_cancel">Cancel the tidying</string>
+    <string name="cache_tidy_cancelled">The tidying is cancelled. Your next message schedules it again.</string>
+    <string name="cache_tidy_now">The model is tidying its context.</string>
     <string name="cache_unkept">The cache setting could not be changed. Try again.</string>
     <string name="cache_whole">Your next message sends the whole conversation again.</string>
     <string name="camera">Camera</string>
@@ -112,9 +118,12 @@
     <string name="channel_questions">Questions</string>
     <string name="channel_requests">Approval requests</string>
     <string name="channel_staying">Connection</string>
+    <string name="clear_empty">The context is empty already</string>
+    <string name="clear_failed">The context could not be cleared</string>
     <string name="close">Close</string>
     <string name="command_agents">Sub-agents</string>
     <string name="command_answer">Answer the command\'s question</string>
+    <string name="command_clear">Clear the context</string>
     <string name="command_compact">Compact older conversation context</string>
     <string name="command_deaf">It can\'t take an answer as it runs now.</string>
     <string name="command_effort">Set reasoning effort for the current model</string>
@@ -136,6 +145,7 @@
     <string name="compact">Compact context</string>
     <string name="compact_failed">Compact failed</string>
     <string name="compacted">Conversation compacted</string>
+    <string name="compacted_sizes">Conversation compacted: %1$s → %2$s tokens</string>
     <string name="compacting">Compacting conversation</string>
     <string name="computer_choice">Computer to work on</string>
     <string name="computer_must_update">Update Coy on %1$s</string>
@@ -159,6 +169,8 @@
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
+    <string name="context_about">about %1$s</string>
+    <string name="context_cleared">Context cleared</string>
     <string name="context_cost_money">A larger one costs more.</string>
     <string name="context_cost_plan">A larger one uses up more of the plan.</string>
     <string name="context_counts">It counts from your next message.</string>
@@ -171,6 +183,7 @@
     <string name="context_unset">The size couldn’t be changed. Try again.</string>
     <string name="context_usage">Context usage</string>
     <string name="context_use">Use %1$s</string>
+    <string name="continue_in_copy">Continue in a new task</string>
     <string name="conversation_forked">Copied from another conversation</string>
     <string name="conversation_gone">This conversation was archived or deleted on the computer</string>
     <string name="conversation_refused">The conversation could not be opened</string>
@@ -280,6 +293,7 @@
     <string name="core_background_output">Background task output</string>
     <string name="core_background_task">Background task</string>
     <string name="core_background_work_didn_t_stop">background work didn’t stop</string>
+    <string name="core_before_the_cache_ends">Before the cache ends</string>
     <string name="core_beginner">Beginner</string>
     <string name="core_binary_or_too_large">Binary or too large</string>
     <string name="core_block_the_call">Block the call</string>
@@ -344,6 +358,7 @@
     <string name="core_command">Command</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">Command changes in a folder shared with another session were not tracked and are not undone.</string>
     <string name="core_compact_session">Compact session</string>
+    <string name="core_compact_the_conversation">Compact the conversation</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Compact the conversation, or start a new one.</string>
     <string name="core_compaction">Compaction</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">Compaction is already scheduled for the end of this turn.</string>
@@ -610,7 +625,6 @@
     <string name="core_host_cannot_be_reached">%1$s cannot be reached.</string>
     <string name="core_host_is_reached_without_a_proxy">%1$s is reached without a proxy.</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">%1$s before the end of an hour, %2$s before the end of 5 minutes.</string>
-    <string name="core_how">How</string>
     <string name="core_how_calls_are_judged">How calls are judged</string>
     <string name="core_how_it_answers">How it answers</string>
     <string name="core_how_it_words_a_denial">How it words a denial</string>
@@ -643,7 +657,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">It can’t be cancelled now. Retry to finish it.</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">It finishes that one answer, and your next message goes to the conversation\'s own model again.</string>
     <string name="core_it_is_still_queued">it is still queued</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">It is written before the end, and used only if you come back after it.</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">It may let these through, and answer in your place where you would be asked.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">It reads the whole conversation anew, which uses more. It does not take over harmful requests, nor those for the model\'s thinking.</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">It uses a little of your limit, at most as much as losing the cache once.</string>
@@ -770,7 +783,6 @@
     <string name="core_pick_a_model_for_this_agent_first">Pick a model for this agent first.</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">Pick a model to turn this agent on.</string>
     <string name="core_plan_view">Plan view</string>
-    <string name="core_prepare_a_summary">Prepare a summary</string>
     <string name="core_probability">Probability</string>
     <string name="core_profile_title">Title</string>
     <string name="core_project_check">Project check</string>
@@ -802,7 +814,7 @@
     <string name="core_reconnect">Reconnect</string>
     <string name="core_record_still_being_written">Record still being written</string>
     <string name="core_record_unreadable">Record unreadable</string>
-    <string name="core_refresh_it">Refresh it</string>
+    <string name="core_refresh_the_cache">Refresh the cache</string>
     <string name="core_refused">Refused</string>
     <string name="core_reload">Reload</string>
     <string name="core_remove_from_favorites">Remove from favorites</string>
@@ -903,7 +915,6 @@
     <string name="core_storage_and_n_more">and %1$s more</string>
     <string name="core_storage_total">Total</string>
     <string name="core_sub_agents_get_them_too">Sub-agents get them too.</string>
-    <string name="core_summarize">Summarize</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Switch to the standard tier, or try again later.</string>
     <string name="core_system_locale">System (locale)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Takes on changes and bugs that need a lot of thought.</string>
@@ -945,13 +956,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">The first judge gave no verdict on %1$s, so the second one decides. %2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.</string>
-    <string name="core_the_head_tidies_its_context">The head tidies its context</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">The judge gave no verdict on %1$s, so the usual approvals apply. %2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">The judge gives the probability that the answer is yes.</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">The model does not answer in time, refuses, or its quota is spent.</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">The model no longer gets this text. You cannot bring it back.</string>
     <string name="core_the_model_of_the_conversation">The model of the conversation</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">The model refused to respond (safety refusal) — retry or rephrase your prompt.</string>
+    <string name="core_the_model_tidies_its_context">The model tidies its context</string>
     <string name="core_the_project_folder_changed">the project folder changed</string>
     <string name="core_the_project_folder_is_unavailable">the project folder is unavailable</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">The provider couldn\'t find the requested model or endpoint.</string>
@@ -1086,6 +1097,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">When a task is done, how problems are reported, and what follows when you refuse something.</string>
     <string name="core_when_a_turn_stops_on_an_error">When a turn stops on an error</string>
     <string name="core_when_an_approval_is_requested">When an approval is requested</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">When renewal has stopped, before the cache ends</string>
     <string name="core_when_the_cache_is_gone">When the cache is gone</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">When the model keeps a list of its steps, and how.</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">When the model looks into earlier conversations.</string>
@@ -1118,6 +1130,9 @@
     <string name="core_your_name_or_role">Your name or role</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Your next message sends the whole conversation again, at the full price.</string>
     <string name="core_your_own">Your own</string>
+    <string name="damaged">This conversation is damaged</string>
+    <string name="damaged_for_good">This conversation takes no more messages</string>
+    <string name="damaged_until">You can type here once it is repaired</string>
     <string name="dark">Dark</string>
     <string name="days_short">%1$sd</string>
     <string name="decision_failed">Your answer was not delivered. Try again.</string>
@@ -1580,6 +1595,11 @@
     <string name="remove_computer_ask">Remove this computer?</string>
     <string name="remove_computer_what">This deletes the connection to %1$s, its list of conversations and your unsent drafts from this phone. The computer is not told: remove this phone there too, in Coy under Settings › Phone.</string>
     <string name="rename_task">Rename</string>
+    <string name="repair">Repair</string>
+    <string name="repair_conversation">Repair conversation</string>
+    <string name="repair_failed">Repair failed. Please try again</string>
+    <string name="repair_from_damage">Everything from the damaged part on is taken out of this conversation and kept separately.</string>
+    <string name="repair_from_time">Everything after %1$s is taken out of this conversation and kept separately.</string>
     <string name="request_answerable_until">Can be answered until %1$s</string>
     <string name="request_over">This request is already settled</string>
     <string name="request_over_why">It was answered on another device, or its time ran out.</string>

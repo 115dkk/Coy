@@ -128,7 +128,7 @@ pub enum SettingChange {
 
 pub(super) fn say(text: &'static str) -> Say {
     #[cfg(test)]
-    assert!(words::ALL.contains(&text) || crate::rewind::words::ALL.contains(&text), "unmarked key: {text}");
+    assert!(text.is_empty() || words::ALL.contains(&text) || crate::rewind::words::ALL.contains(&text), "unmarked key: {text}");
     Say { text: text.into(), given: vec![], own: false }
 }
 pub(crate) fn own(text: impl Into<String>) -> Say {

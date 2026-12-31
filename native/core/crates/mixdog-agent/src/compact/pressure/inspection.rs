@@ -1290,7 +1290,9 @@ impl Inspections {
             let identity =
                 json!([status.get("sessionId"), status.get("provider"), status.get("model"), input.signer.exact(messages), tool_schema_signature(&tools)]);
             let revision = sha256_hex(mixdog_js::json_stringify(&identity).as_bytes());
-            let coverage = provider_coverage(input.session, messages, input.signer).or_else(|| Coverage::post_compact(input.session, &status, messages.len()));
+            let coverage = provider_coverage(input.session, messages, input.signer)
+                .or_else(|| Coverage::post_compact(input.session, &status, messages.len()))
+                .or_else(|| Coverage::rewritten(input.session, &status, messages.len()));
             let mut key = coverage.as_ref().map_or_else(|| "none".to_owned(), |c| format!("{}:{}", c.count, mixdog_js::number_to_string(c.tokens)));
             for part in fixed {
                 if let Some((tokens, CountSource::Provider)) = part.counted {

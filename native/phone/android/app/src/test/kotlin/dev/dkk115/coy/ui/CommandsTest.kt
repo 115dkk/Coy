@@ -17,7 +17,8 @@ class CommandsTest {
     @Test
     fun `a line of one word after a slash is a command`() {
         assertEquals(Given.Known(Command.Compact), commandIn("/compact"))
-        assertEquals(Given.Known(Command.New), commandIn(" /Clear \n"))
+        assertEquals(Given.Known(Command.New), commandIn(" /New \n"))
+        assertEquals("it is no new conversation", Given.Known(Command.Clear), commandIn("/clear "))
         assertEquals(Given.Known(Command.Settings), commandIn("/config"))
         assertEquals("a mistyped one does not go to the model", Given.Unknown("compcat"), commandIn("/compcat"))
         assertEquals(Given.Known(Command.Goal, "all tests pass"), commandIn("/goal all tests pass"))

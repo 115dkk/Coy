@@ -102,8 +102,10 @@ impl QuotaLane {
 /// items: `kind` and `id`, a user row's `text` and `images`, a turn end's `status`, `quota`,
 /// `attemptId` and `checkpointId`, and `archived`. Only `user`, `turndone` and the turn-chrome
 /// kinds matter to those reads.
-pub(crate) fn transcript_rows<'a>(items: impl Iterator<Item = &'a ThreadItem>) -> Vec<Value> {
-    items
+pub(crate) fn transcript_rows<'a>(items: impl DoubleEndedIterator<Item = &'a ThreadItem>) -> Vec<Value> {
+    let mut rows: Vec<_> = items
+        .rev()
+        .take_while(|item| !matches!(item, ThreadItem::ContextCleared { .. }))
         .map(|item| {
             let mut row = serde_json::Map::new();
             row.insert("id".into(), json!(item.id()));
@@ -142,7 +144,7 @@ pub(crate) fn transcript_rows<'a>(items: impl Iterator<Item = &'a ThreadItem>) -
                     row.insert("kind".into(), json!(if user { "user" } else { "notice" }));
                     meta
                 }
-                ThreadItem::ContextCompaction { meta, .. } | ThreadItem::ContextEdit { meta, .. } => {
+                ThreadItem::ContextCompaction { meta, .. } | ThreadItem::ContextCleared { meta, .. } | ThreadItem::ContextEdit { meta, .. } => {
                     row.insert("kind".into(), json!("statusdone"));
                     meta
                 }
@@ -172,7 +174,9 @@ pub(crate) fn transcript_rows<'a>(items: impl Iterator<Item = &'a ThreadItem>) -
             }
             Value::Object(row)
         })
-        .collect()
+        .collect();
+    rows.reverse();
+    rows
 }
 
 /// `retainedRetryInput()`: the failed turn's own user message, resent as it is stored.

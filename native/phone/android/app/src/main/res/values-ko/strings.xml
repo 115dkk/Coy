@@ -55,6 +55,10 @@
     <string name="cable_turn_on">USB 테더링을 켜세요.</string>
     <string name="cache">캐시</string>
     <string name="cache_as_is">다음 메시지를 보낼 때 지금의 컨텍스트를 그대로 보냅니다.</string>
+    <string name="cache_compact_at">%1$s에 대화를 압축합니다.</string>
+    <string name="cache_compact_cancel">압축 취소</string>
+    <string name="cache_compact_cancelled">압축이 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.</string>
+    <string name="cache_compact_now">대화를 압축하는 중입니다.</string>
     <string name="cache_ended">%1$s에 만료됨</string>
     <string name="cache_gone">사라짐</string>
     <string name="cache_held">다음 메시지부터는 캐시가 만료되기 전에 작성한 요약으로 이어갑니다.</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">갱신 중단</string>
     <string name="cache_refresh_stopped">캐시 갱신이 중단되었습니다. 다음 메시지를 보내면 다시 시작됩니다.</string>
     <string name="cache_refreshed">지금까지 캐시를 %1$s회 갱신했습니다.</string>
+    <string name="cache_rest">잔여 캐시: 약 %1$s</string>
+    <string name="cache_rest_until">%1$s까지</string>
     <string name="cache_rewritten">마지막 답변 이후에 컨텍스트가 바뀌었습니다.</string>
+    <string name="cache_schedule_again">다시 예약</string>
     <string name="cache_summary">다음 메시지부터는 대화를 요약한 내용으로 이어갑니다.</string>
-    <string name="cache_summary_again">요약 다시 예약</string>
-    <string name="cache_summary_at">%1$s에 요약을 작성합니다.</string>
-    <string name="cache_summary_cancel">요약 취소</string>
-    <string name="cache_summary_cancelled">요약이 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.</string>
-    <string name="cache_summary_now">요약을 작성하는 중입니다.</string>
     <string name="cache_tidies">다음 메시지를 보내면 리더가 컨텍스트부터 정리합니다.</string>
+    <string name="cache_tidy_at">%1$s에 모델이 컨텍스트를 정리합니다.</string>
+    <string name="cache_tidy_cancel">정리 취소</string>
+    <string name="cache_tidy_cancelled">컨텍스트 정리가 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.</string>
+    <string name="cache_tidy_now">모델이 컨텍스트를 정리하는 중입니다.</string>
     <string name="cache_unkept">캐시 갱신 설정을 바꾸지 못했습니다. 다시 시도하세요.</string>
     <string name="cache_whole">다음 메시지를 보낼 때 대화 전체를 다시 보냅니다.</string>
     <string name="camera">카메라</string>
@@ -111,9 +117,12 @@
     <string name="channel_questions">질문</string>
     <string name="channel_requests">허용 요청</string>
     <string name="channel_staying">연결 상태</string>
+    <string name="clear_empty">비울 컨텍스트 없음</string>
+    <string name="clear_failed">컨텍스트를 비우지 못했습니다</string>
     <string name="close">닫기</string>
     <string name="command_agents">하위 에이전트</string>
     <string name="command_answer">답변 입력</string>
+    <string name="command_clear">컨텍스트 비우기</string>
     <string name="command_compact">오래된 대화 컨텍스트 압축</string>
     <string name="command_deaf">지금 상태에서는 입력할 수 없습니다.</string>
     <string name="command_effort">현재 모델의 추론 강도 설정</string>
@@ -135,6 +144,7 @@
     <string name="compact">컨텍스트 압축</string>
     <string name="compact_failed">대화 압축에 실패했습니다</string>
     <string name="compacted">대화 압축됨</string>
+    <string name="compacted_sizes">대화 압축됨: %1$s → %2$s 토큰</string>
     <string name="compacting">대화 압축 중…</string>
     <string name="computer_choice">작업할 컴퓨터</string>
     <string name="computer_must_update">%1$s의 Coy를 업데이트하세요</string>
@@ -157,6 +167,8 @@
     <string name="connecting">연결하는 중…</string>
     <string name="connection_failed">%1$s에 연결할 수 없습니다</string>
     <string name="connection_failed_why">컴퓨터의 Coy가 실행 중인지 확인한 뒤 다시 연결하세요.</string>
+    <string name="context_about">약 %1$s</string>
+    <string name="context_cleared">컨텍스트 비움</string>
     <string name="context_cost_money">크게 잡을수록 비용이 더 듭니다.</string>
     <string name="context_cost_plan">크게 잡을수록 구독 한도를 더 많이 씁니다.</string>
     <string name="context_counts">다음 메시지부터 적용됩니다.</string>
@@ -169,6 +181,7 @@
     <string name="context_unset">크기를 바꾸지 못했습니다. 다시 시도하세요.</string>
     <string name="context_usage">컨텍스트 사용량</string>
     <string name="context_use">%1$s 사용</string>
+    <string name="continue_in_copy">새 작업으로 이어가기</string>
     <string name="conversation_forked">다른 대화에서 복사됨</string>
     <string name="conversation_gone">컴퓨터에서 보관하거나 삭제한 대화입니다</string>
     <string name="conversation_refused">대화를 열지 못했습니다</string>
@@ -277,6 +290,7 @@
     <string name="core_background_output">백그라운드 작업 출력</string>
     <string name="core_background_task">백그라운드 작업</string>
     <string name="core_background_work_didn_t_stop">백그라운드 작업이 멈추지 않음</string>
+    <string name="core_before_the_cache_ends">캐시가 만료되기 전</string>
     <string name="core_beginner">입문자</string>
     <string name="core_binary_or_too_large">바이너리 또는 대용량</string>
     <string name="core_block_the_call">호출 차단</string>
@@ -340,6 +354,7 @@
     <string name="core_command">명령어</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">다른 세션과 함께 쓰는 폴더에서 명령어가 바꾼 내용은 기록되지 않아 되돌리지 않습니다.</string>
     <string name="core_compact_session">세션 압축</string>
+    <string name="core_compact_the_conversation">대화 압축하기</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">대화를 압축하거나 새 대화를 시작해 주세요.</string>
     <string name="core_compaction">압축</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">이 턴이 끝나면 실행되도록 압축이 이미 예약되어 있습니다.</string>
@@ -581,7 +596,6 @@
     <string name="core_host_cannot_be_reached">%1$s에 연결할 수 없습니다.</string>
     <string name="core_host_is_reached_without_a_proxy">%1$s에 프록시 없이 연결합니다.</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">1시간짜리 캐시는 만료 %1$s 전, 5분짜리 캐시는 만료 %2$s 전입니다.</string>
-    <string name="core_how">유지 방법</string>
     <string name="core_how_calls_are_judged">판정 방식</string>
     <string name="core_how_it_answers">답하는 방식</string>
     <string name="core_how_it_words_a_denial">거부할 때의 대답</string>
@@ -614,7 +628,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">이제는 취소할 수 없습니다. 다시 시도해 마무리하세요.</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">중단된 답변만 이어서 끝내고, 다음 메시지부터는 대화의 원래 모델이 답변합니다.</string>
     <string name="core_it_is_still_queued">아직 대기열에 있음</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">캐시가 만료되기 전에 요약을 작성하고, 만료된 뒤에 돌아왔을 때만 사용합니다.</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">이런 호출의 실행을 허용하고, 사용자에게 물어볼 일이 있으면 대신 답할 수 있습니다.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">대화 전체를 다시 읽어 사용량이 더 듭니다. 해로울 수 있는 요청이나 모델의 추론 과정을 묻는 요청은 이어받지 않습니다.</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">갱신할 때도 사용량이 조금 듭니다. 캐시를 한 번 잃었을 때보다 많이 들지는 않습니다.</string>
@@ -737,7 +750,6 @@
     <string name="core_pick_a_model_for_this_agent_first">먼저 이 에이전트의 모델을 선택하세요.</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">이 에이전트를 켜려면 모델을 선택하세요.</string>
     <string name="core_plan_view">계획 보기</string>
-    <string name="core_prepare_a_summary">요약 준비하기</string>
     <string name="core_probability">확률</string>
     <string name="core_profile_title">호칭</string>
     <string name="core_project_check">프로젝트 상태 확인</string>
@@ -769,7 +781,7 @@
     <string name="core_reconnect">다시 연결</string>
     <string name="core_record_still_being_written">기록 중</string>
     <string name="core_record_unreadable">기록 읽기 실패</string>
-    <string name="core_refresh_it">캐시 갱신하기</string>
+    <string name="core_refresh_the_cache">캐시 갱신하기</string>
     <string name="core_refused">거부됨</string>
     <string name="core_reload">새로고침</string>
     <string name="core_remove_from_favorites">즐겨찾기에서 제거</string>
@@ -869,7 +881,6 @@
     <string name="core_storage_and_n_more">외 %1$s개</string>
     <string name="core_storage_total">전체</string>
     <string name="core_sub_agents_get_them_too">하위 에이전트에도 전달합니다.</string>
-    <string name="core_summarize">요약하기</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">표준 등급으로 전환하거나 잠시 후 다시 시도해 주세요.</string>
     <string name="core_system_locale">시스템 언어</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">깊이 생각해야 하는 변경과 버그 수정을 맡습니다.</string>
@@ -911,13 +922,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">이 편집을 저장할 수 없는 동안 파일이 다른 곳에서 변경되었습니다. 현재 파일을 불러오려면 편집을 취소하세요.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">1차 판정관이 %1$s 호출을 판정하지 못해 2차 판정관이 판정합니다. %2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">1차 판정관은 문제없는 호출을 통과시키고, 의심스러운 호출만 2차 판정관에게 넘깁니다.</string>
-    <string name="core_the_head_tidies_its_context">리더가 덜어내기</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">판정관이 %1$s 호출을 판정하지 못해 자동 모드를 끈 것처럼 평소 승인 방식을 따릅니다. %2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">답이 ‘예’일 확률을 판정관이 숫자로 답합니다.</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">모델이 제때 응답하지 않거나 답변을 거부하거나 사용 한도를 다 쓰면 검사가 실패합니다.</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">이 내용을 모델에 더 이상 전달하지 않습니다. 삭제한 지시 사항은 복원할 수 없습니다.</string>
     <string name="core_the_model_of_the_conversation">대화의 모델</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">안전 정책에 따라 모델이 응답을 거부했습니다. 다시 시도하거나 메시지를 다르게 작성해 주세요.</string>
+    <string name="core_the_model_tidies_its_context">모델이 컨텍스트 정리하기</string>
     <string name="core_the_project_folder_changed">프로젝트 폴더가 바뀜</string>
     <string name="core_the_project_folder_is_unavailable">프로젝트 폴더를 쓸 수 없음</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">요청한 모델 또는 엔드포인트를 찾을 수 없습니다.</string>
@@ -1052,6 +1063,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">작업을 언제 끝난 것으로 볼지, 문제를 어떻게 알릴지, 거부당한 작업을 어떻게 할지 정합니다.</string>
     <string name="core_when_a_turn_stops_on_an_error">오류로 멈췄을 때</string>
     <string name="core_when_an_approval_is_requested">승인 요청이 왔을 때</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">갱신을 멈춘 캐시가 만료되기 전</string>
     <string name="core_when_the_cache_is_gone">캐시가 사라졌을 때</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">작업 단계를 언제, 어떻게 목록으로 관리할지 정합니다.</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">언제 이전 대화를 찾아볼지 정합니다.</string>
@@ -1084,6 +1096,9 @@
     <string name="core_your_name_or_role">이름 또는 역할</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">다음 메시지를 보낼 때 대화 전체를 캐시 할인 없이 다시 보냅니다.</string>
     <string name="core_your_own">직접 추가한 지침</string>
+    <string name="damaged">대화 기록이 손상되었습니다</string>
+    <string name="damaged_for_good">이 대화에는 메시지를 보낼 수 없습니다</string>
+    <string name="damaged_until">복구한 뒤에 입력할 수 있습니다</string>
     <string name="dark">다크</string>
     <string name="days_short">%1$s일</string>
     <string name="decision_failed">답을 전달하지 못했습니다. 다시 시도하세요.</string>
@@ -1534,6 +1549,11 @@
     <string name="remove_computer_ask">이 컴퓨터를 제거할까요?</string>
     <string name="remove_computer_what">이 휴대폰에서 %1$s 연결 정보와 대화 목록, 보내지 않은 글을 지웁니다. 컴퓨터에는 알리지 않으므로, 컴퓨터의 Coy에서도 설정 › 휴대폰에서 이 휴대폰을 제거하세요.</string>
     <string name="rename_task">이름 바꾸기</string>
+    <string name="repair">복구</string>
+    <string name="repair_conversation">대화 복구</string>
+    <string name="repair_failed">복구하지 못했습니다. 다시 시도하세요.</string>
+    <string name="repair_from_damage">손상된 부분부터 대화에서 빠지고 따로 보관됩니다.</string>
+    <string name="repair_from_time">%1$s 이후의 내용은 대화에서 빠지고 따로 보관됩니다.</string>
     <string name="request_answerable_until">%1$s까지 답할 수 있습니다</string>
     <string name="request_over">이미 처리된 요청입니다</string>
     <string name="request_over_why">다른 기기에서 먼저 답했거나 시간이 지났습니다.</string>

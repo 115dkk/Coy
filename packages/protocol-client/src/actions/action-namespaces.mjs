@@ -17,6 +17,7 @@ export const ACTION_NAMESPACES = Object.freeze({
     'listStoppableShellJobs',
     'getBranchMenu',
     'clear',
+    'contextClear',
     'compact',
     'rewindToItem',
     'previewUndo',

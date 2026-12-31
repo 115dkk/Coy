@@ -371,6 +371,18 @@ fn a_card_of_files_says_whether_they_are_for_this_phone_and_why_one_was_kept_bac
     }
 }
 
+#[test]
+fn a_compaction_keeps_the_sizes_if_the_core_sent_them() {
+    let mut item = json!({"type":"contextCompaction","id":"c","status":"compacted"});
+    for (before, after) in [(None, None), (Some("38.4k".to_owned()), Some("246".to_owned()))] {
+        let row = coy_phone_core::Row::read(&item).unwrap();
+        let expected = RowContent::Compacted { running: false, failed: false, before, after };
+        assert_eq!(RowItem::of(&row, "ph1", &|_| None).content, expected);
+        item["tokensBefore"] = json!(38_413);
+        item["tokensAfter"] = json!(246);
+    }
+}
+
 /// The core writes several facts into one line. The app shows them beside each other, so it is given each.
 #[test]
 fn a_quiet_line_comes_by_its_facts() {
@@ -410,16 +422,17 @@ fn the_steps_come_in_the_order_in_which_they_are_shown() {
 fn numbers_of_tokens_come_as_they_are_written() {
     use coy_phone_core as core;
     use coy_phone_core::presentation::ContextUse as Used;
-    let used = Used { used: 310_000, window: 380_000, size: 400_000 };
+    let used = Used { used: 310_000, estimated: true, window: 380_000, size: 400_000 };
     let sizes = vec![core::ContextSize { tokens: 1_000_000, is_default: true, is_chosen: false, is_tight: false }];
     let context = ContextUse::from(core::Context { used, sizes, next: Some(272_000), is_by_plan: true, compacts: None });
     assert_eq!([&context.used, &context.window, &context.sizes[0].said, context.next.as_ref().unwrap()], ["310k", "380k", "1M", "272k"]);
+    assert!(context.estimated);
     assert!(context.nearly_full && context.compacts, "until it is known the person is warned of the summary");
 }
 
 fn cache_view(status: Value, when: Option<&str>, applies: bool, used: i64) -> CacheView {
     use coy_phone_core as core;
-    let used = core::ContextUse { used, window: 500_000, size: 500_000 };
+    let used = core::ContextUse { used, estimated: false, window: 500_000, size: 500_000 };
     let state = core::ConversationState {
         context: Some(core::Context { used, sizes: vec![], next: None, is_by_plan: true, compacts: None }),
         cache: Some(serde_json::from_value(status).unwrap()),
@@ -464,6 +477,22 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
 }
 
 #[test]
+fn the_phone_knows_about_the_cached_front_before_settings_arrive() {
+    let status = json!({"state":"gone","goneWhy":"rewritten","proof":"usage","front":{"tokens":3500,"expiresAt":5150}});
+    let view = cache_view(status, None, true, 35_000);
+    assert_eq!(view.next, Some(CacheNext::AsIs));
+    assert_eq!(view.front, Some(CacheFront { tokens: "3.5k".into(), expires_at: 5150 }));
+}
+
+#[test]
+fn the_phone_can_stop_the_tidy_that_follows_a_stop() {
+    let keep = json!({"action":"summary","edits":true,"actsAt":80,"stopped":"off","held":true,"canStop":true,"done":7,"most":19});
+    let view = cache_view(json!({"state":"live","expiresAt":100,"proof":"usage","keep":keep}), None, true, 50_000);
+    assert_eq!((view.keeps, view.act), (Some(CacheKeeps::HeadEdits { at: 80 }), Some(CacheAct::Stop)));
+    assert_eq!((view.held, view.stopped), (true, Some(CacheStopped::Off)));
+}
+
+#[test]
 fn what_the_phone_knows_of_the_work_before_the_end() {
     let view = |action: &str, at: Option<i64>, why: Option<&str>| {
         let keep = json!({"action":action,"actsAt":at,"stopped":why,"held":at.map(|_| false),"done":7,"most":19});
@@ -477,7 +506,7 @@ fn what_the_phone_knows_of_the_work_before_the_end() {
     assert_eq!(view("refresh", None, Some("off")).act, None);
     let keep = json!({"action":"refresh","stopped":"off","held":true,"done":1,"most":19});
     let held = |state| cache_view(json!({"state":state,"expiresAt":100,"proof":"usage","keep":keep}), None, true, 0);
-    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { summary: false }), Some(CacheAct::Resume)));
+    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { resumes: CacheWork::Refresh }), Some(CacheAct::Resume)));
     assert_eq!(held("gone").act, None);
     let ready = view("summary", None, None);
     assert_eq!(ready.act, None);

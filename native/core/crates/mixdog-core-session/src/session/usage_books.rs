@@ -55,7 +55,9 @@ fn change(patch: Option<HeaderPatch>) -> Option<HeaderChange> {
 
 /// The header members the usage reports, the checks before a send and the stream's heartbeat write, with those named
 /// `contextPressure…`: what a session used and how full its window is.
-const FIGURES: [&str; 33] = [
+const FIGURES: [&str; 35] = [
+    "contextEstimate",
+    mixdog_agent::compact::pressure::REWRITE_RATIO,
     "autoCompactTokenLimit",
     "cacheTailBook",
     "compactBoundaryTokens",

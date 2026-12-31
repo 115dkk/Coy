@@ -142,6 +142,10 @@ _Avoid_: group, aggregate (the terminal's cards of several calls), run
 The list of at most twelve that an agent keeps of the request in hand (the core's `todo`), "단계" in Korean. People see from it how far the work is (ADR 0036, `coy_presentation::step_list`). A dropped step counts neither as done nor as left.
 _Avoid_: to-dos, tasks ("작업" is a conversation), plan
 
+**Clear**:
+`/clear` takes everything that was said out of the model's context. The conversation stays as it is, with a line where that was (ADR 0060). A compaction leaves a summary in its place, and a new task leaves the conversation.
+_Avoid_: reset, wipe, new conversation
+
 ### Automations and goals
 
 **Automation**:

@@ -41,7 +41,15 @@ data class About(
     val goal: Goal? = null,
     val undo: PendingUndo? = null,
     val cache: Cache? = null,
+    /** Its stored record is damaged: until it is repaired it takes no message. */
+    val damage: Damage? = null,
 )
+
+/**
+ * [repairable]: the computer can cut the record off where the damage begins. Otherwise the conversation goes on in a copy alone.
+ * [keptUntil]: when the last message before the damage was written, where that is known.
+ */
+data class Damage(val repairable: Boolean, val keptUntil: Long?)
 
 /** A script of the model's that has many agents work at the same time. */
 data class Run(val id: String, val name: String, val done: Int, val of: Int, val failed: Int, val since: Long)
@@ -106,8 +114,11 @@ sealed interface Content {
 
     data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changes: TurnChanges?, val failure: Failure?) : Content
 
-    /** What came before was summed up to make room. */
-    data class Compacted(val running: Boolean, val failed: Boolean) : Content
+    /** What came before was summed up to make room: from [before] tokens to [after], as they are written, where the computer tells. */
+    data class Compacted(val running: Boolean, val failed: Boolean, val before: String? = null, val after: String? = null) : Content
+
+    /** The person has emptied the context: the model knows nothing of what is before this. */
+    data object Cleared : Content
 
     data class ModelChanged(val model: String) : Content
 

@@ -55,6 +55,10 @@
     <string name="cable_turn_on">「USB テザリング」をオンにしてください。</string>
     <string name="cache">キャッシュ</string>
     <string name="cache_as_is">次のメッセージでは、現在のコンテキストをそのまま送ります。</string>
+    <string name="cache_compact_at">%1$s に会話を圧縮します。</string>
+    <string name="cache_compact_cancel">圧縮をキャンセル</string>
+    <string name="cache_compact_cancelled">圧縮の予約を取り消しました。次のメッセージを送ると再び予約されます。</string>
+    <string name="cache_compact_now">会話を圧縮しています。</string>
     <string name="cache_ended">%1$s に終了</string>
     <string name="cache_gone">なし</string>
     <string name="cache_held">次のメッセージからは、期限が切れる前に作成した要約をもとに続けます。</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">更新を停止</string>
     <string name="cache_refresh_stopped">キャッシュの更新を停止しました。次のメッセージを送ると再開します。</string>
     <string name="cache_refreshed">これまでの更新回数：%1$s。</string>
+    <string name="cache_rest">残りのキャッシュ: 約 %1$s</string>
+    <string name="cache_rest_until">%1$sまで</string>
     <string name="cache_rewritten">前回の回答の後にコンテキストが変わりました。</string>
+    <string name="cache_schedule_again">もう一度予約</string>
     <string name="cache_summary">次のメッセージからは、会話の要約をもとに続けます。</string>
-    <string name="cache_summary_again">もう一度予約</string>
-    <string name="cache_summary_at">%1$s に要約を作成します。</string>
-    <string name="cache_summary_cancel">要約をキャンセル</string>
-    <string name="cache_summary_cancelled">要約の予約を取り消しました。次のメッセージを送ると、Coy が要約を再予約します。</string>
-    <string name="cache_summary_now">要約を作成しています。</string>
     <string name="cache_tidies">次のメッセージを送ると、メインエージェントがまずコンテキストを整理します。</string>
+    <string name="cache_tidy_at">%1$s にモデルがコンテキストを整理します。</string>
+    <string name="cache_tidy_cancel">整理をキャンセル</string>
+    <string name="cache_tidy_cancelled">整理の予約を取り消しました。次のメッセージを送ると再び予約されます。</string>
+    <string name="cache_tidy_now">モデルがコンテキストを整理しています。</string>
     <string name="cache_unkept">キャッシュ設定を変更できませんでした。もう一度お試しください。</string>
     <string name="cache_whole">次のメッセージで会話全体をもう一度送ります。</string>
     <string name="camera">カメラ</string>
@@ -111,9 +117,12 @@
     <string name="channel_questions">質問</string>
     <string name="channel_requests">許可のリクエスト</string>
     <string name="channel_staying">接続状態</string>
+    <string name="clear_empty">コンテキストはすでに空です</string>
+    <string name="clear_failed">コンテキストを消去できませんでした</string>
     <string name="close">閉じる</string>
     <string name="command_agents">サブエージェント</string>
     <string name="command_answer">コマンドの質問に回答</string>
+    <string name="command_clear">コンテキストを消去</string>
     <string name="command_compact">古い会話コンテキストを圧縮</string>
     <string name="command_deaf">現在の実行状態では回答できません。</string>
     <string name="command_effort">現在のモデルの推論の強さを設定</string>
@@ -135,6 +144,7 @@
     <string name="compact">コンテキストを圧縮</string>
     <string name="compact_failed">会話の圧縮に失敗しました</string>
     <string name="compacted">会話を圧縮しました</string>
+    <string name="compacted_sizes">会話を圧縮しました: %1$s → %2$s トークン</string>
     <string name="compacting">会話を圧縮中</string>
     <string name="computer_choice">作業するコンピューター</string>
     <string name="computer_must_update">%1$s の Coy を更新してください</string>
@@ -157,6 +167,8 @@
     <string name="connecting">接続中…</string>
     <string name="connection_failed">%1$s に接続できません</string>
     <string name="connection_failed_why">コンピューターで Coy が起動していることを確認してから、もう一度接続してください。</string>
+    <string name="context_about">約 %1$s</string>
+    <string name="context_cleared">コンテキスト消去済み</string>
     <string name="context_cost_money">大きくするほど費用がかかります。</string>
     <string name="context_cost_plan">サイズが大きいほどプランの利用枠を多く消費します。</string>
     <string name="context_counts">次のメッセージから適用されます。</string>
@@ -169,6 +181,7 @@
     <string name="context_unset">サイズを変更できませんでした。もう一度お試しください。</string>
     <string name="context_usage">コンテキスト使用量</string>
     <string name="context_use">%1$s を使用</string>
+    <string name="continue_in_copy">新規タスクで続ける</string>
     <string name="conversation_forked">別の会話からコピー</string>
     <string name="conversation_gone">この会話はコンピューターでアーカイブまたは削除されました</string>
     <string name="conversation_refused">会話を開けませんでした</string>
@@ -277,6 +290,7 @@
     <string name="core_background_output">バックグラウンドタスクの出力</string>
     <string name="core_background_task">バックグラウンドタスク</string>
     <string name="core_background_work_didn_t_stop">バックグラウンドの作業が止まりませんでした</string>
+    <string name="core_before_the_cache_ends">キャッシュが切れる前</string>
     <string name="core_beginner">初級者</string>
     <string name="core_binary_or_too_large">バイナリまたは大きすぎ</string>
     <string name="core_block_the_call">呼び出しをブロック</string>
@@ -340,6 +354,7 @@
     <string name="core_command">コマンド</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">別のセッションと共有しているフォルダーでコマンドが加えた変更は記録されていないため、元に戻りません。</string>
     <string name="core_compact_session">セッションを圧縮</string>
+    <string name="core_compact_the_conversation">会話を圧縮</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">会話を圧縮するか、新しい会話を始めてください。</string>
     <string name="core_compaction">圧縮</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">このターンの終了時に実行するよう圧縮がすでに予約されています。</string>
@@ -581,7 +596,6 @@
     <string name="core_host_cannot_be_reached">%1$s に接続できません。</string>
     <string name="core_host_is_reached_without_a_proxy">%1$s にはプロキシなしで接続します。</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">1 時間のキャッシュは終了の%1$s前、5 分のキャッシュは終了の%2$s前です。</string>
-    <string name="core_how">方法</string>
     <string name="core_how_calls_are_judged">判定方法</string>
     <string name="core_how_it_answers">回答の形式</string>
     <string name="core_how_it_words_a_denial">拒否するときの回答</string>
@@ -614,7 +628,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">もう取り消せません。再試行して完了してください。</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">代わりに応答するのは今回だけです。次のメッセージからは元のモデルが応答します。</string>
     <string name="core_it_is_still_queued">まだキューにあります</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">期限が切れる前に要約を作成し、切れた後に戻った場合にだけ使います。</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">これらの呼び出しを許可し、通常ならユーザーに確認する場面で代わりに回答できます。</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">会話全体を読み直すため、使用量が増えます。有害な依頼やモデルの推論過程を求める依頼は引き継ぎません。</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">更新にも少し使用量がかかりますが、キャッシュを一度失った場合の使用量を超えることはありません。</string>
@@ -737,7 +750,6 @@
     <string name="core_pick_a_model_for_this_agent_first">先にこのエージェントのモデルを選んでください。</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">このエージェントをオンにするにはモデルを選んでください。</string>
     <string name="core_plan_view">計画の表示</string>
-    <string name="core_prepare_a_summary">要約を用意</string>
     <string name="core_probability">確率</string>
     <string name="core_profile_title">呼称</string>
     <string name="core_project_check">作業プロジェクトの確認</string>
@@ -769,7 +781,7 @@
     <string name="core_reconnect">再接続</string>
     <string name="core_record_still_being_written">記録の書き込み中</string>
     <string name="core_record_unreadable">記録を読めません</string>
-    <string name="core_refresh_it">キャッシュを更新</string>
+    <string name="core_refresh_the_cache">キャッシュを更新</string>
     <string name="core_refused">拒否</string>
     <string name="core_reload">再読み込み</string>
     <string name="core_remove_from_favorites">お気に入りから削除</string>
@@ -869,7 +881,6 @@
     <string name="core_storage_and_n_more">ほか %1$s 件</string>
     <string name="core_storage_total">合計</string>
     <string name="core_sub_agents_get_them_too">サブエージェントにも送ります。</string>
-    <string name="core_summarize">要約する</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">標準ティアに切り替えるか、後でもう一度お試しください。</string>
     <string name="core_system_locale">システムの言語</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">慎重な検討が必要なコードの変更やバグの修正を引き受けます。</string>
@@ -911,13 +922,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">この編集を保存できない間に、ファイルが別の場所で変更されました。現在のファイルを読み込むには、編集を破棄してください。</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">第1判定者が %1$s の呼び出しを判定できなかったため、第2判定者が判定します。%2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">第1判定者は問題のない呼び出しを通過させ、疑わしいものだけを第2判定者に渡します。</string>
-    <string name="core_the_head_tidies_its_context">エージェントが整理</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">判定者が %1$s の呼び出しを判定できなかったため、通常の承認に従います。%2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">判定者は、この質問の答えが「はい」になる確率を数値で返します。</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">モデルが時間内に応答しない場合や、回答を拒否した場合、クォータを使い切った場合にチェックが失敗します。</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">この内容はモデルに送信されなくなります。削除した指示は復元できません。</string>
     <string name="core_the_model_of_the_conversation">会話のモデル</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">モデルが安全上の理由で応答を拒否しました。再試行するか、プロンプトの表現を変えてください。</string>
+    <string name="core_the_model_tidies_its_context">モデルがコンテキストを整理</string>
     <string name="core_the_project_folder_changed">プロジェクトフォルダが変わりました</string>
     <string name="core_the_project_folder_is_unavailable">プロジェクトフォルダを使えません</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">プロバイダーは要求されたモデルまたはエンドポイントを見つけられませんでした。</string>
@@ -1052,6 +1063,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">作業をいつ完了とみなすか、問題をどう報告するか、拒否されたときにどうするかを決めます。</string>
     <string name="core_when_a_turn_stops_on_an_error">エラーでターンが停止したとき</string>
     <string name="core_when_an_approval_is_requested">承認リクエストが届いたとき</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">更新を停止したキャッシュが切れる前</string>
     <string name="core_when_the_cache_is_gone">キャッシュがなくなったとき</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">いつ、どのように作業のステップを一覧にまとめるかを決めます。</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">以前の会話をいつ調べるかを決めます。</string>
@@ -1084,6 +1096,9 @@
     <string name="core_your_name_or_role">名前または役割</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">次のメッセージで会話全体をもう一度、割引なしで送ります。</string>
     <string name="core_your_own">自分で追加した指示</string>
+    <string name="damaged">会話の記録が破損しています</string>
+    <string name="damaged_for_good">この会話にはこれ以上入力できません</string>
+    <string name="damaged_until">修復後に入力できます</string>
     <string name="dark">ダーク</string>
     <string name="days_short">%1$s日</string>
     <string name="decision_failed">回答が届きませんでした。もう一度お試しください。</string>
@@ -1534,6 +1549,11 @@
     <string name="remove_computer_ask">このコンピューターを削除しますか？</string>
     <string name="remove_computer_what">このスマートフォンから、%1$s の接続情報と会話の一覧、未送信の下書きを削除します。コンピューターには通知されないため、コンピューターの Coy でも「設定」›「スマートフォン」からこのスマートフォンを削除してください。</string>
     <string name="rename_task">名前の変更</string>
+    <string name="repair">修復</string>
+    <string name="repair_conversation">会話を修復</string>
+    <string name="repair_failed">修復できませんでした。もう一度お試しください</string>
+    <string name="repair_from_damage">破損した部分以降の内容はこの会話から外され、別に保管されます。</string>
+    <string name="repair_from_time">%1$s より後の内容はこの会話から外され、別に保管されます。</string>
     <string name="request_answerable_until">%1$s まで回答できます</string>
     <string name="request_over">このリクエストは処理済みです</string>
     <string name="request_over_why">別の端末で回答済みか、回答期限が過ぎています。</string>

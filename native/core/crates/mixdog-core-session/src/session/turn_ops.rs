@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_core_api::CoreError;
-use mixdog_core_api::ids::ThreadId;
+use mixdog_core_api::ids::{ItemId, ThreadId};
 use mixdog_rt::CancellationToken;
 use serde_json::Value;
 
@@ -122,7 +122,7 @@ impl super::SessionDirectory {
         compaction: super::run::Compaction,
         header: Option<CompactionHeader>,
     ) -> Result<CompactionCommit, CoreError> {
-        self.commit_compaction_unless_aborted(thread, snapshot, compaction, header, None).await
+        self.commit_compaction_unless_aborted(thread, snapshot, compaction, header, None, false).await
     }
 
     /// [`Self::commit_compaction`] of a compaction run under `cancel`: refused (`Moved`) once `cancel` is aborted, as the
@@ -134,13 +134,14 @@ impl super::SessionDirectory {
         compaction: super::run::Compaction,
         header: Option<CompactionHeader>,
         cancel: Option<mixdog_agent::cancel::Cancel>,
+        at_rest: bool,
     ) -> Result<CompactionCommit, CoreError> {
         let ctx = mixdog_core_api::call::CallContext::internal("compaction");
         let handle = self.open_handle(thread, &ctx).await?;
         let (tx, rx) = tokio::sync::oneshot::channel();
         handle
             .inbox
-            .send(super::actor::Inbox::CommitCompaction { snapshot, compaction, header, cancel, tx })
+            .send(super::actor::Inbox::CommitCompaction { snapshot, compaction, header, cancel, at_rest, tx })
             .await
             .map_err(|_| CoreError::Internal { incident_id: "compaction-closed".into() })?;
         rx.await.map_err(|_| CoreError::Internal { incident_id: "compaction-dropped".into() })?
@@ -266,6 +267,25 @@ pub struct OffloadCopies {
 /// owns the turn guard and the Goal reminder the compaction re-marks.
 #[async_trait]
 pub trait ManualCompaction: Send + Sync {
+    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation, and [`Self::counted_ratio`].
+    async fn before_clear(&self, _thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<(u64, Option<Value>), CoreError> {
+        Ok((rows.iter().map(|(_, row)| mixdog_js::token_estimate::estimate_tokens(&row.to_string())).sum(), None))
+    }
+
+    /// What the provider counted of one estimated token of `rows`. The estimate of what replaces them is shown at it.
+    async fn counted_ratio(&self, _thread: &ThreadId, _rows: &[(ItemId, Value)]) -> Option<Value> {
+        None
+    }
+
+    /// The actor owns this part of a rewrite at rest. A message waits for it, never for a provider.
+    async fn finish_idle_rewrite(&self, _thread: &ThreadId, _compacted: bool) {}
+
+    /// Forget the old context only once its replacement has landed.
+    fn context_cleared(&self, thread: &ThreadId) {
+        self.drop_idle_prep(thread);
+        self.invalidate_context_status(thread);
+    }
+
     /// `mgr.compactSessionMessages(id, { requireReduction, onStageChange })`: the PreCompact hook
     /// (`trigger`) runs once the manager's savings gate passes, best-effort. `None` is Node's
     /// `null` (no session, or nothing to report); a `skipped` result is returned as is.
@@ -335,11 +355,11 @@ pub trait ManualCompaction: Send + Sync {
     /// nothing of the transcript changes. `still_idle` is asked right before the fork starts: a turn that began meanwhile
     /// gets none sent into it.
     async fn prepare_idle(&self, _thread: &ThreadId, _still_idle: &(dyn Fn() -> bool + Send + Sync)) {}
-    /// Whether the person chose a summary for the end of this thread's prompt cache, and one is due for it
-    /// ([`super::cache_gone`]).
-    fn summary_chosen(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> bool {
+    /// Heads commit at rest; only upstream's idle rule holds a summary for later.
+    fn idle_rewrite(&self, _header: &mixdog_store::schema::record::Header) -> bool {
         false
     }
+    fn settled_cache(&self, _thread: &ThreadId) {}
     /// A replay reads the status without applying the change again.
     async fn cache_keep(
         &self,

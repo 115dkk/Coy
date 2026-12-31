@@ -1,7 +1,7 @@
-//! A conversation whose prompt cache is gone is sent anew in full, so before that the head takes out of its own context what it no
-//! longer needs (ADR 0026, decisions 5 to 8). This runs inside the turn, after the person's message is stored and shown and
-//! before its first request: the list of what may go ([`outline`]), the few requests in which the head decides ([`pass`]), and
-//! the edited context ([`edited`]), which the session commits (`mixdog_core_session::session::context_edit`).
+//! The head takes out of its own context what it no longer needs (ADR 0026). While its cache still lives it can decide in one
+//! fork of the last request ([`tidy_at_rest`]). Once the cache is gone it can decide from a list inside the next turn, before
+//! its first request ([`ContextEditor::before_turn`]). Both use the same list of what may go ([`outline`]), answers ([`pass`])
+//! and edited context ([`edited`]), which the session commits (`mixdog_core_session::session::context_edit`).
 //!
 //! Every doubt keeps the conversation: an answer that never ends, a provider that fails, a minute gone by, the person's Stop.
 
@@ -192,6 +192,96 @@ fn row_of(item: &ThreadItem) -> Value {
     row
 }
 
+fn taken_entries(list: &Outline, decided: &Decided) -> Vec<ContextEditEntry> {
+    list.entries
+        .iter()
+        .filter_map(|entry| {
+            let note = decided.get(&entry.id)?;
+            let kind = match entry.kind() {
+                "result" => ContextEditKind::Result,
+                "input" => ContextEditKind::Input,
+                _ => ContextEditKind::Answer,
+            };
+            Some(ContextEditEntry { id: entry.name.clone(), kind, title: cut(&entry.title(), 160), tokens: entry.tokens, note: note.clone() })
+        })
+        .collect()
+}
+
+/// Offer an edit only when at least a quarter of the whole context can go and be brought back.
+pub async fn idle_outline(
+    directory: &mixdog_core_session::session::SessionDirectory,
+    thread: &ThreadId,
+    rows: &[(ItemId, Value)],
+    tokens: u64,
+) -> Option<Outline> {
+    let history = match directory.history_records(thread).await {
+        Ok(history) => originals(&history),
+        Err(error) => {
+            tracing::warn!("[context-edit] the history of {} is unreadable: {error:?}", thread.as_str());
+            return None;
+        }
+    };
+    let list = outline(rows, &|iid| history.get(iid).cloned());
+    let context = tokens.max(list.tokens);
+    (context > 0 && list.removable() >= context.div_ceil(4)).then_some(list)
+}
+
+/// One request on the still-warm conversation. Only a finished edit that lands while the session rests gets a row.
+pub async fn tidy_at_rest(
+    keeper: &CacheKeeper,
+    thread: &ThreadId,
+    rows: Vec<(ItemId, Value)>,
+    list: Outline,
+    material: super::side_question_store::SideMaterial,
+    still_idle: &(dyn Fn() -> bool + Send + Sync),
+) -> bool {
+    use super::side_question_store::ForkScope;
+    use mixdog_agent::fork::{forked_request, send_forked};
+    use mixdog_agent::response::ends_turn;
+    use mixdog_core_api::domain::provider::StopReason;
+
+    let Some(directory) = keeper.directory() else { return false };
+    let mut prompt = String::from(include_str!("idle.md"));
+    prompt.push_str("\n<parts>\n");
+    for entry in &list.entries {
+        let line = json!({ "id": entry.id, "title": entry.title(), "tokens": entry.tokens });
+        prompt.push_str(&line.to_string());
+        prompt.push('\n');
+    }
+    prompt.push_str("</parts>");
+    let saved = &material.request;
+    let mut fork = forked_request(saved, None, &prompt);
+    // Ordinary forks omit the last reminder. Keep it after the same cache breakpoint it followed on the original send.
+    let kept = mixdog_agent::kept_messages(saved).len();
+    if let Some(reminder) = saved.messages.get(kept) {
+        fork.messages.insert(kept, reminder.clone());
+    }
+    // The saved provider accounts the fork. A source inherited from the turn would override its request kind.
+    fork.options.source_type = None;
+    fork.options.request_kind = Some(KIND.to_owned());
+    fork.options.usage_session_id = Some(thread.as_str().to_owned());
+    let scope = ForkScope::new(thread, KIND, &material.provider);
+    scope.apply(&mut fork);
+    if !still_idle() {
+        return false;
+    }
+    let sent_at = keeper.now();
+    let Ok(Some(answer)) = send_forked(&material.provider, fork, &CancellationToken::new()).await else { return false };
+    drop(scope);
+    if answer.usage.cache_read_tokens > 0 || answer.usage.cache_write_tokens > 0 {
+        keeper.touch_front(thread, sent_at);
+    }
+    let complete = matches!(answer.stop, None | Some(StopReason::StopSequence)) || ends_turn(answer.stop.as_ref());
+    if !answer.tool_calls.is_empty() || !complete {
+        return false;
+    }
+    let Some(decided) = pass::finished(&answer.content, &list.entries).filter(|decided| !decided.is_empty()) else { return false };
+    let id = new_item_id();
+    let replacement = edited(&rows, &list.entries, &decided, id.as_str());
+    let row = row_of(&shown(id.as_str(), ContextEditState::Done, list.tokens, conversation_tokens(&replacement), taken_entries(&list, &decided), None));
+    still_idle() && directory.commit_context_change(thread, rows, ContextChange { replacement, row, first: true }, true).await.unwrap_or(false)
+}
+
 impl ContextEditor {
     pub fn new(keeper: Arc<CacheKeeper>, deps: Arc<SummaryDeps>, reuses: Arc<LiveReuses>) -> Self {
         Self { keeper, deps, reuses }
@@ -222,17 +312,7 @@ impl ContextEditor {
             return false;
         }
         let Some(directory) = self.keeper.directory() else { return false };
-        let history = match directory.history_records(thread).await {
-            Ok(history) => originals(&history),
-            Err(error) => {
-                tracing::warn!("[context-edit] the history of {} is unreadable: {error:?}", thread.as_str());
-                return false;
-            }
-        };
-        let list = outline(rows, &|iid| history.get(iid).cloned());
-        if list.removable() * 4 < context {
-            return false;
-        }
+        let Some(list) = idle_outline(&directory, thread, rows, context).await else { return false };
         // The person's Stop ends this and not the turn; a turn that is cancelled otherwise ends both.
         let stop = port.own_stop();
         let Some(head) = self.head(&waiting, stop.token().clone()).await else { return false };
@@ -266,16 +346,7 @@ impl ContextEditor {
                 return false;
             }
         };
-        let entries = list.entries.iter().filter_map(|entry| {
-            let note = decided.get(&entry.id)?;
-            let kind = match entry.kind() {
-                "result" => ContextEditKind::Result,
-                "input" => ContextEditKind::Input,
-                _ => ContextEditKind::Answer,
-            };
-            Some(ContextEditEntry { id: entry.name.clone(), kind, title: cut(&entry.title(), 160), tokens: entry.tokens, note: note.clone() })
-        });
-        let entries: Vec<ContextEditEntry> = entries.collect();
+        let entries = taken_entries(&list, &decided);
         let mut committed = None;
         for _ in 0..COMMITS {
             // The head took its time: what changed the context meanwhile (a call in the background ended) stays as it is now.

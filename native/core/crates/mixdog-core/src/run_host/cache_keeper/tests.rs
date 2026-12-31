@@ -7,7 +7,18 @@ fn header(value: Value) -> Header {
 }
 
 fn sent() -> Sent {
-    Sent { at: 1_000, provider: "anthropic".into(), model: "claude".into(), account: "acct-a".into(), kept: true, rewritten: false, context_tokens: 30_000 }
+    Sent {
+        at: 1_000,
+        provider: "anthropic".into(),
+        model: "claude".into(),
+        account: "acct-a".into(),
+        kept: true,
+        rewritten: false,
+        front: None,
+        attempted: false,
+        unkept: false,
+        context_tokens: 30_000,
+    }
 }
 
 #[test]
@@ -41,6 +52,15 @@ fn what_parts_the_next_request_from_the_entry_is_named() {
     assert_eq!(broken(&sent(), &with(json!({ "account": "acct-b" }))), Some(GoneWhy::Account));
     assert_eq!(broken(&sent(), &with(json!({ "account": "acct-a" }))), None);
     assert_eq!(broken(&Sent { rewritten: true, ..sent() }, &with(json!({}))), Some(GoneWhy::Rewritten));
+}
+
+#[test]
+fn the_journal_retires_the_old_entry_but_not_the_next_step() {
+    let header = header(json!({"contextRewrittenAt": 2_000, "lastProviderSendAt":1_000}));
+    for at in [1_000, 2_000] {
+        assert_eq!(broken(&Sent { at, ..sent() }, &header), Some(GoneWhy::Rewritten));
+    }
+    assert_eq!(broken(&Sent { at: 2_001, ..sent() }, &header), None);
 }
 
 /// What somebody put back counts for the next message, however late, and no longer once that one was answered.
@@ -84,10 +104,9 @@ fn a_returning_conversation_is_summarised_only_for_whoever_chose_it() {
         auto_compact: true,
         state: expired,
         rested: true,
-        held: false,
         context_tokens: Some(200_000),
     };
-    let ahead = Return { settings: PromptCache { before: Before::Summary, when_gone: WhenGone::Leave, ..PromptCache::default() }, held: true, ..chosen };
+    let ahead = Return { settings: PromptCache { before: Before::Compact, when_gone: WhenGone::Leave, ..PromptCache::default() }, ..chosen };
     let with = |when_gone| PromptCache { when_gone, ..PromptCache::default() };
     let table = [
         ("chosen, and the entry expired", chosen, Gone::Summarise),
@@ -102,10 +121,9 @@ fn a_returning_conversation_is_summarised_only_for_whoever_chose_it() {
         ("a small context", Return { context_tokens: Some(19_999), ..chosen }, Gone::Leave),
         ("no lifetime named, back at once", Return { state: State::Unknown, rested: false, ..chosen }, Gone::Leave),
         ("no lifetime named, back after the idle window", Return { state: State::Unknown, ..chosen }, Gone::Summarise),
-        ("a summary written before the end", ahead, Gone::Summarise),
+        ("an earlier choice never triggers a later compaction", ahead, Gone::Leave),
         ("back before the end", Return { state: State::Live, ..ahead }, Gone::Leave),
         ("its summary, with Auto-compact switched off since", Return { auto_compact: false, ..ahead }, Gone::Leave),
-        ("no summary was written in time", Return { held: false, ..ahead }, Gone::Leave),
     ];
     for (what, back, expected) in table {
         assert_eq!(before(&back), expected, "{what}");
@@ -126,7 +144,16 @@ fn an_older_client_reads_a_held_entry_as_switched_off() {
         most: u32,
     }
     let live = Status { state: State::Live, expires_at: Some(5), ttl_ms: Some(4), touched_at: Some(1), proof: Proof::Usage };
-    let keep = CacheKeep { action: CacheKeepAction::Refresh, acts_at: None, done: 2, most: 19, stopped: Some(CacheKeepStopped::Off), held: Some(true) };
+    let keep = CacheKeep {
+        edits: None,
+        can_stop: None,
+        action: CacheKeepAction::Refresh,
+        acts_at: None,
+        done: 2,
+        most: 19,
+        stopped: Some(CacheKeepStopped::Off),
+        held: Some(true),
+    };
     let value = json!(CacheStatus { keep: Some(keep), ..wire(&live) });
     assert_eq!(value["keep"], json!({"action":"refresh", "stopped":"off", "held":true, "done":2, "most":19}));
     let old: OlderStatus = serde_json::from_value(value).unwrap();
@@ -152,14 +179,30 @@ impl CacheKeeper {
             self.parts.warmer.note_keep_changed();
             assert_eq!(self.parts.warmer.rearm_after_restart().await, 0);
             assert!(self.parts.warmer.chain_state(id.as_str()).is_none());
-            assert_eq!(self.summary_at(id, header), None);
+            assert_eq!(self.idle_action(id, header), None);
             let shown = self.shown(id, header).keep.unwrap();
             assert_eq!(shown.stopped, Some(CacheKeepStopped::Off));
             assert_eq!(shown.held, keep.then_some(true));
+            let resumes = if keep { CacheKeepAction::Summary } else { CacheKeepAction::Refresh };
+            assert_eq!(shown.action, resumes, "it names what is taken up again, and nothing where it is off for all");
         }
+        let choose = async |before: &'static str| {
+            let settings = json!({"before":before, "whenStopped":"compact"});
+            self.parts.config.update_agent(|agent| Ok(drop(agent.insert("promptCache".into(), settings)))).await.unwrap();
+        };
+        choose("compact").await;
+        assert_eq!(self.idle_action(id, header), None, "the choice belongs to the refresh");
+        choose("refresh").await;
+        let last = self.shown(id, header).keep.unwrap();
+        assert_eq!((last.held, last.can_stop, last.action, last.stopped), (Some(true), Some(true), CacheKeepAction::Summary, Some(CacheKeepStopped::Off)));
+        assert!(last.acts_at.is_some());
+        let stopped = self.cache_keep(id, header, Some(false)).await.unwrap().keep.unwrap();
+        assert_eq!((stopped.held, stopped.acts_at, stopped.can_stop), (Some(true), None, None));
+        assert_eq!((stopped.action, stopped.edits), (CacheKeepAction::Refresh, None));
+        choose("compact").await;
         let resumed = self.cache_keep(id, header, Some(true)).await.unwrap().keep.unwrap();
         assert_eq!((resumed.held, resumed.action), (Some(false), CacheKeepAction::Summary));
-        assert!(self.summary_at(id, header).is_some());
+        assert!(self.idle_action(id, header).is_some());
         assert!(self.parts.warmer.chain_state(id.as_str()).is_some());
     }
 }

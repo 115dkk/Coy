@@ -122,6 +122,7 @@ pub(super) use self::transcript_convert::item_of as row_item;
 pub use self::transcript_convert::live_end;
 pub(super) use self::transcript_convert::position_of_id;
 pub(super) use self::transcript_divider::boundary_items;
+pub(super) use self::transcript_divider::compaction_id;
 pub(super) use self::transcript_divider::divider_cid;
 pub(super) use self::transcript_divider::divider_item;
 pub(super) use self::transcript_live::compact_marker_item;

@@ -55,6 +55,10 @@
     <string name="cable_turn_on">Active «Compartir conexión por USB».</string>
     <string name="cache">Caché</string>
     <string name="cache_as_is">Tu próximo mensaje lo envía tal como está ahora.</string>
+    <string name="cache_compact_at">Coy compacta la conversación a las %1$s.</string>
+    <string name="cache_compact_cancel">Cancelar la compactación</string>
+    <string name="cache_compact_cancelled">Se ha cancelado la compactación. Coy volverá a programarla cuando envíes tu próximo mensaje.</string>
+    <string name="cache_compact_now">Se está compactando la conversación.</string>
     <string name="cache_ended">Caducó: %1$s</string>
     <string name="cache_gone">ya no está</string>
     <string name="cache_held">Tu próximo mensaje continúa a partir del resumen que se escribió antes de que caducara la caché.</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">Dejar de renovar</string>
     <string name="cache_refresh_stopped">Se han detenido las renovaciones de la caché. Se reanudarán cuando envíes tu próximo mensaje.</string>
     <string name="cache_refreshed">Renovaciones hasta ahora: %1$s.</string>
+    <string name="cache_rest">Caché restante: unos %1$s</string>
+    <string name="cache_rest_until">hasta las %1$s</string>
     <string name="cache_rewritten">El contexto ha cambiado desde la última respuesta.</string>
+    <string name="cache_schedule_again">Volver a programar</string>
     <string name="cache_summary">Tu próximo mensaje continúa a partir de un resumen de la conversación.</string>
-    <string name="cache_summary_again">Volver a programar</string>
-    <string name="cache_summary_at">Coy escribe un resumen a las %1$s.</string>
-    <string name="cache_summary_cancel">Cancelar el resumen</string>
-    <string name="cache_summary_cancelled">Se ha cancelado el resumen. Coy volverá a programarlo cuando envíes tu próximo mensaje.</string>
-    <string name="cache_summary_now">Se está escribiendo un resumen.</string>
     <string name="cache_tidies">Con tu próximo mensaje, el agente principal ordena primero su contexto.</string>
+    <string name="cache_tidy_at">El modelo aligera su contexto a las %1$s.</string>
+    <string name="cache_tidy_cancel">Cancelar el aligeramiento</string>
+    <string name="cache_tidy_cancelled">Se ha cancelado el aligeramiento. Coy volverá a programarlo cuando envíes tu próximo mensaje.</string>
+    <string name="cache_tidy_now">El modelo está aligerando su contexto.</string>
     <string name="cache_unkept">No se pudo cambiar la configuración de la caché. Inténtalo de nuevo.</string>
     <string name="cache_whole">Tu próximo mensaje vuelve a enviar toda la conversación.</string>
     <string name="camera">Cámara</string>
@@ -113,9 +119,12 @@
     <string name="channel_questions">Preguntas</string>
     <string name="channel_requests">Solicitudes de permiso</string>
     <string name="channel_staying">Estado de la conexión</string>
+    <string name="clear_empty">El contexto ya está vacío</string>
+    <string name="clear_failed">No se pudo vaciar el contexto</string>
     <string name="close">Cerrar</string>
     <string name="command_agents">Subagentes</string>
     <string name="command_answer">Responde a la pregunta del comando</string>
+    <string name="command_clear">Vaciar el contexto</string>
     <string name="command_compact">Compactar el contexto anterior de la conversación</string>
     <string name="command_deaf">Tal como se está ejecutando, no puede recibir una respuesta.</string>
     <string name="command_effort">Establecer esfuerzo de razonamiento para el modelo actual</string>
@@ -137,6 +146,7 @@
     <string name="compact">Compactar contexto</string>
     <string name="compact_failed">Error al compactar</string>
     <string name="compacted">Conversación compactada</string>
+    <string name="compacted_sizes">Conversación compactada: %1$s → %2$s tokens</string>
     <string name="compacting">Compactando conversación</string>
     <string name="computer_choice">Equipo en el que trabajar</string>
     <string name="computer_must_update">Actualiza Coy en %1$s</string>
@@ -161,6 +171,8 @@
     <string name="connecting">Conectando…</string>
     <string name="connection_failed">No se puede conectar a %1$s</string>
     <string name="connection_failed_why">Comprueba que Coy esté en marcha en el equipo y vuelve a conectarte.</string>
+    <string name="context_about">unos %1$s</string>
+    <string name="context_cleared">Contexto vaciado</string>
     <string name="context_cost_money">Cuanto mayor sea el contexto, más costará.</string>
     <string name="context_cost_plan">Un contexto mayor consume más de la cuota de tu plan.</string>
     <string name="context_counts">Se aplica desde tu próximo mensaje.</string>
@@ -173,6 +185,7 @@
     <string name="context_unset">No se pudo cambiar el tamaño. Inténtalo de nuevo.</string>
     <string name="context_usage">Uso del contexto</string>
     <string name="context_use">Usar %1$s</string>
+    <string name="continue_in_copy">Continuar en una nueva tarea</string>
     <string name="conversation_forked">Copiada de otra conversación</string>
     <string name="conversation_gone">Esta conversación se archivó o eliminó en el equipo</string>
     <string name="conversation_refused">No se pudo abrir la conversación</string>
@@ -283,6 +296,7 @@
     <string name="core_background_output">Salida de la tarea en segundo plano</string>
     <string name="core_background_task">Tarea en segundo plano</string>
     <string name="core_background_work_didn_t_stop">el trabajo en segundo plano no se detuvo</string>
+    <string name="core_before_the_cache_ends">Antes de que caduque la caché</string>
     <string name="core_beginner">Principiante</string>
     <string name="core_binary_or_too_large">Binario o demasiado grande</string>
     <string name="core_block_the_call">Bloquear la llamada</string>
@@ -348,6 +362,7 @@
     <string name="core_command">Comando</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">Los cambios hechos por comandos en una carpeta compartida con otra sesión no se registraron y no se deshacen.</string>
     <string name="core_compact_session">Compactar sesión</string>
+    <string name="core_compact_the_conversation">Compactar la conversación</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Compacta la conversación o inicia una nueva.</string>
     <string name="core_compaction">Compactación</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">La compactación ya está programada para el final de este turno.</string>
@@ -639,7 +654,6 @@
     <string name="core_host_cannot_be_reached">No se puede acceder a %1$s.</string>
     <string name="core_host_is_reached_without_a_proxy">Se accede a %1$s sin proxy.</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">%1$s antes del final si dura una hora; %2$s antes si dura 5 minutos.</string>
-    <string name="core_how">Cómo</string>
     <string name="core_how_calls_are_judged">Cómo se juzgan las llamadas</string>
     <string name="core_how_it_answers">Cómo responde</string>
     <string name="core_how_it_words_a_denial">Cómo redacta un rechazo</string>
@@ -672,7 +686,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">Ya no se puede cancelar. Reinténtalo para terminarlo.</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">Termina solo esa respuesta y tu próximo mensaje vuelve al modelo de la conversación.</string>
     <string name="core_it_is_still_queued">aún está en cola</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">Se escribe antes de que caduque y solo se usa si vuelves después.</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">Puede permitir estas llamadas y responder en tu lugar si hace falta consultarte.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Lee de nuevo toda la conversación, lo que consume más. No asume solicitudes dañinas ni las que piden el razonamiento del modelo.</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">Consume un poco de tu límite, como mucho lo mismo que perder la caché una vez.</string>
@@ -803,7 +816,6 @@
     <string name="core_pick_a_model_for_this_agent_first">Elige primero un modelo para este agente.</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">Elige un modelo para activar este agente.</string>
     <string name="core_plan_view">Vista del plan</string>
-    <string name="core_prepare_a_summary">Preparar un resumen</string>
     <string name="core_probability">Probabilidad</string>
     <string name="core_profile_title">Tratamiento</string>
     <string name="core_project_check">Comprobación de proyecto</string>
@@ -835,7 +847,7 @@
     <string name="core_reconnect">Reconectar</string>
     <string name="core_record_still_being_written">Registro aún en escritura</string>
     <string name="core_record_unreadable">Registro ilegible</string>
-    <string name="core_refresh_it">Renovar la caché</string>
+    <string name="core_refresh_the_cache">Renovar la caché</string>
     <string name="core_refused">Rechazado</string>
     <string name="core_reload">Recargar</string>
     <string name="core_remove_from_favorites">Quitar de favoritos</string>
@@ -937,7 +949,6 @@
     <string name="core_storage_and_n_more">y %1$s más</string>
     <string name="core_storage_total">Total</string>
     <string name="core_sub_agents_get_them_too">Los subagentes también las reciben.</string>
-    <string name="core_summarize">Resumir</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Cambia al nivel estándar o inténtalo de nuevo más tarde.</string>
     <string name="core_system_locale">Sistema (configuración regional)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Se ocupa de los cambios y errores que requieren un análisis a fondo.</string>
@@ -979,13 +990,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">El archivo cambió en otro lugar mientras esta edición no se pudo guardar. Descarta la edición para cargar el archivo actual.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">El primer juez no emitió un veredicto sobre %1$s, así que decide el segundo. %2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">El primer juez deja pasar las llamadas normales. Solo lo que señala llega al segundo juez, que decide.</string>
-    <string name="core_the_head_tidies_its_context">El agente aligera su contexto</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">El juez no emitió un veredicto sobre %1$s, así que se aplican las aprobaciones habituales. %2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">El juez da la probabilidad de que la respuesta sea sí.</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">El modelo no responde a tiempo, se niega a responder o ha agotado su cuota.</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">El modelo dejará de recibir este texto. No podrás recuperar la directriz.</string>
     <string name="core_the_model_of_the_conversation">El modelo de la conversación</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">El modelo se negó a responder (política de seguridad) — reintenta o reformula tu mensaje.</string>
+    <string name="core_the_model_tidies_its_context">El modelo aligera su contexto</string>
     <string name="core_the_project_folder_changed">la carpeta del proyecto cambió</string>
     <string name="core_the_project_folder_is_unavailable">la carpeta del proyecto no está disponible</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">El proveedor no encontró el modelo o endpoint solicitado.</string>
@@ -1120,6 +1131,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">Define cuándo está terminada una tarea, cómo se informa de los problemas y qué pasa cuando rechazas algo.</string>
     <string name="core_when_a_turn_stops_on_an_error">Cuando un turno se detiene por un error</string>
     <string name="core_when_an_approval_is_requested">Cuando llega una solicitud de aprobación</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">Antes de que caduque una caché que ya no se renueva</string>
     <string name="core_when_the_cache_is_gone">Cuando ya no hay caché</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">Define cuándo y cómo lleva el modelo una lista de sus pasos.</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">Define cuándo consulta el modelo conversaciones anteriores.</string>
@@ -1152,6 +1164,9 @@
     <string name="core_your_name_or_role">Tu nombre o rol</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Tu próximo mensaje vuelve a enviar toda la conversación, al precio completo.</string>
     <string name="core_your_own">Tus instrucciones</string>
+    <string name="damaged">Esta conversación está dañada</string>
+    <string name="damaged_for_good">Esta conversación ya no admite mensajes</string>
+    <string name="damaged_until">Podrás escribir cuando esté reparada</string>
     <string name="dark">Oscuro</string>
     <string name="days_short">%1$s d</string>
     <string name="decision_failed">Tu respuesta no llegó. Inténtalo de nuevo.</string>
@@ -1626,6 +1641,11 @@
     <string name="remove_computer_ask">¿Eliminar este equipo?</string>
     <string name="remove_computer_what">Se eliminarán de este teléfono la conexión con %1$s, la lista de conversaciones de ese equipo y tus borradores sin enviar. El equipo no recibirá ningún aviso. Allí, abre Configuración › Teléfono en Coy y elimina también este teléfono.</string>
     <string name="rename_task">Renombrar</string>
+    <string name="repair">Reparar</string>
+    <string name="repair_conversation">Reparar la conversación</string>
+    <string name="repair_failed">No se pudo reparar. Inténtalo de nuevo</string>
+    <string name="repair_from_damage">Todo a partir de la parte dañada se saca de esta conversación y se guarda aparte.</string>
+    <string name="repair_from_time">Todo lo posterior a %1$s se saca de esta conversación y se guarda aparte.</string>
     <string name="request_answerable_until">Hora límite para responder: %1$s</string>
     <string name="request_over">Esta solicitud ya está resuelta</string>
     <string name="request_over_why">Se respondió desde otro dispositivo o se agotó el tiempo.</string>

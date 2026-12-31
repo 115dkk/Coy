@@ -55,6 +55,10 @@
     <string name="cable_turn_on">Включите «USB-модем».</string>
     <string name="cache">Кэш</string>
     <string name="cache_as_is">Следующее сообщение отправит его в нынешнем виде.</string>
+    <string name="cache_compact_at">Coy сожмёт беседу в %1$s.</string>
+    <string name="cache_compact_cancel">Отменить сжатие</string>
+    <string name="cache_compact_cancelled">Сжатие отменено. Coy запланирует его снова, когда вы отправите следующее сообщение.</string>
+    <string name="cache_compact_now">Беседа сжимается.</string>
     <string name="cache_ended">Истёк: %1$s</string>
     <string name="cache_gone">больше нет</string>
     <string name="cache_held">Следующее сообщение продолжит беседу с кратким содержанием, составленным до истечения срока.</string>
@@ -82,14 +86,16 @@
     <string name="cache_refresh_stop">Приостановить</string>
     <string name="cache_refresh_stopped">Обновление кэша приостановлено. Оно возобновится, когда вы отправите следующее сообщение.</string>
     <string name="cache_refreshed">Обновлений на данный момент: %1$s.</string>
+    <string name="cache_rest">Осталось в кэше: около %1$s</string>
+    <string name="cache_rest_until">до %1$s</string>
     <string name="cache_rewritten">После последнего ответа контекст изменился.</string>
+    <string name="cache_schedule_again">Запланировать снова</string>
     <string name="cache_summary">Следующее сообщение продолжит беседу с кратким содержанием.</string>
-    <string name="cache_summary_again">Запланировать снова</string>
-    <string name="cache_summary_at">Coy составит краткое содержание в %1$s.</string>
-    <string name="cache_summary_cancel">Отменить подготовку</string>
-    <string name="cache_summary_cancelled">Подготовка краткого содержания отменена. Coy запланирует её снова, когда вы отправите следующее сообщение.</string>
-    <string name="cache_summary_now">Составляется краткое содержание.</string>
     <string name="cache_tidies">После вашего следующего сообщения главный агент сначала приведёт в порядок свой контекст.</string>
+    <string name="cache_tidy_at">Модель разгрузит контекст в %1$s.</string>
+    <string name="cache_tidy_cancel">Отменить разгрузку</string>
+    <string name="cache_tidy_cancelled">Разгрузка отменена. Coy запланирует её снова, когда вы отправите следующее сообщение.</string>
+    <string name="cache_tidy_now">Модель разгружает контекст.</string>
     <string name="cache_unkept">Не удалось изменить настройки кэша. Повторите попытку.</string>
     <string name="cache_whole">Следующее сообщение снова отправит всю беседу.</string>
     <string name="camera">Камера</string>
@@ -114,9 +120,12 @@
     <string name="channel_questions">Вопросы</string>
     <string name="channel_requests">Запросы разрешений</string>
     <string name="channel_staying">Состояние подключения</string>
+    <string name="clear_empty">Контекст уже пуст</string>
+    <string name="clear_failed">Не удалось очистить контекст</string>
     <string name="close">Закрыть</string>
     <string name="command_agents">Субагенты</string>
     <string name="command_answer">Ответьте на вопрос команды</string>
+    <string name="command_clear">Очистить контекст</string>
     <string name="command_compact">Сжимать старый контекст беседы</string>
     <string name="command_deaf">В текущем запуске команда не может принять ответ.</string>
     <string name="command_effort">Укажите уровень рассуждений для текущей модели</string>
@@ -138,6 +147,7 @@
     <string name="compact">Сжать контекст</string>
     <string name="compact_failed">Сбой сжатия</string>
     <string name="compacted">Беседа сжата</string>
+    <string name="compacted_sizes">Беседа сжата. Токенов: %1$s → %2$s</string>
     <string name="compacting">Сжатие беседы</string>
     <string name="computer_choice">Компьютер для работы</string>
     <string name="computer_must_update">Обновите Coy на компьютере «%1$s»</string>
@@ -163,6 +173,8 @@
     <string name="connecting">Подключение…</string>
     <string name="connection_failed">Не удаётся подключиться к «%1$s»</string>
     <string name="connection_failed_why">Убедитесь, что на компьютере запущен Coy, и подключитесь снова.</string>
+    <string name="context_about">около %1$s</string>
+    <string name="context_cleared">Контекст очищен</string>
     <string name="context_cost_money">Чем больше контекст, тем выше стоимость.</string>
     <string name="context_cost_plan">Чем больше контекст, тем быстрее расходуется лимит подписки.</string>
     <string name="context_counts">Действует со следующего сообщения.</string>
@@ -175,6 +187,7 @@
     <string name="context_unset">Не удалось изменить размер. Повторите попытку.</string>
     <string name="context_usage">Использование контекста</string>
     <string name="context_use">Использовать %1$s</string>
+    <string name="continue_in_copy">Продолжить в новой задаче</string>
     <string name="conversation_forked">Скопировано из другой беседы</string>
     <string name="conversation_gone">Эту беседу архивировали или удалили на компьютере</string>
     <string name="conversation_refused">Не удалось открыть беседу</string>
@@ -286,6 +299,7 @@
     <string name="core_background_output">Вывод фоновой задачи</string>
     <string name="core_background_task">Фоновая задача</string>
     <string name="core_background_work_didn_t_stop">фоновая работа не остановилась</string>
+    <string name="core_before_the_cache_ends">Перед истечением кэша</string>
     <string name="core_beginner">Новичок</string>
     <string name="core_binary_or_too_large">Двоичный или слишком большой</string>
     <string name="core_block_the_call">Заблокировать вызов</string>
@@ -352,6 +366,7 @@
     <string name="core_command">Команда</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">Изменения, сделанные командами в папке, общей с другой сессией, не отслеживались и не отменяются.</string>
     <string name="core_compact_session">Сжать сессию</string>
+    <string name="core_compact_the_conversation">Сжать беседу</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">Сожмите беседу или начните новую.</string>
     <string name="core_compaction">Сжатие</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">Сжатие уже запланировано на конец этого хода.</string>
@@ -668,7 +683,6 @@
     <string name="core_host_cannot_be_reached">%1$s недоступен.</string>
     <string name="core_host_is_reached_without_a_proxy">Подключение к %1$s без прокси.</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">За %1$s до конца, если срок час, и за %2$s, если 5 минут.</string>
-    <string name="core_how">Способ</string>
     <string name="core_how_calls_are_judged">Как оцениваются вызовы</string>
     <string name="core_how_it_answers">Как отвечает</string>
     <string name="core_how_it_words_a_denial">Как формулируется отказ</string>
@@ -701,7 +715,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">Отменить уже нельзя. Повторите, чтобы завершить.</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">Выбранная модель завершит только этот ответ. Следующее сообщение снова получит исходная модель беседы.</string>
     <string name="core_it_is_still_queued">оно ещё в очереди</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">Составляется до истечения срока и используется, только если вы вернётесь позже.</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">Модель может разрешить эти вызовы и ответить за вас на вопросы, которые обычно задают вам.</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">Модель заново читает всю беседу, поэтому расход увеличивается. Она не продолжает ответ на вредоносный запрос или просьбу показать ход рассуждений.</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">На это уходит небольшая часть лимита, не больше, чем при однократной потере кэша.</string>
@@ -836,7 +849,6 @@
     <string name="core_pick_a_model_for_this_agent_first">Сначала выберите модель для этого агента.</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">Выберите модель, чтобы включить этого агента.</string>
     <string name="core_plan_view">Просмотр плана</string>
-    <string name="core_prepare_a_summary">Подготовить краткое содержание</string>
     <string name="core_probability">Вероятность</string>
     <string name="core_profile_title">Обращение</string>
     <string name="core_project_check">Проверка проекта</string>
@@ -868,7 +880,7 @@
     <string name="core_reconnect">Переподключить</string>
     <string name="core_record_still_being_written">Запись ещё пишется</string>
     <string name="core_record_unreadable">Запись не читается</string>
-    <string name="core_refresh_it">Обновить кэш</string>
+    <string name="core_refresh_the_cache">Обновить кэш</string>
     <string name="core_refused">Отклонено</string>
     <string name="core_reload">Перезагрузить</string>
     <string name="core_remove_from_favorites">Удалить из избранного</string>
@@ -971,7 +983,6 @@
     <string name="core_storage_and_n_more">и ещё %1$s</string>
     <string name="core_storage_total">Всего</string>
     <string name="core_sub_agents_get_them_too">Субагенты их тоже получают.</string>
-    <string name="core_summarize">Кратко изложить</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">Переключитесь на стандартный уровень или повторите попытку позже.</string>
     <string name="core_system_locale">Система (языковой стандарт)</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">Берётся за изменения и исправление ошибок, которые требуют глубокого анализа.</string>
@@ -1013,13 +1024,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">Файл был изменён в другом месте, пока эту правку не удавалось сохранить. Отбросьте правку, чтобы загрузить текущий файл.</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">Первый судья не вынес решения по %1$s, поэтому решает второй. %2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">Первый судья пропускает обычные вызовы. Только отмеченные им передаются второму судье, который решает.</string>
-    <string name="core_the_head_tidies_its_context">Агент разгрузит контекст</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">Судья не вынес решения по %1$s, поэтому действуют обычные подтверждения. %2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">Судья сообщает вероятность ответа «да».</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">Модель не успела ответить, отказалась отвечать или исчерпала квоту.</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">Модель больше не будет получать этот текст. Восстановить указание не получится.</string>
     <string name="core_the_model_of_the_conversation">Модель беседы</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">Модель отказалась отвечать (политика безопасности) — повторите попытку или перефразируйте запрос.</string>
+    <string name="core_the_model_tidies_its_context">Модель разгрузит контекст</string>
     <string name="core_the_project_folder_changed">папка проекта изменилась</string>
     <string name="core_the_project_folder_is_unavailable">папка проекта недоступна</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">Провайдер не нашёл запрошенную модель или эндпоинт.</string>
@@ -1154,6 +1165,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">Определяет, когда задача считается выполненной, как сообщать о проблемах и что делать после вашего отказа.</string>
     <string name="core_when_a_turn_stops_on_an_error">Когда ход останавливается из-за ошибки</string>
     <string name="core_when_an_approval_is_requested">При поступлении запроса на одобрение</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">Перед истечением кэша, который больше не обновляется</string>
     <string name="core_when_the_cache_is_gone">Когда кэша больше нет</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">Определяет, когда и как модель ведёт список своих шагов.</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">Определяет, когда модель обращается к прошлым беседам.</string>
@@ -1186,6 +1198,9 @@
     <string name="core_your_name_or_role">Ваше имя или роль</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Следующее сообщение снова отправит всю беседу по полной цене.</string>
     <string name="core_your_own">Ваши инструкции</string>
+    <string name="damaged">Эта беседа повреждена</string>
+    <string name="damaged_for_good">Эта беседа больше не принимает сообщения</string>
+    <string name="damaged_until">Ввод станет доступен после восстановления</string>
     <string name="dark">Тёмная</string>
     <string name="days_short">%1$s дн.</string>
     <string name="decision_failed">Ваш ответ не доставлен. Повторите попытку.</string>
@@ -1672,6 +1687,11 @@
     <string name="remove_computer_ask">Удалить этот компьютер?</string>
     <string name="remove_computer_what">С телефона будут удалены данные подключения к компьютеру «%1$s», список бесед с этого компьютера и неотправленные черновики. Компьютер не получит уведомления. На компьютере откройте в Coy раздел «Настройки» › «Телефон» и удалите этот телефон из списка.</string>
     <string name="rename_task">Переименовать</string>
+    <string name="repair">Восстановить</string>
+    <string name="repair_conversation">Восстановить беседу</string>
+    <string name="repair_failed">Не удалось восстановить. Попробуйте ещё раз</string>
+    <string name="repair_from_damage">Всё, начиная с повреждённой части, убирается из этой беседы и хранится отдельно.</string>
+    <string name="repair_from_time">Всё, что позже %1$s, убирается из этой беседы и хранится отдельно.</string>
     <string name="request_answerable_until">Можно ответить до %1$s</string>
     <string name="request_over">Этот запрос уже закрыт</string>
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>

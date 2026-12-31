@@ -925,6 +925,23 @@ class Shown(internal val korean: Boolean) {
 
     fun talkDone(): Talk = ended(state(working = false))
 
+    /** The context was emptied, and the conversation has gone on from there. */
+    fun talkCleared(): Talk {
+        online()
+        pc.sessions(SessionEdit.Splice(0u, 0u, sessions))
+        val rows =
+            listOf(
+                person("u1", ask),
+                reply("a1", answer),
+                end("e1", files = 2),
+                RowItem("c1", NOW - MINUTE, RowContent.Cleared),
+                person("u2", say("테스트가 왜 느린지 찾아 주세요.", "Finde heraus, warum die Tests langsam sind.")),
+            )
+        return talk(rows, state(working = true))
+    }
+
+    fun Talk.damaged(damage: dev.dkk115.coy.model.Damage): Talk = copy(conversation = conversation?.let { it.copy(about = it.about?.copy(damage = damage)) })
+
     /** Nothing runs but a summary of what was said, which the person has asked for. */
     fun talkCompacting(): Talk = ended(state(working = true, doing = Doing("compacting", NOW - 12_000, null, false, null)))
 

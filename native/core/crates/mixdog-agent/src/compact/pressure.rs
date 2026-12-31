@@ -77,6 +77,7 @@ pub use status::CommitInput;
 pub use status::Committed;
 pub use status::CompactionPlan;
 pub use status::Failed;
+pub use status::REWRITE_RATIO;
 pub use status::Route;
 pub use status::StageMeta;
 pub use status::StatusInput;

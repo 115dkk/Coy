@@ -634,6 +634,12 @@ async fn an_automatic_compaction_sends_a_full_request_without_the_retired_contin
     }
     let requests = lock(&provider.requests).clone();
     assert_eq!(requests.len(), 2, "each turn asked the model once");
+    let frames = rig.feeds.frames(id.as_str());
+    let (_, _, divider) =
+        frames.iter().find(|(_, method, params)| method == "item/completed" && params["item"]["type"] == "contextCompaction").expect("divider");
+    // This pass added a summary to a single prompt. The two estimates must not imply that it shrank.
+    let item = &divider["item"];
+    assert!(item["tokensAfter"].as_u64().expect("after") > item["tokensBefore"].as_u64().expect("before"));
     let codec = CompatResponsesCodec::new(CompatProfile::command_code_oauth(), CompatConfig::default(), TransportKind::Http1);
     let encode = |request: &ModelRequest| -> Value { serde_json::from_slice(&codec.encode(request).unwrap().body).unwrap() };
     let mut control = requests[0].as_ref().clone();
@@ -1196,6 +1202,75 @@ async fn earlier_assistant_commit_failure_prevents_steer_commit_and_keeps_queue(
     finish.notify_one();
     eventually_on_awaiting(|| "preserved steer runs as turn 2".to_owned(), &[handle.stepped()], || (ended_runs(&rig, &id) == 2).then_some(())).await;
     assert_eq!(*lock(&started), vec!["turn-1", "must stay queued"]);
+    directory.shutdown().await;
+}
+
+/// The turn counts a message among its own from the moment it is produced, and a stop leaves it in the model's context. So it is in the
+/// conversation too, when the session takes it only after the stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_the_session_takes_after_the_stop_is_stored() {
+    let rig = Rig::new();
+    let workspace = tempfile::tempdir().unwrap();
+    let provider = Arc::new(Scripted {
+        id: ProviderId::from("scripted"),
+        policy: RetryPolicy::codex_default(),
+        keepalive: KeepaliveSchedule::SPEC,
+        codec: MockCodec,
+        script: Mutex::new(VecDeque::new()),
+        requests: Mutex::new(Vec::new()),
+        fail_first: AtomicBool::new(false),
+    });
+    let parts: Arc<dyn RunParts> = Arc::new(Parts { provider, workspace: workspace.path().to_path_buf(), more: Vec::new(), settle: None, effort: None });
+    let produced = Arc::new(tokio::sync::Notify::new());
+    rig.set_script(Arc::new({
+        let (parts, produced) = (parts.clone(), produced.clone());
+        move |run| {
+            let (parts, produced) = (parts.clone(), produced.clone());
+            Box::pin(async move {
+                run.port.input_durable().await.expect("input durable");
+                let (shown_tx, mut shown_rx) = mpsc::unbounded_channel::<Shown>();
+                let stopped = run.cancel.clone();
+                drop(tokio::spawn(async move {
+                    while let Some(shown) = shown_rx.recv().await {
+                        if let Shown::Row(reached) = shown {
+                            stopped.cancelled().await;
+                            let (handed_tx, handed_rx) = tokio::sync::oneshot::channel();
+                            if reached.send(handed_tx).is_ok() {
+                                let _ = handed_rx.await;
+                            }
+                        }
+                    }
+                }));
+                let sink = PortSink::spawn(
+                    run.port.clone(),
+                    Arc::new(StoredRows::new()),
+                    LiveTurnPublisher::new(run.turn_messages.clone()),
+                    (Arc::new(Mutex::new(Segments::default())), Arc::new(Mutex::new(Observed::default()))),
+                    (Arc::new(Fixed), Arc::new(NoBlobs)),
+                    (None, shown_tx),
+                    (None, AppliedSkills { parts, thread: run.thread.clone(), input: (None, run.input_item.clone()) }),
+                );
+                let _ = sink.commit(&AgentMessage::assistant("said before the stop", vec![])).await.expect("the message is queued");
+                produced.notify_one();
+                run.cancel.cancelled().await;
+                sink.flush().await;
+                RunOutcome::Interrupted
+            })
+        }
+    }));
+    let directory = SessionDirectory::new(rig.deps());
+    let reply =
+        directory.request(request("thread/start", json!({ "opId": "op-s-0", "kind": "task", "projectPath": "/ws" }), "op-s-0")).await.expect("thread/start");
+    let Reply::Subscribe(subscribe) = reply else { panic!("thread/start subscribes") };
+    let id = ThreadId::from(subscribe.result["thread"]["id"].as_str().expect("thread id"));
+    let handle = directory.handle(&id).expect("loaded");
+    handle.request(request("turn/start", json!({ "threadId": id, "opId": "op-s-1", "input": { "prompt": "go" } }), "op-s-1")).await.expect("turn/start");
+    produced.notified().await;
+    let ctx = CallContext::connection(ConnectionId(1), mixdog_protocol::Origin::Local, mixdog_rt::CancellationToken::new());
+    handle.stop(mixdog_core_api::thread::Stop { turn: None, restore_prompt: None, submission_id: None, ctx }).await.expect("stop");
+    eventually_on_awaiting(|| "the turn's end".to_owned(), &[handle.stepped()], || (!handle.turn_busy()).then_some(())).await;
+    let said = |record: &Record| matches!(record, Record::Item(item) if matches!(&item.body, Slot::Inline(body) if body["content"] == "said before the stop"));
+    assert_eq!(rig.store.records(&id).iter().filter(|(_, record)| said(record)).count(), 1);
     directory.shutdown().await;
 }
 

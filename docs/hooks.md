@@ -277,8 +277,8 @@ A hook of a Claude plugin gets `agent_id` with `agent_type`, as in Claude Code.
 | `Stop`                          | When the model ends its turn.     | `stop_hook_active`                                            |                                          |
 | `StopFailure`                   | When a turn ends with an error.   | `error_type`                                                  | the error                                |
 | `SubagentStart`, `SubagentStop` | When an agent begins or ends.     | `agent_type`                                                  | the agent                                |
-| `SessionStart`                  | When a conversation opens.        | `source`, `model`                                             | the source: `startup`, `resume`, `clear` |
-| `SessionEnd`                    | When it closes.                   | `reason`                                                      | the reason: `clear`, `exit`, `other`     |
+| `SessionStart`                  | When one opens, and on `/clear`.  | `source`, `model`                                             | the source: `startup`, `resume`, `clear` |
+| `SessionEnd`                    | When it closes, and on `/clear`.  | `reason`                                                      | the reason: `clear`, `exit`, `other`     |
 | `PreCompact`, `PostCompact`     | Around a compaction.              | `trigger`                                                     | the trigger                              |
 | `CwdChanged`                    | When the folder changes.          |                                                               |                                          |
 

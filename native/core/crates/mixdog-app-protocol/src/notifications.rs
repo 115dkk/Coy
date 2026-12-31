@@ -212,6 +212,8 @@ crate::notification_definitions! {
     SideChatUpdated => "sideChat/updated" (SideChatUpdatedNotification) @thread,
     /// An ultracode run of the thread moved. News and not a section: `ultracode/list` holds the runs.
     UltracodeRunUpdated => "ultracode/run/updated" (UltracodeRunUpdatedParams) @thread,
+    /// Section `damage`: the thread's stored log takes no write, or takes writes again (`null`).
+    ThreadDamageUpdated => "thread/damage/updated" (ThreadSectionParams<Option<ThreadDamage>>) @thread,
     ThreadProviderAccountChanged => "thread/providerAccount/changed" (ThreadSectionParams<Option<ProviderAccountChange>>) @thread,
     ThreadPromptHistoryUpdated => "thread/promptHistory/updated" (ThreadSectionParams<PromptHistoryChange>) @thread,
     ThreadRemoteUpdated => "thread/remote/updated" (ThreadSectionParams<bool>) @thread,

@@ -69,6 +69,7 @@
   "connection_failed_why": "コンピューターで Coy が起動していることを確認してから、もう一度接続してください。",
   "context_counts": "次のメッセージから適用されます。",
   "context_unset": "サイズを変更できませんでした。もう一度お試しください。",
+  "continue_in_copy": "新規タスクで続ける",
   "conversation_forked": "別の会話からコピー",
   "conversation_gone": "この会話はコンピューターでアーカイブまたは削除されました",
   "conversation_refused": "会話を開けませんでした",

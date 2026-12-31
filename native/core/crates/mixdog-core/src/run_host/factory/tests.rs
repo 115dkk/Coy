@@ -2179,7 +2179,8 @@ async fn turn_world_routed(
             docs: compaction_docs,
             reader: compaction_reader,
             facts: compaction_facts,
-            clock: clock.clone(),
+            // Building a request takes time. Its capture must use the send's clock reading.
+            clock: Arc::new(Moving(AtomicI64::new(clock.now_ms() + 1))),
         },
         next: next.clone(),
         files,
@@ -2234,7 +2235,7 @@ async fn turn_world_routed(
         search_usage: mixdog_tools::web::NativeSearchUsageSinks::new(),
         reuses: Arc::default(),
         outside: outside_tests::OUTSIDE.with(|slot| slot.borrow_mut().take()),
-        background: None,
+        background: outside_tests::BACKGROUND.with(|slot| slot.borrow_mut().take()),
         context_editor: warm_store::EDITOR.with(|slot| slot.borrow_mut().take()),
         deps: Box::new({
             move |runs| {

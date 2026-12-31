@@ -16,6 +16,8 @@ data class ContextUse(
     val byPlan: Boolean = false,
     /** A summary takes the place of a conversation that has no room. */
     val compacts: Boolean = true,
+    /** [used] is the computer's estimate: the context was changed, and the provider has not counted it yet. */
+    val estimated: Boolean = false,
 )
 
 data class ContextSize(
@@ -31,6 +33,9 @@ data class ContextSize(
 
 /** What was said so far was not put together. [why]: in the words of the provider that was to do it. */
 data class Uncompacted(val why: String?)
+
+/** Why the context was not emptied: there was nothing in it, or the computer did not do it. */
+enum class Uncleared { Empty, Failed }
 
 /** What the computer last said of the prompt cache. Moments are epoch milliseconds. */
 data class Cache(
@@ -48,7 +53,16 @@ data class Cache(
     val refreshed: Int = 0,
     /** Null where nothing is to be stopped, and from a computer that cannot do it. */
     val act: Act? = null,
+    /** Why it is not refreshed any more. Something may be due all the same ([keeps]). */
+    val stopped: Stop? = (keeps as? Keeps.Stopped)?.why,
+    /** The person has stopped it for this conversation. */
+    val held: Boolean = keeps is Keeps.Held,
+    /** What is left of it after the context was changed. */
+    val front: Front? = null,
 ) {
+    /** The tools and the instructions at the start of the request. [tokens]: as written. */
+    data class Front(val tokens: String, val endsAt: Long)
+
     enum class Gone { Expired, Rewritten, Provider, Model, Account }
 
     sealed interface Keeps {
@@ -56,13 +70,35 @@ data class Cache(
         val at: Long? get() = null
 
         data class Refresh(override val at: Long) : Keeps
-        data class Summary(override val at: Long) : Keeps
+
+        data class Compact(override val at: Long) : Keeps
+
+        /** The model takes out of its context what it needs no longer. */
+        data class Tidy(override val at: Long) : Keeps
+
+        /** An older Coy holds a summary for whoever comes back after the end. */
         data object Ready : Keeps
+
         data class Stopped(val why: Stop) : Keeps
 
-        /** The person has stopped it for this conversation. [summary]: a summary was to be written before the end. */
-        data class Held(val summary: Boolean) : Keeps
+        /** The person has stopped it for this conversation. [resumes]: what comes again once it is taken up. */
+        data class Held(val resumes: Work) : Keeps
+
+        /** What this is about: what is due, or what was stopped. */
+        val work: Work
+            get() =
+                when (this) {
+                    is Compact -> Work.Compact
+                    is Tidy -> Work.Tidy
+                    is Held -> resumes
+                    is Refresh, Ready, is Stopped -> Work.Refresh
+                }
     }
+
+    enum class Work { Refresh, Compact, Tidy }
+
+    /** [front], while it is there. */
+    fun frontAt(nowMs: Long): Front? = front?.takeIf { it.endsAt > nowMs }
 
     /** What a person can do about it while the cache is there. */
     enum class Act { Stop, Resume }
@@ -100,7 +136,7 @@ fun cacheNow(cache: Cache, nowMs: Long): CacheNow {
 
 /** In how many milliseconds time alone makes that something else, as the desktop counts it (`changes_in`); null when it does no more. */
 fun changesIn(cache: Cache, nowMs: Long): Long? {
-    if (cacheNow(cache, nowMs) !is CacheNow.Live) return null
+    if (cacheNow(cache, nowMs) !is CacheNow.Live) return cache.frontAt(nowMs)?.let { it.endsAt - nowMs }
     val left = (cache.endsAt ?: return null) - nowMs
     val step =
         when {

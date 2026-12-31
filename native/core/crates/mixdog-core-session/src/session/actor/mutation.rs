@@ -305,6 +305,10 @@ impl SessionActor {
             let error = CoreError::WindowFull { thread_id: self.id.clone() };
             return fail(error, tx, &mut self.ops);
         }
+        if req.method.as_str() == "thread/contextClear" {
+            self.clear_context(req, tx);
+            return Ok(());
+        }
         // `afterCompaction`: a clear, rewind or compaction waits for the scheduled compaction. A turn
         // is admitted at once (`submitToSession` answers `true`) and queued; its ask waits on the gate.
         if let Some(after) = &mut self.after_compaction
@@ -923,7 +927,8 @@ impl SessionActor {
                 precondition: mixdog_core_api::error::Precondition::Revision { expected: "idle".into(), actual: "running".into() },
             });
         }
-        if self.has_unsaved_history() {
+        // Of a log that takes no write, what is stored is all there will be.
+        if !self.acked.takes_no_write() && self.has_unsaved_history() {
             return Err(history_conflict());
         }
         Ok(HistoryRevision { log_id: self.log_id.clone(), end: self.acked_end, revision: self.acked.history_rev })
@@ -970,6 +975,10 @@ impl SessionActor {
         self.deps.side.forget(&self.id, crate::session::turn_ops::SideEnd::Transcript);
         let note = self.history_reset(HistoryResetReason::Rewind, previous);
         let mut records = vec![(record, Class::Normal, Display::None, vec![note])];
+        if self.projected.header.contains_key("contextEstimate") {
+            let change = HeaderChange { unset: vec!["contextEstimate".into(), mixdog_agent::compact::pressure::REWRITE_RATIO.into()], ..Default::default() };
+            records.push((Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new()));
+        }
         // The provider continuation is keyed on the truncated prefix (`session-crud.mjs:473`).
         if let Some(reset) = self.provider_state_change(None) {
             records.push((reset, Class::Normal, Display::None, Vec::new()));
@@ -1009,6 +1018,8 @@ impl SessionActor {
         // copy a clear keeps records them), and so do the user's invocations of skills reserved for them.
         for key in [
             PROVIDER_STATE,
+            "contextEstimate",
+            mixdog_agent::compact::pressure::REWRITE_RATIO,
             crate::session::turn_ops::AGENT_SESSION,
             crate::session::owner_opens::VISUAL_OPENS_KEY,
             crate::session::skill_grants::USER_INVOKED_KEY,

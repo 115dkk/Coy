@@ -306,7 +306,14 @@ fn keep_fields(header: &mixdog_store::schema::record::Header, fields: Option<&[&
 
 /// The opened log folded into the state the actor starts from (cpu-interactive). `ends`: where the turn of each window
 /// row stores its end, by the row's record id; a row of a run the log carries the start of takes that record's mark.
-fn fold_opened(lane: &InLane<CpuInteractive>, deps: &SessionDeps, log: OpenedLog, ends: &HashMap<String, TurnEndForm>, seed_tail: bool) -> Opened {
+fn fold_opened(
+    lane: &InLane<CpuInteractive>,
+    deps: &SessionDeps,
+    id: ThreadId,
+    log: OpenedLog,
+    ends: &HashMap<String, TurnEndForm>,
+    seed_tail: bool,
+) -> Opened {
     let mut state = SessionState::new(deps.limits.view_items);
     state.header = Arc::new(log.header);
     state.sections.title = super::state::title_of(&state.header);
@@ -314,6 +321,7 @@ fn fold_opened(lane: &InLane<CpuInteractive>, deps: &SessionDeps, log: OpenedLog
     state.lineage_start = log.lineage_start;
     state.has_older = log.has_older;
     state.prompt_session = super::prompt_history::shared(log.prompts);
+    let damage = log.damage;
     let mut next_ordinal = log.next_ordinal;
     let apply = |state: &mut SessionState, next_ordinal: &mut u64, ordinal: u64, record: Record| {
         let display = match &record {
@@ -420,6 +428,7 @@ fn fold_opened(lane: &InLane<CpuInteractive>, deps: &SessionDeps, log: OpenedLog
         }
     }
     state.prompt_history = Arc::new(super::prompt_history::merge(&state.prompt_session, &state.prompt_persisted));
+    state.sections.damage = damage.map(|damage| state.damage_told(&id, damage));
     let seeded_tail = seed_tail.then(|| {
         let mut older = log.has_older;
         let cap = deps.limits.view_items.max(super::window::TAIL_RECORDS);
@@ -1198,6 +1207,41 @@ impl SessionDirectory {
                 tracing::warn!(owner = owner.as_str(), task, "a cut tool call's owner was not told; the next start tells it");
             }
         }
+        // A generation goes on in the media store, but no set waits for it any more: what its owner's queue held back for it
+        // wakes the owner now.
+        for lease in provenance.adopt(&mixdog_core_api::work_provenance::LaunchProvenance::is_generation) {
+            let Some(call) = provenance.get(lease.task_id()) else { continue };
+            let Some(taken) = self.wake_after_restart(&ThreadId::from(call.origin_thread.as_str())).await else { continue };
+            // The record stays open until the owner's wake is stored: a start that ends before it tries again.
+            let provenance = provenance.clone();
+            drop(mixdog_rt::spawn("generation-wake-taken", TaskClass::Work, async move {
+                if taken.await.is_ok() {
+                    let ended = call.settled_at_ms.unwrap_or(call.admitted_at_ms);
+                    provenance.mark_settled(&call.task_id, mixdog_core_api::work_provenance::WorkState::Failed, ended).await;
+                }
+            }));
+        }
+    }
+
+    /// Has `owner`, opened for it, take what its stored queue holds for a wake: what answers once that is stored, or `None`
+    /// when the next start is to try again.
+    async fn wake_after_restart(&self, owner: &ThreadId) -> Option<oneshot::Receiver<()>> {
+        let (answer, taken) = oneshot::channel();
+        let held = match self.inner.loaded_for_notice(owner) {
+            Some(held) => Some(held),
+            None if self.inner.open(owner, &CallContext::internal("task-notification")).await.is_ok() => self.inner.loaded_for_notice(owner),
+            None => {
+                // A thread that is gone is owed nothing.
+                if matches!(self.try_stored_presence(owner).await, Ok(false)) {
+                    let _ = answer.send(());
+                    return Some(taken);
+                }
+                return None;
+            }
+        };
+        let (handle, loaded) = held?;
+        handle.inbox.send(Inbox::GenerationsEnded { restart: Some(answer), loaded: Some(loaded) }).await.ok()?;
+        Some(taken)
     }
 
     /// [`Self::send_notice`]. The end of a command counts as told once `owner` has stored it, and is given up where it never will
@@ -1673,6 +1717,16 @@ impl DirInner {
         }
     }
 
+    /// Whether the thread's stored log is damaged so that no write lands in it (`ThreadState.damage`).
+    pub(crate) async fn takes_no_write(&self, id: &ThreadId) -> bool {
+        let Ok(Some((handle, opened_cold))) = self.delete_target(id).await else { return false };
+        let damaged = handle.cell.view.load_full().state.damage.is_some();
+        if opened_cold && !damaged {
+            self.release_cold_handle(&handle).await;
+        }
+        damaged
+    }
+
     /// The thread an op record is written through: loaded, else opened for it;
     /// `threadNotFound` when there is none.
     pub(crate) async fn op_target(&self, id: &ThreadId) -> Result<Arc<SessionHandle>, CoreError> {
@@ -1935,6 +1989,13 @@ impl SessionDirectory {
         });
         *lock(&inner.quota_events) = Some(subscription);
         let me = Arc::downgrade(inner);
+        inner.deps.store.watch_context_damage(Arc::new(move |thread| {
+            // A lane too full to take it leaves it to the next read, which meets the same damage.
+            if let Some(handle) = me.upgrade().and_then(|directory| directory.loaded(thread)) {
+                let _ = handle.cell.ctl_tx.try_send(Ctl::ContextUnreadable);
+            }
+        }));
+        let me = Arc::downgrade(inner);
         inner.deps.sensitive.on_carried(Box::new(move |thread| {
             let Some(directory) = me.upgrade() else { return };
             let thread = thread.clone();
@@ -1960,6 +2021,15 @@ impl SessionDirectory {
                     .upgrade()
                     .and_then(|dir| dir.loaded(thread))
                     .is_some_and(|handle| handle.cell.run.load().is_none() && mixdog_store::agent_mode::is_agent_owner(&**handle.cell.header.load()))
+            }
+
+            fn gathered(&self, thread: &ThreadId) {
+                let Some(handle) = self.0.upgrade().and_then(|dir| dir.loaded(thread)) else { return };
+                let message = Inbox::GenerationsEnded { restart: None, loaded: None };
+                if let Err(mpsc::error::TrySendError::Full(message)) = handle.inbox.try_send(message) {
+                    let inbox = handle.inbox.clone();
+                    drop(mixdog_rt::spawn("generations-ended", TaskClass::Work, async move { inbox.send(message).await }));
+                }
             }
         }
         inner.deps.wakes.register_queued(Arc::new(SessionQueuedWake(Arc::downgrade(inner))));

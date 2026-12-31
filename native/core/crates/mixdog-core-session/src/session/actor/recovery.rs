@@ -279,6 +279,7 @@ impl SessionActor {
             self.recover_stops();
             // Resume or abandon any durable in-flight undo from disk evidence before normal work resumes.
             self.recover_pending_undo();
+            self.recover_context_clear();
             let _ = ready.send(());
             // The end of `createLocalSessionRuntime` (`local-session-runtime.mjs`): the opened thread's lane reads its Goal,
             // and an active one continues once the thread is idle, with no client needed (Goal recovery's materialize).

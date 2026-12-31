@@ -931,6 +931,22 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "codegen", ts(optional))]
         status: Option<CompactionStatus>,
+        /// Message estimates on the same scale, without the request reserve.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
+        tokens_before: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
+        tokens_after: Option<u64>,
+        #[serde(default)]
+        meta: ItemMeta,
+    },
+    /// Everything above this line remains in the transcript, but not in the model context.
+    #[serde(rename_all = "camelCase")]
+    ContextCleared {
+        id: ItemId,
+        #[cfg_attr(feature = "codegen", ts(type = "number"))]
+        tokens_before: u64,
         #[serde(default)]
         meta: ItemMeta,
     },
@@ -1158,6 +1174,7 @@ impl ThreadItem {
             | Self::AgentMessage { id, .. }
             | Self::Reasoning { id, .. }
             | Self::ContextCompaction { id, .. }
+            | Self::ContextCleared { id, .. }
             | Self::ContextEdit { id, .. }
             | Self::SubAgentActivity { id, .. }
             | Self::ToolCall { id, .. }

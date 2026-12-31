@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::asking::{self, ShellPromptOutcome};
+use coy_presentation::cache::CacheStatus;
 use coy_presentation::compaction::NotCompacted;
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
@@ -29,7 +30,7 @@ use tokio::task::JoinHandle;
 use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::{Asked, COMMAND};
 use crate::sessions::{PAGE, SessionList, shown};
-use crate::updates::{ConversationState, StepsNow, Updates};
+use crate::updates::{ConversationState, Damage, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
@@ -162,6 +163,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "storage/previewStorageClean",
     "thread/backgroundTerminals/output",
     "thread/compact/start",
+    "thread/contextClear",
     "thread/delete",
     "thread/fork",
     "thread/goal/control",
@@ -169,6 +171,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/name/set",
     "thread/read",
     "thread/reapplyTurnChanges",
+    "thread/repair",
     "thread/revertTurnChanges",
     "thread/rewind",
     "thread/rewindTargets/list",
@@ -209,6 +212,7 @@ const NOTIFICATIONS: &[&str] = &[
     "update/status/updated",
     "serverRequest/resolved",
     "shell/prompts/updated",
+    "thread/damage/updated",
     "thread/ultracode/updated",
     "ultracode/run/updated",
     "thread/snapshot",
@@ -364,6 +368,14 @@ struct Sent {
     name: String,
     /// It did.
     back: bool,
+}
+
+/// The core's answer even when there was nothing to clear.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextClear {
+    pub cleared: bool,
+    pub tokens_before: u64,
 }
 
 /// A project of the core, to start a task in.
@@ -536,6 +548,27 @@ impl Connection {
         Ok(NotCompacted::read(&answer))
     }
 
+    /// Clears the context without removing messages. Unlike compaction this is refused with `CONTEXT_BUSY` while work runs.
+    pub async fn clear_context(&self, session: &str) -> Result<ContextClear, PhoneError> {
+        let client = self.inner.client().await?;
+        Ok(client.call_typed("thread/contextClear", &json!({ "threadId": session }), CallOptions::default()).await?)
+    }
+
+    /// Repairs the record of a conversation up to what is damaged in it, as `ConversationState::damage` says. What follows is kept apart.
+    pub async fn repair(&self, session: &str) -> Result<(), PhoneError> {
+        let answer = self.inner.client().await?.call_raw("thread/repair", json!({ "threadId": session }), CallOptions::default()).await?;
+        if answer["repaired"] != true {
+            return Err(PhoneError::Refused { code: None, message: "the record could not be repaired".into() });
+        }
+        Ok(())
+    }
+
+    /// Copies a whole conversation, as far as it can be read, into a new one, and answers with its name.
+    pub async fn copy_whole(&self, session: &str) -> Result<String, PhoneError> {
+        let answer = self.inner.client().await?.call_raw("thread/fork", json!({ "threadId": session }), CallOptions::default()).await?;
+        answer["thread"]["id"].as_str().map(str::to_owned).ok_or_else(|| PhoneError::Protocol("thread/fork: no thread".into()))
+    }
+
     /// Names a conversation. A blank name changes nothing.
     pub async fn rename(&self, session: &str, title: &str) -> Result<(), PhoneError> {
         let title = title.trim();
@@ -611,12 +644,12 @@ impl Connection {
         }
     }
 
-    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<(), SettingsRefused> {
+    /// The status after this press. Stopping twice can leave `held` true both times.
+    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<CacheStatus, SettingsRefused> {
         let gate = self.inner.gate(session);
         let _turn = gate.lock().await;
         let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
-        client.call_raw("thread/setCacheKeep", json!({"threadId": session, "keep": keep}), CallOptions::default()).await?;
-        Ok(())
+        Ok(client.call_typed("thread/setCacheKeep", &json!({"threadId": session, "keep": keep}), CallOptions::default()).await?)
     }
 
     /// Sets the switch for the next turn. The feed tells all devices where it stands.
@@ -1160,6 +1193,7 @@ impl Inner {
             plan: route.as_ref().and_then(|route| known.plan(route)),
             route,
             ultracode: self.model.ultracode(session),
+            damage: self.model.damage(session).map(|damage| Damage { repairable: damage.repairable, kept_until: damage.kept_until }),
             runs: self.running(session),
             steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
             ways_on,

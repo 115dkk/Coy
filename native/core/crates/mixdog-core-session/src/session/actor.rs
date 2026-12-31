@@ -370,6 +370,7 @@ struct HeaderMoves {
     project_move: bool,
     /// The record takes the header's context reading away: a route change resets it for the new model.
     reading_reset: bool,
+    estimate_changed: bool,
 }
 
 impl HeaderMoves {
@@ -393,6 +394,7 @@ impl HeaderMoves {
             project_move: moved(&[super::thread_settings::PENDING_PROJECT_MOVE, super::thread_settings::PROJECT_MOVE_FAILED]),
             reading_reset: matches!(record, Record::Meta(MetaRecord { change: Slot::Inline(change), .. })
                 if change.set.get("lastContextTokens").and_then(Value::as_f64) == Some(0.0)),
+            estimate_changed: moved(&["contextEstimate"]),
         }
     }
 }
@@ -1227,6 +1229,13 @@ pub(crate) enum Inbox {
     LoopWorkReleased {
         at: Option<i64>,
     },
+    /// Generations of this thread ended that queued completions may have waited for ([`mixdog_tools::exec::WakeHub::gather`]).
+    /// `restart`: they were an earlier run's, cut with it; it is answered once no completion waits in the stored queue for a
+    /// wake, and dropped where one still does as the thread unloads.
+    GenerationsEnded {
+        restart: Option<oneshot::Sender<()>>,
+        loaded: Option<super::control::NoticeHold>,
+    },
     /// The receipts of the executions a producer still holds for this session ([`SessionActor::receipts_due`]). It
     /// arrives here, behind every [`Inbox::TaskNotification`] sent before the producers were asked: a completion a
     /// producer no longer lists was either taken in by then or is listed as on its way.
@@ -1353,6 +1362,7 @@ pub(crate) enum Inbox {
     /// `commitSessionCompaction`: a manual compaction's result, committed when no turn runs.
     /// `snapshot`: the model context (item ids) the compaction was planned on.
     CommitCompaction {
+        at_rest: bool,
         snapshot: Vec<mixdog_core_api::ids::ItemId>,
         compaction: super::run::Compaction,
         header: Option<super::turn_ops::CompactionHeader>,
@@ -1363,6 +1373,7 @@ pub(crate) enum Inbox {
     /// A model context rewritten between turns ([`super::context_edit`]), made of `snapshot`. `false`: a turn runs, or the context
     /// is another one by now.
     CommitContextChange {
+        at_rest: bool,
         snapshot: Vec<(mixdog_core_api::ids::ItemId, Value)>,
         change: super::context_edit::ContextChange,
         tx: oneshot::Sender<Result<bool, CoreError>>,
@@ -1661,6 +1672,11 @@ pub(in crate::session) enum JobDone {
     /// The context status the load's status pass read (`read_context_display`), `null` for none.
     /// `pass` numbers the status pass that read it ([`SessionActor::next_status_pass`]).
     ContextStatus(u64, Value),
+    /// Whether the context of a thread held to be damaged there reads whole now ([`SessionActor::check_context`]).
+    ContextChecked {
+        check: u64,
+        reads: bool,
+    },
     /// The new route's context status a pending route move `seq` read ([`SessionActor::start_route_move`]); `None` when the
     /// read failed or missed its deadline.
     RouteStatus {
@@ -1714,6 +1730,13 @@ pub(in crate::session) enum JobDone {
     ScheduledCompactionEnded,
     /// The context a change made between turns is committed to.
     ContextChangeRows(Box<context_change::ChangeRows>),
+    ClearContextRows(Box<context_change::ClearRows>),
+    ContextCleared {
+        hold: ClearHold,
+        op: Option<OpId>,
+        tx: Waiter,
+        answer: Result<(Value, Option<Goal>), CoreError>,
+    },
     /// The idle auto-clear's check of the thread's context meter answered: whether the turn waiting to start is to be
     /// preceded by a compaction.
     IdleClearChecked(bool),
@@ -1769,6 +1792,7 @@ pub(in crate::session) enum JobDone {
 
 /// A manual compaction's result and the context read to reconcile it with.
 pub(crate) struct CommitRows {
+    at_rest: bool,
     snapshot: Vec<mixdog_core_api::ids::ItemId>,
     compaction: super::run::Compaction,
     header: Option<super::turn_ops::CompactionHeader>,
@@ -2024,6 +2048,10 @@ pub(crate) struct SessionActor {
     outbox: Outbox,
     /// Records released unsaved (a failed barrier) are handed again with the next records (`retry_due`).
     retry_due: bool,
+    /// The callers of the repair under way ([`Ctl::Repair`]); empty while none is.
+    repairs: Vec<Waiter>,
+    /// The checks of a damaged context started so far: only the newest one's answer counts.
+    context_checks: u64,
     /// [`Inbox::WritesLanded`] waiters, each with the last entry accepted before it: answered once every record up to that
     /// entry is stored, or with the next failed barrier.
     writes_landed: Vec<(u64, oneshot::Sender<Result<(), RunError>>)>,
@@ -2137,6 +2165,7 @@ pub(crate) struct SessionActor {
     idle_prep_timer: Option<IdlePrepTask>,
     /// An idle summary was armed since the last turn start, rewind or compaction: its timer, or the summary it started.
     idle_prep_armed: bool,
+    idle_prep_due_at: Option<i64>,
     /// A person wrote here since the host last took up an idle summary: a bot's chat is armed for one only then. Cleared by
     /// the host's task as its fork starts, so one a turn put off stays owed.
     rest_owed: Arc<std::sync::atomic::AtomicBool>,
@@ -2197,6 +2226,8 @@ pub(crate) struct SessionActor {
     /// The holds the queue keeps, by entry: the reports it took in ([`Inbox::TaskNotification`]) and the sends an earlier
     /// runtime queued on this worker, each kept while its entry runs unasked ([`SessionActor::keep_queue_holds`]).
     queue_holds: std::collections::HashMap<String, Vec<mixdog_core_api::work_provenance::WorkLease>>,
+    /// Who waits to hear that the wake a restart owed this thread was taken ([`Inbox::GenerationsEnded`]).
+    restart_wakes: Vec<oneshot::Sender<()>>,
     /// state.stats (usage totals), folded from each model call's usage event.
     stats: super::stats::SessionStats,
     steer_marked: Vec<QueuedId>,
@@ -2638,6 +2669,8 @@ impl SessionActor {
             projected: state.clone(),
             acked: state,
             retry_due: false,
+            repairs: Vec::new(),
+            context_checks: 0,
             writes_landed: Vec::new(),
             unit_jobs: std::collections::VecDeque::from([units::UnitJob::Tail]),
             unit_reading: false,
@@ -2685,6 +2718,7 @@ impl SessionActor {
             idle_prep: Arc::default(),
             idle_prep_timer: None,
             idle_prep_armed: false,
+            idle_prep_due_at: None,
             rest_owed: Arc::default(),
             idle_evict_extend: false,
             pre_switch_compacted: None,
@@ -2712,6 +2746,7 @@ impl SessionActor {
             loop_withdrawn: false,
             loop_removed: None,
             queue_holds: std::collections::HashMap::new(),
+            restart_wakes: Vec::new(),
             stats,
             steer_marked: Vec::new(),
             sending_steers: Default::default(),
@@ -2963,6 +2998,7 @@ impl SessionActor {
                 self.end_owed_post();
             }
             self.hold_core_while_busy();
+            self.answer_restart_wakes();
             self.publish_flags();
             self.stepped();
             if self.cell.closed.load(SeqCst)
@@ -3034,6 +3070,7 @@ impl SessionActor {
         self.reconcile_offloads();
         self.read_context_display();
         self.read_live_workspace();
+        self.deps.compaction.settled_cache(&self.id);
         self.follow_head();
         created_at.or_else(|| self.deps.compaction.settings_changes(&self.id).map(SettingsFollow::begin))
     }
@@ -3257,7 +3294,7 @@ impl SessionActor {
         if moves.window && (self.projected.header.get("contextWindow").cloned(), self.projected.header.get("rawContextWindow").cloned()) != *window_before {
             self.held_display = None;
         }
-        if moves.reading_reset && self.stats.outdated() {
+        if (moves.reading_reset && self.stats.outdated()) || moves.estimate_changed {
             let context = mixdog_app_protocol::v2::thread::ThreadContext { stats: Some(self.stats.json(self.turns_closed)), ..Default::default() };
             self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
         }
@@ -3318,7 +3355,8 @@ impl SessionActor {
     }
 
     fn defer_header(&mut self, change: Option<HeaderChange>) {
-        let Some(change) = change else { return };
+        let Some(mut change) = change else { return };
+        self.retire_estimate(&mut change);
         // With nothing else on its way to the header, the projected one is the live one, and stays it with this change.
         let alone = (self.usage_unsaved.is_none() || Arc::ptr_eq(&self.cell.header.load(), &self.projected.header))
             && !self.outbox.changes().any(super::state::moves_header);
@@ -3819,6 +3857,9 @@ impl SessionActor {
                 self.clear_holds = self.clear_holds.saturating_sub(1);
                 if self.clear_holds == 0 && !self.deleting {
                     self.start_next_queued();
+                    if self.goal_active() {
+                        self.schedule_goal_continuation();
+                    }
                 }
             }
             JobDone::UndoFlightEnded => self.undo_flight_ended(),
@@ -3853,6 +3894,18 @@ impl SessionActor {
                 }
             }
             JobDone::ContextChangeRows(done) => self.context_change_rows(*done),
+            JobDone::ClearContextRows(done) => self.clear_context_rows(*done),
+            JobDone::ContextCleared { op, tx, answer, hold } => {
+                let answer = answer.map(|(value, goal)| {
+                    self.supersede_quota_resume();
+                    self.goal_waiting = false;
+                    self.goal_changed(goal);
+                    self.read_context_display();
+                    value
+                });
+                drop(hold);
+                self.replied(op, tx, answer);
+            }
             JobDone::IdleClearChecked(due) => self.idle_clear_checked(due),
             JobDone::IdleClearEnded(skipped) => self.idle_clear_ended(skipped),
             JobDone::IdlePrepDue(generation) => self.idle_prep_due(generation),
@@ -3886,6 +3939,7 @@ impl SessionActor {
                 );
             }
             JobDone::AgentStatus { agents, listener } => self.agent_status(agents, listener),
+            JobDone::ContextChecked { check, reads } => self.context_checked(check, reads),
             JobDone::ContextStatus(pass, status) => self.context_display(pass, &status),
             JobDone::OwnModelAgain => self.read_context_display(),
             JobDone::RouteStatus { seq, status } => self.route_status_read(seq, status),
@@ -4004,6 +4058,7 @@ impl SessionActor {
         for (done, outcome) in std::mem::take(&mut self.agent_done) {
             let _ = done.send(outcome);
         }
+        let goal = goal.map(|goal| goal.filter(|g| self.current_goal(g)));
         self.finish_quota_settlement(goal.clone().flatten().as_ref());
         let active = goal.and_then(|goal| self.publish_goal(goal)).is_some_and(|goal| goal_lane_status(&goal) == "active");
         if self.deleting {
@@ -4260,6 +4315,8 @@ impl SessionActor {
             }
             Ctl::Decide(decision, arbitrated) => self.decided(decision, arbitrated),
             Ctl::RunEnded { turn, outcome, changes } => self.run_ended(turn, outcome, changes),
+            Ctl::ContextUnreadable => self.context_unreadable(),
+            Ctl::Repair(tx) => self.repair_requested(tx),
             Ctl::RetryStorage => {
                 let _ = self.ch.dur_tx.try_send(ToDurability::Retry);
             }
@@ -5184,6 +5241,19 @@ impl SessionActor {
                 self.goal_work_released();
             }
             Inbox::CompletionsHeld(held) => self.receipts_listed(held),
+            Inbox::GenerationsEnded { restart, loaded } => {
+                // An archived thread is not woken for what an earlier run left.
+                let archived = restart.is_some() && self.deps.archive.resolve(self.id.as_str(), self.acked.header.get("archivedAt")).archived();
+                if !archived && self.run.is_none() && !self.impending_wake_batch().is_empty() {
+                    self.start_next_queued();
+                }
+                match restart {
+                    // Nothing of an archived thread is to be tried again.
+                    Some(taken) if archived => drop(taken.send(())),
+                    taken => self.restart_wakes.extend(taken),
+                }
+                drop(loaded);
+            }
             Inbox::SensitiveCarried => {
                 self.redact_prompts();
                 // The log now (a queued batch rewrites it before it appends anyway); the search rows once what is
@@ -5256,8 +5326,10 @@ impl SessionActor {
                     .collect();
                 let _ = tx.send(rows);
             }
-            Inbox::CommitContextChange { snapshot, change, tx } => self.commit_context_change(snapshot, change, tx),
-            Inbox::CommitCompaction { snapshot, compaction, header, cancel, tx } => self.commit_compaction(snapshot, compaction, header, cancel, tx),
+            Inbox::CommitContextChange { snapshot, change, at_rest, tx } => self.commit_context_change(snapshot, change, at_rest, tx),
+            Inbox::CommitCompaction { snapshot, compaction, header, cancel, at_rest, tx } => {
+                self.commit_compaction(snapshot, compaction, header, cancel, at_rest, tx)
+            }
             Inbox::PushToast { text, tone, notice, tx } => {
                 // The caller is told when the toast is published, not when it is queued: an earlier unacknowledged record holds it back.
                 self.push_toast_with(&super::live_rows::polish_notice_text(&text), &tone, None, notice.as_ref(), vec![Effect::AfterPublish(tx)]);
@@ -5467,6 +5539,14 @@ impl SessionActor {
         if let Some(hold) = hold {
             self.queue_holds.entry(qid.clone()).or_default().push(hold);
             self.loop_check = true;
+        }
+        // A generation's end is in the thread now: it keeps its place in its set, and no longer holds the others back.
+        if origin.is_none() {
+            let task = mixdog_js::js_trim(&task_id);
+            if let Some(order) = self.deps.wakes.gathered_order(task) {
+                entry[completions::START_ORDER] = Value::from(order);
+            }
+            self.deps.wakes.gather_closed(task);
         }
         // The same completion queued twice is one entry; its waiter follows that enqueue. Delivered live again (a re-attached
         // report waking the completion a thread opened for it kept), the entry still starts its turn.

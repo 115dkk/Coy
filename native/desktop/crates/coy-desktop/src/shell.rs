@@ -66,6 +66,7 @@ mod asking;
 mod automations;
 mod begun;
 mod core_news;
+mod damaged;
 mod early_stop;
 mod goals;
 mod going_back;
@@ -199,6 +200,7 @@ pub struct Shell {
     stopping_runs: HashSet<String>,
     outbox: Outbox,
     going_back: going_back::GoingBack,
+    repairs: damaged::Repairs,
     /// The last failure of a request this window made, shown under the banner until the next one succeeds.
     notice: Option<SharedString>,
     /// What the core has told and the person has closed, by its key.
@@ -308,6 +310,7 @@ impl Shell {
             stopping_runs: HashSet::new(),
             outbox: Outbox::default(),
             going_back: Default::default(),
+            repairs: Default::default(),
             notice: None,
             closed_news: HashSet::new(),
             mode,
@@ -344,6 +347,7 @@ impl Shell {
         }
         self.answering.clear();
         self.going_back.forget();
+        self.repairs.forget();
         self.switches.forget();
         self.asked.forget();
         self.notice = None;
@@ -887,6 +891,7 @@ impl Shell {
     fn sync_composers(&mut self, cx: &mut Context<Self>) {
         let blocked = self.blocked_reason(cx);
         let model = self.core.as_ref().map(|core| core.model.clone());
+        self.repairs.settle(|thread| model.as_ref().is_some_and(|model| model.damage(thread).is_some()));
         let lanes = model.as_ref().map(|model| model.lanes()).unwrap_or_default();
         if let Some(settings) = &self.settings {
             let (models, names) = (self.models.clone(), self.provider_names.clone());
@@ -934,7 +939,7 @@ impl Shell {
             let (draft, starting) = (tab.thread_id.is_none(), tab.first.is_some());
             let stops = tab.on_its_way.as_ref().is_some_and(early_stop::OnItsWay::stops);
             let thread = tab.thread_id.as_deref();
-            let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx));
+            let blocked = blocked.clone().or_else(|| self.undoing(thread?, cx)).or_else(|| self.damaged(thread?, cx));
             let locked = thread.and_then(|thread| self.locked(thread, cx));
             let ultracode = self.ultracode_of(tab);
             // The project that a session names. The folder that another client's session works in is not taken for one.
@@ -1025,6 +1030,11 @@ impl Shell {
             ComposerEvent::Compact => {
                 if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
                     this.compact(thread, cx);
+                }
+            }
+            ComposerEvent::Clear => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.clear_context(thread, cx);
                 }
             }
         });
@@ -1718,6 +1728,28 @@ impl Shell {
         .detach();
     }
 
+    /// The model begins anew in the conversation. The core tells of it with a row, and the next prompt gives it a name.
+    fn clear_context(&mut self, thread: String, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let clearing = core.spawn(Core::clear_context(core.client.clone(), thread));
+        self.notice = None;
+        cx.spawn(async move |this, cx| {
+            let Some(answer) = clearing.await else { return };
+            let _ = this.update(cx, |shell, cx| {
+                shell.notice = match answer {
+                    Ok(true) => return,
+                    Ok(false) => Some(t(cx, "The context is empty already")),
+                    Err(error) => {
+                        log::warn!("thread/contextClear: {error}");
+                        Some(t(cx, "The context could not be cleared"))
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn active_thread(&self) -> Option<&str> {
         self.tabs.get(self.active)?.thread_id.as_deref()
     }
@@ -2034,6 +2066,7 @@ impl Shell {
         let offer = own_browsers::offer(tab.thread_id.as_deref(), app, cx).filter(|_| approval.is_none() && command.is_none());
         let own_tabs = tab.thread_id.as_deref().map(|thread| own_browsers::shared_tabs(thread, app, cx)).unwrap_or_default();
         let undo = tab.thread_id.as_deref().and_then(|thread| self.undo_band(thread, app, cx));
+        let damage = tab.thread_id.as_deref().and_then(|thread| self.damage_band(thread, app, cx));
         let automation = tab.thread_id.as_deref().and_then(|thread| self.automation_line(thread, app, cx));
         let gone = tab.thread_id.as_deref().and_then(|thread| self.gone_band(thread, app, cx));
         let transcript = tab.transcript.clone().filter(|view| !view.read(cx).is_empty());
@@ -2087,6 +2120,7 @@ impl Shell {
                         .children(undo)
                         .children(automation)
                         .children(gone)
+                        .children(damage)
                         .children(own_tabs)
                         .child(tab.composer.clone()),
                 ),

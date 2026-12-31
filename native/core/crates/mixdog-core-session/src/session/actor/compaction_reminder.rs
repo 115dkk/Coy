@@ -34,6 +34,7 @@ impl SessionActor {
         if !self.active(&turn) {
             return drop(reply.send(None));
         }
+        let goal = goal.filter(|g| self.current_goal(g));
         let (reminder, change) = super::super::goal_reminder::compaction(&self.projected.header, goal, self.deps.clock.now_ms());
         if !preview {
             let meta = Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) });

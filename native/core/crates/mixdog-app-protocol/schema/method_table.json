@@ -1405,6 +1405,27 @@
     },
     {
       "class": "C2",
+      "method": "thread/repair",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "v2::thread::ThreadRepairParams",
+      "result": "v2::thread::ThreadRepairResponse",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
       "method": "thread/clear",
       "mutation": {
         "domain": "thread",
@@ -1444,6 +1465,29 @@
       ],
       "params": "v2::thread::ThreadCompactStartParams",
       "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "thread"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "thread/contextClear",
+      "mutation": {
+        "domain": "thread",
+        "kind": "op"
+      },
+      "opScope": {
+        "field": "threadId",
+        "kind": "thread"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "v2::thread::ThreadContextClearParams",
+      "result": "v2::thread::ThreadContextClearResponse",
       "scope": {
         "field": "threadId",
         "kind": "thread"
@@ -15354,6 +15398,11 @@
       "delivery": "thread",
       "method": "ultracode/run/updated",
       "params": "UltracodeRunUpdatedParams"
+    },
+    {
+      "delivery": "thread",
+      "method": "thread/damage/updated",
+      "params": "ThreadSectionParams<Option<ThreadDamage>>"
     },
     {
       "delivery": "thread",

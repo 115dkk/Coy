@@ -63,7 +63,7 @@ class CacheTest {
         }
         // The moment to act comes before the next full minute, and once it is past it no longer counts.
         assertEquals(7_000L, changesIn(cache.copy(keeps = Cache.Keeps.Refresh(4_000_000 - 643_000)), 4_000_000 - 650_000))
-        assertEquals(50_001L, changesIn(cache.copy(keeps = Cache.Keeps.Summary(4_000_000 - 651_000)), 4_000_000 - 650_000))
+        assertEquals(50_001L, changesIn(cache.copy(keeps = Cache.Keeps.Compact(4_000_000 - 651_000)), 4_000_000 - 650_000))
         for (over in listOf(cache.copy(gone = Cache.Gone.Model), cache.copy(open = true), Cache(), cache.copy(endsAt = 1))) assertNull(changesIn(over, 1))
     }
 }

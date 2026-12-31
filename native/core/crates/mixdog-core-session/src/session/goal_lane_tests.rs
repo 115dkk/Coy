@@ -62,6 +62,7 @@ struct Spy {
     runs: Mutex<std::collections::VecDeque<Option<bool>>>,
     /// While set, no continuation runs: the Goal stays active and starts no turn of its own.
     no_runs: std::sync::atomic::AtomicBool,
+    refuse_clear: std::sync::atomic::AtomicBool,
     /// Wakes after each continuation call and reminder reset.
     called: tokio::sync::Notify,
 }
@@ -77,6 +78,7 @@ impl Spy {
             status_hold: Mutex::new(None),
             runs: Mutex::default(),
             no_runs: std::sync::atomic::AtomicBool::new(false),
+            refuse_clear: Default::default(),
             called: tokio::sync::Notify::new(),
         })
     }
@@ -146,6 +148,9 @@ impl GoalViewHooks for Spy {
         self.inner.stored_goal(thread).await
     }
     async fn goal_control(&self, thread: &ThreadId, request: Value) -> GoalResult<Value> {
+        if request["action"] == "clear" && self.refuse_clear.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(mixdog_core_goal::goal::GoalError::new("store unavailable"));
+        }
         self.inner.goal_control(thread, request).await
     }
     fn on_goal_change(&self, listener: Box<dyn Fn(&GoalEvent) + Send + Sync>) -> Subscription {
@@ -929,4 +934,32 @@ async fn goal_deadline_warning_and_following_completion_end_no_wait_and_deliver_
     assert!(delivered[0].content.as_str().is_some_and(|s| s.contains("<goal_deadline>")), "{:?}", delivered[0].content);
     assert_eq!(delivered[1].mode, SteerMode::TaskNotification);
     assert_eq!(delivered[1].content, "job-after-warn finished.");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_goal_clear_cannot_send_the_old_objective() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let rig = Rig::new();
+    rig.set_script(super::tests::echo());
+    let spy = Spy::new(&rig);
+    spy.no_runs.store(true, SeqCst);
+    spy.refuse_clear.store(true, SeqCst);
+    let directory = directory(&rig, &spy);
+    let handle = start_thread(&directory).await;
+    turn(&handle, "yesterday", "first").await;
+    eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(&handle).then_some(())).await;
+    rig.goals.goal_control(&handle.id, json!({"action":"create","objective":"old objective"})).await.unwrap();
+    rig.goals.goal_control(&handle.id, json!({"action":"pause"})).await.unwrap();
+    handle.request(request("thread/contextClear", json!({"threadId":handle.id,"opId":"clear"}), "clear")).await.unwrap();
+    let old = spy.stored_goal(&handle.id).await.unwrap().unwrap();
+    assert_eq!(handle.header_snapshot()["contextClearedGoal"], old["id"]);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    rig.set_script(Arc::new(move |run| {
+        tx.send(run.goal_reminder.clone()).unwrap();
+        super::tests::echo()(run)
+    }));
+    turn(&handle, "today", "next").await;
+    assert_eq!(rx.recv().await, Some(None));
+    eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(&handle).then_some(())).await;
+    assert!(handle.cell.view.load().state.goal.is_none());
 }

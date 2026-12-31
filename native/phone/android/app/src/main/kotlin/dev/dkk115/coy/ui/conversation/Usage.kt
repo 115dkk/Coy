@@ -54,6 +54,7 @@ import dev.dkk115.coy.model.ContextSize
 import dev.dkk115.coy.model.ContextUse
 import dev.dkk115.coy.model.Plan
 import dev.dkk115.coy.model.PlanLimit
+import dev.dkk115.coy.model.Uncleared
 import dev.dkk115.coy.model.Uncompacted
 import dev.dkk115.coy.ui.files.Bar
 import dev.dkk115.coy.ui.parts.Act
@@ -101,6 +102,10 @@ data class UsageAsked(
     /** It goes on, whoever has asked for it. */
     val compacting: Boolean = compactingSince != null,
     val uncompacted: Uncompacted? = null,
+    /** The context is being emptied. */
+    val clearing: Boolean = false,
+    /** Why it was not, until it is said. */
+    val uncleared: Uncleared? = null,
     /** What was pressed about the cache was not done. */
     val unkept: Boolean = false,
 )
@@ -117,6 +122,8 @@ data class UsageActions(
     val compact: () -> Unit = {},
     /** The person has read that it was not done. */
     val uncompactedRead: () -> Unit = {},
+    val clear: () -> Unit = {},
+    val unclearedRead: () -> Unit = {},
     /** Stops the renewal of the cache in this conversation, or takes it up again. */
     val cache: (Cache.Act) -> Unit = {},
 )
@@ -272,7 +279,8 @@ private fun Context(use: ContextUse, unset: Boolean, actions: UsageActions, size
         val line = @Composable { place: Modifier ->
             Row(place, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text(text(R.string.context_usage), Modifier.weight(1f), style = Type.entry.breaking)
-                Text("${use.used} / ${use.window}", color = colors.muted, style = Type.body)
+                val used = if (use.estimated) text(R.string.context_about, use.used) else use.used
+                Text("$used / ${use.window}", color = colors.muted, style = Type.body)
                 if (sizes.isNotEmpty()) Glyph(Icons.Unfold, Modifier.rotate(if (open) 0f else 180f), 17.dp, colors.muted)
             }
         }

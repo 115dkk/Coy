@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::reading::short_tokens;
 pub use coy_presentation::reading::{ToolState, goal_ended, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
 use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
@@ -38,7 +39,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::AgentMessage { .. } => Shape::Agent,
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
-        Row::ContextCompaction { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
+        Row::ContextCompaction { .. } | Row::ContextCleared { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
         Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
         Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
@@ -174,11 +175,17 @@ pub fn file_and_folder(path: &str) -> (&str, &str) {
 pub fn divider_text(strings: &Strings, row: &Row) -> String {
     let (meta, status) = match row {
         Row::ContextCompaction { meta, status, .. } => (meta, status),
+        Row::ContextCleared { .. } => return strings.t("Context cleared").into_owned(),
         Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
         Row::Notice { notice, .. } => return notices::text(strings, notice),
         Row::ContextEdit { edit, .. } => return edit_text(strings, edit),
         _ => return String::new(),
     };
+    if let Row::ContextCompaction { status: Some(CompactionStatus::Compacted), tokens_before: Some(before), tokens_after: Some(after), .. } = row {
+        let size = |tokens: u64| short_tokens(i64::try_from(tokens).unwrap_or(i64::MAX));
+        let (before, after) = (size(*before), size(*after));
+        return strings.t_with(COMPACTED, &[("before", Arg::Str(&before)), ("after", Arg::Str(&after))]);
+    }
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
         return strings.t(label).into_owned();
     }
@@ -189,6 +196,8 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
     };
     strings.t(key).into_owned()
 }
+
+const COMPACTED: &str = "Conversation compacted: {{before}} → {{after}} tokens";
 
 /// How the head's edit of its context stands.
 fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {
@@ -428,9 +437,26 @@ mod tests {
     #[test]
     fn compaction_and_line_rows() {
         let en = Strings::new(Locale::En);
-        let done = Row::ContextCompaction { meta: meta(Some(ItemStatus::Completed)), summary: None, status: Some(CompactionStatus::Compacted) };
+        let done = Row::ContextCompaction {
+            meta: meta(Some(ItemStatus::Completed)),
+            summary: None,
+            status: Some(CompactionStatus::Compacted),
+            tokens_before: None,
+            tokens_after: None,
+        };
         assert_eq!(divider_text(&en, &done), "Conversation compacted");
-        let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None };
+        // The core sends its label with every compaction.
+        let label = Some("Conversation compacted".to_owned());
+        let sized = Row::ContextCompaction {
+            meta: RowMeta { label, ..meta(None) },
+            summary: None,
+            status: Some(CompactionStatus::Compacted),
+            tokens_before: Some(40_007),
+            tokens_after: Some(30_741),
+        };
+        assert_eq!(divider_text(&en, &sized), "Conversation compacted: 40k → 30.7k tokens");
+        assert_eq!(divider_text(&Strings::new(Locale::Ko), &sized), "대화 압축됨: 40k → 30.7k 토큰");
+        let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None, tokens_before: None, tokens_after: None };
         assert_eq!(divider_text(&en, &running), "Compacting conversation");
         let mut labelled = meta(None);
         labelled.label = Some("Reviewing".into());
