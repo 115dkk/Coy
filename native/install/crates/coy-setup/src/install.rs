@@ -89,7 +89,9 @@ impl Setup {
         if !Work::was_in(home) {
             // What is left when a crash comes at the very end of removing is this program itself.
             let is_ours = |name: &std::ffi::OsStr| {
-                let is = |file: &File| file.path.file_name() == Some(name) || beside(&file.path).file_name() == Some(name);
+                let is = |file: &File| {
+                    file.path.parent() == Some(home.root()) && (file.path.file_name() == Some(name) || beside(&file.path).file_name() == Some(name))
+                };
                 #[cfg(any(windows, test))]
                 if crate::port::ours(name) {
                     return true;
@@ -106,7 +108,8 @@ impl Setup {
             return if all_ours { Found::Nothing } else { Found::SomebodyElses };
         }
         let current = home.state().unwrap_or_default().current().filter(|current| home.has(current));
-        let whole = self.places.files().iter().all(|file| file.path.is_file()) && self.places.entry.as_ref().is_none_or(|key| self.system.has_key(key));
+        // Older installations had no terminal starter.
+        let whole = self.places.files().iter().all(required_file_is_there) && self.places.entry.as_ref().is_none_or(|key| self.system.has_key(key));
         current.filter(|_| whole).map_or(Found::Unfinished, Found::There)
     }
 
@@ -118,7 +121,7 @@ impl Setup {
     /// Brings the newest version and makes the rest. If it is there already, only the rest is made. `on_desktop` is whether there is to be a
     /// shortcut on the desktop; without a word on it, one that is there is made anew.
     pub fn install(&self, on_desktop: Option<bool>, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
-        self.bring(on_desktop, seen, &mut |work, seen| {
+        self.bring(on_desktop, true, seen, &mut |work, seen| {
             seen(Step::Asking);
             let release = self.find(stop)?;
             Ok(self.source.take(work, &self.places.home, &release, stop, &mut |progress| seen(Step::Bringing(progress)))?)
@@ -127,7 +130,7 @@ impl Setup {
 
     /// The same, and the version comes anew also if it is there. `end_work` is whether Coy's running tasks may be stopped for that.
     pub fn repair(&self, end_work: bool, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
-        self.bring(None, seen, &mut |work, seen| {
+        self.bring(None, false, seen, &mut |work, seen| {
             seen(Step::Asking);
             let release = self.find(stop)?;
             let folder = self.places.home.version(&release.version);
@@ -142,7 +145,7 @@ impl Setup {
     /// Puts in what a person's Coy has downloaded into `folder`, for all accounts. If nothing there is newer than what is there, that is done
     /// already: another account was faster.
     pub fn take(&self, folder: &Path, stop: &Stop, seen: &mut dyn FnMut(Step)) -> Result<Version, Failure> {
-        self.bring(None, seen, &mut |work, seen| {
+        self.bring(None, false, seen, &mut |work, seen| {
             let taken = self.source.take_from(work, folder, stop, &mut |progress| seen(Step::Bringing(progress)))?;
             let is_there = self.places.home.state().unwrap_or_default().current().is_some();
             if taken.is_some() || is_there { Ok(()) } else { Err(Failure::NoVersion) }
@@ -153,11 +156,12 @@ impl Setup {
     fn bring(
         &self,
         on_desktop: Option<bool>,
+        installing: bool,
         seen: &mut dyn FnMut(Step),
         take: &mut dyn FnMut(&Work, &mut dyn FnMut(Step)) -> Result<(), Failure>,
     ) -> Result<Version, Failure> {
         let home = &self.places.home;
-        if self.starter.is_empty() {
+        if self.starter.is_empty() || self.terminal.is_empty() {
             return Err(Failure::NoStarter);
         }
         self.may_change()?;
@@ -174,6 +178,7 @@ impl Setup {
             })?;
         }
         let work = self.begin()?;
+        let first = installing && !self.places.starter().is_file() && home.state().is_ok_and(|state| state.current().is_none());
         take(&work, seen).map_err(|failure| self.who_runs(failure)).inspect_err(|_| {
             // Nothing is left of an attempt but what was downloaded.
             let _ = fs::remove_dir(home.versions());
@@ -182,7 +187,7 @@ impl Setup {
         let version = home.state().unwrap_or_default().current().ok_or(Failure::NoVersion)?;
         seen(Step::Finishing);
         step("the version is in");
-        self.make(&version, on_desktop)?;
+        self.make(&version, on_desktop, first)?;
         // In a home for one account Coy does this itself, a day after.
         if self.is_for_all() {
             match work.tidy() {
@@ -221,7 +226,7 @@ impl Setup {
         }
     }
 
-    fn make(&self, version: &Version, on_desktop: Option<bool>) -> Result<(), Failure> {
+    fn make(&self, version: &Version, on_desktop: Option<bool>, first: bool) -> Result<(), Failure> {
         let home = &self.places.home;
         #[cfg(any(windows, test))]
         if self.is_for_all() {
@@ -230,10 +235,21 @@ impl Setup {
         let files = self.places.files();
         let there = home.state().unwrap_or_default().setup();
         // An old setup from the downloads folder leaves what a newer one has put there.
-        let is_newer = there.is_none_or(|there| there <= self.version) || !files.iter().all(|file| file.path.is_file());
-        for file in files.iter().filter(|file| is_newer || self.is_for_all() && file.holds == Holds::Setup) {
-            self.write(file, version).map_err(writing(&file.path))?;
-            step("a file is there");
+        let is_newer = there.is_none_or(|there| there <= self.version) || !files.iter().all(required_file_is_there);
+        for file in &files {
+            let needed = match file.holds {
+                Holds::Terminal => !file.path.is_file(),
+                Holds::Setup => self.is_for_all(),
+                _ => false,
+            };
+            if is_newer || needed {
+                match self.write(file, version) {
+                    Err(error) if file.holds == Holds::Terminal => log::warn!("{}: {error}", file.path.display()),
+                    Ok(()) if first && file.holds == Holds::Terminal => self.enable_command(),
+                    written => written.map_err(writing(&file.path))?,
+                }
+                step("a file is there");
+            }
         }
         if is_newer {
             let mut held = home.hold(Duration::from_secs(10)).map_err(writing(home.root()))?;
@@ -260,9 +276,18 @@ impl Setup {
         Ok(())
     }
 
-    fn write(&self, file: &File, version: &Version) -> io::Result<()> {
+    pub(crate) fn write(&self, file: &File, version: &Version) -> io::Result<()> {
         let own;
         let bytes = match file.holds {
+            Holds::Terminal => {
+                let bin = file.path.parent().ok_or(ErrorKind::InvalidInput)?;
+                // Never follow a bin link into somebody else's folder.
+                fs::create_dir_all(bin)?;
+                if !self.places.has_bin() || file.path.is_symlink() || beside(&file.path).is_symlink() {
+                    return Err(ErrorKind::InvalidInput.into());
+                }
+                &self.terminal[..]
+            }
             Holds::Starter => &self.starter[..],
             Holds::Licenses => LICENSES.as_bytes(),
             Holds::Icon => ICON,
@@ -279,7 +304,7 @@ impl Setup {
         if fs::read(&file.path).is_ok_and(|there| there == bytes) {
             return Ok(());
         }
-        let replaced = replace(&file.path, bytes, matches!(file.holds, Holds::Starter | Holds::Setup));
+        let replaced = replace(&file.path, bytes, matches!(file.holds, Holds::Starter | Holds::Setup | Holds::Terminal));
         // Somebody has the older program for removing open, which does as well.
         if replaced.is_err() && file.holds == Holds::Setup && file.path.is_file() {
             let _ = fs::remove_file(beside(&file.path));
@@ -287,6 +312,10 @@ impl Setup {
         }
         replaced
     }
+}
+
+fn required_file_is_there(file: &File) -> bool {
+    file.holds == Holds::Terminal || file.path.is_file()
 }
 
 /// The file is there whole or as it was before. Windows replaces no program that runs, and the starter runs for a moment only.

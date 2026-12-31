@@ -1,5 +1,6 @@
 [package]
 name = "coy-start"
+default-run = "coy-start"
 description = "The program that a shortcut names: it starts the version of Coy that is to be started, and is gone (docs/adr/0028)."
 version.workspace = true
 edition.workspace = true
@@ -16,6 +17,10 @@ coy-home.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
     "Win32_Globalization", # The language of the person's Windows.
     "Win32_UI_WindowsAndMessaging", # The dialog, and who may come to the front.
 ] }

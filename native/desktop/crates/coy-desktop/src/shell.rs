@@ -34,6 +34,7 @@ use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_view::ImportView;
 use crate::last_window::{LastWindow, Stood};
+use crate::memory;
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::network;
 use crate::notices;
@@ -540,7 +541,9 @@ impl Shell {
             Told::Attached => self.has_core(window, cx),
             Told::Detached => self.lose_core(window, cx),
             Told::Imported => self.gate = None,
-            Told::App(notification) if ["reach/", "storage/"].iter().any(|page| notification.method.starts_with(page)) => {
+            Told::App(notification)
+                if ["reach/", "storage/", command_rules::GRANTS_CHANGED, memory::CHANGED].iter().any(|page| notification.method.starts_with(page)) =>
+            {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.told(notification, window, cx));
                 }
@@ -637,6 +640,18 @@ impl Shell {
     pub fn begin_a_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.new_task(window, cx);
         self.show_conversation(window, cx);
+    }
+
+    /// A new task that works in `place`. The one that is on the screen is taken if it is new and nothing is written in it.
+    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let is_untouched = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.composer.read(cx).is_empty(cx));
+        if !is_untouched {
+            self.new_task(window, cx);
+        }
+        self.show_conversation(window, cx);
+        if let Some(composer) = self.tabs.get(self.active).map(|tab| tab.composer.clone()) {
+            self.set_place(&composer, place, window, cx);
+        }
     }
 
     /// Whether a tab has this session.

@@ -271,7 +271,7 @@ struct Opening {
     /// When the latest opening was launched and the step it has reached: what a use whose wait ended first is told.
     progress: Option<(tokio::time::Instant, OpeningPhase)>,
     /// Whether the latest opening ended with the database, set by the opening task itself (no use need poll its flight); `None` while it runs.
-    settled: Option<bool>,
+    settled: Option<std::result::Result<(), Unopened>>,
 }
 
 fn refusal(opening: &Opening) -> &'static str {
@@ -727,6 +727,35 @@ impl MemoryStack {
         refusal(&self.opening.lock().expect("opening"))
     }
 
+    /// The page observes a failed opening until another use retries it. Never join a flight here.
+    pub(super) fn entries_state(&self) -> Result<Option<OpeningPhase>> {
+        use futures::FutureExt as _;
+        {
+            let opening = self.opening.lock().expect("opening");
+            if opening.stopped {
+                return Err(MemoryError::rejected(refusal(&opening)));
+            }
+            if self.opened.get().is_some_and(|opened| !opened.memory_db.opened_pool().is_closed()) {
+                return Ok(None);
+            }
+            if let Some(Err(failure)) = &opening.settled {
+                return Err(failure.error());
+            }
+            if opening.flight.is_some() && opening.settled.is_none() {
+                return Ok(opening.progress.map(|(_, phase)| phase));
+            }
+        }
+        // The first poll installs the opening as owned work, even if this caller leaves.
+        if let Some(Err(error)) = self.opened().now_or_never() {
+            return Err(error);
+        }
+        Ok(Some(OpeningPhase::Starting))
+    }
+
+    pub fn on_entries_changed(&self, tell: Arc<dyn Fn() + Send + Sync>) {
+        let _ = self.memory_db.entries_changed.set(tell);
+    }
+
     /// When the opening in flight was launched and the step it has reached; `None` when none runs.
     fn progress(&self) -> Option<(tokio::time::Instant, OpeningPhase)> {
         let opening = self.opening.lock().expect("opening");
@@ -762,7 +791,7 @@ impl MemoryStack {
         let Some(me) = self.me.upgrade() else { return };
         let _opening = reservation.activate("services.memory.open", async move {
             let outcome = me.clone().run_opening(&cancel).await;
-            me.opening.lock().expect("opening").settled = Some(outcome.is_ok());
+            me.opening.lock().expect("opening").settled = Some(outcome.clone());
             if let Some(ended) = me.opening_ended.get() {
                 ended();
             }
@@ -1225,8 +1254,8 @@ impl MemoryStack {
             match self.opened.get().filter(|opened| !opened.memory_db.opened_pool().is_closed()) {
                 Some(opened) => opened.cluster.data_dir().to_owned(),
                 None => {
-                    return match (opening.flight.is_some(), opening.settled) {
-                        (_, Some(false)) => Readiness::Failed,
+                    return match (opening.flight.is_some(), &opening.settled) {
+                        (_, Some(Err(_))) => Readiness::Failed,
                         (true, None) => Readiness::Opening,
                         // Never opened yet, or opened and lost since: the next use opens it.
                         _ => Readiness::NotRunning,

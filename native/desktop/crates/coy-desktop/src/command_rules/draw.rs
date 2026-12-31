@@ -40,7 +40,7 @@ fn plate(focused: bool, app: &AppTheme) -> Div {
 }
 
 /// A field of several lines. Tab goes on to what comes after it, for otherwise nobody could leave it by keyboard.
-pub(super) fn text_field(id: &'static str, state: &Entity<TextareaState>, label: SharedString, window: &Window, app: &AppTheme, cx: &App) -> Stateful<Div> {
+pub fn text_field(id: &'static str, state: &Entity<TextareaState>, label: SharedString, window: &Window, app: &AppTheme, cx: &App) -> Stateful<Div> {
     let field = Textarea::new(state).aria_label(label).appearance(false).bordered(false).text_size(app.font_ui).line_height(app.line_ui);
     let focused = state.focus_handle(cx).is_focused(window);
     let state = state.clone();

@@ -58,6 +58,7 @@ fn destination(target: &str) -> Option<Command> {
         "usage" => Command::Page(Category::Usage),
         "instructions" => Command::Page(Category::Instructions),
         "automode" => Command::Page(Category::AutoMode),
+        "memory" => Command::Page(Category::Memory),
         "commandrules" => Command::Page(Category::CommandRules),
         "ultracode" => Command::Page(Category::Ultracode),
         "phone" => Command::Page(Category::Phone),

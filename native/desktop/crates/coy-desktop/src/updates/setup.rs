@@ -3,7 +3,7 @@
 
 #![allow(clippy::disallowed_methods, reason = "a thread of its own waits for the setup")]
 
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 
 use coy_release::{Home, Version};
 
@@ -53,18 +53,24 @@ pub fn put_in(home: &Home, running: &Version) -> Ended {
     run(setup)
 }
 
+/// The person has just pressed the button here, so this program may come to the front, and hands that on. Otherwise Windows' question could wait
+/// in the taskbar.
+pub fn may_come_to_the_front(setup: &Child) {
+    #[cfg(windows)]
+    // SAFETY: the call takes a number.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(setup.id())
+    };
+    #[cfg(not(windows))]
+    let _ = setup;
+}
+
 fn run(mut setup: Command) -> Ended {
     // Without a terminal, the program of the person's desktop asks for the password. In one, the question would stand where nobody looks who has
     // just pressed a button in a window. What went wrong the setup says on the standard error, where this program's own log goes.
     let started = setup.stdin(Stdio::null()).stdout(Stdio::null()).spawn();
     let ended = started.and_then(|mut setup| {
-        // The person has just pressed the button here, so this program may come to the front, and hands that on. Otherwise Windows' question could
-        // wait in the taskbar.
-        #[cfg(windows)]
-        // SAFETY: the call takes a number.
-        unsafe {
-            windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(setup.id())
-        };
+        may_come_to_the_front(&setup);
         setup.wait()
     });
     match ended {

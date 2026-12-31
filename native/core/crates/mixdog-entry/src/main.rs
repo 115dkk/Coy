@@ -18,6 +18,11 @@ fn main() {
     if args.first().and_then(|word| word.to_str()).is_some_and(|word| mixdog_launch::command::HELPER_SUBCOMMANDS.contains(&word)) {
         std::process::exit(handoff::hand_off(&args, false));
     }
+    // The setup makes this program known in every terminal, where people ask a command for its version like this.
+    if args.len() == 1 && ["--version", "-V"].iter().any(|word| args[0] == *word) {
+        println!("coy {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     // Node reads its arguments as text: a word that is not Unicode is read with its invalid parts replaced.
     let words: Vec<String> = args.iter().map(|word| word.to_string_lossy().into_owned()).collect();
     std::process::exit(dispatch::run(&words));

@@ -6,10 +6,10 @@ use std::borrow::Cow;
 use gpui_kit::{AssetSource, Result, SharedString};
 
 gpui_kit::assets::icon_assets!(pub ExtraIcons, [
-    Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, MessageSquare, MessagesSquare, MessageCircleQuestionMark, TextCursorInput, Eraser,
+    Archive, ArchiveRestore, ArrowLeftRight, ArrowUpRight, Blocks, Brain, MessageSquare, MessagesSquare, MessageCircleQuestionMark, TextCursorInput, Eraser,
     FoldVertical, FoldHorizontal, Gauge, Plug, Cable, CornerUpRight, Palette, Heart, UserRound, Pencil, FileCode, FileDiff, FilePlus,
     FileSearch, FolderGit2, FolderPlus, GitFork, Image, ListCollapse, Network, Save, TextWrap, Undo2, Redo2, ScrollText,
-    ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, Clock, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
+    ShieldCheck, SlidersHorizontal, Smartphone, Sunrise, Trash, Clock, CaseSensitive, RefreshCw, Regex, Replace, ReplaceAll,
     WholeWord, Columns2, GitBranch, MessageSquareQuote, UnfoldVertical, CircleArrowUp, ClockArrowUp, ShieldAlert,
     Pause, Play, ListChecks, CalendarClock, Goal, FileX, Wrench, Share2,
     CircleAlert, CircleDashed, CircleSlash, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestCreate, GitPullRequestDraft,

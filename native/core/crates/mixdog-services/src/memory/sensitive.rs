@@ -671,6 +671,11 @@ impl SensitiveStore {
         if spellings.is_empty() { text.to_owned() } else { redact_text(text, &spellings, &mut []) }
     }
 
+    /// A standing memory has no session and can reach any of them.
+    pub(super) fn in_standing_memory(&self, text: &str) -> bool {
+        self.lock().by_session.values().any(|known| known.spellings.iter().any(|s| text.contains(s)))
+    }
+
     /// Whether `text` holds one of the session's sensitive values.
     pub fn contains(&self, session: &str, text: &str) -> bool {
         self.spellings(session).iter().any(|s| text.contains(s.as_str()))

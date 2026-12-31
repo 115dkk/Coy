@@ -24,7 +24,7 @@ pub const LOGO_ROWS: [(&str, bool); 5] = [
 
 /// The line under the logo: the agent, the version and the working directory.
 pub fn subtitle(version: &str, cwd: &str) -> String {
-    format!("mixdog coding agent \u{b7} v{version} \u{b7} {cwd}")
+    format!("Coy \u{b7} v{version} \u{b7} {cwd}")
 }
 
 /// Paints the banner with its top at row `y`, `frame_columns` wide: three blank rows, the logo, a blank row and the subtitle

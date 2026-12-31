@@ -155,11 +155,24 @@ impl Setup {
             step("a shortcut is gone");
         }
         self.starts_no_more(&self.places.starter())?;
+        // A name that leads nowhere is no reason to keep Coy.
+        if let Err(error) = self.system.set_command(&self.places, false) {
+            log::warn!("the command coy could not be taken away: {error}");
+        }
         if let Some(work) = work {
             // The starter first, so that nobody starts what is half gone.
             for file in self.places.files().iter().filter(|file| file.holds != Holds::Setup) {
-                [&file.path, &beside(&file.path)].into_iter().try_for_each(|path| remove(path).map_err(deleting(path)))?;
+                if file.holds == Holds::Terminal && !self.places.has_bin() {
+                    continue;
+                }
+                for path in [&file.path, &beside(&file.path)] {
+                    // A folder with the command's name was never installed by Coy.
+                    if file.holds != Holds::Terminal || !path.is_dir() {
+                        remove(path).map_err(deleting(path))?;
+                    }
+                }
             }
+            let _ = fs::remove_dir(home.root().join("bin"));
             step("the starter is gone");
             #[cfg(any(windows, test))]
             crate::port::remove(home.root(), SCANNED).map_err(deleting(&home.root().join(coy_home::PORT)))?;

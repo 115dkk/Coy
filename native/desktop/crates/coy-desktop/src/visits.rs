@@ -7,6 +7,7 @@ use coy_standby::Visit;
 use gpui_kit::{AsyncApp, Task};
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use crate::project::Place;
 use crate::updates::{Updates, UpdatesEvent, start};
 use crate::{leaving, windows};
 
@@ -15,7 +16,8 @@ pub async fn welcome(later: Option<UnboundedReceiver<Visit>>, cx: &mut AsyncApp)
     let Some(mut later) = later else { return };
     while let Some(visit) = later.recv().await {
         // One that would have waited in the tray is not needed, and wants no window.
-        let shown = match visit.given.arguments.iter().any(|argument| argument == WAITS) {
+        let waits = visit.given.arguments.iter().any(|argument| argument == WAITS);
+        let shown = match waits {
             true => cx.update(|cx| Task::ready(!leaving::is_going(cx))),
             false => cx.update(|cx| windows::show(visit.given.token.clone(), cx)),
         };
@@ -27,6 +29,11 @@ pub async fn welcome(later: Option<UnboundedReceiver<Visit>>, cx: &mut AsyncApp)
             // Nobody has told the person yet that a version did not start.
             if let Some(failed) = start::fell_back_from(visit.given.arguments.iter().cloned()) {
                 cx.update(|cx| Updates::of(cx).update(cx, |_, cx| cx.emit(UpdatesEvent::FellBack(failed))));
+            }
+            // Whoever starts Coy in the folder of a project, as from a terminal, wants to begin there.
+            if let Some(folder) = visit.given.folder.as_ref().filter(|_| !waits).and_then(|folder| folder.to_str()) {
+                let place = Place::Folder(folder.to_owned());
+                cx.update(|cx| windows::begin_a_task_in(place, cx));
             }
             visit.taken();
         })

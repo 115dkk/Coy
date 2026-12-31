@@ -76,6 +76,7 @@ impl Both {
 fn whole(version: &str) -> Vec<String> {
     let shortcut = if cfg!(windows) { "Coy.lnk".to_owned() } else { format!("{IDENTITY}.desktop") };
     let mut files = vec![
+        format!("everybody/Coy/bin/{}", exe("coy")),
         format!("everybody/Coy/{}", exe("Coy")),
         format!("everybody/Coy/{}", exe("coy-setup")),
         "everybody/Coy/setup-licenses.txt".into(),
@@ -345,4 +346,24 @@ fn the_shared_listener_is_updated_and_removed_with_its_old_copies() {
     std::fs::write(&old, b"older").unwrap();
     assert!(all.remove(false, false, &mut |_| ()).unwrap().folder.is_none());
     assert!(!target.exists() && !old.exists());
+}
+
+#[test]
+fn the_command_is_read_without_rights_and_changed_only_with_them() {
+    let both = Both::new();
+    both.installs();
+    let setup = &both.trial.setup;
+    let state = || setup.system.command_state(&both.all().places).unwrap();
+    assert_eq!(setup.command_for_all(CommandAction::State), Ok(Ended::Well));
+    assert_eq!(state(), CommandState::On);
+    assert_eq!(setup.command_for_all(CommandAction::Off), Ok(Ended::No));
+    assert_eq!(state(), CommandState::On);
+    let told = both.agrees();
+    assert_eq!(setup.command_for_all(CommandAction::Off), Ok(Ended::Well));
+    assert_eq!(*told.lock().unwrap(), ["--all-accounts", "--computers-part", "--command", "off"]);
+    assert_eq!(state(), CommandState::Off);
+    assert_eq!(setup.command_for_all(CommandAction::On), Ok(Ended::No));
+    both.agrees();
+    assert_eq!(setup.command_for_all(CommandAction::On), Ok(Ended::Well));
+    assert_eq!(state(), CommandState::On);
 }

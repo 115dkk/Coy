@@ -105,7 +105,8 @@ fn inside() -> MutexGuard<'static, Option<In>> {
 
 /// Makes this process the desktop of its core, and gives back the later starts that call from now on. A start that is not needed ends here.
 pub fn go_in(here: &Here) -> UnboundedReceiver<Visit> {
-    let given = Given::of_this_start();
+    let folder = crate::project::started_in().and_then(|place| place.folder().map(Into::into));
+    let given = Given { folder, ..Given::of_this_start() };
     let mut gate = Gate::of(runtime_root(), here.home.clone().map(|home| (home, here.version.clone())));
     if let Some(seconds) = on_trial("COY_TRIAL_STUCK_AFTER") {
         gate.stuck_after = Duration::from_secs(seconds);

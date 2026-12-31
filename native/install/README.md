@@ -40,18 +40,21 @@ The desktop in the home has to be built with its feature `updates-trial` (`../de
 
 ```sh
 cargo build --release --locked -p coy-start
-COY_SETUP_STARTER=$PWD/target/release/coy-start cargo build --release --locked -p coy-setup
+COY_SETUP_STARTER=$PWD/target/release/coy-start COY_SETUP_TERMINAL=$PWD/target/release/coy-terminal cargo build --release --locked -p coy-setup
 ```
 
-The starter is in it. A setup that was built without one installs nothing and says so. Its version is that of the root `package.json`, which `scripts/set-core-version.mjs` sets. It puts in the newest version that somebody with its own version would be offered, and otherwise its own.
+The starter is in it, and the one for the terminal. A setup that was built without one of them installs nothing and says so. Its version is that of the root `package.json`, which `scripts/set-core-version.mjs` sets. It puts in the newest version that somebody with its own version would be offered, and otherwise its own.
 
 What it makes, all for this person alone unless they choose otherwise:
 
 - the home with a version in it, the starter, a copy of itself for removing, and `setup-licenses.txt`;
 - a shortcut in the Start menu, and one on the desktop for whoever wants it, with the id that the desktop gives its windows. On Linux it is an entry in `~/.local/share/applications`;
+- `bin/coy`, which starts the terminal program of the current version, and the command `coy` for it: a link in `~/.local/bin`, or `bin` at the end of the person's `Path` on Windows. Only a first installation switches the command on;
 - the entry under "Installed apps". Coy keeps the version there true ([`Home::arrived`](crates/coy-home/src/lib.rs)).
 
 `crates/coy-setup/src/plan.rs` has all of it as one list, and removing takes away what is on it. What is in `~/.coy` stays unless the person ticks the box for it (`--with-data`): conversations and settings, and also the files of tasks that work in no project. A file that is not Coy's is never deleted, and nothing is installed into a folder with such files.
+
+`coy-setup --command on`, `off` or `state` is how Coy's settings switch the command. `state` says `on`, `off` or `taken`, which is that another program has the name on Linux. That program is left alone.
 
 ### For all accounts
 

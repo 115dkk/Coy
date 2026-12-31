@@ -1,6 +1,7 @@
 //! What the setup asks of the system beyond files. Behind this seam there is Windows or Linux in a program, and in a test something that writes
 //! down what it was told, so that what is installed and removed can be tried on any computer.
-use crate::plan::{Entry, Shortcut};
+use crate::CommandState;
+use crate::plan::{Entry, Places, Shortcut};
 use coy_home::Home;
 use std::ffi::OsString;
 use std::io;
@@ -9,6 +10,13 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub trait System: Send + Sync {
+    fn command_state(&self, places: &Places) -> io::Result<CommandState> {
+        places.command.state(&places.terminal())
+    }
+    fn set_command(&self, places: &Places, on: bool) -> io::Result<()> {
+        places.command.set(&places.terminal(), on)
+    }
+
     fn make_shortcut(&self, shortcut: &Shortcut) -> io::Result<()>;
     /// Takes a shortcut away that leads to the same program. One of the same name that leads elsewhere is not Coy's.
     fn remove_shortcut(&self, shortcut: &Shortcut) -> io::Result<()>;

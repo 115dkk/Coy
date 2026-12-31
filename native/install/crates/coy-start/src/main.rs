@@ -14,7 +14,7 @@ use coy_home::{FELL_BACK, Home, State, Version};
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 use std::time::Duration;
 
 /// Somebody else has the state for a few milliseconds at most. Whatever holds it longer is no reason for Coy not to start.
@@ -76,24 +76,15 @@ fn arguments(instead_of: Option<&Version>, given: &[OsString]) -> Vec<OsString> 
 /// This process becomes the program, so whoever started it finds the program under the same number.
 #[cfg(unix)]
 fn launch(program: &Path, arguments: Vec<OsString>, write_down: impl FnOnce(u32)) -> io::Result<()> {
-    use std::io::Read as _;
-    use std::os::unix::process::CommandExt as _;
     write_down(std::process::id());
-    // The C library gives a file that the system does not take for a program to a shell, and the shell makes nothing of it and says that all
-    // is well. A power cut can leave such a file, full of zeros.
-    let mut begins = [0; 4];
-    std::fs::File::open(program)?.read_exact(&mut begins)?;
-    if cfg!(target_os = "linux") && begins != *b"\x7fELF" {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "the file is damaged"));
-    }
-    Err(Command::new(program).args(arguments).exec())
+    coy_start::exec(program, arguments)
 }
 
 /// `write_down` comes after the start, because only then the program has a number. The program cannot say that it arrived before that: it
 /// waits for the state, which is held until `write_down` is through.
 #[cfg(windows)]
 fn launch(program: &Path, arguments: Vec<OsString>, write_down: impl FnOnce(u32)) -> io::Result<()> {
-    let started = Command::new(program).args(arguments).spawn();
+    let started = std::process::Command::new(program).args(arguments).spawn();
     if let Ok(child) = &started {
         // Windows lets a program come to the front that the person has started. That is this one, so it hands the right on.
         // SAFETY: the call takes no pointer.

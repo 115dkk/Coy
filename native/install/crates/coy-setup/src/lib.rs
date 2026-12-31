@@ -11,6 +11,7 @@
 extern crate self as coy_setup;
 
 mod arguments;
+mod command;
 mod failure;
 mod for_all;
 mod install;
@@ -29,7 +30,8 @@ mod terminal;
 mod windows;
 mod words;
 
-pub use arguments::Arguments;
+pub use arguments::{Arguments, CommandAction};
+pub use command::{CommandPlace, CommandState};
 pub use failure::Failure;
 pub use for_all::Change;
 pub use install::{Found, Free, FromGitHub, Source, Step};
@@ -55,6 +57,7 @@ use std::sync::Arc;
 const PACKAGE: &str = include_str!("../../../../../package.json");
 /// The starter that the build handed over in `COY_SETUP_STARTER`, or nothing (build.rs).
 const STARTER: &[u8] = include_bytes!(env!("COY_SETUP_STARTER_FILE"));
+const TERMINAL: &[u8] = include_bytes!(env!("COY_SETUP_TERMINAL_FILE"));
 
 /// What a setup works with. The program has one of these, [`usual`](Self::usual), and a test has others.
 #[derive(Clone)]
@@ -62,6 +65,7 @@ pub struct Setup {
     pub version: Version,
     /// The program that a shortcut names. A setup without one installs nothing.
     pub starter: Cow<'static, [u8]>,
+    pub terminal: Cow<'static, [u8]>,
     /// This program, which is put into the home for removing.
     pub program: PathBuf,
     /// Where everything goes that this setup makes and takes away.
@@ -80,6 +84,7 @@ impl Setup {
         Some(Self {
             version: own_version(),
             starter: Cow::Borrowed(STARTER),
+            terminal: Cow::Borrowed(TERMINAL),
             program: std::env::current_exe().ok()?,
             // An administrator may have started this for an account that has no files.
             places: Places::usual().or_else(|| for_all.clone())?,
@@ -113,7 +118,9 @@ impl Setup {
     /// Without a window and without a question.
     fn quiet(&self, arguments: &Arguments) -> Result<(), Failure> {
         let (stop, seen) = (Stop::new(), &mut |_| ());
-        if let Some(folder) = &arguments.take {
+        if let Some(action) = arguments.command {
+            self.command(action)
+        } else if let Some(folder) = &arguments.take {
             self.take(folder, &stop, seen).map(drop)
         } else if arguments.uninstall {
             self.remove(arguments.with_data, arguments.end_work, seen).map(drop)
@@ -174,6 +181,19 @@ pub fn main(setup: impl FnOnce() -> Option<Setup>) -> ExitCode {
 fn run(setup: Setup, arguments: &Arguments) -> ExitCode {
     let for_all = setup.is_about_all(arguments.all_accounts);
     let is_administrator = setup.system.is_administrator();
+    if let Some(action) = arguments.command {
+        if arguments.computers_part && !is_administrator {
+            return in_silence(&setup, Err(Failure::NoRights));
+        }
+        if for_all || arguments.all_accounts {
+            #[cfg(unix)]
+            if is_administrator {
+                linux::lets_everybody_read();
+            }
+            return second_ended(&setup, setup.command_for_all(action));
+        }
+        return in_silence(&setup, setup.command(action));
+    }
     // Whoever has the rights already is asked nothing by the system. In a terminal, and where Coy itself has started this, they do the computer's
     // part and nothing else. On Windows a person who starts every program as an administrator still gets the pages, and their own part done.
     let is_the_second = arguments.computers_part || for_all && (arguments.quiet || is_administrator && (arguments.take.is_some() || cfg!(unix)));
@@ -196,12 +216,7 @@ fn run(setup: Setup, arguments: &Arguments) -> ExitCode {
         return terminal::run_second(&computer, arguments);
     }
     if let Some(folder) = &arguments.take {
-        return match setup.has_taken(folder) {
-            Ok(for_all::Ended::Well) => ExitCode::SUCCESS,
-            Ok(for_all::Ended::No) => ExitCode::from(3),
-            Ok(for_all::Ended::Badly(code)) => ExitCode::from(code),
-            Err(failure) => in_silence(&setup, Err(failure)),
-        };
+        return second_ended(&setup, setup.has_taken(folder));
     }
     if arguments.quiet {
         return in_silence(&setup, setup.quiet(arguments));
@@ -210,6 +225,15 @@ fn run(setup: Setup, arguments: &Arguments) -> ExitCode {
     return windows::run(setup, arguments, for_all);
     #[cfg(not(windows))]
     terminal::run(&setup, arguments, for_all)
+}
+
+fn second_ended(setup: &Setup, ended: Result<for_all::Ended, Failure>) -> ExitCode {
+    match ended {
+        Ok(for_all::Ended::Well) => ExitCode::SUCCESS,
+        Ok(for_all::Ended::No) => ExitCode::from(3),
+        Ok(for_all::Ended::Badly(code)) => ExitCode::from(code),
+        Err(failure) => in_silence(setup, Err(failure)),
+    }
 }
 
 /// What went wrong stands on the standard error, and in the number that the program ends with.

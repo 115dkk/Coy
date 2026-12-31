@@ -276,7 +276,8 @@ key's source.
 - Memory master state (`set_memory_enabled`) controls the memory tools,
   background cycles and Core Memory injection.
   `set_recap_enabled` changes only the background cycles. Core Memory entries
-  are read and changed with the `memory` tool, not setup.
+  are read and changed with the `memory` tool, not setup, and by the user in
+  Settings → Memory.
 
 ## Instruction texts
 

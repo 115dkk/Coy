@@ -281,6 +281,8 @@ crate::notification_definitions! {
     UiOpenRequested => "ui/openRequested" (UiOpenRequestedParams) @app,
     /// Read the hooks again after a switch or a project file changed.
     HooksChanged => "hooks/changed" (crate::v2::feed::EmptyResult) @app,
+    /// Read standing memory again.
+    MemoryEntriesChanged => "memory/entriesChanged" (crate::v2::feed::EmptyResult) @app,
     /// Read the standing approvals again.
     ApprovalsGrantsChanged => "approvals/grantsChanged" (crate::v2::feed::EmptyResult) @app,
     /// Node's `settings-changed` event: settings pages re-read (a writer's announcement, a notification store write, or a

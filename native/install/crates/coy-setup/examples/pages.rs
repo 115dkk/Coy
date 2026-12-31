@@ -111,6 +111,7 @@ mod walk {
         let setup = Setup {
             version: v("0.1.0-pre.2"),
             starter: b"the starter"[..].into(),
+            terminal: b"the terminal"[..].into(),
             program: std::env::current_exe().expect("it lies somewhere"),
             places: places(root, "pages"),
             for_all: None,
@@ -139,6 +140,7 @@ mod walk {
         let setup = Setup {
             version: v("0.1.0-pre.2"),
             starter: b"the starter"[..].into(),
+            terminal: b"the terminal"[..].into(),
             program: std::env::current_exe().expect("it lies somewhere"),
             places: places(root, "pages"),
             for_all: Some(places_for_all(root, "pages")),

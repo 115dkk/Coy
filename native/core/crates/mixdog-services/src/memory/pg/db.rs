@@ -374,6 +374,7 @@ enum PoolSource {
 /// ([`Db::scope`]): the memory stack gives all its handles its one scope, so its stop seals, waits for and revokes that work.
 #[derive(Clone)]
 pub struct Db {
+    pub(crate) entries_changed: Arc<std::sync::OnceLock<Arc<dyn Fn() + Send + Sync>>>,
     pool: PoolSource,
     schema: Schema,
     scope: Scope,
@@ -381,7 +382,7 @@ pub struct Db {
 
 impl Db {
     fn from_pool(pool: Pool, schema: Schema, scope: Scope) -> Self {
-        Self { pool: PoolSource::Open(Arc::new(Mutex::new(pool))), schema, scope }
+        Self { entries_changed: Arc::default(), pool: PoolSource::Open(Arc::new(Mutex::new(pool))), schema, scope }
     }
 
     /// Opens the schema's pool, creating the database and extension first. The bootstrap connections and every pooled connection's driver are
@@ -428,7 +429,7 @@ impl Db {
 
     /// A handle whose pool `opener` hands over at each use; `progress` tells how far the opening a use waits on has come.
     pub fn deferred(schema: Schema, opener: PoolOpener, progress: OpeningProgress) -> Self {
-        Self { pool: PoolSource::Deferred(opener, progress, None), schema, scope: Scope::new() }
+        Self { entries_changed: Arc::default(), pool: PoolSource::Deferred(opener, progress, None), schema, scope: Scope::new() }
     }
 
     pub(crate) fn with_recovery(mut self, retire: RetirePool) -> Self {

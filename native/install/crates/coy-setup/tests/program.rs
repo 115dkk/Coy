@@ -241,6 +241,8 @@ fn for_all_accounts_it_takes_an_administrators_rights() {
         assert!(there.contains(&file), "{file} is not among {there:?}");
     }
     assert!(there.iter().all(|file| file.starts_with("everybody/")), "something is a person's: {there:?}");
+    #[cfg(unix)]
+    assert_eq!(std::fs::read_link(computer.root.join("everybody").join("bin").join("coy")).unwrap(), everybody.join("bin").join("coy"));
     // Without a word about it the setup is about that one now.
     assert_ended(&computer.setup(&["--repair", "--quiet"]), 0);
     // Nobody deletes a person's conversations with these rights.
@@ -312,7 +314,9 @@ fn the_entry_in_the_list_of_programs_starts_coy() {
     assert!(entry.contains(&format!("\nExec=\"{}\"\n", starter.display())), "{entry}");
     let icon = entry.lines().find_map(|line| line.strip_prefix("Icon=")).unwrap();
     assert!(std::fs::read_to_string(icon).unwrap().starts_with("<svg"));
-    for program in [starter, computer.home().join("coy-setup")] {
+    let terminal = computer.home().join("bin").join("coy");
+    assert_eq!(std::fs::read_link(computer.root.join("person").join(".local").join("bin").join("coy")).unwrap(), terminal);
+    for program in [starter, terminal, computer.home().join("coy-setup")] {
         assert_eq!(std::fs::metadata(program).unwrap().permissions().mode() & 0o777, 0o755);
     }
 }
@@ -385,4 +389,51 @@ mod windows {
         let pictures = std::fs::read_dir(&folder).unwrap().count();
         assert!(pictures >= 3 * 38, "there are {pictures} pictures");
     }
+}
+
+#[test]
+fn the_desktop_can_ask_and_switch_without_a_question() {
+    let _one = ONE_AT_A_TIME.lock();
+    let computer = Computer::new();
+    let check = |action, expected: &[u8]| {
+        let output = computer.copy(&["--command", action]);
+        assert_ended(&output, 0);
+        assert_eq!(output.stdout, expected);
+        assert!(output.stderr.is_empty());
+    };
+    computer.install();
+    check("state", b"on\n");
+    check("off", b"");
+    check("off", b"");
+    check("state", b"off\n");
+    let file = computer.home().join("bin").join(exe("coy"));
+    std::fs::remove_file(&file).unwrap();
+    check("on", b"");
+    check("on", b"");
+    assert!(file.is_file());
+    check("state", b"on\n");
+    assert_ended(&computer.copy(&["--uninstall", "--quiet"]), 0);
+    assert_eq!(computer.setup(&["--command", "state"]).stdout, b"off\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_foreign_link_stays_even_when_its_target_is_missing() {
+    let _one = ONE_AT_A_TIME.lock();
+    let computer = Computer::new();
+    let bin = computer.root.join("person").join(".local").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let link = bin.join("coy");
+    let other = computer.root.join("other").join("coy");
+    std::os::unix::fs::symlink(&other, &link).unwrap();
+    let installed = computer.setup(&["--yes"]);
+    assert_ended(&installed, 0);
+    assert!(String::from_utf8(installed.stderr).unwrap().contains("taken"));
+    let state = computer.copy(&["--command", "state"]);
+    assert_ended(&state, 0);
+    assert_eq!(state.stdout, b"taken\n");
+    assert_ended(&computer.copy(&["--command", "on"]), 14);
+    assert_ended(&computer.copy(&["--command", "off"]), 0);
+    assert_ended(&computer.copy(&["--quiet", "--uninstall"]), 0);
+    assert_eq!(std::fs::read_link(link).unwrap(), other);
 }

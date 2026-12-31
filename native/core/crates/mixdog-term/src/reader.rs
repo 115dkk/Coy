@@ -73,7 +73,7 @@ pub fn spawn_reader(tx: Sender<TermEvent>) -> ReaderHandle {
 
 /// The reader could not start; the reason goes to stderr, which the stderr guard sends to its log.
 fn report_start_failure(error: &std::io::Error) {
-    eprintln!("mixdog: the terminal reader could not start: {error}");
+    eprintln!("coy: the terminal reader could not start: {error}");
 }
 
 /// Discards what the terminal still has queued so that keys and mouse reports typed during shutdown do not reach the

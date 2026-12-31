@@ -1,9 +1,10 @@
-coy — standalone mixdog CLI/TUI coding agent.
+coy — Coy in the terminal.
 
 Usage:
   coy [options]           start the TUI in the current project
   coy exec --provider <name> --model <name> [--effort <level>] [--fast] [--web-search] [--json] <message...>
   coy --help
+  coy --version
 
 Options:
   --provider <name>   provider route for this session
@@ -23,7 +24,7 @@ Headless exec requires an explicit provider/model pair and runs one
 non-interactive session with ephemeral config/data; host behavioral config
 and personal state are not loaded.
 
-Slash commands (inside mixdog):
+Slash commands (inside Coy):
   /clear                        start a fresh chat (alias: /new)
   /project [path]               switch working directory (project)
   /compact                      compact older conversation context
@@ -47,7 +48,7 @@ Slash commands (inside mixdog):
   /providers                    manage auth, API keys, OAuth, and local endpoints
   /setting                      open runtime settings (aliases: /settings, /config)
   /profile                      set your title and response language
-  /update                       check version and update mixdog
+  /update                       check version and update Coy
   /doctor                       diagnose installation health
   /quit                         quit the TUI (aliases: /exit, /q)
 

@@ -1895,5 +1895,18 @@
   "The tidying is cancelled. Your next message schedules it again.": "已取消精簡。傳送下一則訊息後會重新安排。",
   "Cache left: about {{tokens}}": "剩餘快取：約 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "對話已壓縮：{{before}} → {{after}} 個 Token",
-  "about {{tokens}}": "約 {{tokens}}"
+  "about {{tokens}}": "約 {{tokens}}",
+  "The memory could not be saved.": "無法儲存這則記憶。",
+  "The memory could not be deleted.": "無法刪除這則記憶。",
+  "A memory can have up to {{limit}} characters.": "每則記憶最多可包含 {{limit}} 個字元。",
+  "This memory has changed in the meantime.": "這則記憶在此期間已變更。",
+  "This memory is saved already.": "這則記憶先前已儲存。",
+  "Starting memory…": "正在啟動記憶功能…",
+  "Memory deleted": "記憶已刪除",
+  "No saved memories": "沒有已儲存的記憶",
+  "Summarize recent sessions": "為最近的工作階段產生摘要",
+  "Use the command coy in the terminal": "在終端機中使用 coy 指令",
+  "Another program has this name.": "已有其他程式使用此名稱。",
+  "Works in terminals that you open from now on.": "在之後開啟的終端機中生效。",
+  "{{folder}} is not in PATH.": "PATH 中不包含 {{folder}}。"
 }

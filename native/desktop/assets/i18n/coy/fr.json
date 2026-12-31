@@ -1905,5 +1905,18 @@
   "The tidying is cancelled. Your next message schedules it again.": "L’allègement a été annulé. Coy le reprogrammera à l’envoi de votre prochain message.",
   "Cache left: about {{tokens}}": "Cache restant : environ {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Conversation compactée : {{before}} → {{after}} jetons",
-  "about {{tokens}}": "environ {{tokens}}"
+  "about {{tokens}}": "environ {{tokens}}",
+  "The memory could not be saved.": "Le souvenir n’a pas pu être enregistré.",
+  "The memory could not be deleted.": "Le souvenir n’a pas pu être supprimé.",
+  "A memory can have up to {{limit}} characters.": "Un souvenir peut contenir jusqu’à {{limit}} caractères.",
+  "This memory has changed in the meantime.": "Ce souvenir a été modifié entre-temps.",
+  "This memory is saved already.": "Ce souvenir est déjà enregistré.",
+  "Starting memory…": "Démarrage de la mémoire…",
+  "Memory deleted": "Souvenir supprimé",
+  "No saved memories": "Aucun souvenir enregistré",
+  "Summarize recent sessions": "Résumer les sessions récentes",
+  "Use the command coy in the terminal": "Utiliser la commande coy dans le terminal",
+  "Another program has this name.": "Un autre programme porte ce nom.",
+  "Works in terminals that you open from now on.": "Fonctionne dans les terminaux ouverts à partir de maintenant.",
+  "{{folder}} is not in PATH.": "{{folder}} ne figure pas dans PATH."
 }

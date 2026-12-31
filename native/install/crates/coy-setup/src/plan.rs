@@ -19,6 +19,7 @@ const PUBLISHER: &str = "115dkk";
 #[derive(Clone, Debug)]
 pub struct Places {
     pub home: Home,
+    pub command: crate::CommandPlace,
     /// The person's part of the Start menu, or of the list of programs on Linux, or the one that everybody sees.
     pub menu: PathBuf,
     /// Where a shortcut on the desktop would lie. Linux has none.
@@ -50,6 +51,7 @@ pub struct File {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holds {
     Starter,
+    Terminal,
     /// This program.
     Setup,
     /// The licences of this program and of what it is made of. The versions have their own.
@@ -85,6 +87,14 @@ impl Places {
         self.home.root().join(STARTER)
     }
 
+    pub fn terminal(&self) -> PathBuf {
+        self.home.root().join("bin").join(coy_home::TERMINAL)
+    }
+
+    pub(crate) fn has_bin(&self) -> bool {
+        self.home.root().join("bin").symlink_metadata().is_ok_and(|bin| bin.is_dir())
+    }
+
     /// The program that takes Coy away.
     pub fn copy(&self) -> PathBuf {
         self.home.root().join(COPY)
@@ -97,6 +107,7 @@ impl Places {
         if self.icon() != self.starter() {
             files.push(file(self.icon(), Holds::Icon));
         }
+        files.push(file(self.terminal(), Holds::Terminal));
         files
     }
 

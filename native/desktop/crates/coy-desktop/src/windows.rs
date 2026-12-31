@@ -13,6 +13,7 @@ use tokio::sync::oneshot;
 
 use crate::APP_ID;
 use crate::last_window::{BESIDE, LEAST, LastWindow, Stood, USUAL};
+use crate::project::Place;
 use crate::shell::Shell;
 use crate::{leaving, standby};
 
@@ -278,6 +279,13 @@ pub fn show_conversation(cx: &mut App) {
 /// Brings a new task before the person.
 pub fn begin_a_task(token: Option<String>, cx: &mut App) {
     show_and(token, cx, Shell::begin_a_task);
+}
+
+/// Brings a new task that is to work in `place` before the person, in the window that is in front.
+pub fn begin_a_task_in(place: Place, cx: &mut App) {
+    if let Some((window, shell)) = front(cx) {
+        let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.begin_a_task_in(place, window, cx)));
+    }
 }
 
 fn show_and(token: Option<String>, cx: &mut App, act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static) {

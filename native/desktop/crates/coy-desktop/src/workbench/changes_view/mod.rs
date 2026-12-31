@@ -1157,7 +1157,7 @@ impl ChangesView {
                 button("turn", IconName::Plus.into(), "Stage All", Self::turn_files),
             ],
             Group::New => vec![
-                button("discard", IconName::Delete.into(), "Move all to trash", Self::discard_group),
+                button("discard", Lucide::Trash.into(), "Move all to trash", Self::discard_group),
                 button("turn", IconName::Plus.into(), "Stage All", Self::turn_files),
             ],
             Group::History if open => {
@@ -1201,7 +1201,7 @@ impl ChangesView {
             Group::Staged => vec![tool("turn", IconName::Minus.into(), "Unstage", Self::turn_file)],
             Group::Conflicts => vec![tool("turn", IconName::Check.into(), "Mark as resolved", Self::turn_file)],
             Group::New => {
-                vec![tool("discard", IconName::Delete.into(), "Move to trash", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)]
+                vec![tool("discard", Lucide::Trash.into(), "Move to trash", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)]
             }
             _ => vec![tool("discard", Lucide::Undo2.into(), "Discard changes…", discard), tool("turn", IconName::Plus.into(), "Stage", Self::turn_file)],
         };
@@ -1338,7 +1338,7 @@ impl ChangesView {
                 this.act(Act::StashApply(this_one.clone()), window, cx);
             }))
         });
-        let drop = small_button(("drop", at), IconName::Delete, t(cx, "Delete the stash…"), free, app).when(free, |button| {
+        let drop = small_button(("drop", at), Lucide::Trash, t(cx, "Delete the stash…"), free, app).when(free, |button| {
             button.on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
                 this.drop_stash(to_drop.clone(), window, cx);

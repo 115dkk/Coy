@@ -268,7 +268,7 @@ class WordsTest {
         }
         assertEquals("Use your own browser", words("en-rUS").text(Action.OwnBrowser.noun))
         for (phone in others) assertNotEquals(phone, "Use your own browser", words(phone).text(Action.OwnBrowser.noun))
-        assertEquals("내 브라우저 사용", words("ko-rKR").text(Action.OwnBrowser.noun))
+        assertEquals("평소 쓰는 브라우저 사용", words("ko-rKR").text(Action.OwnBrowser.noun))
     }
 
     @Test

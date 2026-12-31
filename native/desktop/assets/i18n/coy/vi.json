@@ -1896,5 +1896,18 @@
   "The tidying is cancelled. Your next message schedules it again.": "Đã hủy lịch thu gọn. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.",
   "Cache left: about {{tokens}}": "Bộ nhớ đệm còn lại: khoảng {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Đã nén cuộc trò chuyện: {{before}} → {{after}} token",
-  "about {{tokens}}": "khoảng {{tokens}}"
+  "about {{tokens}}": "khoảng {{tokens}}",
+  "The memory could not be saved.": "Không thể lưu mục ghi nhớ.",
+  "The memory could not be deleted.": "Không thể xóa mục ghi nhớ.",
+  "A memory can have up to {{limit}} characters.": "Mỗi mục ghi nhớ có thể chứa tối đa {{limit}} ký tự.",
+  "This memory has changed in the meantime.": "Mục ghi nhớ này đã thay đổi trong thời gian đó.",
+  "This memory is saved already.": "Mục ghi nhớ này đã được lưu trước đó.",
+  "Starting memory…": "Đang khởi động bộ nhớ…",
+  "Memory deleted": "Đã xóa mục ghi nhớ",
+  "No saved memories": "Không có mục ghi nhớ nào được lưu",
+  "Summarize recent sessions": "Tóm tắt các phiên gần đây",
+  "Use the command coy in the terminal": "Sử dụng lệnh coy trong cửa sổ dòng lệnh",
+  "Another program has this name.": "Một chương trình khác có tên này.",
+  "Works in terminals that you open from now on.": "Có hiệu lực trong các cửa sổ dòng lệnh được mở từ bây giờ.",
+  "{{folder}} is not in PATH.": "{{folder}} không có trong PATH."
 }

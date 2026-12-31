@@ -677,7 +677,7 @@
   "The agent is about to pay in the tab that you shared.": "공유한 탭에서 에이전트가 결제하려고 합니다.",
   "Answer the page's question": "페이지의 질문에 답변",
   "The page asks this, and the agent is about to agree.": "공유한 탭에 다음 질문이 표시되었고, 에이전트가 동의하려고 합니다.",
-  "Use your own browser": "내 브라우저 사용",
+  "Use your own browser": "평소 쓰는 브라우저 사용",
   "The agent wants to open this site in your Firefox and act there with your sign-ins. Coy starts Firefox if it is closed. If you always allow it, Coy does not ask about this site again.": "평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다.",
   "The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins.": "평소 쓰는 Firefox의 현재 탭에서 에이전트가 로그인된 상태로 작업하려고 합니다.",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "세션 하나에 탭을 4개까지 공유할 수 있습니다. 다른 탭의 공유를 먼저 중지하세요.",
@@ -1959,5 +1959,18 @@
   "The tidying is cancelled. Your next message schedules it again.": "컨텍스트 정리가 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.",
   "Cache left: about {{tokens}}": "잔여 캐시: 약 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "대화 압축됨: {{before}} → {{after}} 토큰",
-  "about {{tokens}}": "약 {{tokens}}"
+  "about {{tokens}}": "약 {{tokens}}",
+  "The memory could not be saved.": "메모리를 저장하지 못했습니다.",
+  "The memory could not be deleted.": "메모리를 삭제하지 못했습니다.",
+  "A memory can have up to {{limit}} characters.": "메모리는 {{limit}}자까지 저장할 수 있습니다.",
+  "This memory has changed in the meantime.": "그사이에 메모리가 변경되었습니다.",
+  "This memory is saved already.": "이미 저장된 메모리입니다.",
+  "Starting memory…": "메모리 시작 중…",
+  "Memory deleted": "메모리 삭제됨",
+  "No saved memories": "저장된 메모리 없음",
+  "Summarize recent sessions": "최근 세션 자동 요약",
+  "Use the command coy in the terminal": "터미널에서 coy 명령어 사용",
+  "Another program has this name.": "이름이 같은 다른 프로그램이 있습니다.",
+  "Works in terminals that you open from now on.": "새로 연 터미널부터 쓸 수 있습니다.",
+  "{{folder}} is not in PATH.": "{{folder}} 폴더가 PATH에 등록되어 있지 않습니다."
 }

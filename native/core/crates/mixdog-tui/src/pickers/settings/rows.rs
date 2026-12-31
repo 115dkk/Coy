@@ -203,6 +203,6 @@ pub fn build_settings_items(host: &mut dyn PickerHost, snapshot: &Value, view: &
             if shell_effective.is_empty() { "Use the platform default shell command.".to_owned() } else { format!("Effective command: {shell_effective}") },
         ),
         row("developer", "Developer", None, "Developer-only options.".to_owned()),
-        row("update", "Update", Some(update_meta(&or_else(snapshot, "updateSettings", json!({})))), "Check version and update mixdog.".to_owned()),
+        row("update", "Update", Some(update_meta(&or_else(snapshot, "updateSettings", json!({})))), "Check version and update Coy.".to_owned()),
     ]
 }

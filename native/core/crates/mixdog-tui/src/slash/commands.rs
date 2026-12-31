@@ -73,7 +73,7 @@ pub static SLASH_COMMANDS: &[SlashCommand] = &[
     command("providers", "/providers", "Manage auth, API keys, OAuth, and local endpoints"),
     with_aliases(command("settings", "/setting", "Open runtime settings"), &["setting", "config"], &["settings", "config"], Some(false)),
     command("profile", "/profile", "Set your title, development experience, and response language"),
-    command("update", "/update", "Check version and update mixdog"),
+    command("update", "/update", "Check version and update Coy"),
     command("doctor", "/doctor", "Diagnose installation health"),
     with_aliases(command("quit", "/quit", "Quit the TUI"), &["exit", "q"], &["exit", "q"], None),
 ];

@@ -577,7 +577,7 @@ fn versioned_source(input: &Obj) -> Checked<(Obj, bool)> {
         Some(version) => {
             let number = version.as_f64().filter(|_| version.is_number());
             if let Some(n) = number.filter(|n| is_integer(*n) && *n > SCHEMA_VERSION as f64) {
-                return fail(format!("unsupported schemaVersion {}; update mixdog to use this provider", n as i64));
+                return fail(format!("unsupported schemaVersion {}; update Coy to use this provider", n as i64));
             }
             if number != Some(SCHEMA_VERSION as f64) {
                 return fail(format!("invalid schemaVersion: {}", value_to_string(version)));
@@ -721,7 +721,7 @@ mod tests {
         assert_eq!(normalize(&legacy).unwrap_err(), "[custom-provider] headers require schemaVersion 2");
         let mut future = v2();
         future["schemaVersion"] = json!(3);
-        assert_eq!(normalize(&future).unwrap_err(), "[custom-provider] unsupported schemaVersion 3; update mixdog to use this provider");
+        assert_eq!(normalize(&future).unwrap_err(), "[custom-provider] unsupported schemaVersion 3; update Coy to use this provider");
         let mut unknown = v2();
         unknown["surprise"] = json!(1);
         assert_eq!(normalize(&unknown).unwrap_err(), "[custom-provider] config has unsupported field: surprise");

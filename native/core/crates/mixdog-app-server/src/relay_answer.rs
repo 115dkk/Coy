@@ -106,7 +106,7 @@ impl RelayAnswer {
             DomainErrorDetail::ScheduleCronInvalid { expression, reason } => {
                 public(&expression).map(|expression| DomainErrorDetail::ScheduleCronInvalid { expression, reason })
             }
-            detail @ DomainErrorDetail::DiskCritical { .. } => Some(detail),
+            detail @ (DomainErrorDetail::DiskCritical { .. } | DomainErrorDetail::MemoryTooLong { .. }) => Some(detail),
             _ => None,
         }
     }

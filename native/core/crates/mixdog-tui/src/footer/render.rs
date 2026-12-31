@@ -383,7 +383,7 @@ impl StatuslineRenderer {
         let sep = format!(" {}\u{2502}{} ", self.inner.style.dim(), self.inner.style.reset());
         let parts: Vec<String> =
             [self.model_segment(args, cols), self.context_segment(ctx_pct, cols, stats)].into_iter().filter(|part| !part.is_empty()).collect();
-        if parts.is_empty() { self.inner.style.status_subtle("> mixdog") } else { parts.join(&sep) }
+        if parts.is_empty() { self.inner.style.status_subtle("> Coy") } else { parts.join(&sep) }
     }
 
     /// `loadGatewayQuotaStatus(...)`: the cached gateway status of this route, refreshed off the render call. The outer

@@ -17,6 +17,7 @@ user's language and say what the page is for.
 | `providers`     | Settings → Providers: sign-ins, API keys, custom providers       |
 | `usage`         | Settings → Usage: plans, limits, credits, continue after a limit |
 | `instructions`  | Settings → Instructions: base texts, and those for each model    |
+| `memory`        | Settings → Memory: what every conversation knows from the start  |
 | `automode`      | Settings → Auto mode                                             |
 | `commandrules`  | Settings → Command permissions                                   |
 | `ultracode`     | Settings → Ultracode                                             |
@@ -47,6 +48,7 @@ that is not on this list does not exist; do not send the user to one.
   - Network: how AI services are reached, and a check of the connection
     (`set_network_proxy`; the check is in the UI only).
   - The shell that runs commands, on Windows (`set_system_shell`).
+  - Terminal: whether the command `coy` works in a terminal. In the UI only.
   - Conversation: the message list beside the chat. Page tab: websites in page
     tabs, the Gecko engine, cookies and site data. In the UI only.
   - Prompt cache (`set_prompt_cache`), Context size, Compaction
@@ -65,6 +67,9 @@ that is not on this list does not exist; do not send the user to one.
     read (`set_instruction_files`).
   - Model instructions: a text of the user's own, a skill or plugins for one
     model or a family of models, and which global instructions they get.
+- Memory: the entries of Core Memory for all projects and for each one, which
+  the user can add, change, move and delete; memory on or off
+  (`set_memory_enabled`), the background cycles (`set_recap_enabled`).
 - Auto mode (`set_auto_mode`) and Command permissions (`set_command_rules`).
 - Ultracode: its limits, guide and directives.
 - Phone: letting phones connect, pairing over the network or a USB cable, and
@@ -92,11 +97,11 @@ computer; signing in and entering secrets stay here.
 ## What has no page
 
 These work and are changed with `setup` alone. Say so when the user looks for
-them: the Web Search model, workflow packs and delegation mode, the memory
-switches, built-in features (Git, Office, Browser, Computer, voice, Visualize,
-Media generation), local models, favorite and hidden models, the Projects a
-skill or plugin is limited to, hook rules, cache warming, worktree defaults
-other than the cleanup, developer options, bots and their check-ins.
+them: the Web Search model, workflow packs and delegation mode, built-in
+features (Git, Office, Browser, Computer, voice, Visualize, Media generation),
+local models, favorite and hidden models, the Projects a skill or plugin is
+limited to, hook rules, cache warming, worktree defaults other than the
+cleanup, developer options, bots and their check-ins.
 
 ## Desktop-backed settings
 

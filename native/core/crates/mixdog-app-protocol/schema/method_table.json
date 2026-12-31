@@ -9470,6 +9470,50 @@
     },
     {
       "class": "C2",
+      "method": "memory/readEntries",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "Option<v2::memory::MemoryReadEntriesParams>",
+      "result": "v2::memory::MemoryEntries",
+      "scope": {
+        "key": "memory",
+        "kind": "sharedRead"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "memory/changeEntry",
+      "mutation": {
+        "domain": "memory",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "memory",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "v2::memory::MemoryChangeEntryParams",
+      "result": "v2::memory::MemoryEntries",
+      "scope": {
+        "key": "memory",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C2",
       "method": "memory/recall",
       "mutation": {
         "domain": "memory",
@@ -15705,6 +15749,11 @@
     {
       "delivery": "app",
       "method": "hooks/changed",
+      "params": "crate::v2::feed::EmptyResult"
+    },
+    {
+      "delivery": "app",
+      "method": "memory/entriesChanged",
       "params": "crate::v2::feed::EmptyResult"
     },
     {

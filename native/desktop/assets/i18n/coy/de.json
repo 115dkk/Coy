@@ -1900,5 +1900,18 @@
   "The tidying is cancelled. Your next message schedules it again.": "Die Entlastung ist nicht mehr geplant. Mit Ihrer nächsten Nachricht plant Coy sie wieder ein.",
   "Cache left: about {{tokens}}": "Im Cache verblieben: etwa {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Unterhaltung komprimiert: {{before}} → {{after}} Token",
-  "about {{tokens}}": "etwa {{tokens}}"
+  "about {{tokens}}": "etwa {{tokens}}",
+  "The memory could not be saved.": "Die Erinnerung konnte nicht gespeichert werden.",
+  "The memory could not be deleted.": "Die Erinnerung konnte nicht gelöscht werden.",
+  "A memory can have up to {{limit}} characters.": "Eine Erinnerung darf höchstens {{limit}} Zeichen lang sein.",
+  "This memory has changed in the meantime.": "Diese Erinnerung wurde inzwischen geändert.",
+  "This memory is saved already.": "Diese Erinnerung ist bereits gespeichert.",
+  "Starting memory…": "Erinnerungen werden gestartet…",
+  "Memory deleted": "Erinnerung gelöscht",
+  "No saved memories": "Keine gespeicherten Erinnerungen",
+  "Summarize recent sessions": "Letzte Sitzungen zusammenfassen",
+  "Use the command coy in the terminal": "Den Befehl coy im Terminal verwenden",
+  "Another program has this name.": "Ein anderes Programm hat diesen Namen.",
+  "Works in terminals that you open from now on.": "Funktioniert in Terminals, die ab jetzt geöffnet werden.",
+  "{{folder}} is not in PATH.": "{{folder}} ist nicht in PATH enthalten."
 }
