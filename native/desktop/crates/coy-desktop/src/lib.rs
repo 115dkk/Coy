@@ -101,6 +101,7 @@ pub mod steps_strip;
 pub mod storage;
 pub mod strings;
 pub mod task_folder;
+pub mod terminal_command;
 pub mod theme;
 pub mod tool_words;
 pub mod transcript;

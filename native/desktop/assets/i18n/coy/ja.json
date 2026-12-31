@@ -1904,5 +1904,9 @@
   "Starting memory…": "メモリを起動しています…",
   "Memory deleted": "メモリ削除済み",
   "No saved memories": "保存済みのメモリはありません",
-  "Summarize recent sessions": "最近のセッションを要約する"
+  "Summarize recent sessions": "最近のセッションを要約する",
+  "Use the command coy in the terminal": "ターミナルで coy コマンドを使用する",
+  "Another program has this name.": "同じ名前のプログラムがほかにあります。",
+  "Works in terminals that you open from now on.": "これから開くターミナルで有効です。",
+  "{{folder}} is not in PATH.": "PATH に {{folder}} が含まれていません。"
 }

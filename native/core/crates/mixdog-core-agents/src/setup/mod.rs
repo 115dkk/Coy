@@ -181,12 +181,13 @@ fn deletion_question(days: i64) -> String {
 }
 
 /// Where to go when no app opens the page.
-const OPEN_TARGETS: [(&str, &str); 20] = [
+const OPEN_TARGETS: [(&str, &str); 21] = [
     ("settings", "Settings (the gear at the lower left)"),
     ("profile", "Settings → General"),
     ("providers", "Settings → Providers"),
     ("usage", "Settings → Usage"),
     ("instructions", "Settings → Instructions"),
+    ("memory", "Settings → Memory"),
     ("automode", "Settings → Auto mode"),
     ("commandrules", "Settings → Command permissions"),
     ("ultracode", "Settings → Ultracode"),

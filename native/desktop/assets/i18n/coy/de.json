@@ -1909,5 +1909,9 @@
   "Starting memory…": "Erinnerungen werden gestartet…",
   "Memory deleted": "Erinnerung gelöscht",
   "No saved memories": "Keine gespeicherten Erinnerungen",
-  "Summarize recent sessions": "Letzte Sitzungen zusammenfassen"
+  "Summarize recent sessions": "Letzte Sitzungen zusammenfassen",
+  "Use the command coy in the terminal": "Den Befehl coy im Terminal verwenden",
+  "Another program has this name.": "Ein anderes Programm hat diesen Namen.",
+  "Works in terminals that you open from now on.": "Funktioniert in Terminals, die ab jetzt geöffnet werden.",
+  "{{folder}} is not in PATH.": "{{folder}} ist nicht in PATH enthalten."
 }

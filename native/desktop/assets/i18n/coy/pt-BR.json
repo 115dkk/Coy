@@ -1915,5 +1915,9 @@
   "Starting memory…": "Iniciando a memória…",
   "Memory deleted": "Memória excluída",
   "No saved memories": "Nenhuma memória salva",
-  "Summarize recent sessions": "Resumir sessões recentes"
+  "Summarize recent sessions": "Resumir sessões recentes",
+  "Use the command coy in the terminal": "Usar o comando coy no terminal",
+  "Another program has this name.": "Outro programa tem esse nome.",
+  "Works in terminals that you open from now on.": "Funciona nos terminais que forem abertos a partir de agora.",
+  "{{folder}} is not in PATH.": "{{folder}} não está no PATH."
 }

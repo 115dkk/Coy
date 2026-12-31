@@ -1904,5 +1904,9 @@
   "Starting memory…": "正在启动记忆功能…",
   "Memory deleted": "记忆已删除",
   "No saved memories": "暂无已保存的记忆",
-  "Summarize recent sessions": "总结最近的会话"
+  "Summarize recent sessions": "总结最近的会话",
+  "Use the command coy in the terminal": "在终端中使用 coy 命令",
+  "Another program has this name.": "已有其他程序使用此名称。",
+  "Works in terminals that you open from now on.": "在此后打开的终端中生效。",
+  "{{folder}} is not in PATH.": "PATH 中不包含 {{folder}}。"
 }

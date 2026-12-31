@@ -1918,5 +1918,9 @@
   "Starting memory…": "Запуск функции «Память»…",
   "Memory deleted": "Запись удалена",
   "No saved memories": "Нет сохранённых записей",
-  "Summarize recent sessions": "Кратко излагать содержание последних сеансов"
+  "Summarize recent sessions": "Кратко излагать содержание последних сеансов",
+  "Use the command coy in the terminal": "Использовать команду coy в терминале",
+  "Another program has this name.": "У другой программы такое же имя.",
+  "Works in terminals that you open from now on.": "Работает в терминалах, которые будут открыты с этого момента.",
+  "{{folder}} is not in PATH.": "{{folder}} отсутствует в PATH."
 }

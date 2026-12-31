@@ -1968,5 +1968,9 @@
   "Starting memory…": "메모리 시작 중…",
   "Memory deleted": "메모리 삭제됨",
   "No saved memories": "저장된 메모리 없음",
-  "Summarize recent sessions": "최근 세션 자동 요약"
+  "Summarize recent sessions": "최근 세션 자동 요약",
+  "Use the command coy in the terminal": "터미널에서 coy 명령어 사용",
+  "Another program has this name.": "이름이 같은 다른 프로그램이 있습니다.",
+  "Works in terminals that you open from now on.": "새로 연 터미널부터 쓸 수 있습니다.",
+  "{{folder}} is not in PATH.": "PATH에 {{folder}} 폴더가 없습니다."
 }

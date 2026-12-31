@@ -34,6 +34,7 @@ use crate::sign_ins::SignIns;
 use crate::standby;
 use crate::strings::t;
 use crate::task_folder::list::TaskFolders;
+use crate::terminal_command::TerminalCommand;
 use crate::theme::AppTheme;
 use crate::when_stopped;
 use crate::widgets::{self, Look};
@@ -74,6 +75,8 @@ pub struct GeneralPanel {
     network: Option<Entity<NetworkGroup>>,
     /// Made when the page is first drawn, where the core goes by it.
     shell: Option<Entity<ShellGroup>>,
+    /// Where Coy is installed.
+    terminal: Option<Entity<TerminalCommand>>,
     /// Made when the page is first drawn, where there are page tabs.
     sign_ins: Option<Entity<SignIns>>,
     /// Made when the page is first drawn.
@@ -105,6 +108,9 @@ impl GeneralPanel {
             cx.notify();
         })
         .detach();
+        let terminal = TerminalCommand::of_this_installation(cx);
+        // Whether it has anything to show is asked here.
+        terminal.iter().for_each(|terminal| cx.observe(terminal, |_, _, cx| cx.notify()).detach());
         let (about, network, shell, sign_ins, sessions) = (None, None, None, None, None);
         let mut panel = GeneralPanel {
             core: None,
@@ -117,6 +123,7 @@ impl GeneralPanel {
             about,
             network,
             shell,
+            terminal,
             sign_ins,
             sessions,
             folders,
@@ -364,6 +371,7 @@ impl Render for GeneralPanel {
             .children(standby::group(&app, cx))
             .child(network)
             .children(self.shell.clone())
+            .children(self.terminal.clone().filter(|terminal| terminal.read(cx).is_there()))
             .child(widgets::group(t(cx, settings_words::CONVERSATION), None, vec![rail], &app))
             .children(web)
             .children(sign_ins)
