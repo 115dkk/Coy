@@ -5,7 +5,45 @@ use super::*;
 /// The spinner's mode while a turn waits for the installs of its session's new worktree.
 const INSTALLING: &str = "worktree-setup";
 
+/// `usedTokens` on the gauge is the snapshot's provider-scaled `shownTokens` when available, not its pressure estimate.
+pub(super) fn snapshot_estimate(header: &Header) -> Option<u64> {
+    let snapshot = header.get("contextUsageSnapshot")?;
+    snapshot["shownTokens"].as_u64().filter(|n| *n > 0).or_else(|| snapshot["usedTokens"].as_u64())
+}
+
 impl SessionActor {
+    /// Store the best figure already known in the rewrite's own unit. Null asks for a full reading on open without claiming zero.
+    pub(super) fn rewrite_estimate(&mut self, change: &mut HeaderChange, tokens: Option<u64>) {
+        change.set.insert("contextEstimate".into(), json!(tokens));
+        change.set.insert("lastContextTokens".into(), json!(0));
+        change.unset.retain(|key| key != "contextEstimate" && key != "lastContextTokens");
+        // A manual commit reserved its own pass just before handing over the replacement.
+        self.status_applied = self.status_passes;
+    }
+
+    /// A missing usage split is not a measurement. Keep the estimate until the provider supplies one.
+    pub(super) fn retire_estimate(&self, change: &mut HeaderChange) {
+        if self.projected.header.contains_key("contextEstimate") && change.set.get("lastContextTokens").and_then(Value::as_u64).is_some_and(|n| n > 0) {
+            change.unset.push("contextEstimate".into());
+        }
+    }
+
+    /// Between turns the commit already asks the gauge. Inside a turn, read only once the replacement has landed.
+    pub(super) fn read_rewritten_context(&mut self) {
+        let pass = self.next_status_pass();
+        self.status_applied = pass;
+        let (tx, landed) = oneshot::channel();
+        self.when_writes_landed(tx);
+        let (jobs, gauge, thread) = (self.jobs_tx.clone(), self.deps.context_status.clone(), self.id.clone());
+        tokio::spawn(async move {
+            if matches!(landed.await, Ok(Ok(())))
+                && let Ok(status) = gauge.context_status(Some(thread), None).await
+            {
+                let _ = jobs.send(JobDone::ContextStatus(pass, status));
+            }
+        });
+    }
+
     /// The session store's `setup-ui` action (`set({ setupUiRequest: { id, at: Date.now() } })`):
     /// the request is thread state, so a snapshot carries it as a replay does, until it is
     /// settled or its claim window ends.
@@ -120,13 +158,15 @@ impl SessionActor {
             return;
         }
         let pass = self.next_status_pass();
+        // The cheap opening pass omits the messages. Only a rewritten context needs its full count on reopen.
+        let estimate = self.projected.header.contains_key("contextEstimate");
         let (jobs, gauge, thread) = (self.jobs_tx.clone(), self.deps.context_status.clone(), self.id.clone());
         tokio::spawn(async move {
             mixdog_rt::time::sleep(STATUS_SETTLE).await;
             if jobs.is_closed() {
                 return;
             }
-            let status = gauge.header_status(thread).await.unwrap_or(Value::Null);
+            let status = if estimate { gauge.context_status(Some(thread), None).await } else { gauge.header_status(thread).await }.unwrap_or(Value::Null);
             let _ = jobs.send(JobDone::ContextStatus(pass, status));
         });
     }
@@ -253,6 +293,18 @@ impl SessionActor {
         // The reading is part of the restored state: it shows without waiting for the next model response.
         self.apply_measurement(pass, status);
         let context = self.display_figures(status);
+        // A full read can improve the provisional figure (notably after an edit). Save the correction only once.
+        if let Some(held) = self.projected.header.get("contextEstimate")
+            && !self.deleting
+            && !self.acked.takes_no_write()
+            && self.outbox.has_room(Class::Normal)
+            && status.pointer("/measurement/source").and_then(Value::as_str) != Some("last_api_request")
+            && let Some(tokens) = status.get("usedTokens").and_then(Value::as_u64).or_else(|| status.get("currentEstimatedTokens").and_then(Value::as_u64))
+            && held.as_u64() != Some(tokens)
+        {
+            let set = [("contextEstimate".into(), json!(tokens))].into_iter().collect();
+            self.accept_header(Some(HeaderChange { set, ..Default::default() }));
+        }
         if context != ThreadContext::default() {
             self.on_context_section(context);
         }

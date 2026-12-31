@@ -137,12 +137,19 @@ fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
     let share = item("share", words::WHEN_TO_ACT, SettingKind::Number { value: held.share.into(), least: SHARES.0.into(), most: SHARES.1.into() })
         .enabled(on)
         .help(when);
-    let before = one("before", words::HOW, wire(held.before), BEFORE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
+    let before = one("before", words::BEFORE_THE_CACHE_ENDS, wire(held.before), BEFORE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
         .enabled(on)
         .help(if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE });
+    let stopped = one(
+        "whenStopped",
+        words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS,
+        wire(held.when_stopped),
+        WHEN_STOPPED.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)),
+    )
+    .help(if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE });
     let gone = one("whenGone", words::WHEN_THE_CACHE_IS_GONE, wire(held.when_gone), WHEN_GONE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
         .help(if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE });
-    group(words::PROMPT_CACHE, vec![keep, share, before, gone])
+    group(words::PROMPT_CACHE, vec![keep, share, before, stopped, gone])
 }
 async fn proxy(c: Client<'_>, method: &str, patch: Option<Value>) -> Result<Value> {
     let mut params = json!({});
@@ -200,7 +207,7 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
         }
         ("keep", On(on)) => ("config/setPromptCacheSettings", json!({"input":{key:on}})),
         ("share", Amount(n)) => ("config/setPromptCacheSettings", json!({"input":{key:n.clamp(cache::SHARES.0.into(),cache::SHARES.1.into())}})),
-        ("before" | "whenGone", Chosen(v)) => ("config/setPromptCacheSettings", json!({"input":{key:v}})),
+        ("before" | "whenStopped" | "whenGone", Chosen(v)) => ("config/setPromptCacheSettings", json!({"input":{key:v}})),
         ("by", Chosen(v)) => ("config/setWhenStopped", json!({"input":{key:v}})),
         ("route", Model(Some(v))) => ("config/setWhenStopped", json!({"input":{"by":StoppedBy::Model,key:v}})),
         (_, On(on)) if profile::COMPACTION.iter().any(|s| s.0 == key) => ("config/setCompactionSettings", json!({"input":{key:on}})),

@@ -8,5 +8,5 @@ pub mod settings;
 pub mod status;
 
 pub use choose::{Choice, Moment, Stopped, acts_at, choose, most_refreshes};
-pub use settings::{Before, PromptCache, Rule, WhenGone};
+pub use settings::{Before, PromptCache, Rule, WhenGone, WhenStopped};
 pub use status::{Entry, Facts, GoneWhy, Lifetime, Proof, State, Status, entry_status};

@@ -466,12 +466,11 @@ pub struct NotCompacted {
     pub why: Option<String>,
 }
 
-/// Whether the context changed, and its size on either side of the clear.
+/// Whether there was anything to clear, and how large the context was.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ContextClear {
     pub cleared: bool,
     pub tokens_before: u64,
-    pub tokens_after: u64,
 }
 
 /// Time is counted on the phone. All moments are milliseconds since the Unix epoch.
@@ -492,6 +491,19 @@ pub struct CacheView {
     pub again: Option<String>,
     /// How often Coy has refreshed it in this conversation.
     pub refreshed: u32,
+    #[uniffi(default = None)]
+    pub stopped: Option<CacheStopped>,
+    #[uniffi(default = false)]
+    pub held: bool,
+    /// Hide the front at its own expiry, independently of the conversation's entry.
+    #[uniffi(default = None)]
+    pub front: Option<CacheFront>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct CacheFront {
+    pub tokens: u64,
+    pub expires_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -507,6 +519,7 @@ pub enum CacheGone {
 pub enum CacheKeeps {
     Refresh { at: i64 },
     Summary { at: i64 },
+    HeadEdits { at: i64 },
     Ready,
     Held { summary: bool },
     Stopped { why: CacheStopped },
@@ -562,6 +575,7 @@ impl CacheView {
         let keeps = cache.keeps.map(|keep| match keep {
             Keeps::Refresh { at } => CacheKeeps::Refresh { at },
             Keeps::Summary { at } => CacheKeeps::Summary { at },
+            Keeps::HeadEdits { at } => CacheKeeps::HeadEdits { at },
             Keeps::Ready => CacheKeeps::Ready,
             Keeps::Held { summary } => CacheKeeps::Held { summary },
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
@@ -570,7 +584,7 @@ impl CacheView {
             KeepAct::Stop => CacheAct::Stop,
             KeepAct::Resume => CacheAct::Resume,
         });
-        let next = state.cache_settings.as_ref().and_then(|settings| cache.next(Some(settings), used));
+        let next = cache.next(state.cache_settings.as_ref(), used);
         let next = next.map(|next| match next {
             Next::HeadEdits => CacheNext::HeadEdits,
             Next::Summary => CacheNext::Summary,
@@ -579,7 +593,21 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        Some(Self { ends_at: cache.ends_at, about: cache.about, gone, open: cache.open, keeps, act, next, again, refreshed: cache.refreshed })
+        let front = cache.front.map(|front| CacheFront { tokens: front.tokens, expires_at: front.expires_at });
+        Some(Self {
+            front,
+            ends_at: cache.ends_at,
+            about: cache.about,
+            gone,
+            open: cache.open,
+            keeps,
+            act,
+            next,
+            again,
+            refreshed: cache.refreshed,
+            stopped: cache.stopped.map(stopped),
+            held: cache.held,
+        })
     }
 }
 
@@ -601,6 +629,8 @@ pub struct ContextUse {
     pub by_plan: bool,
     /// The core puts a summary in the place of a conversation that has no room.
     pub compacts: bool,
+    #[uniffi(default = false)]
+    pub estimated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -744,6 +774,7 @@ impl From<core::Context> for ContextUse {
         };
         Self {
             used: short_tokens(used.used),
+            estimated: used.estimated,
             window: short_tokens(used.window),
             percent: u32::try_from(used.percent()).unwrap_or(0),
             nearly_full: used.is_nearly_full(),

@@ -84,6 +84,9 @@ impl WarmDeps for Deps {
     async fn prices(&self, _: &dyn WarmRequest, _: f64, _: f64) -> Result<Prices, String> {
         Ok(Prices::default())
     }
+    async fn refused(&self, _: &dyn WarmRequest, _: &WarmTarget) -> bool {
+        lock(&self.0.answer).as_ref().is_err_and(|error| error.starts_with("cache warm skipped"))
+    }
     async fn send(
         &self,
         _: &dyn WarmRequest,
@@ -163,7 +166,6 @@ impl WarmRequest for Sent {
 struct Policy {
     settings: Mutex<PromptCache>,
     most: u32,
-    summary: AtomicBool,
     told: AtomicUsize,
 }
 impl KeepPolicy for Policy {
@@ -175,9 +177,6 @@ impl KeepPolicy for Policy {
     }
     fn most(&self, _: &dyn WarmRequest, _: f64, _: f64) -> u32 {
         self.most
-    }
-    fn summary_held(&self, _: &str) -> bool {
-        self.summary.load(Ordering::SeqCst)
     }
     fn changed(&self, _: &str) {
         self.told.fetch_add(1, Ordering::SeqCst);
@@ -220,7 +219,7 @@ async fn rig(settings: PromptCache, most: u32) -> Rig {
         answer: Mutex::new(read_all()),
         learned: AtomicBool::new(false),
     });
-    let policy = Arc::new(Policy { settings: Mutex::new(settings), most, summary: AtomicBool::new(false), told: AtomicUsize::new(0) });
+    let policy = Arc::new(Policy { settings: Mutex::new(settings), most, told: AtomicUsize::new(0) });
     let dir = tempfile::tempdir().unwrap();
     let warmer = warmer(&world, dir.path(), &policy).await;
     Rig { world, warmer, policy, dir }
@@ -377,12 +376,12 @@ async fn why_keeping_ended_is_told() {
 /// A summary written for the end lets the entry end; one that does not come leaves it to a refresh.
 #[tokio::test]
 async fn a_chosen_summary_takes_the_refreshs_place_only_when_it_is_written() {
-    let summary = PromptCache { before: Before::Summary, ..PromptCache::default() };
+    let summary = PromptCache { before: Before::Compact, ..PromptCache::default() };
     let written = rig(summary, 19).await;
     written.arm();
     assert_eq!(written.warmer.keeping("s").map(|k| k.summary), Some(true));
     written.to(50.0).await;
-    written.policy.summary.store(true, Ordering::SeqCst);
+    written.warmer.cancel("s"); // The session claimed the fork.
     written.to(600.0).await;
     assert!(written.sent().is_empty(), "nothing is sent besides the summary");
 
@@ -427,19 +426,20 @@ async fn a_stop_survives_a_restart_and_the_end_of_the_entry_but_not_deletion() {
     let rig = rig(PromptCache::default(), 19).await;
     rig.arm();
     rig.warmer.set_keep("s", false).await;
-    rig.warmer.set_keep("s", false).await;
+    assert!(!rig.warmer.touches.final_held("s"));
+    rig.warmer.stop_final("s").await;
     assert!(rig.warmer.chain_state("s").is_none());
     assert_eq!(rig.warmer.touches.get("s").unwrap().touch_at, START);
     rig.to(55.0).await;
     assert!(rig.sent().is_empty());
     rig.warmer.touches.flush().await;
     let next = Rig { warmer: warmer(&rig.world, rig.dir.path(), &rig.policy).await, ..rig };
-    assert!(next.warmer.touches.held("s"));
+    assert!(next.warmer.touches.held("s") && next.warmer.touches.final_held("s"));
     assert_eq!(next.warmer.rearm_after_restart().await, 0);
     next.to(61.0).await;
     assert!(next.sent().is_empty());
     next.warmer.set_keep("s", true).await;
-    assert!(!next.warmer.touches.held("s"));
+    assert!(!next.warmer.touches.held("s") && !next.warmer.touches.final_held("s"));
     assert!(next.warmer.chain_state("s").is_none());
     next.warmer.set_keep("s", false).await;
     next.warmer.purge_session("s");
@@ -485,7 +485,7 @@ async fn stopping_aborts_a_refresh_in_flight() {
 
 #[tokio::test]
 async fn only_a_new_message_from_a_person_lifts_a_stop() {
-    let rig = rig(PromptCache { before: Before::Summary, ..PromptCache::default() }, 19).await;
+    let rig = rig(PromptCache { before: Before::Compact, ..PromptCache::default() }, 19).await;
     let running = rig.warmer.note_turn("s", TurnKind::Return).unwrap();
     rig.warmer.set_keep("s", false).await;
     rig.arm();
@@ -497,7 +497,9 @@ async fn only_a_new_message_from_a_person_lifts_a_stop() {
         assert!(rig.warmer.rests("s") && rig.warmer.chain_state("s").is_none());
         assert!(rig.warmer.keeping("s").is_none());
     }
+    rig.warmer.stop_final("s").await;
     rig.warmer.person_typed("s");
+    assert!(!rig.warmer.touches.final_held("s"));
     rig.arm();
     assert!(rig.warmer.keeping("s").unwrap().summary);
     rig.warmer.set_keep("s", false).await;
@@ -530,4 +532,23 @@ async fn too_late_to_resume_is_not_a_refresh() {
     assert_eq!(rig.warmer.keeping("s").unwrap().stopped, Some(Stopped::Late));
     rig.to(61.0).await;
     assert!(rig.sent().is_empty());
+}
+
+#[tokio::test]
+async fn quota_is_checked_in_time_for_the_last_action_without_an_early_refresh() {
+    use crate::cache_keep::WhenStopped;
+    let settings = PromptCache { when_stopped: WhenStopped::HeadEdits, ..Default::default() };
+    let refused = rig(settings, 3).await;
+    *lock(&refused.world.answer) = Err("cache warm skipped: exhausted".into());
+    refused.arm();
+    refused.to(50.0).await;
+    assert!(refused.warmer.keeping("s").unwrap().stopped.is_none());
+    refused.to(51.0).await;
+    assert_eq!(refused.warmer.keeping("s").unwrap().stopped, Some(Stopped::Quota));
+    assert!(refused.sent().is_empty());
+    let allowed = rig(settings, 1).await;
+    allowed.arm();
+    allowed.to(55.0).await;
+    assert_eq!(allowed.sent(), [54.0]);
+    assert_eq!(allowed.warmer.keeping("s").unwrap().stopped, Some(Stopped::Most));
 }

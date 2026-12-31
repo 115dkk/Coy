@@ -528,7 +528,10 @@ impl SessionActor {
                 self.accept_record(record, Class::Normal, Display::None, Vec::new(), vec![Effect::ItemAck(ack)]);
             }
             ProducerMsg::Compacted { turn, compaction, header, ack } => {
-                self.accept_compacted(turn, compaction, header, ack);
+                self.accept_compacted(turn, compaction, header, None, ack);
+            }
+            ProducerMsg::CountedCompaction { turn, compaction, sizes, header, ack } => {
+                self.accept_compacted(turn, compaction, header, Some(sizes), ack);
             }
             ProducerMsg::ContextMoves { reply } => {
                 let ((tx, landed), moves) = (oneshot::channel(), self.context_moves);
@@ -669,6 +672,7 @@ impl SessionActor {
         turn: TurnId,
         compaction: super::super::run::Compaction,
         header: Option<super::super::run::DeferredHeader>,
+        sizes: Option<(u64, u64)>,
         ack: oneshot::Sender<Result<(), RunError>>,
     ) {
         // An empty turn id is no turn: a manual compaction's commit (`commit_compaction`).
@@ -691,12 +695,20 @@ impl SessionActor {
         // the compaction, `compactCount` included (`compaction-runner.mjs:505`). The pre-send pass states
         // none: its count is the telemetry's (`rememberCompactTelemetry`, `compact-policy.mjs:877`), written
         // once by the pass's own `pass_change`.
-        let cid = new_id();
+        // The divider and the header share one reading. Evaluate it once, after the provider reset, before encoding either record.
+        let header = header.map(|make| make(&self.projected.header));
+        let figures = header.as_ref().and_then(|change| change.set.get("compaction"));
+        // The raw before/after figures can mix a provider count with a pressure estimate. The message meter counts both alike.
+        let sizes = sizes.or_else(|| {
+            let record = figures?;
+            Some((record["lastBeforeMessageTokens"].as_u64()?, record["lastAfterMessageTokens"].as_u64()?))
+        });
         // An agent-mode session compacts silently: no divider, live or in its archive (`divider = !isAgentModeSession`,
         // `compaction-archive-capture.mjs:798`; `ask-turn-loop-options.mjs:202`). A compaction the session tool
         // scheduled runs after the turn with no host listening (`session.compact()`, `compaction-gate.mjs`): it shows
         // nothing live either.
         let silent = self.agent_mode();
+        let cid = super::super::transcript::compaction_id(new_id(), sizes.filter(|_| !silent));
         let shown_live = !silent && !(turn.as_str().is_empty() && self.after_compaction.is_some());
         // The divider shows live where the compaction happened (`compactionDivider`), as it reads from its record:
         // the divider alone.
@@ -715,33 +727,27 @@ impl SessionActor {
             silent: silent.then_some(true),
             replacement: Slot::Inline(compaction.replacement.into_iter().map(|(iid, body)| ReplacementEntry { iid: iid.as_str().to_owned(), body }).collect()),
         });
-        // The header is computed after the replacement is in, as Node stamps `committedAt` after the transcript and
-        // provider-state mutations (`compaction-runner.mjs:695-749`); its record follows the compaction's, and the
-        // caller's ack rides the last record, so the header is durable when the commit answers.
-        // A turn's compaction owes its session's rebuilt prompt a fold: marked in the compaction's unit (merged into
-        // any caller-supplied header change), so the rewritten history is never stored without it, and cleared by the
-        // fold the run takes next. A turn that ends or a process that stops in between leaves it to the next turn start.
+        let estimate = header
+            .as_ref()
+            .and_then(|change| super::status::snapshot_estimate(&change.set))
+            .or_else(|| figures.and_then(|record| record["lastAfterTokens"].as_u64()))
+            .or_else(|| sizes.map(|(_, after)| after));
+        // A turn's compaction owes its rebuilt prompt a fold even if the process stops here.
         let folds = self.projected.header.get("promptIdentity").is_some_and(Value::is_object);
-        let header: Option<super::super::run::DeferredHeader> = match header {
-            Some(header) if !turn.as_str().is_empty() && folds => Some(Box::new(move |current| {
-                let mut change = header(current);
-                change.set.entry("compactionFoldPending".to_owned()).or_insert(Value::Bool(true));
-                change
-            })),
-            Some(header) => Some(header),
-            None => folds.then(|| -> super::super::run::DeferredHeader {
-                Box::new(|_| HeaderChange { set: [("compactionFoldPending".to_owned(), Value::Bool(true))].into_iter().collect(), ..Default::default() })
-            }),
-        };
-        // A manual compaction's commit awaits its save (`commitCompaction`): a failed save fails it, as a close's mark.
-        let ack = if turn.as_str().is_empty() { Effect::MarkAck(ack) } else { Effect::ItemAck(ack) };
-        let (compaction_ack, header_ack) = if header.is_some() { (Vec::new(), vec![ack]) } else { (vec![ack], Vec::new()) };
-        let (display, notes) = if shown_live { (Display::Items(vec![Shown::Item(divider)]), vec![note]) } else { (Display::None, Vec::new()) };
-        self.accept_record(record, Class::Normal, display, notes, compaction_ack);
-        if let Some(header) = header {
-            let change = header(&self.projected.header);
-            self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new(), header_ack);
+        let needs_fold = folds && (header.is_none() || !turn.as_str().is_empty());
+        let mut change = header.unwrap_or_default();
+        if needs_fold {
+            change.set.entry("compactionFoldPending".to_owned()).or_insert(Value::Bool(true));
         }
+        self.rewrite_estimate(&mut change, estimate);
+        // The header follows the replacement. The caller's ack rides the last record so both are durable when it answers.
+        let ack = if turn.as_str().is_empty() { Effect::MarkAck(ack) } else { Effect::ItemAck(ack) };
+        let (display, notes) = if shown_live { (Display::Items(vec![Shown::Item(divider)]), vec![note]) } else { (Display::None, Vec::new()) };
+        self.accept_record(record, Class::Normal, display, notes, Vec::new());
+        self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new(), vec![ack]);
         self.outbox.end_unit();
+        if !turn.as_str().is_empty() {
+            self.read_rewritten_context();
+        }
     }
 }

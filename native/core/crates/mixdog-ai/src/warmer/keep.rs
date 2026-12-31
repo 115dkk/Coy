@@ -10,7 +10,8 @@
 use std::sync::{Arc, PoisonError};
 
 use super::chain::{Chain, WarmRequest, Warmer};
-use crate::cache_keep::{Choice, Moment, PromptCache, Stopped, acts_at, choose};
+use crate::cache_keep::choose::{last_choice, stopped};
+use crate::cache_keep::{Before, Choice, Moment, PromptCache, Stopped, acts_at, choose};
 
 /// What decides about the chain of one conversation.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -31,8 +32,10 @@ pub trait KeepPolicy: Send + Sync {
     fn keeps(&self) -> bool;
     /// How many refreshes of `request` pay, from the prices of its route.
     fn most(&self, request: &dyn WarmRequest, ttl_ms: f64, prompt_tokens: f64) -> u32;
-    /// A summary written for the end of this entry is held or being written.
-    fn summary_held(&self, session_id: &str) -> bool;
+    fn attempted(&self, _session_id: &str) -> bool {
+        false
+    }
+    fn refreshed(&self, _session_id: &str, _at: f64) {}
     /// The entry was used, or what is done about it changed.
     fn changed(&self, session_id: &str);
     /// The settings changed, for the conversations without a chain too.
@@ -59,8 +62,8 @@ pub(super) enum Step {
     /// Not yet: the timer rings again at this time.
     Wait(f64),
     Stop(Stopped),
-    /// The summary was written; the entry may end.
-    Summarised,
+    /// Check quota early enough for the final action.
+    Check(f64),
 }
 
 /// The reason a stop of the chain has in the status. `None`: nothing to tell (a turn or a newer request took over).
@@ -113,32 +116,40 @@ impl Warmer {
         Moment { now, touched_at, ttl_ms, latency_ms, context_tokens, done, most, refreshes: true, refused: false, auto_compact: terms.auto_compact }
     }
 
+    pub fn turn_waits(&self, id: &str) -> bool {
+        self.deps.turn_in_flight(id)
+    }
+
     /// When the timer of a kept chain rings.
     pub(super) fn kept_at(&self, chain: &Chain) -> Option<f64> {
         let terms = self.terms(chain.request.as_ref())?;
         let settings = terms.settings.applied(terms.auto_compact);
         let c = chain.inner();
-        Some(c.asks_again.unwrap_or_else(|| acts_at(&settings, c.touch_at, c.ttl_ms, c.latency_ms)))
+        Some(c.asks_again.unwrap_or_else(|| {
+            let at = |settings: &PromptCache| acts_at(settings, c.touch_at, c.ttl_ms, c.latency_ms);
+            let next = at(&settings);
+            last_choice(settings.when_stopped).map_or(next, |before| next.min(at(&PromptCache { before, ..settings })))
+        }))
     }
 
     /// What a kept chain does now; `None` for a chain upstream's rule decides about.
     pub(super) fn step(&self, session_id: &str, chain: &Chain, now: f64) -> Option<Step> {
         let mut terms = self.terms(chain.request.as_ref())?;
-        // While a turn waits nobody comes back to a summary: the turn goes on with the whole conversation.
-        terms.auto_compact &= !self.deps.turn_in_flight(session_id);
-        if terms.settings.before == crate::cache_keep::Before::Summary
-            && terms.auto_compact
-            && self.policy.get().is_some_and(|policy| policy.summary_held(session_id))
-        {
-            return Some(Step::Summarised);
+        let moment = self.moment(chain, &terms, now);
+        if let Some(reason) = stopped(&terms.settings, &moment) {
+            return Some(Step::Stop(reason));
         }
-        Some(match choose(&terms.settings, &self.moment(chain, &terms, now)) {
+        let waiting = self.deps.turn_in_flight(session_id);
+        if waiting {
+            terms.settings.before = Before::Refresh;
+        }
+        Some(match choose(&terms.settings, &moment) {
+            Choice::Wait(at) if !waiting && last_choice(terms.settings.applied(terms.auto_compact).when_stopped).is_some() => Step::Check(at),
             Choice::Wait(at) => Step::Wait(at),
             Choice::Refresh => Step::Refresh,
             Choice::Stop(stopped) => Step::Stop(stopped),
-            // The session writes it (its own timer rings at the same moment). One that is not begun by then does not come: the
-            // moment has passed, and the entry is refreshed.
-            Choice::Summary => Step::Wait(now + SUMMARY_WAIT_MS),
+            // The actor claims the entry by cancelling the chain. If it could not, fall back to a refresh.
+            Choice::Compact | Choice::HeadEdits => Step::Wait(now + SUMMARY_WAIT_MS),
         })
     }
 
@@ -149,17 +160,26 @@ impl Warmer {
             (state.chains.get(session_id).cloned(), state.ended.get(session_id).copied())
         };
         let Some(chain) = chain else { return ended };
-        let terms = self.terms(chain.request.as_ref())?;
+        let mut terms = self.terms(chain.request.as_ref())?;
+        if self.turn_waits(session_id) {
+            terms.settings.before = Before::Refresh;
+        }
         // One look at the chain: its lock is taken once per statement.
         let now = self.moment(&chain, &terms, self.deps.now());
         let at = acts_at(&terms.settings.applied(terms.auto_compact), now.touched_at, now.ttl_ms, now.latency_ms);
         let moment = Moment { now: at, ..now };
         let choice = choose(&terms.settings, &moment);
-        let stopped = match choice {
-            Choice::Stop(stopped) => Some(stopped),
+        let stopped = stopped(&terms.settings, &moment).or_else(|| match choice {
+            Choice::Stop(why) => Some(why),
             _ => None,
-        };
-        Some(Keeping { acts_at: stopped.is_none().then_some(at), summary: choice == Choice::Summary, done: moment.done, most: moment.most, stopped })
+        });
+        Some(Keeping {
+            acts_at: stopped.is_none().then_some(at),
+            summary: stopped.is_none() && matches!(choice, Choice::Compact | Choice::HeadEdits),
+            done: moment.done,
+            most: moment.most,
+            stopped,
+        })
     }
 
     /// Remembers why the chain of `session_id` ended, until the conversation sends again.

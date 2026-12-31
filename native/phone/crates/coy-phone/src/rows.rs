@@ -56,8 +56,15 @@ pub enum RowContent {
     Sent { here: bool, phone: Option<String>, files: Vec<SentFile> },
     /// The end of a turn, and how long it worked.
     TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changes: Option<crate::TurnChanges>, failure: Option<Failure> },
-    /// The conversation before this was summed up to make room.
-    Compacted { running: bool, failed: bool },
+    /// The conversation before this was summed up to make room, from so many tokens to so many ("38.4k").
+    Compacted {
+        running: bool,
+        failed: bool,
+        #[uniffi(default = None)]
+        before: Option<String>,
+        #[uniffi(default = None)]
+        after: Option<String>,
+    },
     /// The person has emptied the context: the model knows nothing of what is before this.
     Cleared,
     /// The session goes on with another model.
@@ -148,6 +155,10 @@ pub enum NoticeTone {
 /// The name of a provider as the person knows it, by its id.
 pub(crate) type Names<'a> = &'a dyn Fn(&str) -> Option<String>;
 
+fn short(tokens: u64) -> String {
+    reading::short_tokens(i64::try_from(tokens).unwrap_or(i64::MAX))
+}
+
 fn filled(text: &str) -> Option<String> {
     Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_owned)
 }
@@ -232,8 +243,10 @@ impl RowContent {
                 changes: changes.as_ref().map(|files| coy_phone_core::TurnChanges::of(files, checkpoint_id.clone()).into()),
                 failure: failure.as_deref().map(|failure| Failure::of(failure, names)),
             },
-            Row::ContextCompaction { status, .. } => {
-                Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
+            Row::ContextCompaction { status, tokens_before, tokens_after, .. } => {
+                let sizes = tokens_before.zip(*tokens_after).map(|(before, after)| (short(before), short(after)));
+                let (before, after) = sizes.unzip();
+                Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed), before, after }
             }
             Row::ContextCleared { .. } => Self::Cleared,
             Row::ContextEdit { edit, .. } => Self::Line { facts: facts_of(&edit.line()) },

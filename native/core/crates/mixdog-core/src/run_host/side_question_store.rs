@@ -150,6 +150,12 @@ pub trait SendWarmth: Send + Sync {
     fn touched_at(&self, _thread: &ThreadId, _provider_name: &str, _model: &str, _account_id: &str) -> Option<u64> {
         None
     }
+    /// The send time of a compaction fork, on the same clock as its saved request.
+    fn fork_time(&self) -> u64 {
+        SystemClock.now_ms().max(0) as u64
+    }
+    /// A compaction wrote the front without reading the tail. This does not renew the chain.
+    fn forked_write(&self, _thread: &ThreadId, _provider_name: &str, _model: &str, _account_id: &str, _at: u64) {}
     /// A compaction fork of the request sent on `provider_name`/`model` (served by `account_id`) read its cached prefix at
     /// `at` (epoch ms): the chain counts it as its own warm read.
     fn forked_read(&self, _thread: &ThreadId, _provider_name: &str, _model: &str, _account_id: &str, _at: u64) {}
@@ -216,13 +222,14 @@ impl ForkSender for CompactionFork {
             let account = entry.reply.as_ref().and_then(|reply| reply.account_routing.as_ref()).map(|routing| routing.account_id.clone());
             (entry.sender(&self.thread), entry.request.provider_name.clone(), entry.request.model.clone(), account.unwrap_or_default())
         };
-        let sent_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
+        let warm = self.store.warm.get().map(|warm| (warm, warm.fork_time()));
         let response = sender.send(route, shorter).await?;
-        // The fork read the session's cached prefix: the entry lives from this read, so the warm chain plans from it.
-        if response.usage.as_ref().is_some_and(|usage| usage.cache_read_tokens > 0)
-            && let Some(warm) = self.store.warm.get()
-        {
-            warm.forked_read(&self.thread, &provider_name, &model, &account, sent_at);
+        if let (Some((warm, sent_at)), Some(usage)) = (warm, &response.usage) {
+            if usage.cache_read_tokens > 0 {
+                warm.forked_read(&self.thread, &provider_name, &model, &account, sent_at);
+            } else if usage.cache_write_tokens > 0 {
+                warm.forked_write(&self.thread, &provider_name, &model, &account, sent_at);
+            }
         }
         Ok(response)
     }
@@ -330,8 +337,38 @@ impl SideQuestionStore {
         Some((slot, material, reply))
     }
 
+    /// A restarted or unloaded conversation has no slot. Rebuild only the same send, never a newer turn.
+    pub(super) async fn restore_idle(&self, thread: &ThreadId, at: u64, tokens: u64, reply: ModelResponse) -> bool {
+        if let Some(saved) = self.saved_request(thread) {
+            return saved.settled && !saved.compacted && saved.sent_at == at;
+        }
+        let Some(store) = self.warm.get().and_then(|w| w.stored()) else { return false };
+        let Ok(Some(stored)) = store.last_sent(thread.as_str()).await else { return false };
+        if stored.sent_at != at || stored.owner_session_id.is_some() {
+            return false;
+        }
+        let request = SavedRequest {
+            provider_name: stored.provider_name.clone(),
+            model: stored.request.model.clone(),
+            cache_strategy: stored.request.options.model_parameters.as_ref().and_then(|params| params.get("cacheStrategy")).cloned(),
+            catalog_supports_prompt_caching: true,
+            sent_at: at,
+            settled: true,
+            compacted: false,
+            prompt_tokens: tokens,
+            shared_prefix_messages: mixdog_agent::kept_messages(&stored.request).len(),
+        };
+        let Some(identity) = StoredIdentity::of(&stored.provider_name, &stored.request, &stored) else { return false };
+        let held = Held::Stored { provider: stored.provider, identity: Box::new(identity), store };
+        let mut requests = self.requests();
+        if requests.contains_key(thread.as_str()) {
+            return false;
+        }
+        requests.insert(thread.as_str().to_owned(), Arc::new(Mutex::new(Entry { request, held, reply: Some(reply), askable: true })));
+        true
+    }
+
     /// The request a side question of `thread` forks now, and its reply.
-    #[cfg(test)]
     pub(crate) async fn side_material(&self, thread: &ThreadId) -> Option<(SideMaterial, Option<ModelResponse>)> {
         self.side_request(thread).await.map(|(_, material, reply)| (material, reply))
     }
@@ -1424,6 +1461,50 @@ mod tests {
         close();
         assert!(!known(), "a deleted chat");
         assert_eq!(*recorded.lock().unwrap(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_compaction_that_wrote_the_front_did_not_read_the_tail() {
+        use mixdog_core_api::domain::provider::Usage;
+
+        struct Writes;
+        #[async_trait]
+        impl ForkSender for Writes {
+            async fn send(&self, _: &SummaryRoute, _: bool) -> Result<SummaryResponse, SummaryFailure> {
+                Ok(SummaryResponse {
+                    text: "summary".into(),
+                    tool_call: false,
+                    stop: None,
+                    input_excludes_cache: true,
+                    model: None,
+                    usage: Some(Usage { cache_write_tokens: 5000, ..Usage::default() }),
+                })
+            }
+        }
+        struct Heard(AtomicU64);
+        impl SendWarmth for Heard {
+            fn sending(&self, _: &ThreadId, _: &str, _: &SideMaterial, _: u64) {}
+            fn settled(&self, _: &ThreadId, _: &str, _: &SideMaterial, _: u64, _: &ModelResponse) {}
+            fn forget(&self, _: &ThreadId) {}
+            fn cancel(&self, _: &ThreadId) {}
+            fn fork_time(&self) -> u64 {
+                42_000
+            }
+            fn forked_write(&self, _: &ThreadId, _: &str, _: &str, _: &str, at: u64) {
+                self.0.store(at, Ordering::SeqCst);
+            }
+            fn forked_read(&self, _: &ThreadId, _: &str, _: &str, _: &str, _: u64) {
+                panic!("a write alone must not renew the warm chain");
+            }
+        }
+        let store = Arc::new(SideQuestionStore::new());
+        let heard = Arc::new(Heard(AtomicU64::new(0)));
+        store.bind_warm(heard.clone());
+        let capture = store.capture(&thread(), request(1_000), Arc::new(Writes), idle_material(), false);
+        store.settle(&capture, Some(ModelResponse::default()));
+        let (_, fork) = store.compaction_fork(&thread()).unwrap();
+        fork.send(&route(), false).await.unwrap();
+        assert_eq!(heard.0.load(Ordering::SeqCst), 42_000);
     }
 
     #[test]

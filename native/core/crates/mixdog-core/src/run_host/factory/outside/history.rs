@@ -489,7 +489,19 @@ impl History {
             .collect();
         let unset = if leave_agent_session { vec![mixdog_core_session::session::turn_ops::AGENT_SESSION.to_owned()] } else { Vec::new() };
         let header_change = mixdog_store::schema::record::HeaderChange { set, unset, patch: Default::default() };
-        self.port.compacted_with_header(compaction, header_change).await.map_err(|error| format!("the summary could not be stored: {error:?}"))?;
+        // A hand-over summarizes the earlier conversation alone. Do not charge the retained prompt only to the second side.
+        let after_tokens = if include_input_in_text || !self.taken_over.is_empty() {
+            compaction.replacement.iter().map(|(_, row)| message_tokens(row)).sum()
+        } else {
+            before.iter().chain(&after).map(message_tokens).sum()
+        };
+        let sizes = (told.iter().map(|(_, row)| message_tokens(row)).sum(), after_tokens);
+        let queued = self
+            .port
+            .queue_counted_compaction(compaction, sizes, Some(header_change))
+            .await
+            .map_err(|error| format!("the summary could not be stored: {error:?}"))?;
+        self.port.saved(queued).await.map_err(|error| format!("the summary could not be stored: {error:?}"))?;
         // The calls the summary took out leave the session's context: the ids of the calls that enter it from here on
         // are told apart from theirs.
         self.port.calls_left(self.port.call_epoch() + 1);

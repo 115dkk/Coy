@@ -77,6 +77,7 @@ fn kept(strings: &Strings, keep: Keeps, now: i64) -> Option<String> {
     let (at, summary) = match keep {
         Keeps::Refresh { at } => (at, false),
         Keeps::Summary { at } => (at, true),
+        Keeps::HeadEdits { .. } => return words("The model tidies its context"),
         Keeps::Ready => return words("A summary is ready."),
         Keeps::Held { summary } => return words(if summary { NO_SUMMARY } else { NO_REFRESH }),
         Keeps::Stopped(why) => {

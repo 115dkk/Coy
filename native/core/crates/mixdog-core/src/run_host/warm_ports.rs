@@ -601,6 +601,13 @@ impl WarmProviders for ProvidersWarm {
         request.fast() && self.catalog.supports_anthropic_fast_mode(request.model()) && fast_mode::process().available(fast_mode::now_ms())
     }
 
+    async fn refused(&self, request: &dyn WarmRequest, target: &WarmTarget) -> bool {
+        use mixdog_core_api::domain::cache_warm::WarmGate;
+        let at = gate_target(request, target);
+        self.gate.read_anew(&at).await;
+        self.gate.block(&at).await.is_some()
+    }
+
     async fn send(
         &self,
         request: &dyn WarmRequest,

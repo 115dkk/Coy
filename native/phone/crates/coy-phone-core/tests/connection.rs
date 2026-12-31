@@ -1585,7 +1585,7 @@ async fn a_run_counts_up_without_sending_the_rows_again() {
 #[tokio::test]
 async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
     let (_net, phone, _app, mut core) = reading().await;
-    for keep in [false, true] {
+    for (keep, at) in [(false, Some(80)), (false, None), (true, None)] {
         let phone = phone.clone();
         let setting = tokio::spawn(async move { phone.set_cache_keep("a", keep).await });
         let call = core.asked("thread/setCacheKeep").await;
@@ -1596,8 +1596,10 @@ async fn a_cache_stop_is_optional_and_scoped_to_the_conversation() {
             core.refuse(&call, json!({"reason":"methodNotFound"}));
             assert!(matches!(setting.await.unwrap(), Err(coy_phone_core::SettingsRefused::OldComputer)));
         } else {
-            core.answer(&call, json!({"state":"none","proof":"declared"}));
-            setting.await.unwrap().unwrap();
+            let plan = json!({"action":"summary","actsAt":at,"held":true,"canStop":at.is_some(),"stopped":"off","done":0,"most":19});
+            core.answer(&call, json!({"state":"live","proof":"usage","expiresAt":100,"keep":plan}));
+            let answer = setting.await.unwrap().unwrap();
+            assert_eq!(answer.keep.unwrap().acts_at, at);
         }
     }
 }
@@ -1623,10 +1625,10 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
 }
 
 #[tokio::test]
-async fn clearing_context_reports_the_sizes_or_a_busy_conversation() {
+async fn clearing_context_reports_its_size_or_a_busy_conversation() {
     let (_net, phone, _app, mut core) = online().await;
     let mut names = std::collections::HashSet::new();
-    for (session, cleared, before, after) in [("a", true, 38_413, 246), ("b", false, 246, 246), ("busy", false, 0, 0)] {
+    for (session, cleared, before) in [("a", true, 38_413), ("b", false, 0), ("busy", false, 0)] {
         let clearing = tokio::spawn({
             let phone = phone.clone();
             async move { phone.clear_context(session).await }
@@ -1640,9 +1642,9 @@ async fn clearing_context_reports_the_sizes_or_a_busy_conversation() {
             core.refuse(&call, json!({"reason":"domainError","domain":"session","code":"CONTEXT_BUSY","message":"Try later"}));
             assert_eq!(clearing.await.unwrap(), Err(PhoneError::Refused { code: Some("CONTEXT_BUSY".into()), message: "Try later".into() }));
         } else {
-            core.answer(&call, json!({"cleared":cleared,"tokensBefore":before,"tokensAfter":after}));
+            core.answer(&call, json!({"cleared":cleared,"tokensBefore":before}));
             let result = clearing.await.unwrap().unwrap();
-            assert_eq!((result.cleared, result.tokens_before, result.tokens_after), (cleared, before, after));
+            assert_eq!((result.cleared, result.tokens_before), (cleared, before));
         }
     }
 }

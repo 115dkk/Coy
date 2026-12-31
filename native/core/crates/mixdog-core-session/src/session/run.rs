@@ -1227,15 +1227,21 @@ pub(crate) enum ProducerMsg {
     WritesLanded {
         ack: oneshot::Sender<Result<(), RunError>>,
     },
-    /// The header a compaction states, computed by the actor from the header as it stands once the compaction is applied
-    /// (the provider continuation reset, the replacement in), because Node stamps `committedAt` after those mutations
-    /// (`compaction-runner.mjs:695-749`).
+    /// The actor computes the header once the provider continuation is reset, in the same unit as the replacement.
     Compacted {
         turn: TurnId,
         compaction: Compaction,
         /// The header fields the compaction sets with it (a manual compaction's `compaction`
         /// record, its reset reading, its re-armed reminders), written in the one meta record
         /// that counts the compaction. `None`: the pass' own telemetry counts it.
+        header: Option<DeferredHeader>,
+        ack: oneshot::Sender<Result<(), RunError>>,
+    },
+    /// The turn has both sides of its rewrite before the session receives the pass telemetry.
+    CountedCompaction {
+        turn: TurnId,
+        compaction: Compaction,
+        sizes: (u64, u64),
         header: Option<DeferredHeader>,
         ack: oneshot::Sender<Result<(), RunError>>,
     },
@@ -2191,6 +2197,19 @@ impl RunPort {
     pub async fn queue_compacted(&self, compaction: Compaction) -> Result<Queued, RunError> {
         let (ack, rx) = oneshot::channel();
         self.send(ProducerMsg::Compacted { turn: self.turn.clone(), compaction, header: None, ack }).await?;
+        Ok(Queued { rx, scoped: true })
+    }
+
+    /// A turn's compaction with both message counts, before its separate telemetry arrives.
+    pub async fn queue_counted_compaction(
+        &self,
+        compaction: Compaction,
+        sizes: (u64, u64),
+        header: Option<mixdog_store::schema::record::HeaderChange>,
+    ) -> Result<Queued, RunError> {
+        let (ack, rx) = oneshot::channel();
+        let header = header.map(|change| -> DeferredHeader { Box::new(move |_| change) });
+        self.send(ProducerMsg::CountedCompaction { turn: self.turn.clone(), compaction, sizes, header, ack }).await?;
         Ok(Queued { rx, scoped: true })
     }
 

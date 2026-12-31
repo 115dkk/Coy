@@ -257,6 +257,8 @@ mod tests {
             keep: true,
             share: 10,
             before: CacheBefore::Refresh,
+            when_stopped: Default::default(),
+            when_stopped_applies: true,
             when_gone: CacheWhenGone::HeadEdits,
             rule: CacheRule::Share,
             before_applies: true,
@@ -270,8 +272,8 @@ mod tests {
         let said = |settings: &PromptCacheSettings, share| leads(&en, settings, share);
         assert_eq!(said(&settings(), 10), "6m before the end of an hour, 30s before the end of 5 minutes.");
         assert_eq!(said(&settings(), SHARES.0), "1m 12s before the end of an hour, 15s before the end of 5 minutes.", "never later than that");
-        let summary = PromptCacheSettings { before: CacheBefore::Summary, ..settings() };
-        assert_eq!(said(&summary, 10), "9m before the end of an hour, 45s before the end of 5 minutes.", "a summary takes its time");
+        let summary = PromptCacheSettings { before: CacheBefore::Compact, ..settings() };
+        assert_eq!(said(&summary, 10), "9m before the end of an hour, 1m before the end of 5 minutes.", "a summary takes its time");
         assert_eq!(said(&summary, SHARES.1), "12m before the end of an hour, 1m before the end of 5 minutes.");
         let refreshed = PromptCacheSettings { before_applies: false, ..summary };
         assert_eq!(said(&refreshed, 10), said(&settings(), 10), "without Auto-compact there is none");

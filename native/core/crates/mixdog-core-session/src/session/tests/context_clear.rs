@@ -38,14 +38,15 @@ async fn only_the_next_exchange_reaches_the_model_but_both_stay_in_history() {
     let answer = clear(&handle, "empty").await.expect("clear");
     assert_eq!(answer["cleared"], true);
     assert!(answer["tokensBefore"].as_u64().expect("estimate") > 0);
-    assert_eq!(answer["tokensAfter"], 0);
+    assert_eq!(json!(handle.cell.view.load_full().state.context)["contextEstimate"], json!({"tokens": 0}));
     assert_eq!(clear(&handle, "empty").await.expect("retry"), answer);
-    assert_eq!(clear(&handle, "again").await.expect("already empty"), json!({"cleared":false,"tokensBefore":0,"tokensAfter":0}));
+    assert_eq!(clear(&handle, "again").await.expect("already empty"), json!({"cleared":false,"tokensBefore":0}));
     let reopened = SessionDirectory::new(deps());
     let handle = reopened.open_handle(&handle.id, &CallContext::internal("test")).await.expect("open");
     let view = handle.cell.view.load_full();
     assert_eq!(view.items.len(), before + 1);
     assert_eq!(json!(view.items.last().expect("marker").as_ref())["type"], "contextCleared");
+    assert_eq!(json!(view.state.context)["contextEstimate"], json!({"tokens": 0}));
     let model = reopened.model_context(&handle.id);
     assert!(model.read().await.expect("context").is_empty());
     say(&handle, "today").await;
@@ -90,6 +91,7 @@ async fn failed_save_keeps_context_and_header_and_writes_no_marker() {
     rig.store.fail_next.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(clear(&handle, "failed").await.is_err());
     assert_eq!(model.read().await.expect("context"), before);
+    assert!(json!(handle.cell.view.load_full().state.context).get("contextEstimate").is_none());
     assert_eq!(rows(&handle), history);
     assert!(!handle.cell.header.load().contains_key("titleGeneration"));
 }
@@ -142,6 +144,7 @@ async fn fork_and_rewind_before_the_clear_see_the_earlier_context() {
     let params = json!({"threadId":handle.id,"opId":"back","itemId":second});
     handle.request(request("thread/rewind", params, "back")).await.expect("rewind");
     assert_eq!(model.read().await.expect("rewound"), first);
+    assert!(json!(handle.cell.view.load_full().state.context).get("contextEstimate").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1,5 +1,4 @@
-//! The compaction divider row of the display history: the constant label Node shows
-//! (`COMPACTION_DIVIDER_LABEL`) with the compaction's own time and no stats.
+//! The compaction divider row of the display history, live and restored.
 
 use mixdog_protocol::ThreadItem;
 use mixdog_store::schema::record::ModelSwitchEntry;
@@ -13,6 +12,22 @@ use super::transcript_rows::Row;
 /// The one label every compaction boundary row carries (`compaction-archive.mjs`).
 pub const DIVIDER_LABEL: &str = "Conversation compacted";
 
+/// The log's `compacted` record rejects unknown fields in older cores. Its opaque id is already indexed with each
+/// divider, so a versioned id keeps the two counts with their own boundary even in a fork, without reading the replacement.
+pub fn compaction_id(id: String, sizes: Option<(u64, u64)>) -> String {
+    match sizes {
+        Some((before, after)) => format!("c1_{before}_{after}_{id}"),
+        None => id,
+    }
+}
+
+fn sizes(cid: &str) -> Option<(u64, u64)> {
+    let (before, rest) = cid.strip_prefix("c1_")?.split_once('_')?;
+    let (after, id) = rest.split_once('_')?;
+    uuid::Uuid::parse_str(id).ok()?;
+    Some((before.parse().ok()?, after.parse().ok()?))
+}
+
 /// The divider of compaction `cid`. `at` is the `compacted` record's `at`: a record written
 /// before it existed has none, and its row then has no `at` either (Node sets `at` only
 /// when the time is finite).
@@ -22,6 +37,10 @@ pub fn divider_item(cid: &str, at: Option<i64>) -> ThreadItem {
     row.insert("kind".into(), json!("statusdone"));
     row.insert("label".into(), json!(DIVIDER_LABEL));
     row.insert("status".into(), json!("compacted"));
+    if let Some((before, after)) = sizes(cid) {
+        row.insert("tokensBefore".into(), json!(before));
+        row.insert("tokensAfter".into(), json!(after));
+    }
     if let Some(at) = at {
         row.insert("at".into(), Value::from(at));
     }

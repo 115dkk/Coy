@@ -183,6 +183,10 @@ async fn a_real_earlier_conversation_hands_over_with_one_compaction_divider() {
         .frames(id.as_str())
         .iter()
         .filter(|(_, method, params)| method == "item/completed" && params["item"]["type"] == "contextCompaction")
+        .inspect(|(_, _, params)| {
+            assert!(params["item"]["tokensBefore"].as_u64().is_some_and(|n| n > 0));
+            assert!(params["item"]["tokensAfter"].as_u64().is_some_and(|n| n > 0));
+        })
         .count();
     assert_eq!(dividers, 1, "the hand-over shows one compaction divider");
 }

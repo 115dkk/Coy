@@ -20,6 +20,11 @@ impl Warmer {
         }
     }
 
+    pub async fn stop_final(self: &Arc<Self>, id: &str) {
+        self.touches.stop_final(id);
+        self.renewal_changed(id).await;
+    }
+
     pub async fn set_keep(self: &Arc<Self>, id: &str, keep: bool) {
         if self.touches.set_held(id, !keep) {
             self.renewal_changed(id).await;

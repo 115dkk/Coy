@@ -452,6 +452,11 @@ impl SessionActor {
             self.idle_evict_at = Some(tokio::time::Instant::now() + (super::IDLE_PREP_RETAIN - IDLE_EVICT));
             return;
         }
+        if self.idle_acks.is_empty() && self.cold_acks.is_empty() && self.idle_prep_pending() && self.deps.compaction.idle_rewrite(&self.acked.header) {
+            // A chosen action can be almost an hour away. Unloading now would quietly replace it with a refresh.
+            self.arm_idle_evict();
+            return;
+        }
         if self.idle_acks.is_empty() && self.cold_acks.is_empty() && self.bot_summary_pending() {
             tracing::debug!(thread = %self.id, "a bot's resting chat stays loaded until its idle summary is written");
             // Decided again each usual delay: the switch may go off meanwhile.

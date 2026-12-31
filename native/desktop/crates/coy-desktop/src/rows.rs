@@ -429,9 +429,15 @@ mod tests {
     #[test]
     fn compaction_and_line_rows() {
         let en = Strings::new(Locale::En);
-        let done = Row::ContextCompaction { meta: meta(Some(ItemStatus::Completed)), summary: None, status: Some(CompactionStatus::Compacted) };
+        let done = Row::ContextCompaction {
+            meta: meta(Some(ItemStatus::Completed)),
+            summary: None,
+            status: Some(CompactionStatus::Compacted),
+            tokens_before: None,
+            tokens_after: None,
+        };
         assert_eq!(divider_text(&en, &done), "Conversation compacted");
-        let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None };
+        let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None, tokens_before: None, tokens_after: None };
         assert_eq!(divider_text(&en, &running), "Compacting conversation");
         let mut labelled = meta(None);
         labelled.label = Some("Reviewing".into());

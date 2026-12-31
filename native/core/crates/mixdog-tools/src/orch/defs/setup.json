@@ -738,7 +738,17 @@
             "type": "string",
             "enum": [
               "refresh",
+              "compact",
+              "headEdits",
               "summary"
+            ]
+          },
+          "whenStopped": {
+            "type": "string",
+            "enum": [
+              "leave",
+              "compact",
+              "headEdits"
             ]
           },
           "whenGone": {
@@ -750,7 +760,7 @@
             ]
           }
         },
-        "description": "Partial patch: keep a resting conversation's prompt cache, the percent of its lifetime left when something is done, what is done, and what happens to a conversation whose cache is gone. Summaries need Auto-compact."
+        "description": "Partial patch: keep a resting conversation's prompt cache, the percent of its lifetime left when something is done, what to do before it ends, when renewal has stopped and when the cache is gone. The old name summary means compact. Compaction needs Auto-compact."
       },
       "autoMode": {
         "type": "object",

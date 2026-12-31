@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::PromptFile;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use coy_presentation::asking::{self, ShellPromptOutcome};
+use coy_presentation::cache::CacheStatus;
 use coy_presentation::compaction::NotCompacted;
 use coy_presentation::limits::{self, Ask};
 use coy_presentation::models::{self, ModelChoice as Choice};
@@ -375,7 +376,6 @@ struct Sent {
 pub struct ContextClear {
     pub cleared: bool,
     pub tokens_before: u64,
-    pub tokens_after: u64,
 }
 
 /// A project of the core, to start a task in.
@@ -644,12 +644,12 @@ impl Connection {
         }
     }
 
-    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<(), SettingsRefused> {
+    /// The status after this press. Stopping twice can leave `held` true both times.
+    pub async fn set_cache_keep(&self, session: &str, keep: bool) -> Result<CacheStatus, SettingsRefused> {
         let gate = self.inner.gate(session);
         let _turn = gate.lock().await;
         let client = self.inner.client().await.map_err(|_| SettingsRefused::Client(ClientError::ClientClosed))?;
-        client.call_raw("thread/setCacheKeep", json!({"threadId": session, "keep": keep}), CallOptions::default()).await?;
-        Ok(())
+        Ok(client.call_typed("thread/setCacheKeep", &json!({"threadId": session, "keep": keep}), CallOptions::default()).await?)
     }
 
     /// Sets the switch for the next turn. The feed tells all devices where it stands.

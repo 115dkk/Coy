@@ -319,7 +319,7 @@ class FakeCore {
         override suspend fun clearContext(session: String): ContextClear {
             asked += "clear $session"
             val cleared = onClear()
-            return ContextClear(cleared, if (cleared) 38_413u else 0u, 0u)
+            return ContextClear(cleared, if (cleared) 38_413u else 0u)
         }
 
         override suspend fun repairConversation(session: String) {

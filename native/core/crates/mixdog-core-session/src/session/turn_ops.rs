@@ -346,11 +346,11 @@ pub trait ManualCompaction: Send + Sync {
     /// nothing of the transcript changes. `still_idle` is asked right before the fork starts: a turn that began meanwhile
     /// gets none sent into it.
     async fn prepare_idle(&self, _thread: &ThreadId, _still_idle: &(dyn Fn() -> bool + Send + Sync)) {}
-    /// Whether the person chose a summary for the end of this thread's prompt cache, and one is due for it
-    /// ([`super::cache_gone`]).
-    fn summary_chosen(&self, _thread: &ThreadId, _header: &mixdog_store::schema::record::Header) -> bool {
+    /// Heads commit at rest; only upstream's idle rule holds a summary for later.
+    fn idle_rewrite(&self, _header: &mixdog_store::schema::record::Header) -> bool {
         false
     }
+    fn settled_cache(&self, _thread: &ThreadId) {}
     /// A replay reads the status without applying the change again.
     async fn cache_keep(
         &self,

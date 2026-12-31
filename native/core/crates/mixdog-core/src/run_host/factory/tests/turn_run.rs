@@ -634,6 +634,12 @@ async fn an_automatic_compaction_sends_a_full_request_without_the_retired_contin
     }
     let requests = lock(&provider.requests).clone();
     assert_eq!(requests.len(), 2, "each turn asked the model once");
+    let frames = rig.feeds.frames(id.as_str());
+    let (_, _, divider) =
+        frames.iter().find(|(_, method, params)| method == "item/completed" && params["item"]["type"] == "contextCompaction").expect("divider");
+    // This pass added a summary to a single prompt. The two estimates must not imply that it shrank.
+    let item = &divider["item"];
+    assert!(item["tokensAfter"].as_u64().expect("after") > item["tokensBefore"].as_u64().expect("before"));
     let codec = CompatResponsesCodec::new(CompatProfile::command_code_oauth(), CompatConfig::default(), TransportKind::Http1);
     let encode = |request: &ModelRequest| -> Value { serde_json::from_slice(&codec.encode(request).unwrap().body).unwrap() };
     let mut control = requests[0].as_ref().clone();

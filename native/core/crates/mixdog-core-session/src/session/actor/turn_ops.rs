@@ -539,20 +539,16 @@ impl SessionActor {
         if super::super::close::is_worker(header) || self.deleting || self.tombstoned || self.cell.closed.load(SeqCst) {
             return None;
         }
-        // Whoever chose a summary for the end of the cache has one, whatever the idle rule says.
-        if self.deps.compaction.summary_chosen(&self.id, header) {
+        // The cache policy has its own worth and Auto-compact gates.
+        if self.deps.compaction.idle_rewrite(header) {
             return Some(EVERY_CONVERSATION);
         }
         let route = self.deps.compaction.route_config(header);
         route.auto_clear.as_ref().and_then(super::super::idle_auto_clear::idle_config_of).filter(|config| config.enabled && self.summarises_alone())
     }
 
-    /// A turn settled: shortly before the cache of the thread's last request expires, its summary is written in the
-    /// background on that still-warm cache and held, never applied while the thread sits idle; the auto-clear at the next
-    /// send swaps it in. Each arm and each turn start replaces the one before. A bot's home thread gets one for a person's
-    /// message ([`Self::person_typed`]), however many turns its schedules, rooms or completions run after it. That thread,
-    /// which an armed summary keeps loaded, is armed only once the meter finds its context worth one: the sender returned is
-    /// told when the turn's end is saved, since the meter reads the saved header.
+    /// A turn settled. The actor owns both the timer and its work, so a message can drop either.
+    /// Bots alone first wait for the saved meter and keep their summary until the next turn.
     pub(super) fn arm_idle_prep(&mut self) -> Option<oneshot::Sender<Result<(), RunError>>> {
         self.disarm_idle_prep();
         let bot_home = self.is_bot_home();
@@ -570,14 +566,22 @@ impl SessionActor {
         Some(saved)
     }
 
-    /// A stop can outlast the summary timer. On resuming, give the summary its moment back too.
+    /// Each new touch or change of policy can move the moment, including the last refreshed lifetime.
     pub(super) fn follow_renewal(&mut self, cache: &mixdog_app_protocol::v2::cache::CacheStatus) {
-        use mixdog_app_protocol::v2::cache::{CacheKeepAction, CacheKeepStopped};
-        let Some(keep) = cache.keep.as_ref() else { return };
-        if keep.stopped == Some(CacheKeepStopped::Off) && self.deps.compaction.idle_prep_at(&self.id, &self.acked.header).is_none() {
+        use mixdog_app_protocol::v2::cache::CacheKeepAction;
+        if !self.deps.compaction.idle_rewrite(&self.acked.header) || self.turn_busy() || self.compacting() {
+            return;
+        }
+        // A fork in progress has already consumed its announcement. Only a turn cancels that work.
+        if self.idle_prep_armed && self.idle_prep_pending() && self.idle_prep_due_at.is_none() {
+            return;
+        }
+        let next = cache.keep.as_ref().filter(|k| k.action == CacheKeepAction::Summary).and_then(|k| k.acts_at);
+        if next != self.idle_prep_due_at {
             self.disarm_idle_prep();
-        } else if keep.action == CacheKeepAction::Summary && keep.acts_at.is_some() && !self.turn_held() && !self.idle_prep_pending() {
-            let _ = self.arm_idle_prep();
+            if let Some(at) = next {
+                self.time_idle_prep(at as f64);
+            }
         }
     }
 
@@ -605,7 +609,8 @@ impl SessionActor {
     }
 
     fn time_idle_prep(&mut self, at: f64) {
-        let delay = Duration::from_millis((at - self.deps.clock.now_ms() as f64).max(0.0) as u64);
+        self.idle_prep_due_at = Some(at as i64);
+        let delay = Duration::from_millis((at - self.deps.clock.now_ms() as f64).max(0.0).ceil() as u64);
         let (jobs, generation, due) = (self.jobs_tx.clone(), self.idle_prep.load(SeqCst), self.deps.clock.sleep(delay));
         self.idle_prep_timer = Some(super::IdlePrepTask(tokio::spawn(async move {
             due.await;
@@ -644,6 +649,7 @@ impl SessionActor {
         self.idle_prep.fetch_add(1, SeqCst);
         self.idle_prep_timer = None;
         self.idle_prep_armed = false;
+        self.idle_prep_due_at = None;
     }
 
     fn idle_prep_blocked(&self, generation: u64) -> bool {
@@ -657,15 +663,28 @@ impl SessionActor {
             return;
         }
         self.idle_prep_timer = None;
+        self.idle_prep_due_at = None;
         if self.idle_prep_blocked(generation) {
             return;
         }
         let Some(config) = self.idle_prep_config() else { return };
-        self.meter_idle_prep(config, None, JobDone::IdlePrepChecked);
+        if self.deps.compaction.idle_rewrite(&self.acked.header) {
+            if self.turn_busy() || self.queue_holds_work() || self.deps.archive.resolve(self.id.as_str(), self.projected.header.get("archivedAt")).archived() {
+                return;
+            }
+            if let Some(at) = self.deps.compaction.idle_prep_at(&self.id, &self.acked.header) {
+                if at as i64 > self.deps.clock.now_ms() {
+                    self.time_idle_prep(at);
+                } else {
+                    self.idle_prep_checked(generation, true);
+                }
+            }
+        } else {
+            self.meter_idle_prep(config, None, JobDone::IdlePrepChecked);
+        }
     }
 
-    /// Still idle and worth it: the host starts the summary, tracked so a turn start stops it, and asking right before its
-    /// fork whether a turn began meanwhile; nothing of the transcript changes.
+    /// Keep the fork cancellable through the actor commit.
     pub(super) fn idle_prep_checked(&mut self, generation: u64, worth: bool) {
         if !worth || self.idle_prep_blocked(generation) {
             return;
@@ -1336,7 +1355,7 @@ impl SessionActor {
         tx: oneshot::Sender<Result<super::super::turn_ops::CompactionCommit, CoreError>>,
     ) {
         use super::super::turn_ops::CompactionCommit;
-        if self.compaction_blocked() {
+        if tx.is_closed() || self.compaction_blocked() {
             return drop(tx.send(Ok(CompactionCommit::Moved)));
         }
         let context = ModelContext {
@@ -1368,7 +1387,7 @@ impl SessionActor {
         let extends = rows.len() >= snapshot.len() && rows.iter().zip(&snapshot).all(|((iid, _), planned)| iid == planned);
         // An aborted compaction's result never lands: a given-up clear's summary that finished after the turn took over included.
         let aborted = cancel.as_ref().is_some_and(mixdog_agent::cancel::Cancel::is_aborted);
-        if aborted || self.compaction_blocked() || self.runs_begun != begun || !extends {
+        if aborted || tx.is_closed() || self.compaction_blocked() || self.runs_begun != begun || !extends {
             return drop(tx.send(Ok(CompactionCommit::Moved)));
         }
         let appended: Vec<_> = rows.into_iter().skip(snapshot.len()).collect();

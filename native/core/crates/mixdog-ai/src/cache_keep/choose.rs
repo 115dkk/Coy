@@ -1,7 +1,7 @@
 //! What is done with an entry that is about to end: one function, from the time left, the size of the context and the
 //! settings (ADR 0026, decisions 2 and 3).
 
-use super::settings::{Before, PromptCache};
+use super::settings::{Before, PromptCache, WhenStopped};
 use crate::warmer::plan::{Prices, TTL_1H_MS};
 
 /// The least time a request needs before the end besides twice the provider's last latency: two percent of five minutes would
@@ -45,7 +45,8 @@ pub enum Choice {
     /// Too early: ask again at this time.
     Wait(f64),
     Refresh,
-    Summary,
+    Compact,
+    HeadEdits,
     Stop(Stopped),
 }
 
@@ -88,8 +89,11 @@ fn floor_ms(latency_ms: Option<f64>) -> f64 {
 
 /// The part of the lifetime that is left when something is done.
 fn share_ms(settings: &PromptCache, ttl_ms: f64) -> f64 {
-    let share = if settings.before == Before::Summary { settings.share.max(SUMMARY_SHARE) } else { settings.share };
-    f64::from(share) / 100.0 * ttl_ms
+    let share = |percent| f64::from(percent) / 100.0 * ttl_ms;
+    match settings.before {
+        Before::Refresh => share(settings.share),
+        Before::Compact | Before::HeadEdits => share(settings.share.max(SUMMARY_SHARE)).max(SUMMARY_MS),
+    }
 }
 
 /// When something is done: at the chosen share of the lifetime, never later than the margin and twice the last latency
@@ -110,36 +114,58 @@ pub fn most_refreshes(prices: &Prices, ttl_ms: f64) -> u32 {
     }
 }
 
-/// What is done with the entry of `moment` now.
-pub fn choose(settings: &PromptCache, moment: &Moment) -> Choice {
-    let settings = &settings.applied(moment.auto_compact);
+/// Renewal may have ended even though the last entry is still warm.
+pub fn stopped(settings: &PromptCache, moment: &Moment) -> Option<Stopped> {
     if !settings.keep {
-        return Choice::Stop(Stopped::Off);
+        Some(Stopped::Off)
+    } else if !moment.refreshes {
+        Some(Stopped::Provider)
+    } else if moment.refused {
+        Some(Stopped::Quota)
+    } else if moment.done >= moment.most {
+        Some(Stopped::Most)
+    } else {
+        None
     }
+}
+
+pub fn last_choice(last: WhenStopped) -> Option<Before> {
+    match last {
+        WhenStopped::Leave => None,
+        WhenStopped::Compact => Some(Before::Compact),
+        WhenStopped::HeadEdits => Some(Before::HeadEdits),
+    }
+}
+
+/// What is done with the entry of `moment` now. A missed rewrite falls back to renewal only while renewal still runs.
+pub fn choose(settings: &PromptCache, moment: &Moment) -> Choice {
+    let stop = stopped(settings, moment);
+    let fallback = stop.map_or(Choice::Refresh, Choice::Stop);
+    let before = if stop.is_some() {
+        let Some(last) = last_choice(settings.when_stopped) else { return fallback };
+        if last == Before::Compact && !moment.auto_compact {
+            return fallback;
+        }
+        last
+    } else {
+        settings.applied(moment.auto_compact).before
+    };
     let left = moment.touched_at + moment.ttl_ms - moment.now;
     if left <= moment.latency_ms.unwrap_or(0.0).max(0.0) {
-        return Choice::Stop(Stopped::Late);
+        return Choice::Stop(stop.unwrap_or(Stopped::Late));
     }
-    let at = acts_at(settings, moment.touched_at, moment.ttl_ms, moment.latency_ms);
+    let at = acts_at(&PromptCache { before, ..*settings }, moment.touched_at, moment.ttl_ms, moment.latency_ms);
     if moment.now < at {
         return Choice::Wait(at);
     }
-    // A summary only for who asked for one, and only when its moment was met: with less than the share left already there is
-    // no time for it, and the entry is refreshed.
-    let met = left + LATE_MS >= share_ms(settings, moment.ttl_ms);
-    if settings.before == Before::Summary && moment.context_tokens >= WORTH_TOKENS && met && left + LATE_MS >= SUMMARY_MS {
-        return Choice::Summary;
+    if moment.now > at + LATE_MS || left + LATE_MS < SUMMARY_MS || moment.context_tokens < WORTH_TOKENS {
+        return fallback;
     }
-    if !moment.refreshes {
-        return Choice::Stop(Stopped::Provider);
+    match before {
+        Before::Refresh => fallback,
+        Before::Compact => Choice::Compact,
+        Before::HeadEdits => Choice::HeadEdits,
     }
-    if moment.refused {
-        return Choice::Stop(Stopped::Quota);
-    }
-    if moment.done >= moment.most {
-        return Choice::Stop(Stopped::Most);
-    }
-    Choice::Refresh
 }
 
 #[cfg(test)]
@@ -188,9 +214,34 @@ mod tests {
     }
 
     #[test]
+    fn last_chance_is_the_same_moment_but_a_different_choice() {
+        let five = Moment { now: 4.0 * MINUTE, ttl_ms: TTL_5M_MS, ..hour() };
+        for (before, last, choice) in [(Before::Compact, WhenStopped::Compact, Choice::Compact), (Before::HeadEdits, WhenStopped::HeadEdits, Choice::HeadEdits)]
+        {
+            let first = PromptCache { before, ..Default::default() };
+            assert_eq!(choose(&first, &five), choice);
+            assert_eq!(choose(&first, &Moment { now: five.now + 6_000.0, ..five }), Choice::Refresh);
+            assert_eq!(choose(&first, &Moment { context_tokens: WORTH_TOKENS - 1.0, ..five }), Choice::Refresh);
+            for (reason, facts) in [
+                (Stopped::Provider, Moment { refreshes: false, ..five }),
+                (Stopped::Most, Moment { done: five.most, ..five }),
+                (Stopped::Off, five),
+                (Stopped::Quota, Moment { refused: true, ..five }),
+            ] {
+                let settings = PromptCache { keep: reason != Stopped::Off, when_stopped: last, ..Default::default() };
+                assert_eq!(choose(&settings, &facts), choice);
+                assert_eq!(choose(&settings, &Moment { now: five.now + 6_000.0, ..facts }), Choice::Stop(reason));
+                assert_eq!(choose(&settings, &Moment { context_tokens: 0.0, ..facts }), Choice::Stop(reason));
+                assert_eq!(choose(&settings, &Moment { auto_compact: false, ..facts }), if before == Before::Compact { Choice::Stop(reason) } else { choice });
+                assert_eq!(choose(&PromptCache { when_stopped: WhenStopped::Leave, ..settings }, &facts), Choice::Stop(reason));
+            }
+        }
+    }
+
+    #[test]
     fn one_function_decides_what_is_done() {
         let refresh = PromptCache::default();
-        let summary = PromptCache { before: Before::Summary, ..refresh };
+        let summary = PromptCache { before: Before::Compact, ..refresh };
         let five = Moment { ttl_ms: TTL_5M_MS, most: 11, ..hour() };
         let at = |minutes: f64, moment: Moment| Moment { now: minutes * MINUTE, ..moment };
         let table = [
@@ -206,18 +257,18 @@ mod tests {
                 "five minutes at the largest share, its timer a little late",
                 PromptCache { share: 20, ..summary },
                 Moment { now: 4.0 * MINUTE + 40.0, ..five },
-                Choice::Summary,
+                Choice::Compact,
             ),
             ("a summary begins earlier than the share", summary, at(50.0, hour()), Choice::Wait(51.0 * MINUTE)),
-            ("a summary, met", summary, at(51.0, hour()), Choice::Summary),
-            ("a summary, its timer a little late", summary, Moment { now: 51.0 * MINUTE + 4_000.0, ..hour() }, Choice::Summary),
-            ("a summary at a larger share", PromptCache { share: 20, ..summary }, at(48.0, hour()), Choice::Summary),
+            ("a summary, met", summary, at(51.0, hour()), Choice::Compact),
+            ("a summary, its timer a little late", summary, Moment { now: 51.0 * MINUTE + 4_000.0, ..hour() }, Choice::Compact),
+            ("a summary at a larger share", PromptCache { share: 20, ..summary }, at(48.0, hour()), Choice::Compact),
             ("a summary, missed", summary, at(53.0, hour()), Choice::Refresh),
             ("a summary without Auto-compact", summary, at(54.0, Moment { auto_compact: false, ..hour() }), Choice::Refresh),
             ("a summary of a small context", summary, at(51.0, Moment { context_tokens: 19_999.0, ..hour() }), Choice::Refresh),
             ("a small context is refreshed", refresh, at(54.0, Moment { context_tokens: 3_000.0, ..hour() }), Choice::Refresh),
             ("no refresh for this provider", refresh, at(54.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
-            ("a summary where nothing refreshes", summary, at(51.0, Moment { refreshes: false, ..hour() }), Choice::Summary),
+            ("no renewal: leave by default", summary, at(51.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
             ("a summary missed where nothing refreshes", summary, at(57.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
             ("one refresh left", refresh, at(54.0, Moment { done: 18, ..hour() }), Choice::Refresh),
             ("the most reached", refresh, at(54.0, Moment { done: 19, ..hour() }), Choice::Stop(Stopped::Most)),

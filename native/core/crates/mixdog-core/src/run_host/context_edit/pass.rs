@@ -91,35 +91,43 @@ fn shown(entries: &[Entry], ids: &[String], text_of: &(dyn Fn(&Entry) -> String 
     out
 }
 
+/// What to show next, or `None` once the head finished.
+fn read_answer(answer: &str, entries: &[Entry], decided: &mut Decided) -> Option<Vec<String>> {
+    let mut show = Vec::new();
+    let mut finished = false;
+    let known = |id: &String| entries.iter().any(|entry| entry.id == *id);
+    for action in answer.lines().filter_map(action_of) {
+        match action {
+            Action::Show(ids) => show.extend(ids),
+            Action::Remove(ids) => {
+                for id in ids.into_iter().filter(known) {
+                    decided.entry(id).or_insert(None);
+                }
+            }
+            Action::Note(id, text) => {
+                if known(&id) {
+                    decided.insert(id, Some(text).filter(|text| !text.trim().is_empty()));
+                }
+            }
+            Action::Finish => finished = true,
+        }
+    }
+    (!finished).then_some(show)
+}
+
+/// At rest the head has the conversation already and gets no second answer.
+pub(super) fn finished(answer: &str, entries: &[Entry]) -> Option<Decided> {
+    let mut decided = Decided::new();
+    read_answer(answer, entries, &mut decided).is_none().then_some(decided)
+}
+
 /// Asks until the head ends it. `opening` is the waiting message, the last exchange and the list.
 pub async fn decide(ask: &dyn Ask, opening: String, entries: &[Entry], text_of: &(dyn Fn(&Entry) -> String + Send + Sync)) -> Result<Decided, Undecided> {
     let mut exchange = vec![Line::Asked(opening)];
     let mut decided = Decided::new();
     for answers in 1..=ANSWERS {
         let answer = ask.ask(INSTRUCTION, &exchange).await.map_err(Undecided::Failed)?;
-        let actions: Vec<Action> = answer.lines().filter_map(action_of).collect();
-        let mut show = Vec::new();
-        let mut finished = false;
-        let known = |id: &String| entries.iter().any(|entry| entry.id == *id);
-        for action in actions {
-            match action {
-                Action::Show(ids) => show.extend(ids),
-                Action::Remove(ids) => {
-                    for id in ids.into_iter().filter(known) {
-                        decided.entry(id).or_insert(None);
-                    }
-                }
-                Action::Note(id, text) => {
-                    if known(&id) {
-                        decided.insert(id, Some(text).filter(|text| !text.trim().is_empty()));
-                    }
-                }
-                Action::Finish => finished = true,
-            }
-        }
-        if finished {
-            return Ok(decided);
-        }
+        let Some(show) = read_answer(&answer, entries, &mut decided) else { return Ok(decided) };
         let left = ANSWERS - answers;
         let mut next = shown(entries, &show, text_of);
         if next.is_empty() {

@@ -370,6 +370,7 @@ struct HeaderMoves {
     project_move: bool,
     /// The record takes the header's context reading away: a route change resets it for the new model.
     reading_reset: bool,
+    estimate_changed: bool,
 }
 
 impl HeaderMoves {
@@ -393,6 +394,7 @@ impl HeaderMoves {
             project_move: moved(&[super::thread_settings::PENDING_PROJECT_MOVE, super::thread_settings::PROJECT_MOVE_FAILED]),
             reading_reset: matches!(record, Record::Meta(MetaRecord { change: Slot::Inline(change), .. })
                 if change.set.get("lastContextTokens").and_then(Value::as_f64) == Some(0.0)),
+            estimate_changed: moved(&["contextEstimate"]),
         }
     }
 }
@@ -2160,6 +2162,7 @@ pub(crate) struct SessionActor {
     idle_prep_timer: Option<IdlePrepTask>,
     /// An idle summary was armed since the last turn start, rewind or compaction: its timer, or the summary it started.
     idle_prep_armed: bool,
+    idle_prep_due_at: Option<i64>,
     /// A person wrote here since the host last took up an idle summary: a bot's chat is armed for one only then. Cleared by
     /// the host's task as its fork starts, so one a turn put off stays owed.
     rest_owed: Arc<std::sync::atomic::AtomicBool>,
@@ -2712,6 +2715,7 @@ impl SessionActor {
             idle_prep: Arc::default(),
             idle_prep_timer: None,
             idle_prep_armed: false,
+            idle_prep_due_at: None,
             rest_owed: Arc::default(),
             idle_evict_extend: false,
             pre_switch_compacted: None,
@@ -3063,6 +3067,7 @@ impl SessionActor {
         self.reconcile_offloads();
         self.read_context_display();
         self.read_live_workspace();
+        self.deps.compaction.settled_cache(&self.id);
         self.follow_head();
         created_at.or_else(|| self.deps.compaction.settings_changes(&self.id).map(SettingsFollow::begin))
     }
@@ -3286,7 +3291,7 @@ impl SessionActor {
         if moves.window && (self.projected.header.get("contextWindow").cloned(), self.projected.header.get("rawContextWindow").cloned()) != *window_before {
             self.held_display = None;
         }
-        if moves.reading_reset && self.stats.outdated() {
+        if (moves.reading_reset && self.stats.outdated()) || moves.estimate_changed {
             let context = mixdog_app_protocol::v2::thread::ThreadContext { stats: Some(self.stats.json(self.turns_closed)), ..Default::default() };
             self.accept_view_after(Some(entry), Change::Section(Section::Context(context)), Vec::new(), Vec::new());
         }
@@ -3347,7 +3352,8 @@ impl SessionActor {
     }
 
     fn defer_header(&mut self, change: Option<HeaderChange>) {
-        let Some(change) = change else { return };
+        let Some(mut change) = change else { return };
+        self.retire_estimate(&mut change);
         // With nothing else on its way to the header, the projected one is the live one, and stays it with this change.
         let alone = (self.usage_unsaved.is_none() || Arc::ptr_eq(&self.cell.header.load(), &self.projected.header))
             && !self.outbox.changes().any(super::state::moves_header);

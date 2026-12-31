@@ -1162,8 +1162,6 @@ pub struct ThreadContextClearResponse {
     pub cleared: bool,
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub tokens_before: u64,
-    #[cfg_attr(feature = "codegen", ts(type = "number"))]
-    pub tokens_after: u64,
 }
 
 /// Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.
@@ -2071,11 +2069,21 @@ pub struct ThreadRoute {
     pub auto_clear: Option<JsonValue>,
 }
 
+/// The size of the rewritten context until a request measures it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct ContextEstimate {
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub tokens: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "codegen", ts(optional_fields))]
 pub struct ThreadContext {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_estimate: Option<ContextEstimate>,
     #[serde(default)]
     pub context_percent: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

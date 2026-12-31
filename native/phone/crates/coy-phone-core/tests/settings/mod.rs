@@ -99,6 +99,25 @@ async fn serve_settings(
     page
 }
 #[tokio::test]
+async fn a_stopped_cache_has_its_own_choice_even_with_renewal_off() {
+    let (_net, phone, _app, mut core) = online().await;
+    let page = exchange(&mut core, phone.settings_page("general"), None).await;
+    for (key, title, enabled, first) in
+        [("before", "Before the cache ends", false, "refresh"), ("whenStopped", "When renewal has stopped, before the cache ends", true, "leave")]
+    {
+        let choice = find(&page, key);
+        assert_eq!((choice.title.text.as_str(), choice.enabled), (title, enabled));
+        let SettingKind::OneOf { chosen, options } = &choice.kind else { panic!("{key}") };
+        assert_eq!(chosen.as_deref(), Some(first));
+        assert_eq!(options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), [first, "compact", "headEdits"]);
+    }
+    for (key, value) in [("whenStopped", "headEdits"), ("before", "compact")] {
+        let change = phone.change_setting("general", key, Chosen(value.into()));
+        exchange(&mut core, change, Some(("config/setPromptCacheSettings", json!({"input":{key:value}})))).await;
+    }
+}
+
+#[tokio::test]
 async fn a_followed_conversation_takes_the_settings_read_after_a_write() {
     let (_net, phone, mut app, mut core) = reading().await;
     let call = core.asked("config/getPromptCacheSettings").await;

@@ -38,12 +38,12 @@ pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, Retu
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Asks, Became, CacheAct, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice,
-    Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing, FileRefusal, Found, FoundSession,
-    Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask,
-    OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer,
-    Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold,
-    WaitingMessage, WayOn, WaysOn,
+    AmountKind, Answer, Asks, Became, CacheAct, CacheFront, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile,
+    ChangesOf, Choice, Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing, FileRefusal, Found,
+    FoundSession, Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted,
+    OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question,
+    QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart,
+    TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -390,8 +390,8 @@ impl CoreConnection {
     /// Clears the context without removing messages. A busy conversation refuses with `CONTEXT_BUSY`.
     pub async fn clear_context(&self, session: String) -> Result<ContextClear, PhoneFailure> {
         let connection = self.connection.clone();
-        let coy_phone_core::ContextClear { cleared, tokens_before, tokens_after } = run(async move { connection.clear_context(&session).await }).await?;
-        Ok(ContextClear { cleared, tokens_before, tokens_after })
+        let coy_phone_core::ContextClear { cleared, tokens_before } = run(async move { connection.clear_context(&session).await }).await?;
+        Ok(ContextClear { cleared, tokens_before })
     }
 
     /// Repairs the record of a conversation up to what is damaged in it. What follows is kept apart.
@@ -444,7 +444,7 @@ impl CoreConnection {
 
     pub async fn set_cache_keep(&self, session: String, keep: bool) -> Result<(), SettingsRefused> {
         let connection = self.connection.clone();
-        settings::run(async move { connection.set_cache_keep(&session, keep).await }).await
+        settings::run(async move { connection.set_cache_keep(&session, keep).await.map(drop) }).await
     }
 
     /// Switches ultracode for the next turn.

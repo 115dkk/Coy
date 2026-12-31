@@ -204,6 +204,7 @@ impl SessionActor {
         self.deps.turn_starts.turn_settled(&self.id);
         self.side_asks.turn_ended(matches!(outcome, RunOutcome::Completed(_)));
         let prep_saved = self.arm_idle_prep();
+        self.deps.compaction.settled_cache(&self.id);
         // `completeTurn`'s `setSession(mgr.getSession(...))` (`turn-settle.mjs:38`) re-installs the session through
         // `adoptSession`, whose `syncSessionCompaction` drops the resolved buffer the pre-send checks wrote and
         // follows the saved settings: a completed turn only.
