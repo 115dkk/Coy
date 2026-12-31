@@ -379,6 +379,7 @@ pub(crate) fn meta(item: &ThreadItem) -> &ItemMeta {
         | ThreadItem::AgentMessage { meta, .. }
         | ThreadItem::Reasoning { meta, .. }
         | ThreadItem::ContextCompaction { meta, .. }
+        | ThreadItem::ContextCleared { meta, .. }
         | ThreadItem::ContextEdit { meta, .. }
         | ThreadItem::SubAgentActivity { meta, .. }
         | ThreadItem::ToolCall { meta, .. }
@@ -395,6 +396,7 @@ pub(crate) fn meta_mut(item: &mut ThreadItem) -> &mut ItemMeta {
         | ThreadItem::AgentMessage { meta, .. }
         | ThreadItem::Reasoning { meta, .. }
         | ThreadItem::ContextCompaction { meta, .. }
+        | ThreadItem::ContextCleared { meta, .. }
         | ThreadItem::ContextEdit { meta, .. }
         | ThreadItem::SubAgentActivity { meta, .. }
         | ThreadItem::ToolCall { meta, .. }

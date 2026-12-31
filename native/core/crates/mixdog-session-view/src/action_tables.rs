@@ -27,6 +27,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
             "listStoppableShellJobs",
             "getBranchMenu",
             "clear",
+            "contextClear",
             "compact",
             "rewindToItem",
             "previewUndo",

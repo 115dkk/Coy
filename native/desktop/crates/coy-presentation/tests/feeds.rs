@@ -794,6 +794,18 @@ async fn an_open_session_says_until_when_its_cache_holds() {
 }
 
 #[tokio::test]
+async fn clearing_context_keeps_the_transcript_and_marks_its_previous_size() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([agent("a", "hello")])).await;
+    let marker = json!({"type":"contextCleared","id":"c","tokensBefore":38_413,"meta":{"at":7000}});
+    peer.send("t", 2, "item/completed", json!({"threadId":"t","item":marker}));
+    assert_eq!(peer.change().await.inserted, ["c"]);
+    let rows = peer.model.rows("t");
+    assert_eq!(rows.iter().map(|row| row.id()).collect::<Vec<_>>(), ["a", "c"]);
+    assert!(matches!(rows[1].as_ref(), Row::ContextCleared { tokens_before: 38_413, meta } if meta.at == Some(7000)));
+}
+
+#[tokio::test]
 async fn the_heads_edit_of_its_context_is_one_row_from_its_start_to_its_undo() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([agent("a", "hello")])).await;

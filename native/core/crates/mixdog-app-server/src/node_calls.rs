@@ -315,10 +315,11 @@ const READ_ACTIONS: [&str; 105] = [
 /// `inheritFrom`, `continueSessionInModel`, `scheduleQuotaResume`, `cancelQuotaResume`, `renameSessionTitle`, `restoreQueued`,
 /// `rewindToItem`, `setRoute`/`setFast`, `stopShellJob`/`stopShellJobs`/`releaseShellJob`, and the read `session.read` carries for
 /// `attachmentHistory` and `messageStart`, `getTurnReviewDiff` and `getProviderSetup`.
-const NAMED_DIFFERENTLY: [&str; 26] = [
+const NAMED_DIFFERENTLY: [&str; 27] = [
     "thread/attachment/list",
     "thread/modelMessages/list",
     "thread/clear",
+    "thread/contextClear",
     "thread/compact/start",
     "thread/delete",
     "thread/fork",

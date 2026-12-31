@@ -1142,6 +1142,26 @@ pub struct PendingUndoState {
     pub receipt: Option<ThreadUndoResponse>,
 }
 
+/// Empty the model context without removing the transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadContextClearParams {
+    pub thread_id: ThreadId,
+    pub op_id: OpId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadContextClearResponse {
+    pub cleared: bool,
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub tokens_before: u64,
+    #[cfg_attr(feature = "codegen", ts(type = "number"))]
+    pub tokens_after: u64,
+}
+
 /// Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -1478,6 +1498,7 @@ has_op_id!(
     ThreadUndoParams,
     ThreadUndoAbandonParams,
     ThreadCompactStartParams,
+    ThreadContextClearParams,
     ThreadContextEditUndoParams,
     ThreadQueueDeleteParams,
     ThreadGoalSetParams,

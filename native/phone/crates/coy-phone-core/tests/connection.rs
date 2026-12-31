@@ -1623,6 +1623,31 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
 }
 
 #[tokio::test]
+async fn clearing_context_reports_the_sizes_or_a_busy_conversation() {
+    let (_net, phone, _app, mut core) = online().await;
+    let mut names = std::collections::HashSet::new();
+    for (session, cleared, before, after) in [("a", true, 38_413, 246), ("b", false, 246, 246), ("busy", false, 0, 0)] {
+        let clearing = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.clear_context(session).await }
+        });
+        let call = core.asked("thread/contextClear").await;
+        let name = call["params"]["opId"].as_str().unwrap();
+        assert_eq!(uuid::Uuid::parse_str(name).unwrap().get_version_num(), 7);
+        assert!(names.insert(name.to_owned()));
+        assert_eq!(call["params"], json!({"opId":name,"threadId":session}));
+        if session == "busy" {
+            core.refuse(&call, json!({"reason":"domainError","domain":"session","code":"CONTEXT_BUSY","message":"Try later"}));
+            assert_eq!(clearing.await.unwrap(), Err(PhoneError::Refused { code: Some("CONTEXT_BUSY".into()), message: "Try later".into() }));
+        } else {
+            core.answer(&call, json!({"cleared":cleared,"tokensBefore":before,"tokensAfter":after}));
+            let result = clearing.await.unwrap().unwrap();
+            assert_eq!((result.cleared, result.tokens_before, result.tokens_after), (cleared, before, after));
+        }
+    }
+}
+
+#[tokio::test]
 async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
     let (_net, phone, _app, mut core) = online().await;
     let writes = tokio::spawn(async move {

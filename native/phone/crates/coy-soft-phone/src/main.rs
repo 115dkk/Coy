@@ -51,6 +51,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   thumbnail <reference>   writes image bytes to stdout
   take-back <session> <name>   prints the waiting message if it came back
   stop <session>          stops the running turn
+  clear <session>         clears the context, keeping the transcript
   cache <session> [on|off]   how the prompt cache stands, after its renewal was stopped or taken up again
   versions [check | update | restart | restart-now | stop]
                           the versions of the Coy on the computer, or each step until that is done
@@ -91,6 +92,7 @@ enum Command {
     Thumbnail(String),
     TakeBack(String, String),
     Stop(String),
+    Clear(String),
     Cache(String, Option<bool>),
     Versions(Option<UpdateAct>),
     Files(files::Command),
@@ -201,6 +203,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["thumbnail", reference] => Command::Thumbnail(reference.into()),
             ["take-back", session, name] => Command::TakeBack(session.into(), name.into()),
             ["stop", session] => Command::Stop(session.into()),
+            ["clear", session] => Command::Clear(session.into()),
             ["cache", session] => Command::Cache(session.into(), None),
             ["cache", session, on] => Command::Cache(session.into(), Some(switch(on)?)),
             ["versions"] => Command::Versions(None),
@@ -419,6 +422,11 @@ impl Screen {
                 if let Some(text) = self.meanwhile("", async move { phone.stop(&session).await }).await? {
                     println!("{text}");
                 }
+                Ok(())
+            }
+            Command::Clear(session) => {
+                let result = self.phone.clear_context(&session).await?;
+                println!("{}", serde_json::json!({"cleared":result.cleared,"tokensBefore":result.tokens_before,"tokensAfter":result.tokens_after}));
                 Ok(())
             }
             Command::Switch(session, on) => self.phone.set_ultracode(&session, on).await,

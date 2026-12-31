@@ -1436,6 +1436,7 @@ mod cache_hold;
 mod call_states;
 mod clear_and_attach;
 mod compaction_records;
+mod context_clear;
 mod context_edit_keeps;
 mod context_edits;
 mod control_threads;

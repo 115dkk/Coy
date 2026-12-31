@@ -39,11 +39,11 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Asks, Became, CacheAct, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice,
-    Closing, ConnectedFrom, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState,
-    Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork, Passage,
-    PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request, RequestKind,
-    RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn,
-    WaysOn,
+    Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal,
+    GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork,
+    Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request,
+    RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold,
+    WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -385,6 +385,13 @@ impl CoreConnection {
     pub async fn compact(&self, session: String) -> Result<Option<NotCompacted>, PhoneFailure> {
         let connection = self.connection.clone();
         Ok(run(async move { connection.compact(&session).await }).await?.map(|failed| NotCompacted { why: failed.why }))
+    }
+
+    /// Clears the context without removing messages. A busy conversation refuses with `CONTEXT_BUSY`.
+    pub async fn clear_context(&self, session: String) -> Result<ContextClear, PhoneFailure> {
+        let connection = self.connection.clone();
+        let coy_phone_core::ContextClear { cleared, tokens_before, tokens_after } = run(async move { connection.clear_context(&session).await }).await?;
+        Ok(ContextClear { cleared, tokens_before, tokens_after })
     }
 
     /// Names a conversation. A blank name changes nothing.

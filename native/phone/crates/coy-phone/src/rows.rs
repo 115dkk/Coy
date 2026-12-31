@@ -233,6 +233,10 @@ impl RowContent {
             Row::ContextCompaction { status, .. } => {
                 Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
             }
+            Row::ContextCleared { tokens_before, .. } => {
+                let size = reading::short_tokens(i64::try_from(*tokens_before).unwrap_or(i64::MAX));
+                Self::Line { facts: vec!["Context cleared".into(), format!("{size} tokens")] }
+            }
             Row::ContextEdit { edit, .. } => Self::Line { facts: facts_of(&edit.line()) },
             Row::StatusRow { change: Some(SessionChange::Model(model)), .. } => Self::ModelChanged { model: model.clone() },
             Row::StatusRow { change: Some(SessionChange::Inherited), .. } => Self::Forked,

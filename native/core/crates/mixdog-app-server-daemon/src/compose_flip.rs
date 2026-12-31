@@ -6142,7 +6142,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
             cache_keeper.clone(),
         ),
     ))))?;
-    // `thread/contextEdit/undo`: what the head took out of its own context goes back.
+    // `thread/contextEdit/undo` and `thread/contextClear` leave the transcript in place.
     builder.register(Arc::new(mixdog_core_session::session::context_edit::ContextEditService(directory.clone())))?;
     builder.register(Arc::new(mixdog_core_session::session::shell_jobs::ShellJobsService::new(
         b.shell_control.clone(),

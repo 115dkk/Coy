@@ -920,6 +920,35 @@ async fn a_head_whose_cache_is_gone_edits_its_context_before_the_turn() {
     assert!(bodies[4].contains("prompt op-4") && bodies[4].contains("still warm"));
 }
 
+/// The old prefix is still warm. The first send after a clear must not continue it or ask the head to edit it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn context_clear_starts_a_new_request_while_the_cache_is_warm() {
+    let data = tempfile::tempdir().expect("data dir");
+    let store = real_store(data.path()).await;
+    let (provider, mut heard) = claude("anthropic", vec![says("old answer"), says("new answer")]);
+    let (world, _clock) = editing(provider.clone(), store, data.path()).await;
+    let mut header = anthropic();
+    header["providerCacheOpts"] = json!({ "cacheStrategy": strategy() });
+    let (id, handle) = started_thread(&world, header).await;
+    for (op, prompt) in [("op-1", "old request"), ("op-2", "fresh request")] {
+        let covered = handle.header_snapshot().get("turnCoverage").cloned();
+        handle.request(request("turn/start", json!({"threadId":id, "opId":op, "input":{"prompt":prompt}}), op)).await.expect("start");
+        let sent = mixdog_rt::time::timeout(Duration::from_secs(30), heard.recv()).await.expect("a request").expect("alive");
+        let body = String::from_utf8(provider.codec.encode(&sent).expect("encodes").body.to_vec()).unwrap();
+        let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+        eventually_on_awaiting(|| format!("turn {op} settled"), &[handle.stepped()], settled).await;
+        assert!(body.contains(prompt), "{body}");
+        if op == "op-1" {
+            handle.request(request("thread/contextClear", json!({"threadId":id,"opId":"clear"}), "clear")).await.expect("clear");
+            assert_eq!(handle.header_snapshot()["title"], "old request");
+        } else {
+            assert!(!body.contains("old request") && !body.contains("old answer"), "{body}");
+            assert_eq!(handle.header_snapshot()["title"], "fresh request");
+        }
+    }
+    assert!(heard.try_recv().is_err());
+}
+
 /// Somebody puts back what the head took out and writes again hours later, when the cache is gone for its age too: the message goes
 /// out with the whole conversation, and the head is not asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

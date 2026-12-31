@@ -811,6 +811,26 @@ impl HostManualCompaction {
 
 #[async_trait]
 impl ManualCompaction for HostManualCompaction {
+    async fn before_clear(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<u64, CoreError> {
+        let Some(snapshot) = self.parts.world.snapshot(Some(thread)).await? else {
+            return Err(failed(DOMAIN, "The conversation is not available."));
+        };
+        let messages = rows.iter().map(|(_, row)| message_of(row).map_err(|e| failed(DOMAIN, e))).collect::<Result<Vec<_>, _>>()?;
+        let priced = priced(&snapshot.header, &messages);
+        let plan = forced_plan(&snapshot, &priced).map_err(|message| failed(DOMAIN, message))?;
+        Ok(plan.map_or_else(
+            || with_status(&snapshot, &snapshot.header, &priced, |status| status.meter.messages(&priced)),
+            |plan| plan.before_tokens.round() as u64,
+        ))
+    }
+
+    fn context_cleared(&self, thread: &ThreadId) {
+        self.parts.reuses.compacted(thread.as_str());
+        self.drop_idle_prep(thread);
+        self.release_thread(thread);
+        self.invalidate_context_status(thread);
+    }
+
     /// `lastCacheWarmUseAt(sessionId)`: the last successful warm that used the thread's prompt cache.
     fn cache_warm_use_at(&self, thread: &ThreadId) -> f64 {
         self.warm_uses.as_ref().and_then(|touches| touches.warm_use(thread.as_str())).map_or(0.0, |warm| warm.at as f64)

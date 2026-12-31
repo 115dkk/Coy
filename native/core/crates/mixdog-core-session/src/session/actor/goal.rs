@@ -219,6 +219,7 @@ impl SessionActor {
     /// carries the next continuation. A core that stops leaves the next one to the start after it.
     fn goal_idle(&self) -> bool {
         !self.turn_busy()
+            && self.clear_holds == 0
             && !self.queue_holds_work()
             && !self.pending_undo_blocking()
             && !self.deleting

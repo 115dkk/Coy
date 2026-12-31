@@ -43,11 +43,6 @@ pub(super) fn is_injected(input_body: &Value) -> bool {
     input_body.pointer("/meta/source").is_some_and(Value::is_string)
 }
 
-/// The prompt a session's titles are taken from: the typed turn's content, none for an injected turn.
-fn typed_prompt(input_body: &Value) -> Option<Value> {
-    (!is_injected(input_body)).then(|| json!({ "role": "user", "content": input_body.get("content").cloned().unwrap_or(Value::Null) }))
-}
-
 /// The pictures of a running turn's messages as its model is sent them.
 #[derive(Clone)]
 pub(crate) struct RunPictures {
@@ -117,15 +112,16 @@ pub(super) async fn carry_turn(carry: Carry<'_>) -> Result<(Value, bool), RunOut
     // `backfillFallbackSessionTitle` (`precommitUserTurn`, `ask-turn-execute.mjs`): a titleless session is named
     // from the earliest human turn of its history, else this turn's prompt (an injected turn never names it),
     // before the first save. The change is computed from the header the turn assembled on: a title the user gave since is kept.
-    let prompt = typed_prompt(&input_body);
-    if let Some(change) = mixdog_core_session::session::session_title::fallback_title_change(header, prior, prompt.as_ref(), clock.now_ms())
+    // Keep provenance such as meta.synthetic so only a human prompt can replace the name after a clear.
+    let prompt = (!injected).then_some(&input_body);
+    if let Some(change) = mixdog_core_session::session::session_title::fallback_title_change(header, prior, prompt, clock.now_ms())
         && port.save_fallback_title(change).await.is_err()
     {
         return Err(failed("the session's title could not be saved", Value::Null));
     }
     // `scheduleFirstTitle`: the first prompt of a session is titled once the turn shows its first output. The title
     // model is the maintainer's, whoever answers the turn.
-    port.schedule_title(header, prior, prompt.as_ref());
+    port.schedule_title(header, prior, prompt);
     // `buildUserTurn` (`ask-turn-prepare.mjs:147-246`): the reminders staged on the conversation (a workflow or an
     // orchestration mode switch, moved settings, a changed agent list or working folder, a prepared worktree, a
     // deferred-tool delta, the Goal) and the ones this prompt earns (the current time, a delegated agent's todo start)

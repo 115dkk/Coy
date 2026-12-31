@@ -56,13 +56,17 @@ pub struct ContextChange {
 /// What a rewritten context changes in the header beside the rows: figures measured on the old one count no longer, thinking
 /// that was signed under it is taken out before the next request, and the cache book starts a new generation.
 pub fn header_change(header: &Header, books: &Books, thread: &ThreadId, now: i64) -> HeaderChange {
+    rewrite_header(header, books.rebuilt(thread.as_str(), header.get("cacheTailBook"), now))
+}
+
+pub(super) fn rewrite_header(header: &Header, book: Value) -> HeaderChange {
     let mut change = HeaderChange::default();
     for patch in [invalidate_provider_context_baseline(), invalidate_context_usage_snapshot()] {
         change.set.extend(patch.set);
         change.unset.extend(patch.unset);
     }
     change.unset.retain(|key| header.contains_key(key));
-    change.set.insert("cacheTailBook".into(), books.rebuilt(thread.as_str(), header.get("cacheTailBook"), now));
+    change.set.insert("cacheTailBook".into(), book);
     change.set.insert("thinkingRebindPending".into(), Value::Bool(true));
     // The next request's prefix is another one on purpose.
     change.set.insert("pendingCacheBreakIntent".into(), json!(mixdog_agent::prefix_guard::TRANSCRIPT_REBUILD));
@@ -213,17 +217,22 @@ impl super::SessionHandle {
     }
 }
 
-/// `thread/contextEdit/undo`.
+/// Changes to the model context between turns.
 pub struct ContextEditService(pub Arc<super::SessionDirectory>);
 
 #[async_trait]
 impl DomainService for ContextEditService {
     fn methods(&self) -> &'static [&'static str] {
-        &[UNDO]
+        &[UNDO, "thread/contextClear"]
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
         match req.method.as_str() {
+            "thread/contextClear" => {
+                use mixdog_core_api::ThreadHandle;
+                let params: mixdog_app_protocol::v2::thread::ThreadContextClearParams = decode(&req)?;
+                self.0.open_handle(&params.thread_id, &req.ctx).await?.request(req).await
+            }
             UNDO => {
                 let params: ThreadContextEditUndoParams = decode(&req)?;
                 let answer = self.0.undo_context_edit(&params.thread_id, &params.item_id).await?;

@@ -107,6 +107,7 @@ fn text(row: &Row) -> Option<(String, bool)> {
         }),
         Row::Notice { notice, .. } => whole(format!("! {}", notice.text)),
         Row::ContextCompaction { .. } => whole("= what was said before is summed up from here on".into()),
+        Row::ContextCleared { tokens_before, .. } => whole(format!("= Context cleared ({tokens_before} tokens)")),
         // What is printed cannot be taken back: neither that it goes on nor that it was undone is.
         Row::ContextEdit { edit, .. } if matches!(edit.state, ContextEditState::Running | ContextEditState::Undone) => None,
         Row::ContextEdit { edit, .. } => whole(format!("= {}", edit.line())),

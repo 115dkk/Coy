@@ -638,6 +638,15 @@ crate::client_request_definitions! {
         mutation: op(Thread),
         origins: [Local, Ssh, Relay],
     },
+    /// Start a fresh context in the same conversation.
+    ThreadContextClear => "thread/contextClear" {
+        params: v2::thread::ThreadContextClearParams,
+        result: v2::thread::ThreadContextClearResponse,
+        scope: thread(thread_id),
+        class: C2,
+        mutation: op(Thread),
+        origins: [Local, Ssh, Relay],
+    },
     /// Everything one edit of the head took out of its context goes back into it (ADR 0026).
     ThreadContextEditUndo => "thread/contextEdit/undo" {
         params: v2::thread::ThreadContextEditUndoParams,

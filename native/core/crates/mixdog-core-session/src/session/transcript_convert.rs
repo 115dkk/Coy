@@ -407,6 +407,14 @@ pub(in crate::session) fn item_of(row: Row, ctx: &Ctx<'_>) -> ThreadItem {
         "assistant" => assistant_item(row, ctx),
         "tool" => tool_item(row, ctx),
         "reasoning" => reasoning_item(row, ctx),
+        "contextCleared" => {
+            let mut row = row;
+            let id = id_of(&mut row);
+            row.shift_remove("kind");
+            let tokens_before = take_as(&mut row, "tokensBefore").unwrap_or_default();
+            let meta = meta_of(&mut row, ctx);
+            ThreadItem::ContextCleared { id: item_id(&id), tokens_before, meta: finish(meta, row) }
+        }
         crate::session::context_edit::ROW if row.contains_key("state") => context_edit_item(row, ctx),
         "turndone" => {
             let end = turn_end_item(&row, ctx);

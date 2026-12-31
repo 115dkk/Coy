@@ -190,6 +190,7 @@
     "thread/archive": ["opId", "threadId"],
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
     "thread/compact/start": ["opId", "threadId"],
+    "thread/contextClear": ["opId", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",

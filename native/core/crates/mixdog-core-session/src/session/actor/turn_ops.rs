@@ -818,6 +818,7 @@ impl SessionActor {
             || self.turn_pending()
             || (self.compacting() && !self.compaction_held())
             || self.pending_retry.is_some()
+            || self.clear_holds > 0
             || self.after_compaction.as_ref().is_some_and(|after| after.waiting.iter().any(|w| matches!(w, super::Waiting::Retry(_))))
             || self.queue_holds_work()
             || self.pending_undo_blocking()

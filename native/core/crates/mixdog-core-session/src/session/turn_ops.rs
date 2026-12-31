@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use mixdog_core_api::CoreError;
-use mixdog_core_api::ids::ThreadId;
+use mixdog_core_api::ids::{ItemId, ThreadId};
 use mixdog_rt::CancellationToken;
 use serde_json::Value;
 
@@ -266,6 +266,17 @@ pub struct OffloadCopies {
 /// owns the turn guard and the Goal reminder the compaction re-marks.
 #[async_trait]
 pub trait ManualCompaction: Send + Sync {
+    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation.
+    async fn before_clear(&self, _thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<u64, CoreError> {
+        Ok(rows.iter().map(|(_, row)| mixdog_js::token_estimate::estimate_tokens(&row.to_string())).sum())
+    }
+
+    /// Forget the old context only once its replacement has landed.
+    fn context_cleared(&self, thread: &ThreadId) {
+        self.drop_idle_prep(thread);
+        self.invalidate_context_status(thread);
+    }
+
     /// `mgr.compactSessionMessages(id, { requireReduction, onStageChange })`: the PreCompact hook
     /// (`trigger`) runs once the manager's savings gate passes, best-effort. `None` is Node's
     /// `null` (no session, or nothing to report); a `skipped` result is returned as is.

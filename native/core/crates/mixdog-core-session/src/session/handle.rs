@@ -1599,6 +1599,17 @@ impl SessionHandle {
             "thread/resume" => self.dispatch_resume(req),
             "thread/read" => self.dispatch_read(req),
             "thread/clear" => self.dispatch_clear(req),
+            "thread/contextClear" => Box::pin(async move {
+                // A retry after reopening must not clear the messages that came after the first receipt.
+                if let Some(op) = req.op.clone() {
+                    let (store, thread, key) = (self.deps.store.clone(), self.id.clone(), op.as_str().to_owned());
+                    let stored = on_lane_wait(self.deps.lanes.io, &req.ctx.cancel, move |lane| store.thread_op(lane, &thread, &key)).await??;
+                    if let Some(stored) = stored {
+                        return stored_receipt(stored, &req, op);
+                    }
+                }
+                self.to_actor(req).await
+            }),
             "thread/rewind" => self.dispatch_rewind(req),
             "thread/undo/preview" => self.dispatch_undo_preview(req),
             "thread/undo" => self.dispatch_undo_execute(req),

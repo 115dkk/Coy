@@ -38,7 +38,7 @@ pub fn shape(row: &Row) -> Shape {
         Row::AgentMessage { .. } => Shape::Agent,
         Row::Reasoning { .. } => Shape::Reasoning,
         Row::ToolCall { .. } => Shape::Tool,
-        Row::ContextCompaction { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
+        Row::ContextCompaction { .. } | Row::ContextCleared { .. } | Row::ContextEdit { .. } | Row::StatusRow { change: Some(_), .. } => Shape::Divider,
         Row::Notice { notice, .. } if notices::is_route_change(notice) => Shape::Divider,
         Row::Notice { .. } => Shape::Notice,
         Row::TurnEnd { .. } => Shape::TurnEnd,
@@ -174,6 +174,7 @@ pub fn file_and_folder(path: &str) -> (&str, &str) {
 pub fn divider_text(strings: &Strings, row: &Row) -> String {
     let (meta, status) = match row {
         Row::ContextCompaction { meta, status, .. } => (meta, status),
+        Row::ContextCleared { .. } => return strings.t("Context cleared").into_owned(),
         Row::StatusRow { change: Some(change), .. } => return change_text(strings, change),
         Row::Notice { notice, .. } => return notices::text(strings, notice),
         Row::ContextEdit { edit, .. } => return edit_text(strings, edit),

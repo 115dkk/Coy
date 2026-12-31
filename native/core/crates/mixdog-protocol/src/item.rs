@@ -934,6 +934,15 @@ pub enum ThreadItem {
         #[serde(default)]
         meta: ItemMeta,
     },
+    /// Everything above this line remains in the transcript, but not in the model context.
+    #[serde(rename_all = "camelCase")]
+    ContextCleared {
+        id: ItemId,
+        #[cfg_attr(feature = "codegen", ts(type = "number"))]
+        tokens_before: u64,
+        #[serde(default)]
+        meta: ItemMeta,
+    },
     /// The head's edit of its own context before a turn whose prompt cache was gone. Only what the model is sent changed.
     #[serde(rename_all = "camelCase")]
     ContextEdit {
@@ -1158,6 +1167,7 @@ impl ThreadItem {
             | Self::AgentMessage { id, .. }
             | Self::Reasoning { id, .. }
             | Self::ContextCompaction { id, .. }
+            | Self::ContextCleared { id, .. }
             | Self::ContextEdit { id, .. }
             | Self::SubAgentActivity { id, .. }
             | Self::ToolCall { id, .. }

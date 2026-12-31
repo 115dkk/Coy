@@ -20,12 +20,18 @@ impl SessionActor {
     /// The context restarts at the change's rows and the person's row says so, in one unit: a save that fails leaves neither.
     /// `durable` runs once all of it is on disk.
     pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect) {
+        self.write_context_change(turn, change, durable, None);
+    }
+
+    fn write_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect, clear: Option<(OpRef, Option<String>)>) {
         let ContextChange { replacement, row, first } = change;
         let id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
-        self.transcript_rewritten = true;
+        self.transcript_rewritten |= clear.is_none();
         // Debounced usage lands before the reset of the figures it would restore.
         self.save_usage();
-        self.deps.side.forget(&self.id, SideEnd::Transcript);
+        if clear.is_none() {
+            self.deps.side.forget(&self.id, SideEnd::Transcript);
+        }
         self.outbox.begin_unit(false);
         for reset in [self.provider_state_change(None), self.agent_session_reset()].into_iter().flatten() {
             self.accept_record(reset, Class::Normal, Display::None, Vec::new(), Vec::new());
@@ -42,11 +48,30 @@ impl SessionActor {
         });
         self.accept_record(context, Class::Normal, Display::None, Vec::new(), Vec::new());
         let now = self.deps.clock.now_ms();
-        let mut header = header_change(&self.projected.header, &self.deps.cache_tail, &self.id, now);
+        let mut header = if let Some((_, goal)) = &clear {
+            let book = self.deps.cache_tail.planned_rebuild(self.id.as_str(), self.projected.header.get("cacheTailBook"), now);
+            let mut change = super::super::context_edit::rewrite_header(&self.projected.header, book);
+            self.clear_header(&mut change, &id, now);
+            if let Some(goal) = goal {
+                change.set.insert("contextClearedGoal".into(), json!(goal));
+            }
+            if let Some(queued) = self.deps.quota.goals.entry(self.id.as_str()) {
+                change.set.insert("contextClearedQuota".into(), json!(queued.generation));
+            }
+            change
+        } else {
+            header_change(&self.projected.header, &self.deps.cache_tail, &self.id, now)
+        };
         if !first {
             header.set.insert(PUT_BACK_AT.into(), Value::from(now));
         }
-        self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(header) }), Class::Normal, Display::None, Vec::new(), Vec::new());
+        self.accept_record(
+            Record::Meta(MetaRecord { op: clear.map(|(op, _)| op), change: Slot::Inline(header) }),
+            Class::Normal,
+            Display::None,
+            Vec::new(),
+            Vec::new(),
+        );
         self.accept_edit_row(turn, &id, row, first, vec![durable]);
         self.outbox.end_unit();
     }
@@ -117,5 +142,177 @@ impl SessionActor {
             let _ = jobs.send(JobDone::ContextStatus(pass, status));
             let _ = tx.send(Ok(true));
         });
+    }
+}
+
+pub(in crate::session) struct ClearRows {
+    req: CoreRequest,
+    tx: Waiter,
+    seen: (u64, u64),
+    estimate: Result<Option<(u64, Option<String>)>, CoreError>,
+}
+
+fn busy() -> CoreError {
+    coded("context-edit", "CONTEXT_BUSY", "The conversation is at work. Clear its context once the turn and the queue have finished.")
+}
+
+impl SessionActor {
+    fn can_clear_context(&self) -> Result<(), CoreError> {
+        let header = &self.projected.header;
+        if self.compaction_refused()
+            || self.deleting
+            || self.tombstoned
+            || Self::header_terminal_for_wake(header)
+            || self.deps.archive.resolve(self.id.as_str(), header.get("archivedAt")).archived()
+        {
+            return Err(mixdog_core_base::support::failed("context-edit", "The conversation is closed or archived."));
+        }
+        if self.compaction_blocked()
+            || self.compactions > 0
+            || self.compaction_held()
+            || self.idle_clearing
+            || self.turn_busy()
+            || self.manual_compact_due
+            || self.compact_scheduled
+            || self.pending_retry.is_some()
+            || self.reserved_successor().is_some()
+            || self.clear_holds > 0
+            || self.move_held()
+            || !self.projected.queue.is_empty()
+        {
+            return Err(busy());
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_context(&mut self, req: CoreRequest, tx: Waiter) {
+        if let Err(error) = self.can_clear_context() {
+            return self.fail_op(&req, tx, error);
+        }
+        let (ack, landed) = oneshot::channel();
+        self.when_writes_landed(ack);
+        let context = ModelContext {
+            store: self.deps.store.clone(),
+            sensitive: self.deps.sensitive.clone(),
+            lanes: self.deps.lanes,
+            thread: self.id.clone(),
+            input: ItemId::from(String::new()),
+        };
+        let seen = (self.runs_begun, self.context_moves);
+        let (jobs, deps, thread) = (self.jobs_tx.clone(), self.deps.clone(), self.id.clone());
+        tokio::spawn(async move {
+            let estimate = async {
+                if !matches!(landed.await, Ok(Ok(()))) {
+                    return Err(mixdog_core_base::support::failed("context-edit", "The previous messages could not be saved."));
+                }
+                let rows = context.read().await?;
+                if rows.iter().all(|(_, row)| row.get("role").and_then(Value::as_str) == Some("system")) {
+                    return Ok(None);
+                }
+                let tokens = deps.compaction.before_clear(&thread, &rows).await?;
+                let goal = deps.goals.stored_goal(&thread).await.map_err(|error| super::super::goal_lane::failure(&error))?;
+                Ok(Some((tokens, goal.and_then(|goal| goal.get("id").and_then(Value::as_str).map(str::to_owned)))))
+            }
+            .await;
+            let _ = jobs.send(JobDone::ClearContextRows(Box::new(ClearRows { req, tx, seen, estimate })));
+        });
+    }
+
+    pub(super) fn clear_context_rows(&mut self, done: ClearRows) {
+        use mixdog_app_protocol::v2::thread::ThreadContextClearResponse;
+        let ClearRows { req, tx, seen, estimate } = done;
+        if let Err(error) = self.can_clear_context() {
+            return self.fail_op(&req, tx, error);
+        }
+        if (self.runs_begun, self.context_moves) != seen {
+            return self.fail_op(&req, tx, busy());
+        }
+        let before = match estimate {
+            Ok(before) => before,
+            Err(error) => return self.fail_op(&req, tx, error),
+        };
+        let answer =
+            json!(ThreadContextClearResponse { cleared: before.is_some(), tokens_before: before.as_ref().map_or(0, |(tokens, _)| *tokens), tokens_after: 0 });
+        let Some((before, goal)) = before else {
+            return self.replied(req.op, tx, Ok(answer));
+        };
+        let op = match self.op_ref(&req, Some(&answer)) {
+            Ok(Some(op)) => op,
+            Ok(None) => return self.fail_op(&req, tx, invalid("opId", "an operation id")),
+            Err(error) => return self.fail_op(&req, tx, error),
+        };
+        let row = json!({"kind":"contextCleared", "id":new_id(), "tokensBefore":before, "at":self.deps.clock.now_ms()});
+        let change = ContextChange { replacement: Vec::new(), row, first: true };
+        let (ack, durable) = oneshot::channel();
+        self.clear_holds += 1;
+        let hold = ClearHold::new(self.jobs_tx.clone());
+        self.disarm_idle_prep();
+        self.write_context_change(None, change, Effect::AfterPublish(ack), Some((op, goal)));
+        // The goal has its own store. Order its reset before any later goal command and keep turns behind the save.
+        let (deps, thread) = (self.deps.clone(), self.id.clone());
+        self.goal_call(Box::pin(async move {
+            let result = async {
+                durable.await.map_err(|_| CoreError::Internal { incident_id: "context-clear-commit".into() })??;
+                if deps.cache_tail.loaded(thread.as_str()) {
+                    deps.cache_tail.rebuilt(thread.as_str(), None, deps.clock.now_ms());
+                }
+                deps.side.forget(&thread, SideEnd::Transcript);
+                deps.compaction.context_cleared(&thread);
+                if let Err(error) = deps.goals.goal_control(&thread, json!({"action":"clear"})).await {
+                    tracing::warn!(%thread, "the cleared goal will be retired on reopening: {error:?}");
+                }
+                Ok(answer)
+            }
+            .await;
+            JobDone::ContextCleared { op: req.op, tx, answer: result, hold }
+        }));
+    }
+
+    /// The journal names the exact records to retire. A later goal or quota wait belongs to the new conversation.
+    pub(super) fn recover_context_clear(&mut self) {
+        let header = &self.projected.header;
+        let quota = header.get("contextClearedQuota").and_then(Value::as_u64);
+        let goal = header.get("contextClearedGoal").and_then(Value::as_str).map(str::to_owned);
+        if quota.is_some() && quota == self.deps.quota.goals.entry_generation(self.id.as_str()) {
+            self.supersede_quota_resume();
+        }
+        if let Some(goal) = goal {
+            let (goals, thread) = (self.deps.goals.clone(), self.id.clone());
+            self.goal_call(Box::pin(async move {
+                if let Ok(Some(current)) = goals.stored_goal(&thread).await
+                    && current.get("id").and_then(Value::as_str) == Some(&goal)
+                    && let Err(error) = goals.goal_control(&thread, json!({"action":"clear"})).await
+                {
+                    tracing::warn!(%thread, "the cleared goal could not be retired: {error:?}");
+                }
+                JobDone::GoalSeen(None)
+            }));
+        }
+    }
+
+    fn clear_header(&self, change: &mut HeaderChange, id: &str, now: i64) {
+        let header = &self.projected.header;
+        let env = self.deps.route_change.environment_reset(header);
+        change.set.extend(env.set);
+        change.unset.extend(env.unset);
+        change.patch.extend(env.patch);
+        for key in ["todo", super::super::skill_grants::USER_INVOKED_KEY, super::super::owner_opens::VISUAL_OPENS_KEY, PUT_BACK_AT] {
+            if header.contains_key(key) {
+                change.unset.push(key.into());
+            }
+        }
+        super::super::session_title::context_cleared(header, change, id);
+        let mut compaction = header.get("compaction").and_then(Value::as_object).cloned().unwrap_or_default();
+        // The permission lifetime must change even for two clears in the same clock tick.
+        let mark = compaction.get("lastClearAt").and_then(Value::as_i64).map_or(now, |old| now.max(old.saturating_add(1)));
+        compaction.insert("lastStage".into(), json!("auto_clear"));
+        compaction.insert("lastCheckedAt".into(), json!(now));
+        compaction.insert("lastClearAt".into(), json!(mark));
+        compaction.insert("lastClearCompactError".into(), Value::Null);
+        change.set.insert("compaction".into(), Value::Object(compaction));
+        change.set.insert("transcriptEpoch".into(), json!(id));
+        change.set.insert("promptFoldPending".into(), json!(true));
+        change.set.insert("compactionFoldPending".into(), json!(true));
+        change.unset.retain(|key| !change.set.contains_key(key));
     }
 }

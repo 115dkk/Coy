@@ -194,6 +194,7 @@ const ACTION_ROUTE = 'packages/protocol-client/src/actions';
 const OVERRIDE_ARGS = {
   // today's positional arguments of the actions whose method or params are not the verbatim form
   clear: [],
+  contextClear: [],
   compact: [{ mode: 'manual' }],
   rewindToItem: ['item-1', { restoreFiles: false }],
   previewUndo: ['1'],

@@ -305,6 +305,10 @@ impl SessionActor {
             let error = CoreError::WindowFull { thread_id: self.id.clone() };
             return fail(error, tx, &mut self.ops);
         }
+        if req.method.as_str() == "thread/contextClear" {
+            self.clear_context(req, tx);
+            return Ok(());
+        }
         // `afterCompaction`: a clear, rewind or compaction waits for the scheduled compaction. A turn
         // is admitted at once (`submitToSession` answers `true`) and queued; its ask waits on the gate.
         if let Some(after) = &mut self.after_compaction

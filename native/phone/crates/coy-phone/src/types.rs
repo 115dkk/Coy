@@ -454,6 +454,14 @@ pub struct NotCompacted {
     pub why: Option<String>,
 }
 
+/// Whether the context changed, and its size on either side of the clear.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ContextClear {
+    pub cleared: bool,
+    pub tokens_before: u64,
+    pub tokens_after: u64,
+}
+
 /// Time is counted on the phone. All moments are milliseconds since the Unix epoch.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CacheView {

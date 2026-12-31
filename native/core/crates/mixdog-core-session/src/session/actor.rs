@@ -1714,6 +1714,13 @@ pub(in crate::session) enum JobDone {
     ScheduledCompactionEnded,
     /// The context a change made between turns is committed to.
     ContextChangeRows(Box<context_change::ChangeRows>),
+    ClearContextRows(Box<context_change::ClearRows>),
+    ContextCleared {
+        hold: ClearHold,
+        op: Option<OpId>,
+        tx: Waiter,
+        answer: Result<Value, CoreError>,
+    },
     /// The idle auto-clear's check of the thread's context meter answered: whether the turn waiting to start is to be
     /// preceded by a compaction.
     IdleClearChecked(bool),
@@ -3853,6 +3860,17 @@ impl SessionActor {
                 }
             }
             JobDone::ContextChangeRows(done) => self.context_change_rows(*done),
+            JobDone::ClearContextRows(done) => self.clear_context_rows(*done),
+            JobDone::ContextCleared { op, tx, answer, hold } => {
+                if answer.is_ok() {
+                    self.supersede_quota_resume();
+                    self.goal_waiting = false;
+                    self.goal_changed(None);
+                    self.read_context_display();
+                }
+                drop(hold);
+                self.replied(op, tx, answer);
+            }
             JobDone::IdleClearChecked(due) => self.idle_clear_checked(due),
             JobDone::IdleClearEnded(skipped) => self.idle_clear_ended(skipped),
             JobDone::IdlePrepDue(generation) => self.idle_prep_due(generation),

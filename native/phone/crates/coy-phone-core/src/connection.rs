@@ -162,6 +162,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "storage/previewStorageClean",
     "thread/backgroundTerminals/output",
     "thread/compact/start",
+    "thread/contextClear",
     "thread/delete",
     "thread/fork",
     "thread/goal/control",
@@ -366,6 +367,15 @@ struct Sent {
     back: bool,
 }
 
+/// The core's answer even when there was nothing to clear.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextClear {
+    pub cleared: bool,
+    pub tokens_before: u64,
+    pub tokens_after: u64,
+}
+
 /// A project of the core, to start a task in.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Project {
@@ -534,6 +544,12 @@ impl Connection {
     pub async fn compact(&self, session: &str) -> Result<Option<NotCompacted>, PhoneError> {
         let answer = self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
         Ok(NotCompacted::read(&answer))
+    }
+
+    /// Clears the context without removing messages. Unlike compaction this is refused with `CONTEXT_BUSY` while work runs.
+    pub async fn clear_context(&self, session: &str) -> Result<ContextClear, PhoneError> {
+        let client = self.inner.client().await?;
+        Ok(client.call_typed("thread/contextClear", &json!({ "threadId": session }), CallOptions::default()).await?)
     }
 
     /// Names a conversation. A blank name changes nothing.

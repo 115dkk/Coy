@@ -268,6 +268,7 @@ const CAPABILITIES: &[(&str, &str, &[&str])] = &[
     ("thread/backgroundTerminals/release", "releaseShellJob", &["taskId"]),
     ("thread/cancelSide", "cancelSide", &[]),
     ("thread/clear", "clear", &[]),
+    ("thread/contextClear", "contextClear", &[]),
     ("thread/clearSessionChangeHistory", "clearSessionChangeHistory", &[]),
     ("thread/compact/start", "compact", &[]),
     ("thread/contextStatus", "contextStatus", &[]),

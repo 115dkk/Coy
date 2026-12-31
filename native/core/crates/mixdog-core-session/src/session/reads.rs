@@ -1400,6 +1400,10 @@ pub fn transcript_row(item: &ThreadItem) -> Value {
             row.insert("kind".into(), json!("statusdone"));
             row.insert("status".into(), json!("compacted"));
         }
+        ThreadItem::ContextCleared { tokens_before, .. } => {
+            row.insert("kind".into(), json!("contextCleared"));
+            row.insert("tokensBefore".into(), json!(tokens_before));
+        }
         ThreadItem::ContextEdit { state, tokens_before, tokens_after, .. } => {
             row.insert("status".into(), json!(state));
             row.insert("tokensBefore".into(), json!(tokens_before));

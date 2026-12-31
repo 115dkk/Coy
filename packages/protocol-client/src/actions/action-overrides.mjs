@@ -7,6 +7,7 @@ const object = (value) => (value && typeof value === 'object' && !Array.isArray(
 
 export const ACTION_OVERRIDES = Object.freeze({
   clear: (_args, { threadId }) => ({ method: 'thread/clear', params: { threadId } }),
+  contextClear: (_args, { threadId }) => ({ method: 'thread/contextClear', params: { threadId } }),
   compact: ([options], { threadId }) => ({
     method: 'thread/compact/start',
     params: withDefined({ threadId, options }),
@@ -104,6 +105,7 @@ export const ACTION_OVERRIDES = Object.freeze({
  */
 export const OVERRIDE_THREAD_SOURCE = Object.freeze({
   clear: 'session',
+  contextClear: 'session',
   compact: 'session',
   rewindToItem: 'session',
   previewUndo: 'session',
