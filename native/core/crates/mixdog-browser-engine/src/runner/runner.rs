@@ -610,10 +610,18 @@ impl Inner {
         let open = match action {
             Action::Open if command["own"] == true => {
                 if !self.agent_pages.load(Ordering::Relaxed) || !tab.is_empty() {
-                    return Err(RunError::Failed("Use own:true only for a new tab in the person's browser.".into()));
+                    return Err(RunError::Failed("Use own:true only for the person's own browser, without a tab.".into()));
                 }
-                let url = command["url"].as_str().ok_or_else(|| RunError::Failed("open with own:true needs a URL.".into()))?;
-                Some(BrowserOpenSpec { own: Some(true), url: Some(url.into()), reveal: false })
+                let check = approval::approval_command(thread, &command, "");
+                crate::approval::classify::plan(&self.ports.approval_policy, &check)?;
+                let url = if command["url"].is_null() {
+                    None
+                } else {
+                    // Only navigate can reload. A supplied address must never become a request for the front tab.
+                    command["reload"] = Value::Bool(false);
+                    navigation::opening_url(&command, &self.ports.urls, wall_clock_ms()).map_err(RunError::Failed)?
+                };
+                Some(BrowserOpenSpec { own: Some(true), url, reveal: false })
             }
             Action::Open => Some(BrowserOpenSpec { own: None, url: None, reveal: !background }),
             Action::Navigate => {
@@ -627,9 +635,13 @@ impl Inner {
             _ => None,
         };
         let opening_url = open.as_ref().and_then(|spec| spec.url.clone());
+        let own = open.as_ref().is_some_and(|spec| spec.own == Some(true));
+        // The person may be asked first, and their browser may have to start. Both have limits of their own, or none.
+        let waiting = own.then(|| ctx.user_wait.begin());
         let (descriptor, placement, _lease) = self.resolve_page(session, open, background_asked, &tab, &ctx.cancel).await?;
+        drop(waiting);
         let app_window = descriptor.opened == Some(true);
-        let allowed = app_window && (action == Action::Open && command["own"] == true || action == Action::Navigate && opening_url.is_some());
+        let allowed = own || app_window && action == Action::Navigate && opening_url.is_some();
         if descriptor.outside == Some(true) && !allowed && !shared::supported(action, &command) {
             return Err(RunError::Failed(OUTSIDE_TAB.into()));
         }
@@ -667,8 +679,9 @@ impl Inner {
             shared: descriptor.shared == Some(true),
             opened_url: opening_url.is_some() && descriptor.created,
         };
-        if app_window && action == Action::Open {
-            return Ok(ToolReply::text(format!("Opened tab {page_id} in the person's browser.")));
+        if own {
+            let what = if app_window { "Opened tab" } else { "The person shares the tab in front. It is tab" };
+            return Ok(ToolReply::text(format!("{what} {page_id} in the person's browser.")));
         }
         let _action = if page.shared && !observation { Some(shared::action(&page).await?) } else { None };
         let hints = SignInHints::of(&command);

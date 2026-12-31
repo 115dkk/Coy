@@ -1024,6 +1024,28 @@ fn starting_context_is_a_read_for_the_same_clients_as_context_status() {
     assert!(decode(json!({"threadId":"other"})).is_err());
 }
 
+#[test]
+fn standing_grants_are_read_and_revoked_on_every_client() {
+    use mixdog_app_protocol::common::{OpDomain, OpScope, Origin, RequestClass};
+    let decode = |method: &str, params| {
+        ClientRequest::from_jsonrpc(JsonRpcRequest { id: RequestId::Integer(1), method: method.into(), params, trace: None, lone_surrogates: Vec::new() })
+    };
+    let origins = [Origin::Local, Origin::Ssh, Origin::Relay];
+    for params in [None, Some(json!({}))] {
+        let read = decode("approvals/listGrants", params).unwrap();
+        assert_eq!(read.spec().origins, origins);
+        assert_eq!(read.spec().class, RequestClass::C1);
+        assert!(read.op().is_none());
+    }
+    let revoke = |params| decode("approvals/revokeGrant", Some(params));
+    assert!(revoke(json!({"id":"grant_a"})).is_err());
+    assert!(revoke(json!({"opId":"remove"})).is_err());
+    let write = revoke(json!({"opId":"remove", "id":"grant_a"})).unwrap();
+    assert_eq!(write.spec().origins, origins);
+    assert_eq!(write.spec().class, RequestClass::C2);
+    assert_eq!(write.op().unwrap().0, OpScope::Domain(OpDomain::Agent));
+}
+
 /// `commandRules/check` answers the Settings page, a phone's too (ADR 0042), and it changes nothing.
 #[test]
 fn command_rules_are_checked_with_the_unsaved_section() {
@@ -1416,5 +1438,29 @@ fn output_style_text_is_available_to_every_instruction_client() {
         })
         .unwrap();
         assert_eq!(request.op().is_some(), params.get("opId").is_some());
+    }
+}
+
+#[test]
+fn a_paired_phone_can_allow_rules_and_make_a_folder_with_an_op_id() {
+    use mixdog_app_protocol::common::{OpDomain, OpScope, Origin};
+    for (method, mut params, scope) in [
+        ("commandRules/allow", json!({"rules":["git status"]}), OpScope::Domain(OpDomain::Config)),
+        ("projectFs/makeFolder", json!({"parent":"/work", "name":"new"}), OpScope::Domain(OpDomain::ProjectFs)),
+    ] {
+        let decode = |params| {
+            ClientRequest::from_jsonrpc(JsonRpcRequest {
+                id: RequestId::Integer(1),
+                method: method.into(),
+                params: Some(params),
+                trace: None,
+                lone_surrogates: Vec::new(),
+            })
+        };
+        assert!(decode(params.clone()).is_err());
+        params["opId"] = json!("make");
+        let request = decode(params).unwrap();
+        assert_eq!(request.spec().origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+        assert_eq!(request.op().unwrap().0, scope);
     }
 }

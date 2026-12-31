@@ -86,6 +86,10 @@ pub enum Answer {
     Allow,
     /// It runs, and its like is not asked about again, for as long as the request offers.
     AllowAlways,
+    /// The rules of [`crate::Connection::rules_for`] go on the computer's list of allowed commands, and it runs.
+    AllowBy {
+        rules: Vec<String>,
+    },
     /// It does not run; the agent is told, with the reason when there is one.
     Deny {
         reason: Option<String>,
@@ -110,6 +114,7 @@ impl fmt::Debug for Answer {
         f.write_str(match self {
             Self::Allow => "Allow",
             Self::AllowAlways => "AllowAlways",
+            Self::AllowBy { .. } => "AllowBy(…)",
             Self::Deny { .. } => "Deny(…)",
             Self::Answers(_) => "Answers(…)",
             Self::Reply(_) => "Reply(…)",
@@ -258,7 +263,7 @@ impl Answer {
             scope: None,
         };
         Ok(match (self, asked) {
-            (Self::Allow, RequestKind::Tool { .. }) => decision(true),
+            (Self::Allow | Self::AllowBy { .. }, RequestKind::Tool { .. }) => decision(true),
             (Self::AllowAlways, RequestKind::Tool { lasting: Some(lasting), .. }) => ToolApprovalDecision { remember: Some(*lasting), ..decision(true) },
             (Self::Deny { reason }, RequestKind::Tool { .. } | RequestKind::AtTheCore { .. }) => {
                 ToolApprovalDecision { reason: reason.clone(), ..decision(false) }

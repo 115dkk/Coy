@@ -2115,7 +2115,7 @@ mod tests {
     }
 
     /// An interactive coding Lead's shell call is judged as it was before `gh` writes were classified, whatever the command:
-    /// a hook's ask on it offers this conversation and every agent, and the remembered `tool:shell` answers the next one, a
+    /// a hook's ask on it offers this conversation, and the remembered `tool:shell` answers the next one, a
     /// merge included. The classification exists only where a bot acts or a run owns the session.
     #[tokio::test]
     async fn a_coding_leads_gh_write_is_judged_as_any_shell_command() {
@@ -2129,14 +2129,14 @@ mod tests {
         let h = Harness::new(Tools::default().with_bot("shell", &[ActionKind::Delete]));
         let hook: Arc<dyn PreToolHook> =
             Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, reason: Some("shell needs a look".into()), ..HookDecision::default() }))));
-        h.answer(decided(true, Some(ApprovalRemember::Always)));
+        h.answer(decided(true, Some(ApprovalRemember::Session)));
         let policy = h.policy(Some(hook));
         h.run(&policy, &lead, "shell", merge.clone()).await.expect("first");
         h.run(&policy, &lead, "shell", json!({"command": "gh repo delete o/r --yes"})).await.expect("remembered");
         let asks = h.asks();
         assert_eq!(asks.len(), 1, "the remembered tool:shell answers the second");
         assert_eq!(asks[0].payload["grantAction"], "tool:shell");
-        assert_eq!(asks[0].remember, [ApprovalRemember::Session, ApprovalRemember::Always]);
+        assert_eq!(asks[0].remember, [ApprovalRemember::Session]);
         assert_eq!(asks[0].action_kind, None, "the card carries no category");
     }
 
@@ -2147,7 +2147,7 @@ mod tests {
         let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
         let hook: Arc<dyn PreToolHook> =
             Arc::new(FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, reason: Some("shell needs a look".into()), ..HookDecision::default() }))));
-        h.answer(decided(true, Some(ApprovalRemember::Always)));
+        h.answer(decided(true, Some(ApprovalRemember::Session)));
         let policy = h.policy(Some(hook));
         h.run(&policy, &lead, "shell", json!({"command": "ls"})).await.expect("first");
         h.run(&policy, &lead, "shell", json!({"command": "pwd"})).await.expect("second");
@@ -2155,7 +2155,52 @@ mod tests {
         assert_eq!(asks.len(), 1);
         assert_eq!(asks[0].reason.as_deref(), Some("shell needs a look"));
         assert_eq!(asks[0].payload["grantAction"], "tool:shell");
-        assert_eq!(asks[0].remember, [ApprovalRemember::Session, ApprovalRemember::Always]);
+        assert_eq!(asks[0].remember, [ApprovalRemember::Session]);
+    }
+
+    #[tokio::test]
+    async fn revoking_always_brings_back_the_very_next_hook_card_in_the_same_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = mixdog_rt::testing::tokens();
+        let store = crate::policy::FileGrantStore::new(dir.path(), tokens.interactive_io, tokens.durability_io);
+        let h = Harness::new(Tools::default().with("write", None));
+        let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
+        let hook = FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, ..HookDecision::default() })));
+        let policy = ToolPolicy::new(store.clone(), h.connectors.clone()).with_hook(Arc::new(hook));
+        let run = async || h.run(&policy, &lead, "write", json!({"path":"a.md"})).await.unwrap();
+        h.answer(decided(true, Some(ApprovalRemember::Always)));
+        run().await;
+        let rows = store.list_grants(None).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].agent_id, "*");
+        assert_eq!(rows[0].action.render(), "tool:write");
+        run().await;
+        assert_eq!(h.asks().len(), 1);
+        assert!(store.revoke_grant(&rows[0].id).await.unwrap());
+        h.answer(decided(true, Some(ApprovalRemember::Session)));
+        run().await;
+        assert_eq!(h.asks().len(), 2);
+        assert!(store.list_grants(None).await.unwrap().is_empty());
+    }
+
+    /// "Always" for the shell would answer for every command in every conversation. No card offers it, and an answer that says it all the
+    /// same, as an older phone may, stores nothing. What was stored before goes on answering until the person takes it back.
+    #[tokio::test]
+    async fn the_shell_is_never_allowed_for_good_from_a_card() {
+        let h = Harness::new(Tools::default().with("shell", None));
+        let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
+        let hook = FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, ..HookDecision::default() })));
+        let policy = h.policy(Some(Arc::new(hook)));
+        for asked in 1..=2 {
+            h.answer(decided(true, Some(ApprovalRemember::Always)));
+            h.run(&policy, &lead, "shell", json!({"command": "ls"})).await.expect("allowed this once");
+            assert_eq!(h.asks().len(), asked);
+        }
+        let shell = GrantKey::tool("shell").expect("key");
+        assert_eq!(h.store.mode_for("lead", &shell, true).await, Ok(PermissionMode::Ask));
+        assert!(h.store.grant("lead", &shell, ApprovalRemember::Always, "").await.unwrap());
+        h.run(&policy, &lead, "shell", json!({"command": "ls"})).await.expect("allowed before");
+        assert_eq!(h.asks().len(), 2);
     }
 
     #[tokio::test]

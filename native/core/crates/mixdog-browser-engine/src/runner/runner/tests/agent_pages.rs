@@ -431,6 +431,35 @@ async fn outside_tabs_run_the_supported_gestures_and_a_sequence() {
 }
 
 #[tokio::test]
+async fn own_open_checks_the_action_before_asking_for_a_site_or_tab() {
+    for input in [json!({"own":true}), json!({"own":true,"url":"https://a.test/"})] {
+        let host = Arc::new(FakeHost::scripted(vec![]));
+        let engine = engine_with(&host, None, ActionPolicy::from_env(None, Some("open"), None, is_action));
+        engine.use_agent_pages();
+        let error = run(&engine, "open", input).await.unwrap_err();
+        assert!(error.message_for_model.contains("Browser Use action is denied by policy"), "{error:?}");
+        assert!(host.calls().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn own_open_checks_the_url_before_asking_for_a_site() {
+    let host = Arc::new(FakeHost::scripted(vec![]));
+    let mut engine = engine(&host, None);
+    Arc::get_mut(&mut engine.inner).unwrap().ports.urls.allowed_domains = vec!["a.test".into()];
+    engine.use_agent_pages();
+    for (url, reason) in [
+        ("https://b.test/", "navigation to b.test is blocked by the Browser Use domain policy"),
+        ("https://metadata.google.internal/", "navigation to cloud metadata endpoints is blocked"),
+        ("https://me:secret@a.test/", "URLs containing embedded credentials are not allowed"),
+    ] {
+        let error = run(&engine, "open", json!({"own":true,"url":url,"reload":true})).await.unwrap_err();
+        assert!(error.message_for_model.contains(reason), "{error:?}");
+        assert!(host.calls().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn own_open_reports_the_allowed_sites_and_does_not_try_an_agent_tab() {
     let sites = "Sites that you may open in the person's own browser with own:true: https://a.test (Chrome)";
     let host = Arc::new(FakeHost::scripted(vec![
@@ -442,4 +471,45 @@ async fn own_open_reports_the_allowed_sites_and_does_not_try_an_agent_tab() {
     assert!(run(&engine, "list_tabs", json!({})).await.unwrap().text.ends_with(sites));
     let error = run(&engine, "open", json!({"own":true,"url":"https://b.test"})).await.unwrap_err();
     assert!(error.message_for_model.contains(sites), "{}", error.message_for_model);
+}
+
+/// The person takes their time over the question, and then their browser has to start.
+struct Unhurried(Arc<DynamicHost>);
+
+#[async_trait]
+impl crate::port::HostWire for Unhurried {
+    async fn call(&self, method: &'static str, params: Value, cancel: &CancellationToken) -> Result<Value, HostCallError> {
+        if method == "host/browser/pages/resolve" {
+            mixdog_rt::time::sleep(crate::limits::COMMAND_TIMEOUT * 5).await;
+        }
+        self.0.call(method, params, cancel).await
+    }
+
+    fn notify(&self, method: &'static str, params: Value) -> Result<(), HostCallError> {
+        self.0.notify(method, params)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_open_waits_for_the_person_and_takes_a_page_or_the_tab_in_front() {
+    for (input, opened, words) in [
+        (json!({"own":true,"url":"https://a.test"}), true, "Opened tab p1 in the person's browser."),
+        (json!({"own":true}), false, "The person shares the tab in front. It is tab p1 in the person's browser."),
+    ] {
+        let host = DynamicHost::new(move |method, _| {
+            assert_eq!(method, "host/browser/pages/resolve");
+            let mut row = page_row("p1", "p1");
+            (row["shared"], row["outside"], row["opened"]) = (json!(true), json!(true), json!(opened));
+            Ok(json!({"page":row,"leaseId":"lease-1"}))
+        });
+        let engine = engine_for_host(Arc::new(Unhurried(host.clone())));
+        engine.use_agent_pages();
+        assert_eq!(run(&engine, "open", input.clone()).await.unwrap().text, words);
+        let asked = host.calls().iter().find(|(method, _)| method == "host/browser/pages/resolve").unwrap().1["open"].clone();
+        let mut expected = json!({"own":true,"reveal":false});
+        if opened {
+            expected["url"] = json!("https://a.test/");
+        }
+        assert_eq!(asked, expected);
+    }
 }

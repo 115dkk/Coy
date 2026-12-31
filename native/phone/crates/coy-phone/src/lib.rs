@@ -41,9 +41,9 @@ pub use types::{
     AmountKind, Answer, Asks, Became, CacheAct, CacheFront, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, CacheWork, Change, ChangeLine,
     ChangedFile, ChangesOf, Choice, Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing,
     FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
-    NoWay, NotCompacted, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider,
-    Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart,
-    TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
+    NoWay, NotCompacted, Older, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile,
+    Provider, Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind,
+    StartPart, TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
 uniffi::setup_scaffolding!();
@@ -387,6 +387,12 @@ impl CoreConnection {
         Ok(run(async move { connection.compact(&session).await }).await?.map(|failed| NotCompacted { why: failed.why }))
     }
 
+    /// Reads messages from before the first row of an open conversation. They come as an update, and its state says how that goes.
+    pub async fn read_older(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.read_older(&session).await }).await
+    }
+
     /// Clears the context without removing messages. A busy conversation refuses with `CONTEXT_BUSY`.
     pub async fn clear_context(&self, session: String) -> Result<ContextClear, PhoneFailure> {
         let connection = self.connection.clone();
@@ -607,6 +613,12 @@ impl CoreConnection {
         })
         .await?
         .into())
+    }
+
+    /// The rules that would let the command of this request run without a question from now on; empty where the computer proposes none.
+    pub async fn rules_for(&self, request: String) -> Result<Vec<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.rules_for(&request).await }).await
     }
 
     /// Answers a request, and returns once the core has taken it. An answer to a command is not repeated after a loss.

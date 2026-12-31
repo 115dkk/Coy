@@ -23,6 +23,9 @@ phone search registered projects only.
 4. **Choosing registers.** The button on the phone makes the folder a project at once, so that files in it can be named before the first task.
 5. **The way through the folders.** The drives lie to the left behind a button. Back leads through the folders that the person came through and leaves
    without a choice at the first. That is not the same as the button for the parent folder, which is one more step of the way.
+6. **A new folder can be made there** (added on 2026-12-31). A task that begins something new has no folder yet. The first line of the list asks for a
+   name, makes one folder in the one that is open and goes into it. The core refuses names that Windows does not take on every system, so that a
+   project can move, and it makes no chain of folders.
 
 This changes ADR 0042, decision 7: a folder needs no dialog at the computer any more. What is added from a folder in the settings can use the same screen
 later.

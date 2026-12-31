@@ -1035,6 +1035,7 @@ fn op_scope(method: &str) -> Option<&'static str> {
         "project/create" | "project/touch" | "project/update" | "project/delete" | "project/ensureDirectory" => "project",
         "projectFs/writeText"
         | "projectFs/writeTextBatch"
+        | "projectFs/makeFolder"
         | "projectFs/create"
         | "projectFs/rename"
         | "projectFs/move"
@@ -1120,6 +1121,7 @@ impl DomainService for WorkspaceService {
             "projectFs/browseDirs",
             "projectFs/places",
             "projectFs/look",
+            "projectFs/makeFolder",
             "projectFs/captureSnapshot",
             "projectFs/localPageUrl",
             "projectFs/grant/describe",
@@ -2003,6 +2005,7 @@ impl WorkspaceService {
             "projectFs/browseDirs" => self.handle_project_fs_browse_dirs(req).await,
             "projectFs/places" => self.handle_places(req).await,
             "projectFs/look" => self.handle_look(req).await,
+            "projectFs/makeFolder" => self.handle_make_folder(req).await,
             "projectFs/previewFile" => self.handle_project_fs_preview_file(req).await,
             "projectFs/previewRange" => self.handle_project_fs_preview_range(req).await,
             "projectFs/readLocal" => self.handle_project_fs_read_local(req).await,

@@ -32,6 +32,12 @@ impl WorkspaceService {
         run_fallible(self.lanes.interactive, &req.ctx.cancel, || Ok(Reply::Value(crate::folders::places()))).await
     }
 
+    pub(super) async fn handle_make_folder(&self, req: &CoreRequest) -> WsResult<Reply> {
+        let parent = s(&req.params, "parent")?.to_owned();
+        let name = s(&req.params, "name")?.to_owned();
+        run_fallible(self.lanes.interactive, &req.ctx.cancel, move || crate::folders::make_folder(&parent, &name).map(Reply::Value)).await
+    }
+
     pub(super) async fn handle_look(&self, req: &CoreRequest) -> WsResult<Reply> {
         let path = req.params.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
         run_fallible(self.lanes.interactive, &req.ctx.cancel, move || crate::folders::look(&path).map(Reply::Value)).await

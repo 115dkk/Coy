@@ -525,6 +525,7 @@ impl SkillsPanel {
             return widgets::card(vec![div().py(px(20.)).child(widgets::muted(t(cx, waiting), app)).into_any_element()], app).into_any_element();
         };
         let (plugins, connected) = (lists.plugins.clone().unwrap_or_default(), lists.core().is_some());
+        let lists_unreadable = lists.unreadable.clone();
         let typed = self.filter.read(cx).value().trim().to_owned();
         let mut groups = Vec::new();
         for (source, places) in by_source(&skills) {
@@ -541,6 +542,9 @@ impl SkillsPanel {
             let heading = h_flex().w_full().gap(widgets::BETWEEN).child(widgets::heading(name, app).min_w_0().truncate()).children(of);
             groups.push(widgets::group_under(heading, rows, app).gap(px(10.)));
         }
+        if let Some(unreadable) = self.unreadable(&lists_unreadable, &plugins, &typed, app, cx) {
+            groups.insert(groups.len().min(1), unreadable);
+        }
         if groups.is_empty() {
             let none = div().py(px(20.)).child(widgets::muted(t(cx, "No matching skills."), app)).into_any_element();
             groups.push(widgets::card(vec![none], app));
@@ -549,6 +553,31 @@ impl SkillsPanel {
             .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.write(None, Draft::default(), window, cx))));
         let search = search_field(&self.filter, app).flex_1().min_w_0();
         v_flex().w_full().gap(px(24.)).child(h_flex().w_full().gap(px(12.)).child(search).child(add)).children(groups).into_any_element()
+    }
+
+    /// The folders that are no skill, with what has to be put right in each; `None` without one that matches what is `typed`.
+    fn unreadable(&self, unreadable: &[Unreadable], plugins: &[Plugin], typed: &str, app: &AppTheme, cx: &App) -> Option<Div> {
+        let typed = typed.to_lowercase();
+        let found = unreadable.iter().filter(|one| typed.split_whitespace().all(|word| one.folder.to_lowercase().contains(word)));
+        let found: Vec<&Unreadable> = found.collect();
+        let row = |(at, one): (usize, &&Unreadable)| {
+            let of = (one.source != Source::Own).then(|| widgets::pill(one.source.title(plugins, cx), Tone::Neutral, app));
+            let why = t_with(cx, one.reason(), &[("max", Arg::Int(one.limit() as i64))]);
+            let detail = one.detail.clone().map(|detail| div().text_size(app.font_code).text_color(app.text_muted).code_font(cx).child(detail));
+            let file = one.file.clone();
+            let text = v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(4.))
+                .py(px(6.))
+                .child(h_flex().min_w_0().gap(px(8.)).child(title(&one.folder, app).min_w_0().truncate()).children(of))
+                .child(widgets::muted(why, app).text_color(app.warning))
+                .children(detail);
+            let open = button(SharedString::from(format!("unreadable-{at}")), t(cx, "Open folder"), Look::Plain, true, app);
+            line(text, Some(open.on_click(move |_, _, cx| cx.reveal_path(&file)).into_any_element()), at + 1 == found.len(), app).into_any_element()
+        };
+        let rows: Vec<_> = found.iter().enumerate().map(row).collect();
+        (!rows.is_empty()).then(|| widgets::group(t(cx, "Skills that could not be read"), None, rows, app).gap(px(10.)))
     }
 
     /// What stands under a skill's name in the list and when it is open: which other one is in use, why it is off, whom it is for.
@@ -651,7 +680,7 @@ impl SkillsPanel {
         ];
         let text = match &reading.held {
             None => widgets::muted(t(cx, "Loading skills…"), app).into_any_element(),
-            Some(Err(error)) => widgets::error_notice(t(cx, "The file could not be read."), Some(error.clone()), app).into_any_element(),
+            Some(Err(error)) => widgets::error_notice(t(cx, settings_words::THE_FILE_COULD_NOT_BE_READ), Some(error.clone()), app).into_any_element(),
             Some(Ok((_, text))) => {
                 div().w_full().text_size(app.font_ui).line_height(app.line_body).text_color(app.text).child(markdown_text(text, cx)).into_any_element()
             }
@@ -764,7 +793,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{DESCRIPTIONS, Draft, Opened, Skill, SkillWords, Source, State, by_source, in_the_way, nameable, refusal};
+    use super::{DESCRIPTIONS, Draft, FAULTS, Opened, Skill, SkillWords, Source, State, Unreadable, by_source, in_the_way, nameable, refusal};
 
     fn row(key: &str, more: Value) -> Value {
         let (source, name) = key.rsplit_once(':').unwrap();
@@ -801,6 +830,24 @@ mod tests {
         let command = skill("plugin:team-1a2b:notes", json!({ "name": "team:db:migrate", "argumentHint": "[branch]", "userInvocable": true }));
         assert!(command.is_command() && !command.editable && !hidden.is_command(), "a skill of a plugin has its bare name");
         assert!(Skill::read(&json!({ "key": "global:", "sourceKey": "global", "name": "" })).is_none());
+    }
+
+    #[test]
+    fn a_folder_that_is_no_skill_says_why() {
+        let row = |why: &str, more: Value| {
+            let mut row = json!({ "path": "/h/.coy/skills/a/SKILL.md", "folder": "a", "source": "global", "why": why });
+            row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            row
+        };
+        let of = |plugin: &str| json!({ "source": "plugin", "plugin": plugin });
+        let answer = json!({ "unreadable": [row("nameInvalid", json!({})), row("invalidYaml", json!({ "detail": "line 2" })), row("of tomorrow", of("p@m"))] });
+        let read = Unreadable::list(&answer);
+        assert_eq!(read[0].reason(), "The name may only have small letters a to z, digits and hyphens, at most {{max}}.");
+        assert_eq!((read[0].limit(), &read[0].source), (64, &Source::Own));
+        assert_eq!(read[1].detail.as_deref(), Some("line 2"));
+        assert_eq!((read[2].reason(), &read[2].source), ("The file could not be read.", &Source::Plugin("p@m".into())));
+        // From a core that does not name them.
+        assert!(Unreadable::list(&json!({ "skills": [] })).is_empty());
     }
 
     #[test]
@@ -902,7 +949,8 @@ mod tests {
         let ko = Strings::new(Locale::Ko);
         let refused = [("skill already exists: x", "x"), ("skill not found: x", "x")].map(|(message, named)| refusal(message, named, &[]).unwrap());
         let taken = refusal("skill already exists: a", "a", &[skill("global:a", json!({}))]).unwrap();
-        for text in DESCRIPTIONS.iter().map(|(_, words)| *words).chain(refused).chain([taken, "Loading skills…", "Not connected"]) {
+        let faults = FAULTS.iter().map(|(_, words, _)| *words);
+        for text in DESCRIPTIONS.iter().map(|(_, words)| *words).chain(faults).chain(refused).chain([taken, "Loading skills…", "Not connected"]) {
             assert_ne!(ko.t(text), text);
         }
     }

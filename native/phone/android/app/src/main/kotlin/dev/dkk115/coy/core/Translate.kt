@@ -80,6 +80,7 @@ import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
 import dev.dkk115.coy.model.NoWay as ModelNoWay
+import dev.dkk115.coy.model.Older as ModelOlder
 import dev.dkk115.coy.model.Passage as ModelPassage
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
@@ -485,6 +486,7 @@ private fun Question.toModel(): ModelQuestion = ModelQuestion(
 internal fun Decision.toCore(): Answer = when (this) {
     Decision.Allow -> Answer.Allow
     Decision.AllowLasting -> Answer.AllowAlways
+    is Decision.AllowBy -> Answer.AllowBy(rules)
     is Decision.Deny -> Answer.Deny(reason?.trim()?.ifEmpty { null })
     is Decision.Answers -> if (answers.all { it == null }) Answer.Dismiss else Answer.Answers(answers.map { it?.toCore() })
     Decision.Dismiss -> Answer.Dismiss
@@ -512,6 +514,13 @@ internal fun ConversationState.toModel(): About = About(
     goal = goal?.toModel(),
     undo = undo?.toModel(),
     damage = damage?.let { ModelDamage(it.repairable, it.keptUntil) },
+    older =
+        when (older) {
+            Older.NOTHING -> ModelOlder.Nothing
+            Older.MORE -> ModelOlder.More
+            Older.READING -> ModelOlder.Reading
+            Older.FAILED -> ModelOlder.Failed
+        },
 )
 
 private fun Goal.toModel() = ModelGoal(words, state.toModel(), turns.place(), limitMs, usedMs, runsSince)

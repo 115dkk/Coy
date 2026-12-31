@@ -100,6 +100,11 @@ function setup(t, kind = 'chrome') {
     onRemoved: event(),
     query: async () => [...active.values()].filter((a) => a.active),
     get: async (id) => active.get(id),
+    async create({ windowId, url, active: selected }) {
+      const made = { id: 8, windowId, url, active: selected, status: 'complete' };
+      active.set(made.id, made);
+      return made;
+    },
     remove: async (id) => {
       closed.push(id);
       active.delete(id);
@@ -128,9 +133,9 @@ function setup(t, kind = 'chrome') {
       }
       const [site, token, command] = args;
       if (site !== new URL(targetTab.url).origin) return [frame];
-      const meta = { url: targetTab.url, title: 'safe title', visible: true, loading: false };
+      const meta = { url: targetTab.url, title: 'safe title', visible: true, loading: targetTab.status === 'loading' };
       const result = (value) => [{ ...frame, result: value }];
-      if (!command) {
+      if (!token || !command) {
         if (token) {
           const sender = {
             id: own.id,
@@ -198,7 +203,7 @@ function setup(t, kind = 'chrome') {
     navigator: { userAgent: kind === 'edge' ? 'Edg/130' : 'Chrome' },
     Date: { now: () => clock.now },
     setTimeout(fn, ms) {
-      if (ms < 5000) return setTimeout(fn, ms);
+      if (ms < (firefox ? 1000 : 5000)) return setTimeout(fn, ms);
       timers.set(fn, clock.now + ms);
       return fn;
     },
@@ -208,7 +213,7 @@ function setup(t, kind = 'chrome') {
     AbortController,
   });
   const popup = port('popup', own);
-  assert.equal(hosts.length, 0);
+  assert.equal(hosts.length, firefox ? 1 : 0);
   runtime.onConnect.fire(popup);
   const host = hosts[0];
   const state = (coy) => host.onMessage.fire({ jsonrpc: '2.0', method: 'link/state', params: { coy } });
@@ -247,10 +252,10 @@ function setup(t, kind = 'chrome') {
     }
     assert.fail(`missing reply to ${name}`);
   };
-  const offer = async (granted = firefox) => {
+  const offer = async () => {
     if (firefox) grants.add('https://site.test/*');
     await ui('state');
-    assert.equal((await ui('offer', { origin, granted })).offer, 'offered');
+    assert.equal((await ui('offer', { origin })).offer, 'offered');
     return notices('link/offer').at(-1).pageId;
   };
   const share = async () => {
@@ -276,6 +281,7 @@ function setup(t, kind = 'chrome') {
     closed,
     runtime,
     tabs,
+    scripting,
     permissions,
     badges,
     popup,
@@ -660,24 +666,319 @@ test('a page that would take the text of a person along says so in the words of 
   await rpc('input/batch', params, -32000);
 });
 
-test('Firefox returns only requested grants and only after the last tab on that site', async (t) => {
-  const { share, offer, active, tab, rpc, removed, grants, permissions, notices, ui } = setup(t, 'firefox');
-  const first = await share();
-  tab.active = false;
-  active.set(8, { ...tab, id: 8, active: true });
-  const second = await offer(false);
-  await rpc('page/unshare', { pageId: first.pageId });
+test('Firefox keeps site access after a popup share but honours revocation', async (t) => {
+  const { share, offer, rpc, removed, grants, permissions, notices } = setup(t, 'firefox');
+  await share();
+  await rpc('page/unshare');
   assert.deepEqual(removed, []);
-  await rpc('page/unshare', { pageId: second });
-  assert.deepEqual(removed, ['https://site.test/*']);
-  await offer(false);
-  await ui('withdraw');
-  assert.equal(removed.length, 1);
-  await offer(false);
+  await offer();
   grants.clear();
   permissions.onRemoved.fire();
-  await sleep(10);
-  assert.equal(notices('link/withdraw').length, 2);
+  await rpc('link/current', {}, -32011);
+  assert.equal(notices('link/withdraw').length, 1);
+});
+
+test('Firefox keeps the host while Coy is away and rejoins a lost host only on activity', async (t) => {
+  const { host, hosts, state, tabs, windows, popup, advance, rpc } = setup(t, 'firefox');
+  assert.equal(host.sent[0].params.protocol, 1);
+  assert.deepEqual(await rpc('link/sites', { origins: [] }), {});
+  popup.onDisconnect.fire();
+  state('absent');
+  tabs.onActivated.fire({ tabId: 7, windowId: 1 });
+  assert.equal(hosts.length, 1);
+  assert.ok(!host.closed);
+  host.error = { message: 'No such native application' };
+  host.onDisconnect.fire();
+  advance(60000);
+  assert.equal(hosts.length, 1);
+  windows.onFocusChanged.fire(1);
+  assert.equal(hosts[1].sent[0].method, 'link/hello');
+  hosts[1].onDisconnect.fire();
+  tabs.onActivated.fire({ tabId: 7, windowId: 1 });
+  assert.equal(hosts[2].sent[0].method, 'link/hello');
+});
+
+test('Firefox replaces an outdated host once without waiting for the person', async (t) => {
+  const { host, hosts, popup, state, windows } = setup(t, 'firefox');
+  state('outdated');
+  host.onDisconnect.fire();
+  assert.equal(hosts.length, 2);
+  assert.equal(hosts[1].sent[0].method, 'link/hello');
+  hosts[1].onMessage.fire({ method: 'link/state', params: { coy: 'outdated' } });
+  hosts[1].onDisconnect.fire();
+  await new Promise(setImmediate);
+  assert.equal(hosts.length, 2);
+  assert.equal(popup.sent.at(-1).coy, 'outdated');
+  windows.onFocusChanged.fire(1);
+  assert.equal(hosts.length, 3);
+  hosts[2].onMessage.fire({ method: 'link/state', params: { coy: 'ready' } });
+  await new Promise(setImmediate);
+  assert.equal(popup.sent.at(-1).coy, 'ready');
+});
+
+test('only Firefox accepts requests for a new or current tab', async (t) => {
+  for (const browser of ['chrome', 'edge']) {
+    const { rpc } = setup(t, browser);
+    await rpc('link/current', {}, -32601);
+    await rpc('link/open', { url: origin, timeoutMs: 5000 }, -32601);
+  }
+});
+
+test('Firefox holds the current tab silently and only for the last request and its exact origin', async (t) => {
+  const { rpc, grants, badges, ui, notices, tab, tabs } = setup(t, 'firefox');
+  grants.add(match);
+  const first = await rpc('link/current');
+  assert.deepEqual(first, { origin, title: 'safe title', pageId: first.pageId });
+  const { pageId } = await rpc('link/current');
+  assert.notEqual(first.pageId, pageId);
+  assert.equal((await ui('state')).offer, 'none');
+  assert.deepEqual(badges, []);
+  assert.deepEqual(notices('link/withdraw'), [{ pageId: first.pageId }]);
+  await rpc('page/share', first, -32011);
+  await rpc('snapshot', { pageId }, -32011);
+  await rpc('page/share', { pageId, origin: 'https://site.test' }, -32011);
+  await rpc('page/share', { pageId, origin });
+  await rpc('link/current', {}, -32000);
+  await rpc('link/close', { pageId }, -32011);
+  await rpc('page/unshare', { pageId });
+  const held = await rpc('link/current');
+  tab.url = 'https://site.test/';
+  tabs.onUpdated.fire(tab.id, { url: tab.url }, tab);
+  assert.deepEqual(notices('link/withdraw').at(-1), { pageId: held.pageId });
+});
+
+for (const how of ['open', 'current', 'timeout'])
+  test(`Firefox drops a pending ${how} even during injection`, async (t) => {
+    const { host, grants, scripting, closed, notices, tabs, tab, advance } = setup(t, 'firefox');
+    grants.add(match);
+    const started = Promise.withResolvers();
+    const held = Promise.withResolvers();
+    const execute = scripting.executeScript;
+    scripting.executeScript = async (options) => {
+      const frame = await execute(options);
+      if (!options.files) {
+        started.resolve();
+        await held.promise;
+      }
+      return frame;
+    };
+    const id = 'waiting';
+    const method = prefix + (how === 'open' ? 'link/open' : 'link/current');
+    const params = how === 'open' ? { url: origin, timeoutMs: 20000 } : { timeoutMs: 20000 };
+    host.onMessage.fire({ id, method, params });
+    await started.promise;
+    if (how === 'timeout') advance(20000);
+    else host.onMessage.fire({ method: 'serverRequest/resolved', params: { requestId: id } });
+    await new Promise(setImmediate);
+    assert.deepEqual(closed, how === 'open' ? [8] : []);
+    if (how === 'timeout') assert.equal(host.sent.find((m) => m.id === id)?.error?.code, -32000);
+    held.resolve();
+    await new Promise(setImmediate);
+    tabs.onRemoved.fire(tab.id);
+    assert.deepEqual(notices('link/withdraw'), []);
+    assert.equal(host.sent.filter((m) => m.id === id).length, how === 'timeout' ? 1 : 0);
+  });
+
+for (const how of ['open', 'current'])
+  test(`Firefox lets go of a ${how} page whose request ended while the answer was on its way`, async (t) => {
+    const { host, rpc, grants, closed } = setup(t, 'firefox');
+    grants.add(match);
+    const id = 'crossing';
+    const params = { timeoutMs: 20000, ...(how === 'open' && { url: origin }) };
+    host.onMessage.fire({ id, method: `${prefix}link/${how}`, params });
+    const sent = () => host.sent.find((m) => m.id === id);
+    while (!sent()) await new Promise(setImmediate);
+    host.onMessage.fire({ method: 'serverRequest/resolved', params: { requestId: id } });
+    await new Promise(setImmediate);
+    assert.deepEqual(closed, how === 'open' ? [8] : []);
+    await rpc('page/share', { pageId: sent().result.pageId, origin }, -32011);
+  });
+
+test('Firefox refuses private and restricted tabs and will not open without access', async (t) => {
+  const { rpc, tab, grants, active } = setup(t, 'firefox');
+  await rpc('link/open', { url: origin, timeoutMs: 5000 }, -32011);
+  grants.add(match);
+  tab.incognito = true;
+  await rpc('link/current', {}, -32011);
+  tab.incognito = false;
+  for (const url of ['about:config', 'https://addons.mozilla.org/', 'https://name@site.test/']) {
+    tab.url = url;
+    grants.add(`https://${new URL(url).hostname}/*`);
+    await rpc('link/current', {}, -32011);
+    await rpc('link/open', { url, timeoutMs: 5000 }, -32000);
+  }
+  assert.equal(active.size, 1);
+});
+
+test('Firefox waits through sign-in and closes a failed opening without sharing the other site', async (t) => {
+  const { rpc, grants, active, tabs, advance, closed } = setup(t, 'firefox');
+  grants.add(match);
+  const create = tabs.create;
+  const other = 'https://site.test';
+  tabs.create = (opts) => create({ ...opts, url: `${other}/login` });
+  const open = () => rpc('link/open', { url: origin, timeoutMs: 5000 });
+  const away = open();
+  await new Promise(setImmediate);
+  advance(5000);
+  assert.deepEqual(await away, { origin: other });
+  assert.deepEqual(closed, [8]);
+  const back = open();
+  await new Promise(setImmediate);
+  const tab = active.get(8);
+  tab.url = `${origin}/back`;
+  tabs.onUpdated.fire(tab.id, { status: 'complete' }, tab);
+  const { pageId } = await back;
+  assert.equal(tab.active, false);
+  await rpc('page/share', { origin, pageId });
+  advance(10000);
+  tabs.update = async (_, { url }) => Object.assign(tab, { url, doc: 'next' });
+  await rpc('page/navigate', { pageId, url: other }, -32601);
+  const url = `${origin}/next`;
+  assert.equal((await rpc('page/navigate', { pageId, url })).facts.url, url);
+  await rpc('link/close', { pageId });
+  assert.deepEqual(closed, [8, 8]);
+  assert.ok(active.has(7));
+});
+
+test('Firefox navigation survives a complete tab with no address between documents', async (t) => {
+  const { rpc, grants, active, tabs, docs } = setup(t, 'firefox');
+  grants.add(match);
+  const { pageId } = await rpc('link/open', { url: origin, timeoutMs: 20000 });
+  await rpc('page/share', { pageId, origin });
+  tabs.update = async (id, { url }) => {
+    const tab = active.get(id);
+    tab.url = undefined;
+    tabs.onUpdated.fire(id, { isArticle: false }, tab);
+    docs.get(id).onDisconnect.fire();
+    setImmediate(() => {
+      Object.assign(tab, { url, doc: 'next' });
+      tabs.onUpdated.fire(id, { url }, tab);
+    });
+  };
+  const url = `${origin}/next`;
+  assert.equal((await rpc('page/navigate', { pageId, url })).facts.url, url);
+  assert.equal((await rpc('snapshot', { pageId })).facts.url, url);
+});
+
+test('Firefox waits for the address before sharing or reading a tab the person navigates', async (t) => {
+  const { grants, host, tabs, tab, rpc, docs, commands, advance } = setup(t, 'firefox');
+  grants.add(match);
+  const { pageId } = await rpc('link/current');
+  for (const method of ['page/share', 'page/read']) {
+    tab.url = undefined;
+    docs.get(tab.id)?.onDisconnect.fire();
+    tabs.onUpdated.fire(tab.id, { isArticle: false }, tab);
+    const response = rpc(method, { pageId, origin, kind: 'text' });
+    await new Promise(setImmediate);
+    assert.equal(host.sent.filter((m) => m.id).length, method === 'page/share' ? 1 : 2);
+    assert.deepEqual(commands, []);
+    advance(1500);
+    tab.doc = method;
+    tab.url = `${origin}/${method}`;
+    tabs.onUpdated.fire(tab.id, { url: tab.url }, tab);
+    assert.equal((await response).facts.url, tab.url);
+  }
+});
+
+test('Firefox ends shared and waiting pages when the address stays hidden', async (t) => {
+  const { rpc, grants, tabs, tab, active, advance, notices, share } = setup(t, 'firefox');
+  grants.add(match);
+  const shared = await share();
+  const waiting = await rpc('link/open', { url: origin, timeoutMs: 20000 });
+  for (const page of [tab, active.get(8)]) {
+    page.url = undefined;
+    tabs.onUpdated.fire(page.id, { isArticle: false }, page);
+  }
+  advance(1500);
+  assert.deepEqual(notices('page/shareEnded'), []);
+  assert.deepEqual(notices('link/withdraw'), []);
+  tabs.onUpdated.fire(tab.id, { status: 'loading' }, tab);
+  advance(500);
+  await new Promise(setImmediate);
+  assert.deepEqual(notices('page/shareEnded'), [{ pageId: shared.pageId, reason: 'left' }]);
+  assert.deepEqual(notices('link/withdraw'), [{ pageId: waiting.pageId }]);
+});
+
+test('Firefox shares a parsed page with an unfinished image before the opening times out', async (t) => {
+  const { rpc, grants, tabs, advance } = setup(t, 'firefox');
+  grants.add(match);
+  const create = tabs.create;
+  tabs.create = async (options) => Object.assign(await create(options), { status: 'loading' });
+  const opening = rpc('link/open', { url: `${origin}/slow`, timeoutMs: 20000 });
+  await new Promise(setImmediate);
+  advance(19999);
+  const { pageId } = await opening;
+  const { facts } = await rpc('page/share', { pageId, origin });
+  assert.equal(facts.loading, true);
+  assert.equal((await rpc('snapshot', { pageId })).facts.url, `${origin}/slow`);
+});
+
+test('Firefox gives up its last tab instead of closing the window', async (t) => {
+  const { grants, rpc, tabs, active, advance, docs } = setup(t, 'firefox');
+  grants.add(match);
+  const { pageId } = await rpc('link/open', { url: origin, timeoutMs: 20000 });
+  await rpc('page/share', { pageId, origin });
+  await tabs.remove(7);
+  active.get(8).active = true;
+  tabs.onActivated.fire({ tabId: 8, windowId: 1 });
+  advance(60001);
+  await rpc('link/close', { pageId });
+  assert.ok(active.has(8));
+  assert.ok(docs.get(8).closed);
+  await rpc('link/close', { pageId }, -32011);
+});
+
+test('Firefox counts reading until the window loses focus', async (t) => {
+  for (const age of [59999, 60001]) {
+    const { rpc, grants, active, advance, closed, person, windows, tabs } = setup(t, 'firefox');
+    grants.add(match);
+    person.at = 1;
+    const { pageId } = await rpc('link/open', { url: origin, timeoutMs: 5000 });
+    await rpc('page/share', { pageId, origin });
+    active.get(7).active = false;
+    active.get(8).active = true;
+    tabs.onActivated.fire({ tabId: 8, windowId: 1 });
+    advance(90000);
+    person.at = 2;
+    windows.onFocusChanged.fire(2);
+    advance(age);
+    windows.onFocusChanged.fire(3);
+    await rpc('link/close', { pageId });
+    assert.deepEqual(closed, age < 60000 ? [] : [8]);
+  }
+});
+
+test('Firefox closes abandoned openings but leaves a tab in use alone', async (t) => {
+  for (const how of ['expiry', 'redirect', 'absent', 'front', 'recent', 'away']) {
+    const { rpc, grants, active, docs, advance, closed, person, state, tabs } = setup(t, 'firefox');
+    grants.add(match);
+    const { pageId } = await rpc('link/open', { url: origin, timeoutMs: 5000 });
+    if (how === 'expiry' || how === 'redirect') {
+      if (how === 'redirect') {
+        const tab = active.get(8);
+        tab.url = 'https://site.test/';
+        tabs.onUpdated.fire(8, { url: tab.url }, tab);
+      }
+      advance(9999);
+      assert.ok(active.has(8));
+      advance(1);
+    } else {
+      await rpc('page/share', { pageId, origin });
+      if (how === 'absent') state('absent');
+      else {
+        if (how === 'front') {
+          active.get(8).active = true;
+          person.at = 1;
+        } else {
+          docs.get(8).onMessage.fire({ reason: 'key' });
+          advance(how === 'recent' ? 59999 : 60001);
+        }
+        await rpc('link/close', { pageId });
+      }
+    }
+    await new Promise(setImmediate);
+    assert.deepEqual(closed, how === 'front' || how === 'recent' ? [] : [8], how);
+  }
 });
 
 test('an offer is bound to the popup tab, and access lost at injection ends a share', async (t) => {
@@ -1135,7 +1436,7 @@ test('refusing an always offer releases the new permission, Firefox never rememb
   }
 });
 
-test('both stored archives are reproducible, identities match, no broad access or external messaging', (t) => {
+test('both archives are reproducible, identities match, only Firefox requests site access at install', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'coy-pack-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ids = JSON.parse(
@@ -1148,7 +1449,7 @@ test('both stored archives are reproducible, identities match, no broad access o
     const manifest = JSON.parse(readFileSync(join(dir, browser, 'manifest.json')));
     const base = ['activeTab', 'scripting', 'nativeMessaging'];
     assert.deepEqual(manifest.permissions, manifest.browser_specific_settings ? base : [...base, 'idle']);
-    assert.ok(!manifest.externally_connectable && !manifest.host_permissions && !manifest.content_scripts);
+    assert.ok(!manifest.externally_connectable && !manifest.content_scripts);
     assert.equal(manifest.manifest_version, 3);
     assert.equal(manifest.version, '0.21.0');
     for (const icon of Object.values(manifest.icons)) assert.ok(readFileSync(join(dir, browser, icon)).length);
@@ -1162,15 +1463,18 @@ test('both stored archives are reproducible, identities match, no broad access o
     assert.ok(about);
     for (const key of Object.keys(said)) assert.match(popup, new RegExp(`['.]?\\b${key}\\b`), key);
     if (browser === 'chrome') {
+      assert.ok(!manifest.host_permissions);
+      assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
       const hash = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32);
       assert.equal(
         hash.replace(/./g, (c) => String.fromCharCode(97 + Number.parseInt(c, 16))),
         ids.chrome[0]
       );
     } else {
+      assert.ok(!manifest.optional_host_permissions);
+      assert.deepEqual(manifest.host_permissions, ['http://*/*', 'https://*/*']);
       assert.equal(manifest.browser_specific_settings.gecko.id, ids.firefox[0]);
     }
-    assert.deepEqual(manifest.optional_host_permissions, ['http://*/*', 'https://*/*']);
     const path = join(dir, `${browser}.zip`);
     const bytes = readFileSync(path);
     pack(dir, { version: '0.21.0-rehearsal.241', zipped: true });

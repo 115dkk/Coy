@@ -260,6 +260,8 @@ impl HandOver {
 
 /// What the core puts where nobody has said why it asks (`DEFAULT_ASK_REASON` in policy/gate.rs).
 const NO_REASON: &str = "approval requested by hook";
+/// The same for a rule in `hooks.json` that gives no reason; the name of the tool follows.
+const NO_REASON_OF_A_RULE: &str = "approval requested by hook rule for ";
 
 /// What an agent is about to send from a page.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -324,6 +326,8 @@ pub struct Approval {
     pub kind: ApprovalKind,
     pub reason: Option<String>,
     pub target: Option<String>,
+    /// The whole command of a call in Coy's own shell, where the person's lists of commands hold.
+    pub command: Option<String>,
     /// The folder a call runs in, when the request names one.
     pub folder: Option<String>,
     /// The name of the phone that the files of `target` are for.
@@ -349,9 +353,18 @@ impl Approval {
         self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
     }
 
+    /// The command that rules can be proposed for. What the core has answered once each time gets none: an unattended run's, and what cannot
+    /// be remembered.
+    pub fn command_for_rules(&self) -> Option<&str> {
+        self.command.as_deref().filter(|_| !self.remember.is_empty())
+    }
+
     /// How long an answer can hold beyond this once, as the card offers it.
     pub fn lasting(&self) -> Option<ApprovalRemember> {
-        LASTING_ORDER.into_iter().find(|scope| self.remember.contains(scope))
+        // The core remembers a tool and not a command: "always" for one command would answer every later question about any other, in all
+        // conversations. The rules for commands are the lasting answer there, and for this conversation all of them can be allowed.
+        let every = |scope: &ApprovalRemember| self.command.is_none() || *scope == ApprovalRemember::Session;
+        LASTING_ORDER.into_iter().filter(every).find(|scope| self.remember.contains(scope))
     }
 
     /// The card a server request shows, outside the model (a preview, a test): it has no reply address to answer to.
@@ -403,14 +416,17 @@ impl Approval {
             .collect();
         let hand_over = matches!(kind, ApprovalKind::Tool { kind: ToolApprovalKind::HumanGate, .. }).then(|| HandOver::read(body)).flatten();
         let from_page = if let ApprovalKind::Browser { action } = &kind { Some(FromPage::read(action, body)) } else { None };
+        // Another agent's program runs its commands itself, and the person's lists do not reach them.
+        let by_its_own_shell = !matches!(kind, ApprovalKind::Tool { kind: ToolApprovalKind::Shell, .. }) || body["agent"].is_object();
         let asked = || ["takeover", "secret"].into_iter().find_map(|kind| body[kind]["instructions"].as_str()).map(str::to_owned);
         Some(Self {
             id: request.id().clone(),
             envelope: envelope.clone(),
             kind,
             // Of a step for the person the core says no reason of its own. Where nobody gave one, it says so in words of its own.
-            reason: asked().or_else(|| text("reason")).filter(|reason| reason != NO_REASON),
+            reason: asked().or_else(|| text("reason")).filter(|reason| reason != NO_REASON && !reason.starts_with(NO_REASON_OF_A_RULE)),
             target: text("target").or_else(|| arg("command")).or_else(|| files(&body["args"])),
+            command: if by_its_own_shell { None } else { arg("command").filter(|command| !command.trim().is_empty()) },
             hand_over,
             from_page,
             folder: text("cwd").or_else(|| arg("cwd")).or_else(|| arg("workdir")).filter(|folder| !folder.is_empty()),

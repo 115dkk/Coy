@@ -786,17 +786,23 @@ pub(super) mod tests {
     #[tokio::test]
     async fn a_hook_ask_on_a_plain_tool_is_remembered_per_tool() {
         let f = Fixture::new();
-        let plan = ask(f.run(&lead(), PolicySettings::default(), "shell", None, HookAction::Ask).await);
+        let plan = ask(f.run(&lead(), PolicySettings::default(), "write", None, HookAction::Ask).await);
         assert_eq!(plan.reason, DEFAULT_ASK_REASON);
         assert_eq!(
             plan.request,
             AskRequest::Approval {
                 agent_id: "lead".into(),
                 remember: vec![ApprovalRemember::Once, ApprovalRemember::Session, ApprovalRemember::Always],
-                grant_action: GrantKey::tool("shell"),
+                grant_action: GrantKey::tool("write"),
                 action_kind: None,
             }
         );
+        // The shell is every command there is, so it is allowed for this conversation at most.
+        let plan = ask(f.run(&lead(), PolicySettings::default(), "shell", None, HookAction::Ask).await);
+        let AskRequest::Approval { remember, .. } = plan.request else {
+            panic!("approval request");
+        };
+        assert_eq!(remember, [ApprovalRemember::Once, ApprovalRemember::Session]);
         // The tools that change what agents may do are answered once.
         let plan = ask(f.run(&lead(), PolicySettings::default(), "setup", None, HookAction::Ask).await);
         let AskRequest::Approval { remember, grant_action, .. } = plan.request else {

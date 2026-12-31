@@ -560,15 +560,90 @@ impl Row {
     }
 }
 
+/// What the core has of a conversation before the first row that is here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Older {
+    #[default]
+    None,
+    More,
+    Reading,
+    /// They could not be read, and whoever wants them has to ask again.
+    Failed,
+}
+
 #[derive(Default)]
 pub(crate) struct Transcript {
     rows: IndexMap<String, Arc<Row>>,
     /// The items that have no row, and the row that each stands after: the core may name one of them as the last item that stays.
     unseen: HashMap<String, Option<String>>,
     board: Board,
+    older: Older,
+    /// What the core goes back from for the next rows: the first item that is here, or the place that its last answer named.
+    cursor: Option<String>,
+    /// Counts the times that the rows began anew. An answer to a question from before them has no place here.
+    beginning: u64,
 }
 
 impl Transcript {
+    pub fn older(&self) -> Older {
+        self.older
+    }
+
+    /// Whoever asks for the rows before the first one gets what to ask the core for, unless there are none or somebody has asked already.
+    pub fn ask_older(&mut self) -> Option<(Option<String>, u64)> {
+        matches!(self.older, Older::More | Older::Failed).then(|| {
+            self.older = Older::Reading;
+            (self.cursor.clone(), self.beginning)
+        })
+    }
+
+    /// Whether the rows are still those that `beginning` was asked for.
+    fn is_asked(&self, beginning: u64) -> bool {
+        self.older == Older::Reading && self.beginning == beginning
+    }
+
+    pub fn older_failed(&mut self, beginning: u64) -> bool {
+        let asked = self.is_asked(beginning);
+        if asked {
+            self.older = Older::Failed;
+        }
+        asked
+    }
+
+    /// Puts a page of the core's record before the rows that are here.
+    pub fn put_before(&mut self, page: &Json, beginning: u64, runs: Option<&Runs>, deliveries: &Deliveries, change: &mut ChangeSet) {
+        if !self.is_asked(beginning) {
+            return;
+        }
+        let mut rows = IndexMap::new();
+        let mut unseen = HashMap::new();
+        for item in page["data"].as_array().into_iter().flatten() {
+            let id = item["id"].as_str().unwrap_or_default();
+            // A page that was asked for without a place ends with what is here.
+            if self.rows.contains_key(id) || self.unseen.contains_key(id) {
+                break;
+            }
+            match Row::read(item) {
+                Some(row) => drop(rows.insert(row.id().to_owned(), Arc::new(row))),
+                None => drop(unseen.insert(id.to_owned(), rows.last().map(|(id, _)| id.clone()))),
+            }
+        }
+        if let Some((last, _)) = rows.last() {
+            self.unseen.values_mut().filter(|after| after.is_none()).for_each(|after| *after = Some(last.clone()));
+        }
+        self.unseen.extend(unseen);
+        self.cursor = page["nextCursor"].as_str().map(str::to_owned);
+        self.older = if self.cursor.is_some() && page["hasOlder"] == true { Older::More } else { Older::None };
+        change.reset = true;
+        change.inserted.extend(rows.keys().cloned());
+        let stored = rows.len();
+        rows.extend(std::mem::take(&mut self.rows));
+        self.rows = rows;
+        change.updated.extend(self.settle_jobs(stored));
+        change.updated.extend(self.follow_runs(runs));
+        change.updated.extend(self.follow_deliveries(deliveries));
+    }
+
     pub fn rows(&self) -> &IndexMap<String, Arc<Row>> {
         &self.rows
     }
@@ -579,8 +654,24 @@ impl Transcript {
 
     pub fn snapshot(&mut self, params: &Json, runs: Option<&Runs>, deliveries: &Deliveries, change: &mut ChangeSet) {
         change.reset = true;
-        let old = std::mem::take(&mut self.rows);
-        self.unseen.clear();
+        let mut old = std::mem::take(&mut self.rows);
+        let first = params["items"].get(0).and_then(|item| item["id"].as_str());
+        let goes_on = params["hasOlder"] == true;
+        // Where the core sends the end of the conversation alone, what was read of the part before it stays, if the two still meet.
+        let meets = first.filter(|_| goes_on).and_then(|id| old.get_index_of(id).or_else(|| Some(old.get_index_of(self.unseen.get(id)?.as_ref()?)? + 1)));
+        if let Some(at) = meets.filter(|at| *at > 0) {
+            self.rows = old.drain(..at).collect();
+            self.unseen.retain(|_, after| after.as_ref().is_none_or(|id| self.rows.contains_key(id)));
+            if self.older == Older::Failed {
+                self.older = Older::More;
+            }
+        } else {
+            self.unseen.clear();
+            self.beginning += 1;
+            self.cursor = first.map(str::to_owned);
+            self.older = if first.is_some() && goes_on { Older::More } else { Older::None };
+        }
+        let before = self.rows.len();
         for item in params["items"].as_array().into_iter().flatten() {
             match Row::read(item) {
                 Some(row) => drop(self.rows.insert(row.id().to_owned(), Arc::new(row))),
@@ -589,10 +680,11 @@ impl Transcript {
         }
         self.board.read_agents(&params["state"]["agents"]);
         self.board.read_commands(&params["state"]["shellJobs"]);
-        self.settle_jobs(true);
-        self.follow_runs(runs);
-        self.follow_deliveries(deliveries);
-        for (id, row) in &mut self.rows {
+        let mut told = self.settle_jobs(self.rows.len());
+        told.extend(self.follow_runs(runs));
+        told.extend(self.follow_deliveries(deliveries));
+        change.updated.extend(told.into_iter().filter(|id| self.rows.get_index_of(id).is_some_and(|at| at < before)));
+        for (id, row) in self.rows.iter_mut().skip(before) {
             match old.get(id) {
                 None => change.inserted.push(id.clone()),
                 Some(old) if old == row => *row = old.clone(),
@@ -610,7 +702,7 @@ impl Transcript {
                 let mut row = Arc::new(row);
                 row.follow_deliveries(deliveries);
                 let old = self.rows.insert(id.clone(), row);
-                let told = if has_job { self.settle_jobs(false) } else { self.follow_runs(runs) };
+                let told = if has_job { self.settle_jobs(0) } else { self.follow_runs(runs) };
                 match old {
                     None => change.inserted.push(id.clone()),
                     Some(old) if old == self.rows[&id] => {
@@ -622,12 +714,12 @@ impl Transcript {
             }
             "thread/agents/updated" => {
                 if self.board.read_agents(&p["value"]) {
-                    change.updated.extend(self.settle_jobs(false));
+                    change.updated.extend(self.settle_jobs(0));
                 }
             }
             "thread/shellJobs/updated" => {
                 if self.board.read_commands(&p["value"]) {
-                    change.updated.extend(self.settle_jobs(false));
+                    change.updated.extend(self.settle_jobs(0));
                 }
             }
             "thread/historyReset" => {
@@ -688,8 +780,8 @@ impl Transcript {
     }
 
     /// Gives every card of work beside the turn what the others and the thread's state know of it, and names the rows it changed.
-    /// `anew`: the rows are as the core stored them, and what the state does not list ended with an earlier core.
-    fn settle_jobs(&mut self, anew: bool) -> Vec<String> {
+    /// `stored`: how many of the first rows are as the core stored them. What the state does not list of those ended with an earlier core.
+    fn settle_jobs(&mut self, stored: usize) -> Vec<String> {
         let (mut begun, mut reported) = (HashMap::new(), HashMap::new());
         let (mut lives, mut places) = (Lives::default(), HashMap::new());
         for (id, card) in self.rows.iter().filter_map(|(id, row)| Some((id, card_of(row)?))) {
@@ -703,7 +795,7 @@ impl Transcript {
         }
         lives.finish(&self.board);
         let mut changed = Vec::new();
-        for (id, row) in &mut self.rows {
+        for (at, (id, row)) in self.rows.iter_mut().enumerate() {
             let Some(card) = card_of(row).filter(|card| card.job.is_some()) else { continue };
             let mut card = card.clone();
             let Some(job) = &mut card.job else { continue };
@@ -714,7 +806,7 @@ impl Transcript {
             // A report comes a little after the end that it tells of.
             job.ended = now.and_then(|now| now.ended).or(job.ended);
             // A call without an answer has no id yet, and is on its way.
-            if anew && now.is_none() && !job.id.is_empty() {
+            if at < stored && now.is_none() && !job.id.is_empty() {
                 job.lose();
             }
             if let Some(agent) = &mut job.agent {

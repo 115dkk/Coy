@@ -26,6 +26,7 @@ mod matching;
 mod parse;
 mod posix;
 mod powershell;
+mod proposal;
 mod service;
 #[cfg(test)]
 mod tests;
@@ -225,7 +226,8 @@ impl<'r> Judge<'r> {
             self.hit.get_or_insert_with(|| Judgement::Forbidden { part: command.text.clone(), rule: rule.source.clone(), message: message.clone() });
         }
         let why = doubt.filter(|_| state == CommandPartState::Unreadable);
-        self.parts.push(CommandPart { text: command.text.clone(), state, rule: rule.map(|rule| rule.source.clone()), why });
+        let proposal = if state == CommandPartState::Neither && !carried.carrier { proposal::rule(&command.words, reading) } else { None };
+        self.parts.push(CommandPart { text: command.text.clone(), state, rule: rule.map(|rule| rule.source.clone()), why, proposal });
         if !deeper {
             return;
         }

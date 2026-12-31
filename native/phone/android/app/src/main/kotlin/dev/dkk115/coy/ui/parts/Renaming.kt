@@ -29,10 +29,32 @@ import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 
-/** Asks for another name of a task. The one it has is marked, so that typing takes its place. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Asks for another name of a task. */
 @Composable
 internal fun Renaming(name: String, onName: (String) -> Unit, onClose: () -> Unit) {
+    val done: (String) -> Unit = {
+        if (it != name) onName(it)
+        onClose()
+    }
+    Naming(text(R.string.rename_task), text(R.string.task_name), text(R.string.save), done, onClose, name)
+}
+
+/**
+ * Asks for a name. The one that is there already is marked, so that typing takes its place. [wrong] says why the last one did not do, and while it is
+ * [busy] with one it takes no other.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Naming(
+    title: String,
+    label: String,
+    does: String,
+    onName: (String) -> Unit,
+    onClose: () -> Unit,
+    name: String = "",
+    wrong: String? = null,
+    busy: Boolean = false,
+) {
     val colors = Coy.colors
     val shape = RoundedCornerShape(24.dp)
     val field = remember { TextFieldState(name, TextRange(0, name.length)) }
@@ -40,8 +62,7 @@ internal fun Renaming(name: String, onName: (String) -> Unit, onClose: () -> Uni
     LaunchedEffect(Unit) { keys.requestFocus() }
     val done = {
         val typed = field.text.toString().trim()
-        if (typed.isNotEmpty() && typed != name) onName(typed)
-        onClose()
+        if (typed.isNotEmpty() && !busy) onName(typed)
     }
     BasicAlertDialog(onClose) {
         Column(
@@ -55,11 +76,12 @@ internal fun Renaming(name: String, onName: (String) -> Unit, onClose: () -> Uni
                 .padding(20.dp),
             Arrangement.spacedBy(16.dp),
         ) {
-            Text(text(R.string.rename_task), Modifier.semantics { heading() }, style = Type.title)
-            Framed(field, text(R.string.task_name), "", code = false, Modifier.focusRequester(keys), onDone = done)
+            Text(title, Modifier.semantics { heading() }, style = Type.title)
+            Framed(field, label, "", code = false, Modifier.focusRequester(keys), onDone = done)
+            if (wrong != null) Text(wrong, color = colors.danger, style = Type.body)
             Choices(ranked = false) {
                 Act(text(R.string.cancel), onClose)
-                Act(text(R.string.save), done, look = Look.Tinted, enabled = field.text.isNotBlank())
+                Act(does, done, look = Look.Tinted, enabled = field.text.isNotBlank() && !busy)
             }
         }
     }

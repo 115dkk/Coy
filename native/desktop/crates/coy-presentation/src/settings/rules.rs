@@ -1,4 +1,4 @@
-use mixdog_protocol::command_rules::CommandList;
+use mixdog_protocol::command_rules::{CommandCheck, CommandList, CommandPartState, CommandVerdict};
 use serde_json::{Value, json};
 
 /// Both, in the order of the page.
@@ -176,6 +176,26 @@ pub fn commands_in(text: &str) -> Vec<&str> {
         }
     }
     commands
+}
+
+/// More rules than these are not for one button.
+const OFFERED: usize = 3;
+
+/// The rules that would let the line of `check` run without a question from now on; none where they would not, or where one of its
+/// commands is for the person to judge on the page.
+pub fn offered(check: &CommandCheck) -> Vec<String> {
+    let mut rules: Vec<String> = Vec::new();
+    for part in check.parts.iter().filter(|part| part.state != CommandPartState::Allowed) {
+        match &part.proposal {
+            Some(rule) if part.state == CommandPartState::Neither => {
+                if !rules.iter().any(|other| same(other, rule)) {
+                    rules.push(rule.clone());
+                }
+            }
+            _ => return Vec::new(),
+        }
+    }
+    if check.verdict == CommandVerdict::Neither && rules.len() <= OFFERED { rules } else { Vec::new() }
 }
 
 /// A rule that is being written.

@@ -41,6 +41,8 @@ pub enum Act {
     Answer(ToolApprovalDecision),
     /// Brings the agent's tab of this name to the front. The request goes on waiting.
     Open(String),
+    /// Puts these rules on the list of allowed commands and runs the command.
+    AlwaysAllow(Vec<String>),
 }
 
 const COMMAND_TOOLS: [&str; 5] = ["shell", "bash", "powershell", "exec", "run_command"];
@@ -50,6 +52,12 @@ const NETWORK_TOOLS: [&str; 4] = ["web_fetch", "web_search", "fetch", "http"];
 /// What the tool `send_to_phone` asks (`SECRET_QUESTION` in the core): always the same sentence, so it has a translation.
 const SECRET_QUESTION: &str = "This can hold passwords, keys or other credentials. Send it to your phone?";
 
+/// The name under which the core asks for the person's own Firefox, and what it asks (own_browser.rs there): about a site, or about the tab in front.
+const OWN_BROWSER: &str = "own_browser";
+const OWN_SITE_QUESTION: &str = "The agent wants to open this site in your Firefox and act there with your sign-ins. \
+    Coy starts Firefox if it is closed. If you always allow it, Coy does not ask about this site again.";
+const OWN_TAB_QUESTION: &str = "The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins.";
+
 fn tool_name(approval: &Approval) -> Option<&str> {
     match &approval.kind {
         ApprovalKind::Tool { tool, .. } => Some(tool.as_str()),
@@ -57,8 +65,13 @@ fn tool_name(approval: &Approval) -> Option<&str> {
     }
 }
 
-/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup", or none.
-fn action_noun(tool: &str) -> Option<&'static str> {
+pub fn runs_commands(tool: &str) -> bool {
+    COMMAND_TOOLS.contains(&tool)
+}
+
+/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup",
+/// "Use your own browser", or none.
+pub fn action_noun(tool: &str) -> Option<&'static str> {
     let tool = tool.to_ascii_lowercase();
     if COMMAND_TOOLS.contains(&tool.as_str()) {
         Some("Run a command")
@@ -70,6 +83,8 @@ fn action_noun(tool: &str) -> Option<&'static str> {
         Some("Send to phone")
     } else if tool == "setup" {
         Some("Setup")
+    } else if tool == OWN_BROWSER {
+        Some("Use your own browser")
     } else {
         None
     }
@@ -123,8 +138,8 @@ pub fn text(strings: &Strings, approval: &Approval) -> String {
 
 /// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
 fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
-    if reason == SECRET_QUESTION {
-        return Some(strings.t(SECRET_QUESTION).into_owned());
+    if let Some(question) = [SECRET_QUESTION, OWN_SITE_QUESTION, OWN_TAB_QUESTION].into_iter().find(|question| *question == reason) {
+        return Some(strings.t(question).into_owned());
     }
     let days = retention::DELETE_AFTER.into_iter().find(|days| reason == deletion_question(*days))?;
     Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
@@ -166,6 +181,7 @@ pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
     } else {
         let icon = match lower.as_str() {
             "setup" => PlateIcon::Setup,
+            OWN_BROWSER => PlateIcon::Page,
             _ if tool.starts_with("mcp__") => PlateIcon::Plug,
             _ => PlateIcon::Terminal,
         };
@@ -177,11 +193,17 @@ fn decision(value: Value) -> ToolApprovalDecision {
     serde_json::from_value(value).expect("a ToolApprovalDecision")
 }
 
+pub fn allow_once() -> ToolApprovalDecision {
+    decision(json!({ "approved": true }))
+}
+
 /// The buttons in reading order (`cardButtons` with three choices): deny, the lasting allow the request offers, then
 /// the primary allow-once. The kinds this package does not model yet (a permission's scopes, a computer request) offer
 /// only Deny: an allow for them needs fields this card cannot fill. Questions have a card of their own (question.rs); a
-/// request of that kind without any is left with Deny. A step for the person has "Skip" and "Done".
-pub fn choices(strings: &Strings, approval: &Approval) -> Vec<Choice> {
+/// request of that kind without any is left with Deny. A step for the person has "Skip" and "Done". `rules` are what the core proposes
+/// for a command that is to be allowed from now on. Until it has said so, nothing lasting is offered: a button that becomes another one
+/// under the pointer would be pressed by mistake.
+pub fn choices(strings: &Strings, approval: &Approval, rules: Option<&[String]>) -> Vec<Choice> {
     let choice = |label: &str, primary, act| Choice { label: strings.t(label).into_owned(), primary, act };
     let answers = |label: &str, primary, answer| choice(label, primary, Act::Answer(decision(answer)));
     if let Some(step) = &approval.hand_over {
@@ -195,11 +217,18 @@ pub fn choices(strings: &Strings, approval: &Approval) -> Vec<Choice> {
         return vec![deny];
     }
     let mut buttons = vec![deny];
-    if let Some(scope) = approval.lasting() {
-        let label = if scope == ApprovalRemember::Session { "Allow for this session" } else { "Always allow" };
+    if let Some(rules) = rules.filter(|rules| !rules.is_empty() && approval.command_for_rules().is_some()) {
+        let label = strings.t_with("Always allow: {{commands}}", &[("commands", Arg::Str(&rules.join(", ")))]);
+        buttons.push(Choice { label, primary: false, act: Act::AlwaysAllow(rules.to_vec()) });
+    } else if let Some(scope) = approval.lasting().filter(|_| approval.command.is_none() || rules.is_some()) {
+        let label = match scope {
+            _ if approval.command.is_some() => "Allow all commands in this session",
+            ApprovalRemember::Session => "Allow for this session",
+            _ => "Always allow",
+        };
         buttons.push(answers(label, false, json!({ "approved": true, "remember": scope })));
     }
-    buttons.push(answers("Allow just once", true, json!({ "approved": true })));
+    buttons.push(choice("Allow just once", true, Act::Answer(allow_once())));
     buttons
 }
 
@@ -225,6 +254,10 @@ mod tests {
         serde_json::to_value(decision).unwrap()
     }
 
+    fn labels(choices: &[Choice]) -> Vec<&str> {
+        choices.iter().map(|choice| choice.label.as_str()).collect()
+    }
+
     #[test]
     fn a_command_card_names_its_action_plate_and_reason() {
         let en = Strings::new(Locale::En);
@@ -238,18 +271,35 @@ mod tests {
     #[test]
     fn choices_follow_what_the_request_offers() {
         let en = Strings::new(Locale::En);
-        let once = choices(&en, &shell(json!(["once"])));
-        let labels: Vec<&str> = once.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Deny", "Allow just once"]);
+        let once = choices(&en, &shell(json!(["once"])), None);
+        assert_eq!(labels(&once), ["Deny", "Allow just once"]);
         assert_eq!(answer(&once[0]), json!({"approved": false}));
         assert_eq!(answer(&once[1]), json!({"approved": true}));
         assert!(once[1].primary && !once[0].primary);
-        let lasting = choices(&en, &shell(json!(["once", "session", "always"])));
-        let labels: Vec<&str> = lasting.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Deny", "Always allow", "Allow just once"]);
+        // Of what is no command, the most lasting.
+        let edit = approval(json!({"threadId":"t","kind":"builtin","tool":"write","order":1,"requestedAt":1,
+            "request":{"remember":["once", "session", "always"],"args":{"path":"/w/a.md"}}}));
+        let lasting = choices(&en, &edit, None);
+        assert_eq!(labels(&lasting), ["Deny", "Always allow", "Allow just once"]);
         assert_eq!(answer(&lasting[1]), json!({"approved": true, "remember": "always"}));
-        let session = choices(&en, &shell(json!(["session"])));
-        assert_eq!(answer(&session[1]), json!({"approved": true, "remember": "session"}));
+    }
+
+    #[test]
+    fn a_command_is_allowed_from_now_on_by_the_rules_that_the_button_names_and_never_with_all_others() {
+        let en = Strings::new(Locale::En);
+        let card = shell(json!(["once", "session", "always"]));
+        assert_eq!(labels(&choices(&en, &card, None)), ["Deny", "Allow just once"], "the core has not said yet what it proposes");
+        let rules = ["cargo test".to_owned(), "git status".to_owned()];
+        let offered = choices(&en, &card, Some(&rules));
+        assert_eq!(labels(&offered), ["Deny", "Always allow: cargo test, git status", "Allow just once"]);
+        assert_eq!(offered[1].act, Act::AlwaysAllow(rules.to_vec()));
+        // The core's own "always" would answer for every command in every conversation, and is not on the card.
+        let without = choices(&en, &card, Some(&[]));
+        assert_eq!(labels(&without), ["Deny", "Allow all commands in this session", "Allow just once"]);
+        assert_eq!(answer(&without[1]), json!({"approved": true, "remember": "session"}));
+        assert_eq!(labels(&choices(&en, &shell(json!(["once", "always"])), Some(&[]))), ["Deny", "Allow just once"]);
+        // What is answered once each time cannot be allowed for good by a rule either.
+        assert_eq!(labels(&choices(&en, &shell(json!(["once"])), Some(&rules))), ["Deny", "Allow just once"]);
     }
 
     #[test]
@@ -265,9 +315,44 @@ mod tests {
         assert_eq!(title(&ko, &card), "휴대폰으로 보내기 승인");
         assert_eq!(text(&ko, &card), "비밀번호나 키 같은 인증 정보가 들어 있을 수 있습니다. 휴대폰으로 보낼까요?");
         assert_eq!(plate(&ko, &card), Some(Plate { icon: PlateIcon::Phone, title: "휴대폰으로 보내기".into(), address: Some("Pixel 9".into()) }));
-        assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
+        assert_eq!(choices(&ko, &card, None).len(), 2, "there is nothing to remember");
         // What a hook asks stays as it is.
         assert_eq!(text(&ko, &shell(json!(["once"]))), "It writes files.");
+    }
+
+    #[test]
+    fn the_persons_own_browser_is_asked_about_in_their_language() {
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/desktop/own_browser.rs")).unwrap();
+        // A text as long as these may stand in the line after its name.
+        let source = source.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (name, said) in [("OWN_SITE_QUESTION", OWN_SITE_QUESTION), ("OWN_TAB_QUESTION", OWN_TAB_QUESTION)] {
+            assert!(source.contains(&format!("pub const {name}: &str = \"{said}\";")), "the core says {name} in these words");
+        }
+        assert_eq!(crate::strings::tests::untranslated(["Use your own browser", OWN_SITE_QUESTION, OWN_TAB_QUESTION]), [""; 0]);
+
+        let asks = |action: &str, target: &str, reason: &str, remember: Value| {
+            approval(json!({"threadId":"t","kind":"builtin","tool":"own_browser","order":1,"requestedAt":1,"request":{"name":"own_browser",
+                "kind":"approval","args":{"action":action,"browser":"firefox"},"target":target,"reason":reason,"remember":remember}}))
+        };
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let site = asks("open", "https://a.test/inbox", OWN_SITE_QUESTION, json!(["once", "always"]));
+        assert_eq!((title(&en, &site).as_str(), text(&en, &site).as_str()), ("Approval: Use your own browser", OWN_SITE_QUESTION));
+        assert_eq!(title(&ko, &site), "내 브라우저 사용 승인");
+        assert_eq!(
+            text(&ko, &site),
+            "평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. \
+             ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다."
+        );
+        assert_eq!(plate(&ko, &site), Some(Plate { icon: PlateIcon::Page, title: "내 브라우저 사용".into(), address: None }));
+        assert_eq!(preview(&site).as_deref(), Some("https://a.test/inbox"));
+        let [_, always, _] = &choices(&ko, &site, None)[..] else { panic!() };
+        assert_eq!((always.label.as_str(), answer(always)), ("항상 허용", json!({"approved":true,"remember":"always"})));
+
+        let tab = asks("current", "https://a.test\nInbox", OWN_TAB_QUESTION, json!(["once"]));
+        assert_eq!(text(&ko, &tab), "평소 쓰는 Firefox의 현재 탭에서 에이전트가 로그인된 상태로 작업하려고 합니다.");
+        assert_eq!(preview(&tab).as_deref(), Some("https://a.test\nInbox"));
+        assert_eq!(choices(&ko, &tab, None).len(), 2, "there is nothing to remember");
     }
 
     #[test]
@@ -283,7 +368,7 @@ mod tests {
         assert_eq!(plate(&ko, &card), Some(Plate { icon: PlateIcon::Setup, title: "설정".into(), address: None }));
         assert!(text(&ko, &card).starts_with("보관한 지 30일이 지난 세션은 영구 삭제됩니다."), "{}", text(&ko, &card));
         assert_eq!(text(&Strings::new(Locale::En), &card), deletion_question(30));
-        assert_eq!(choices(&ko, &card).len(), 2, "there is nothing to remember");
+        assert_eq!(choices(&ko, &card, None).len(), 2, "there is nothing to remember");
     }
 
     #[test]
@@ -295,7 +380,7 @@ mod tests {
             .unwrap();
         let card = Approval::from_request(&request).unwrap();
         assert_eq!(title(&en, &card), "Permission request");
-        let buttons = choices(&en, &card);
+        let buttons = choices(&en, &card, None);
         assert_eq!(buttons.len(), 1);
         assert_eq!(answer(&buttons[0]), json!({"approved": false}));
     }
@@ -310,19 +395,19 @@ mod tests {
         let sign_in = card("takeover", json!({"surface":"browser","instructions":"Please sign in on this tab.","tab":"p7","target":""}));
         assert_eq!((title(&en, &sign_in).as_str(), text(&en, &sign_in).as_str()), ("Please do this step yourself", "Please sign in on this tab."));
         assert_eq!((plate(&en, &sign_in), preview(&sign_in)), (None, None));
-        let [skip, open, done] = &choices(&en, &sign_in)[..] else { panic!() };
+        let [skip, open, done] = &choices(&en, &sign_in, None)[..] else { panic!() };
         assert_eq!((skip.label.as_str(), open.label.as_str(), done.label.as_str()), ("Skip", "Open tab", "Done"));
         assert_eq!((answer(skip), answer(done)), (json!({"approved":false,"response":"deny"}), json!({"approved":true,"response":"done"})));
         assert_eq!(open.act, Act::Open("p7".into()));
         assert!(done.primary && !open.primary);
         // In a window there is no tab to open.
-        let window = choices(&en, &card("takeover", json!({"surface":"computer","instructions":"Unlock it."})));
+        let window = choices(&en, &card("takeover", json!({"surface":"computer","instructions":"Unlock it."})), None);
         assert_eq!(window.iter().map(|choice| choice.label.as_str()).collect::<Vec<_>>(), ["Skip", "Done"]);
         // Where nobody has said what to do, and where a value would have to be typed into the card.
         let secret = card("secret", json!({"surface":"computer"}));
         assert_eq!(text(&en, &secret), "The agent needs you to do this step yourself.");
         assert_eq!(
-            choices(&en, &secret).iter().map(|choice| (choice.label.as_str(), answer(choice))).collect::<Vec<_>>(),
+            choices(&en, &secret, None).iter().map(|choice| (choice.label.as_str(), answer(choice))).collect::<Vec<_>>(),
             [("Skip", json!({"approved":false,"response":"skip"}))]
         );
     }
@@ -332,6 +417,12 @@ mod tests {
         #[allow(clippy::disallowed_methods, reason = "a test may wait")]
         let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/policy/gate.rs")).unwrap();
         assert!(source.contains("pub const DEFAULT_ASK_REASON: &str = \"approval requested by hook\";"), "the core says it in these words");
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let rules = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-mcp/src/hook_bus/rules.rs")).unwrap();
+        assert!(rules.contains("format!(\"approval requested by hook rule for {}\", subject.name)"), "and of a rule in these");
+        let of_a_rule =
+            json!({"threadId":"t","kind":"shell","tool":"shell","order":1,"requestedAt":1,"request":{"reason":"approval requested by hook rule for shell"}});
+        assert_eq!(approval(of_a_rule).reason, None);
         let card = approval(json!({"threadId":"t","kind":"builtin","tool":"edit","order":1,"requestedAt":1,"request":{"reason":"approval requested by hook"}}));
         assert_eq!(text(&Strings::new(Locale::Ko), &card), "계속하려면 도구 실행 요청을 검토하세요.");
     }
@@ -350,7 +441,7 @@ mod tests {
         assert_eq!(title(&en, &post), "Approval: Send in the browser");
         assert_eq!(plate(&en, &post), Some(Plate { icon: PlateIcon::Page, title: "New post".into(), address: Some("https://a.test/new".into()) }));
         assert_eq!(preview(&post).as_deref(), Some("Text: Hello"));
-        let [deny, session, once] = &choices(&en, &post)[..] else { panic!() };
+        let [deny, session, once] = &choices(&en, &post, None)[..] else { panic!() };
         assert_eq!((deny.label.as_str(), session.label.as_str(), once.label.as_str()), ("Deny", "Allow for this session", "Allow just once"));
         assert_eq!(answer(session), json!({"approved":true,"remember":"session"}));
         // What one call fills in and presses: the page does not have it yet.
@@ -367,7 +458,7 @@ mod tests {
         );
         let pays = card(json!({"url":"https://a.test/pay","target":"Pay","payment":true}));
         assert_eq!(title(&en, &pays), "Approval: Pay in the browser");
-        assert_eq!((preview(&pays).as_deref(), choices(&en, &pays).len()), (Some("Pay"), 2));
+        assert_eq!((preview(&pays).as_deref(), choices(&en, &pays, None).len()), (Some("Pay"), 2));
         assert_eq!(plate(&en, &pays).unwrap(), Plate { icon: PlateIcon::Page, title: "https://a.test/pay".into(), address: None });
         // In a tab of the person's the agent acts under their name, so the card says whose tab it is.
         let theirs = card(json!({"url":"https://a.test/new","target":"Post","shared":true}));
@@ -377,7 +468,7 @@ mod tests {
         let asks = does("handle_dialog", json!({"url":"https://a.test/mail","pageTitle":"Mail","target":"Delete this draft?","shared":true}));
         assert_eq!(title(&en, &asks), "Approval: Answer the page's question");
         assert_eq!(text(&en, &asks), "The page asks this, and the agent is about to agree.");
-        assert_eq!((preview(&asks).as_deref(), choices(&en, &asks).len()), (Some("Delete this draft?"), 2));
+        assert_eq!((preview(&asks).as_deref(), choices(&en, &asks, None).len()), (Some("Delete this draft?"), 2));
     }
 
     #[test]

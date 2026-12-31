@@ -6,13 +6,20 @@ fn package() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let shipped = dir.path().join("native-tools/shell");
     let data = dir.path().join("my data");
-    for folder in ["usr/bin", "etc", "licenses"] {
+    for folder in ["usr/bin", "usr/lib/File", "etc", "licenses/perl"] {
         fs::create_dir_all(&Unlaned, shipped.join(folder)).unwrap();
     }
     for name in PROGRAMS {
         fs::write(&Unlaned, shipped.join(format!("usr/bin/{name}.exe")), name).unwrap();
     }
-    for (file, text) in [("shell.json", MANIFEST), ("etc/fstab", "tmp"), ("licenses/awk.txt", "terms")] {
+    for (file, text) in [
+        ("shell.json", MANIFEST),
+        ("etc/fstab", "tmp"),
+        ("licenses/awk.txt", "terms"),
+        ("licenses/perl/Artistic", "terms"),
+        ("usr/lib/strict.pm", "1;"),
+        ("usr/lib/File/Find.pm", "1;"),
+    ] {
         fs::write(&Unlaned, shipped.join(file), text).unwrap();
     }
     (dir, shipped, data)
@@ -35,6 +42,9 @@ fn links_belong_to_the_copy_and_a_second_core_reuses_it() {
     assert_eq!(identity(&shell.bin.join("winuxcmd.exe")), identity(&shell.bin.join("[.exe")));
     assert_eq!(fs::read(&Unlaned, target.join("licenses/awk.txt")).unwrap(), b"terms");
     assert_eq!(fs::read(&Unlaned, target.join("etc/fstab")).unwrap(), b"tmp");
+    for file in ["licenses/perl/Artistic", "usr/lib/strict.pm", "usr/lib/File/Find.pm"] {
+        assert!(fs::is_file(&Unlaned, target.join(file)), "{file}");
+    }
     assert!(!fs::exists(&Unlaned, shipped.join("usr/bin/sh.exe")).unwrap());
     assert_eq!(install(&shipped, &data, |_, _| panic!("already linked")).unwrap(), Some(shell));
 }
@@ -140,7 +150,7 @@ fn a_read_only_package_needs_no_changes() {
     }
     let shell = own_shell(&shipped, &data).unwrap().unwrap();
     assert_ne!(identity(&bash), identity(&shell.bin.join("sh.exe")));
-    assert_eq!(fs::read_dir(&Unlaned, &bin).unwrap().count(), 4);
+    assert_eq!(fs::read_dir(&Unlaned, &bin).unwrap().count(), PROGRAMS.len());
     for path in [&shipped, &bin] {
         fs::set_permissions(&Unlaned, path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }

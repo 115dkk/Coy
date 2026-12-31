@@ -19,6 +19,13 @@ enum class FolderTrouble {
     /** The computer does not let Coy look into it. */
     Denied,
 
+    /** A new folder cannot have this name: something of the name is there already, or no folder can be called so. */
+    Taken,
+    BadName,
+
+    /** The computer does not let Coy make a folder there. */
+    Unwritable,
+
     Away,
 
     Failed,

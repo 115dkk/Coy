@@ -15,7 +15,7 @@ ADR 0015 decision 6 puts a typed presentation model without GPUI between the cor
 
    A notification that arrives before its thread's snapshot is not passed on, as the fold drops it. The observer must not block: it records and returns.
 2. **The presentation model is the crate `coy-presentation`** in the desktop workspace, without GPUI, so a toolkit fallback (ADR 0001) keeps it. It implements the observer. The desktop passes the client a minimal reducer, so no thread's JSON is folded twice. The model keeps the following, all typed:
-   - **Rows:** per thread, rows keyed by item id (from `mixdog-protocol`'s `ThreadItem`), so a streamed delta updates one row in place and the list never clones the transcript. Streaming deltas are hints and `item/completed` is authoritative, as the protocol says.
+   - **Rows:** per thread, rows keyed by item id (from `mixdog-protocol`'s `ThreadItem`), so a streamed delta updates one row in place and the list never clones the transcript. Streaming deltas are hints and `item/completed` is authoritative, as the protocol says. The core sends the last rows of a conversation. The model reads those before them a page at a time (`thread/items/list`) when a view asks, and keeps them in front of the others, also over a new connection as long as the two meet.
    - **Tool cards:** derived with `mixdog-view-model`'s `derive_tool_card_model`.
    - **Approvals:** from the client's server requests (`ClientEvent::ServerRequest` and `pending_server_requests`), answered through `respond`.
    - **Session lanes:** the GUI's registry of open threads, with their waiting states from the thread summaries and pending requests, kept current from the app feed's thread events.

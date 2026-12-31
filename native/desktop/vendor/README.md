@@ -134,6 +134,13 @@ patches: on Linux (`gpui_renderer_wgpu`) a second font with the same face is dra
 Windows (`gpui_platform_windows`) DirectWrite is asked for the face with `DWRITE_FONT_SIMULATIONS_OBLIQUE`. A font with
 italics of its own keeps them. `emphasis_is_slanted` in the same test file measures it.
 
+## Fonts that stand in
+
+On Linux (`gpui_renderer_wgpu`) a font that stands in for signs that the chosen one lacks was asked for at the weight of the
+chosen one. A family without a face of just that weight, as Pretendard with Medium for body text, was passed over for a font
+of the system. It is asked for now by the weight that it was loaded with. `the_fonts` measures it on a computer that has Noto
+Sans CJK.
+
 ## Wayland
 
 Measured in two headless compositors over text-input-v3. One was sway 1.9 with fcitx5 5.1.7 over input-method-v2: keys

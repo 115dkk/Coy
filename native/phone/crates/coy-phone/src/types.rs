@@ -394,6 +394,27 @@ pub struct ConversationState {
     /// The stored record is damaged, and the conversation takes no message.
     #[uniffi(default = None)]
     pub damage: Option<Damage>,
+    pub older: Older,
+}
+
+/// What a conversation has before its first row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Older {
+    Nothing,
+    More,
+    Reading,
+    Failed,
+}
+
+impl From<presentation::Older> for Older {
+    fn from(older: presentation::Older) -> Self {
+        match older {
+            presentation::Older::None => Self::Nothing,
+            presentation::Older::More => Self::More,
+            presentation::Older::Reading => Self::Reading,
+            presentation::Older::Failed => Self::Failed,
+        }
+    }
 }
 
 /// What is damaged in the stored record of a conversation.
@@ -1101,6 +1122,10 @@ pub struct Choice {
 pub enum Answer {
     Allow,
     AllowAlways,
+    /// The rules of `rulesFor` go on the computer's list of allowed commands, and the call runs.
+    AllowBy {
+        rules: Vec<String>,
+    },
     Deny {
         reason: Option<String>,
     },
@@ -1324,6 +1349,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             steps: state.steps.map(Into::into),
             ways_on: state.ways_on.map(Into::into),
             goes_on_at: state.goes_on_at,
+            older: state.older.into(),
         }
     }
 }
@@ -1378,6 +1404,7 @@ impl From<Answer> for core::Answer {
         match answer {
             Answer::Allow => Self::Allow,
             Answer::AllowAlways => Self::AllowAlways,
+            Answer::AllowBy { rules } => Self::AllowBy { rules },
             Answer::Deny { reason } => Self::Deny { reason },
             Answer::Answers { answers } => {
                 let given = |answer: QuestionAnswer| core::QuestionAnswer { selected: answer.picked, text: answer.text };

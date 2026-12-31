@@ -1,20 +1,18 @@
 //! Finding in the conversation: every row that is loaded is looked through, drawn or not, away from the thread that draws. What was
-//! found is marked where it stands; nothing moves until the person goes to a place, and a closed card that has it opens then. The same
-//! way leads to a message that a search in the sessions has found.
+//! found is marked where it stands; nothing moves until the person goes to a place, and a closed card that has it opens then. The
+//! messages before the loaded ones are read in meanwhile. The same way leads to a message that a search in the sessions has found.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use coy_i18n::Strings;
+use coy_presentation::Older;
 use gpui_kit::base::text::{RangeHighlight, RenderedText};
-use mixdog_app_server_client::ProtocolClient;
-use serde_json::json;
 
 use super::*;
 use crate::find_bar::{BarEvent, Count, FindBar};
 use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
-use crate::shell::Shell;
 use crate::strings::facts_of;
 use crate::typed::Dressed;
 use crate::widgets::Fact;
@@ -53,9 +51,17 @@ pub(super) enum Part {
     Markdown,
 }
 
-/// The texts of a row, in the order in which they are read. That of its Markdown comes from the view that draws it.
-fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Part, String)> {
-    let markdown = || drawn.map(|drawn| (Part::Markdown, drawn.as_str().to_owned()));
+/// What the view that draws a row knows of its text.
+#[derive(Clone, PartialEq)]
+pub(super) enum Drawn {
+    Markdown(RenderedText),
+    /// A notice, or a line across the conversation, with the models in it by the names that the pickers have for them.
+    Line(String),
+}
+
+/// The texts of a row, in the order in which they are read.
+fn parts(row: &Row, strings: &Strings, drawn: Option<&Drawn>) -> Vec<(Part, String)> {
+    let markdown = || if let Some(Drawn::Markdown(drawn)) = drawn { Some((Part::Markdown, drawn.as_str().to_owned())) } else { None };
     match row {
         Row::UserMessage { text, details, .. } => {
             vec![(Part::Words, sender::words(text, details))]
@@ -74,8 +80,13 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
             let body = rows::tool_has_body(card).then(|| (Part::Body, card.displayed_result_body_text.clone()));
             [summary].into_iter().chain(body).collect()
         }
-        Row::Notice { notice, .. } if !notices::names_models(notice) => vec![(Part::Words, notices::text(strings, notice))],
-        _ => Vec::new(),
+        _ => {
+            if let Some(Drawn::Line(line)) = drawn {
+                vec![(Part::Words, line.clone())]
+            } else {
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -98,20 +109,20 @@ fn is_folded(row: &Row, part: Part) -> bool {
 #[derive(Clone)]
 pub(super) struct InRow {
     row: Arc<Row>,
-    drawn: Option<RenderedText>,
+    drawn: Option<Drawn>,
     places: Vec<(Part, Range<usize>)>,
 }
 
 impl InRow {
-    fn is_of(&self, row: &Arc<Row>, drawn: Option<&RenderedText>) -> bool {
+    fn is_of(&self, row: &Arc<Row>, drawn: Option<&Drawn>) -> bool {
         Arc::ptr_eq(&self.row, row) && self.drawn.as_ref() == drawn
     }
 }
 
 /// Looks through the rows. What was found `before`, with the same words, is good for those that have not changed since.
-fn look(rows: Vec<(Arc<Row>, Option<RenderedText>)>, before: &[InRow], needle: &Needle, strings: &Strings) -> Vec<InRow> {
+fn look(rows: Vec<(Arc<Row>, Option<Drawn>)>, before: &[InRow], needle: &Needle, strings: &Strings) -> Vec<InRow> {
     let before: HashMap<&str, &InRow> = before.iter().map(|found| (found.row.id(), found)).collect();
-    let look = |(row, drawn): (Arc<Row>, Option<RenderedText>)| {
+    let look = |(row, drawn): (Arc<Row>, Option<Drawn>)| {
         if let Some(found) = before.get(row.id()).filter(|found| found.is_of(&row, drawn.as_ref())) {
             return (*found).clone();
         }
@@ -205,6 +216,11 @@ impl Finding {
         self.stays = None;
     }
 
+    /// Whether something is looked for that may stand anywhere in the conversation.
+    pub(super) fn wants_all(&self) -> bool {
+        self.goal.is_some() || self.shown && self.needle.is_some()
+    }
+
     /// The places, each by the row that it is in.
     fn places(&self) -> Vec<usize> {
         self.found.iter().enumerate().flat_map(|(at, found)| std::iter::repeat_n(at, found.places.len())).collect()
@@ -234,7 +250,11 @@ impl TranscriptView {
         }
         let Some(goal) = self.finding.goal.take() else { return };
         let Some(at) = goal.item.as_deref().and_then(|item| row_of(self.mirror.rows(), item)) else {
-            // The core gives a conversation from its last rows on, and none before them.
+            // It may stand before the messages that are here.
+            if matches!(self.older(), Older::More | Older::Reading) {
+                self.finding.goal = Some(goal);
+                return self.read_back(cx);
+            }
             if let Some(message) = goal.message {
                 cx.defer(move |cx| {
                     let _ = goal.window.update(cx, |_, window, cx| show_passage(goal.title, message, goal.words, window, cx));
@@ -278,7 +298,8 @@ impl TranscriptView {
         if !std::mem::replace(&mut self.finding.shown, true) {
             self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(0..1, cx));
             self.look_anew(cx);
-            self.ask_for_earlier(bar, window, cx);
+            self.set_older(self.older(), cx);
+            self.read_back(cx);
         }
         cx.notify();
     }
@@ -290,6 +311,7 @@ impl TranscriptView {
                 (self.finding.current, self.finding.found) = (None, Arc::default());
                 self.finding.let_go();
                 self.look_anew(cx);
+                self.read_back(cx);
             }
             BarEvent::Step(by) => self.step_to(*by, cx),
             BarEvent::Close => {
@@ -313,30 +335,10 @@ impl TranscriptView {
         self.finding.bar.clone().filter(|_| self.finding.shown)
     }
 
-    /// Asks whether the core has more of the conversation than is loaded here.
-    fn ask_for_earlier(&self, bar: Entity<FindBar>, window: &mut Window, cx: &mut Context<Self>) {
-        let first = self.mirror.rows().iter().find(|row| matches!(row.as_ref(), Row::UserMessage { .. } | Row::AgentMessage { .. }));
-        let Some(first) = first.map(|row| row.id().to_owned()) else { return };
-        let thread = self.thread_id.clone();
-        // The window is busy with this.
-        window.defer(cx, move |window, cx| {
-            let Some(core) = Shell::of(window, cx).and_then(|shell| shell.read(cx).core()) else { return };
-            let params = json!({ "threadId": thread, "cursor": { "type": "item", "itemId": first }, "limit": 1, "sortDirection": "desc" });
-            let client = core.client.clone();
-            let asking = core.spawn(async move { client.call_raw("thread/items/list", params, Default::default()).await });
-            let bar = bar.downgrade();
-            cx.spawn(async move |cx| {
-                let Some(Ok(answer)) = asking.await else { return };
-                let earlier = answer["data"].as_array().is_some_and(|items| !items.is_empty());
-                let _ = bar.update(cx, |bar, cx| bar.tell_earlier(earlier, cx));
-            })
-            .detach();
-        });
-    }
-
     /// The rows are others than before.
     pub(super) fn rows_changed(&mut self, cx: &mut Context<Self>) {
         self.go_to_goal(cx);
+        self.read_back(cx);
         if self.finding.shown && self.finding.needle.is_some() {
             self.finding.changed = true;
             if self.finding.looking.is_none() {
@@ -551,9 +553,10 @@ fn wash(shown: bool, app: &AppTheme) -> Hsla {
 }
 
 impl RowView {
-    /// The Markdown of the row as it reads, by the last text that was read.
-    fn drawn(&self, cx: &App) -> Option<RenderedText> {
-        self.markdown.as_ref().map(|markdown| markdown.read(cx).rendered_text())
+    /// The Markdown of the row as it reads, by the last text that was read, or the line that it is.
+    fn drawn(&self, cx: &App) -> Option<Drawn> {
+        let markdown = self.markdown.as_ref().map(|markdown| Drawn::Markdown(markdown.read(cx).rendered_text()));
+        markdown.or_else(|| self.says(cx).map(Drawn::Line))
     }
 
     fn is_parsing(&self, cx: &App) -> bool {
@@ -626,6 +629,8 @@ mod tests {
     use coy_i18n::Locale;
     use coy_presentation::{RowMeta, ToolCard};
 
+    use serde_json::json;
+
     use super::*;
 
     fn meta(id: &str) -> RowMeta {
@@ -639,6 +644,16 @@ mod tests {
 
     fn own(id: &str, text: &str) -> Arc<Row> {
         Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Box::default(), position: None, sent_as: Vec::new(), skills: Vec::new() })
+    }
+
+    #[test]
+    fn a_line_across_the_conversation_is_found_in_as_it_reads() {
+        let strings = Strings::new(Locale::En);
+        let row = Row::read(&json!({ "type": "contextCompaction", "id": "c", "tokensBefore": 90_000, "tokensAfter": 9_000, "status": "compacted" })).unwrap();
+        let line = rows::divider_text(&strings, &row);
+        assert!(line.contains("90k"), "{line}");
+        assert_eq!(parts(&row, &strings, Some(&Drawn::Line(line.clone()))), [(Part::Words, line)]);
+        assert_eq!(parts(&row, &strings, None), []);
     }
 
     #[test]

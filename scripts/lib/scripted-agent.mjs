@@ -120,13 +120,15 @@ export async function scriptedAgent({ callOf = inBrowser, heard = () => {} } = {
     return thread.id;
   }
 
-  /** One turn that does `todo`. `answers` says yes or no to what the person is asked about. What they were asked about comes back. */
+  /** One turn that does `todo`. `answers` says yes, no or `'always'` to what the person is asked about. What they were asked about comes back. */
   async function use({ call, hears, answer, signal }, threadId, name, todo, answers = () => true) {
     const asked = [];
     const ended = hears(({ id, method, params }) => {
-      if (method === 'item/browser/requestApproval') {
-        asked.push(params.action);
-        answer(id, { approved: answers(params) });
+      const own = method === 'item/tool/requestApproval' && params.name === 'own_browser';
+      if (own || method === 'item/browser/requestApproval') {
+        asked.push(own ? params.name : params.action);
+        const said = answers(params);
+        answer(id, { approved: !!said, ...(said === 'always' && { remember: said }) });
       }
       return method === 'turn/completed' && params.threadId === threadId && params.turn;
     });

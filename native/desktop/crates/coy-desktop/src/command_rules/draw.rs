@@ -431,7 +431,7 @@ impl Render for CommandRulesPanel {
         }
         let trial = self.trial(window, &app, cx);
         let lists = LISTS.map(|list| self.list(list, reveal, window, &app, cx));
-        page.children(missing).child(trial).children(lists)
+        page.children(missing).child(trial).children(lists).children(self.saved_group(&app, cx))
     }
 }
 

@@ -41,7 +41,7 @@
         "properties": {
           "own": {
             "type": "boolean",
-            "description": "open only: use true with url for a site allowed in the person's browser (see list_tabs)."
+            "description": "open only: true with url opens a page in the person's own signed-in browser, also when it is closed; without url it takes the tab in front there. Coy asks the person unless they have allowed the site (see list_tabs)."
           },
           "url": {
             "type": "string",

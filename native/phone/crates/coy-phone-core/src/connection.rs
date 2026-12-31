@@ -85,6 +85,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "agent/resetAgentDefinition",
     "agent/saveAgentDefinition",
     "autoMode/models",
+    "commandRules/allow",
+    "commandRules/check",
     "config/getNetworkProxy",
     "config/getOutputStyle",
     "config/getProfile",
@@ -139,6 +141,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/updatePlugin",
     "project/create",
     "projectFs/look",
+    "projectFs/makeFolder",
     "projectFs/places",
     "review/diff/get",
     "search/start",
@@ -164,6 +167,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/backgroundTerminals/output",
     "thread/compact/start",
     "thread/contextClear",
+    "thread/items/list",
     "thread/delete",
     "thread/fork",
     "thread/goal/control",
@@ -552,6 +556,15 @@ impl Connection {
     pub async fn clear_context(&self, session: &str) -> Result<ContextClear, PhoneError> {
         let client = self.inner.client().await?;
         Ok(client.call_typed("thread/contextClear", &json!({ "threadId": session }), CallOptions::default()).await?)
+    }
+
+    /// Reads the rows before the first one of an open conversation, a page of them. They come as an update, and `ConversationState::older`
+    /// says how that goes.
+    pub async fn read_older(&self, session: &str) -> Result<(), PhoneError> {
+        // The list on the phone finds the place that is read again where not too much has come before it.
+        const ROWS: u32 = 60;
+        self.inner.client().await?;
+        Ok(self.inner.model.read_older(session, ROWS).await?)
     }
 
     /// Repairs the record of a conversation up to what is damaged in it, as `ConversationState::damage` says. What follows is kept apart.
@@ -952,6 +965,17 @@ impl Connection {
         self.inner.lists().1
     }
 
+    /// The rules that would let the command of this request run without a question from now on; none where the computer proposes none.
+    pub async fn rules_for(&self, request: &str) -> Result<Vec<String>, PhoneError> {
+        let client = self.inner.client().await?;
+        let Some((asked, _)) = still_asked(&client, request).await? else { return Err(PhoneError::NotAsked) };
+        let approval = coy_presentation::Approval::from_request(&asked);
+        let Some(command) = approval.as_ref().and_then(|approval| approval.command_for_rules()) else { return Ok(Vec::new()) };
+        let config = client.call_raw("config/read", json!({ "keys": ["commandRules"] }), CallOptions::default()).await?;
+        let check = json!({ "command": command, "rules": config["config"]["commandRules"] });
+        Ok(coy_presentation::settings::rules::offered(&client.call_typed("commandRules/check", &check, CallOptions::default()).await?))
+    }
+
     /// Answers a request. After a lost connection an approval is given again if the core still asks. What was typed for a command
     /// is never repeated: the person looks again. [`PhoneError::NotAsked`]: something else came first.
     pub async fn answer(&self, request: &str, answer: Answer) -> Result<(), PhoneError> {
@@ -962,6 +986,9 @@ impl Connection {
                 ShellPromptOutcome::Accepted => Ok(()),
                 ShellPromptOutcome::Ended | ShellPromptOutcome::Gone => Err(PhoneError::NotAsked),
             };
+        }
+        if let Answer::AllowBy { rules } = &answer {
+            client.call_raw("commandRules/allow", json!({ "rules": rules }), CallOptions::default()).await?;
         }
         let mut given = false;
         loop {
@@ -1198,6 +1225,7 @@ impl Inner {
             steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
             ways_on,
             goes_on_at: waits.map(|plan| plan.at),
+            older: self.model.older(session),
         })
     }
 

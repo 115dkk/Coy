@@ -17,6 +17,12 @@ pub enum FolderFailure {
     OldComputer,
     Gone,
     Denied,
+    /// Something of the new folder's name is there already.
+    Taken,
+    /// The name is none that a folder can have on every system.
+    BadName,
+    /// The computer does not let Coy write there.
+    Unwritable,
     Away,
     Failed,
 }
@@ -35,6 +41,9 @@ impl From<ClientError> for FolderFailure {
                     Some("methodNotFound") => Self::OldComputer,
                     Some("pathMissing" | "notADirectory") => Self::Gone,
                     Some("permissionDenied") => Self::Denied,
+                    Some("alreadyExists") => Self::Taken,
+                    Some("invalidName") => Self::BadName,
+                    Some("notWritable") => Self::Unwritable,
                     _ => Self::Failed,
                 }
             }
@@ -119,6 +128,11 @@ impl Connection {
     pub async fn look_into(&self, path: Option<&str>) -> Result<FolderShown, FolderFailure> {
         let params = path.map_or_else(|| json!({}), |path| json!({"path": path}));
         self.folder_call("projectFs/look", params).await
+    }
+
+    /// Makes a folder called `name` in the folder `parent`, and looks into it.
+    pub async fn make_folder(&self, parent: &str, name: &str) -> Result<FolderShown, FolderFailure> {
+        self.folder_call("projectFs/makeFolder", json!({"parent": parent, "name": name})).await
     }
 
     /// Makes the folder a project the phone may search. An existing project stays as it is.

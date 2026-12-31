@@ -3,9 +3,9 @@
 //! stepped to with Alt+Up and Alt+Down, comes to the top of the view and is tinted for a moment. A dot stands for each message
 //! up to seven; with more, seven stand for the whole conversation, first to last.
 //!
-//! Two parts of Mixdog's rail have no counterpart. Coy holds the last rows of a conversation and reads no older ones in, so the
-//! rail lists the messages among the rows it holds. And every row leaves more room at its left than the rail is wide
-//! ([`TEXT_INSET`]), so there is no form of it for a narrower gutter.
+//! The rail lists the messages among the rows that are here. Coy holds the last ones of a conversation and reads those before them in when
+//! the person comes near them, so the list grows then. And every row leaves more room at its left than the rail is wide ([`TEXT_INSET`]), so
+//! there is no form of it for a narrower gutter as in Mixdog.
 
 use std::cell::RefCell;
 use std::rc::Rc;

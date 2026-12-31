@@ -68,7 +68,7 @@ pub use diff::{DiffFile, DiffScope};
 pub use goal::{GoalState, SessionGoal};
 pub use jobs::{Agent, Job, JobState};
 use rows::Transcript;
-pub use rows::{Failure, Notice, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
+pub use rows::{Failure, Notice, Older, Remedy, Row, RowMeta, SessionChange, Tone, ToolCard, ToolFile};
 use sent_files::Deliveries;
 pub use sent_files::{Door, FileAct, FileFailure, SentCard, SentFile, Standing, WaitsFor};
 use sessions::Pending;
@@ -80,6 +80,9 @@ pub use ultracode::{
     took_ms,
 };
 pub use ways_on::{Around, PASSING, Plan, Refused, Spent, Stop, StoppedBy, WayOn, last_stop, still_spent};
+
+/// The most of an earlier part of a conversation that is read at once.
+const OLDER_BYTES: u32 = 1024 * 1024;
 
 /// The observer owns the rows; the client need only remember each feed's position.
 pub struct NullReducer;
@@ -639,6 +642,46 @@ impl PresentationModel {
             self.lane_changed(thread_id);
         }
         Ok(())
+    }
+
+    /// What the core has of an open conversation before the first row that is here.
+    pub fn older(&self, thread_id: &str) -> Older {
+        self.state().threads.get(thread_id).map(Transcript::older).unwrap_or_default()
+    }
+
+    /// Reads `rows` of those before the first one that is here, or fewer where they are large. Whoever asks again while that goes on gets
+    /// nothing more.
+    pub async fn read_older(&self, thread_id: &str, rows: u32) -> Result<(), ClientError> {
+        let client = self.client()?;
+        let asked = self.state().threads.get_mut(thread_id).and_then(Transcript::ask_older);
+        let Some((cursor, beginning)) = asked else { return Ok(()) };
+        self.rows_reset(thread_id);
+        let mut params = json!({ "threadId": thread_id, "limit": rows, "byteBudget": OLDER_BYTES, "sortDirection": "desc" });
+        if let Some(cursor) = cursor {
+            params["cursor"] = cursor.into();
+        }
+        let mut page = client.call_raw("thread/items/list", params.clone(), Default::default()).await;
+        // The item that it was asked from has gone from the record: the end of the record then says what stands before the rows here.
+        if page.as_ref().is_err_and(|error| error.reason().as_deref() == Some("cursorInvalidated")) {
+            params.as_object_mut().and_then(|params| params.remove("cursor"));
+            page = client.call_raw("thread/items/list", params.clone(), Default::default()).await;
+        }
+        let mut state = self.state();
+        let state = &mut *state;
+        let Some(thread) = state.threads.get_mut(thread_id) else { return Ok(()) };
+        let mut change = ChangeSet::thread(thread_id);
+        match &page {
+            Ok(page) => thread.put_before(page, beginning, state.runs.get(thread_id), &state.deliveries, &mut change),
+            Err(_) => change.reset = thread.older_failed(beginning),
+        }
+        if change.reset {
+            self.changes.send(change);
+        }
+        page.map(drop)
+    }
+
+    fn rows_reset(&self, thread_id: &str) {
+        self.changes.send(ChangeSet { reset: true, ..ChangeSet::thread(thread_id) });
     }
 
     pub async fn close(&self, thread_id: &str) -> Result<(), ClientError> {

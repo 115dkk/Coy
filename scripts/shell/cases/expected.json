@@ -269,5 +269,20 @@
     "status": 0,
     "stdout": "filled ./file\n./file\n1\n0\n1\n123\n123\n4\nended\n5\na_b\na\nb\na\\b \"q\"\n",
     "stderr": ""
+  },
+  "cases/55_perl": {
+    "status": 0,
+    "stdout": "fn keep() {}\n x \\r \\n b \\n\nfn keep() {}\nkeep()\n1\n2\n3\n10 9\n{\"a\":\"x\",\"b\":[1,2]}\n2b[\n  1\n]\n2 나가\n한글\nca978112 YS9i\nin\n3\n파일\na_b\na  b\nc  2\n0\n3\nscript a /api\n4\n255\na=1\nThu Jan\nThu Jan\n",
+    "stderr": "gone\n"
+  },
+  "cases/56_archives": {
+    "status": 0,
+    "stdout": "one\none\nwhole\npiped\none\n1\nsrc/\nsrc/a.txt\nsrc/deep/\nsrc/deep/b.txt\n한글 폴더/\n한글 폴더/파일.txt\ntwo\n셋\none\nsome/src/a.txt\nsome/src/deep/b.txt\nNo errors detected in compressed data of all.zip.\n9\ntwo\n1\n",
+    "stderr": "\ngzip: plain: not in gzip format\n"
+  },
+  "cases/57_iconv": {
+    "status": 0,
+    "stdout": " c7 d1 b1 db 20 41 42 43 0a\n한글 ABC\n한글 ABC\n 5c d5 00 ae 20 00 41 00 42 00 43 00 0a 00\n한글 ABC\na 1\na\n",
+    "stderr": ""
   }
 }

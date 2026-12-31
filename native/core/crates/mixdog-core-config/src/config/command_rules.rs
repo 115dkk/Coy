@@ -32,3 +32,47 @@ pub fn settings(doc: &super::Doc) -> CommandRules {
 pub fn forbidden(doc: &super::Doc) -> CommandRules {
     CommandRules { deny: settings(doc).deny, ..CommandRules::default() }
 }
+
+/// Validate only the incoming list. Older entries may not read and are still the person's.
+pub(super) async fn allow(config: &super::Config, requested: &Value) -> Result<Value, super::ConfigError> {
+    use mixdog_tools::policy::command_rules::read_rules;
+    use serde_json::json;
+    let invalid = || super::ConfigError::InvalidParams { path: "rules".into(), expected: "one to twenty nonempty command rules".into() };
+    let entries = requested.as_array().filter(|list| (1..=20).contains(&list.len())).ok_or_else(invalid)?;
+    let size = entries.len();
+    let incoming = json!({"allow":entries});
+    let shared = config.shared.clone();
+    super::on_lane(config.lanes.write, move |lane| {
+        let mut added = Vec::new();
+        let (_, section) = shared.update_viewed(
+            lane,
+            &[],
+            false,
+            |doc| {
+                let shell = doc.get("agent").and_then(|agent| agent["shell"]["command"].as_str()).unwrap_or_default();
+                let (rules, _) = read_rules(&incoming, Reading::configured(cfg!(windows), shell.trim()));
+                if rules.allow.len() != size {
+                    return Err(invalid());
+                }
+                let section = doc.entry(SECTION).or_insert(Value::Null);
+                if !section.is_null() && !section.is_object() {
+                    return Err(invalid());
+                }
+                if section["allow"].is_null() {
+                    section["allow"] = json!([]);
+                }
+                let list = section["allow"].as_array_mut().ok_or_else(invalid)?;
+                for rule in rules.allow {
+                    if !list.iter().any(|value| value.as_str().is_some_and(|old| old.trim() == rule)) {
+                        list.push(Value::String(rule.clone()));
+                        added.push(rule);
+                    }
+                }
+                Ok(())
+            },
+            |doc| doc.get(SECTION).cloned().unwrap_or_default(),
+        )?;
+        Ok(json!({"added":added, "section":section}))
+    })
+    .await?
+}

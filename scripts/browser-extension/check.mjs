@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A tab of a real browser goes to an agent and back (docs/adr/0056): the add-on, `coy` as the program that the browser starts for it, the core of a
-// packed bundle and its browser tool, none of them a stand-in. The add-on's own trial (try.mjs) answers for the add-on and the core's tests for the
+// packed bundle and its browser tool, none of them a stand-in. In Firefox the agent also asks by itself (docs/adr/0061). The add-on's own trial (try.mjs) answers for the add-on and the core's tests for the
 // core. Here the two meet.
 //   xvfb-run -a node scripts/browser-extension/check.mjs --bundle <dir> --browser chromium|firefox [--program <browser>]
 // Without a program it is the Firefox on PATH, or the Chromium of Playwright.
@@ -151,6 +151,60 @@ async function itself({ ask, core, thread, share, status, until }) {
   await until('nobody', ({ browsers }) => browsers.every((known) => !known.joined));
   return steps;
 }
+
+/** The agent asks for a site and for the tab in front. Nobody touches the browser, and the one question is Coy's (docs/adr/0061). */
+async function asks({ ask, core, thread, status }) {
+  let steps = 0;
+  const use = async (label, answers, ...todo) => {
+    steps += todo.length;
+    return (await agent.use(core, thread, label, todo, answers)).length;
+  };
+  const no = () => false;
+  const page = (path) => ({ own: true, url: `${origin}${path}` });
+  const opened = /Opened tab (\S+) in the person's browser/;
+  await driven.navigate(`${origin}/`);
+  assert.equal(await use('not now', no, ['open', page('/'), /^Error[\s\S]*did not allow this/]), 1);
+  assert.equal(await use('not that one', no, ['open', { own: true }, /^Error[\s\S]*did not allow this/]), 1);
+  // Its handle goes on counting.
+  let handle = 2;
+  for (const [answer, questions] of [
+    [true, 1],
+    ['always', 1],
+    [no(), 0],
+  ]) {
+    const tab = `p${handle++}`;
+    const asked = await use(
+      `with ${answer}`,
+      () => answer,
+      ['open', page('/'), opened],
+      ['fill', { tab, target: { role: 'textbox', name: 'Name' }, text: 'Coy itself' }, /name=Coy itself/],
+      ['navigate', { tab, url: `${origin}/sent` }, /The order is sent/],
+      ['navigate', { tab, url: `${elsewhere}/` }, /^Error/],
+      ['close_tab', { tab }, /./]
+    );
+    assert.equal(asked, questions);
+    assert.deepEqual((await status()).sites, answer === true ? [] : [origin]);
+  }
+  assert.equal(
+    await use('signed out', no, ['open', page('/account'), /^Error[\s\S]*went to http[\s\S]*signed out/]),
+    0
+  );
+  await ask('browser/link/forget', { browser, origin });
+  const tab = `p${handle}`;
+  const front = [
+    ['open', { own: true }, new RegExp(`tab in front. It is tab ${tab} `)],
+    ['read', { tab }, /The very end/],
+  ];
+  assert.equal(await use('the tab in front', () => true, ...front), 1);
+  const mine = (await ask('browser/agentPages/list')).pages.filter((known) => known.browser === browser);
+  assert.deepEqual(
+    mine.map((known) => known.title),
+    ['My tab'],
+    'the tabs that Coy has opened are gone, and the person has theirs'
+  );
+  return steps;
+}
+
 try {
   const env = {
     COY_DISABLE_MODEL_CATALOG_WARMUP: '1',
@@ -232,7 +286,7 @@ try {
     const [shared] = (await ask('browser/agentPages/list')).pages.filter((known) => known.browser === browser);
     await ask('browser/link/stop', { pageId: shared.pageId });
     await agent.use(core, thread, 'after it', [['snapshot', { tab }, /^Error/]]);
-    const more = firefox ? 0 : await itself({ ask, core, thread, share, status, until });
+    const more = await (firefox ? asks : itself)({ ask, core, thread, share, status, until });
     await ask('browser/link/set', { browser, on: false });
     await until('gone', ({ browsers }) => browsers.every((known) => !known.joined));
     assert(!existsSync(registration), 'still registered');

@@ -1013,6 +1013,37 @@
       ],
       "type": "object"
     },
+    "HostBrowserLinkCurrentParams": {
+      "properties": {
+        "timeoutMs": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "timeoutMs"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkOpenParams": {
+      "description": "A tab in a browser that the core has the person's word for. Only Firefox takes it: Chrome and Edge get a window of their own.",
+      "properties": {
+        "timeoutMs": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "timeoutMs",
+        "url"
+      ],
+      "type": "object"
+    },
     "HostBrowserLinkSitesParams": {
       "properties": {
         "origins": {
@@ -4621,6 +4652,50 @@
         },
         "params": {
           "$ref": "#/definitions/HostBrowserLinkSitesParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/link/open"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkOpenParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "host/browser/link/current"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/HostBrowserLinkCurrentParams"
         }
       },
       "required": [

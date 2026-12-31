@@ -1833,6 +1833,79 @@
       },
       "type": "object"
     },
+    "HostBrowserLinkCurrentParams": {
+      "properties": {
+        "timeoutMs": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "timeoutMs"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkCurrentResult": {
+      "description": "The tab in front. The person is asked about it by its title before anybody may use it.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "pageId",
+        "title"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkOpenParams": {
+      "description": "A tab in a browser that the core has the person's word for. Only Firefox takes it: Chrome and Edge get a window of their own.",
+      "properties": {
+        "timeoutMs": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "timeoutMs",
+        "url"
+      ],
+      "type": "object"
+    },
+    "HostBrowserLinkOpenResult": {
+      "description": "Without a page the tab ended up at `origin`, another site than the one asked for, and is closed again.",
+      "properties": {
+        "origin": {
+          "type": "string"
+        },
+        "pageId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin"
+      ],
+      "type": "object"
+    },
     "HostBrowserLinkSitesParams": {
       "properties": {
         "origins": {
@@ -8216,6 +8289,22 @@
       },
       "result": {
         "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "host/browser/link/current": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserLinkCurrentParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HostBrowserLinkCurrentResult"
+      }
+    },
+    "host/browser/link/open": {
+      "params": {
+        "$ref": "#/definitions/HostBrowserLinkOpenParams"
+      },
+      "result": {
+        "$ref": "#/definitions/HostBrowserLinkOpenResult"
       }
     },
     "host/browser/link/sites": {

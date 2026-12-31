@@ -3,6 +3,9 @@ const firefox = api.runtime.getURL('').startsWith('moz-extension:');
 const browserName = firefox ? 'firefox' : /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
 const tabs = new Map();
 const pages = new Map();
+const opened = new Map();
+const pending = new Map();
+const closing = { queue: Promise.resolve() };
 const popups = new Set();
 const grants = new Set();
 const seen = new Set();
@@ -19,6 +22,7 @@ let native = null;
 /** `joins` until coy has said how it stands. */
 let coy = 'joins';
 let connection = 0;
+let replaced = false;
 const random = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -27,6 +31,7 @@ const gone = { code: -32011, message: 'The tab is not shared' };
 const unsupported = { code: -32601, message: "not in a tab of the person's own browser" };
 const stale = { code: -32013, message: 'Take a new snapshot' };
 const failed = { code: -32000, message: 'The page did not answer' };
+const noAccess = { code: -32011, message: 'Allow Coy access to this site in Firefox (about:addons)' };
 // The words that Coy's own engines have for it.
 const typed = {
   code: -32000,
@@ -40,6 +45,7 @@ const userInput = { code: -32012, message: 'The person holds the page', data: { 
 const changed = () => ({ code: -32010, message: 'The document changed' });
 const prefix = 'host/browser/';
 const methods = new Set([
+  ...(firefox ? ['link/open', 'link/current'] : []),
   'link/sites',
   'link/close',
   'page/navigate',
@@ -120,7 +126,7 @@ function notify(method, params) {
   send({ method: prefix + method, params });
 }
 function idle() {
-  if (tabs.size || popups.size || strays.size || question || !native) return;
+  if (firefox || tabs.size || popups.size || strays.size || question || !native) return;
   const old = native;
   native = null;
   connection++;
@@ -131,7 +137,10 @@ function idle() {
 }
 function retire() {
   connection++;
+  for (const request of pending.values()) request.abort();
+  pending.clear();
   forget(question);
+  for (const s of opened.values()) closeTab(s);
   for (const s of tabs.values()) {
     if (s.shared && s.windowId != null) closeApp(s);
     end(s);
@@ -145,8 +154,13 @@ function lost(port, why = '') {
   native = null;
   // Coy puts itself down for a browser only while that is switched on. Chrome: "Specified native messaging host not found." Firefox: "No such
   // native application".
-  coy = /not found|no such native/i.test(why) ? 'off' : 'absent';
+  const outdated = firefox && coy === 'outdated';
+  if (!outdated) coy = /not found|no such native/i.test(why) ? 'off' : 'absent';
   retire();
+  if (outdated && !replaced) {
+    replaced = true;
+    connect();
+  }
   push();
 }
 function connect() {
@@ -170,8 +184,16 @@ function connect() {
         const next = message.params?.coy;
         if (!['ready', 'off', 'absent', 'outdated'].includes(next)) return;
         coy = next;
-        if (next !== 'ready') retire();
+        if (next === 'ready') replaced = false;
+        else retire();
         push();
+      } else if (message.method === 'serverRequest/resolved' && !Object.hasOwn(message, 'id')) {
+        const id = message.params?.requestId;
+        pending.get(id)?.abort();
+        pending.delete(id);
+        // The answer may have been on its way already. Nobody will share that page.
+        for (const s of pages.values())
+          if (s.request === id && !s.shared) opened.get(s.tabId) === s ? closeTab(s) : end(s);
       } else if (coy === 'ready' && (typeof message.id === 'string' || Number.isSafeInteger(message.id)))
         answer(message, connection);
     });
@@ -196,8 +218,15 @@ function end(s, reason, replacing = false) {
   if (tabs.get(s.tabId) !== s) return;
   tabs.delete(s.tabId);
   pages.delete(s.pageId);
+  releaseAddress(s);
+  if (opened.get(s.tabId) === s && reason === 'left' && !replacing) {
+    // An unanswered opening keeps its ten seconds. After a share, allow the same time as for an app window.
+    if (s.shared) s.expiry = setTimeout(() => closeTab(s), 40000);
+  } else {
+    clearTimeout(s.expiry);
+    if (opened.get(s.tabId) === s) opened.delete(s.tabId);
+  }
   clearTimeout(s.timer);
-  clearTimeout(s.expiry);
   s.port?.disconnect();
   if (s.shared) mark(s.tabId, false);
   if (s.token) run(s, { do: 'end' }, s.token).catch(() => {});
@@ -209,7 +238,7 @@ function end(s, reason, replacing = false) {
   if (!replacing) release(pattern(s.origin));
   push();
   // A reply to unshare or a last notification must get onto the wire before disconnect.
-  setTimeout(idle, 100);
+  if (!firefox) setTimeout(idle, 100);
 }
 function page(tab, origin, match) {
   const pageId = random();
@@ -251,6 +280,106 @@ async function closeApp(s) {
   end(s);
   // Even if another tab joins the window now, only this one can go.
   await api.tabs.remove(s.tabId).catch(() => {});
+}
+async function closeTab(s) {
+  if (opened.get(s.tabId) !== s) return;
+  opened.delete(s.tabId);
+  clearTimeout(s.expiry);
+  s.wake?.();
+  end(s);
+  // Two simultaneous closes must not each count the other tab as the one that stays.
+  await enqueue(closing, async () => {
+    const tab = await api.tabs.get(s.tabId).catch(() => null);
+    if (!tab || tab.incognito) return;
+    const window = await api.windows.get(tab.windowId, { populate: true }).catch(() => null);
+    if (!window?.tabs || window.incognito || window.tabs.length < 2 || tabs.has(s.tabId)) return;
+    const here = window.tabs.find((t) => t.id === s.tabId);
+    if (!here || (window.focused && here.active)) return;
+    if (Date.now() - Math.max(s.used ?? 0, s.facts.userInputAt ?? 0) < 60000) return;
+    await api.tabs.remove(s.tabId).catch(() => {});
+  });
+}
+async function describe(s, opening) {
+  if (!(await granted(s.match))) throw noAccess;
+  const { title } = await install(s, null, opening);
+  const tab = await api.tabs.get(s.tabId);
+  if (tab.incognito || tab.discarded || site(tab.url) !== s.origin) throw gone;
+  return { pageId: s.pageId, origin: s.origin, title };
+}
+async function front(signal, deadline) {
+  const tab = await current({ windowType: 'normal' }).catch(() => null);
+  if (signal.aborted || Date.now() >= deadline) throw failed;
+  if (!tab || tab.incognito || tab.discarded) throw gone;
+  if (!tab.url) throw noAccess;
+  const origin = site(tab.url);
+  if (!origin) throw gone;
+  const previous = tabs.get(tab.id);
+  if (previous?.shared) throw { code: -32000, message: 'This tab is already shared with Coy' };
+  const s = page(tab, origin, pattern(origin));
+  const result = await describe(s).catch((error) => {
+    throw error === noAccess ? error : gone;
+  });
+  const now = await current({ windowType: 'normal' });
+  if (signal.aborted || Date.now() >= deadline) throw failed;
+  if (!inFront(now, s) || tabs.get(tab.id) !== previous) throw gone;
+  if (previous) end(previous, 'left', true);
+  s.silent = true;
+  remember(s);
+  return result;
+}
+async function openTab({ url, timeoutMs }, signal) {
+  const origin = typeof url === 'string' && site(url);
+  if (!origin || !Number.isFinite(timeoutMs) || timeoutMs <= 0) throw failed;
+  const deadline = Date.now() + timeoutMs;
+  // Leave time for both injections and the tab check even when a subresource never finishes.
+  const probe = deadline - Math.min(500, timeoutMs / 2);
+  const match = pattern(origin);
+  if (!(await granted(match))) throw noAccess;
+  const windows = await api.windows.getAll({ windowTypes: ['normal'] });
+  const ordinary = windows.filter((w) => w.type === 'normal' && !w.incognito);
+  if (signal.aborted) throw gone;
+  const window = ordinary.find((w) => w.focused) ?? ordinary[0] ?? (await api.windows.create({ incognito: false }));
+  if (window.incognito || window.type !== 'normal' || signal.aborted) throw failed;
+  const tab = await api.tabs.create({ windowId: window.id, url, active: false });
+  const s = page(tab, origin, match);
+  s.window = tab.windowId;
+  s.focused = window.focused;
+  opened.set(tab.id, s);
+  try {
+    while (!signal.aborted) {
+      const update = new Promise((resolve) => {
+        s.wake = resolve;
+      });
+      const now = await api.tabs.get(tab.id);
+      if (signal.aborted || !now || now.incognito || now.discarded || tabs.has(tab.id)) throw failed;
+      const at = site(now.url);
+      const last = Date.now() >= probe;
+      if (at === origin && (now.status === 'complete' || last) && !now.pendingUrl) {
+        try {
+          const result = await within(describe(s, { last }), deadline, signal);
+          if (signal.aborted || tabs.has(tab.id)) throw failed;
+          s.silent = true;
+          s.expiry = setTimeout(() => closeTab(s), 10000);
+          remember(s);
+          return result;
+        } catch (error) {
+          if (error !== gone && error.code !== -32010) throw error;
+          s.document = null;
+        }
+      }
+      if (Date.now() >= deadline) {
+        if (at && at !== origin) return { origin: at };
+        throw failed;
+      }
+      await within(update, at === origin && !last ? probe : deadline, signal).catch(() => {});
+    }
+    throw failed;
+  } catch (error) {
+    throw error === noAccess ? error : failed;
+  } finally {
+    s.wake = null;
+    if (pages.get(s.pageId) !== s) await closeTab(s);
+  }
 }
 const here = async () => (await api.idle.queryState(60)) === 'active';
 /** Whether the person is at a window whose page cannot be asked. */
@@ -299,13 +428,40 @@ function tell() {
     notify('link/opened', { pageId, url: '', title: '' });
   }
 }
+function releaseAddress(s) {
+  if (!s.address) return;
+  clearTimeout(s.address.timer);
+  s.address.resolve();
+  s.address = null;
+}
+// Firefox can hide the address between documents even while it reports the tab as complete.
+function waitingForAddress(s, tab, url) {
+  if (!firefox) return false;
+  if (!tab || tab.discarded || tab.url || (url && site(url) !== s.origin)) {
+    releaseAddress(s);
+    return false;
+  }
+  if (!s.address) {
+    const gap = Promise.withResolvers();
+    s.address = gap;
+    gap.timer = setTimeout(async () => {
+      const now = await api.tabs.get(s.tabId).catch(() => null);
+      if (s.address !== gap) return;
+      if (site(now?.url) !== s.origin || now.discarded) return end(s, 'left');
+      releaseAddress(s);
+      refresh(s);
+    }, 2000);
+  }
+  return true;
+}
 async function tabFor(s) {
   live(s);
   const tab = s.windowId != null ? await appTab(s.windowId) : await api.tabs.get(s.tabId).catch(() => null);
   live(s);
-  // Firefox can briefly hide the URL between losing activeTab and applying the site grant.
-  // No request or answer may pass until a tab event confirms the new address.
-  if (firefox && !tab?.url && tab?.status === 'loading' && !tab.discarded) throw changed();
+  if (waitingForAddress(s, tab)) {
+    await s.address.promise;
+    return tabFor(s);
+  }
   if (tab?.id !== s.tabId || site(tab.url) !== s.origin || tab.discarded) {
     end(s, tab ? 'left' : 'closed');
     throw gone;
@@ -315,8 +471,13 @@ async function tabFor(s) {
 
 // Only these packaged entry points run in the top frame. A token dies with the document, even on a reload of the same URL.
 async function inject(s, script) {
+  if (s.address) await tabFor(s);
   const [frame] = await api.scripting
-    .executeScript({ target: { tabId: s.tabId, frameIds: [0] }, ...script })
+    .executeScript({
+      target: { tabId: s.tabId, frameIds: [0] },
+      ...(opened.get(s.tabId) === s && { injectImmediately: true }),
+      ...script,
+    })
     .catch(async () => {
       // A document that goes takes the script with it, and nobody knows how far that had come. Whether the tab has left is what the tab says.
       await tabFor(s);
@@ -325,13 +486,20 @@ async function inject(s, script) {
   if (frame?.frameId !== 0 || frame.error || (s.document && frame.documentId !== s.document)) throw changed();
   return frame;
 }
-async function install(s, token) {
+async function install(s, token, opening) {
   const frame = await inject(s, { files: ['act.js'] });
   s.document = frame.documentId;
   if (token) live(s);
   const { result } = await inject(s, {
-    func: (origin, id) => globalThis.coyInstall?.(origin, id),
-    args: [s.origin, token],
+    func: async (origin, id, opening) => {
+      if (opening && location.origin === origin) {
+        if (document.readyState === 'loading')
+          await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+        if (!opening.last && document.querySelector('meta[http-equiv="refresh" i]')) return null;
+      }
+      return globalThis.coyInstall?.(origin, id);
+    },
+    args: [s.origin, token, opening ?? null],
   });
   if (!result || site(result.url) !== s.origin) throw gone;
   return result;
@@ -469,7 +637,17 @@ async function consider(tab) {
   if (!native || !['joins', 'ready'].includes(coy)) return end(s);
   announce(s);
 }
-if (!firefox) {
+if (firefox) {
+  api.windows.onFocusChanged.addListener((id) => {
+    connect();
+    for (const s of opened.values()) {
+      // Reading can last longer than a minute without a key press.
+      if (s.active && (s.focused || s.window === id)) s.used = Date.now();
+      s.focused = s.window === id;
+    }
+  });
+  api.windows.onCreated.addListener(connect);
+} else {
   const app = { windowTypes: ['app'] };
   const scan = async (starts) => {
     const windows = await api.windows.getAll({ populate: true, windowTypes: ['app', 'normal', 'popup'] });
@@ -499,9 +677,13 @@ if (!firefox) {
   }, app);
 }
 api.tabs.onUpdated.addListener((id, change, tab) => {
+  if (firefox) {
+    if (change.status === 'complete') connect();
+    opened.get(id)?.wake?.();
+  }
   const s = tabs.get(id);
   if (s) {
-    if (firefox && !tab.url && tab.status === 'loading' && !change.url && !tab.discarded) return;
+    if (waitingForAddress(s, tab, change.url)) return;
     if (site(tab.url) !== s.origin || (change.url && site(change.url) !== s.origin) || tab.discarded) end(s, 'left');
     else if (s.shared || s.windowId == null) refresh(s);
   } else if (!firefox) consider(tab);
@@ -509,11 +691,21 @@ api.tabs.onUpdated.addListener((id, change, tab) => {
   if (tab.active) push();
 });
 api.tabs.onRemoved.addListener((id) => {
+  opened.get(id)?.wake?.();
   if (question?.tabId === id) forget(question);
   const s = tabs.get(id);
   if (s) end(s, 'closed');
 });
-api.tabs.onActivated.addListener(() => {
+api.tabs.onActivated.addListener(({ tabId, windowId } = {}) => {
+  if (firefox) {
+    connect();
+    for (const s of opened.values()) {
+      if (s.tabId !== tabId && s.window !== windowId) continue;
+      if (s.active || s.tabId === tabId) s.used = Date.now();
+      s.active = s.tabId === tabId;
+      s.window = windowId;
+    }
+  }
   for (const s of tabs.values()) refresh(s);
   push();
 });
@@ -803,20 +995,23 @@ async function perform(s, method, p, token, input) {
   if (list) for (const element of list) element.ref = `${s.snapshot}-${element.ref}`;
   return result;
 }
-async function within(work, deadline) {
-  let timer;
+async function within(work, deadline, signal) {
+  let timer, cancel;
   const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(failed), Math.max(0, deadline - Date.now()));
+    cancel = () => reject(failed);
+    timer = setTimeout(cancel, Math.max(0, deadline - Date.now()));
+    signal?.addEventListener('abort', cancel);
   });
   try {
     return await Promise.race([work, limit]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 async function navigate(s, p, input, deadline) {
   if (
-    s.windowId == null ||
+    (s.windowId == null && opened.get(s.tabId) !== s) ||
     (p.kind != null && p.kind !== 'url') ||
     typeof p.url !== 'string' ||
     site(p.url) !== s.origin
@@ -861,7 +1056,7 @@ async function request(s, method, p, input, deadline) {
   if (method === 'page/share') {
     if (s.shared || p.origin !== s.origin) throw gone;
     if (s.windowId != null && (!s.announced || !sites?.has(s.origin))) throw gone;
-    clearTimeout(s.expiry);
+    if (!firefox) clearTimeout(s.expiry);
     try {
       if (s.match && !(await granted(s.match))) throw gone;
       await attach(s);
@@ -871,6 +1066,7 @@ async function request(s, method, p, input, deadline) {
       throw gone;
     }
     live(s);
+    if (firefox) clearTimeout(s.expiry);
     s.shared = true;
     mark(s.tabId, true);
     push();
@@ -943,14 +1139,26 @@ async function attempts(s, name, p, input, deadline) {
 async function answer({ id, method, params: p }, epoch) {
   const name = typeof method === 'string' && method.startsWith(prefix) ? method.slice(prefix.length) : '';
   const s = pages.get(p?.pageId);
-  let response;
+  let response, link;
   try {
     if (!methods.has(name)) throw unsupported;
-    if (name === 'link/sites') {
+    if (name === 'link/open' || name === 'link/current') {
+      link = new AbortController();
+      pending.set(id, link);
+      if (name === 'link/open') response = { result: await openTab(p, link.signal) };
+      else {
+        const deadline = Date.now() + (Number.isFinite(p?.timeoutMs) ? p.timeoutMs : 20000);
+        response = { result: await within(front(link.signal, deadline), deadline, link.signal) };
+      }
+    } else if (name === 'link/sites') {
       await reconcile(p?.origins, epoch);
       response = { result: {} };
     } else if (name === 'link/close') {
-      if (strays.has(p?.pageId)) await drop(p.pageId, true);
+      if (firefox) {
+        const owned = [...opened.values()].find((tab) => tab.pageId === p?.pageId);
+        if (!owned) throw gone;
+        await closeTab(owned);
+      } else if (strays.has(p?.pageId)) await drop(p.pageId, true);
       else {
         if (s?.windowId == null || !s.announced) throw gone;
         if (s.shared || !(await used(s.windowId))) await closeApp(s);
@@ -976,11 +1184,17 @@ async function answer({ id, method, params: p }, epoch) {
     response = { error: s && tabs.get(s.tabId) !== s ? gone : Number.isInteger(code) && code < 0 ? error : failed };
     if (s && (code === -32010 || response.error === failed)) refresh(s);
   }
+  if (link) {
+    if (link.signal.aborted) return;
+    pending.delete(id);
+    if (response.error) link.abort();
+    else if (pages.has(response.result.pageId)) pages.get(response.result.pageId).request = id;
+  }
   if (connection === epoch) send({ id, ...response });
 }
 
-async function current() {
-  return (await api.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+async function current(filter) {
+  return (await api.tabs.query({ active: true, lastFocusedWindow: true, ...filter }))[0];
 }
 async function state() {
   const tab = await current();
@@ -990,7 +1204,7 @@ async function state() {
   return {
     coy,
     tab: { title: tab?.title ?? '', origin, can: !!origin && !tab.discarded, always },
-    offer: s ? (s.shared ? 'shared' : 'offered') : 'none',
+    offer: s?.shared ? 'shared' : s && !s.silent ? 'offered' : 'none',
     agentActs: !!s?.acting,
   };
 }
@@ -1024,6 +1238,7 @@ function inFront(tab, message) {
   return (
     coy === 'ready' &&
     tab &&
+    (!firefox || !tab.incognito) &&
     !tab.discarded &&
     tab.id === message.tabId &&
     message.origin &&
@@ -1035,7 +1250,7 @@ async function offer(message, q) {
   const { origin } = message;
   const match = (firefox || q) && site(origin) ? pattern(origin) : null;
   const epoch = connection;
-  if (match && (q || message.granted)) grants.add(match);
+  if (q) grants.add(match);
   try {
     const tab = await current();
     if (!inFront(tab, message) || (match && !(await granted(match)))) return;
@@ -1127,3 +1342,4 @@ api.runtime.onConnect.addListener((port) => {
   connect();
   push();
 });
+if (firefox) connect();

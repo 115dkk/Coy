@@ -200,6 +200,7 @@ mod tests {
             state: *state,
             rule: (*state == CommandPartState::Forbidden).then(|| format!("r{at}")),
             why: None,
+            proposal: None,
         };
         CommandCheck { verdict, parts: states.iter().enumerate().map(part).collect(), text: None, ignored: Vec::new() }
     }

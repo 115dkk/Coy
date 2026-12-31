@@ -93,7 +93,22 @@ fn state(next: &str) -> io::Result<()> {
     write(&mut io::stdout().lock(), &json!({"jsonrpc":"2.0","method":"link/state","params":{"coy":next}}).to_string())
 }
 
-async fn relay(hello: BrowserLinkJoinParams, mut input: mpsc::Receiver<String>) -> io::Result<()> {
+/// Whether the browser would start another program by now: that of the version which an update has brought.
+fn replaced(registration: &Path) -> bool {
+    replaced_program(registration, std::env::current_exe())
+}
+
+fn replaced_program(registration: &Path, own: io::Result<std::path::PathBuf>) -> bool {
+    let registered = std::fs::read(registration).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let program = registered.and_then(|doc| std::fs::canonicalize(doc["path"].as_str()?).ok());
+    let Some(program) = program else { return false };
+    match own.and_then(std::fs::canonicalize) {
+        Ok(own) => program != own,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+async fn relay(hello: BrowserLinkJoinParams, registration: Option<&Path>, mut input: mpsc::Receiver<String>) -> io::Result<()> {
     let mut last = "";
     loop {
         let attempt = timeout(Duration::from_secs(5), join(&hello)).await.unwrap_or(Err(ABSENT));
@@ -103,6 +118,10 @@ async fn relay(hello: BrowserLinkJoinParams, mut input: mpsc::Receiver<String>) 
         if next != last {
             state(next)?;
             last = next;
+        }
+        // The new core takes no program of an older version. Firefox has this one for as long as it runs, so it makes way.
+        if next == OLD && registration.is_some_and(replaced) {
+            return Ok(());
         }
         if let Ok(mut socket) = attempt {
             loop {
@@ -159,8 +178,10 @@ pub fn run(args: &[OsString]) -> Option<i32> {
         }
         std::process::exit(0);
     });
+    // Firefox names the registration that it has started this program from. Chrome does not, and ends it with each share.
+    let registration = args.first().filter(|_| firefox).map(Path::new);
     if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        let _ = rt.block_on(relay(hello, rx));
+        let _ = rt.block_on(relay(hello, registration, rx));
     }
     Some(0)
 }
@@ -177,6 +198,30 @@ mod tests {
         assert!(read(&mut &buf[..6]).is_none());
         assert!(write(&mut buf, &"x".repeat(MAX + 1)).is_err());
         assert_eq!(buf.len(), 7);
+    }
+    #[test]
+    fn a_removed_program_makes_way_for_an_installed_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let registration = dir.path().join("firefox.json");
+        let newer = dir.path().join("new");
+        let gone = dir.path().join("old");
+        std::fs::write(&registration, json!({"path":newer}).to_string()).unwrap();
+        assert!(!replaced_program(&registration, Ok(gone.clone())));
+        std::fs::write(newer, "").unwrap();
+        assert!(replaced_program(&registration, Ok(gone)));
+    }
+
+    #[test]
+    fn a_program_makes_way_only_for_another_one_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let registration = dir.path().join("firefox.json");
+        let newer = dir.path().join("coy");
+        std::fs::write(&newer, "").unwrap();
+        for (program, makes_way) in [(newer, true), (std::env::current_exe().unwrap(), false), (dir.path().join("gone"), false)] {
+            std::fs::write(&registration, json!({"path":program}).to_string()).unwrap();
+            assert_eq!(replaced(&registration), makes_way);
+        }
+        assert!(!replaced(&dir.path().join("no registration")));
     }
     #[test]
     fn invalid_ids_do_not_fall_through_to_the_cli() {

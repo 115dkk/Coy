@@ -70,6 +70,7 @@ pub(crate) struct Offer {
 struct Registry {
     hosts: Vec<Host>,
     requests: Vec<opening::Request>,
+    asked: u64,
     programs: std::collections::HashMap<Browser, std::path::PathBuf>,
     silent: std::collections::HashMap<Browser, Instant>,
     late: Vec<(Browser, String, Instant)>,
@@ -172,7 +173,13 @@ impl Registry {
     }
 }
 
+pub(crate) struct BrowserAccess {
+    pub cards: Arc<mixdog_core_session::session::secret_input::CardHolds>,
+    pub urls: mixdog_browser_policy::url_policy::UrlPolicy,
+}
+
 pub(crate) struct BrowserLink {
+    access: BrowserAccess,
     state: Arc<Mutex<Registry>>,
     config: Config,
     door: Arc<CoreDoor>,
@@ -180,7 +187,8 @@ pub(crate) struct BrowserLink {
     pages: Arc<AgentPages>,
     system: System,
     launch: Arc<dyn launch::Launch>,
-    openings: [Semaphore; 2],
+    openings: [Semaphore; 3],
+    joined: tokio::sync::Notify,
     publishing: Semaphore,
     stop: CancellationToken,
     io: MaintenanceIo,
@@ -189,10 +197,19 @@ pub(crate) struct BrowserLink {
 }
 
 impl BrowserLink {
-    pub(crate) fn new(config: Config, door: Arc<CoreDoor>, outgoing: Arc<Outgoing>, pages: Arc<AgentPages>, system: System, io: MaintenanceIo) -> Arc<Self> {
+    pub(crate) fn new(
+        config: Config,
+        door: Arc<CoreDoor>,
+        outgoing: Arc<Outgoing>,
+        pages: Arc<AgentPages>,
+        system: System,
+        io: MaintenanceIo,
+        access: BrowserAccess,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|weak| {
             let stop = pages.bind_links(weak.clone());
             Self {
+                access,
                 state: Arc::default(),
                 config,
                 door,
@@ -204,6 +221,7 @@ impl BrowserLink {
                 changing: Semaphore::new(1),
                 publishing: Semaphore::new(1),
                 openings: std::array::from_fn(|_| Semaphore::new(1)),
+                joined: Default::default(),
                 stop,
                 weak: weak.clone(),
             }
@@ -342,7 +360,7 @@ impl BrowserLink {
         if let Some(thread) = p.thread_id {
             let _permit = self.changing.acquire().await.expect("not closed");
             let row = &offer.row;
-            if row.always && !self.room_for(row) {
+            if row.always && !self.room_for(row.browser, &row.origin) {
                 finish.2 = true;
                 return Err(ShareRefusal::Full.into());
             }
@@ -414,6 +432,7 @@ impl DomainService for BrowserLink {
             "browser/link/claimed" => {
                 let claimed = self.lock().claim(from, &params);
                 if claimed {
+                    self.joined.notify_waiters();
                     self.publish(Some(from), None);
                 }
                 claimed

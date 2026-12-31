@@ -525,6 +525,15 @@ pub fn action_policy(env: &dyn Fn(&str) -> Option<String>) -> ActionPolicy {
         mixdog_browser_engine::actions::registry::is_action,
     )
 }
+
+pub(crate) fn hold_card(cards: &Arc<CardHolds>, request_id: &str, thread: &ThreadId) -> CardHold {
+    cards.hold_for_request_in(request_id, HumanOnlyCard::BrowserApproval, CardScope { thread: Some(thread.clone()), ..CardScope::default() });
+    let (holds, id) = (cards.clone(), request_id.to_owned());
+    CardHold::new(move || {
+        holds.release(&id);
+    })
+}
+
 #[async_trait]
 impl ApprovalContext for BrowserApprovalContext {
     fn shared_page(&self, page: &str) -> Option<SessionGrants> {
@@ -574,11 +583,7 @@ impl ApprovalContext for BrowserApprovalContext {
     }
 
     fn hold_card(&self, request_id: &str, thread: &ThreadId) -> CardHold {
-        self.card_holds.hold_for_request_in(request_id, HumanOnlyCard::BrowserApproval, CardScope { thread: Some(thread.clone()), ..CardScope::default() });
-        let (holds, id) = (self.card_holds.clone(), request_id.to_owned());
-        CardHold::new(move || {
-            holds.release(&id);
-        })
+        hold_card(&self.card_holds, request_id, thread)
     }
 
     /// The notice the session shows when an "always" allow could not be saved (the desktop's card toast `saveFailed`): a toast of the

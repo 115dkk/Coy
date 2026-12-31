@@ -4,9 +4,17 @@ Open the add-on on the tab you want to share. Choose **Share this tab**, then ac
 
 Choose **Cancel** before you have accepted it, or **Stop sharing** afterwards. You can also stop in Coy. Closing the tab, leaving its origin (scheme, host or port), losing access or losing the connection ends the share. Reconnecting does not bring it back.
 
-Chrome and Edge grant access to the current tab when you open the add-on. Firefox also asks for site access because its tab grant ends on a new document. Firefox cannot restrict that permission to one port. The add-on still checks the port, and returns a grant it requested when the last offer or share using it ends. The address, page content and activity go to the native host `dev.dkk115.coy` on this computer.
+Chrome and Edge grant access to the current tab when you open the add-on. The address, page content and activity go to the native host `dev.dkk115.coy` on this computer.
 
 Your keys and pointer take priority. The add-on does not send real keystrokes, run agent scripts, take screenshots, read across origins, choose files or answer dialogs. A site can tell that a click came from a script. Do those steps yourself if the site needs a real press. A text box that you have written in keeps the agent from following a link out of the page or resetting the form. What it sends waits for you in Coy. The add-on cannot tell what you have written in a rich editor before you shared the tab, or foresee where a site's own scripts go.
+
+## Firefox
+
+You can also start in Coy. Answer once in Coy, on the computer or on your phone. You need not press the add-on. Coy can use the tab in front or open a new tab in the background. In a tab it opens, it can go to other addresses of the same origin. When it finishes, it closes only its own tab and leaves it open if you are using it or have used it in the last minute.
+
+Firefox asks for access to websites when you install the add-on. If you take that permission away in `about:addons`, you can still share from the button and grant access to that site. The add-on checks the port as well as the scheme and host.
+
+Coy can start a closed Firefox only with the signed add-on installed. Firefox removes a temporary, unsigned add-on when you restart it.
 
 ## Allow a site for good (Chrome and Edge)
 
@@ -40,6 +48,6 @@ xvfb-run -a node scripts/browser-extension/try.mjs --browser firefox --firefox /
 xvfb-run -a node scripts/browser-extension/check.mjs --bundle /path/to/a/packed/Coy --browser chromium --program /usr/bin/chromium
 ```
 
-The Linux trials need Xvfb, `xauth` and `xdotool`. Use a fresh X screen: the trial sends keys to the focused window. The Chromium trial uses Playwright and its Chromium installation. The Firefox trial uses Marionette directly, with an English Firefox for the Allow shortcut. Omit `--firefox` to use `firefox` on `PATH`.
+The Linux trials need Xvfb, `xauth` and `xdotool`. Use a fresh X screen: the trial sends keys to the focused window. The Chromium trial uses Playwright and its Chromium installation. The Firefox trial uses Marionette directly. Omit `--firefox` to use `firefox` on `PATH`.
 
 Each trial packs into a temporary profile and adds a shortcut to open the actual popup. A Node program in the profile stands in for Coy. It exchanges native messages with the add-on and checks replies against a local test page. The trial closes the browser and removes the profile when it finishes. No running Coy or personal browser profile is needed. `check.mjs` takes a packed Coy in place of the stand-in, and an agent whose model is a list of steps.

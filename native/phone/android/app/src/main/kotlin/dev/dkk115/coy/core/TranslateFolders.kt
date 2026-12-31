@@ -22,6 +22,9 @@ internal fun FolderFailure.toModel() = when (this) {
     is FolderFailure.OldComputer -> FolderTrouble.OldComputer
     is FolderFailure.Gone -> FolderTrouble.Gone
     is FolderFailure.Denied -> FolderTrouble.Denied
+    is FolderFailure.Taken -> FolderTrouble.Taken
+    is FolderFailure.BadName -> FolderTrouble.BadName
+    is FolderFailure.Unwritable -> FolderTrouble.Unwritable
     is FolderFailure.Away -> FolderTrouble.Away
     is FolderFailure.Failed -> FolderTrouble.Failed
 }

@@ -26,6 +26,8 @@ The lists are the top-level `commandRules` section of `mixdog-config.json`, whic
 
 Forbidden wins over allowed. A rule that does not read is left out and logged, and switches no other rule off.
 
+When you are asked about a command, the card can write the rule for you: "Always allow: cargo test" puts `cargo test` on the allowed list and runs the command. It is there when every command of the line can have such a rule. Programs that run others, delete, overwrite or send have none; for those you write the rule yourself.
+
 **It is a guard against slips and not a fence.** A script file, a Makefile or `npm run` can run anything, and nobody sees it in the line. What must not be possible belongs behind the rights of the system.
 
 ## What a rule is

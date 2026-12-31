@@ -54,12 +54,15 @@ pub mod row_fields {
     pub const UNATTENDED: &str = "unattended";
 }
 
+const SHELLS: [&str; 3] = ["shell", "bash", "powershell"];
+
 /// The scopes a card offers, `Once` first:
 ///
 /// | card | key | category | caller | offered |
 /// |---|---|---|---|---|
 /// | any | any | payment, permanent delete | any | once |
 /// | hook ask | a tool | other or none | attended | once, this conversation, every agent |
+/// | hook ask | the shell | other or none | attended | once, this conversation |
 /// | outbound | rememberable | other | attended | once, this conversation, this agent |
 /// | outbound | rememberable | other | unattended | once, this agent |
 /// | hook ask | category or none | any | any | once |
@@ -70,7 +73,9 @@ pub mod row_fields {
 /// "This conversation" needs a person (an unattended session has no
 /// conversation of its own to hold it); "every agent" is never offered for a
 /// bot's outbound call or for an action category; a hook ask requires a tool
-/// key, and a missing or unrememberable key stores nothing.
+/// key, and a missing or unrememberable key stores nothing. Nor is "every agent"
+/// offered for the shell: its key covers every command there is, and the
+/// person's list of commands is the lasting answer for one (ADR 0031).
 pub fn offered_scopes(card: Card, key: Option<&GrantKey>, category: Option<ActionKind>, caller: Caller) -> Vec<ApprovalRemember> {
     use ApprovalRemember::*;
     if category.is_some_and(|kind| !kind.rememberable()) {
@@ -78,6 +83,7 @@ pub fn offered_scopes(card: Card, key: Option<&GrantKey>, category: Option<Actio
     }
     match (card, key, caller) {
         (Card::ConnectorPolicy, _, _) => vec![Once, Agent],
+        (Card::HookAsk, Some(GrantKey::Tool(tool)), Caller::Attended) if SHELLS.contains(&tool.as_str()) => vec![Once, Session],
         (Card::HookAsk, Some(key), Caller::Attended) if key.is_tool() => vec![Once, Session, Always],
         (Card::Outbound, Some(key), Caller::Attended) if key.rememberable() => vec![Once, Session, Agent],
         (Card::Outbound, Some(key), Caller::Unattended) if key.rememberable() => vec![Once, Agent],
@@ -139,7 +145,8 @@ mod tests {
 
     #[test]
     fn a_hook_ask_offers_this_conversation_and_every_agent_only_where_a_person_attends() {
-        assert_eq!(offered_scopes(Card::HookAsk, Some(&tool("shell")), None, Caller::Attended), [Once, Session, Always]);
+        assert_eq!(offered_scopes(Card::HookAsk, Some(&tool("write")), None, Caller::Attended), [Once, Session, Always]);
+        assert_eq!(offered_scopes(Card::HookAsk, Some(&tool("shell")), None, Caller::Attended), [Once, Session], "it would allow every command for good");
         assert_eq!(offered_scopes(Card::HookAsk, Some(&tool("shell")), None, Caller::Unattended), [Once]);
     }
 

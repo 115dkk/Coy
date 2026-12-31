@@ -22,6 +22,7 @@ use lists::{Change, Draft, Entry, LISTS, Mark, Rules, after, commands_in, marks,
 
 mod draw;
 mod lists;
+mod saved;
 mod trial;
 
 const UNREAD: &str = "Couldn't load settings.";
@@ -33,7 +34,7 @@ const TINT: Duration = Duration::from_millis(1600);
 impl Core {
     /// The lists as the settings have them. The app feed would tell them too, but a section that is too long for it looks like one that
     /// holds nothing, and the next change would then be saved over all rules.
-    async fn command_rules(client: Arc<Client>) -> Result<Rules, ClientError> {
+    pub(crate) async fn command_rules(client: Arc<Client>) -> Result<Rules, ClientError> {
         let mut answer = client.call_raw("config/read", json!({ "keys": [SECTION] }), CallOptions::default()).await?;
         Ok(Rules::read(answer["config"].get_mut(SECTION).map(Value::take)))
     }
@@ -49,7 +50,7 @@ impl Core {
     }
 
     /// `commandRules/check`: what the lists make of a line. It runs nothing.
-    async fn check_command(client: &Client, line: String, rules: &Rules) -> Result<CommandCheck, ClientError> {
+    pub(crate) async fn check_command(client: &Client, line: String, rules: &Rules) -> Result<CommandCheck, ClientError> {
         let answer = client.call_raw("commandRules/check", json!({ "command": line, "rules": rules.value() }), CallOptions::default()).await?;
         serde_json::from_value(answer).map_err(|error| ClientError::ProtocolViolation(format!("commandRules/check: {error}")))
     }
@@ -138,6 +139,9 @@ pub struct CommandRulesPanel {
     /// The list whose row gets the keys when it is drawn: somebody was led to it.
     led: Option<CommandList>,
     tinted: Option<(CommandList, usize, Task<()>)>,
+    /// What was allowed for good on approval cards.
+    saved: Vec<saved::Saved>,
+    saved_task: Option<Task<()>>,
     _subscription: Subscription,
 }
 
@@ -177,6 +181,8 @@ impl CommandRulesPanel {
             reveal: None,
             led: None,
             tinted: None,
+            saved: Vec::new(),
+            saved_task: None,
             _subscription: subscription,
         };
         panel.set_core(core, cx);
@@ -187,6 +193,7 @@ impl CommandRulesPanel {
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
         self.core = core;
         (self.held, self.saving, self.reading, self.error) = (None, None, None, None);
+        (self.saved, self.saved_task) = (Vec::new(), None);
         self.read(cx);
         cx.notify();
     }
@@ -201,6 +208,7 @@ impl CommandRulesPanel {
 
     /// Reads the lists anew: another window or a hand in the file may have changed them.
     pub fn read(&mut self, cx: &mut Context<Self>) {
+        self.read_saved(cx);
         // What is being saved is read before and after.
         let Some(core) = self.core.as_ref().filter(|_| self.saving.is_none()) else { return };
         let asked = core.spawn(Core::command_rules(core.client.clone()));

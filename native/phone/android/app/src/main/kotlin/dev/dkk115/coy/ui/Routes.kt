@@ -26,6 +26,7 @@ import dev.dkk115.coy.core.LocalNetwork
 import dev.dkk115.coy.core.Refusal
 import dev.dkk115.coy.core.RefusedException
 import dev.dkk115.coy.model.Ask
+import dev.dkk115.coy.model.Asks
 import dev.dkk115.coy.model.Cache
 import dev.dkk115.coy.model.Cells
 import dev.dkk115.coy.model.ChangesOf
@@ -761,6 +762,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 again = app.outbox::again,
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.attaching.giveBack(slot, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
+                readOlder = { app.cores.readOlder(ref) },
                 add = adding,
                 names = names,
                 dropPiece = { app.attaching.drop(slot, it) },
@@ -868,6 +870,15 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
         }
         return
     }
+    var rules by remember(ref) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(ref, computer?.there) {
+        if (rules.isNotEmpty() || computer?.there != true || shown.request.asks !is Asks.Leave) return@LaunchedEffect
+        try {
+            rules = app.cores.rulesFor(ref)
+        } catch (_: RefusedException) {
+            // The request can be answered without them.
+        }
+    }
     val mine = shown.fate is Fate.Taken || (request == null && shown.fate is Fate.Going)
     LaunchedEffect(mine) {
         if (mine) {
@@ -885,5 +896,5 @@ internal fun AskedRoute(app: CoyApp, places: Places, ref: RequestRef) {
                 words = { app.drafts.answer(ref, it) },
             )
         }
-    RequestScreen(shown, open = request != null || mine, computer, actions)
+    RequestScreen(shown, open = request != null || mine, computer, actions, rules = rules)
 }

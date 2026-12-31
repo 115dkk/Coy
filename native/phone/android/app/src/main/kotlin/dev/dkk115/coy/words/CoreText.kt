@@ -366,6 +366,9 @@ enum class Action(val tools: Set<String>, val noun: Int) {
     Phone(setOf("send_to_phone"), R.string.send_to_phone),
     Setup(setOf("setup"), R.string.core_setup),
 
+    /** The person's own Firefox (`OWN_BROWSER` in the core). */
+    OwnBrowser(setOf("own_browser"), R.string.own_browser),
+
     /** What an agent is about to do on a page (`PAGE_SENDS` and its neighbours in requests.rs). */
     PageSend(setOf("browser:send"), R.string.page_send),
     PageUpload(setOf("browser:upload"), R.string.page_upload),

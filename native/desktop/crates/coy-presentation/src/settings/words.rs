@@ -306,6 +306,7 @@ keys! {
     THE_DISK_IS_FULL_OR_YOUR_SHARE => "The disk is full, or your share of it is used up. Free some space, then try again.",
     THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT => "The file changed elsewhere while this edit could not be saved. Discard the edit to load \
         the current file.",
+    THE_FILE_COULD_NOT_BE_READ => "The file could not be read.",
     THE_FIRST_JUDGE_LETS_PLAIN_CALLS_THROUGH => "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides.",
     THE_MODEL_TIDIES_ITS_CONTEXT => "The model tidies its context",
     THE_JUDGE_GIVES_THE_PROBABILITY_THAT_THE_ANSWER => "The judge gives the probability that the answer is yes.",

@@ -43,8 +43,19 @@ The first version kept the agents from their own settings in two ways. Upstream'
 - What stays: the change is asked for in the conversation, and not by a page or a file that the agent reads. A run that nobody watches, a sub-agent and a room of bots are refused by `setup`, as for the prompts of every conversation. In a session that asks for approvals, this call is asked about like others, and with auto mode on its judge weighs it by the person's own rules.
 - What it costs: with auto mode on and rules that allow it, a prompt injected by a page could have the agent loosen its own rules. The person who minds writes one rule against it.
 
+## Amended on 2026-12-31: a rule from the approval card
+
+A person who is asked about `cargo test -p coy` for the third time wants to allow `cargo test`, and had to go to the settings for it. The card now has a button that names the rules it writes: "Always allow: cargo test". A press puts them on the allowed list and runs the command. The phone has the same under its other choices.
+
+- The core proposes the rules (`proposal` in the answer of `commandRules/check`), and `commandRules/allow` adds them at the end of the list. A rule is the program and its subcommands, never the whole line with its files.
+- A card has the button only where the request itself could be remembered. What an unattended run asks, and what is answered once each time, such as `gh repo delete` for a bot, stays that way.
+- Every command of the line that is on neither list needs a proposal, and there are at most three. Otherwise the button is not there, because the line would be asked about again all the same.
+- Shells, interpreters, carriers such as `sudo`, and what deletes, overwrites or sends have no proposal: such a rule covers far more than the person has just seen. They can still write it on the page.
+- **Nothing offers "always" for the shell any more, and the core stores no such answer** (`offer.rs`), whichever client sends it. The core remembers an answer by tool, not by command. "Always allow" on the card of one command therefore answered every later question of a hook about any command, in every conversation, and nothing said so. Where no rule can be proposed the card offers all commands for this session, in those words.
+- **What was allowed for good is seen and taken back** on the page of the command permissions (`approvals/listGrants`, `approvals/revokeGrant`). That goes for other tools and for sites too. Until then only the file `grants.json` knew of it. What somebody had allowed before stays until they take it back there: Coy cannot tell who meant every command.
+- Other agent programs (ACP) run their commands themselves and bring their own answers that last. Their cards stay as they are.
+
 ## Later
 
 - Lists for one project, kept in the person's settings under its folder.
-- "Always allow this command" on an approval card writes the rule.
 - Commands of other agent programs (ACP), which run their own shell and ask through Coy.

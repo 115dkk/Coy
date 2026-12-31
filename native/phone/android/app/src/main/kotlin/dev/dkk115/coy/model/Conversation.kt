@@ -43,7 +43,11 @@ data class About(
     val cache: Cache? = null,
     /** Its stored record is damaged: until it is repaired it takes no message. */
     val damage: Damage? = null,
+    val older: Older = Older.Nothing,
 )
+
+/** What there is of a conversation before the first message that is here. */
+enum class Older { Nothing, More, Reading, Failed }
 
 /**
  * [repairable]: the computer can cut the record off where the damage begins. Otherwise the conversation goes on in a copy alone.

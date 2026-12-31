@@ -817,12 +817,19 @@ jobs:
           cache: false
       - name: Install MinGW-w64
         run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" g++-mingw-w64-x86-64-posix
-      - run: node scripts/shell/tools.mjs --out "$RUNNER_TEMP/shell"
-      - run: find "$RUNNER_TEMP/shell" -type f -exec sha256sum {} +
+      # Perl's licence asks that its source goes with a changed perl. The publish job takes every artifact with this name.
+      - run: node scripts/shell/tools.mjs --out "$RUNNER_TEMP/shell" --perl-source "$RUNNER_TEMP/source/coy-perl-source.tar.gz"
+      - run: find "$RUNNER_TEMP/shell" "$RUNNER_TEMP/source" -type f -not -path '*/usr/lib/*' -exec sha256sum {} +
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shell-win32-x64
           path: ${{ runner.temp }}/shell
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pre-release-perl-source
+          path: ${{ runner.temp }}/source/coy-perl-source.tar.gz
           if-no-files-found: error
           retention-days: 3
 
@@ -1215,6 +1222,7 @@ jobs:
             echo '- `coy-'"${TAG#v}"'-*` is what the setup installs, one archive per platform, for those who would rather unpack it themselves: the desktop app (`coy-desktop`) and, under `core/`, the core it starts and the browser engine (`coy-engine`, with Servo). The Gecko engine is not in it: Coy downloads that from Mozilla when you first want it. `README.txt` inside says how to run it.'
             echo '- `coy-core-*` holds the core'"'"'s programs (`coyd`, `coy`, `coy-askpass`), the native helpers the core runs (`mixdog-graph` and `mixdog-computer`, under `native-tools/`) and the files the core reads beside `coyd` (the Office templates and, on Linux, the GNOME Shell extension that finds windows on Wayland), one archive per platform. Check each archive against `SHA256SUMS`.'
             echo '- `coy-spikes-*` holds the desktop spikes of ADR 0001 (S1 Hangul composition, S2 engine frames); `README.txt` inside says how to run them and what to send back.'
+            echo '- `coy-perl-source.tar.gz` is the source of the perl that Coy'"'"'s Bash brings to Windows, with every change to it.'
             echo '- The programs have their own names, data folder (`~/.coy`), daemon and keychain entries, so they run beside an installed Mixdog without reading or changing its data (docs/adr/0007).'
             echo '- What was unpacked by hand never updates itself. Nothing is signed yet, so Windows warns of an unknown publisher. `coy-'"${TAG#v}"'.sigstore.json` proves that this repository'"'"'s release workflow made these files: `gh attestation verify <file> --repo '"$GITHUB_REPOSITORY"'` checks it.'
             echo '- Each archive carries `LICENSE` and, under `licenses/`, the notice of every third-party crate linked into its programs.'

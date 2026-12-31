@@ -35,7 +35,7 @@ mod shared;
 use mixdog_app_protocol::v2::browser_link::Browser;
 use mixdog_app_protocol::v2::browser_surface::BrowserPageShare;
 #[cfg(test)]
-pub(crate) use shared::tests::{directory as test_directory, lend};
+pub(crate) use shared::tests::{directory as test_directory, directory_of as test_directory_of, lend};
 use shared::{Ownership, Sharing};
 pub(crate) use shared::{ShareRefusal, origin};
 use std::collections::HashSet;
@@ -490,10 +490,9 @@ impl AgentPages {
         if let Some(open) = &wanted.open
             && open.own == Some(true)
         {
-            let url = open.url.as_deref().ok_or_else(|| failed("open with own:true needs a URL."))?;
             self.can_open(session, lead).await?;
             let link = self.links().ok_or_else(gone)?;
-            let id = link.open(session, lead, url).await?;
+            let id = link.open(session, lead, open.url.as_deref()).await?;
             return self.resolved(session, lead, id, true, wanted.lease);
         }
         let generation = self.state().generation;

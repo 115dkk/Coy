@@ -108,7 +108,15 @@ data class RequestActions(
  * when it does not.
  */
 @Composable
-fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: RequestActions, modifier: Modifier = Modifier) {
+fun RequestScreen(
+    ask: Ask,
+    open: Boolean,
+    computer: Computer?,
+    actions: RequestActions,
+    modifier: Modifier = Modifier,
+    /** Those that would let its command run without a question from now on. */
+    rules: List<String> = emptyList(),
+) {
     val colors = Coy.colors
     val request = ask.request
     val picks = rememberPicks()
@@ -182,7 +190,7 @@ fun RequestScreen(ask: Ask, open: Boolean, computer: Computer?, actions: Request
                     FateLine(fate, there = computer?.there == true, whole = true)
                 } else {
                     if (fate == Fate.Failed) Text(text(R.string.decision_failed), color = colors.danger, style = Type.body)
-                    Decide(ask, computer, picks, actions)
+                    Decide(ask, computer, picks, actions, rules)
                 }
             }
         }
@@ -375,7 +383,7 @@ private fun Tick(picked: Boolean, several: Boolean) {
 }
 
 @Composable
-private fun Decide(ask: Ask, computer: Computer?, picks: Picks, actions: RequestActions) {
+private fun Decide(ask: Ask, computer: Computer?, picks: Picks, actions: RequestActions, rules: List<String>) {
     val colors = Coy.colors
     val touch = LocalHapticFeedback.current
     val decide = { decision: Decision ->
@@ -403,14 +411,14 @@ private fun Decide(ask: Ask, computer: Computer?, picks: Picks, actions: Request
         }
 
         is Asks.Leave -> {
-            LeaveChoices(asks, actions.words(0), decide)
+            LeaveChoices(asks, actions.words(0), rules, decide)
         }
     }
 }
 
 /** What a request for leave offers besides yes and no, folded away since it is seldom meant. */
 @Composable
-private fun LeaveChoices(asks: Asks.Leave, reason: TextFieldState, decide: (Decision) -> Unit) {
+private fun LeaveChoices(asks: Asks.Leave, reason: TextFieldState, rules: List<String>, decide: (Decision) -> Unit) {
     val colors = Coy.colors
     var more by rememberSaveable { mutableStateOf(false) }
     var writes by rememberSaveable { mutableStateOf(reason.text.isNotBlank()) }
@@ -428,14 +436,18 @@ private fun LeaveChoices(asks: Asks.Leave, reason: TextFieldState, decide: (Deci
     }
     if (more) {
         Card(padding = 4.dp) {
+            if (rules.isNotEmpty()) MoreRow(text(R.string.allow_these, rules.joinToString(", ")), null) { decide(Decision.AllowBy(rules)) }
             asks.lasting?.let { lasting ->
                 val (name, means) =
                     when (lasting) {
+                        Lasting.Session if Action.of(asks.tool) == Action.Command -> R.string.allow_commands to null
                         Lasting.Session -> R.string.allow_session to R.string.allow_session_means
                         Lasting.Agent -> R.string.allow_agent to R.string.allow_agent_means
                         Lasting.Always -> R.string.allow_always to R.string.allow_always_means
                     }
-                MoreRow(text(name), text(means)) { decide(Decision.AllowLasting) }
+                // For the person's own browser it holds for the one site, as the question says.
+                val told = means.takeIf { Action.of(asks.tool) != Action.OwnBrowser }
+                MoreRow(text(name), told?.let { text(it) }) { decide(Decision.AllowLasting) }
             }
             MoreRow(text(R.string.deny_with_reason), null) {
                 more = false

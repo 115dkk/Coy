@@ -3,12 +3,15 @@ package dev.dkk115.coy.ui
 import android.os.Looper
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import dev.dkk115.coy.CoyApp
 import dev.dkk115.coy.MainActivity
@@ -45,6 +48,7 @@ class FoldersTest {
         "D:\\" -> shown("D:\\", "D:\\", null, "work")
         "D:\\work" -> shown("D:\\work", "work", "D:\\", "coy", "win")
         "D:\\work\\coy" -> shown("D:\\work\\coy", "coy", "D:\\work")
+        "D:\\work\\notes" -> shown("D:\\work\\notes", "notes", "D:\\work")
         else -> throw FolderFailure.Denied()
     }
 
@@ -151,6 +155,24 @@ class FoldersTest {
         rule.onNodeWithText("Choose this folder").assertIsNotEnabled()
         back()
         assertTrue("the way back stays", there("coy"))
+    }
+
+    @Test
+    fun `a new folder is made in the one that is open, and is gone into`() {
+        toWork()
+        core.onMake = { parent, name -> if (name == "coy") throw FolderFailure.Taken() else folder("$parent\\$name") }
+        text("New folder")
+        rule.onNodeWithText("Create").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction()).performTextInput("coy")
+        text("Create")
+        assertTrue("the question stays, and says why", there("A folder or file with this name is already there"))
+        rule.onNode(hasSetTextAction()).performTextReplacement(" notes ")
+        text("Create")
+        assertEquals("make notes in D:\\work", core.asked.last { it.startsWith("make") })
+        assertTrue("in the new folder", there("D:\\work\\notes") && there("No folders inside"))
+        assertTrue("nothing is asked any more", !there("Create"))
+        back()
+        assertTrue("the way back stays", there("coy") && there("win"))
     }
 
     @Test

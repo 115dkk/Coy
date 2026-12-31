@@ -301,6 +301,7 @@ internal val SETTINGS: Map<String, Int> =
         "The answer ends, and the conversation says why." to R.string.core_the_answer_ends_and_the_conversation_says_why,
         "The disk is full, or your share of it is used up. Free some space, then try again." to R.string.core_the_disk_is_full_or_your_share_of_it,
         "The file changed elsewhere while this edit could not be saved. Discard the edit to load the current file." to R.string.core_the_file_changed_elsewhere_while_this_edit_could_not,
+        "The file could not be read." to R.string.core_the_file_could_not_be_read,
         "The first judge lets plain calls through. Only what it flags goes to the second judge, who decides." to R.string.core_the_first_judge_lets_plain_calls_through_only_what,
         "The model tidies its context" to R.string.core_the_model_tidies_its_context,
         "The judge gives the probability that the answer is yes." to R.string.core_the_judge_gives_the_probability_that_the_answer_is,

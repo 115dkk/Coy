@@ -4,16 +4,14 @@ const MAX_SITES: usize = 100;
 
 pub(super) fn sites(config: &Value, browser: Browser) -> Vec<String> {
     let mut sites = Vec::new();
-    if browser != Browser::Firefox {
-        for value in config["sites"][browser.key()].as_array().into_iter().flatten() {
-            if let Some(site) = value.as_str().and_then(origin)
-                && *value == site
-                && !sites.contains(&site)
-            {
-                sites.push(site);
-                if sites.len() == MAX_SITES {
-                    break;
-                }
+    for value in config["sites"][browser.key()].as_array().into_iter().flatten() {
+        if let Some(site) = value.as_str().and_then(origin)
+            && *value == site
+            && !sites.contains(&site)
+        {
+            sites.push(site);
+            if sites.len() == MAX_SITES {
+                break;
             }
         }
     }
@@ -21,8 +19,8 @@ pub(super) fn sites(config: &Value, browser: Browser) -> Vec<String> {
 }
 
 impl BrowserLink {
-    pub(super) fn room_for(&self, row: &BrowserLinkOffer) -> bool {
-        self.lock().browsers.iter().any(|b| b.browser == row.browser && (b.sites.len() < MAX_SITES || b.sites.contains(&row.origin)))
+    pub(super) fn room_for(&self, browser: Browser, site: &str) -> bool {
+        self.lock().browsers.iter().any(|b| b.browser == browser && (b.sites.len() < MAX_SITES || b.sites.iter().any(|s| s == site)))
     }
 
     pub(super) async fn forget(&self, p: BrowserLinkForgetParams) -> Result<Value, CoreError> {
@@ -38,7 +36,7 @@ impl BrowserLink {
             return Ok(());
         }
         if add {
-            if next.len() >= MAX_SITES || browser == Browser::Firefox {
+            if next.len() >= MAX_SITES {
                 return Err(ShareRefusal::Full.into());
             }
             next.push(site.to_owned());
@@ -106,8 +104,10 @@ fn only_distinct_canonical_origins_up_to_the_limit_are_available() {
     let mut entries = vec!["bad".to_string(), "https://a.test/path".into(), "https://0.test".into()];
     entries.extend((0..101).map(|i| format!("https://{i}.test")));
     let config = json!({"sites":{"chrome":entries,"firefox":entries}});
-    let rows = sites(&config, Browser::Chrome);
-    assert_eq!(rows.len(), 100);
-    assert_eq!(rows[99], "https://99.test");
-    assert!(sites(&config, Browser::Firefox).is_empty());
+    for browser in [Browser::Chrome, Browser::Firefox] {
+        let rows = sites(&config, browser);
+        assert_eq!(rows.len(), 100);
+        assert_eq!(rows[99], "https://99.test");
+    }
+    assert!(sites(&config, Browser::Edge).is_empty());
 }

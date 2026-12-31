@@ -68,6 +68,8 @@ class FakeCore {
 
     var onPlaces: suspend () -> List<FolderPlace> = { emptyList() }
     var onLook: suspend (String?) -> FolderShown = { throw FolderFailure.Gone() }
+    var onMake: suspend (String, String) -> FolderShown = { _, _ -> throw FolderFailure.Unwritable() }
+    var onRules: suspend (String) -> List<String> = { emptyList() }
     var onChoose: suspend (String) -> Project = { Project(it, it.substringAfterLast('/')) }
 
     var onHookChange: suspend (String) -> HookFailure? = { null }
@@ -147,6 +149,13 @@ class FakeCore {
             asked += "look ${path.orEmpty()}"
             return onLook(path)
         }
+
+        override suspend fun makeFolder(parent: String, name: String): FolderShown {
+            asked += "make $name in $parent"
+            return onMake(parent, name)
+        }
+
+        override suspend fun rulesFor(request: String) = onRules(request)
 
         override suspend fun chooseFolder(path: String): Project {
             asked += "choose $path"
@@ -314,6 +323,10 @@ class FakeCore {
         override suspend fun compact(session: String): NotCompacted? {
             asked += "compact $session"
             return onCompact()
+        }
+
+        override suspend fun readOlder(session: String) {
+            asked += "older $session"
         }
 
         override suspend fun clearContext(session: String): ContextClear {
@@ -564,6 +577,7 @@ class FakeCore {
             runs: List<Run> = emptyList(),
             cache: CacheView? = null,
             doing: Doing? = null,
+            older: Older = Older.NOTHING,
         ) = ConversationState(
             null,
             null,
@@ -582,6 +596,7 @@ class FakeCore {
             ways,
             goesOnAt,
             cache,
+            older = older,
         )
 
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */

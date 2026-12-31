@@ -45,6 +45,7 @@ pub use install::running_build;
 pub use layout::BINARY_NAME;
 pub use layout::RemotePaths;
 pub use os::main;
+pub use os::process_images;
 pub use report::CleanupResult;
 pub use report::Report;
 pub use report::Stopped;

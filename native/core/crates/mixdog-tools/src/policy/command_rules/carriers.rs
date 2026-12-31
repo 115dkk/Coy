@@ -24,6 +24,7 @@ pub(super) enum Load {
 
 #[derive(Debug, Default)]
 pub(super) struct Carried {
+    pub carrier: bool,
     pub loads: Vec<Load>,
     /// Where a command may stand if the reading is wrong. The forbidden list alone looks there.
     pub guesses: Vec<Load>,
@@ -206,11 +207,12 @@ pub(super) fn carried(command: &Command, reading: Reading) -> Carried {
         }
         "ssh" => ssh(words),
         "wsl" => wsl(words),
-        "invoke-expression" if powershell_calls => return first_argument(words, "command"),
+        "invoke-expression" if powershell_calls => return Carried { carrier: true, ..first_argument(words, "command") },
         "start-process" if powershell_calls => start_process(words),
         "call" | "start" if reading.shell == Shell::Cmd => started(words),
-        _ => Carried::default(),
+        _ => return Carried::default(),
     };
+    carried.carrier = true;
     // PowerShell drops double quotes on the way to a program, and what stood between them is read as commands there.
     let loses_quotes = |load: &Load| matches!(load, Load::Text { text, .. } if text.contains('"'));
     if powershell_calls && carried.loads.iter().any(loses_quotes) {

@@ -46,6 +46,7 @@ internal fun FoldersRoute(app: CoyApp, places: Places, place: Place.Folders, nex
     var again by remember { mutableIntStateOf(0) }
     var choosing by remember { mutableStateOf(false) }
     var unchosen by remember(way) { mutableStateOf<FolderTrouble?>(null) }
+    var naming by remember(way) { mutableStateOf<NewFolder?>(null) }
     LaunchedEffect(id, way, computer.there, again) {
         val at = way.at
         trouble =
@@ -69,7 +70,7 @@ internal fun FoldersRoute(app: CoyApp, places: Places, place: Place.Folders, nex
     }
     val view = seen[way.at]
     FoldersScreen(
-        FoldersShown(computer.name, way.at, view.takeIf { trouble == null }, trouble, starts, choosing, unchosen),
+        FoldersShown(computer.name, way.at, view.takeIf { trouble == null }, trouble, starts, choosing, unchosen, naming),
         FoldersActions(
             // The folder that it began in has no path until the computer says it.
             into = { if (it != view?.path) way = way.into(it) },
@@ -77,6 +78,23 @@ internal fun FoldersRoute(app: CoyApp, places: Places, place: Place.Folders, nex
             again = {
                 trouble = null
                 again++
+            },
+            name = { naming = if (it) NewFolder() else null },
+            make = make@{ name ->
+                if (view == null || naming?.making == true) return@make
+                naming = NewFolder(making = true)
+                scope.launch {
+                    naming =
+                        try {
+                            val made = app.cores.makeFolder(id, view.path, name)
+                            seen[made.path] = made
+                            way = way.into(made.path)
+                            null
+                        } catch (failure: FolderException) {
+                            // Whoever has closed the question meanwhile is not asked again.
+                            naming?.let { NewFolder(unmade = failure.why) }
+                        }
+                }
             },
             choose = choose@{
                 if (view == null || choosing) return@choose

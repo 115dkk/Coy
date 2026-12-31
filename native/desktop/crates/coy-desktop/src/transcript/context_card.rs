@@ -43,11 +43,11 @@ impl TranscriptView {
 
 impl RowView {
     pub(super) fn context_edit(&self, edit: &ContextEdit, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
-        let words = rows::divider_text(&cx.global::<I18n>().0, &self.row);
+        let words = self.says(cx).unwrap_or_default();
         let icon = Icon::new(Lucide::ListCollapse).size(px(16.)).flex_none().text_color(app.icon_muted);
         if edit.state != ContextEditState::Done {
             let said = rows::edit_failure(&cx.global::<I18n>().0, edit).map(|said| fact(said).ink(app.text_soft));
-            let words = widgets::facts_in_lines([fact(words)].into_iter().chain(said)).justify_center();
+            let words = widgets::facts_in_lines(self.marks.facts(Part::Words, vec![words], app).into_iter().chain(said)).justify_center();
             let why = edit.failure.as_ref().map(|failure| SharedString::from(failure.details.clone())).filter(|details| !details.is_empty());
             // A long reason goes on in a second line.
             let line = h_flex().id("context-edit").min_w_0().gap(px(8.)).child(icon).child(words.text_center());
@@ -70,7 +70,7 @@ impl RowView {
             .cursor_pointer()
             .hover(|style| style.text_color(app.text))
             .child(icon)
-            .child(div().min_w_0().text_center().child(words))
+            .child(div().min_w_0().text_center().child(self.marks.text(Part::Words, words, app)))
             .child(fold_mark(open, app))
             .tooltip(move |window, cx| Tooltip::new(about.clone()).build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| this.unfold(cx, |this| this.open = !this.open)));

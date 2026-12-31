@@ -38,6 +38,7 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   models                  the picker and the model for new tasks
   places                  where the host lets one begin to look for a folder: the kind, the path and the name of each
   look [<folder>]         the folder's path and its parent's (\"-\" for none), then the folders in it; none: the person's own
+  make <folder> <name>    makes a folder in it and looks into that
   choose <folder>         makes it a project, which a phone may search
   starting <folder>       the tokens that a task there would begin with (\"-\" for no folder)
   set-model <session> --model <provider>/<id> [--effort <effort>]
@@ -61,7 +62,8 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   receive <folder>        takes every file that is offered and ends when one has landed, or [--count <files>]
   refuse-file | pause-file | resume-file | cancel-file <id>
 
-What is asked meanwhile is answered on stdin, a line for each: allow, always, or deny with a reason;
+What is asked meanwhile is answered on stdin, a line for each: allow, always, rules (allow the command from now on by the rules that the
+host proposes), or deny with a reason;
 for a question its options by number, or words of your own.
 For a command: answer <id> type <text> | secret <text> | stop | again | close. Omit the text for Enter alone.
 For new: [--ultracode on|off] [--model <provider>/<id> [--effort <effort>]]
@@ -82,6 +84,7 @@ enum Command {
     Models,
     Places,
     Look(Option<String>),
+    Make(String, String),
     Choose(String),
     /// What a task in this folder would begin with.
     Starting(Option<String>),
@@ -196,6 +199,7 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
             ["places"] => Command::Places,
             ["look"] => Command::Look(None),
             ["look", folder] => Command::Look(Some(folder.into())),
+            ["make", folder, name] => Command::Make(folder.into(), name.into()),
             ["choose", folder] => Command::Choose(folder.into()),
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["runs", session] => Command::Runs(session.into()),
@@ -361,6 +365,11 @@ impl Screen {
                 for folder in shown.folders {
                     println!("{}\t{}\t{}", folder.name, folder.path, if folder.is_repository { "git" } else { "" });
                 }
+                Ok(())
+            }
+            Command::Make(folder, name) => {
+                self.known().await?;
+                println!("{}", self.phone.make_folder(&folder, &name).await.map_err(told)?.path);
                 Ok(())
             }
             Command::Choose(folder) => {
@@ -606,6 +615,26 @@ impl Screen {
 
     /// A command is answered by id, never by its place: an answer meant for it must not go to an agent.
     fn answered(&mut self, line: &str) {
+        if line.trim() == "rules"
+            && let Some(at) = self.asking.iter().position(|request| matches!(request.kind, RequestKind::Tool { .. }))
+        {
+            let id = self.asking.remove(at).id;
+            let phone = self.phone.clone();
+            tokio::spawn(async move {
+                match phone.rules_for(&id).await {
+                    Ok(rules) if rules.is_empty() => eprintln!("no rules: allow or deny it"),
+                    Ok(rules) => {
+                        eprintln!("rules: {}", rules.join(", "));
+                        match phone.answer(&id, Answer::AllowBy { rules }).await {
+                            Ok(()) => eprintln!("answered"),
+                            Err(error) => eprintln!("not answered: {error}"),
+                        }
+                    }
+                    Err(error) => eprintln!("no rules: {error}"),
+                }
+            });
+            return;
+        }
         let Some((request, answer)) = read(&self.asking, line) else {
             for request in &self.asking {
                 eprintln!("{}", print::request(request));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { NAMES, SOURCES } from './tools.mjs';
+import { ARCHIVES, NAMES, SOURCES } from './tools.mjs';
 
 test('there is a patch for each source that is changed, and it says which file of it', () => {
   const folder = new URL('../../native/coy-shell/patches/', import.meta.url);
@@ -10,6 +10,14 @@ test('there is a patch for each source that is changed, and it says which file o
   for (const name of names) {
     assert.ok(SOURCES[name], name);
     assert.match(readFileSync(new URL(`${name}.patch`, folder), 'utf8'), /^diff --git a\/\S+ b\/\S+$/m);
+  }
+});
+
+test('the archives have the names that the program knows', () => {
+  const main = readFileSync(new URL('../../native/coy-shell/unixtools/main.go', import.meta.url), 'utf8');
+  for (const name of ARCHIVES) {
+    assert.match(main, new RegExp(`"${name}"`), name);
+    assert.ok(!NAMES.includes(name), name);
   }
 });
 
@@ -26,5 +34,5 @@ test('the names are those of tools, without the package manager and what has a p
   // Bash has some of these itself, but `find -exec test` and `xargs kill` start a program.
   for (const name of ['[', 'cat', 'false', 'grep', 'kill', 'sed', 'test', 'true', 'xargs'])
     assert.ok(NAMES.includes(name));
-  for (const name of ['awk', 'bash', 'jq', 'sh', 'winuxcmd', 'wpm']) assert.ok(!NAMES.includes(name));
+  for (const name of ['awk', 'bash', 'jq', 'perl', 'sh', 'winuxcmd', 'wpm']) assert.ok(!NAMES.includes(name));
 });

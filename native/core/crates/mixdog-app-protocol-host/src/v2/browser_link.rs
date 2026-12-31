@@ -6,6 +6,8 @@ pub const HOST_NAME: &str = "dev.dkk115.coy";
 pub const HOST_PREFIX: &str = "browser-link-";
 pub const REQUESTS: &[&str] = &[
     "host/browser/link/sites",
+    "host/browser/link/open",
+    "host/browser/link/current",
     "host/browser/link/close",
     "host/browser/page/navigate",
     "host/browser/page/share",
@@ -181,4 +183,43 @@ pub struct HostBrowserLinkOpenedParams {
 #[serde(rename_all = "camelCase")]
 pub struct HostBrowserLinkSitesParams {
     pub origins: Vec<String>,
+}
+
+/// A tab in a browser that the core has the person's word for. Only Firefox takes it: Chrome and Edge get a window of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserLinkOpenParams {
+    pub url: String,
+    pub timeout_ms: u32,
+}
+
+/// Without a page the tab ended up at `origin`, another site than the one asked for, and is closed again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct HostBrowserLinkOpenResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<String>,
+    pub origin: String,
+    #[serde(default)]
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserLinkCurrentParams {
+    pub timeout_ms: u32,
+}
+
+/// The tab in front. The person is asked about it by its title before anybody may use it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HostBrowserLinkCurrentResult {
+    pub page_id: String,
+    pub origin: String,
+    pub title: String,
 }

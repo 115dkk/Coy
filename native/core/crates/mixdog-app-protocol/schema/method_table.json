@@ -223,6 +223,72 @@
       }
     },
     {
+      "class": "C2",
+      "method": "commandRules/allow",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "CommandRulesAllowParams",
+      "result": "JsonValue",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "approvals/listGrants",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "Option<v2::grants::ListGrantsParams>",
+      "result": "v2::grants::ApprovalGrants",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "approvals/revokeGrant",
+      "mutation": {
+        "domain": "agent",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "agent",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "v2::grants::RevokeGrantParams",
+      "result": "v2::grants::ApprovalGrants",
+      "scope": {
+        "key": "agent",
+        "kind": "global"
+      }
+    },
+    {
       "class": "C1",
       "method": "reach/ways",
       "mutation": {
@@ -10022,6 +10088,28 @@
       }
     },
     {
+      "class": "C2",
+      "method": "projectFs/makeFolder",
+      "mutation": {
+        "domain": "projectFs",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "projectFs",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ProjectFsMakeFolderParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
       "class": "C3",
       "method": "projectFs/searchText",
       "mutation": {
@@ -15621,6 +15709,11 @@
     },
     {
       "delivery": "app",
+      "method": "approvals/grantsChanged",
+      "params": "crate::v2::feed::EmptyResult"
+    },
+    {
+      "delivery": "app",
       "method": "ui/settings/changed",
       "params": "UiSettingsChangedParams"
     },
@@ -16009,6 +16102,18 @@
       "params": "crate::v2::browser_link::HostBrowserLinkSitesParams",
       "requires": "host.browserEngine",
       "result": "crate::v2::feed::EmptyResult"
+    },
+    {
+      "method": "host/browser/link/open",
+      "params": "crate::v2::browser_link::HostBrowserLinkOpenParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::browser_link::HostBrowserLinkOpenResult"
+    },
+    {
+      "method": "host/browser/link/current",
+      "params": "crate::v2::browser_link::HostBrowserLinkCurrentParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::browser_link::HostBrowserLinkCurrentResult"
     },
     {
       "method": "host/browser/link/close",
