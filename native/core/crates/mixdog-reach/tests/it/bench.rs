@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::Weak;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -319,9 +320,21 @@ pub struct Bench {
     data: tempfile::TempDir,
 }
 
-/// A port that was free a moment ago.
+/// A port that is free, and stays so until the test opens it. One that the system hands out would come from the range of outgoing
+/// connections, where another test running beside this one may be given it in the meantime.
 pub fn free_port() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+    /// Below that range on Linux (32768 and up) and on Windows (49152 and up).
+    const FROM: u32 = 12_000;
+    const COUNT: u32 = 20_000;
+    /// Each test is a process of its own and begins somewhere else.
+    const EACH: u32 = 8;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let first = std::process::id().wrapping_mul(EACH);
+    (0..COUNT)
+        .map(|_| FROM + first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % COUNT)
+        .find_map(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port as u16)).ok()?.local_addr().ok())
+        .expect("a free port")
+        .port()
 }
 
 impl Bench {
