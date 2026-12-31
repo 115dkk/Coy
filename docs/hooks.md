@@ -221,7 +221,7 @@ A `command` without `args` is a line for a shell. On Linux and macOS that is bas
 | A plugin with a Claude manifest | Coy's bash, or Windows PowerShell if unavailable | Coy's bash | Windows PowerShell 5.1 |
 | All others                      | Windows PowerShell 5.1                           | Coy's bash | Windows PowerShell 5.1 |
 
-Coy's bash is unabashed. It comes with the everyday tools (WinuxCmd), `awk` (GoAWK) and `jq`. In a line for bash the placeholders above have `/` in place of `\`. `/tmp` is your temporary folder. As in Git Bash, an argument such as `/api/v1` becomes a path when you pass it to a Windows program. Set `MSYS_NO_PATHCONV=1` to pass it unchanged.
+Coy's bash is unabashed. It comes with the everyday tools (WinuxCmd), `awk` (GoAWK), `jq`, `perl`, `gzip`, `zip`, `unzip`, `bunzip2` and `iconv`. In a line for bash the placeholders above have `/` in place of `\`. `/tmp` is your temporary folder. A Windows program gets `/c/Users/me` and `/tmp/a` in the form that it can open, and any other argument as you typed it, `/api/v1` and `/F` too. Set `MSYS_NO_PATHCONV=1` to have every argument passed unchanged.
 
 If Coy cannot prepare bash, a hook that names `"shell": "bash"` fails. The log of hook events says why.
 

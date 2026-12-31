@@ -1,0 +1,103 @@
+diff --git a/src/jv_file.c b/src/jv_file.c
+index fbc1e4d..c446e75 100644
+--- a/src/jv_file.c
++++ b/src/jv_file.c
+@@ -9,9 +9,17 @@
+ #include "jv.h"
+ #include "jv_unicode.h"
+ 
++#ifdef WIN32
++int coy_open(const char *name);
++#endif
++
+ jv jv_load_file(const char* filename, int raw) {
+   struct stat sb;
++#ifdef WIN32
++  int fd = coy_open(filename);
++#else
+   int fd = open(filename, O_RDONLY);
++#endif
+   if (fd == -1) {
+     return jv_invalid_with_msg(jv_string_fmt("Could not open %s: %s",
+                                              filename,
+@@ -23,7 +31,11 @@ jv jv_load_file(const char* filename, int raw) {
+                                              filename,
+                                              "It's a directory"));
+   }
++#ifdef WIN32
++  FILE* file = fdopen(fd, "rb");
++#else
+   FILE* file = fdopen(fd, "r");
++#endif
+   struct jv_parser* parser = NULL;
+   jv data;
+   if (!file) {
+diff --git a/src/main.c b/src/main.c
+index fb5c7ab..18b4d37 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -320,8 +320,9 @@ int main(int argc, char* argv[]) {
+   jv_tsd_dtoa_ctx_init();
+   fflush(stdout);
+   fflush(stderr);
+-  _setmode(fileno(stdout), _O_TEXT | _O_U8TEXT);
+-  _setmode(fileno(stderr), _O_TEXT | _O_U8TEXT);
++  _setmode(fileno(stdin),  _O_BINARY);
++  _setmode(fileno(stdout), _O_BINARY);
++  _setmode(fileno(stderr), _O_BINARY);
+ #endif
+ 
+   jv ARGS = jv_array(); /* positional arguments */
+diff --git a/src/util.c b/src/util.c
+index 80d65fc..f83744d 100644
+--- a/src/util.c
++++ b/src/util.c
+@@ -68,7 +68,48 @@ void *alloca (size_t);
+ #include "jv_unicode.h"
+ 
+ #ifdef WIN32
++// Coy's bash gives jq its arguments as they are typed, since most of them are filters and no paths. So jq finds the files that bash
++// calls by a POSIX path: /c/x, /tmp/x, /dev/null and what lies below the shell's root (docs/adr/0054 of 115dkk/Coy).
++static int coy_env(const wchar_t *name, char *out, size_t size) {
++  const wchar_t *value = _wgetenv(name);
++  return value && *value && WideCharToMultiByte(CP_UTF8, 0, value, -1, out, size, NULL, NULL);
++}
++
++static const char *coy_native_path(const char *name, char *out, size_t size) {
++  char root[4096];
++  if (name[0] != '/' || name[1] == '/' || !coy_env(L"WINUXSH_ROOT", root, sizeof(root)))
++    return name;
++  if (!strcmp(name, "/dev/null"))
++    return "NUL";
++  if (((name[1] | 32) >= 'a' && (name[1] | 32) <= 'z') && (name[2] == '/' || !name[2])) {
++    snprintf(out, size, "%c:/%s", name[1] & ~32, name[2] ? name + 3 : "");
++    return out;
++  }
++  if (!strncmp(name, "/dev/", 5) || !strncmp(name, "/proc/", 6))
++    return name;
++  if (!strncmp(name, "/tmp", 4) && (name[4] == '/' || !name[4])) {
++    if (!coy_env(L"TEMP", root, sizeof(root)))
++      return name;
++    name += 4;
++  }
++  snprintf(out, size, "%s%s", root, name);
++  return out;
++}
++
++int coy_open(const char *name) {
++  char native[4096];
++  wchar_t wide[4096];
++  name = coy_native_path(name, native, sizeof(native));
++  if (!MultiByteToWideChar(CP_UTF8, 0, name, -1, wide, 4096)) {
++    errno = ENOENT;
++    return -1;
++  }
++  return _wopen(wide, _O_RDONLY | _O_BINARY);
++}
++
+ FILE *fopen(const char *fname, const char *mode) {
++  char native[4096];
++  fname = coy_native_path(fname, native, sizeof(native));
+   size_t sz = sizeof(wchar_t) * MultiByteToWideChar(CP_UTF8, 0, fname, -1, NULL, 0);
+   wchar_t *wfname = alloca(sz + 2); // +2 is not needed, but just in case
+   MultiByteToWideChar(CP_UTF8, 0, fname, -1, wfname, sz);

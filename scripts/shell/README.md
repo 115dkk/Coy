@@ -19,7 +19,7 @@ Here a script runs by itself. Coy also puts a search for `tool.cmd` in front of 
 
 ## What Coy brings along
 
-`node scripts/shell/tools.mjs --out <folder>` builds it on Linux: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [GoAWK](https://github.com/benhoyt/goawk), [jq](https://github.com/jqlang/jq) and [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools. awk and jq are changed in one place each, so that they end their lines with LF as scripts for Bash expect. The folder is the root that the shell sees: its `etc/fstab` makes `/tmp` the person's temporary folder, and `shell.json` names the hard links that whoever unpacks it has to make.
+`node scripts/shell/tools.mjs --out <folder>` builds it on Linux: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [GoAWK](https://github.com/benhoyt/goawk), [jq](https://github.com/jqlang/jq), [Perl](https://www.perl.org), Coy's own [`unixtools`](../../native/coy-shell/unixtools) for archives and iconv, and [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools. It takes about four minutes, most of them for perl. The changes are in [`native/coy-shell/patches`](../../native/coy-shell/patches) and [`native/coy-shell/perl`](../../native/coy-shell/perl): awk, jq and perl end their lines with LF as scripts for Bash expect, and each program gets the arguments that are right for it ([ADR 0054](../../docs/adr/0054-coy-brings-its-own-shell-on-windows.md)). The folder is the root that the shell sees: its `etc/fstab` makes `/tmp` the person's temporary folder, and `shell.json` names the hard links that whoever unpacks it has to make.
 
 ## Add a case
 

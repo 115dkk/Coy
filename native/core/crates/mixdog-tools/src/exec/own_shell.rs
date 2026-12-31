@@ -16,7 +16,7 @@ use mixdog_statefile::rename_with_retry;
 use serde::Deserialize;
 use uuid::Uuid;
 
-const PROGRAMS: [&str; 4] = ["bash", "awk", "jq", "winuxcmd"];
+const PROGRAMS: [&str; 6] = ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"];
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +98,16 @@ fn directory(path: &Path) -> bool {
     meta.is_dir()
 }
 
+/// The files below `folder` of the shipped shell, by their paths in it.
+fn files_below(shipped: &Path, folder: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(&Unlaned, shipped.join(folder))? {
+        let entry = entry?;
+        let path = folder.join(entry.file_name());
+        if entry.file_type(&Unlaned)?.is_dir() { files_below(shipped, &path, found)? } else { found.push(path) }
+    }
+    Ok(())
+}
+
 fn prune(root: &Path, current: &Path, now: SystemTime) {
     let Ok(entries) = fs::read_dir(&Unlaned, root) else { return };
     for entry in entries.flatten() {
@@ -122,6 +132,7 @@ fn intact(target: &Path, bytes: &[u8], manifest: &Manifest, sizes: &[u64]) -> bo
     directory(target)
         && directory(&target.join("usr"))
         && directory(&bin)
+        && directory(&target.join("usr/lib"))
         && fs::read(&Unlaned, target.join("shell.json")).is_ok_and(|saved| saved == bytes)
         && PROGRAMS.into_iter().zip(sizes).all(|(program, size)| {
             let valid = |name: &str| fs::symlink_metadata(&Unlaned, bin.join(format!("{name}.exe"))).is_ok_and(|meta| meta.is_file() && meta.len() == *size);
@@ -142,7 +153,7 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
     let manifest: Manifest =
         serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("invalid shell.json: {error}")))?;
     if !valid_name(&manifest.id)
-        || manifest.links.iter().any(|(program, names)| !PROGRAMS.contains(&program.as_str()) || names.iter().any(|name| !valid_name(name)))
+        || manifest.links.iter().any(|(program, names)| !PROGRAMS.contains(&program.as_str()) || names.iter().any(|name| name != "[" && !valid_name(name)))
     {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "shell.json has an invalid folder or program name"));
     }
@@ -172,7 +183,6 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
         let bin = stage.join("usr/bin");
         fs::create_dir_all(&Unlaned, &bin)?;
         fs::create_dir(&Unlaned, stage.join("etc"))?;
-        fs::create_dir(&Unlaned, stage.join("licenses"))?;
         // A read-only installation must not leave read-only files that Windows cannot remove later.
         let copy = |path: &Path| {
             let mut original = fs::File::open(&Unlaned, shipped.join(path))?;
@@ -180,8 +190,15 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
             io::copy(&mut original, &mut copy)
         };
         copy(Path::new("etc/fstab"))?;
-        for entry in fs::read_dir(&Unlaned, shipped.join("licenses"))? {
-            copy(&Path::new("licenses").join(entry?.file_name()))?;
+        // Perl's modules are hundreds of files in folders of their own.
+        let mut files = Vec::new();
+        files_below(shipped, Path::new("licenses"), &mut files)?;
+        files_below(shipped, Path::new("usr/lib"), &mut files)?;
+        for file in &files {
+            if let Some(folder) = file.parent() {
+                fs::create_dir_all(&Unlaned, stage.join(folder))?;
+            }
+            copy(file)?;
         }
         for name in PROGRAMS {
             copy(&Path::new("usr/bin").join(format!("{name}.exe")))?;

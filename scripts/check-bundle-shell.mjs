@@ -54,6 +54,16 @@ const bash = [
     `printf '%s\\n' 'Arc<std::sync::Mutex<T>> <P: Protocol>' '<system-reminder>'`,
     /Arc<std::sync::Mutex<T>> <P: Protocol>\s+&lt;system-reminder>/
   ),
+  // Patterns and routes begin with a slash as paths do. Coy's tools and other programs get them as they are written.
+  run(
+    `printf 'get /api/v1\\nmid\\n' > routes.txt; grep -c /api/v1 routes.txt; sed '/mid/d' routes.txt; echo a/b | cut -d/ -f2; node -p 'process.argv[1]' /api/v1`,
+    /1\s+get \/api\/v1\s+b\s+\/api\/v1/
+  ),
+  // An edit over several lines, and an archive.
+  run(
+    `printf 'a {\\n  b\\n}\\nc\\n' > block; perl -0pi -e 's/a \\{\\n  b\\n\\}\\n//' block; cat block; echo packed | gzip | zcat`,
+    /^c\s+packed/m
+  ),
   run('while :; do sleep 1; done', /^Error[\s\S]*timeout: 1000ms/, { timeout_ms: 1000 }),
 ];
 const inWindows = [
@@ -66,6 +76,10 @@ const inWindows = [
     /1\s+1/
   ),
   run('cd /c/Windows && ls win.ini', /win\.ini/),
+  run(
+    `echo /c/Windows/win.ini | xargs node -p 'fs.existsSync(process.argv[1])'; cat /c/Windows/win.ini | wc -l`,
+    /true\s+\d/
+  ),
   // Without quotes, as agents write it.
   run(
     'mkdir -p $COY_SCRATCH/survey && echo "{}" > $COY_SCRATCH/survey/openapi.json && ls $COY_SCRATCH/survey/*.json',

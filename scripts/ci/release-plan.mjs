@@ -26,8 +26,8 @@ import { workspaceVersion } from '../check-release-version.mjs';
 /** Paths that go into no archive. A change to these alone waits for the next release; a change to any other is due one. */
 const SHIPS_NOTHING = [
   /^(\.github|benchmarks|changelog|design|docs|packages)\//,
-  // The packer and the lists it packs from decide what an archive holds.
-  /^scripts\/(?!(npm-runtime-assets|npm-platforms|core-layout)\.mjs$)/,
+  // The packer and the lists it packs from decide what an archive holds, and so does the script that builds Windows' shell.
+  /^scripts\/(?!(npm-runtime-assets|npm-platforms|core-layout|shell\/tools)\.mjs$)/,
   // At the root: texts for readers (NOTICE.md goes into every archive), settings of the tools, and the Node manifests, whose
   // one shipped value, the version, is stamped by the build.
   /^(?!NOTICE\.md$)[^/]+\.md$/,
