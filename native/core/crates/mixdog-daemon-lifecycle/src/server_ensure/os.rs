@@ -38,6 +38,7 @@ use crate::control::api::STOP_PATH;
 use crate::control::api::StatusReply;
 use crate::control::api::StopRequest;
 use crate::discovery;
+use crate::lifecycle::CommandError;
 use crate::lifecycle::DiscoveryPhase;
 use crate::lifecycle::StopMode;
 use crate::lifecycle::StopReason;
@@ -264,7 +265,12 @@ impl CoreAccess for OsAccess {
     /// a daemon whose `/health` answered and leaves one that does not (`wait`) running; so the run fails here and
     /// nothing is stopped, signalled or launched.
     fn hold(&self, core: &ServerCore, on: bool) -> Result<(), EnsureError> {
-        self.call(core, HOLD_PATH, &HoldRequest { on, ttl_ms: None }, ANSWER_IDLE)?.map(drop).ok_or_else(|| {
+        let answer = match self.call(core, HOLD_PATH, &HoldRequest { on, ttl_ms: None }, ANSWER_IDLE) {
+            // Coy: the discovery file is written after the core has begun to end. One that ends takes no new work, which is what a hold is for.
+            Err(EnsureError::Core(said)) if said.split_once(':').is_some_and(|(code, _)| code == CommandError::WindingDown.code()) => return Ok(()),
+            answer => answer?,
+        };
+        answer.map(drop).ok_or_else(|| {
             EnsureError::Core(format!("the core (pid {}) accepted the hold request and sent nothing for {} ms", core.pid, ANSWER_IDLE.as_millis()))
         })
     }
