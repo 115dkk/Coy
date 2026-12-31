@@ -8633,6 +8633,153 @@
       ],
       "type": "object"
     },
+    "MemoryChange": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "add"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "text",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/MemoryDestination"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "topic": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "edit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project",
+            "revision",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "delete"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project",
+            "revision",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MemoryChangeEntryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/definitions/MemoryChange"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "MemoryDestination": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
     "MemoryMemoryControlParams": {
       "description": "Params of `memory/memoryControl`.",
       "properties": {
@@ -8650,6 +8797,10 @@
       "required": [
         "opId"
       ],
+      "type": "object"
+    },
+    "MemoryReadEntriesParams": {
+      "additionalProperties": false,
       "type": "object"
     },
     "MemoryRecallParams": {
@@ -28042,6 +28193,58 @@
         },
         "params": {
           "$ref": "#/definitions/MemoryMemoryControlParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Standing memory, grouped by project. Does not wait for the database to open.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "memory/readEntries"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemoryReadEntriesParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Change one standing memory on the person's behalf.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "memory/changeEntry"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/MemoryChangeEntryParams"
         }
       },
       "required": [

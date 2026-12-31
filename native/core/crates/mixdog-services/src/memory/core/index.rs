@@ -74,6 +74,23 @@ pub async fn sync_in(tx: &Client) -> Result<Directory> {
     #[cfg(test)]
     observe(RECORDS_SQL, None, true);
     let records = tx.query(RECORDS_SQL, &[]).await?;
+    sync_records(tx, &records).await
+}
+
+/// The page needs the text and the directory from the same read, including moves between pools.
+pub(super) async fn with_entries(tx: &Client) -> Result<(Directory, Vec<tokio_postgres::Row>)> {
+    tx.execute(LOCK_SQL, &[&PREFIX]).await?;
+    let records = tx
+        .query(
+            "SELECT id, project_id, agent_id, element, summary FROM core_entries
+        WHERE status IS NULL OR status = 'active' ORDER BY id ASC",
+            &[],
+        )
+        .await?;
+    Ok((sync_records(tx, &records).await?, records))
+}
+
+async fn sync_records(tx: &Client, records: &[tokio_postgres::Row]) -> Result<Directory> {
     let pattern = format!("{PREFIX}%");
     #[cfg(test)]
     observe(SAVED_SQL, Some(vec![pattern.clone().into()]), true);
@@ -89,7 +106,7 @@ pub async fn sync_in(tx: &Client) -> Result<Directory> {
         previous.insert(scope, IndexState { revision, record_ids: ids });
     }
     let mut groups: BTreeMap<String, Vec<i64>> = BTreeMap::new();
-    for row in &records {
+    for row in records {
         let id: i64 = row.get(0);
         let project: Option<String> = row.get(1);
         let agent: Option<String> = row.get(2);

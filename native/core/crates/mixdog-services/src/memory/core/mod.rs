@@ -3,6 +3,7 @@
 pub mod access;
 pub mod action;
 pub mod context;
+pub(crate) mod entries;
 pub mod index;
 pub mod list;
 pub mod snapshot;

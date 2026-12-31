@@ -40,7 +40,7 @@ pub struct CoreEntry {
 
 impl CoreEntry {
     /// The entry's columns by name: a row of `SELECT *`, `RETURNING *` or the stores' column list.
-    fn from_row(row: &Row) -> Self {
+    pub(crate) fn from_row(row: &Row) -> Self {
         Self {
             id: row.get("id"),
             element: row.get("element"),
@@ -78,7 +78,7 @@ pub(crate) fn normalize_summary_key(text: &str) -> String {
     js_words(text).collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
-fn derive_element(summary: &str) -> String {
+pub(super) fn derive_element(summary: &str) -> String {
     if summary.len() <= DERIVED_ELEMENT_MAX_BYTES {
         return summary.to_owned();
     }
@@ -184,7 +184,7 @@ async fn summary_collision(tx: &Client, project_id: Option<&str>, agent_id: Opti
 }
 
 fn already_exists(pool: Pool<'_>, element: &str) -> MemoryError {
-    MemoryError::rejected(format!(
+    MemoryError::EntryExists(format!(
         "core entry already exists: {} element={}",
         pool.label(),
         serde_json::to_string(&slice_utf16(element, 200)).unwrap_or_default()
@@ -224,13 +224,13 @@ pub(crate) async fn add_cancellable(
     let (element, summary) = (normalized.element.unwrap_or_default(), normalized.summary.unwrap_or_default());
     let explicit_element = normalized.explicit_element;
     let now = now_ms();
-    transaction(db, async |tx| {
+    let entry = transaction(db, async |tx| {
         lock_pool(tx, &[pool_lock_key(project_id, agent_id)]).await?;
         let collisions = key_rows(tx, project_id, agent_id, &element, None).await?;
         let dup_summary = !explicit_element && summary_collision(tx, project_id, agent_id, &summary, None).await?;
         check_write_start(cancel)?;
         if !collisions.is_empty() || dup_summary {
-            return Err(MemoryError::rejected(format!("{}; use an explicit edit/delete", already_exists(pool, &element).message())));
+            return Err(MemoryError::EntryExists(format!("{}; use an explicit edit/delete", already_exists(pool, &element).message())));
         }
         let inserted = tx
             .query_one(
@@ -242,7 +242,17 @@ pub(crate) async fn add_cancellable(
             .await?;
         Ok(CoreEntry::from_row(&inserted))
     })
-    .await
+    .await?;
+    changed(db, &entry);
+    Ok(entry)
+}
+
+fn changed(db: &Db, entry: &CoreEntry) {
+    if entry.agent_id.is_none()
+        && let Some(tell) = db.entries_changed.get()
+    {
+        tell();
+    }
 }
 
 /// What an edit may change: the text, and the project of a project-pool entry.
@@ -320,7 +330,7 @@ async fn update_category_guarded(db: &Db, current: &CoreEntry, plan: &EditPlan<'
         )
         .await?;
     if updated == 0 {
-        return Err(MemoryError::rejected(format!("core entry id={} changed concurrently — re-read and retry", current.id)));
+        return Err(MemoryError::EntryChanged(format!("core entry id={} changed concurrently — re-read and retry", current.id)));
     }
     Ok(())
 }
@@ -342,7 +352,7 @@ async fn update_under_lock(db: &Db, current: &CoreEntry, plan: &EditPlan<'_>, no
             .query_opt("SELECT * FROM core_entries WHERE id = $1 FOR UPDATE", &[&id])
             .await?
             .map(|row| CoreEntry::from_row(&row))
-            .ok_or_else(|| MemoryError::rejected(format!("no entry with id={id}")))?;
+            .ok_or_else(|| MemoryError::EntryChanged(format!("no entry with id={id}")))?;
         if fresh.element != current.element
             || fresh.summary != current.summary
             || fresh.category != current.category
@@ -350,7 +360,7 @@ async fn update_under_lock(db: &Db, current: &CoreEntry, plan: &EditPlan<'_>, no
             || fresh.agent_id != current.agent_id
             || fresh.updated_at != current.updated_at
         {
-            return Err(MemoryError::rejected(format!("core entry id={id} changed concurrently — re-read and retry")));
+            return Err(MemoryError::EntryChanged(format!("core entry id={id} changed concurrently — re-read and retry")));
         }
         let dup_elem = (*element != current.element || project_changed) && !key_rows(tx, target_project, agent_id, element, Some(id)).await?.is_empty();
         let dup_summary =
@@ -376,7 +386,11 @@ pub(crate) async fn edit_cancellable(db: &Db, id: i64, request: Edit<'_>, cancel
         .query_opt("SELECT * FROM core_entries WHERE id = $1", &[&id])
         .await?
         .map(|row| CoreEntry::from_row(&row))
-        .ok_or_else(|| MemoryError::rejected(format!("no entry with id={id}")))?;
+        .ok_or_else(|| MemoryError::EntryChanged(format!("no entry with id={id}")))?;
+    edit_current(db, current, request, cancel).await
+}
+
+pub(crate) async fn edit_current(db: &Db, current: CoreEntry, request: Edit<'_>, cancel: Option<&CancellationToken>) -> Result<CoreEntry> {
     let plan = plan_edit(&request, &current)?;
     let now = now_ms();
     if plan.text_changed || plan.project_changed {
@@ -384,6 +398,7 @@ pub(crate) async fn edit_cancellable(db: &Db, id: i64, request: Edit<'_>, cancel
     } else {
         update_category_guarded(db, &current, &plan, now, cancel).await?;
     }
+    changed(db, &current);
     Ok(CoreEntry {
         element: plan.element,
         summary: plan.summary,
@@ -438,7 +453,7 @@ pub(crate) async fn delete_cancellable(
     settlement: Option<&DeleteSettlement>,
 ) -> Result<CoreEntry> {
     let current = db.query_opt("SELECT project_id, agent_id FROM core_entries WHERE id = $1", &[&id]).await?;
-    let missing = || MemoryError::rejected(format!("no entry with id={id}"));
+    let missing = || MemoryError::EntryChanged(format!("no entry with id={id}"));
     let current = current.ok_or_else(missing)?;
     let (project, agent): (Option<String>, Option<String>) = (current.get(0), current.get(1));
     if expected_project_id != project.as_deref() || expected_agent_id != agent.as_deref() {
@@ -464,7 +479,9 @@ pub(crate) async fn delete_cancellable(
     } else {
         db.query_opt(sql, &[&id, &project, &agent]).await?
     };
-    removed.map(|row| CoreEntry::from_row(&row)).ok_or_else(missing)
+    let entry = removed.map(|row| CoreEntry::from_row(&row)).ok_or_else(missing)?;
+    changed(db, &entry);
+    Ok(entry)
 }
 
 #[cfg(test)]

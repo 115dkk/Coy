@@ -3833,6 +3833,24 @@ crate::client_request_definitions! {
         mutation: op(Memory),
         origins: [Local, Ssh, Relay],
     },
+    /// Standing memory, grouped by project. Does not wait for the database to open.
+    MemoryReadEntries => "memory/readEntries" {
+        params: Option<v2::memory::MemoryReadEntriesParams>,
+        result: v2::memory::MemoryEntries,
+        scope: shared_read("memory"),
+        class: C2,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Change one standing memory on the person's behalf.
+    MemoryChangeEntry => "memory/changeEntry" {
+        params: v2::memory::MemoryChangeEntryParams,
+        result: v2::memory::MemoryEntries,
+        scope: global("memory"),
+        class: C2,
+        mutation: op(Memory),
+        origins: [Local, Ssh, Relay],
+    },
     /// Today's session configure action `recall`.
     MemoryRecall => "memory/recall" {
         params: MemoryRecallParams,

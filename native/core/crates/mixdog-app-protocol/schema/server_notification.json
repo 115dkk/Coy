@@ -12766,6 +12766,25 @@
       "type": "object"
     },
     {
+      "description": "Read standing memory again.",
+      "properties": {
+        "method": {
+          "enum": [
+            "memory/entriesChanged"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/EmptyResult"
+        }
+      },
+      "required": [
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Read the standing approvals again.",
       "properties": {
         "method": {

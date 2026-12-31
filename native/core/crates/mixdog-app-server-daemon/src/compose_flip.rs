@@ -3464,7 +3464,11 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // The database notice covers the whole opening, `initdb` and the postmaster included: it goes when the opening ends (done, failed or cancelled), not when the download does.
     memory.on_opening_end({
         let notices = start_notices.clone();
-        Arc::new(move || notices.clear(MemoryStartNotices::DATABASE))
+        let tell = config.clone();
+        Arc::new(move || {
+            notices.clear(MemoryStartNotices::DATABASE);
+            tell.announce("memory/entriesChanged", serde_json::json!({}));
+        })
     });
     // Every later failure of this composition stops the stack, PostgreSQL last (`memoryRuntime.stop`, `daemon.mjs:377,383`); a composed core stops it in its own stop step.
     b.acquired.on_release("memory", {
@@ -6185,6 +6189,23 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         Arc::new(LateThreads(late.clone())),
         Arc::new(config.clone()),
     )))))?;
+    let tell = config.clone();
+    memory.on_entries_changed(Arc::new(move || tell.announce("memory/entriesChanged", serde_json::json!({}))));
+    let settings = config.clone();
+    let env = b.env.clone();
+    builder.register(Arc::new(mixdog_services::memory::entries::EntryService {
+        stack: memory.clone(),
+        settings: Arc::new(move || {
+            let agent = settings.agent();
+            mixdog_services::memory::entries::Settings {
+                enabled: mixdog_core_config::tool_modules::builtin_feature_active(&agent, "memory", &*env, false),
+                history_paused: agent.get("recap").and_then(|v| v.get("enabled")).and_then(serde_json::Value::as_bool) == Some(false),
+            }
+        }),
+        catalog: project_catalog.clone(),
+        lane: b.tokens.durability_io,
+        ops: domain_inputs.scopes.scopes("memory").map_err(ComposeError::ComposeDomains)?,
+    }))?;
     // thread/search: the read side of the session-search database the stack's ingest writer owns. A session still owing its
     // sensitive rewrite is never answered: its copy holds text from before the rewrite until the rewrite drops it.
     let search_hidden = store_threads.clone();

@@ -9,6 +9,7 @@ pub mod core;
 pub mod cycles;
 pub mod deleted;
 pub mod embed;
+pub mod entries;
 pub mod error;
 pub mod ingest;
 pub mod ingest_shape;
