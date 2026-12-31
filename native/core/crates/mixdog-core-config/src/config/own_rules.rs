@@ -132,6 +132,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn allowing_commands_preserves_bad_entries_and_refuses_the_whole_invalid_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let section = json!({"allow":[3,"bad && rule"," ls "],"deny":[false,"rm"],"extra":42});
+        let config = config(dir.path(), &json!({"commandRules":section,"theme":"dark"})).await;
+        let rules = json!(["ls", " cargo test ", "cargo test", "git status"]);
+        let result = command_rules::allow(&config, &rules).await.unwrap();
+        let expected = json!({"allow":[3,"bad && rule"," ls ","cargo test","git status"],"deny":[false,"rm"],"extra":42});
+        assert_eq!(result, json!({"added":["cargo test","git status"], "section":expected}));
+        assert_eq!(command_rules::allow(&config, &rules).await.unwrap(), json!({"added":[],"section":expected}));
+        let file = dir.path().join("mixdog-config.json");
+        let before = std::fs::read(&file).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&before).unwrap()["theme"], "dark");
+        for bad in [json!([]), json!(["ok", ""]), json!([" "]), json!(["ls", "one; two"]), json!(["'open"]), json!([5]), json!(vec!["ok"; 21])] {
+            let result = command_rules::allow(&config, &bad).await;
+            assert!(matches!(result, Err(ConfigError::InvalidParams { .. })), "{bad}");
+            assert_eq!(std::fs::read(&file).unwrap(), before);
+        }
+        assert_eq!(saved(&config)["commandRules"], expected);
+    }
+
+    #[tokio::test]
     async fn a_command_rule_that_would_count_for_nothing_is_refused_with_its_place_and_nothing_is_saved() {
         let dir = tempfile::tempdir().unwrap();
         // The broken entry is an old one, of a list that the change does not name.

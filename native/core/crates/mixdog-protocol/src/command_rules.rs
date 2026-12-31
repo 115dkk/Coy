@@ -210,6 +210,9 @@ pub enum CommandDoubt {
 pub struct CommandPart {
     pub text: String,
     pub state: CommandPartState,
+    /// A rule the person can add for an uncovered command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<String>,
     /// The rule that allows or forbids it, as the person wrote it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rule: Option<String>,

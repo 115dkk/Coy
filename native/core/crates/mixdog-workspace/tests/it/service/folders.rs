@@ -90,3 +90,60 @@ async fn relay_looks_at_directories_and_gets_only_safe_refusals() {
     let places = call(&env, "projectFs/places", json!({})).await.unwrap();
     assert!(places["places"].is_array());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relay_makes_one_portable_folder_and_looks_inside() {
+    let env = env();
+    let parent = &env.root;
+    let make = |name: &str| call(&env, "projectFs/makeFolder", json!({"opId":"make","parent":parent,"name":name}));
+    let name = "가".repeat(66) + "ab";
+    let created = make(&name).await.unwrap();
+    assert_eq!(created, call(&env, "projectFs/look", json!({"path":parent.join(&name)})).await.unwrap());
+    assert_eq!(created["folders"], json!([]));
+    let code = |error| {
+        let CoreError::DomainError { code, .. } = error else { panic!("{error:?}") };
+        code.unwrap().to_string()
+    };
+    for used in [name.as_str(), "a.txt", "src"] {
+        assert_eq!(code(make(used).await.unwrap_err()), "alreadyExists");
+    }
+    for bad in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\\b",
+        "n\n",
+        "\0",
+        "a:",
+        "a<",
+        "a>",
+        "a\"",
+        "a|",
+        "a?",
+        "a*",
+        "end ",
+        "end.",
+        "CON",
+        "aUx.txt",
+        "nul .x",
+        "LPT9",
+        "com¹.doc",
+        "prn",
+        &format!("{name}x"),
+    ] {
+        assert_eq!(code(make(bad).await.unwrap_err()), "invalidName", "{bad:?}");
+    }
+    assert!(!parent.join("a").exists());
+    let missing = parent.join("gone");
+    let error = call(&env, "projectFs/makeFolder", json!({"parent":missing,"name":"child"})).await.unwrap_err();
+    assert_eq!(code(error), "pathMissing");
+    assert!(!missing.exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("link", parent.join("link")).unwrap();
+        assert_eq!(code(make("link").await.unwrap_err()), "alreadyExists");
+        let error = call(&env, "projectFs/makeFolder", json!({"parent":parent.join("link"),"name":"child"})).await.unwrap_err();
+        assert!(matches!(error, CoreError::PermissionDenied { .. }));
+    }
+}

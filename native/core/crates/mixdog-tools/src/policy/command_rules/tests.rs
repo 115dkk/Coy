@@ -754,7 +754,10 @@ fn the_page_is_told_what_holds_of_each_command_and_what_the_agent_would_read() {
         })
     );
     let whole = check("npm test", &json!(null), POSIX);
-    assert_eq!(serde_json::to_value(whole).unwrap(), json!({ "verdict": "neither", "parts": [{ "text": "npm test", "state": "neither" }], "ignored": [] }));
+    assert_eq!(
+        serde_json::to_value(whole).unwrap(),
+        json!({ "verdict": "neither", "parts": [{ "text": "npm test", "state": "neither", "proposal": "npm test" }], "ignored": [] })
+    );
     assert_eq!(check("npm test", &section, POSIX).verdict, CommandVerdict::Allowed);
     // What Coy never runs is not told as allowed, and a person's own rule about it keeps its message.
     let allowed = json!({ "allow": ["rm"] });
@@ -790,4 +793,93 @@ fn the_first_forbidden_command_is_named_whatever_is_allowed() {
     lists.deny[1].message = Some("Move it to the trash.".into());
     let judged = judge("ls; sudo rm x; git push", POSIX, &lists);
     assert_eq!(judged.judgement, Judgement::Forbidden { part: "rm x".into(), rule: "rm".into(), message: Some("Move it to the trash.".into()) });
+}
+
+#[test]
+fn proposals_are_narrow_prefixes_that_cover_the_part() {
+    for (reading, line, want) in [
+        (POSIX, "cargo test -p coy", Some("cargo test")),
+        (POSIX, "/opt/bin/git.exe status -sb", Some("git status")),
+        (POSIX, "npm run build:web -- watch", Some("npm run build:web")),
+        (POSIX, "pnpm run test_all", Some("pnpm run test_all")),
+        (POSIX, "yarn run test-2", Some("yarn run test-2")),
+        (POSIX, "bun test src", Some("bun test")),
+        (POSIX, "docker compose ps -a", Some("docker compose ps")),
+        (POSIX, "docker container ls", Some("docker container ls")),
+        (POSIX, "docker image inspect name", Some("docker image inspect")),
+        (POSIX, "docker volume ls", Some("docker volume ls")),
+        (POSIX, "docker network ls", Some("docker network ls")),
+        (POSIX, "kubectl get pod", Some("kubectl get")),
+        (POSIX, "gh issue list", Some("gh issue list")),
+        (POSIX, "go test ./...", Some("go test")),
+        (POSIX, "dotnet build app", Some("dotnet build")),
+        (POSIX, "pip list", Some("pip list")),
+        (POSIX, "uv pip list", Some("uv pip list")),
+        (POSIX, "uv tool list", Some("uv tool list")),
+        (POSIX, "systemctl status my.service", Some("systemctl status")),
+        (POSIX, "brew info foo", Some("brew info")),
+        (POSIX, "apt list", Some("apt list")),
+        (POSIX, "rustup show", Some("rustup show")),
+        (POSIX, "make check foo", Some("make check")),
+        (POSIX, "just lint", Some("just lint")),
+        (POSIX, "deno test", Some("deno test")),
+        (POSIX, "poetry show", Some("poetry show")),
+        (POSIX, "terraform plan", Some("terraform plan")),
+        (POSIX, "helm list", Some("helm list")),
+        (POSIX, "ls -la src", Some("ls")),
+        (POSIX, "rg needle src", Some("rg")),
+        (POSIX, "git -C app status", None),
+        (POSIX, "git $COMMAND", None),
+        (POSIX, "git status > out", None),
+        (POSIX, "git status 'open", None),
+        (POSIX, "npm run 123", None),
+        (POSIX, "npm run path/to/file", None),
+        (POSIX, "npm run file.js", None),
+        (POSIX, "npm run https://example.org", None),
+        (POSIX, "bash -c 'ls'", None),
+        (POSIX, "env ls", None),
+        (POSIX, "sudo ls", None),
+        (POSIX, "timeout 5 ls", None),
+        (POSIX, "find .", None),
+        (POSIX, "ssh host", None),
+        (POSIX, "python3 script.py", None),
+        (POSIX, "node x.js", None),
+        (POSIX, "deno run x", None),
+        (POSIX, "bun run build", None),
+        (POSIX, "rm file", None),
+        (POSIX, "curl url", None),
+        (POSIX, "git push origin", None),
+        (POSIX, "git reset --hard", None),
+        (POSIX, "git clean", None),
+        (POSIX, "gh pr list", None),
+        (POSIX, "gh api user", None),
+        (POSIX, "docker run test", None),
+        (POSIX, "docker container exec test", None),
+        (POSIX, "kubectl delete pods", None),
+        (POSIX, "terraform destroy", None),
+        (POSIX, "cargo publish", None),
+        (POSIX, "npm publish", None),
+        (POWERSHELL, "Get-ChildItem -Force", Some("Get-ChildItem")),
+        (POWERSHELL, "gci .", Some("Get-ChildItem")),
+        (POWERSHELL, "ls .", Some("Get-ChildItem")),
+        (POWERSHELL, "Get-Content file", Some("Get-Content")),
+        (POWERSHELL, "winget list", Some("winget list")),
+        (POWERSHELL, r"C:\Tools\git.exe status", Some("git status")),
+        (POWERSHELL, "npm.cmd run build", Some("npm run build")),
+        (POWERSHELL, "Remove-Item file", None),
+        (POWERSHELL, "ri file", None),
+        (POWERSHELL, "iwr url", None),
+        (POWERSHELL, "pwsh -Command ls", None),
+        (POWERSHELL, "cmd /c dir", None),
+        (POWERSHELL, "GIT.EXE PUSH", None),
+    ] {
+        let judged = judge(line, reading, &rules(&[], &[]));
+        assert_eq!(judged.parts[0].proposal.as_deref(), want, "{line}: {:?}", judged.parts);
+        if let Some(rule) = want {
+            let allowed = judge(line, reading, &rules(&[rule], &[]));
+            assert_eq!(allowed.judgement, Judgement::Allowed, "{line}");
+            assert!(allowed.parts[0].proposal.is_none());
+            assert!(judge(line, reading, &rules(&[], &[rule])).parts[0].proposal.is_none());
+        }
+    }
 }

@@ -364,7 +364,7 @@ async fn components(r: &Registry) -> (Vec<mixdog_mcp::skills::Skill>, Vec<mixdog
     mixdog_rt::testing::tokens()
         .maintenance_io
         .submit(&mixdog_rt::CancellationToken::new(), move |lane| {
-            (mixdog_mcp::skills::collect_skills(lane, &data, &roots(lane)), mixdog_mcp::claude_components::agents(lane, &data))
+            (mixdog_mcp::skills::collect_skills(lane, &data, &roots(lane)).skills, mixdog_mcp::claude_components::agents(lane, &data))
         })
         .unwrap()
         .await

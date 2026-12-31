@@ -117,10 +117,12 @@ fn is_withheld(skill: &Skill, withheld: &[String]) -> bool {
     skill.plugin.as_ref().is_some_and(|plugin| withheld.contains(plugin))
 }
 
-struct Cached {
+#[derive(Clone, Default)]
+pub(crate) struct Cached {
     generation: u64,
     /// Each skill behind its own count: every list handed out shares them.
-    skills: Arc<Vec<Arc<Skill>>>,
+    pub(crate) skills: Arc<Vec<Arc<Skill>>>,
+    pub(crate) unreadable: Arc<Vec<crate::skills::UnreadableSkill>>,
 }
 
 pub struct SkillCatalog {
@@ -218,10 +220,10 @@ impl SkillCatalog {
     }
 
     /// The collected list, when nothing has changed since it was collected.
-    fn fresh(&self) -> Option<Arc<Vec<Arc<Skill>>>> {
+    fn fresh(&self) -> Option<Cached> {
         let generation = *self.changes.borrow();
         match &**self.cache.load() {
-            Some(cached) if cached.generation == generation => Some(Arc::clone(&cached.skills)),
+            Some(cached) if cached.generation == generation => Some(cached.clone()),
             _ => None,
         }
     }
@@ -229,8 +231,12 @@ impl SkillCatalog {
     /// Every installed skill of every source, in source order; empty while skills are switched
     /// off by the environment.
     pub async fn every_skill(&self) -> Result<Arc<Vec<Arc<Skill>>>, CatalogError> {
+        Ok(self.collection().await?.skills)
+    }
+
+    pub(crate) async fn collection(&self) -> Result<Cached, CatalogError> {
         if skills_disabled_by_env() {
-            return Ok(Arc::default());
+            return Ok(Cached::default());
         }
         if let Some(skills) = self.fresh() {
             return Ok(skills);
@@ -256,12 +262,13 @@ impl SkillCatalog {
                 (skills, complete)
             })
             .await?;
-        let skills = Arc::new(collected.into_iter().map(Arc::new).collect::<Vec<_>>());
+        let skills = Arc::new(collected.skills.into_iter().map(Arc::new).collect::<Vec<_>>());
         self.last.store(Some(Arc::clone(&skills)));
+        let result = Cached { generation, skills, unreadable: Arc::new(collected.unreadable) };
         if watch_complete {
-            let _ = self.cache.compare_and_swap(&before, Arc::new(Some(Cached { generation, skills: Arc::clone(&skills) })));
+            let _ = self.cache.compare_and_swap(&before, Arc::new(Some(result.clone())));
         }
-        Ok(skills)
+        Ok(result)
     }
 
     /// The list [`skills`](Self::skills) last collected, when nothing has changed since: no lane job, no wait. For readers that
@@ -270,7 +277,7 @@ impl SkillCatalog {
         if skills_disabled_by_env() {
             return Some(Vec::new());
         }
-        self.fresh().map(|every| self.in_use(&every))
+        self.fresh().map(|every| self.in_use(&every.skills))
     }
 
     /// The names of the built-in skills a load the model makes at `cwd` may deliver, from the list last collected under the current

@@ -3177,6 +3177,13 @@
     "CommandPart": {
       "description": "One of the commands in a line.",
       "properties": {
+        "proposal": {
+          "description": "A rule the person can add for an uncovered command.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rule": {
           "description": "The rule that allows or forbids it, as the person wrote it.",
           "type": [
@@ -3225,6 +3232,26 @@
           "type": "string"
         }
       ]
+    },
+    "CommandRulesAllowParams": {
+      "additionalProperties": false,
+      "description": "Params of `commandRules/allow`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "opId",
+        "rules"
+      ],
+      "type": "object"
     },
     "CommandRulesCheckParams": {
       "description": "Params of `commandRules/check`.",
@@ -15210,6 +15237,27 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "ProjectFsMakeFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `projectFs/makeFolder`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "opId",
+        "parent"
+      ],
       "type": "object"
     },
     "ProjectFsMoveParams": {
@@ -33406,6 +33454,12 @@
       },
       "result": true
     },
+    "commandRules/allow": {
+      "params": {
+        "$ref": "#/definitions/CommandRulesAllowParams"
+      },
+      "result": true
+    },
     "commandRules/check": {
       "params": {
         "$ref": "#/definitions/CommandRulesCheckParams"
@@ -35882,6 +35936,12 @@
     "projectFs/look": {
       "params": {
         "$ref": "#/definitions/ProjectFsLookParams"
+      },
+      "result": true
+    },
+    "projectFs/makeFolder": {
+      "params": {
+        "$ref": "#/definitions/ProjectFsMakeFolderParams"
       },
       "result": true
     },
