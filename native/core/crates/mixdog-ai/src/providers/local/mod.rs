@@ -3,6 +3,8 @@
 #![allow(clippy::result_large_err, reason = "ProviderError is the contract's error type")]
 
 pub mod listing;
+mod wait;
+pub(crate) use wait::PREFILL_WAIT;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -254,6 +256,8 @@ impl ProviderAdapter for RegisteredAdapter {
     }
 
     async fn attempt(&self, request: Arc<ModelRequest>) -> Result<Box<dyn ModelStream>, ProviderError> {
+        // Queueing and loading happen before the transport owns the attempt.
+        request.options.send_identity.raise_stage("preparing");
         let group = request.options.send_group.clone();
         let state = self.send_state(&request.model, group.as_ref()).await?;
         let stop = state.inference.startup_cancel();
@@ -267,7 +271,8 @@ impl ProviderAdapter for RegisteredAdapter {
                     None => Ok(Box::new(measured)),
                 }
             }
-            Err(error) => {
+            Err(mut error) => {
+                wait::stop_on_disconnect(&mut error);
                 state.failed(&error.message);
                 Err(error)
             }
@@ -440,8 +445,8 @@ impl Measured {
 #[async_trait]
 impl ModelStream for Measured {
     async fn next(&mut self) -> Option<Result<StreamEvent, ProviderError>> {
-        let item = self.inner.next().await;
-        match &item {
+        let mut item = self.inner.next().await;
+        match &mut item {
             Some(Ok(event)) => {
                 if event.progress_kind().is_some() {
                     self.state.inference.progress("progress");
@@ -453,6 +458,7 @@ impl ModelStream for Measured {
                 }
             }
             Some(Err(error)) => {
+                wait::stop_on_disconnect(error);
                 self.ended = true;
                 self.state.failed(&error.message);
             }
@@ -579,41 +585,13 @@ pub fn adapter(
         Arc::new(StaticCredential(credential)),
         retry_policy,
     )
+    .with_first_byte(wait::windows())
     .with_listing(Arc::new(LocalListing::new(installed)))
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-
-    /// The runtime's Chat Completions stream is consumed as the compat chat stream is (the inner `OpenAICompatProvider`,
-    /// mixdog-local.mjs:63): its first-byte and first-output windows end a silent stream, and a long prefill that has sent
-    /// its first record reports transport while the output is still to come.
-    #[tokio::test(start_paused = true)]
-    async fn a_silent_local_stream_stalls_on_the_chat_windows_and_a_slow_prefill_reports_transport() {
-        use crate::providers::connect::rewrite::testing::{Paced, assert_stalls, chat};
-        struct NoModels;
-        #[async_trait]
-        impl InstalledModels for NoModels {
-            async fn installed(&self) -> Result<Vec<Value>, ProviderError> {
-                Ok(Vec::new())
-            }
-        }
-        let build = |streams| -> Arc<dyn ProviderAdapter> {
-            let policy = CompatProfile::plain(PROVIDER_ID, "http://127.0.0.1/v1", CredentialKind::Keyless).retry_policy();
-            Arc::new(adapter(Paced::new(streams), "http://127.0.0.1:8080/v1".into(), "", policy, Arc::new(NoModels), Vec::new()))
-        };
-        let request = ModelRequest {
-            model: "qwen".into(),
-            messages: vec![mixdog_core_api::domain::provider::Message::new(
-                mixdog_core_api::domain::provider::Role::User,
-                mixdog_core_api::domain::provider::Content::Text("hi".into()),
-            )],
-            tools: Vec::new(),
-            options: mixdog_core_api::domain::provider::RequestOptions::default(),
-        };
-        assert_stalls(build, &request, &chat()).await;
-    }
 
     #[tokio::test]
     async fn stopping_an_unpolled_stream_drops_the_body() {
@@ -732,7 +710,7 @@ mod tests {
         }
     }
 
-    fn cold_request(with_tool: bool) -> ModelRequest {
+    pub(crate) fn cold_request(with_tool: bool) -> ModelRequest {
         use mixdog_core_api::domain::provider::{Content, Message, Role, ToolDefinition};
         ModelRequest {
             model: "cold".into(),

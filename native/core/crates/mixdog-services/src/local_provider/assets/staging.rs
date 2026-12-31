@@ -49,6 +49,10 @@ pub(in crate::local_provider) async fn extract_archive(
     if cancel.is_cancelled() {
         return Err(AssetError::Aborted);
     }
+    let linux = archive.to_string_lossy().ends_with("-bin-ubuntu-vulkan-x64.tar.gz");
+    if linux {
+        super::links::inspect(processes, archive, destination, cancel).await?;
+    }
     // The manager starts a child with exactly the environment it is given.
     let mut env: HashMap<String, String> = std::env::vars().collect();
     let (program, args) = if archive.extension().is_some_and(|e| e == "zip") {
@@ -77,6 +81,10 @@ pub(in crate::local_provider) async fn extract_archive(
         return Err(AssetError::Aborted);
     }
     if output.code == 0 {
+        if linux {
+            let root = destination.to_owned();
+            on_durability_lane(processes.durability(), cancel, move || super::links::validate(&root)).await?;
+        }
         return Ok(());
     }
     if output.code == -1 && !output.error.is_empty() {
@@ -337,7 +345,8 @@ pub async fn stage_and_verify_runtime(
             extract_archive(processes, &archive, &staging, &cancel).await.map_err(extract_error)?;
             let after_staging = staging.clone();
             let diff = on_durability_lane(durability, &cancel, move || record_extracted_diff_blocking(&after_staging, &before)).await.map_err(extract_error)?;
-            if !diff.is_empty() {
+            // The file-only reuse record would lose the Linux library links.
+            if !diff.is_empty() && candidate.platform_key != "linux-x64-vulkan" {
                 extracted_assets.insert(asset.sha256.clone(), diff);
             }
             completed = after;

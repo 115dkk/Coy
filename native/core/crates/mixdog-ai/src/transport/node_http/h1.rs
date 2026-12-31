@@ -308,7 +308,8 @@ impl H1Body {
         let received = Received { end: incoming.is_end_stream().then_some(Ok(())), ..Received::default() };
         let shared = Arc::new(Shared { received: Mutex::new(received), arrived: Notify::new(), room: Notify::new(), gone: Notify::new() });
         let born = conn.born;
-        tokio::spawn(read_message(incoming, conn, reuse, shared.clone()));
+        let timeout = crate::transport::model_driver::socket_timeout(BODY_TIMEOUT);
+        tokio::spawn(read_message(incoming, conn, reuse, shared.clone(), timeout));
         Self { shared, decoder, done: false, born }
     }
 
@@ -347,7 +348,7 @@ impl H1Body {
 /// Reads the message off the socket into `shared` and, at its end, lets the connection go: back to the pool one check
 /// phase later when `reuse` says it serves another request (`client-h1.js:846` `setImmediate(client[kResume])`: until
 /// then the client has not emitted `drain` and the pool passes it over), closed otherwise.
-async fn read_message(mut incoming: Incoming, conn: Conn, reuse: Option<Reuse>, shared: Arc<Shared>) {
+async fn read_message(mut incoming: Incoming, conn: Conn, reuse: Option<Reuse>, shared: Arc<Shared>, timeout: Duration) {
     // What the socket has read that the paused parser has not handed to the body yet, and the end it read: Node's socket
     // keeps reading into its own buffer while undici's parser is paused, and the parser reaches the message's end only
     // once it resumes and has handed on everything before it.
@@ -417,7 +418,7 @@ async fn read_message(mut incoming: Incoming, conn: Conn, reuse: Option<Reuse>, 
             // undici's `bodyTimeout` runs while its parser is not paused (`onParserTimeout`).
             tokio::select! {
                 () = &mut gone => continue,
-                frame = mixdog_rt::time::timeout(BODY_TIMEOUT, incoming.frame()) => frame,
+                frame = mixdog_rt::time::timeout(timeout, incoming.frame()) => frame,
             }
         };
         match frame {

@@ -165,7 +165,7 @@ pub struct Timing {
 
 impl Default for Timing {
     fn default() -> Self {
-        Self { start_timeout: Duration::from_secs(180), stop_timeout: Duration::from_secs(5), poll: Duration::from_millis(500) }
+        Self { start_timeout: Duration::from_secs(900), stop_timeout: Duration::from_secs(5), poll: Duration::from_millis(500) }
     }
 }
 

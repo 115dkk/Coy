@@ -37,6 +37,32 @@
             "sha256": "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9"
           }
         ]
+      },
+      "win32-x64-vulkan": {
+        "executable": "llama-server.exe",
+        "backend": "Vulkan",
+        "downloadBytes": 38599391,
+        "assets": [
+          {
+            "name": "llama-b12977-bin-win-vulkan-x64.zip",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-win-vulkan-x64.zip",
+            "size": 38599391,
+            "sha256": "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f"
+          }
+        ]
+      },
+      "linux-x64-vulkan": {
+        "executable": "llama-b12977/llama-server",
+        "backend": "Vulkan",
+        "downloadBytes": 36505403,
+        "assets": [
+          {
+            "name": "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
+            "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12977/llama-b12977-bin-ubuntu-vulkan-x64.tar.gz",
+            "size": 36505403,
+            "sha256": "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a"
+          }
+        ]
       }
     }
   },

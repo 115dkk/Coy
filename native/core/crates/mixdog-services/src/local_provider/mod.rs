@@ -4,17 +4,22 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test setup"))]
 
 pub mod assets;
+mod attention;
 pub mod catalog;
 pub mod change;
 pub mod context;
+mod devices;
 #[cfg(test)]
 mod extract_tests;
+mod fit;
 pub mod gguf;
 pub mod hardware;
 pub mod hugging_face;
 pub mod installations;
 pub mod installed_models;
 pub mod model_state;
+mod more_models;
+mod platform;
 pub mod provider;
 pub mod registered_models;
 pub mod request_queue;

@@ -8259,7 +8259,8 @@
     "GpuVendor": {
       "enum": [
         "NVIDIA",
-        "Apple"
+        "Apple",
+        ""
       ],
       "type": "string"
     },
@@ -10997,6 +10998,16 @@
           },
           "type": "array"
         },
+        "memory": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalMemory"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "platform": {
           "type": "string"
         },
@@ -11304,6 +11315,25 @@
       ],
       "type": "object"
     },
+    "LocalMemory": {
+      "properties": {
+        "availableBytes": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "totalBytes": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "LocalModel": {
       "description": "One catalog model (Node's `publicModel`).",
       "properties": {
@@ -11327,7 +11357,7 @@
           "type": "string"
         },
         "compatible": {
-          "description": "The GPU has the model's minimum VRAM.",
+          "description": "The computer can hold this model.",
           "type": "boolean"
         },
         "configuredContextWindow": {
@@ -11356,6 +11386,16 @@
           "format": "uint64",
           "minimum": 0.0,
           "type": "integer"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalModelFit"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "id": {
           "type": "string"
@@ -11517,6 +11557,15 @@
         "video"
       ],
       "type": "object"
+    },
+    "LocalModelFit": {
+      "enum": [
+        "gpu",
+        "split",
+        "cpu",
+        "tooLarge"
+      ],
+      "type": "string"
     },
     "LocalProviderCancelLocalProviderInstallationParams": {
       "description": "Params of `localProvider/cancelLocalProviderInstallation`.",
