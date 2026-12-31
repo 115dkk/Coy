@@ -34,14 +34,15 @@ fn windows(rig: &Rig, package: PathBuf) -> (Arc<ExecRuntime>, Arc<dyn Tool>) {
 
 fn stub(rig: &Rig) -> PathBuf {
     let shipped = rig.dir.path().join("native-tools/shell");
-    for folder in ["usr/bin", "etc", "licenses"] {
+    for folder in ["usr/bin", "usr/lib/perl", "etc", "licenses"] {
         std::fs::create_dir_all(shipped.join(folder)).unwrap();
     }
-    for name in ["bash", "awk", "jq", "winuxcmd"] {
+    for name in ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"] {
         std::fs::write(shipped.join(format!("usr/bin/{name}.exe")), name).unwrap();
     }
     std::fs::write(shipped.join("shell.json"), r#"{"id":"stub","links":{}}"#).unwrap();
     std::fs::write(shipped.join("etc/fstab"), "").unwrap();
+    std::fs::write(shipped.join("usr/lib/perl/strict.pm"), "").unwrap();
     shipped
 }
 
