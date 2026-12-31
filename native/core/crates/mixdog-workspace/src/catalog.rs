@@ -45,6 +45,7 @@ pub struct OpRecord {
 }
 
 pub mod marker;
+mod session_folders;
 
 pub struct Catalog {
     state: CoreState,
@@ -78,6 +79,28 @@ pub fn project_json(row: &ProjectRow) -> Value {
         "hidden": row.hidden,
         "lastUsedAt": row.last_used_at,
     })
+}
+
+/// A marker in a drive or share root, or at home, would classify every project below it as one.
+pub fn too_broad(folder: &Path, home: Option<&Path>) -> bool {
+    folder.parent().is_none() || home.is_some_and(|home| comparable(&share_form(folder)) == comparable(&share_form(home)))
+}
+
+fn marker_allowed(path: &Path, home: Option<&Path>) -> bool {
+    !too_broad(path, home) && canonical(path).is_ok_and(|folder| !too_broad(&folder, home))
+}
+
+#[test]
+fn project_markers_stop_short_of_home_and_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = canonical(dir.path()).unwrap();
+    let app = home.join("app");
+    std::fs::create_dir(&app).unwrap();
+    assert!(marker_allowed(&app, Some(&home)));
+    assert!(!marker_allowed(&home, Some(&home)));
+    assert!(!marker_allowed(home.ancestors().last().unwrap(), Some(&home)));
+    #[cfg(windows)]
+    assert!(too_broad(Path::new(r"\\server\share"), None));
 }
 
 fn folder_name(path: &str) -> String {
@@ -283,6 +306,10 @@ impl Catalog {
     async fn write_marker(&self, row: &ProjectRow, cancel: &CancellationToken) {
         let (path, name) = (row.path.clone(), display_name(row));
         let _ = run_in(self.lanes.durability, cancel, move |lane| {
+            let home = std::env::home_dir().map(|home| canonical(&home).unwrap_or(home));
+            if !marker_allowed(Path::new(&path), home.as_deref()) {
+                return;
+            }
             ensure_project_id_marker(lane, &path, &name);
             let _ = marker::exclude(Path::new(&path));
         })

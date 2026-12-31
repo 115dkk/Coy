@@ -188,7 +188,7 @@
     <string name="core_7_days">7 days</string>
     <string name="core_90_days">90 days</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">A change between PowerShell and Bash applies to new sessions.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">A change counts from your next message, in open conversations too. Only the output style waits there until the conversation is compacted.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">A change counts from your next message, in open conversations too.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">A conversation gets one of these only while it has the tool.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">A %1$s hook blocked the stop of an unattended session and was ignored.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">A %1$s hook blocked the stop without a reason and was ignored.</string>
@@ -260,6 +260,7 @@
     <string name="core_always_block">Always block</string>
     <string name="core_an_agent_wrote_it">an agent wrote it</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">An attached image exceeds the provider limit.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">An open conversation takes a change once it is compacted.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Another Claude model that Anthropic picks goes on. With other providers the answer ends.</string>
     <string name="core_another_cleanup_is_running">Another cleanup is running.</string>
     <string name="core_another_program">Another program</string>
@@ -300,6 +301,7 @@
     <string name="core_can_t_undo_to_this_message">Can’t undo to this message</string>
     <string name="core_cancelled">cancelled</string>
     <string name="core_cannot_be_reverted">Cannot be reverted</string>
+    <string name="core_change_base_instructions">Change base instructions</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Change %1$d file</item>
         <item quantity="other">Change %1$d files</item>
@@ -321,6 +323,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Check your billing with the provider, then try again.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Check your sign-in or API key, then try again.</string>
     <string name="core_checking_the_result">Checking the result</string>
+    <string name="core_choose_a_model_family_or_a_model">Choose a model family or a model.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Choose a model: without one every check fails.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Choose another model, or check the model and endpoint in Providers.</string>
     <string name="core_chosen_automatically">Chosen automatically</string>
@@ -400,6 +403,7 @@
         <item quantity="one">%1$d candidate</item>
         <item quantity="other">%1$d candidates</item>
     </plurals>
+    <string name="core_count_changed">%1$d changed</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d definition</item>
         <item quantity="other">%1$d definitions</item>
@@ -612,6 +616,7 @@
     <string name="core_how_it_words_a_denial">How it words a denial</string>
     <string name="core_how_large_a_change_may_be_and_what_it">How large a change may be, and what it has to leave alone.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">How likely it may be that a rule applies. A call above it goes to the second judge.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">How long answers are and what form they have.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">How text in a file is replaced, and when a comment is worth writing.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">How the model finds its way in the files, and when it has read enough.</string>
     <string name="core_how_the_model_is_introduced">How the model is introduced</string>
@@ -655,6 +660,7 @@
     <string name="core_just_used">Just used</string>
     <string name="core_keep_the_cache_during_breaks">Keep the cache during breaks</string>
     <string name="core_kept_by_the_app">Kept by the app</string>
+    <string name="core_kind">Kind</string>
     <string name="core_leave_everything">Leave everything</string>
     <string name="core_let_through_up_to">Let through up to</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Letters a to z, digits, dots, hyphens and underscores. It cannot be changed later.</string>
@@ -1228,8 +1234,19 @@
     <string name="first_connected">First connected</string>
     <string name="folder">Folder</string>
     <string name="folder_choice">Folder to work in</string>
+    <string name="folder_choose">Choose this folder</string>
+    <string name="folder_denied">Coy is not allowed to open this folder</string>
+    <string name="folder_empty">No folders inside</string>
+    <string name="folder_failed">The folder could not be loaded</string>
+    <string name="folder_gone">The folder is not there</string>
+    <string name="folder_many">There are many folders. The first %1$d are shown.</string>
+    <string name="folder_other">Choose another folder</string>
+    <string name="folder_places">Drives and folders</string>
+    <string name="folder_repository">Git repository</string>
+    <string name="folder_up">Parent folder</string>
     <string name="folders_failed">The projects could not be loaded</string>
     <string name="folders_none">This computer has no projects yet</string>
+    <string name="folders_old">The version installed there cannot show its folders on the phone.</string>
     <string name="from_to">%1$s to %2$s</string>
     <string name="go_on">Continue</string>
     <string name="go_on_again">Retry</string>
@@ -1510,6 +1527,12 @@
     <string name="photo_unreadable">Photos that can’t be read are left out</string>
     <string name="photos">Photos</string>
     <string name="pick_several">You can choose more than one</string>
+    <string name="place_desktop">Desktop</string>
+    <string name="place_documents">Documents</string>
+    <string name="place_downloads">Downloads</string>
+    <string name="place_home">Home folder</string>
+    <string name="places_drives">Drives</string>
+    <string name="places_folders">Folders</string>
     <string name="plan_balance">Balance</string>
     <string name="plan_credits">Credits</string>
     <string name="plan_left">%1$s left</string>
@@ -1645,7 +1668,7 @@
     <string name="start">Start</string>
     <string name="start_about">This goes with every request, together with the conversation.</string>
     <string name="start_again">Start again</string>
-    <string name="start_base">Base instructions</string>
+    <string name="start_base">Global instructions</string>
     <string name="start_context">Expected starting context</string>
     <string name="start_files">Instruction files</string>
     <string name="start_mcp">MCP servers</string>

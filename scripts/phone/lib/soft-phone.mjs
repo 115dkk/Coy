@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { within } from '../../rust-core/lib/core-session.mjs';
 import { HANG_MS, until } from './until.mjs';
 
@@ -45,6 +45,33 @@ export class SoftPhone {
     assert.equal(await this.pairing.end(), 0, this.pairing.said.stderr);
     const [host] = execFileSync(this.program, ['--store', this.store, 'hosts']).toString().trim().split('\t');
     this.host = ['--host', host];
+  }
+
+  async asks(...command) {
+    const asking = this.run(...this.host, ...command);
+    assert.equal(await asking.end(), 0, asking.said.stderr);
+    return asking.said.stdout.trimEnd().split('\n');
+  }
+
+  /** Goes from where the computer lets one begin to the folder, which lies in the person's own, and chooses it. */
+  async finds(folder) {
+    const places = (await this.asks('places')).map((line) => line.split('\t'));
+    const [home, drive] = ['home', 'drive'].map((kind) => places.find(([one]) => one === kind)?.[1]);
+    assert.ok(home && drive, `a home and a drive among ${JSON.stringify(places)}`);
+    const [[root, above], ...inRoot] = (await this.asks('look', drive)).map((line) => line.split('\t'));
+    assert.deepEqual([root, above], [drive, '-'], 'nothing lies above a drive');
+    const names = inRoot.map(([name]) => name);
+    if (process.platform === 'win32') {
+      assert.ok(names.includes('Users'), names.join(', '));
+      for (const hidden of ['$Recycle.Bin', 'System Volume Information']) assert.ok(!names.includes(hidden), hidden);
+    }
+    // The folder of the person is the one that the lab made for them, or on Windows the real one that the system knows.
+    const [[, parent], ...inside] = (await this.asks('look', dirname(folder))).map((line) => line.split('\t'));
+    assert.notEqual(parent, '-');
+    const found = inside.find(([name]) => name === basename(folder));
+    assert.ok(found, `${basename(folder)} among ${JSON.stringify(inside)}`);
+    const [chosen] = await this.asks('choose', found[1]);
+    return `found ${chosen} by way of ${places.map(([kind, path]) => `${kind} ${path}`).join(', ')}`;
   }
 
   /** Starts a task, and is done once the first part of the answer is there. */

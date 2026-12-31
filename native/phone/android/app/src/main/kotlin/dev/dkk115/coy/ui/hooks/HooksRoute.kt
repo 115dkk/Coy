@@ -67,14 +67,14 @@ internal class ProjectChoice(private val app: CoyApp, private val computer: Stri
         private set
 
     fun ask() {
-        if (folders is Folders.Known) return
-        folders = Folders.Reading
+        // Those that are known stay there while they are read anew: one may have come since.
+        if (folders !is Folders.Known) folders = Folders.Reading
         scope.launch {
             folders =
                 try {
                     Folders.Known(app.cores.folders(computer))
                 } catch (_: RefusedException) {
-                    Folders.Failed
+                    folders as? Folders.Known ?: Folders.Failed
                 }
         }
     }

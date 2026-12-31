@@ -192,7 +192,7 @@
     <string name="core_7_days">7 дней</string>
     <string name="core_90_days">90 дней</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">Переход между PowerShell и Bash действует для новых сеансов.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">Изменения применяются со следующего сообщения даже в открытых беседах. Исключение — стиль вывода: в открытой беседе он меняется после её сжатия.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">Изменения применяются со следующего сообщения даже в открытых беседах.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">Инструкция действует в беседе, только пока в ней доступен соответствующий инструмент.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">Хук %1$s заблокировал остановку автономной сессии и был проигнорирован.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">Хук %1$s заблокировал остановку без указания причины и был проигнорирован.</string>
@@ -266,6 +266,7 @@
     <string name="core_always_block">Всегда блокировать</string>
     <string name="core_an_agent_wrote_it">его написал агент</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Прикреплённое изображение превышает лимит провайдера.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">В открытых беседах изменения применяются после сжатия.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Ответ продолжит другая модель Claude по выбору Anthropic. У других провайдеров ответ на этом заканчивается.</string>
     <string name="core_another_cleanup_is_running">Уже выполняется другая очистка.</string>
     <string name="core_another_program">Другая программа</string>
@@ -306,6 +307,7 @@
     <string name="core_can_t_undo_to_this_message">Нельзя отменить до этого сообщения</string>
     <string name="core_cancelled">отменено</string>
     <string name="core_cannot_be_reverted">Нельзя вернуть</string>
+    <string name="core_change_base_instructions">Изменить базовые инструкции</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Изменить %1$d файл</item>
         <item quantity="few">Изменить %1$d файла</item>
@@ -329,6 +331,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Проверьте баланс и платёжные данные у провайдера и повторите попытку.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Проверьте данные входа или API-ключ и повторите попытку.</string>
     <string name="core_checking_the_result">Проверка результата</string>
+    <string name="core_choose_a_model_family_or_a_model">Выберите семейство моделей или модель.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Выберите модель. Без неё каждая проверка будет завершаться ошибкой.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Выберите другую модель или проверьте модель и эндпоинт в разделе «Провайдеры».</string>
     <string name="core_chosen_automatically">Автоматический выбор</string>
@@ -416,6 +419,7 @@
         <item quantity="many">%1$d кандидатов</item>
         <item quantity="other">%1$d кандидата</item>
     </plurals>
+    <string name="core_count_changed">Изменено: %1$d</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d определение</item>
         <item quantity="few">%1$d определения</item>
@@ -670,6 +674,7 @@
     <string name="core_how_it_words_a_denial">Как формулируется отказ</string>
     <string name="core_how_large_a_change_may_be_and_what_it">Определяет, что и в каких пределах можно менять, а что нужно оставить как есть.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">Допустимая вероятность того, что правило применимо. Вызов с большей вероятностью передаётся второму судье.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">Длина и форма ответов.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">Определяет, как заменяется текст в файле и когда нужен комментарий.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">Определяет, как модель ориентируется в файлах и когда прочитанного достаточно.</string>
     <string name="core_how_the_model_is_introduced">Представление модели</string>
@@ -713,6 +718,7 @@
     <string name="core_just_used">Только что использовано</string>
     <string name="core_keep_the_cache_during_breaks">Сохранять кэш во время перерывов</string>
     <string name="core_kept_by_the_app">Хранится приложением</string>
+    <string name="core_kind">Вид</string>
     <string name="core_leave_everything">Оставить всё</string>
     <string name="core_let_through_up_to">Пропускать до</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Допустимы латинские буквы от a до z, цифры, точки, дефисы и знаки подчёркивания. После сохранения имя изменить нельзя.</string>
@@ -1300,8 +1306,19 @@
     <string name="first_connected">Первое подключение</string>
     <string name="folder">Папка</string>
     <string name="folder_choice">Рабочая папка</string>
+    <string name="folder_choose">Выбрать эту папку</string>
+    <string name="folder_denied">У Coy нет прав на открытие этой папки</string>
+    <string name="folder_empty">Вложенных папок нет</string>
+    <string name="folder_failed">Не удалось загрузить папку</string>
+    <string name="folder_gone">Папка не найдена</string>
+    <string name="folder_many">Папок много. Показаны первые %1$d.</string>
+    <string name="folder_other">Выбрать другую папку</string>
+    <string name="folder_places">Диски и папки</string>
+    <string name="folder_repository">Репозиторий Git</string>
+    <string name="folder_up">Родительская папка</string>
     <string name="folders_failed">Не удалось загрузить проекты</string>
     <string name="folders_none">На этом компьютере пока нет проектов</string>
+    <string name="folders_old">Установленная там версия не позволяет показать её папки на телефоне.</string>
     <string name="from_to">%1$s–%2$s</string>
     <string name="go_on">Продолжить</string>
     <string name="go_on_again">Повторить</string>
@@ -1598,6 +1615,12 @@
     <string name="photo_unreadable">Фото, которые не удалось прочитать, не отправляются</string>
     <string name="photos">Фото</string>
     <string name="pick_several">Можно выбрать несколько вариантов</string>
+    <string name="place_desktop">Рабочий стол</string>
+    <string name="place_documents">Документы</string>
+    <string name="place_downloads">Загрузки</string>
+    <string name="place_home">Папка пользователя</string>
+    <string name="places_drives">Диски</string>
+    <string name="places_folders">Папки</string>
     <string name="plan_balance">Баланс</string>
     <string name="plan_credits">Кредиты</string>
     <string name="plan_left">Осталось %1$s</string>
@@ -1739,7 +1762,7 @@
     <string name="start">Начать</string>
     <string name="start_about">Эти данные отправляются с каждым запросом вместе с историей диалога.</string>
     <string name="start_again">Начать заново</string>
-    <string name="start_base">Базовые инструкции</string>
+    <string name="start_base">Глобальные инструкции</string>
     <string name="start_context">Ожидаемый начальный контекст</string>
     <string name="start_files">Файлы инструкций</string>
     <string name="start_mcp">Серверы MCP</string>

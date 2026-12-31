@@ -186,7 +186,7 @@
     <string name="core_7_days">7 ngày</string>
     <string name="core_90_days">90 ngày</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">Thay đổi giữa PowerShell và Bash áp dụng cho các phiên mới.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">Thay đổi có hiệu lực từ tin nhắn tiếp theo, kể cả trong các cuộc trò chuyện đang mở. Riêng kiểu đầu ra chỉ thay đổi sau khi nén các cuộc trò chuyện đó.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">Thay đổi có hiệu lực từ tin nhắn tiếp theo, kể cả trong các cuộc trò chuyện đang mở.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">Mỗi chỉ dẫn chỉ áp dụng khi cuộc trò chuyện có công cụ tương ứng.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">Một hook %1$s đã chặn việc dừng một phiên tự động và đã bị bỏ qua.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">Một hook %1$s đã chặn việc dừng mà không có lý do và đã bị bỏ qua.</string>
@@ -257,6 +257,7 @@
     <string name="core_always_block">Luôn chặn</string>
     <string name="core_an_agent_wrote_it">do tác tử viết</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Hình ảnh đính kèm vượt quá giới hạn của nhà cung cấp.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">Trong các cuộc trò chuyện đang mở, thay đổi có hiệu lực sau khi nén.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Một mô hình Claude khác do Anthropic chọn sẽ trả lời tiếp. Với các nhà cung cấp khác, câu trả lời kết thúc tại đó.</string>
     <string name="core_another_cleanup_is_running">Một lượt dọn dẹp khác đang chạy.</string>
     <string name="core_another_program">Chương trình khác</string>
@@ -297,6 +298,7 @@
     <string name="core_can_t_undo_to_this_message">Không thể hoàn tác đến tin nhắn này</string>
     <string name="core_cancelled">đã hủy</string>
     <string name="core_cannot_be_reverted">Không thể hoàn nguyên</string>
+    <string name="core_change_base_instructions">Thay đổi chỉ dẫn cơ bản</string>
     <plurals name="core_change_count_files">
         <item quantity="other">Thay đổi %1$d tệp</item>
     </plurals>
@@ -317,6 +319,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Kiểm tra thanh toán với nhà cung cấp rồi thử lại.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Kiểm tra thông tin đăng nhập hoặc khóa API rồi thử lại.</string>
     <string name="core_checking_the_result">Kiểm tra kết quả</string>
+    <string name="core_choose_a_model_family_or_a_model">Chọn một dòng mô hình hoặc một mô hình.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Hãy chọn một mô hình. Nếu không, mọi lần kiểm tra đều sẽ thất bại.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Chọn mô hình khác hoặc kiểm tra mô hình và điểm cuối trong Nhà cung cấp.</string>
     <string name="core_chosen_automatically">Tự động chọn</string>
@@ -392,6 +395,7 @@
     <plurals name="core_count_candidates">
         <item quantity="other">%1$d ứng viên</item>
     </plurals>
+    <string name="core_count_changed">Đã thay đổi %1$d</string>
     <plurals name="core_count_definitions">
         <item quantity="other">%1$d định nghĩa</item>
     </plurals>
@@ -583,6 +587,7 @@
     <string name="core_how_it_words_a_denial">Cách diễn đạt khi từ chối</string>
     <string name="core_how_large_a_change_may_be_and_what_it">Quy định phạm vi thay đổi và những gì phải giữ nguyên.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">Xác suất cho phép để một quy tắc áp dụng. Lệnh gọi vượt mức này sẽ chuyển cho bộ phán xét thứ hai.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">Độ dài và hình thức của câu trả lời.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">Quy định cách thay nội dung trong tệp và khi nào nên viết chú thích.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">Quy định cách mô hình tìm phần cần thiết trong các tệp và đọc đến đâu là đủ.</string>
     <string name="core_how_the_model_is_introduced">Phần giới thiệu mô hình</string>
@@ -626,6 +631,7 @@
     <string name="core_just_used">Vừa được dùng</string>
     <string name="core_keep_the_cache_during_breaks">Giữ bộ nhớ đệm khi tạm nghỉ</string>
     <string name="core_kept_by_the_app">Ứng dụng giữ lại</string>
+    <string name="core_kind">Loại</string>
     <string name="core_leave_everything">Giữ nguyên tất cả</string>
     <string name="core_let_through_up_to">Cho qua tối đa</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Chỉ dùng chữ cái từ a đến z, chữ số, dấu chấm, dấu gạch nối và dấu gạch dưới. Sau khi lưu, bạn không thể đổi tên.</string>
@@ -1192,8 +1198,19 @@
     <string name="first_connected">Kết nối lần đầu</string>
     <string name="folder">Thư mục</string>
     <string name="folder_choice">Thư mục làm việc</string>
+    <string name="folder_choose">Chọn thư mục này</string>
+    <string name="folder_denied">Coy không có quyền mở thư mục này</string>
+    <string name="folder_empty">Không có thư mục con</string>
+    <string name="folder_failed">Không thể tải thư mục</string>
+    <string name="folder_gone">Không tìm thấy thư mục</string>
+    <string name="folder_many">Có nhiều thư mục. Hiển thị %1$d thư mục đầu tiên.</string>
+    <string name="folder_other">Chọn thư mục khác</string>
+    <string name="folder_places">Ổ đĩa và thư mục</string>
+    <string name="folder_repository">Kho Git</string>
+    <string name="folder_up">Thư mục cha</string>
     <string name="folders_failed">Không thể tải danh sách dự án</string>
     <string name="folders_none">Máy tính này chưa có dự án nào</string>
+    <string name="folders_old">Phiên bản đang cài không cho phép xem thư mục trên điện thoại.</string>
     <string name="from_to">%1$s đến %2$s</string>
     <string name="go_on">Tiếp tục</string>
     <string name="go_on_again">Thử lại</string>
@@ -1466,6 +1483,12 @@
     <string name="photo_unreadable">Ảnh không đọc được sẽ bị bỏ qua</string>
     <string name="photos">Ảnh</string>
     <string name="pick_several">Bạn có thể chọn nhiều mục</string>
+    <string name="place_desktop">Màn hình nền</string>
+    <string name="place_documents">Tài liệu</string>
+    <string name="place_downloads">Tệp tải xuống</string>
+    <string name="place_home">Thư mục người dùng</string>
+    <string name="places_drives">Ổ đĩa</string>
+    <string name="places_folders">Thư mục</string>
     <string name="plan_balance">Số dư</string>
     <string name="plan_credits">Tín dụng</string>
     <string name="plan_left">Còn %1$s</string>
@@ -1598,7 +1621,7 @@
     <string name="start">Bắt đầu</string>
     <string name="start_about">Nội dung này được gửi cùng lịch sử trò chuyện trong mỗi yêu cầu.</string>
     <string name="start_again">Bắt đầu lại</string>
-    <string name="start_base">Chỉ dẫn cơ bản</string>
+    <string name="start_base">Chỉ dẫn chung</string>
     <string name="start_context">Ngữ cảnh ban đầu dự kiến</string>
     <string name="start_files">Tệp chỉ dẫn</string>
     <string name="start_mcp">Máy chủ MCP</string>

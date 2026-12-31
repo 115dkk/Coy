@@ -118,6 +118,10 @@ pub trait ProjectFolders: Send + Sync {
     async fn task_workspace(&self) -> Result<String, String>;
     /// `touchProjectSelected(cwd)`: the Project at `cwd` becomes the most recently selected.
     async fn touch_selected(&self, cwd: &str) -> Result<(), String>;
+    /// The folder of a task a person started, even if it was not yet a Project.
+    async fn worked_in(&self, path: &str) -> Result<(), String> {
+        self.touch_selected(path).await
+    }
 }
 
 /// The route half of `setEffort`, [`RouteService`]'s.
@@ -288,6 +292,10 @@ impl ProjectFolders for WorkspaceFolders {
 
     async fn touch_selected(&self, cwd: &str) -> Result<(), String> {
         self.service.catalog().touch(cwd, None).await.map(drop).map_err(|error| error.message)
+    }
+
+    async fn worked_in(&self, path: &str) -> Result<(), String> {
+        self.service.worked_in(path).await.map_err(|error| error.message)
     }
 }
 

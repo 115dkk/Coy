@@ -36,6 +36,7 @@ use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Sessi
 pub(crate) mod changes;
 mod computer_update;
 mod find;
+pub(crate) mod folders;
 pub(crate) mod goals;
 pub(crate) mod going_back;
 pub(crate) mod hooks;
@@ -114,11 +115,13 @@ const OPTIONAL_METHODS: &[&str] = &[
     "instructions/deleteSystemRule",
     "instructions/getHarnessMeta",
     "instructions/getInstructionFile",
+    "instructions/getOutputStyle",
     "instructions/listInstructionFiles",
     "instructions/listPromptLayers",
     "instructions/resetInstructionFile",
     "instructions/saveHarnessMeta",
     "instructions/saveInstructionFile",
+    "instructions/saveOutputStyle",
     "instructions/savePromptLayer",
     "instructions/saveSystemRule",
     "instructions/setInstructionFiles",
@@ -133,6 +136,9 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/removePlugin",
     "plugins/setPluginEnabled",
     "plugins/updatePlugin",
+    "project/create",
+    "projectFs/look",
+    "projectFs/places",
     "review/diff/get",
     "search/start",
     "search/stop",

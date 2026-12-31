@@ -188,7 +188,7 @@
     <string name="core_7_days">7 Tage</string>
     <string name="core_90_days">90 Tage</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">Ein Wechsel zwischen PowerShell und Bash gilt ab der nächsten neuen Sitzung.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">Änderungen gelten ab Ihrer nächsten Nachricht, auch in offenen Unterhaltungen. Nur der Ausgabestil ändert sich dort erst nach der Komprimierung.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">Änderungen gelten ab Ihrer nächsten Nachricht, auch in offenen Unterhaltungen.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">Die Anweisung gilt nur für Unterhaltungen, in denen das Tool verfügbar ist.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">Ein %1$s-Hook hat das Stoppen einer unbeaufsichtigten Sitzung blockiert und wurde ignoriert.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">Ein %1$s-Hook hat das Stoppen ohne Begründung blockiert und wurde ignoriert.</string>
@@ -260,6 +260,7 @@
     <string name="core_always_block">Immer blockieren</string>
     <string name="core_an_agent_wrote_it">ein Agent hat sie geschrieben</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Ein angehängtes Bild überschreitet das Anbieterlimit.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">In offenen Unterhaltungen gelten Änderungen nach der Komprimierung.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Ein anderes, von Anthropic ausgewähltes Claude-Modell übernimmt. Bei anderen Anbietern endet die Antwort.</string>
     <string name="core_another_cleanup_is_running">Eine andere Bereinigung läuft bereits.</string>
     <string name="core_another_program">Anderes Programm</string>
@@ -300,6 +301,7 @@
     <string name="core_can_t_undo_to_this_message">Bis zu dieser Nachricht kann nicht rückgängig gemacht werden</string>
     <string name="core_cancelled">abgebrochen</string>
     <string name="core_cannot_be_reverted">Nicht zurücksetzbar</string>
+    <string name="core_change_base_instructions">Grundanweisungen anpassen</string>
     <plurals name="core_change_count_files">
         <item quantity="one">%1$d Datei ändern</item>
         <item quantity="other">%1$d Dateien ändern</item>
@@ -321,6 +323,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Prüfen Sie die Abrechnung beim Anbieter und versuchen Sie es dann erneut.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Überprüfen Sie Ihre Anmeldung oder Ihren API-Schlüssel und versuchen Sie es dann erneut.</string>
     <string name="core_checking_the_result">Ergebnis prüfen</string>
+    <string name="core_choose_a_model_family_or_a_model">Wählen Sie eine Modellfamilie oder ein Modell.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Wählen Sie ein Modell aus. Ohne Modell schlägt jede Prüfung fehl.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Wählen Sie ein anderes Modell oder prüfen Sie Modell und Endpunkt unter Anbieter.</string>
     <string name="core_chosen_automatically">Automatisch gewählt</string>
@@ -400,6 +403,7 @@
         <item quantity="one">%1$d Kandidat</item>
         <item quantity="other">%1$d Kandidaten</item>
     </plurals>
+    <string name="core_count_changed">%1$d geändert</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d Definition</item>
         <item quantity="other">%1$d Definitionen</item>
@@ -612,6 +616,7 @@
     <string name="core_how_it_words_a_denial">Wortlaut einer Ablehnung</string>
     <string name="core_how_large_a_change_may_be_and_what_it">Legt fest, wie groß eine Änderung sein darf und was unberührt bleiben muss.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">Wie wahrscheinlich eine Regel greifen darf. Liegt ein Aufruf darüber, entscheidet die zweite Instanz.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">Länge und Form der Antworten.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">Legt fest, wie Text in einer Datei ersetzt wird und wann sich ein Kommentar lohnt.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">Legt fest, wie sich das Modell in den Dateien zurechtfindet und wann es genug gelesen hat.</string>
     <string name="core_how_the_model_is_introduced">Vorstellung des Modells</string>
@@ -655,6 +660,7 @@
     <string name="core_just_used">Gerade verwendet</string>
     <string name="core_keep_the_cache_during_breaks">Cache in Pausen erhalten</string>
     <string name="core_kept_by_the_app">Von der App behalten</string>
+    <string name="core_kind">Art</string>
     <string name="core_leave_everything">Alles behalten</string>
     <string name="core_let_through_up_to">Durchlassen bis</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Erlaubt sind die Buchstaben a bis z, Ziffern, Punkte, Bindestriche und Unterstriche. Der Name lässt sich später nicht mehr ändern.</string>
@@ -1228,8 +1234,19 @@
     <string name="first_connected">Erstmals verbunden</string>
     <string name="folder">Ordner</string>
     <string name="folder_choice">Arbeitsordner</string>
+    <string name="folder_choose">Diesen Ordner wählen</string>
+    <string name="folder_denied">Coy darf diesen Ordner nicht öffnen</string>
+    <string name="folder_empty">Keine Unterordner</string>
+    <string name="folder_failed">Der Ordner konnte nicht geladen werden</string>
+    <string name="folder_gone">Der Ordner wurde nicht gefunden</string>
+    <string name="folder_many">Es gibt viele Ordner. Die ersten %1$d werden angezeigt.</string>
+    <string name="folder_other">Anderen Ordner wählen</string>
+    <string name="folder_places">Laufwerke und Ordner</string>
+    <string name="folder_repository">Git-Repository</string>
+    <string name="folder_up">Übergeordneter Ordner</string>
     <string name="folders_failed">Projekte konnten nicht geladen werden</string>
     <string name="folders_none">Auf diesem Computer gibt es noch keine Projekte</string>
+    <string name="folders_old">In der dort installierten Version lassen sich die Ordner nicht auf dem Smartphone anzeigen.</string>
     <string name="from_to">%1$s bis %2$s</string>
     <string name="go_on">Fortfahren</string>
     <string name="go_on_again">Erneut versuchen</string>
@@ -1510,6 +1527,12 @@
     <string name="photo_unreadable">Nicht lesbare Fotos werden übersprungen</string>
     <string name="photos">Fotos</string>
     <string name="pick_several">Mehrfachauswahl möglich</string>
+    <string name="place_desktop">Desktop</string>
+    <string name="place_documents">Dokumente</string>
+    <string name="place_downloads">Downloads</string>
+    <string name="place_home">Benutzerordner</string>
+    <string name="places_drives">Laufwerke</string>
+    <string name="places_folders">Ordner</string>
     <string name="plan_balance">Guthaben</string>
     <string name="plan_credits">Guthaben</string>
     <string name="plan_left">Noch %1$s</string>
@@ -1645,7 +1668,7 @@
     <string name="start">Starten</string>
     <string name="start_about">Diese Inhalte werden bei jeder Anfrage zusammen mit dem Chatverlauf gesendet.</string>
     <string name="start_again">Erneut starten</string>
-    <string name="start_base">Grundanweisungen</string>
+    <string name="start_base">Globale Anweisungen</string>
     <string name="start_context">Voraussichtlicher Startkontext</string>
     <string name="start_files">Anweisungsdateien</string>
     <string name="start_mcp">MCP-Server</string>

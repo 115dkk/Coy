@@ -8,6 +8,7 @@
 
 mod computer_update;
 mod files;
+mod folders;
 mod going_back;
 mod hooks;
 pub use hooks::*;
@@ -32,6 +33,7 @@ pub use computer_update::{ComputerUpdate, UpdateAct, UpdateStand, UpdateTrouble,
 pub use files::{
     CoreFiles, DrawerFailure, FileDesk, FileDrawer, FileEdit, FileItem, FileProblem, FileState, FileWay, FilesObserver, LandedFile, NewFile, new_file_id,
 };
+pub use folders::{FolderFailure, FolderInside, FolderPlace, FolderPlaceKind, FolderShown};
 pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, ReturnedFile, Told, Undo, WayBack, WentBack};
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
@@ -559,7 +561,7 @@ impl CoreConnection {
     pub async fn projects(&self) -> Result<Vec<Project>, PhoneFailure> {
         let connection = self.connection.clone();
         let projects = run(async move { connection.projects().await }).await?;
-        Ok(projects.into_iter().map(|project| Project { path: project.path, name: project.name }).collect())
+        Ok(projects.into_iter().map(Into::into).collect())
     }
 
     /// Opens the folder for a task that needs files before its first message.

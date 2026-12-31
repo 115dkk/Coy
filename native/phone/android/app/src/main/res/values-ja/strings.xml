@@ -186,7 +186,7 @@
     <string name="core_7_days">7日間</string>
     <string name="core_90_days">90日</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">PowerShell と Bash の切り替えは、新しいセッションから適用されます。</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">開いている会話でも、変更は次のメッセージから反映されます。ただし、出力スタイルは会話の圧縮後に反映されます。</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">開いている会話でも、変更は次のメッセージから反映されます。</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">そのツールを使える会話にだけ送ります。</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">%1$sフックが無人セッションの停止をブロックしたため無視されました。</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">%1$sフックが理由なしで停止をブロックしたため無視されました。</string>
@@ -257,6 +257,7 @@
     <string name="core_always_block">常にブロック</string>
     <string name="core_an_agent_wrote_it">エージェントが書いたものです</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">添付された画像がプロバイダーの制限を超えています。</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">開いている会話には、圧縮後に反映されます。</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Anthropic が選んだ別の Claude モデルが続けて応答します。ほかのプロバイダーでは応答はそこで終わります。</string>
     <string name="core_another_cleanup_is_running">別の整理を実行中です。</string>
     <string name="core_another_program">別のプログラム</string>
@@ -297,6 +298,7 @@
     <string name="core_can_t_undo_to_this_message">このメッセージまでは元に戻せません</string>
     <string name="core_cancelled">キャンセル済み</string>
     <string name="core_cannot_be_reverted">元に戻せません</string>
+    <string name="core_change_base_instructions">基本の指示を変更</string>
     <plurals name="core_change_count_files">
         <item quantity="other">%1$d 件のファイルを変更</item>
     </plurals>
@@ -317,6 +319,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">プロバイダーで請求状況を確認してから、もう一度お試しください。</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">サインインまたは API キーを確認して、もう一度お試しください。</string>
     <string name="core_checking_the_result">結果の確認</string>
+    <string name="core_choose_a_model_family_or_a_model">モデルファミリーまたはモデルを選択してください。</string>
     <string name="core_choose_a_model_without_one_every_check_fails">モデルを選択してください。選択しないと、すべてのチェックが失敗します。</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">別のモデルを選択するか、「プロバイダー」でモデルとエンドポイントを確認してください。</string>
     <string name="core_chosen_automatically">自動選択</string>
@@ -392,6 +395,7 @@
     <plurals name="core_count_candidates">
         <item quantity="other">候補%1$d件</item>
     </plurals>
+    <string name="core_count_changed">%1$d 件変更</string>
     <plurals name="core_count_definitions">
         <item quantity="other">定義%1$d件</item>
     </plurals>
@@ -583,6 +587,7 @@
     <string name="core_how_it_words_a_denial">拒否するときの回答</string>
     <string name="core_how_large_a_change_may_be_and_what_it">どこまで変更してよいか、何をそのまま残すかを決めます。</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">ルールに該当する確率がこの値以下の呼び出しは通過します。超えた場合は第2判定者が判定します。</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">回答の長さと形式です。</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">ファイルの内容を置き換える方法と、コメントを書く基準を決めます。</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">ファイルから必要な箇所を探す方法と、どこまで読むかを決めます。</string>
     <string name="core_how_the_model_is_introduced">モデルの紹介文</string>
@@ -626,6 +631,7 @@
     <string name="core_just_used">使用直後</string>
     <string name="core_keep_the_cache_during_breaks">休憩中もキャッシュを維持</string>
     <string name="core_kept_by_the_app">アプリが保持</string>
+    <string name="core_kind">種類</string>
     <string name="core_leave_everything">そのまま残す</string>
     <string name="core_let_through_up_to">通過させる確率の上限</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">英小文字（a～z）、数字、ドット、ハイフン、アンダースコアが使えます。保存後は名前を変更できません。</string>
@@ -1192,8 +1198,19 @@
     <string name="first_connected">初回接続日</string>
     <string name="folder">フォルダー</string>
     <string name="folder_choice">作業フォルダー</string>
+    <string name="folder_choose">このフォルダーを選択</string>
+    <string name="folder_denied">このフォルダーを開く権限がありません</string>
+    <string name="folder_empty">サブフォルダーなし</string>
+    <string name="folder_failed">フォルダーを読み込めませんでした</string>
+    <string name="folder_gone">フォルダーが見つかりません</string>
+    <string name="folder_many">フォルダーが多いため、最初の%1$d件を表示しています。</string>
+    <string name="folder_other">別のフォルダーを選択</string>
+    <string name="folder_places">ドライブとフォルダー</string>
+    <string name="folder_repository">Git リポジトリ</string>
+    <string name="folder_up">上のフォルダー</string>
     <string name="folders_failed">プロジェクトを読み込めませんでした</string>
     <string name="folders_none">このコンピューターにはまだプロジェクトがありません</string>
+    <string name="folders_old">インストールされているバージョンでは、スマートフォンにフォルダーを表示できません。</string>
     <string name="from_to">%1$s～%2$s</string>
     <string name="go_on">続行</string>
     <string name="go_on_again">再試行</string>
@@ -1466,6 +1483,12 @@
     <string name="photo_unreadable">読み取れない写真は除いて送信します</string>
     <string name="photos">写真</string>
     <string name="pick_several">複数選択できます</string>
+    <string name="place_desktop">デスクトップ</string>
+    <string name="place_documents">ドキュメント</string>
+    <string name="place_downloads">ダウンロード</string>
+    <string name="place_home">ユーザーフォルダー</string>
+    <string name="places_drives">ドライブ</string>
+    <string name="places_folders">フォルダー</string>
     <string name="plan_balance">残高</string>
     <string name="plan_credits">クレジット</string>
     <string name="plan_left">残り %1$s</string>
@@ -1598,7 +1621,7 @@
     <string name="start">開始</string>
     <string name="start_about">リクエストごとに会話履歴と一緒に送信されます。</string>
     <string name="start_again">もう一度開始</string>
-    <string name="start_base">基本の指示</string>
+    <string name="start_base">グローバル指示</string>
     <string name="start_context">開始時のコンテキスト（推定）</string>
     <string name="start_files">指示ファイル</string>
     <string name="start_mcp">MCPサーバー</string>

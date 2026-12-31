@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.dkk115.coy.R
 import dev.dkk115.coy.core.Folder
@@ -134,6 +135,8 @@ data class TaskActions(
     val folder: (String?) -> Unit = {},
     /** Somebody wants to choose a folder: the computer is asked for them. */
     val folders: () -> Unit = {},
+    /** To where any folder of the computer can be chosen. */
+    val browse: () -> Unit = {},
     val start: () -> Unit = {},
     val model: ModelActions = ModelActions(),
     /** To a page of the computer's settings. */
@@ -203,7 +206,14 @@ fun NewTask(task: TaskField, modifier: Modifier = Modifier, asked: Boolean = fal
     when (choosing) {
         Choosable.Folder -> {
             Sheet(close) {
-                FolderList(task.folders, task.folder, actions.folders) {
+                val focus = LocalFocusManager.current
+                val browse = {
+                    // The keyboard comes back with the field, and not in the moment in which this screen leaves.
+                    task.keys.leave(focus)
+                    close()
+                    actions.browse()
+                }
+                FolderList(task.folders, task.folder, actions.folders, onBrowse = browse) {
                     actions.folder(it)
                     close()
                 }
@@ -296,11 +306,22 @@ internal fun ComputerList(task: TaskField, onChoose: (String) -> Unit) {
     }
 }
 
-/** The projects of a computer, of which one is [chosen] or none. [onAgain]: they are asked for once more. */
+/**
+ * The projects of a computer, of which one is [chosen] or none. [onAgain]: they are asked for once more. [onBrowse]: to its other folders, where
+ * one of them may be chosen as well.
+ */
 @Composable
-internal fun FolderList(folders: Folders, chosen: String?, onAgain: () -> Unit, title: String = text(R.string.folder_choice), onChoose: (String?) -> Unit) {
+internal fun FolderList(
+    folders: Folders,
+    chosen: String?,
+    onAgain: () -> Unit,
+    title: String = text(R.string.folder_choice),
+    onBrowse: (() -> Unit)? = null,
+    onChoose: (String?) -> Unit,
+) {
     Choosing(title) {
         item { Choice(Icons.Thought, text(R.string.no_project), null, chosen == null) { onChoose(null) } }
+        if (onBrowse != null) item { Choice(Icons.Drive, text(R.string.folder_other), null, false, onClick = onBrowse) }
         folders(folders, chosen, onAgain, onChoose)
     }
 }

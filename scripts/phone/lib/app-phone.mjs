@@ -59,11 +59,28 @@ export class AppPhone {
     await this.emulator.tap(word('시작하기'));
   }
 
-  async start(folder, text, first) {
+  /** From the field for a new task to a folder that lies in the person's own: over the drives, back, and into it. */
+  async finds(folder) {
     const { emulator } = this;
     await emulator.tap('새 작업');
     await emulator.tap('프로젝트 없음');
-    await emulator.tap(basename(folder));
+    await emulator.tap(word('다른 폴더 선택'));
+    await emulator.see(word(basename(folder)));
+    await emulator.tap(word('드라이브와 폴더 목록'));
+    await emulator.see(word('드라이브'));
+    await emulator.picture('places');
+    await emulator.tap(word('/'));
+    await emulator.see(word('etc'));
+    await emulator.back();
+    await emulator.tap(word(basename(folder)));
+    await emulator.see(word('하위 폴더 없음'));
+    await emulator.picture('folder');
+    await emulator.tap(word('이 폴더 선택'));
+    return `found ${basename(folder)} with a finger, and went back once`;
+  }
+
+  async start(folder, text, first) {
+    const { emulator } = this;
     await emulator.type(text);
     await emulator.picture('new-task');
     await emulator.tap(word('시작'));

@@ -190,7 +190,7 @@
     <string name="core_7_days">7 giorni</string>
     <string name="core_90_days">90 giorni</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">Il passaggio tra PowerShell e Bash vale per le nuove sessioni.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">Le modifiche si applicano dal tuo prossimo messaggio, anche nelle conversazioni in corso. In queste ultime, solo lo stile di output cambia dopo la compattazione.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">Le modifiche si applicano dal tuo prossimo messaggio, anche nelle conversazioni in corso.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">L’istruzione vale solo se lo strumento è disponibile nella conversazione.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">Un hook %1$s ha bloccato l\'arresto di una sessione non presidiata ed è stato ignorato.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">Un hook %1$s ha bloccato l\'arresto senza fornire un motivo ed è stato ignorato.</string>
@@ -263,6 +263,7 @@
     <string name="core_always_block">Blocca sempre</string>
     <string name="core_an_agent_wrote_it">l’ha scritto un agente</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Un\'immagine allegata supera il limite del provider.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">Nelle conversazioni in corso le modifiche si applicano dopo la compattazione.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Subentra un altro modello Claude scelto da Anthropic. Con gli altri provider la risposta si interrompe.</string>
     <string name="core_another_cleanup_is_running">Un’altra pulizia è in corso.</string>
     <string name="core_another_program">Un altro programma</string>
@@ -303,6 +304,7 @@
     <string name="core_can_t_undo_to_this_message">Impossibile annullare fino a questo messaggio</string>
     <string name="core_cancelled">annullato</string>
     <string name="core_cannot_be_reverted">Non ripristinabile</string>
+    <string name="core_change_base_instructions">Modifica le istruzioni di base</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Modifica %1$d file</item>
         <item quantity="many">Modifica %1$d file</item>
@@ -325,6 +327,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Controlla la fatturazione presso il provider, poi riprova.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Controlla l\'accesso o la chiave API, quindi riprova.</string>
     <string name="core_checking_the_result">Verifica del risultato</string>
+    <string name="core_choose_a_model_family_or_a_model">Scegli una famiglia di modelli o un modello.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Scegli un modello. Senza un modello, tutti i controlli falliranno.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Scegli un altro modello o controlla il modello e l\'endpoint in Provider.</string>
     <string name="core_chosen_automatically">Scelta automatica</string>
@@ -408,6 +411,7 @@
         <item quantity="many">%1$d candidati</item>
         <item quantity="other">%1$d candidati</item>
     </plurals>
+    <string name="core_count_changed">%1$d modificati</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d definizione</item>
         <item quantity="many">%1$d definizioni</item>
@@ -641,6 +645,7 @@
     <string name="core_how_it_words_a_denial">Come formula un rifiuto</string>
     <string name="core_how_large_a_change_may_be_and_what_it">Stabilisce quanto può essere ampia una modifica e che cosa deve restare intatto.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">Probabilità tollerata che si applichi una regola. Se una chiamata la supera, decide il secondo giudice.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">Lunghezza e forma delle risposte.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">Stabilisce come si sostituisce il testo di un file e quando serve un commento.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">Stabilisce come il modello si orienta nei file e quando ha letto abbastanza.</string>
     <string name="core_how_the_model_is_introduced">Presentazione del modello</string>
@@ -684,6 +689,7 @@
     <string name="core_just_used">Appena usato</string>
     <string name="core_keep_the_cache_during_breaks">Mantieni la cache durante le pause</string>
     <string name="core_kept_by_the_app">Conservato dall’app</string>
+    <string name="core_kind">Tipo</string>
     <string name="core_leave_everything">Lascia tutto</string>
     <string name="core_let_through_up_to">Lascia passare fino a</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Usa solo lettere dalla a alla z, cifre, punti, trattini e trattini bassi. Dopo il salvataggio non potrai più modificare il nome.</string>
@@ -1264,8 +1270,19 @@
     <string name="first_connected">Prima connessione</string>
     <string name="folder">Cartella</string>
     <string name="folder_choice">Cartella di lavoro</string>
+    <string name="folder_choose">Scegli questa cartella</string>
+    <string name="folder_denied">Coy non ha il permesso di aprire questa cartella</string>
+    <string name="folder_empty">Nessuna sottocartella</string>
+    <string name="folder_failed">Impossibile caricare la cartella</string>
+    <string name="folder_gone">Cartella non trovata</string>
+    <string name="folder_many">Le cartelle sono molte. Vengono mostrate le prime %1$d.</string>
+    <string name="folder_other">Scegli un’altra cartella</string>
+    <string name="folder_places">Unità e cartelle</string>
+    <string name="folder_repository">Repository Git</string>
+    <string name="folder_up">Cartella superiore</string>
     <string name="folders_failed">Impossibile caricare i progetti</string>
     <string name="folders_none">Non ci sono ancora progetti su questo computer</string>
+    <string name="folders_old">La versione installata non permette di vedere le sue cartelle sul telefono.</string>
     <string name="from_to">%1$s - %2$s</string>
     <string name="go_on">Continua</string>
     <string name="go_on_again">Riprova</string>
@@ -1554,6 +1571,12 @@
     <string name="photo_unreadable">Le foto illeggibili vengono escluse</string>
     <string name="photos">Foto</string>
     <string name="pick_several">Puoi scegliere più risposte</string>
+    <string name="place_desktop">Desktop</string>
+    <string name="place_documents">Documenti</string>
+    <string name="place_downloads">Download</string>
+    <string name="place_home">Cartella utente</string>
+    <string name="places_drives">Unità</string>
+    <string name="places_folders">Cartelle</string>
     <string name="plan_balance">Saldo</string>
     <string name="plan_credits">Crediti</string>
     <string name="plan_left">%1$s rimanenti</string>
@@ -1692,7 +1715,7 @@
     <string name="start">Avvia</string>
     <string name="start_about">Questo contenuto viene inviato insieme alla conversazione a ogni richiesta.</string>
     <string name="start_again">Avvia di nuovo</string>
-    <string name="start_base">Istruzioni di base</string>
+    <string name="start_base">Istruzioni globali</string>
     <string name="start_context">Contesto iniziale stimato</string>
     <string name="start_files">File di istruzioni</string>
     <string name="start_mcp">Server MCP</string>

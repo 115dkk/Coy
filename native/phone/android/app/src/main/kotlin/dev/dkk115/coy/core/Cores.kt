@@ -9,6 +9,9 @@ import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.End
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.FileRef
+import dev.dkk115.coy.model.FolderException
+import dev.dkk115.coy.model.FolderTrouble
+import dev.dkk115.coy.model.FolderView
 import dev.dkk115.coy.model.FoundTask
 import dev.dkk115.coy.model.Leave
 import dev.dkk115.coy.model.Link
@@ -54,6 +57,7 @@ import dev.dkk115.coy.model.Branch as ModelBranch
 import dev.dkk115.coy.model.Change as ModelChange
 import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.FolderAnswer as ModelFolderAnswer
+import dev.dkk115.coy.model.FolderPlace as ModelFolderPlace
 import dev.dkk115.coy.model.GoalAct as ModelGoalAct
 import dev.dkk115.coy.model.GoingBack as ModelGoingBack
 import dev.dkk115.coy.model.Here as ModelHere
@@ -858,7 +862,17 @@ class Cores(
     /** The computer is not to go on by itself. */
     suspend fun stopWaiting(ref: SessionRef) = asking { connection(ref.computer).stopWaiting(ref.session) }
 
+    /** The projects of a computer, the one worked in last first. */
     suspend fun folders(computer: String): List<Folder> = asking { connection(computer).projects().map { Folder(it.path, it.name) } }
+
+    /** Where one can begin to look for a folder of the computer. */
+    suspend fun folderPlaces(computer: String): List<ModelFolderPlace> = looking { connection(computer).folderPlaces().map { it.toModel() } }
+
+    /** The folder at [path] and the folders in it; null for the one that the computer begins with. */
+    suspend fun lookInto(computer: String, path: String?): FolderView = looking { connection(computer).lookInto(path).toModel() }
+
+    /** Makes the folder a project of the computer, whose files a phone can look through. */
+    suspend fun chooseFolder(computer: String, path: String): Folder = looking { connection(computer).chooseFolder(path).let { Folder(it.path, it.name) } }
 
     /** What a task in [folder] would begin with on [model], and with [ultracode] or without; null where the computer does not reckon it. */
     suspend fun startingContext(computer: String, folder: String?, model: ModelChoice? = null, ultracode: Boolean? = null): StartContext? =
@@ -990,6 +1004,14 @@ class Cores(
     } catch (_: RefusedException) {
         // It is not connected to any more.
         SettingsAnswer.Failed(sure = true, away = true)
+    }
+
+    private inline fun <T> looking(call: () -> T): T = try {
+        call()
+    } catch (failure: FolderFailure) {
+        throw FolderException(failure.toModel())
+    } catch (_: RefusedException) {
+        throw FolderException(FolderTrouble.Away)
     }
 
     private inline fun <T> asking(call: () -> T): T = try {

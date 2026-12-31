@@ -186,7 +186,7 @@
     <string name="core_7_days">7 天</string>
     <string name="core_90_days">90 天</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">在 PowerShell 和 Bash 之間切換後，從新工作階段開始生效。</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">變更從你的下一則訊息起生效，已開啟的對話也一樣。只有輸出樣式要等這些對話壓縮後才會套用。</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">變更從你的下一則訊息起生效，已開啟的對話也一樣。</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">只傳給可以使用相應工具的對話。</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">%1$s 掛鉤阻止了無人值守工作階段的停止，已忽略。</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">%1$s 掛鉤未提供原因就阻止了停止，已忽略。</string>
@@ -257,6 +257,7 @@
     <string name="core_always_block">一律封鎖</string>
     <string name="core_an_agent_wrote_it">它由代理撰寫</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">附加圖片超過提供者的限制。</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">已開啟的對話會在壓縮後套用變更。</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">由 Anthropic 選擇的另一個 Claude 模型繼續回答。其他提供者的回答會就此結束。</string>
     <string name="core_another_cleanup_is_running">另一項清理正在進行。</string>
     <string name="core_another_program">其他程式</string>
@@ -297,6 +298,7 @@
     <string name="core_can_t_undo_to_this_message">無法復原到這則訊息</string>
     <string name="core_cancelled">已取消</string>
     <string name="core_cannot_be_reverted">無法還原</string>
+    <string name="core_change_base_instructions">變更基本指示</string>
     <plurals name="core_change_count_files">
         <item quantity="other">變更 %1$d 個檔案</item>
     </plurals>
@@ -317,6 +319,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">請向提供者確認帳單，然後再試一次。</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">請檢查登入狀態或 API 金鑰，然後重試。</string>
     <string name="core_checking_the_result">檢查結果</string>
+    <string name="core_choose_a_model_family_or_a_model">請選擇模型系列或模型。</string>
     <string name="core_choose_a_model_without_one_every_check_fails">請選擇模型，否則每次檢查都會失敗。</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">請選擇其他模型，或在「提供者」中檢查模型與端點。</string>
     <string name="core_chosen_automatically">自動選擇</string>
@@ -392,6 +395,7 @@
     <plurals name="core_count_candidates">
         <item quantity="other">%1$d 個候選</item>
     </plurals>
+    <string name="core_count_changed">已變更 %1$d 項</string>
     <plurals name="core_count_definitions">
         <item quantity="other">%1$d 個定義</item>
     </plurals>
@@ -583,6 +587,7 @@
     <string name="core_how_it_words_a_denial">拒絕時的回答</string>
     <string name="core_how_large_a_change_may_be_and_what_it">規定可以改動多大範圍，以及哪些內容必須維持不變。</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">觸犯規則的機率不超過此值時，呼叫直接通過；超過時由第二評判判定。</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">回答的長度和形式。</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">規定如何取代檔案中的內容，以及什麼情況下寫註解。</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">規定模型如何在檔案中尋找所需內容，以及讀到哪裡為止。</string>
     <string name="core_how_the_model_is_introduced">模型身分說明</string>
@@ -626,6 +631,7 @@
     <string name="core_just_used">剛剛使用過</string>
     <string name="core_keep_the_cache_during_breaks">休息期間保持快取</string>
     <string name="core_kept_by_the_app">應用程式保留</string>
+    <string name="core_kind">種類</string>
     <string name="core_leave_everything">全部保留</string>
     <string name="core_let_through_up_to">允許通過的最高機率</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">只能使用小寫英文字母（a 到 z）、數字、半形句點、連字號和底線。儲存後就無法變更名稱。</string>
@@ -1192,8 +1198,19 @@
     <string name="first_connected">首次連線</string>
     <string name="folder">資料夾</string>
     <string name="folder_choice">工作資料夾</string>
+    <string name="folder_choose">選擇此資料夾</string>
+    <string name="folder_denied">Coy 沒有權限開啟此資料夾</string>
+    <string name="folder_empty">沒有子資料夾</string>
+    <string name="folder_failed">無法載入資料夾</string>
+    <string name="folder_gone">找不到資料夾</string>
+    <string name="folder_many">資料夾較多,僅顯示前 %1$d 個。</string>
+    <string name="folder_other">選擇其他資料夾</string>
+    <string name="folder_places">磁碟機和資料夾</string>
+    <string name="folder_repository">Git 儲存庫</string>
+    <string name="folder_up">上層資料夾</string>
     <string name="folders_failed">無法載入專案清單</string>
     <string name="folders_none">這台電腦上還沒有專案</string>
+    <string name="folders_old">已安裝的版本不支援在手機上檢視資料夾。</string>
     <string name="from_to">%1$s 至 %2$s</string>
     <string name="go_on">繼續</string>
     <string name="go_on_again">重試</string>
@@ -1466,6 +1483,12 @@
     <string name="photo_unreadable">無法讀取的相片不會傳送</string>
     <string name="photos">相片</string>
     <string name="pick_several">可複選</string>
+    <string name="place_desktop">桌面</string>
+    <string name="place_documents">文件</string>
+    <string name="place_downloads">下載</string>
+    <string name="place_home">使用者資料夾</string>
+    <string name="places_drives">磁碟機</string>
+    <string name="places_folders">資料夾</string>
     <string name="plan_balance">餘額</string>
     <string name="plan_credits">額度</string>
     <string name="plan_left">剩餘 %1$s</string>
@@ -1598,7 +1621,7 @@
     <string name="start">開始</string>
     <string name="start_about">每次請求都會將這些內容與對話紀錄一併傳送。</string>
     <string name="start_again">重新開始</string>
-    <string name="start_base">基本指示</string>
+    <string name="start_base">全域指示</string>
     <string name="start_context">預估初始上下文</string>
     <string name="start_files">指示檔</string>
     <string name="start_mcp">MCP 伺服器</string>

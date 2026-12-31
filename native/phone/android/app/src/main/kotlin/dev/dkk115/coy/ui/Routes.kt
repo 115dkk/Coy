@@ -199,6 +199,7 @@ private fun rememberTask(app: CoyApp, open: List<Computer>, next: NextTask, mete
             computer = { next.starts(it, next.folder.takeIf { _ -> it == computer.id }) },
             folder = { next.starts(computer.id, it) },
             folders = projects::ask,
+            browse = { go(Place.Folders(computer.id)) },
             start = start@{
                 unasked = Unasked.NoTask.takeIf { besideIn(words.text) != null }
                 if (unasked != null) return@start

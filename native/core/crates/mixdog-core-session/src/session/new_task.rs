@@ -766,6 +766,7 @@ impl SessionDirectory {
         let summary = serde_json::to_value(&*handle.cell.view.load_full().summary).unwrap_or(Value::Null);
         let Some(mut input) = params.initial_input.take() else {
             request.commit(Phase::Accepted).await?;
+            self.note_task_folder(req, &params, &handle).await;
             return Ok(Started { thread: id.clone(), summary, turn: None });
         };
         input.options.get_or_insert_with(Default::default).client_submission_id = Some(submission.to_owned());
@@ -780,18 +781,7 @@ impl SessionDirectory {
         drop(held);
         crash_gate("submitted");
         request.commit(Phase::Accepted).await?;
-        // Recency is advisory, also after the prompt is accepted: a failed write changes nothing of the task, its receipt or its
-        // subscription (`touchProject` of `submitNewTask` swallows it).
-        let project = params
-            .project_path
-            .as_deref()
-            .or_else(|| params.draft.as_ref().and_then(|draft| draft.project_path.as_deref()).map(mixdog_js::js_trim))
-            .filter(|path| !path.trim().is_empty());
-        if let Some(path) = project
-            && let Err(error) = self.deps().new_place.touch_project(path).await
-        {
-            tracing::warn!("project recency update failed (non-fatal): {error}");
-        }
+        self.note_task_folder(req, &params, &handle).await;
         Ok(Started { thread: id.clone(), summary, turn })
     }
 }

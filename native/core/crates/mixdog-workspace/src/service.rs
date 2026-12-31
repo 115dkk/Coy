@@ -81,6 +81,7 @@ use mixdog_store::state::OpRow;
 use mixdog_store::state::OpRowState;
 
 mod file_calls;
+mod folder_calls;
 mod lsp_calls;
 mod project_calls;
 mod transfer_calls;
@@ -1117,6 +1118,8 @@ impl DomainService for WorkspaceService {
             "projectFs/readLocal",
             "projectFs/statLocal",
             "projectFs/browseDirs",
+            "projectFs/places",
+            "projectFs/look",
             "projectFs/captureSnapshot",
             "projectFs/localPageUrl",
             "projectFs/grant/describe",
@@ -1998,6 +2001,8 @@ impl WorkspaceService {
             "projectFs/stat" => self.handle_project_fs_stat(req).await,
             "projectFs/entryPath" => self.handle_project_fs_entry_path(req).await,
             "projectFs/browseDirs" => self.handle_project_fs_browse_dirs(req).await,
+            "projectFs/places" => self.handle_places(req).await,
+            "projectFs/look" => self.handle_look(req).await,
             "projectFs/previewFile" => self.handle_project_fs_preview_file(req).await,
             "projectFs/previewRange" => self.handle_project_fs_preview_range(req).await,
             "projectFs/readLocal" => self.handle_project_fs_read_local(req).await,

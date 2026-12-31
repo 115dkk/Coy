@@ -9,6 +9,10 @@ pub(in crate::session) fn refused_prompt(error: &CoreError) -> bool {
     matches!(error, CoreError::DomainError { code: Some(code), .. } if code.as_ref() == super::super::actor::SUBMIT_REFUSED || code.starts_with("media-"))
 }
 
+fn by_person(req: &CoreRequest, header: &Header) -> bool {
+    matches!(req.ctx.caller, Caller::Connection(_)) && super::super::session_options::header_tool_profile(header).is_none()
+}
+
 impl DirInner {
     /// Joined to its tree before the count moves: a preparation that reads the count after this finds the link, until the
     /// session's catalog row holds it ([`Self::unlink_created`]). Whether the session was linked.
@@ -168,6 +172,23 @@ impl DirInner {
 }
 
 impl SessionDirectory {
+    /// Recency is advisory. A slow drive cannot hold up the reply indefinitely.
+    pub(in crate::session) async fn note_task_folder(&self, req: &CoreRequest, params: &ThreadStartParams, handle: &SessionHandle) {
+        let project = params
+            .project_path
+            .as_deref()
+            .or_else(|| params.draft.as_ref().and_then(|draft| draft.project_path.as_deref()).map(mixdog_js::js_trim))
+            .filter(|path| !path.trim().is_empty());
+        let Some(path) = project else { return };
+        let place = &self.inner.deps.new_place;
+        let update = if by_person(req, &handle.cell.header.load()) { place.worked_in(path) } else { place.touch_project(path) };
+        match mixdog_rt::time::timeout(std::time::Duration::from_secs(2), update).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "project recency update failed (non-fatal)"),
+            Err(_) => tracing::warn!("project recency update timed out (non-fatal)"),
+        }
+    }
+
     /// The `thread/start` thread up to its seated route (`createSession`, `seedToolSurface`, the draft's route): under `id` when one is
     /// given (a new task's address comes from its receipt), else under a minted one. A new task's attempt passes its `attempt`, whose
     /// step enters the draft step where the draft's workflow, orchestration mode (when `configure`: Node's `configureDraft` runs on a
@@ -210,7 +231,7 @@ impl SessionDirectory {
         }
         .map_err(|message| mixdog_core_base::support::failed("route", message))?;
         // Coy: a script's session or a schedule's says nothing of what the person wants next.
-        let by_person = matches!(req.ctx.caller, Caller::Connection(_)) && super::super::session_options::header_tool_profile(&header).is_none();
+        let by_person = by_person(req, &header);
         if !control && by_person && pick.as_ref().is_some_and(|pick| pick.contains_key("effort")) {
             self.inner.deps.new_route.chosen_by_person(&id).await;
         }

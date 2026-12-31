@@ -34,7 +34,7 @@ fn home_dir() -> String {
 }
 
 /// `validatedHostDirectoryPath`: an empty request starts at the host user's home directory.
-fn validated_path(value: &str) -> WsResult<String> {
+pub(crate) fn validated_path(value: &str) -> WsResult<String> {
     if mixdog_js::utf16_len(value) > PATH_MAX {
         return Err(WsError::invalid("path is too long."));
     }
