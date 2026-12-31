@@ -1,6 +1,7 @@
-//! Settings, Instructions, Base instructions (ADR 0011): the texts that Coy gives to every model, and the person's own beside them.
-//! Each is a rule file of the core. A changed one is a copy in the person's folder that the core reads in place of Coy's, so it can
-//! always be put back; one of the person's own joins them. What is switched off stands in the core's `harness.json`. The texts of the
+//! Settings, Instructions, Global instructions (ADR 0011): the texts that Coy gives to every model, and the person's own beside them.
+//! Each of Coy's is a rule file of the core. A changed one is a copy in the person's folder that the core reads in place of Coy's, so it
+//! can always be put back. One of the person's own is a layer for every model (`layers.rs`), or a rule file from before there were these. The output style is one text as well, with several kinds of default: a changed one
+//! is the person's own kind. What is switched off stands in the core's `harness.json`. The texts of the
 //! single agents are on the page Agents, and those of Mixdog's bots reach nothing that Coy shows.
 
 use coy_presentation::settings::words as settings_words;
@@ -10,6 +11,7 @@ use coy_i18n::{Arg, Strings};
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -23,7 +25,9 @@ use crate::connection::Core;
 use crate::copy_button::CopyButton;
 use crate::extensions::{at_hand, call, head, is_escape, title};
 use crate::fonts::CodeText;
+use crate::layers::LayersPanel;
 use crate::model_picker::Models;
+use crate::prompt_cache::is_missing;
 use crate::provider_model::{ProviderPage, Tone};
 use crate::settings::Place;
 use crate::skills::back_button;
@@ -31,7 +35,8 @@ use crate::strings::{I18n, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
 
-use coy_presentation::settings::files::{Text, *};
+use coy_presentation::settings::files::{Style, Text, *};
+use coy_presentation::settings::layers::Layer;
 
 const UNREAD: &str = "Couldn't load settings.";
 
@@ -70,13 +75,19 @@ fn as_sent(answer: &Value, signed_in: bool) -> String {
 }
 
 impl Core {
-    async fn base_instructions(client: Arc<Client>) -> Result<Held, ClientError> {
+    /// All but the texts of the person's that are layers.
+    pub async fn base_instructions(client: Arc<Client>) -> Result<Held, ClientError> {
         let list = |group: &'static str| call(client.clone(), "instructions/listInstructionFiles", json!({ "group": group }));
         let (shared, roles) = (list("shared").await?, list("role").await?);
         let introduction = call(client.clone(), "instructions/getInstructionFile", json!({ "group": "role", "id": "lead-identity" })).await?;
         let switches = call(client.clone(), "instructions/getHarnessMeta", json!({})).await?;
+        let style = match call(client.clone(), "instructions/getOutputStyle", json!({})).await {
+            Ok(style) => Style::read(&style),
+            Err(error) if is_missing(&error) => None,
+            Err(error) => return Err(error),
+        };
         let files = files_read(&Self::tool_settings(client).await?);
-        Ok(Held { files, ..Held::read(&shared, &roles, &introduction, &switches) })
+        Ok(Held { files, style, ..Held::read(&shared, &roles, &introduction, &switches) })
     }
 
     async fn tool_settings(client: Arc<Client>) -> Result<Value, ClientError> {
@@ -98,10 +109,10 @@ impl Core {
     }
 }
 
-/// A text that is open, or a new one.
+/// A text that is open.
 struct Editor {
-    /// What the core has; `None` for a new one.
-    held: Option<Text>,
+    /// What the core has.
+    held: Text,
     /// Of one of the person's own.
     name: Option<Entity<InputState>>,
     body: Entity<TextareaState>,
@@ -119,8 +130,7 @@ impl Editor {
     /// Something was typed that is not saved.
     fn typed(&self, cx: &App) -> bool {
         let (name, body) = self.draft(cx);
-        let (held_name, held_body) = self.held.as_ref().map(|text| (text.title.as_str(), text.body.trim())).unwrap_or_default();
-        (self.name.is_some() && name != held_name) || !body.lines().eq(held_body.lines())
+        (self.name.is_some() && name != self.held.title) || !body.lines().eq(self.held.body.trim().lines())
     }
 
     fn complete(&self, cx: &App) -> bool {
@@ -134,7 +144,7 @@ impl Editor {
             name.update(cx, |name, cx| name.set_value(text.title.clone(), window, cx));
         }
         self.body.update(cx, |body, cx| body.set_value(text.body.clone(), window, cx));
-        self.held = Some(text);
+        self.held = text;
     }
 }
 
@@ -148,6 +158,8 @@ struct Whole {
 enum View {
     List,
     Editing(Editor),
+    /// One of the person's that is a layer, which has its own form.
+    Layer,
     /// `None` until the core has put it together.
     Whole(Option<Whole>),
 }
@@ -167,6 +179,8 @@ pub struct BasePanel {
     core: Option<Core>,
     /// `None` until the core has answered.
     held: Option<Held>,
+    /// The person's texts that are layers for every model.
+    own: Entity<LayersPanel>,
     /// Anthropic's sign-in is in use, with the line that its server asks for.
     demanded: bool,
     models: Models,
@@ -183,13 +197,25 @@ pub struct BasePanel {
     refocus: bool,
     /// What went wrong, and the core's words for it.
     error: Option<(SharedString, Option<SharedString>)>,
+    _subscription: Subscription,
 }
 
 impl BasePanel {
     pub fn new(core: Option<Core>, place: Place, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let own = cx.new(|cx| LayersPanel::new(None, true, cx));
+        let subscription = cx.observe(&own, |panel, own, cx| match (&panel.view, own.read(cx).is_editing()) {
+            (View::List, true) => {
+                panel.turn(View::Layer, cx);
+                // Its first field has the focus already.
+                panel.refocus = false;
+            }
+            (View::Layer, false) => panel.turn(View::List, cx),
+            _ => cx.notify(),
+        });
         let mut panel = BasePanel {
             core: None,
             held: None,
+            own,
             demanded: false,
             models: Models::default(),
             view: View::List,
@@ -200,12 +226,14 @@ impl BasePanel {
             focus: cx.focus_handle(),
             refocus: false,
             error: None,
+            _subscription: subscription,
         };
         panel.set_core(core, window, cx);
         panel
     }
 
     pub fn set_core(&mut self, core: Option<Core>, window: &mut Window, cx: &mut Context<Self>) {
+        self.own.update(cx, |own, cx| own.set_core(core.clone(), cx));
         self.core = core;
         self.switching = None;
         if let View::Editing(editor) = &mut self.view {
@@ -223,6 +251,7 @@ impl BasePanel {
     /// The page is shown again. The texts are files, which another program may have changed.
     pub fn shown(&mut self, cx: &mut Context<Self>) {
         self.shown = true;
+        self.own.update(cx, |own, cx| own.read(cx));
         // The list leaves the keys to the page, whose first control is above it.
         self.refocus = !matches!(self.view, View::List);
         cx.notify();
@@ -263,10 +292,11 @@ impl BasePanel {
 
     fn take(&mut self, held: Held, window: &mut Window, cx: &mut Context<Self>) {
         if let View::Editing(editor) = &mut self.view
-            && let Some(open) = editor.held.as_ref().filter(|_| !editor.saving && !editor.typed(cx))
+            && !editor.saving
+            && !editor.typed(cx)
         {
-            match held.text(&open.key) {
-                Some(text) if text == open => {}
+            match held.text(&editor.held.key) {
+                Some(text) if *text == editor.held => {}
                 Some(text) => editor.show(text.clone(), window, cx),
                 // It was deleted elsewhere.
                 None => self.turn(View::List, cx),
@@ -299,10 +329,9 @@ impl BasePanel {
         cx.notify();
     }
 
-    fn open(&mut self, text: Option<Text>, window: &mut Window, cx: &mut Context<Self>) {
-        let own = text.as_ref().is_none_or(|text| text.own);
+    fn open(&mut self, text: Text, window: &mut Window, cx: &mut Context<Self>) {
         let hint = t(cx, settings_words::ENTER_INSTRUCTIONS);
-        let name = own.then(|| cx.new(|cx| InputState::new(window, cx)));
+        let name = text.own.then(|| cx.new(|cx| InputState::new(window, cx)));
         let body = cx.new(|cx| TextareaState::new(window, cx).auto_grow(8, 24).placeholder(hint));
         fn typing<F: EventEmitter<InputEvent>>(field: &Entity<F>, cx: &mut Context<BasePanel>) -> Subscription {
             cx.subscribe(field, |_, _, event: &InputEvent, cx| {
@@ -313,34 +342,32 @@ impl BasePanel {
         }
         let mut _subscriptions = vec![typing(&body, cx)];
         _subscriptions.extend(name.as_ref().map(|name| typing(name, cx)));
-        let mut editor = Editor { held: None, name, body, saving: false, _subscriptions };
-        match text {
-            Some(text) => {
-                editor.show(text, window, cx);
-                self.turn(View::Editing(editor), cx);
-            }
-            None => {
-                let name = editor.name.clone();
-                self.turn(View::Editing(editor), cx);
-                self.refocus = false;
-                if let Some(name) = name {
-                    name.update(cx, |name, cx| name.focus(window, cx));
-                }
-            }
-        }
+        let mut editor = Editor { held: text.clone(), name, body, saving: false, _subscriptions };
+        editor.show(text, window, cx);
+        self.turn(View::Editing(editor), cx);
+    }
+
+    /// Opens the form of a layer, or that of a new one.
+    fn open_layer(&mut self, layer: Option<Layer>, window: &mut Window, cx: &mut Context<Self>) {
+        self.own.update(cx, |own, cx| own.edit(layer, window, cx));
     }
 
     /// Goes back to the list, and asks first when something typed would be lost.
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.view, View::Layer) {
+            let own = self.own.clone();
+            if !own.read(cx).typed(cx) {
+                return own.update(cx, |own, cx| own.close(cx));
+            }
+            return ask(Self::losing(cx), window, cx, move |_, cx| own.update(cx, |own, cx| own.close(cx)));
+        }
         if let View::Editing(editor) = &self.view {
             if editor.saving {
                 return;
             }
             if editor.typed(cx) {
-                let about = t(cx, "What you typed is not saved, and will be lost.");
-                let question = Question { title: t(cx, "Discard your changes?"), about, confirm: t(cx, "Discard"), look: ButtonVariant::Danger };
                 let panel = cx.entity().downgrade();
-                return ask(question, window, cx, move |_, cx| {
+                return ask(Self::losing(cx), window, cx, move |_, cx| {
                     let _ = panel.update(cx, |panel, cx| panel.turn(View::List, cx));
                 });
             }
@@ -348,13 +375,16 @@ impl BasePanel {
         self.turn(View::List, cx);
     }
 
+    fn losing(cx: &App) -> Question {
+        let about = t(cx, "What you typed is not saved, and will be lost.");
+        Question { title: t(cx, "Discard your changes?"), about, confirm: t(cx, "Discard"), look: ButtonVariant::Danger }
+    }
+
     /// Back to what the core has, as it is there now.
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let View::Editing(editor) = &mut self.view
-            && let Some(open) = editor.held.clone()
-        {
-            let now = self.held.as_ref().and_then(|held| held.text(&open.key)).cloned();
-            editor.show(now.unwrap_or(open), window, cx);
+        if let View::Editing(editor) = &mut self.view {
+            let now = self.held.as_ref().and_then(|held| held.text(&editor.held.key)).cloned();
+            editor.show(now.unwrap_or_else(|| editor.held.clone()), window, cx);
         }
         self.error = None;
         self.read(window, cx);
@@ -401,11 +431,36 @@ impl BasePanel {
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let View::Editing(editor) = &self.view else { return };
         let (name, body) = editor.draft(cx);
-        let (change, then) = match &editor.held {
-            Some(text) => (text.saving(&name, &body), Then::Stays),
-            None => (("instructions/saveSystemRule", json!({ "input": { "label": name, "body": body } })), Then::Closes),
-        };
-        self.change(change, then, window, cx);
+        let change = self.style_of(&editor.held).map_or_else(|| editor.held.saving(&name, &body), |style| style.saving(&body));
+        self.change(change, Then::Stays, window, cx);
+    }
+
+    /// The output style, if `text` is the one of it.
+    fn style_of(&self, text: &Text) -> Option<&Style> {
+        self.held.as_ref()?.style.as_ref().filter(|style| style.text.key == text.key)
+    }
+
+    /// Has the output style be of another kind, and asks first when something typed would be lost.
+    fn choose(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let View::Editing(editor) = &self.view else { return };
+        if self.style_of(&editor.held).is_none_or(|style| style.kind == id) {
+            return;
+        }
+        let change = Style::choosing(id);
+        if !editor.typed(cx) {
+            return self.change(change, Then::Shows, window, cx);
+        }
+        let panel = cx.entity().downgrade();
+        ask(Self::losing(cx), window, cx, move |window, cx| {
+            let _ = panel.update(cx, |panel, cx| {
+                if let View::Editing(editor) = &mut panel.view
+                    && editor.held.key == STYLE
+                {
+                    editor.show(editor.held.clone(), window, cx);
+                    panel.change(change, Then::Shows, window, cx);
+                }
+            });
+        });
     }
 
     /// Changes the open text, and reads all of them anew.
@@ -435,7 +490,8 @@ impl BasePanel {
                         Some(Ok(state)) => match Text::read(&state) {
                             Some(text) if then == Then::Shows => editor.show(text, window, cx),
                             // The person may have gone on typing.
-                            text => editor.held = text.or(editor.held.take()),
+                            Some(text) => editor.held = text,
+                            None => {}
                         },
                         Some(Err(error)) => panel.failed(&error, cx),
                         None => {}
@@ -451,7 +507,7 @@ impl BasePanel {
 
     /// Asks before Coy's text comes back, or before one of the person's own is deleted.
     fn ask_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let View::Editing(Editor { held: Some(text), .. }) = &self.view else { return };
+        let View::Editing(Editor { held: text, .. }) = &self.view else { return };
         let (own, name) = (text.own, text.name(&cx.global::<I18n>().0));
         let question = if own {
             let about = t_with(cx, settings_words::DELETE_NAME_PERMANENTLY_THIS_CANNOT_BE_UNDONE, &[("name", Arg::Str(&name))]);
@@ -465,7 +521,7 @@ impl BasePanel {
             let _ = panel.update(cx, |panel, cx| {
                 // The one that is open may be another one by now, and its revision a later one.
                 let change = match &panel.view {
-                    View::Editing(Editor { held: Some(text), .. }) if text.key == asked => text.removing(),
+                    View::Editing(Editor { held: text, .. }) if text.key == asked => text.removing(),
                     _ => return,
                 };
                 panel.change(change, if own { Then::Closes } else { Then::Shows }, window, cx);
@@ -522,7 +578,7 @@ impl BasePanel {
     fn list(&self, held: &Held, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let connected = self.core.is_some();
         let add = widgets::button("add-instruction", t(cx, "Add instruction"), Look::Primary, connected, app)
-            .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open(None, window, cx))));
+            .when(connected, |button| button.on_click(cx.listener(|this, _, window, cx| this.open_layer(None, window, cx))));
         let mut fixed = Vec::new();
         if self.demanded {
             let why = t(cx, "Anthropic's server asks for this line when its sign-in is used.");
@@ -551,9 +607,15 @@ impl BasePanel {
                 fixed,
             ));
         }
-        for (name, help, action, belongs) in parts {
-            let texts: Vec<&Text> = held.texts.iter().filter(|text| belongs(text)).collect();
-            let mut rows: Vec<AnyElement> = texts.iter().enumerate().map(|(at, text)| self.row(text, held, at + 1 == texts.len(), app, cx)).collect();
+        for (at, (name, help, action, belongs)) in parts.into_iter().enumerate() {
+            let style = held.style.as_ref().filter(|_| at == 1).map(|style| &style.text);
+            let texts: Vec<&Text> = style.into_iter().chain(held.texts.iter().filter(|text| belongs(text))).collect();
+            let layers = if at == 0 { self.own.read(cx).layers().to_vec() } else { Vec::new() };
+            let count = layers.len() + texts.len();
+            let mut rows: Vec<AnyElement> = layers.iter().enumerate().map(|(at, layer)| self.layer_row(layer, at + 1 == count, app, cx)).collect();
+            for text in texts {
+                rows.push(self.row(text, held, rows.len() + 1 == count, app, cx));
+            }
             if rows.is_empty() {
                 rows.push(div().w_full().py(px(20.)).child(widgets::muted(t(cx, "No instructions added yet."), app)).into_any_element());
             }
@@ -610,61 +672,95 @@ impl BasePanel {
         changed.into_iter().chain(broken).collect()
     }
 
+    /// A text in the list: its name with its signs, a line about it, and what can be done with it.
+    fn entry(name: SharedString, signs: Vec<Div>, about: Option<Div>, on: bool, actions: Vec<AnyElement>, last: bool, app: &AppTheme) -> AnyElement {
+        let name = title(name, app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted));
+        let copy = v_flex().flex_1().min_w_0().gap(px(4.)).child(h_flex().min_w_0().gap(px(8.)).child(name).children(signs)).children(about);
+        Self::line(last, app).child(copy).child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).children(actions)).into_any_element()
+    }
+
     fn row(&self, text: &Text, held: &Held, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let (name, about) = (SharedString::from(text.name(&strings)), text.about(&strings));
         let on = self.stands(&text.key, held.is_on(&text.key));
-        let copy = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(4.))
-            .child(
-                h_flex()
-                    .min_w_0()
-                    .gap(px(8.))
-                    .child(title(name.clone(), app).min_w_0().truncate().when(!on, |name| name.text_color(app.text_muted)))
-                    .children(Self::pills(text, app, cx)),
-            )
-            .children((!about.is_empty()).then(|| {
-                let about = widgets::muted(about, app);
-                if text.own { about.truncate() } else { about }
-            }));
+        let kind = self.style_of(text).and_then(Style::chosen).map(|kind| widgets::pill(t(cx, &kind.label), Tone::Neutral, app));
+        let signs = Self::pills(text, app, cx).into_iter().chain(kind).collect();
+        let about = (!about.is_empty()).then(|| {
+            let about = widgets::muted(about, app);
+            if text.own { about.truncate() } else { about }
+        });
         let edit = text.clone();
         let edit = widgets::button(SharedString::from(format!("edit-{}", text.key)), t(cx, "Edit"), Look::Plain, true, app)
-            .on_click(cx.listener(move |this, _, window, cx| this.open(Some(edit.clone()), window, cx)));
-        let switch = self.switch_of(&text.key, name, on, cx);
-        Self::line(last, app).child(copy).child(h_flex().flex_none().min_h(px(28.)).gap(px(12.)).child(edit).child(switch)).into_any_element()
+            .on_click(cx.listener(move |this, _, window, cx| this.open(edit.clone(), window, cx)));
+        let switch = self.switch_of(&text.key, name.clone(), on, cx);
+        Self::entry(name, signs, about, on, vec![edit.into_any_element(), switch.into_any_element()], last, app)
+    }
+
+    /// One of the person's that is a layer for every model.
+    fn layer_row(&self, layer: &Layer, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let own = self.own.read(cx);
+        let (ready, folder) = (own.is_ready(), own.folder().cloned());
+        let about = own.skill_words(layer, cx).unwrap_or_else(|| first_line(&layer.body).to_owned());
+        let sign = match () {
+            _ if layer.problem.is_some() => Some(settings_words::UNAVAILABLE),
+            _ if own.lacks_skill(layer) => Some("Skill not found"),
+            _ => None,
+        };
+        let signs = sign.map(|sign| widgets::pill(t(cx, sign), Tone::Warning, app)).into_iter().collect();
+        let name = SharedString::from(layer.id.clone());
+        let key = layer.key();
+        // A block that never ends is written anew when the text is saved; other files are for another program to correct.
+        let broken = layer.problem.as_ref().is_some_and(|problem| problem != "unclosed");
+        let act = widgets::button(SharedString::from(format!("edit-{key}")), t(cx, if broken { "Open folder" } else { "Edit" }), Look::Plain, true, app);
+        let act = match folder.filter(|_| broken) {
+            Some(folder) => act.on_click(move |_, _, cx| cx.reveal_path(&folder)),
+            None => {
+                let layer = layer.clone();
+                act.on_click(cx.listener(move |this, _, window, cx| this.open_layer(Some(layer.clone()), window, cx)))
+            }
+        };
+        let switch = layer.problem.is_none().then(|| {
+            let (layer, own) = (layer.clone(), self.own.clone());
+            Switch::new(SharedString::from(format!("on-{key}")))
+                .checked(layer.enabled)
+                .accessibility_label(name.clone())
+                .disabled(!ready)
+                .on_click(move |on: &bool, _, cx| own.update(cx, |own, cx| own.turn(&layer, *on, cx)))
+                .into_any_element()
+        });
+        let about = (!about.is_empty()).then(|| widgets::muted(about, app).truncate());
+        Self::entry(name, signs, about, layer.enabled, [act.into_any_element()].into_iter().chain(switch).collect(), last, app)
     }
 
     fn editor(&self, editor: &Editor, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let strings = cx.global::<I18n>().0;
         let (idle, typed) = (self.core.is_some() && !editor.saving, editor.typed(cx));
         let ready = idle && editor.complete(cx);
-        let held = editor.held.as_ref();
-        let name = held.map_or_else(|| t(cx, "New instruction"), |text| text.name(&strings).into());
-        let delete = held.filter(|text| text.own).map(|_| {
+        let text = &editor.held;
+        let name = SharedString::from(text.name(&strings));
+        let delete = text.own.then(|| {
             widgets::button("delete-instruction", t(cx, settings_words::DELETE), Look::Danger, idle, app)
                 .when(idle, |button| button.on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx))))
         });
-        let discard = (typed && held.is_some()).then(|| {
+        let discard = typed.then(|| {
             widgets::button("discard-instruction", t(cx, "Discard"), Look::Plain, !editor.saving, app)
                 .when(!editor.saving, |button| button.on_click(cx.listener(|this, _, window, cx| this.discard(window, cx))))
         });
-        let save = (typed || held.is_none()).then(|| {
+        let save = typed.then(|| {
             let label = if editor.saving { "Saving…" } else { "Save" };
             widgets::button("save-instruction", t(cx, label), Look::Primary, ready, app)
                 .when(ready, |button| button.on_click(cx.listener(|this, _, window, cx| this.save(window, cx))))
         });
-        let named = h_flex().flex_1().min_w_0().gap(px(8.)).child(head(name, app)).children(held.map(|text| Self::pills(text, app, cx)).unwrap_or_default());
+        let named = h_flex().flex_1().min_w_0().gap(px(8.)).child(head(name, app)).children(Self::pills(text, app, cx));
         let top = h_flex().w_full().min_h(px(28.)).gap(px(8.)).child(Self::way_back(app, cx));
         let top = top.child(named).children(delete).children(discard).children(save);
         let page = v_flex().w_full().gap(px(16.)).child(top);
         let plate = widgets::text_plate("instruction-text", &editor.body, app);
-        let Some(text) = held.filter(|text| !text.own) else {
+        if text.own {
             let title = editor.name.as_ref().map(|name| widgets::section(t(cx, settings_words::TITLE), None, false, app).child(widgets::field(name, app)));
             let text = widgets::section(t(cx, settings_words::INSTRUCTION_CONTENT), None, true, app).child(plate);
             return page.child(widgets::card(title.into_iter().chain([text]).map(IntoElement::into_any_element).collect(), app)).into_any_element();
-        };
+        }
         let about = text.about(&strings);
         // Below the text: beside the title it would come up under the pointer that has just pressed Save.
         let reset = text.copied.then(|| {
@@ -672,9 +768,22 @@ impl BasePanel {
             h_flex().child(reset.when(idle, |button| button.on_click(cx.listener(|this, _, window, cx| this.ask_remove(window, cx)))))
         });
         page.children((!about.is_empty()).then(|| widgets::muted(about, app)))
+            .children(self.style_of(text).map(|style| Self::kinds(style, idle, app, cx)))
             .child(plate.bg(app.bg_layer_1).rounded(app.radius_lg).border_color(app.border_muted).py(px(10.)))
             .children(reset)
             .into_any_element()
+    }
+
+    /// The kinds of default that the output style can begin with, and the person's own.
+    fn kinds(style: &Style, idle: bool, app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let ids: Vec<String> = style.kinds.iter().map(|kind| kind.id.clone()).collect();
+        let tabs = TabBar::new("style-kinds")
+            .segmented()
+            .when_some(ids.iter().position(|id| *id == style.kind), |tabs, at| tabs.selected_index(at))
+            .on_click(cx.listener(move |this, at: &usize, window, cx| this.choose(&ids[*at], window, cx)))
+            .children(style.kinds.iter().map(|kind| Tab::new().label(t(cx, &kind.label)).disabled(!idle)));
+        let about = style.chosen().map(|kind| kind.description.as_str()).filter(|about| !about.is_empty()).map(|about| t(cx, about));
+        v_flex().w_full().gap(px(8.)).child(h_flex().flex_wrap().child(tabs)).children(about.map(|about| widgets::muted(about, app)))
     }
 
     fn whole(&self, whole: Option<&Whole>, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -708,7 +817,9 @@ impl Render for BasePanel {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let app = AppTheme::global(cx).clone();
-        let error = self.error.clone().map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
+        // The form of a layer says itself what went wrong with it.
+        let of_a_layer = self.own.read(cx).error().filter(|_| matches!(self.view, View::List)).cloned();
+        let error = self.error.clone().or(of_a_layer).map(|(summary, detail)| widgets::error_notice(summary, detail, &app));
         let page = v_flex().track_focus(&self.focus).w_full().gap(px(16.)).on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             if is_escape(event) && !matches!(this.view, View::List) {
                 cx.stop_propagation();
@@ -719,6 +830,7 @@ impl Render for BasePanel {
         match &self.view {
             View::Editing(editor) => return page.child(self.editor(editor, &app, cx)),
             View::Whole(whole) => return page.child(self.whole(whole.as_ref(), &app, cx)),
+            View::Layer => return page.child(self.own.clone()),
             View::List => {}
         }
         let connected = self.core.is_some();
@@ -743,7 +855,7 @@ mod tests {
     use coy_i18n::{Locale, Strings};
     use serde_json::{Value, json};
 
-    use super::{AGENT, DEMANDED, FILE_KINDS, Held, KNOWN, LEAD, TAKEN_BACK, Text, TextWords, as_sent, files_read, off, reading, switched};
+    use super::{AGENT, DEMANDED, FILE_KINDS, Held, KNOWN, LEAD, STYLE, TAKEN_BACK, Text, TextWords, as_sent, files_read, off, reading, switched};
     use crate::strings::tests::untranslated;
 
     const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../..");
@@ -835,7 +947,7 @@ mod tests {
         let folder = std::fs::read_dir(format!("{ROOT}/src/rules/shared")).unwrap().map(|entry| entry.unwrap().path());
         let bots = |path: &std::path::PathBuf| std::fs::read_to_string(path).unwrap().replace("\r\n", "\n").starts_with("---\nfor: bots\n");
         let shared = folder.filter(|path| !bots(path)).map(|path| format!("shared/{}", path.file_stem().unwrap().to_string_lossy()));
-        let mut there: Vec<String> = shared.chain([LEAD.to_owned(), AGENT.to_owned()]).collect();
+        let mut there: Vec<String> = shared.chain([LEAD.to_owned(), AGENT.to_owned(), STYLE.to_owned()]).collect();
         let mut table: Vec<String> = KNOWN.iter().map(|(key, ..)| (*key).to_owned()).collect();
         there.sort();
         table.sort();

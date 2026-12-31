@@ -9652,6 +9652,18 @@
       ],
       "type": "object"
     },
+    "InstructionsGetOutputStyleParams": {
+      "description": "Params of `instructions/getOutputStyle`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "InstructionsHarnessMetaPatch": {
       "additionalProperties": false,
       "description": "Patch payload for `instructions/saveHarnessMeta`.",
@@ -10059,6 +10071,26 @@
       "additionalProperties": false,
       "description": "The editable fields of one prompt layer.",
       "properties": {
+        "baseOff": {
+          "description": "Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "baseOn": {
+          "description": "Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "body": {
           "type": "string"
         },
@@ -10232,6 +10264,26 @@
         "input": {
           "$ref": "#/definitions/InstructionsModelRuleInput"
         },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "InstructionsSaveOutputStyleParams": {
+      "description": "Params of `instructions/saveOutputStyle`.",
+      "properties": {
+        "input": true,
         "opId": {
           "type": "string"
         },
@@ -15079,6 +15131,18 @@
       ],
       "type": "object"
     },
+    "ProjectFsLookParams": {
+      "description": "Params of `projectFs/look`.",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ProjectFsMoveParams": {
       "description": "Params of `projectFs/move`.",
       "properties": {
@@ -15101,6 +15165,10 @@
         "root",
         "targetDirRel"
       ],
+      "type": "object"
+    },
+    "ProjectFsPlacesParams": {
+      "description": "Params of `projectFs/places`.",
       "type": "object"
     },
     "ProjectFsPreviewFileParams": {
@@ -34651,6 +34719,12 @@
       },
       "result": true
     },
+    "instructions/getOutputStyle": {
+      "params": {
+        "$ref": "#/definitions/InstructionsGetOutputStyleParams"
+      },
+      "result": true
+    },
     "instructions/listHarnessTools": {
       "params": {
         "$ref": "#/definitions/InstructionsListHarnessToolsParams"
@@ -34716,6 +34790,12 @@
     "instructions/saveModelRule": {
       "params": {
         "$ref": "#/definitions/InstructionsSaveModelRuleParams"
+      },
+      "result": true
+    },
+    "instructions/saveOutputStyle": {
+      "params": {
+        "$ref": "#/definitions/InstructionsSaveOutputStyleParams"
       },
       "result": true
     },
@@ -35555,9 +35635,21 @@
       },
       "result": true
     },
+    "projectFs/look": {
+      "params": {
+        "$ref": "#/definitions/ProjectFsLookParams"
+      },
+      "result": true
+    },
     "projectFs/move": {
       "params": {
         "$ref": "#/definitions/ProjectFsMoveParams"
+      },
+      "result": true
+    },
+    "projectFs/places": {
+      "params": {
+        "$ref": "#/definitions/ProjectFsPlacesParams"
       },
       "result": true
     },

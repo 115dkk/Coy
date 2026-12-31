@@ -24,6 +24,7 @@ use crate::run_host::rules::build_lead_role_content;
 use crate::run_host::rules::build_mixy_role_content;
 use crate::run_host::rules::build_project_instruction_parts;
 use crate::run_host::rules::format_project_instructions;
+use crate::run_host::rules::harness_meta_for;
 use crate::run_host::rules::read_base_rule_files;
 use crate::run_host::rules::read_harness_meta_files;
 use crate::run_host::rules::read_project_instruction_files;
@@ -61,6 +62,18 @@ pub struct PromptPaths<'a> {
     pub files: &'a dyn PromptFiles,
 }
 
+impl<'a> PromptPaths<'a> {
+    fn lead(&self, input: &SessionPromptInput<'a>) -> LeadPaths<'a> {
+        LeadPaths {
+            plugin_root: self.plugin_root,
+            data_dir: self.data_dir,
+            config: input.config,
+            files: self.files,
+            route: Some((input.provider, input.model)),
+        }
+    }
+}
+
 /// Reads, through `paths.files`, the rule, model-rule, project-instruction, `harness.json`, and Lead files
 /// [`compose_session_prompt`] asks for with `input`.
 pub fn read_session_prompt_files(input: &SessionPromptInput, paths: &PromptPaths) {
@@ -68,25 +81,21 @@ pub fn read_session_prompt_files(input: &SessionPromptInput, paths: &PromptPaths
     let (files, root, data_dir) = (paths.files, paths.plugin_root, paths.data_dir);
     super::tail::read_model_rule_files(files, root, data_dir);
     if !plan.skip_rules {
-        if input.layers.is_some() {
-            super::rules::read_before_layers(files, root, Some(data_dir));
-        } else {
-            read_base_rule_files(files, root, Some(data_dir));
-        }
+        read_base_rule_files(files, root, Some(data_dir));
         read_role_rule_files(files, root, data_dir, input.owner_is_agent, plan.agent_mode && plan.mixy);
     }
     if plan.include_project_instructions {
         read_project_instruction_files(files, data_dir, input.project_id, input.cwd);
     }
     if plan.lead {
-        read_lead_files(&LeadPaths { plugin_root: root, data_dir, config: input.config, files }, plan.include_style);
+        read_lead_files(&paths.lead(input), plan.include_style);
     }
 }
 /// Reads, through `paths.files`, only the Lead files needed to compute [`OwnedSections`].
 pub fn read_session_prompt_sections_files(input: &SessionPromptInput, paths: &PromptPaths) {
     let plan = Plan::of(input);
     if plan.lead {
-        read_lead_files(&LeadPaths { plugin_root: paths.plugin_root, data_dir: paths.data_dir, config: input.config, files: paths.files }, plan.include_style);
+        read_lead_files(&paths.lead(input), plan.include_style);
     }
 }
 
@@ -290,7 +299,8 @@ pub struct SessionPrompt {
 pub struct PromptParts {
     pub stable: mixdog_agent::compact::pressure::PromptOrigins,
     pub core: mixdog_agent::compact::pressure::PromptOrigins,
-    pub layers: Vec<(String, std::ops::Range<usize>)>,
+    /// Only model instructions have their own rows. General layers count towards the base.
+    pub layers: Vec<super::rules::LayerSpan>,
     pub files: Vec<(String, usize)>,
 }
 
@@ -450,10 +460,11 @@ fn role_fields(input: &SessionPromptInput, plan: &Plan<'_>, paths: &PromptPaths,
     }
     // A Lead's role files are read for a coding Lead or a bot chat; their tool routes follow that class's harness list.
     let lead_class = SessionClass::from_flags(false, agent_mode, false);
+    let meta = harness_meta_for(files, data_dir, input.provider, input.model);
     let role_rules = if input.owner_is_agent {
-        build_agent_role_content(files, root, Some(data_dir))
+        build_agent_role_content(&meta, files, root, Some(data_dir))
     } else {
-        build_lead_role_content(files, root, Some(data_dir), include_brief, LeadPart::Common, lead_class)
+        build_lead_role_content(&meta, files, root, Some(data_dir), include_brief, LeadPart::Common, lead_class)
     };
     let mut identity_context = String::new();
     let mut mixy_rules = String::new();
@@ -461,7 +472,7 @@ fn role_fields(input: &SessionPromptInput, plan: &Plan<'_>, paths: &PromptPaths,
         let identity = if agent_mode {
             sources.agent_mode_identity_line(agent.unwrap_or(MIXY_AGENT_ID))
         } else {
-            build_lead_role_content(files, root, Some(data_dir), include_brief, LeadPart::Identity, lead_class)
+            build_lead_role_content(&meta, files, root, Some(data_dir), include_brief, LeadPart::Identity, lead_class)
         };
         if !identity.is_empty() {
             identity_context = format!("# Identity\n\n{identity}");
@@ -470,7 +481,6 @@ fn role_fields(input: &SessionPromptInput, plan: &Plan<'_>, paths: &PromptPaths,
     if agent_mode && mixy {
         mixy_rules = build_mixy_role_content(files, root, Some(data_dir), input.rule_omit_tools, input.allow_tools, input.owner_is_agent);
     }
-    let meta = read_harness_meta_files(files, data_dir);
     let mut slots = [
         (Some(if input.owner_is_agent { "agent" } else { "lead" }), role_rules),
         (Some("mixy"), mixy_rules),
@@ -493,7 +503,7 @@ fn instruction_files(input: &SessionPromptInput, plan: &Plan<'_>, sources: &dyn 
 /// and `instruction_files` and the Core Memory less what the profile skips.
 fn sections_of(input: &SessionPromptInput, plan: &Plan<'_>, paths: &PromptPaths, sources: &dyn PromptSources, instruction_files: &str) -> OwnedSections {
     let lead_only = plan.lead;
-    let lead_paths = LeadPaths { plugin_root: paths.plugin_root, data_dir: paths.data_dir, config: input.config, files: paths.files };
+    let lead_paths = paths.lead(input);
     let include_style = plan.include_style;
     let meta_context = if lead_only { build_lead_meta_content(&lead_paths, include_style) } else { String::new() };
     let locale = sources.system_locale();

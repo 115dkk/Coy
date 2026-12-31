@@ -1706,6 +1706,24 @@ crate::client_request_definitions! {
         mutation: op(Instructions),
         origins: [Local, Ssh, Relay],
     },
+    /// Today's session read action `getOutputStyleText`.
+    InstructionsGetOutputStyle => "instructions/getOutputStyle" {
+        params: InstructionsGetOutputStyleParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Today's session configure action `saveOutputStyle`.
+    InstructionsSaveOutputStyle => "instructions/saveOutputStyle" {
+        params: InstructionsSaveOutputStyleParams,
+        result: JsonValue,
+        scope: thread_or_none(thread_id),
+        class: C2,
+        mutation: op(Instructions),
+        origins: [Local, Ssh, Relay],
+    },
     /// Today's session configure action `resetInstructionFile`.
     InstructionsResetInstructionFile => "instructions/resetInstructionFile" {
         params: InstructionsResetInstructionFileParams,
@@ -4006,6 +4024,24 @@ crate::client_request_definitions! {
     /// Host/server directory browser.
     ProjectFsBrowseDirs => "projectFs/browseDirs" {
         params: ProjectFsBrowseDirsParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Starting folders and drives on the computer.
+    ProjectFsPlaces => "projectFs/places" {
+        params: ProjectFsPlacesParams,
+        result: JsonValue,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Folders a person can enter from here.
+    ProjectFsLook => "projectFs/look" {
+        params: ProjectFsLookParams,
         result: JsonValue,
         scope: none,
         class: C1,

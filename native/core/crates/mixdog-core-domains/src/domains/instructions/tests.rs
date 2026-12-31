@@ -18,6 +18,7 @@ use mixdog_core_base::support::testing::scopes;
 use mixdog_core_base::support::testing::value;
 use mixdog_core_base::support::testing::with_op;
 
+mod output_style;
 mod prompt_layers;
 mod setup_actions;
 
@@ -152,6 +153,10 @@ async fn rig_with_shipped_rules(shipped_rules: std::path::PathBuf, _shipped: Opt
     let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src");
     let announced = Arc::new(Announced::default());
     let modes = Arc::new(Modes(Mutex::new("off".into())));
+    let tokens = mixdog_rt::testing::tokens();
+    let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+    let publisher = Arc::new(mixdog_core_api::mock::MockStatePublisher::default());
+    let (config, _) = mixdog_core_config::config::Config::open(data.path().join("mixdog-config.json"), publisher, lanes).await.unwrap();
     let service = InstructionsService::new(
         InstructionPaths {
             shipped_orchestration: shipped.join("orchestration"),
@@ -159,6 +164,7 @@ async fn rig_with_shipped_rules(shipped_rules: std::path::PathBuf, _shipped: Opt
             shipped_rules,
             data_dir: data.path().to_owned(),
         },
+        config,
         modes.clone(),
         announced.clone(),
         Arc::new(StubPreview),

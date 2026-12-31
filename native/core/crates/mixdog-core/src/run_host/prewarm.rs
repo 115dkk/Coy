@@ -316,11 +316,12 @@ async fn read_sources<R>(
     facts: &Arc<PromptFacts>,
     observed: &Arc<StartupObservations>,
     job: &ComposeJob<R>,
+    earlier: Option<Arc<FileSnapshot>>,
     cancel: &CancellationToken,
 ) -> Result<Read, String> {
     let (facts, observed, wants, reads) = (facts.clone(), observed.clone(), job.wants.clone(), job.reads.clone());
     waited(io.interactive, cancel, "source read", move |lane| {
-        let files = FileReads::new(lane);
+        let files = earlier.as_deref().map_or_else(|| FileReads::new(lane), |snapshot| FileReads::resume(lane, snapshot));
         let source_facts = SourceFacts::read(lane, &files, facts.host(response_locale()), &observed, &wants);
         reads(PromptPaths { plugin_root: &facts.plugin_root, data_dir: &facts.data_dir, files: &files });
         Read { files: files.snapshot(), facts: source_facts }
@@ -361,10 +362,22 @@ pub async fn compose<R: Send + 'static>(
     cancel: &CancellationToken,
     job: ComposeJob<R>,
 ) -> Result<R, String> {
+    compose_with_reads(io, probes, observed, facts, cancel, job, None).await
+}
+
+pub(super) async fn compose_with_reads<R: Send + 'static>(
+    io: &ToolIo,
+    probes: &Arc<StartupProbes>,
+    observed: &Arc<StartupObservations>,
+    facts: Arc<PromptFacts>,
+    cancel: &CancellationToken,
+    job: ComposeJob<R>,
+    earlier: Option<Arc<FileSnapshot>>,
+) -> Result<R, String> {
     if job.wants.shell_tools {
         probes.ensure_shell_tools(observed, &facts.path_env, cancel).await?;
     }
-    let read = Arc::new(read_sources(io, &facts, observed, &job, cancel).await?);
+    let read = Arc::new(read_sources(io, &facts, observed, &job, earlier, cancel).await?);
     let first = assemble(probes, &facts, observed, &read, &job.assemble, cancel).await?;
     let (recorded, mut refresh) = probes.settle(observed, observed.take_requests()).await;
     let result = if recorded { assemble(probes, &facts, observed, &read, &job.assemble, cancel).await? } else { first };

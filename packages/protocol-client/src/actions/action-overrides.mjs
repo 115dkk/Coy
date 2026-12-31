@@ -86,6 +86,7 @@ export const ACTION_OVERRIDES = Object.freeze({
   listProviderModels: ([options]) => ({ method: 'model/list', params: withDefined(object(options)) }),
   setFast: ([on], { threadId }) => ({ method: 'fast/set', params: { threadId, on } }),
   setRoute: ([route], { threadId }) => ({ method: 'route/set', params: { threadId, route } }),
+  getOutputStyleText: (_, { threadId }) => ({ method: 'instructions/getOutputStyle', params: withDefined({ threadId }) }),
   // `setAutoUpdate` already controls updates to the application.
   setPluginAutoUpdate: ([marketplace, plugin, enabled], { threadId }) => ({
     method: 'plugins/setAutoUpdate',
@@ -123,5 +124,6 @@ export const OVERRIDE_THREAD_SOURCE = Object.freeze({
   listProviderModels: 'none',
   setFast: 'session',
   setRoute: 'session',
+  getOutputStyleText: 'session',
   setPluginAutoUpdate: 'session',
 });

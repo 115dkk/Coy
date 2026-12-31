@@ -131,6 +131,7 @@ export const ACTION_NAMESPACES = Object.freeze({
     'listInstructionFiles',
     'getInstructionFile',
     'saveInstructionFile',
+    'saveOutputStyle',
     'resetInstructionFile',
     'setInstructionFiles',
     'getHarnessMeta',

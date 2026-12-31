@@ -70,6 +70,7 @@ use mixdog_core_config::config::harness::update_harness_meta_with;
 use mixdog_core_config::config::harness::user_model_rules_dir;
 use mixdog_core_config::config::harness::user_system_rule_path;
 use mixdog_core_config::config::output_style::style_slug;
+use mixdog_core_config::config::{Config, OutputStyles};
 use mixdog_js::value_to_string;
 use mixdog_rt::DurabilityIo;
 use mixdog_rt::InteractiveIo;
@@ -78,7 +79,7 @@ use mixdog_services::memory::project::MarkerRead;
 use mixdog_services::memory::project::resolve_project_id_with;
 use mixdog_store::registry::ensure_project_id_marker;
 use mixdog_tools::policy::surface::ToolLoading;
-use mixdog_workspace::catalog::canonical_directory;
+use mixdog_workspace::catalog::{canonical_directory, too_broad};
 use mixdog_workspace::pathguard::canonical;
 use regex::Regex;
 use serde::Deserialize;
@@ -756,10 +757,6 @@ fn project_folder(project_path: &str) -> Result<(PathBuf, Option<String>), CoreE
     Ok((folder, Some(held)))
 }
 
-fn too_broad(folder: &Path, home: Option<&Path>) -> bool {
-    folder.parent().is_none() || home == Some(folder)
-}
-
 fn project_id_slug(held: &str, folder: &Path) -> Result<String, CoreError> {
     project_instruction_slug(held)
         .filter(|slug| slug != COMMON_PROJECT_ID)
@@ -894,12 +891,35 @@ fn locked<T>(path: &Path, job: impl FnOnce() -> T) -> T {
     job()
 }
 
+fn instruction_text(input: &Value) -> Result<String, CoreError> {
+    let body = js_trim(&js_string(&input["body"]).replace("\r\n", "\n")).to_owned();
+    if body.is_empty() {
+        return Err(bad_argument("instruction text must not be empty".into()));
+    }
+    if body.contains('\0') {
+        return Err(bad_argument("instruction text must be plain text".into()));
+    }
+    Ok(body)
+}
+
+fn write_text(lane: &mixdog_rt::InLane<DurabilityIo>, path: &Path, rendered: String) -> Result<(), CoreError> {
+    let bytes = rendered.into_bytes();
+    if bytes.len() > FILE_MAX_BYTES {
+        return Err(bad_argument("instruction text is larger than 256 KB".into()));
+    }
+    if let Err(problem) = decode_file(&bytes) {
+        return Err(bad_argument(format!("instruction text cannot be saved ({problem})")));
+    }
+    write_atomic(lane, path, &bytes, true).map_err(|e| io_failure(DOMAIN, &e))
+}
+
 fn bad_argument(message: String) -> CoreError {
     failed(DOMAIN, message)
 }
 
 pub struct InstructionsService {
     paths: InstructionPaths,
+    styles: OutputStyles,
     mode: Arc<dyn InstructionFilesMode>,
     changed: Arc<dyn InstructionsChanged>,
     preview: Arc<dyn HarnessPreview>,
@@ -911,13 +931,15 @@ pub struct InstructionsService {
 impl InstructionsService {
     pub fn new(
         paths: InstructionPaths,
+        config: Config,
         mode: Arc<dyn InstructionFilesMode>,
         changed: Arc<dyn InstructionsChanged>,
         preview: Arc<dyn HarnessPreview>,
         ops: OpScopes,
         tokens: &LaneTokens,
     ) -> Arc<Self> {
-        Arc::new(Self { paths, mode, changed, preview, ops, interactive: tokens.interactive_io, durability: tokens.durability_io })
+        let styles = OutputStyles::new(config, &paths.shipped_output_styles, &paths.data_dir);
+        Arc::new(Self { paths, styles, mode, changed, preview, ops, interactive: tokens.interactive_io, durability: tokens.durability_io })
     }
 
     /// A write or reset made against a state that has moved on is refused. Only an absent
@@ -990,13 +1012,7 @@ impl InstructionsService {
         let group = js_string(&input["group"]);
         let id = js_string(&input["id"]);
         let item = self.resolve(req, &group, &id).await?;
-        let body = js_trim(&js_string(&input["body"]).replace("\r\n", "\n")).to_owned();
-        if body.is_empty() {
-            return Err(bad_argument("instruction text must not be empty".into()));
-        }
-        if body.contains('\0') {
-            return Err(bad_argument("instruction text must be plain text".into()));
-        }
+        let body = instruction_text(input)?;
         let expected = input.get("expectedRevision").cloned();
         let target = item.clone();
         self.write_then_state(req, item, move |lane| Self::write_override(&target, &body, expected.as_ref(), lane)).await
@@ -1030,14 +1046,7 @@ impl InstructionsService {
             if equals_shipped {
                 return remove_with_backup(&item.user);
             }
-            let bytes = rendered.into_bytes();
-            if bytes.len() > FILE_MAX_BYTES {
-                return Err(bad_argument("instruction text is larger than 256 KB".into()));
-            }
-            if let Err(problem) = decode_file(&bytes) {
-                return Err(bad_argument(format!("instruction text cannot be saved ({problem})")));
-            }
-            write_atomic(lane, &item.user, &bytes, true).map_err(|e| io_failure(DOMAIN, &e))
+            write_text(lane, &item.user, rendered)
         })
     }
 
@@ -1734,6 +1743,8 @@ impl DomainService for InstructionsService {
         let value = match req.method.as_str() {
             "instructions/listInstructionFiles" => self.list(&req).await?,
             "instructions/getInstructionFile" => self.get(&req).await?,
+            "instructions/getOutputStyle" => self.get_output_style(&req).await?,
+            "instructions/saveOutputStyle" => self.save_output_style(&req).await?,
             "instructions/saveInstructionFile" => self.save(&req).await?,
             "instructions/resetInstructionFile" => self.reset(&req).await?,
             "instructions/setInstructionFiles" => self.set_files(&req).await?,
@@ -1762,6 +1773,8 @@ impl DomainService for InstructionsService {
         &[
             "instructions/listInstructionFiles",
             "instructions/getInstructionFile",
+            "instructions/getOutputStyle",
+            "instructions/saveOutputStyle",
             "instructions/saveInstructionFile",
             "instructions/resetInstructionFile",
             "instructions/setInstructionFiles",
@@ -1789,6 +1802,7 @@ impl DomainService for InstructionsService {
     }
 }
 
+mod output_style;
 mod prompt_layers;
 pub mod setup_actions;
 

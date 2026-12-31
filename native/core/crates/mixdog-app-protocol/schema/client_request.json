@@ -6697,6 +6697,18 @@
       ],
       "type": "object"
     },
+    "InstructionsGetOutputStyleParams": {
+      "description": "Params of `instructions/getOutputStyle`.",
+      "properties": {
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "InstructionsHarnessMetaPatch": {
       "additionalProperties": false,
       "description": "Patch payload for `instructions/saveHarnessMeta`.",
@@ -7069,6 +7081,26 @@
       "additionalProperties": false,
       "description": "The editable fields of one prompt layer.",
       "properties": {
+        "baseOff": {
+          "description": "Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "baseOn": {
+          "description": "Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "body": {
           "type": "string"
         },
@@ -7242,6 +7274,26 @@
         "input": {
           "$ref": "#/definitions/InstructionsModelRuleInput"
         },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "input",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "InstructionsSaveOutputStyleParams": {
+      "description": "Params of `instructions/saveOutputStyle`.",
+      "properties": {
+        "input": true,
         "opId": {
           "type": "string"
         },
@@ -10115,6 +10167,18 @@
       ],
       "type": "object"
     },
+    "ProjectFsLookParams": {
+      "description": "Params of `projectFs/look`.",
+      "properties": {
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ProjectFsMoveParams": {
       "description": "Params of `projectFs/move`.",
       "properties": {
@@ -10137,6 +10201,10 @@
         "root",
         "targetDirRel"
       ],
+      "type": "object"
+    },
+    "ProjectFsPlacesParams": {
+      "description": "Params of `projectFs/places`.",
       "type": "object"
     },
     "ProjectFsPreviewFileParams": {
@@ -22439,6 +22507,52 @@
       "type": "object"
     },
     {
+      "description": "Today's session read action `getOutputStyleText`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/getOutputStyle"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsGetOutputStyleParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Today's session configure action `saveOutputStyle`.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "instructions/saveOutputStyle"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/InstructionsSaveOutputStyleParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
       "description": "Today's session configure action `resetInstructionFile`.",
       "properties": {
         "id": {
@@ -28317,6 +28431,52 @@
         },
         "params": {
           "$ref": "#/definitions/ProjectFsBrowseDirsParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Starting folders and drives on the computer.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "projectFs/places"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ProjectFsPlacesParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Folders a person can enter from here.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "projectFs/look"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ProjectFsLookParams"
         }
       },
       "required": [

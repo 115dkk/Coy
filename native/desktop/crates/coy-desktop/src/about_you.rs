@@ -1,18 +1,15 @@
-//! Settings, General, About you: what Coy calls the person, how much development experience they have, the language of the answers and
-//! the output style. The first setup asks for the first three (`wizard.rs`), and here they can be changed. The core puts them into the
-//! prompt and tells an open conversation of a change with the next message. An empty value puts nothing there, so that an answer to
+//! Settings, General, About you: what Coy calls the person, how much development experience they have and the language of the answers.
+//! The first setup asks for them (`wizard.rs`), and here they can be changed. The core puts them into the prompt and tells an open conversation of a change with the next message. An empty value puts nothing there, so that an answer to
 //! the question about the experience can also be that it is nobody's business.
 
 use coy_presentation::settings::words as settings_words;
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::select::{Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{IndexPath, v_flex};
 use gpui_kit::*;
-use mixdog_app_server_client::{ClientError, engine::Client};
 use serde_json::{Value, json};
 
 use crate::account::{self, error_text};
@@ -83,38 +80,14 @@ pub fn levels(profile: &Profile, cx: &App) -> Vec<Choice> {
     levels
 }
 
-/// The output styles of `config/getOutputStyle`, and the one that holds. Those of Coy have a line about them in the catalogs.
-fn styles(answer: &Value, cx: &App) -> (Vec<Choice>, String) {
-    let styles = answer["styles"].as_array().into_iter().flatten().filter_map(|style| {
-        let id = style["id"].as_str()?;
-        let about = style["description"].as_str().filter(|about| !about.trim().is_empty());
-        Some(Choice { id: id.to_owned(), name: t(cx, style["label"].as_str().unwrap_or(id)), about: about.map(|about| t(cx, about)) })
-    });
-    (styles.collect(), answer["current"]["id"].as_str().unwrap_or_default().to_owned())
-}
-
-/// What the person changes.
+/// A field of the profile, and what the person makes of it.
 #[derive(Clone, Debug, PartialEq)]
-enum Change {
-    /// A field of the profile.
-    Profile(&'static str, String),
-    Style(String),
-}
+struct Change(&'static str, String);
 
 impl Change {
     fn call(&self) -> (&'static str, Value) {
-        match self {
-            Change::Profile(field, value) => ("config/setProfile", json!({ "input": { *field: value } })),
-            Change::Style(id) => ("thread/setOutputStyle", json!({ "value": id })),
-        }
-    }
-}
-
-impl Core {
-    /// The profile and the output styles.
-    async fn about_the_person(client: Arc<Client>) -> Result<(Value, Value), ClientError> {
-        let profile = account::get_profile(client.clone()).await?;
-        Ok((profile, call(client, "config/getOutputStyle", json!({})).await?))
+        let Change(field, value) = self;
+        ("config/setProfile", json!({ "input": { *field: value } }))
     }
 }
 
@@ -122,10 +95,7 @@ impl Core {
 struct Lists {
     level: List,
     language: List,
-    style: List,
-    /// What the last one lists: the person may add a style of their own.
-    styles: Vec<Choice>,
-    _subscriptions: [Subscription; 3],
+    _subscriptions: [Subscription; 2],
 }
 
 pub struct AboutYou {
@@ -192,14 +162,14 @@ impl AboutYou {
 
     fn read(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(core) = self.core.as_ref().filter(|_| self.waiting.is_empty()) else { return };
-        let reading = core.spawn(Core::about_the_person(core.client.clone()));
+        let reading = core.spawn(account::get_profile(core.client.clone()));
         self.asking = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = reading.await;
             let _ = this.update_in(cx, |group, window, cx| {
                 match answer {
-                    Some(Ok((profile, style))) => {
+                    Some(Ok(profile)) => {
                         group.error.take_if(|(what, _)| *what == UNREAD);
-                        group.show(Profile::from_value(&profile), &style, window, cx);
+                        group.show(Profile::from_value(&profile), window, cx);
                     }
                     Some(Err(error)) => {
                         log::warn!("reading the profile: {error}");
@@ -213,9 +183,9 @@ impl AboutYou {
     }
 
     /// Shows what holds. A name that was typed and is not saved stays, and is saved now if there was no core to take it.
-    fn show(&mut self, profile: Profile, style: &Value, window: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, profile: Profile, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.profile.as_ref().is_some_and(|held| held.title != self.typed_name(cx));
-        self.show_lists(&profile, style, window, cx);
+        self.show_lists(&profile, window, cx);
         if !typed {
             self.show_name(&profile.title, window, cx);
         }
@@ -225,33 +195,23 @@ impl AboutYou {
         }
     }
 
-    fn show_lists(&mut self, profile: &Profile, style: &Value, window: &mut Window, cx: &mut Context<Self>) {
-        let (styles, style) = styles(style, cx);
+    fn show_lists(&mut self, profile: &Profile, window: &mut Window, cx: &mut Context<Self>) {
         let (level, language) = (&profile.experience_level, &profile.language);
         let Some(lists) = &mut self.lists else {
             let level = list(levels(profile, cx), Some(level), window, cx);
             let language = list(Choice::plain(&profile.languages, cx), Some(language), window, cx);
-            let style = list(styles.clone(), Some(&style), window, cx);
-            fn chosen(of: &List, change: fn(String) -> Change, window: &mut Window, cx: &mut Context<AboutYou>) -> Subscription {
+            fn chosen(of: &List, field: &'static str, window: &mut Window, cx: &mut Context<AboutYou>) -> Subscription {
                 cx.subscribe_in(of, window, move |this, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
                     if let SelectEvent::Confirm(Some(id)) = event {
-                        this.change(change(id.clone()), window, cx);
+                        this.change(Change(field, id.clone()), window, cx);
                     }
                 })
             }
-            let subscriptions = [
-                chosen(&level, |id| Change::Profile("experienceLevel", id), window, cx),
-                chosen(&language, |id| Change::Profile("language", id), window, cx),
-                chosen(&style, Change::Style, window, cx),
-            ];
-            self.lists = Some(Lists { level, language, style, styles, _subscriptions: subscriptions });
+            let subscriptions = [chosen(&level, "experienceLevel", window, cx), chosen(&language, "language", window, cx)];
+            self.lists = Some(Lists { level, language, _subscriptions: subscriptions });
             return;
         };
-        if lists.styles != styles {
-            lists.style.update(cx, |list, cx| list.set_items(styles.clone(), window, cx));
-            lists.styles = styles;
-        }
-        for (list, held) in [(&lists.level, level), (&lists.language, language), (&lists.style, &style)] {
+        for (list, held) in [(&lists.level, level), (&lists.language, language)] {
             if list.read(cx).selected_value() != Some(held) {
                 list.update(cx, |list, cx| list.set_selected_value(held, window, cx));
             }
@@ -275,7 +235,7 @@ impl AboutYou {
         self.resting = None;
         let name = self.typed_name(cx);
         if self.profile.as_ref().is_some_and(|profile| profile.title != name) {
-            self.change(Change::Profile("title", name), window, cx);
+            self.change(Change("title", name), window, cx);
         }
     }
 
@@ -283,7 +243,7 @@ impl AboutYou {
         if self.core.is_none() {
             return;
         }
-        if let (Change::Profile("title", name), Some(profile)) = (&change, &mut self.profile) {
+        if let (Change("title", name), Some(profile)) = (&change, &mut self.profile) {
             profile.title.clone_from(name);
         }
         self.error = None;
@@ -346,13 +306,6 @@ impl Render for AboutYou {
                 t(cx, settings_words::RESPONSE_LANGUAGE),
                 None,
                 select(|lists| &lists.language, settings_words::RESPONSE_LANGUAGE, 240., cx),
-                false,
-                &app,
-            ),
-            widgets::wrapping_setting(
-                t(cx, settings_words::OUTPUT_STYLE),
-                None,
-                select(|lists| &lists.style, settings_words::OUTPUT_STYLE, WIDE, cx),
                 true,
                 &app,
             ),
@@ -373,10 +326,9 @@ mod tests {
 
     #[test]
     fn a_change_names_one_field() {
-        assert_eq!(Change::Profile("title", "Kim".into()).call(), ("config/setProfile", json!({ "input": { "title": "Kim" } })));
-        let none = Change::Profile("experienceLevel", String::new()).call();
+        assert_eq!(Change("title", "Kim".into()).call(), ("config/setProfile", json!({ "input": { "title": "Kim" } })));
+        let none = Change("experienceLevel", String::new()).call();
         assert_eq!(none, ("config/setProfile", json!({ "input": { "experienceLevel": "" } })), "the core puts nothing into the prompt for an empty one");
-        assert_eq!(Change::Style("minimal".into()).call(), ("thread/setOutputStyle", json!({ "value": "minimal" })));
     }
 
     /// A level that the core gets later would stand in the list without a line about it.

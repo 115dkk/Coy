@@ -5,7 +5,9 @@ use mixdog_app_protocol::v2::params::{
     InstructionsDeletePromptLayerParams, InstructionsListPromptLayersParams, InstructionsMatchPromptLayerParams, InstructionsSavePromptLayerParams,
 };
 use mixdog_core_config::config::model_family::families;
-use mixdog_core_config::config::prompt_layers::{LayerKeys, PromptLayerSpec, layer_id, prompt_layer_dir, serialize, strip_frontmatter, unclosed_frontmatter};
+use mixdog_core_config::config::prompt_layers::{
+    LayerKeys, PromptLayerSpec, layer_id, prompt_layer_dir, serialize, strip_frontmatter, switchable, unclosed_frontmatter,
+};
 use mixdog_fsio::ReadProof;
 use mixdog_rt::InLane;
 use sha2::{Digest, Sha256};
@@ -47,6 +49,14 @@ fn selectors(name: &str, values: Option<Vec<String>>) -> Result<Option<Vec<Strin
         }
     }
     Ok(Some(items))
+}
+
+fn switches(values: Option<Vec<String>>) -> Result<Vec<String>, CoreError> {
+    let values = values.unwrap_or_default();
+    if values.len() > 100 || values.iter().any(|key| !switchable(key)) {
+        return Err(bad_argument("expected at most 100 switchable base instructions".into()));
+    }
+    Ok(values)
 }
 
 fn file_error(error: io::Error) -> CoreError {
@@ -118,7 +128,13 @@ impl Layer {
             raw.clone().unwrap_or_default()
         } else {
             let body = strip_frontmatter(markdown);
-            if problem.is_none() && body.is_empty() && keys.skill.is_none() && keys.plugins.as_ref().is_none_or(Vec::is_empty) {
+            if problem.is_none()
+                && body.is_empty()
+                && keys.skill.is_none()
+                && keys.plugins.as_ref().is_none_or(Vec::is_empty)
+                && keys.base_on.is_empty()
+                && keys.base_off.is_empty()
+            {
                 problem = Some("empty");
             }
             body
@@ -127,7 +143,7 @@ impl Layer {
         let mut state = json!({
             "id": id, "path": path.to_string_lossy(), "revision": revision, "enabled": keys.enabled,
             "families": keys.families, "models": keys.models, "providers": keys.providers, "body": body,
-            "skill": keys.skill, "plugins": keys.plugins,
+            "skill": keys.skill, "plugins": keys.plugins, "baseOn": keys.base_on, "baseOff": keys.base_off,
         });
         if let Some(problem) = problem {
             state["problem"] = json!(problem);
@@ -191,6 +207,16 @@ fn finish_rename(lane: &InLane<DurabilityIo>, old: &Path, new: &Path) -> Result<
     Ok(())
 }
 
+fn rename_reference(lane: &InLane<DurabilityIo>, folder: &Path, id: &str, old: &str, new: &str) -> Result<(), CoreError> {
+    let Some(layer) = Layer::read(lane, folder, id)? else { return Ok(()) };
+    let raw = layer.raw.ok_or_else(|| bad_argument("cannot read layer".into()))?;
+    let Some(rendered) = mixdog_core_config::config::prompt_layers::rename_reference(&raw, old, new) else { return Ok(()) };
+    if rendered.len() > FILE_MAX_BYTES {
+        return Err(bad_argument("renamed reference would exceed 256 KB".into()));
+    }
+    publish(lane, folder, id, rendered.as_bytes(), true)
+}
+
 struct Save {
     id: String,
     previous: Option<String>,
@@ -198,6 +224,8 @@ struct Save {
     spec: PromptLayerSpec,
     keep_skill: bool,
     keep_plugins: bool,
+    keep_base_on: bool,
+    keep_base_off: bool,
 }
 
 impl Save {
@@ -226,11 +254,17 @@ impl Save {
         }
         let raw = before.as_ref().and_then(|layer| layer.raw.as_deref());
         let mut spec = self.spec;
-        // Older editors omit both keys. Inherit from the revision checked under the folder lock.
-        if let Some(raw) = raw
-            && (self.keep_skill || self.keep_plugins)
-        {
+        // Inherit omitted keys from the revision checked under the folder lock.
+        let mut renamed_general = false;
+        if let Some(raw) = raw {
             let keys = LayerKeys::read(js_trim(raw));
+            renamed_general = renaming && keys.is_general();
+            if self.keep_base_on {
+                spec.base_on = keys.base_on;
+            }
+            if self.keep_base_off {
+                spec.base_off = keys.base_off;
+            }
             if self.keep_skill {
                 spec.skill = keys.skill;
             }
@@ -238,8 +272,25 @@ impl Save {
                 spec.plugins = keys.plugins;
             }
         }
-        if spec.body.is_empty() && spec.skill.is_none() && spec.plugins.as_ref().is_none_or(Vec::is_empty) {
-            return Err(bad_argument("prompt layer needs text, a skill or a plugin".into()));
+        let changes = |spec: &PromptLayerSpec| !spec.base_on.is_empty() || !spec.base_off.is_empty();
+        if changes(&spec) && spec.families.is_none() && spec.models.is_none() && spec.providers.is_none() {
+            return Err(bad_argument("general layers cannot switch base instructions".into()));
+        }
+        // One that a hand has since given a model is no base instruction any more. Its switch goes: the page does not show it, so nobody
+        // could take it out. A deleted text stays named, for it may come back.
+        for list in [&mut spec.base_on, &mut spec.base_off] {
+            let mut kept = Vec::new();
+            for key in std::mem::take(list) {
+                let layer = key.strip_prefix("layer/").filter(|target| entries.contains(&format!("{target}.md")));
+                let raw = layer.map(|target| Layer::read(lane, folder, target)).transpose()?.flatten().and_then(|layer| layer.raw);
+                if raw.is_none_or(|raw| LayerKeys::read(js_trim(&raw)).is_general()) {
+                    kept.push(key);
+                }
+            }
+            *list = kept;
+        }
+        if !changes(&spec) && spec.body.is_empty() && spec.skill.is_none() && spec.plugins.as_ref().is_none_or(Vec::is_empty) {
+            return Err(bad_argument("prompt layer needs text, a skill, a plugin or a switch".into()));
         }
         let rendered = serialize(&spec, raw);
         if rendered.len() > FILE_MAX_BYTES {
@@ -260,6 +311,16 @@ impl Save {
         }
         if renaming && !alias {
             finish_rename(lane, &old, &path)?;
+        }
+        if renamed_general {
+            for entry in &entries {
+                if entry != &old_name
+                    && let Some(other) = entry.strip_suffix(".md")
+                    && let Err(error) = rename_reference(lane, folder, other, old_id, id)
+                {
+                    tracing::warn!(?error, layer = other, "could not update a renamed prompt layer reference");
+                }
+            }
         }
         Layer::read(lane, folder, id)?.map(|layer| layer.state).ok_or_else(|| conflict(id))
     }
@@ -295,6 +356,8 @@ impl InstructionsService {
         }
         let keep_skill = input.skill.is_none();
         let keep_plugins = input.plugins.is_none();
+        let keep_base_on = input.base_on.is_none();
+        let keep_base_off = input.base_off.is_none();
         let skill = input.skill.flatten();
         if skill.as_ref().is_some_and(|s| s.chars().count() > 200 || s.contains(char::is_control) || s.contains(['\u{2028}', '\u{2029}'])) {
             return Err(bad_argument("prompt layer skill must be one line of at most 200 characters".into()));
@@ -306,10 +369,12 @@ impl InstructionsService {
             providers: selectors("providers", input.providers)?,
             skill: skill.map(|s| js_trim(&s).trim_matches(['\'', '"']).trim().to_owned()).filter(|s| !s.is_empty()),
             plugins: selectors("plugins", input.plugins.flatten())?,
+            base_on: switches(input.base_on.flatten())?,
+            base_off: switches(input.base_off.flatten())?,
             body,
         };
         let expected = raw_expected_revision(req.params.get("input")).filter(|v| !v.is_null());
-        let save = Save { id: id.clone(), previous, expected, spec, keep_skill, keep_plugins };
+        let save = Save { id: id.clone(), previous, expected, spec, keep_skill, keep_plugins, keep_base_on, keep_base_off };
         let folder = prompt_layer_dir(&self.paths.data_dir);
         let replay = folder.clone();
         self.ops_run(

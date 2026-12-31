@@ -25,7 +25,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_agent_route` — Agent-specific route or inheritance; `route.account` as on `set_route`
 - `set_web_search_route` — Web Search model route (and its `route.fallbacks`)
 - `set_workflow` — Active workflow pack
-- `set_output_style` — Active output style choice only (General → About you; style texts are saved with `save_harness_text`)
+- `set_output_style` — Active output style choice only (Instructions → Output style; style texts are saved with `save_harness_text`)
 - `set_profile` — Response `language`, title and experience (General → About you)
 - `set_autoclear` — Idle session clearing, per provider, including `unlimited`
 - `set_compaction` — Automatic context compaction, compaction on model change, summary model
@@ -35,7 +35,7 @@ change timing, or diagnosing MCP, plugin, or built-in failures.
 - `set_memory_enabled` — Memory capability
 - `set_recap_enabled` — Background memory cycles
 - `set_web_search_enabled` — Web Search tool exposure
-- `set_instruction_files` — Load repo/home AGENTS.md or CLAUDE.md: `all`, `agents`, `claude`, `off` (Instructions → Base instructions; independent of Common/Project instructions and Core Memory)
+- `set_instruction_files` — Load repo/home AGENTS.md or CLAUDE.md: `all`, `agents`, `claude`, `off` (Instructions → Global instructions; independent of Common/Project instructions and Core Memory)
 - `set_builtin_enabled` — Git, Office, Code Tidy, Local Provider, Browser, Computer, voice, Visualize, or Media generation enabled state
 - `install_builtin` — Git, Memory, Office, Code Tidy, Local Provider, Browser, Computer, or voice preparation
 - `install_local_model` — Managed local model installation

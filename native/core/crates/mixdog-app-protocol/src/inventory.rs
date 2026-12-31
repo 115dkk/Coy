@@ -644,6 +644,8 @@ pub static INVENTORY: &[(InventoryList, &str, Target)] = &[
     (InventoryList::Actions, "restoreAgentDefinition", Target::Method("agent/restoreAgentDefinition")),
     (InventoryList::Actions, "resetAgentDefinition", Target::Method("agent/resetAgentDefinition")),
     (InventoryList::Actions, "purgeAgentDefinition", Target::Method("agent/purgeAgentDefinition")),
+    (InventoryList::Actions, "getOutputStyleText", Target::Method("instructions/getOutputStyle")),
+    (InventoryList::Actions, "saveOutputStyle", Target::Method("instructions/saveOutputStyle")),
     (InventoryList::Actions, "saveInstructionFile", Target::Method("instructions/saveInstructionFile")),
     (InventoryList::Actions, "resetInstructionFile", Target::Method("instructions/resetInstructionFile")),
     (InventoryList::Actions, "saveHarnessMeta", Target::Method("instructions/saveHarnessMeta")),

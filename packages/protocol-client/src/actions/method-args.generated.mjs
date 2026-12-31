@@ -139,6 +139,7 @@ export const METHOD_ARGS = Object.freeze({
   'instructions/saveHarnessMeta': { thread: true, args: ["input"] },
   'instructions/saveInstructionFile': { thread: true, args: ["input"] },
   'instructions/saveModelRule': { thread: true, args: ["input"] },
+  'instructions/saveOutputStyle': { thread: true, args: ["input"] },
   'instructions/saveProjectInstruction': { thread: true, args: ["input"] },
   'instructions/saveSystemRule': { thread: true, args: ["input"] },
   'instructions/setInstructionFiles': { thread: true, args: ["mode"] },

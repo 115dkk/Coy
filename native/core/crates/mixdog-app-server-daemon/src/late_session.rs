@@ -611,6 +611,10 @@ impl mixdog_core_session::session::NewThreadPlace for LateNewPlace {
         self.place().touch_project(path).await
     }
 
+    async fn worked_in(&self, path: &str) -> Result<(), String> {
+        self.place().worked_in(path).await
+    }
+
     async fn enter_worktree(
         &self,
         thread: &ThreadId,

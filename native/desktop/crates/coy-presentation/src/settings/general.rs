@@ -29,7 +29,10 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
         about.push(one("experienceLevel", profile::EXPERIENCE, p.experience_level, levels).help(profile::EXPERIENCE_HELP));
         about.push(one("language", words::RESPONSE_LANGUAGE, p.language, p.languages.into_iter().map(|(id, name)| option(id, words::known(name)))));
     }
-    if let Some(answer) = optional(get(c, "config/getOutputStyle").await)? {
+    // A core that has the style among its instructions shows it there.
+    if instructions::style(c).await?.is_none()
+        && let Some(answer) = optional(get(c, "config/getOutputStyle").await)?
+    {
         let styles = answer["styles"].as_array().into_iter().flatten().filter_map(|s| {
             let id = s["id"].as_str()?;
             let label = |v: &str| if s["source"] == "user" { own(v) } else { words::known(v.into()) };
@@ -37,7 +40,8 @@ pub(super) async fn read(c: Client<'_>, checked: Option<Say>) -> Result<Settings
             entry.under = s["description"].as_str().filter(|d| !d.trim().is_empty()).map(label);
             Some(entry)
         });
-        about.push(one("style", words::OUTPUT_STYLE, answer["current"]["id"].as_str().unwrap_or_default(), styles));
+        let style = one("style", words::OUTPUT_STYLE, answer["current"]["id"].as_str().unwrap_or_default(), styles);
+        about.push(style.help(words::OPEN_CONVERSATIONS_TAKE_IT_ONCE_COMPACTED));
     }
     if !about.is_empty() {
         groups.push(group(words::ABOUT_YOU, about).help(words::A_CHANGE_COUNTS_FROM_YOUR_NEXT_MESSAGE));

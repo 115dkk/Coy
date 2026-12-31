@@ -1516,6 +1516,30 @@ pub struct InstructionsSaveInstructionFileParams {
 
 has_op_id!(InstructionsSaveInstructionFileParams);
 
+/// Params of `instructions/getOutputStyle`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct InstructionsGetOutputStyleParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+}
+
+/// Params of `instructions/saveOutputStyle`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct InstructionsSaveOutputStyleParams {
+    pub op_id: OpId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+    pub input: JsonValue,
+}
+
+has_op_id!(InstructionsSaveOutputStyleParams);
+
 /// Params of `instructions/resetInstructionFile`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -1700,6 +1724,14 @@ pub struct InstructionsPromptLayerInput {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "super::thread::present_or_null")]
     #[cfg_attr(feature = "codegen", ts(optional, type = "string[] | null"))]
     pub plugins: Option<Option<Vec<String>>>,
+    /// Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "super::thread::present_or_null")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "string[] | null"))]
+    pub base_on: Option<Option<Vec<String>>>,
+    /// Omitted keeps the file's list, null or an empty list clears it. At most 100 keys.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "super::thread::present_or_null")]
+    #[cfg_attr(feature = "codegen", ts(optional, type = "string[] | null"))]
+    pub base_off: Option<Option<Vec<String>>>,
     pub body: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<String>,
@@ -4879,6 +4911,20 @@ pub struct ProjectFsBrowseDirsParams {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_hidden: Option<bool>,
+}
+
+/// Params of `projectFs/places`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+pub struct ProjectFsPlacesParams {}
+
+/// Params of `projectFs/look`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[cfg_attr(feature = "codegen", ts(optional_fields))]
+pub struct ProjectFsLookParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
 }
 
 /// Params of `projectFs/searchText`.

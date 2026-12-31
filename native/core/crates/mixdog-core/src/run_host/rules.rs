@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::LazyLock;
 
 use mixdog_agent::explorer::EXPLORER_MAX_TOOL_ROUNDS;
@@ -18,15 +19,15 @@ use mixdog_core_config::config::harness::project_instruction_slug;
 use mixdog_core_config::config::harness::user_system_rule_path;
 use mixdog_core_config::config::hidden_agents::hidden_agents;
 pub use mixdog_core_config::config::prompt_layers::prompt_layer_dir;
-pub(super) use mixdog_core_config::config::prompt_layers::{KEY_VALUE, QUOTE_EDGES, split_lines, strip_frontmatter};
 use mixdog_core_config::config::prompt_layers::{LayerKeys, parse_route_frontmatter, route_rules_apply, unclosed_frontmatter};
+pub(super) use mixdog_core_config::config::prompt_layers::{split_lines, strip_frontmatter};
 use mixdog_core_domains::domains::instructions::SharedRuleCondition;
 use mixdog_core_domains::domains::instructions::decode_file;
 use mixdog_core_domains::domains::instructions::shared_rule_body;
 use mixdog_core_domains::domains::instructions::shared_rule_condition;
 use mixdog_core_prompt::prompt::blocks::SystemBlocks;
 use mixdog_core_prompt::prompt::compose::PART_SEPARATOR;
-use mixdog_core_prompt::prompt::source_files::PromptFiles;
+use mixdog_core_prompt::prompt::source_files::{FileSnapshot, PromptFiles};
 use mixdog_js::{JsRegex, js_trim};
 use mixdog_services::memory::project::MarkerRead;
 use mixdog_services::memory::project::resolve_project_id_with;
@@ -79,6 +80,11 @@ pub fn read_harness_meta_files(files: &dyn PromptFiles, data_dir: &Path) -> Harn
     files.read(&harness_meta_path(data_dir)).map(|bytes| parse_harness_meta(&bytes)).unwrap_or_default()
 }
 
+/// The request's text switches. Tool policy and the order of blocks remain those of the whole harness.
+pub fn harness_meta_for(files: &dyn PromptFiles, data_dir: &Path, provider: &str, model: &str) -> HarnessMeta {
+    PromptLayers::read(files, data_dir).harness_meta_for(provider, model)
+}
+
 /// Captures both user override and shipped rule paths in `files` so snapshot assembly has no gap.
 fn prewarm_overlay(files: &dyn PromptFiles, plugin_root: &Path, data_dir: &Path, rel: &Path) {
     files.read(&data_dir.join("rules").join(rel));
@@ -115,17 +121,8 @@ pub fn builtin_agent_user_text(files: &dyn PromptFiles, data_dir: &Path, agent_r
 
 /// Reads, through `files`, `harness.json` and the shipped/user rule files [`build_base_rules`] asks for.
 pub fn read_base_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) {
-    read_before_layers(files, plugin_root, data_dir);
-    if let Some(dir) = data_dir.map(prompt_layer_dir) {
-        for name in layer_names(files, &dir) {
-            files.read(&dir.join(name));
-        }
-    }
-}
-
-pub(super) fn read_before_layers(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) {
     if let Some(data) = data_dir {
-        files.read(&harness_meta_path(data));
+        read_switch_files(files, data);
         for id in custom_system_rule_ids(files, data) {
             files.read(&user_system_rule_path(data, &id));
         }
@@ -140,6 +137,14 @@ pub(super) fn read_before_layers(files: &dyn PromptFiles, plugin_root: &Path, da
                 files.read(&dir.join(name));
             }
         }
+    }
+}
+
+pub(super) fn read_switch_files(files: &dyn PromptFiles, data: &Path) {
+    files.read(&harness_meta_path(data));
+    let dir = prompt_layer_dir(data);
+    for name in layer_names(files, &dir) {
+        files.read(&dir.join(name));
     }
 }
 
@@ -159,7 +164,7 @@ fn layer_names(files: &dyn PromptFiles, dir: &Path) -> Vec<String> {
 
 /// Reads, through `files`, `harness.json` and the shipped/user role files a session asks for.
 pub fn read_role_rule_files(files: &dyn PromptFiles, plugin_root: &Path, data_dir: &Path, owner_is_agent: bool, mixy_bot: bool) {
-    files.read(&harness_meta_path(data_dir));
+    read_switch_files(files, data_dir);
     if owner_is_agent {
         prewarm_overlay(files, plugin_root, data_dir, Path::new(AGENT_REL));
     } else {
@@ -415,7 +420,9 @@ pub fn format_project_instructions(parts: &[ProjectInstructionPart]) -> String {
 
 /// `buildSharedToolContent`: reads shared rules with user overlay, honoring `HarnessMeta` disable and order. `omit_tools`
 /// carries the tools the session is denied, its class's `harness.json` list included (`GateSnapshot::harness`).
+#[allow(clippy::too_many_arguments, reason = "the composition's inputs as its callers hold them")]
 pub fn build_shared_tool_content(
+    meta: &HarnessMeta,
     files: &dyn PromptFiles,
     plugin_root: &Path,
     data_dir: Option<&Path>,
@@ -424,7 +431,6 @@ pub fn build_shared_tool_content(
     owner_is_agent: bool,
     bot_mode: bool,
 ) -> String {
-    let meta = data_dir.map(|dir| read_harness_meta_files(files, dir)).unwrap_or_default();
     let permit = ToolPermit::new(omit_tools, allow_tools, owner_is_agent);
     // Each run of shipped rules goes through the tool markers as one text, as without custom rules; a custom rule is literal.
     let mut parts = Vec::new();
@@ -437,7 +443,7 @@ pub fn build_shared_tool_content(
             }
         }
     };
-    for entry in shared_rule_entries(files, plugin_root, data_dir, &meta).into_iter().filter(|entry| permit.condition(&entry.condition, bot_mode)) {
+    for entry in shared_rule_entries(files, plugin_root, data_dir, meta).into_iter().filter(|entry| permit.condition(&entry.condition, bot_mode)) {
         if entry.custom {
             flush(&mut shipped_run, &mut parts);
             parts.push(entry.body);
@@ -477,58 +483,85 @@ pub fn build_route_rules_content(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedLayer {
     pub file: String,
+    pub general: bool,
     pub body: String,
+}
+
+/// A provider-only layer can sort before a general one. Keep the origin of each span, not just a cutoff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerSpan {
+    pub model_file: Option<String>,
+    pub span: std::ops::Range<usize>,
 }
 
 /// The same files decide which plugins the model has and what BP1 says. Read them once, before taking tools.
 #[derive(Debug, Default, Clone)]
 pub struct PromptLayers {
-    files: Vec<(String, String)>,
+    files: Vec<(String, String, Arc<LayerKeys>)>,
+    meta: HarnessMeta,
+    pub(super) snapshot: Option<Arc<FileSnapshot>>,
     pub plugins: mixdog_core_config::config::prompt_layers::ModelPlugins,
 }
 
 impl PromptLayers {
     pub fn read(files: &dyn PromptFiles, data_dir: &Path) -> Self {
         let dir = prompt_layer_dir(data_dir);
-        let files: Vec<_> = layer_names(files, &dir)
+        let mut files_read: Vec<_> = layer_names(files, &dir)
             .into_iter()
-            .map(|name| {
+            .filter_map(|name| {
                 let raw = read_optional(files, &dir.join(&name));
-                (name, raw)
-            })
-            .collect();
-        let plugins = mixdog_core_config::config::prompt_layers::ModelPlugins::of(files.iter().map(|(_, raw)| raw.as_str()));
-        Self { files, plugins }
-    }
-
-    /// File order within each rank. Do not read a skill until its layer matches.
-    fn matching(&self, provider: &str, model: &str) -> Vec<(LayerKeys, &str, &str)> {
-        let mut layers: Vec<_> = self
-            .files
-            .iter()
-            .filter_map(|(name, raw)| {
-                if raw.is_empty() || unclosed_frontmatter(raw) {
+                if raw.is_empty() || unclosed_frontmatter(&raw) {
                     return None;
                 }
-                let keys = LayerKeys::read(raw);
-                keys.apply(provider, model).then_some((keys, name.as_str(), raw.as_str()))
+                let keys = Arc::new(LayerKeys::read(&raw));
+                Some((name, raw, keys))
             })
             .collect();
-        layers.sort_by_key(|(keys, ..)| keys.rank());
-        layers
+        let plugins = mixdog_core_config::config::prompt_layers::ModelPlugins::from_keys(files_read.iter().map(|(_, _, keys)| keys.clone()));
+        files_read.sort_by_key(|(_, _, keys)| keys.rank());
+        Self { files: files_read, plugins, meta: read_harness_meta_files(files, data_dir), snapshot: None }
+    }
+
+    fn harness_meta_for(&self, provider: &str, model: &str) -> HarnessMeta {
+        let mut meta = self.meta.clone();
+        let mut off = std::collections::BTreeSet::from_iter(meta.disabled_blocks);
+        for (name, _, keys) in &self.files {
+            if keys.is_general() && !keys.enabled {
+                off.insert(format!("layer/{}", name.strip_suffix(".md").unwrap_or(name)));
+            }
+        }
+        for (_, _, keys) in &self.files {
+            if !keys.is_general() && keys.apply(provider, model) {
+                for key in &keys.base_on {
+                    off.remove(key);
+                }
+                off.extend(keys.base_off.iter().cloned());
+            }
+        }
+        meta.disabled_blocks = off.into_iter().collect();
+        meta
+    }
+
+    /// Only a general layer's text can be brought back by another layer.
+    fn matching(&self, provider: &str, model: &str) -> impl Iterator<Item = (&LayerKeys, &str, &str)> {
+        let meta = self.harness_meta_for(provider, model);
+        self.files.iter().filter_map(move |(name, raw, keys)| {
+            let applies = if keys.is_general() { !meta.is_block_disabled("layer", name.strip_suffix(".md")?) } else { keys.apply(provider, model) };
+            applies.then_some((keys.as_ref(), name.as_str(), raw.as_str()))
+        })
     }
 
     pub(super) async fn resolve(&self, skills: &dyn super::prompt_rebuild::PromptSkills, provider: &str, model: &str, session: &str) -> Vec<AppliedLayer> {
         let mut layers = Vec::new();
         for (keys, file, raw) in self.matching(provider, model) {
-            let body = match keys.skill {
-                Some(key) => match skills.layer(&key, session).await {
+            let body = match &keys.skill {
+                Some(key) => match skills.layer(key, session).await {
                     Some(body) => body,
                     None => continue,
                 },
                 None => strip_frontmatter(raw),
             };
-            layers.push(AppliedLayer { file: file.to_owned(), body });
+            layers.push(AppliedLayer { file: file.to_owned(), general: keys.is_general(), body });
         }
         layers
     }
@@ -545,13 +578,12 @@ pub fn applied_prompt_layers(
 ) -> Vec<AppliedLayer> {
     PromptLayers::read(files, data_dir)
         .matching(provider, model)
-        .into_iter()
         .filter_map(|(keys, file, raw)| {
             if keys.skill.is_some() {
                 return None;
             }
             let body = omit_tool_routes(&strip_frontmatter(raw), omit_tools, allow_tools, false);
-            (!body.is_empty()).then(|| AppliedLayer { file: file.to_owned(), body })
+            (!body.is_empty()).then(|| AppliedLayer { file: file.to_owned(), general: keys.is_general(), body })
         })
         .collect()
 }
@@ -586,12 +618,13 @@ pub(super) fn base_rules_with_layers(
     allow_tools: Option<&[String]>,
     owner_is_agent: bool,
     bot_mode: bool,
-) -> (String, Vec<(String, std::ops::Range<usize>)>) {
+) -> (String, Vec<LayerSpan>) {
     let mut base = base_before_layers(files, plugin_root, data_dir, provider, model, omit_tools, allow_tools, owner_is_agent, bot_mode);
     let mut layers: Vec<_> = match resolved {
-        Some(layers) => {
-            layers.iter().map(|layer| AppliedLayer { file: layer.file.clone(), body: omit_tool_routes(&layer.body, omit_tools, allow_tools, false) }).collect()
-        }
+        Some(layers) => layers
+            .iter()
+            .map(|layer| AppliedLayer { file: layer.file.clone(), general: layer.general, body: omit_tool_routes(&layer.body, omit_tools, allow_tools, false) })
+            .collect(),
         None => data_dir.map(|data| applied_prompt_layers(files, data, provider, model, omit_tools, allow_tools)).unwrap_or_default(),
     };
     layers.retain(|layer| !layer.body.is_empty());
@@ -602,12 +635,12 @@ pub(super) fn base_rules_with_layers(
         }
         let start = base.len();
         base.push_str(&layer.body);
-        ranges.push((layer.file, start..base.len()));
+        ranges.push(LayerSpan { model_file: (!layer.general).then_some(layer.file), span: start..base.len() });
     }
     (base, ranges)
 }
 
-/// The stable prefix used to recognize BP1 even if a layer changed since composition. Includes harness overrides.
+/// The previous route’s prefix for older headers without a recorded composition.
 #[allow(clippy::too_many_arguments, reason = "same inputs as build_base_rules")]
 fn base_before_layers(
     files: &dyn PromptFiles,
@@ -620,8 +653,9 @@ fn base_before_layers(
     owner_is_agent: bool,
     bot_mode: bool,
 ) -> String {
+    let meta = data_dir.map(|dir| harness_meta_for(files, dir, provider, model)).unwrap_or_default();
     [
-        build_shared_tool_content(files, plugin_root, data_dir, omit_tools, allow_tools, owner_is_agent, bot_mode),
+        build_shared_tool_content(&meta, files, plugin_root, data_dir, omit_tools, allow_tools, owner_is_agent, bot_mode),
         build_route_rules_content(files, plugin_root, data_dir, provider, model, omit_tools, allow_tools),
     ]
     .into_iter()
@@ -640,6 +674,7 @@ pub enum LeadPart {
 /// `buildLeadRoleContent`: reads the split Lead files with user overlay and `HarnessMeta` disable; `class` (a Lead's or a
 /// bot's) picks the `harness.json` tool list whose routes it leaves out.
 pub fn build_lead_role_content(
+    meta: &HarnessMeta,
     files: &dyn PromptFiles,
     plugin_root: &Path,
     data_dir: Option<&Path>,
@@ -651,7 +686,6 @@ pub fn build_lead_role_content(
         LeadPart::Common => ("lead", LEAD_REL),
         LeadPart::Identity => ("lead-identity", LEAD_IDENTITY_REL),
     };
-    let meta = data_dir.map(|dir| read_harness_meta_files(files, dir)).unwrap_or_default();
     let raw = if meta.is_block_disabled("role", role_id) { String::new() } else { read_overlay_optional(files, plugin_root, data_dir, Path::new(rel)) };
     if part == LeadPart::Identity {
         let persona =
@@ -685,8 +719,7 @@ pub fn build_mixy_role_content(
 }
 
 /// `buildAgentRoleContent`.
-pub fn build_agent_role_content(files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) -> String {
-    let meta = data_dir.map(|dir| read_harness_meta_files(files, dir)).unwrap_or_default();
+pub fn build_agent_role_content(meta: &HarnessMeta, files: &dyn PromptFiles, plugin_root: &Path, data_dir: Option<&Path>) -> String {
     if meta.is_block_disabled("role", "agent") {
         return String::new();
     }
@@ -927,13 +960,12 @@ pub(super) fn rule_omissions(header: &Header, denied: &[String]) -> Vec<String> 
 /// The BP1 of a prompt that the core composed: one with a prompt identity has the composer's base rules there or nothing.
 fn composed_base(session: &Value) -> Option<&str> {
     session.get("promptIdentity").filter(|identity| identity.is_object())?;
-    session.get(mixdog_core_prompt::prompt::blocks::BASE_KEY)?.as_str().filter(|base| !base.is_empty())
+    session.get(mixdog_core_prompt::prompt::blocks::BASE_KEY)?.as_str()
 }
 
 /// `_refreshSessionRuleVariantsForModel`: the BP1 block is the system message that holds the previous route's shared
-/// and route rules (rebuilt from the same inputs), alone or followed by prompt layers, whatever those layers say now: a layer
-/// edited since the prompt was composed does not hide the block. Nor does a shared rule edited since, where the header
-/// says that the core composed the prompt ([`composed_base`]). It is replaced by the new route's variant, its route
+/// and route rules, alone or followed by prompt layers. With a recorded composition ([`composed_base`]), even changes
+/// to shared rules or model switches cannot hide the previous block. It is replaced by the new route's variant, its route
 /// rules and the prompt layers of `data_dir` included; a custom prompt without that block, and a same-variant switch,
 /// are left alone. Whether a message was replaced.
 #[allow(clippy::too_many_arguments, reason = "the previous route and the new route’s rule inputs")]
@@ -993,7 +1025,7 @@ pub fn refresh_rule_variants(
 
 #[cfg(test)]
 #[allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "test setup builds fixture trees")]
-mod tests {
+pub(super) mod tests {
     use mixdog_core_prompt::prompt::source_files::LiveFiles;
     use serde_json::json;
 
@@ -1071,14 +1103,33 @@ mod tests {
         std::fs::create_dir_all(data.join("rules/agent")).unwrap();
         std::fs::write(plugin.join("rules/lead/identity.md"), "You are Coy.\n").unwrap();
         std::fs::write(plugin.join("rules/agent/EXPLORER.md"), "Explore read-only.\n").unwrap();
-        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Coy.");
+        assert_eq!(
+            build_lead_role_content(
+                &read_harness_meta_files(&LiveFiles, &data),
+                &LiveFiles,
+                &plugin,
+                Some(&data),
+                true,
+                LeadPart::Identity,
+                SessionClass::Lead
+            ),
+            "You are Coy."
+        );
         assert_eq!(build_explorer_prompt_template(&LiveFiles, &plugin, Some(&data)), "Explore read-only.");
         assert_eq!(builtin_agent_user_text(&LiveFiles, &data, MAINTAINER_REL, MAINTAINER_PERSONA_REL), (String::new(), String::new()));
 
         std::fs::write(data.join("rules/lead/PERSONA.md"), "Warm and brief.\n").unwrap();
         std::fs::write(data.join("rules/agent/EXPLORER_PERSONA.md"), "Terse.\n").unwrap();
         std::fs::write(data.join("rules/agent/MAINTAINER.md"), "Flag billing errors.\n").unwrap();
-        let identity = build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead);
+        let identity = build_lead_role_content(
+            &read_harness_meta_files(&LiveFiles, &data),
+            &LiveFiles,
+            &plugin,
+            Some(&data),
+            true,
+            LeadPart::Identity,
+            SessionClass::Lead,
+        );
         assert!(identity.starts_with("You are Coy.\n\n## Persona\n"), "{identity}");
         assert!(identity.ends_with("Warm and brief."), "{identity}");
         let explorer = build_explorer_prompt_template(&LiveFiles, &plugin, Some(&data));
@@ -1086,7 +1137,18 @@ mod tests {
         assert_eq!(builtin_agent_user_text(&LiveFiles, &data, MAINTAINER_REL, MAINTAINER_PERSONA_REL), ("Flag billing errors.".to_owned(), String::new()));
 
         std::fs::write(data.join("harness.json"), r#"{"disabledBlocks":["role/lead-persona"]}"#).unwrap();
-        assert_eq!(build_lead_role_content(&LiveFiles, &plugin, Some(&data), true, LeadPart::Identity, SessionClass::Lead), "You are Coy.");
+        assert_eq!(
+            build_lead_role_content(
+                &read_harness_meta_files(&LiveFiles, &data),
+                &LiveFiles,
+                &plugin,
+                Some(&data),
+                true,
+                LeadPart::Identity,
+                SessionClass::Lead
+            ),
+            "You are Coy."
+        );
     }
 
     /// Files held in memory, each question asked of them kept: `entries` lists a folder's own files (`None` for a folder
@@ -1185,10 +1247,9 @@ mod tests {
         assert_eq!(names, ["10-everyone.md", "50-on-anthropic.md", "20-claude.md", "60-sonnet.md"]);
     }
 
-    #[tokio::test]
-    async fn saved_layers_and_the_match_request_agree_with_the_live_prompt() {
+    pub(in crate::run_host) async fn instruction_service(dir: &Path) -> std::sync::Arc<mixdog_core_domains::domains::instructions::InstructionsService> {
         use async_trait::async_trait;
-        use mixdog_core_base::support::testing::{request, scopes, value, with_op};
+        use mixdog_core_base::support::testing::scopes;
         use mixdog_core_config::tool_modules::ToolModulesError;
         use mixdog_core_domains::domains::instructions::{
             HarnessPreview, HarnessPreviewRequest, InstructionFilesMode, InstructionPaths, InstructionsChanged, InstructionsService,
@@ -1215,22 +1276,26 @@ mod tests {
                 Ok(Value::Null)
             }
         }
-        let root = tempfile::tempdir().unwrap();
-        let dir = root.path();
+
         let paths = InstructionPaths {
             data_dir: dir.into(),
             shipped_rules: dir.join("rules"),
             shipped_orchestration: dir.join("orchestration"),
-            shipped_output_styles: dir.join("styles"),
+            shipped_output_styles: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/output-styles"),
         };
-        let service = InstructionsService::new(
-            paths,
-            Arc::new(Hooks),
-            Arc::new(Hooks),
-            Arc::new(Hooks),
-            scopes(dir, "instructions").await,
-            &mixdog_rt::testing::tokens(),
-        );
+        let tokens = mixdog_rt::testing::tokens();
+        let lanes = mixdog_core_config::config::ConfigLanes { read: tokens.interactive_io, write: tokens.durability_io };
+        let publisher = Arc::new(mixdog_core_api::mock::MockStatePublisher::default());
+        let (config, _) = mixdog_core_config::config::Config::open(dir.join("mixdog-config.json"), publisher, lanes).await.unwrap();
+        InstructionsService::new(paths, config, Arc::new(Hooks), Arc::new(Hooks), Arc::new(Hooks), scopes(dir, "instructions").await, &tokens)
+    }
+
+    #[tokio::test]
+    async fn saved_layers_and_the_match_request_agree_with_the_live_prompt() {
+        use mixdog_core_base::support::testing::{request, value, with_op};
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let service = instruction_service(dir).await;
         let mut selectors = json!({"families":["claude"],"models":["Claude-Opus-*"],"providers":["custom"]});
         let mut input = selectors.clone();
         input["id"] = json!("example");
@@ -1312,6 +1377,30 @@ mod tests {
         fn delegation_disabled(&self, _: &Value, _: bool) -> bool {
             false
         }
+    }
+
+    #[test]
+    fn family_switches_are_overridden_by_model_then_file_order() {
+        let files = MemoryFiles::of(&[
+            ("/plugin/rules/shared/tools.md", "Tools."),
+            ("/plugin/rules/shared/format.md", "Format."),
+            ("/data/harness.json", r#"{"disabledBlocks":["shared/format"],"disabledTools":["read"]}"#),
+            ("/data/prompt-layers/all.md", "---\nbase-off: shared/tools\n---\nAll."),
+            ("/data/prompt-layers/rare.md", "---\nenabled: false\nplugins: rare\n---\nRare."),
+            ("/data/prompt-layers/z.md", "---\nfamilies: gpt\nbase-off: [shared/tools, layer/all]\nbase-on: [shared/format, layer/rare]\n---"),
+            ("/data/prompt-layers/a.md", "---\nmodels: gpt-5*\nbase-on: shared/tools\n---"),
+            ("/data/prompt-layers/b.md", "---\nmodels: gpt-5-1\nbase-on: shared/tools\nbase-off: shared/tools\n---"),
+            ("/data/prompt-layers/none.md", "---\nmodels: []\nbase-off: [shared/format, shared/tools]\n---"),
+            ("/data/prompt-layers/off.md", "---\nmodels: *\nenabled: false\nbase-off: [shared/format, shared/tools]\n---"),
+        ]);
+        let base = |model| base_rules(&files, Some("/data"), "p", model).split(PART_SEPARATOR).map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(base("claude-sonnet"), ["Tools.", "All."]);
+        assert_eq!(base("gpt-4"), ["Format.", "Rare."]);
+        assert_eq!(base("gpt-5"), ["Format.\n\nTools.", "Rare."]);
+        assert_eq!(base("gpt-5-1"), ["Format.", "Rare."]);
+        let layers = PromptLayers::read(&files, Path::new("/data"));
+        assert_eq!(layers.plugins.withheld("p", "gpt-4"), ["rare"]);
+        assert_eq!(layers.harness_meta_for("p", "gpt-4").disabled_tools, ["read"]);
     }
 
     /// A shared rule overridden by the user, and a GPT and a Claude layer.

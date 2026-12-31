@@ -143,7 +143,7 @@ fn instruction_head(path: &Path, root: Option<&Path>) -> std::io::Result<Instruc
     Ok(InstructionHead::Bytes(head))
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Kept {
     read: HashMap<PathBuf, Option<Vec<u8>>>,
     exists: HashMap<PathBuf, bool>,
@@ -161,6 +161,11 @@ pub struct FileReads<'a> {
 impl<'a> FileReads<'a> {
     pub fn new(lane: &'a InLane<InteractiveIo>) -> Self {
         Self { _lane: lane, kept: RefCell::new(Kept::default()) }
+    }
+
+    /// Continue a read begun before plugin selection, without reopening any of those files.
+    pub fn resume(lane: &'a InLane<InteractiveIo>, snapshot: &FileSnapshot) -> Self {
+        Self { _lane: lane, kept: RefCell::new(snapshot.kept.clone()) }
     }
 
     /// What was read, owned.

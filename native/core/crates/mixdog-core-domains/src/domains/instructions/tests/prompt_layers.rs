@@ -277,3 +277,54 @@ async fn layer_skill_and_plugins_must_fit_their_lines() {
         assert!(rig.call(SAVE, args).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn a_layer_may_only_switch_texts_and_an_older_editor_keeps_the_switches() {
+    let mut rig = rig().await;
+    let mut args = json!({"input":{"id":"gpt","families":["gpt"],"enabled":true,"body":"", "baseOn":["shared/user-mine"],"baseOff":["role/agent"]}});
+    let saved = rig.call(SAVE, args.clone()).await.unwrap();
+    assert!(saved.get("problem").is_none());
+    assert_eq!(rig.call(LIST, json!({})).await.unwrap()["layers"][0], saved);
+    let mut old = json!({"input":{"id":"gpt","families":["gpt"],"enabled":false,"body":"old","expectedRevision":saved["revision"]}});
+    let edited = rig.call(SAVE, old.clone()).await.unwrap();
+    assert_eq!(edited["baseOn"], json!(["shared/user-mine"]));
+    assert_eq!(edited["baseOff"], json!(["role/agent"]));
+    old["input"]["expectedRevision"] = edited["revision"].clone();
+    old["input"]["baseOff"] = json!([]);
+    old["input"]["baseOn"] = Value::Null;
+    let cleared = rig.call(SAVE, old).await.unwrap();
+    assert_eq!((&cleared["baseOn"], &cleared["baseOff"]), (&json!([]), &json!([])));
+    assert!(!fs::read_to_string(rig.data.path().join("prompt-layers/gpt.md")).unwrap().contains("base-"));
+    args["input"]["id"] = json!("bad");
+    for key in ["role/lead-identity", "role/lead-persona", "role/mixy", "model/lead", "project/a", "shared/", "layer/a/b", "shared/x\nmodels: x"] {
+        args["input"]["baseOn"] = json!([key]);
+        assert!(rig.call(SAVE, args.clone()).await.is_err(), "{key}");
+    }
+    args["input"]["baseOn"] = json!(vec!["role/lead"; 101]);
+    assert!(rig.call(SAVE, args.clone()).await.is_err());
+    args["input"]["baseOn"] = Value::Null;
+    args["input"]["families"] = Value::Null;
+    args["input"]["body"] = json!("general");
+    args["input"]["baseOff"] = json!(["role/lead"]);
+    assert!(rig.call(SAVE, args.clone()).await.is_err(), "a general layer switches nothing");
+    args["input"]["families"] = json!(["claude"]);
+    args["input"]["baseOff"] = json!(["layer/gpt", "layer/gone", "role/lead"]);
+    let saved = rig.call(SAVE, args).await.unwrap();
+    assert_eq!(saved["baseOff"], json!(["layer/gone", "role/lead"]), "that for one family is no base instruction, and does not hold up a save");
+}
+
+#[tokio::test]
+async fn a_rename_updates_both_lists_but_not_the_body_or_other_keys() {
+    let mut rig = rig().await;
+    let first = rig.call(SAVE, input("mine")).await.unwrap();
+    let path = rig.data.path().join("prompt-layers/some.md");
+    let untouched = "models:\n - gpt-*\n# layer/mine\nextra: layer/mine\n---\n  layer/mine  \n";
+    fs::write(&path, format!("---\nbase-on: [layer/mine, layer/mine2]\nbase-off:\n  - layer/mine\n{untouched}")).unwrap();
+    let args = json!({"input":{"id":"a, b","previousId":"mine","enabled":true,"body":"new","expectedRevision":first["revision"]}});
+    rig.call(SAVE, args).await.unwrap();
+    let layers = rig.call(LIST, json!({})).await.unwrap();
+    let some = &layers["layers"][1];
+    assert_eq!(some["baseOn"], json!(["layer/a, b", "layer/mine2"]));
+    assert_eq!(some["baseOff"], json!(["layer/a, b"]));
+    assert!(fs::read_to_string(path).unwrap().ends_with(untouched));
+}
