@@ -953,9 +953,8 @@ class Cores(
     suspend fun settleUndo(ref: SessionRef, operation: String, goOn: Boolean): ModelWentBack =
         asking { connection(ref.computer).settleUndo(ref.session, operation, goOn).toModel() }
 
-    /** A new conversation with what was said before the message. This one stays as it is. */
-    suspend fun branchOff(ref: SessionRef, message: String): ModelBranch =
-        asking { connection(ref.computer).branchOff(ref.session, message).toModel(ref.computer) }
+    /** A new conversation with what was said before the message of a [row], or up to the end of the turn that it ends. This one stays as it is. */
+    suspend fun branchOff(ref: SessionRef, row: String): ModelBranch = asking { connection(ref.computer).branchOff(ref.session, row).toModel(ref.computer) }
 
     /** What has changed in the project of [ref] since its last commit; null without a project, and where it is no repository. */
     suspend fun projectChanges(ref: SessionRef): ModelProjectChanges? = asking { connection(ref.computer).projectChanges(ref.session)?.toModel() }

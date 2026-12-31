@@ -1318,7 +1318,6 @@
   "The conversation goes on with another model.": "Cuộc trò chuyện tiếp tục bằng mô hình khác.",
   "The conversation goes on with another provider.": "Cuộc trò chuyện tiếp tục bằng nhà cung cấp khác.",
   "The conversation has changed in the meantime. Look again at what would go.": "Cuộc trò chuyện đã thay đổi trong lúc này. Hãy xem lại những nội dung sẽ bị xóa.",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "Cuộc trò chuyện đã được nén sau tin nhắn này nên bạn không thể tiếp tục từ đây trong tác vụ mới.",
   "The conversation was compacted after this, so there is nothing to put back.": "Cuộc trò chuyện đã được nén sau đó nên không còn gì để đưa trở lại.",
   "The conversations cannot be searched at the moment.": "Hiện không thể tìm kiếm trong các cuộc trò chuyện.",
   "The core stopped: {{reason}}": "Chương trình chạy nền đã dừng: {{reason}}",

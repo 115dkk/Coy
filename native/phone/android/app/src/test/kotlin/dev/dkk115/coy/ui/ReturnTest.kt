@@ -19,6 +19,7 @@ import dev.dkk115.coy.core.Back
 import dev.dkk115.coy.core.Branch
 import dev.dkk115.coy.core.FakeCore
 import dev.dkk115.coy.core.FakeCore.Companion.add
+import dev.dkk115.coy.core.FakeCore.Companion.end
 import dev.dkk115.coy.core.FakeCore.Companion.person
 import dev.dkk115.coy.core.FakeCore.Companion.reply
 import dev.dkk115.coy.core.FakeCore.Companion.rowsAt
@@ -98,9 +99,10 @@ class ReturnTest {
 
     private fun say(key: String, vararg given: Pair<String, String>) = Say(key, given.toMap(), false)
 
-    private fun talk(working: Boolean = false, goal: Goal? = null, undo: Undo? = null) {
+    private fun talk(working: Boolean = false, goal: Goal? = null, undo: Undo? = null, saved: Boolean = true) {
         val now = state(working = working).copy(goal = goal, undo = undo)
-        core.rows("a", rowsAt(0, 0, person("u", "Write the notes", returns = true), reply("1", "It is done")), state = now)
+        val rows = rowsAt(0, 0, person("u", "Write the notes", returns = true), reply("1", "It is done", branches = saved), end("e"))
+        core.rows("a", rows, state = now)
         until("the answer") { shows("It is done") }
     }
 
@@ -185,6 +187,7 @@ class ReturnTest {
         press("Write the notes")
         rule.onNodeWithText("Edit message").assertIsNotEnabled()
         rule.onNodeWithText("Continue in a new task from here").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Continue in a new task from here").assertIsNotEnabled()
     }
 
     @Test
@@ -196,6 +199,23 @@ class ReturnTest {
         until("the new one") { "open b" in core.asked }
         assertEquals("Write the notes", app.drafts.message(SessionRef("pc", "b")).text.toString())
         assertEquals("this one stays as it is", "", app.drafts.message(a).text.toString())
+    }
+
+    @Test
+    fun `a new conversation goes on from an answer, by the end of its turn and with an empty field`() {
+        core.onBranch = { Branch.Opened(session("b", "Release"), null) }
+        talk()
+        rule.onNodeWithContentDescription("Continue in a new task from here").performClick()
+        until("the new one") { "open b" in core.asked }
+        assertEquals("branch a e", core.asked.last { it.startsWith("branch") })
+        assertEquals("", app.drafts.message(SessionRef("pc", "b")).text.toString())
+    }
+
+    @Test
+    fun `an answer that is not saved is copied and not gone on from`() {
+        talk(saved = false)
+        rule.onNodeWithContentDescription("Copy response").assertExists()
+        rule.onNodeWithContentDescription("Continue in a new task from here").assertDoesNotExist()
     }
 
     @Test

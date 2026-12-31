@@ -33,7 +33,7 @@ use crate::fonts::{self, CodeText};
 use crate::network;
 use crate::notices;
 use crate::prompt_rail::{self, PromptRail, RailEvent};
-use crate::rewind::{self, Point, Told};
+use crate::rewind::{self, Cut, Point, Told};
 use crate::rows::{self, Shape, ToolState, TurnFoot};
 use crate::strings::{self, I18n, elapsed, now_ms, t, t_with};
 use crate::theme::AppTheme;
@@ -167,7 +167,7 @@ impl TranscriptView {
         if self.locked != why {
             self.locked = why;
             for (row, view) in self.mirror.rows().iter().zip(&self.rows) {
-                if matches!(row.as_ref(), Row::UserMessage { .. } | Row::TurnEnd { changes: Some(_), .. } | Row::ContextEdit { .. }) {
+                if matches!(row.as_ref(), Row::UserMessage { .. } | Row::TurnEnd { .. } | Row::ContextEdit { .. }) {
                     view.update(cx, |_, cx| cx.notify());
                 }
             }
@@ -297,6 +297,12 @@ impl TranscriptView {
         let rows = self.mirror.rows();
         Some(rows::turn_reply(rows, rows.iter().position(|row| row.id() == end)?))
     }
+
+    /// Where a new task goes on from the row `id`.
+    fn cut(&self, id: &str) -> Option<Cut> {
+        let rows = self.mirror.rows();
+        rewind::cut(rows, rows.iter().position(|row| row.id() == id)?)
+    }
 }
 
 pub enum TranscriptEvent {
@@ -316,8 +322,8 @@ pub enum TranscriptEvent {
     Daybreak,
     /// A message is to be changed: the conversation goes back to before it.
     GoBack(Point),
-    /// A new task is to go on from a message; this conversation stays.
-    BranchOff(Point),
+    /// A new task is to go on from a message or a reply; this conversation stays.
+    BranchOff(Cut),
     /// What the turn that ends with this row did to files is taken back, or brought `again`.
     ChangeTurn { end: String, checkpoint: String, again: bool },
     /// What the head took out of its context goes back into it: the id of the edit's row.
@@ -430,7 +436,7 @@ fn addresses_of(row: &Row, cx: &App) -> Vec<(Range<usize>, String)> {
 fn markdown_of(row: &Row, cx: &App) -> Option<String> {
     match row {
         // An answer that still comes stays as it is, so that what is added to it need not be read from the start.
-        Row::AgentMessage { meta, text } => {
+        Row::AgentMessage { meta, text, .. } => {
             Some(if meta.status == Some(ItemStatus::InProgress) { text.clone() } else { links::linked(text, page::is_offered(cx)).into_owned() })
         }
         Row::Reasoning { .. } => Some(rows::reasoning_text(row)),
@@ -717,7 +723,7 @@ impl RowView {
             .into_any_element()
     }
 
-    /// The turn's status, when it ended and the copy of its reply (`.response-footer`).
+    /// The turn's status, when it ended, the copy of its reply (`.response-footer`) and the way on from it in a new task.
     fn turn_end(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let Row::TurnEnd { meta, status, elapsed_ms, failure, .. } = self.row.as_ref() else { return div().into_any_element() };
         let strings = cx.global::<I18n>().0;
@@ -731,7 +737,9 @@ impl RowView {
             CopyButton::new("copy-response", t(cx, "Copy response"), move |cx| {
                 transcript.read_with(cx, |transcript, _| transcript.reply(end.id())).ok().flatten()
             })
+            .says_nothing()
         });
+        let branch = self.foot.branches.then(|| self.branch_button(app, cx));
         let foot = h_flex()
             .min_h(copy_button::SIDE)
             .gap(px(6.))
@@ -739,7 +747,7 @@ impl RowView {
             .text_color(app.text_muted)
             .when(rows::turn_end_stopped(*status), |line| line.child(Icon::new(IconName::Close).size(px(14.)).text_color(app.text_muted)))
             .child(h_flex().gap(widgets::BETWEEN).children(words).children(ended))
-            .children(copy);
+            .child(h_flex().children(copy).children(branch));
         let foot = match self.changes_card(app, cx) {
             Some(card) => v_flex().w_full().gap(px(8.)).child(card).child(foot),
             None => foot,

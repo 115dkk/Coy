@@ -585,7 +585,7 @@ private fun Returned.toModel() = ModelReturned(text, attachments.map { ModelRetu
 internal fun WentBack.toModel() = ModelWentBack(prompt?.toModel(), left?.toModel(), changed?.toModel())
 
 internal fun Branch.toModel(computer: String): ModelBranch = when (this) {
-    is Branch.Opened -> ModelBranch.Opened(SessionRef(computer, session.id), prompt.toModel())
+    is Branch.Opened -> ModelBranch.Opened(SessionRef(computer, session.id), prompt?.toModel())
     is Branch.Refused -> ModelBranch.Refused(told.toModel())
 }
 
@@ -853,7 +853,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
     }
 
     is RowContent.Reply -> {
-        Content.Reply(text)
+        Content.Reply(text, canBranch)
     }
 
     RowContent.NothingNew -> {

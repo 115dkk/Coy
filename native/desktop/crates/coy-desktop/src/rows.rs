@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
-use coy_presentation::reading::short_tokens;
 pub use coy_presentation::reading::{ToolState, goal_ended, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
-use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
+use coy_presentation::reading::{replies, short_tokens, turn_rows};
+use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut, rewind};
 use mixdog_protocol::item::TurnEndChangeState;
 use mixdog_protocol::{CompactionStatus, ContextEditKind, ContextEditState, ItemStatus, TurnEndChanges, TurnEndStatus};
 
@@ -79,14 +79,6 @@ pub fn reasoning_title(strings: &Strings, row: &Row) -> String {
     strings.t(if streaming { "Thinking" } else { "Thought" }).into_owned()
 }
 
-/// The rows of the turn that ends at `end`, from its end back to that of the turn before it.
-fn turn_rows(rows: &[Arc<Row>], end: usize) -> impl DoubleEndedIterator<Item = &Row> {
-    let turn = rows[end].meta().turn_id.as_deref();
-    let first = rows[..end].iter().rposition(|row| matches!(row.as_ref(), Row::TurnEnd { .. })).map_or(0, |previous| previous + 1);
-    // A core that ended without closing its turn leaves that turn's rows here too: they name it.
-    rows[first..end].iter().map(Arc::as_ref).filter(move |row| turn.is_none() || row.meta().turn_id.is_none() || row.meta().turn_id.as_deref() == turn)
-}
-
 /// What the line at a turn's end needs of the rows above it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TurnFoot {
@@ -94,6 +86,8 @@ pub struct TurnFoot {
     pub worked: bool,
     /// The turn has a reply to copy.
     pub replied: bool,
+    /// A new task can go on from that reply.
+    pub branches: bool,
 }
 
 /// The foot of the turn that ends at `end`; `None` for any other row.
@@ -101,16 +95,16 @@ pub fn turn_foot(rows: &[Arc<Row>], end: usize) -> Option<TurnFoot> {
     let Row::TurnEnd { tool_count, changes, .. } = rows[end].as_ref() else { return None };
     let used_tools = tool_count.map_or_else(|| turn_rows(rows, end).any(|row| matches!(row, Row::ToolCall { .. })), |count| count > 0);
     let worked = used_tools || changes.as_ref().is_some_and(|changes| !changes.files.is_empty());
-    Some(TurnFoot { worked, replied: !turn_reply(rows, end).is_empty() })
+    Some(TurnFoot { worked, replied: turn_rows(rows, end).any(replies), branches: rewind::cut(rows, end).is_some() })
 }
 
 /// What the turn that ends at `end` replied, as the model wrote it.
 pub fn turn_reply(rows: &[Arc<Row>], end: usize) -> String {
-    let replies = turn_rows(rows, end).filter_map(|row| match row {
-        Row::AgentMessage { text, .. } if !text.trim().is_empty() => Some(text.trim()),
+    let texts = turn_rows(rows, end).filter(|row| replies(row)).filter_map(|row| match row {
+        Row::AgentMessage { text, .. } => Some(text.trim()),
         _ => None,
     });
-    replies.collect::<Vec<_>>().join("\n\n")
+    texts.collect::<Vec<_>>().join("\n\n")
 }
 
 /// A turn end's words: how long it worked, or that it was cancelled or failed. A finished turn that only replied has none.
@@ -334,7 +328,7 @@ mod tests {
         let status = |change| Row::StatusRow { meta: meta(None), kind: "statusdone".into(), change };
         assert_eq!(shape(&status(None)), Shape::Line);
         assert_eq!(shape(&status(Some(SessionChange::Inherited))), Shape::Divider);
-        assert_eq!(shape(&Row::AgentMessage { meta: meta(None), text: "hi".into() }), Shape::Agent);
+        assert_eq!(shape(&Row::AgentMessage { meta: meta(None), text: "hi".into(), position: None }), Shape::Agent);
         assert!(!starts_open(&reasoning));
     }
 
@@ -379,7 +373,7 @@ mod tests {
     #[test]
     fn a_turns_end_knows_its_own_replies_and_whether_it_worked() {
         let of = |turn: &str| RowMeta { turn_id: Some(turn.into()), ..meta(None) };
-        let say = |turn: &str, text: &str| Arc::new(Row::AgentMessage { meta: of(turn), text: text.into() });
+        let say = |turn: &str, text: &str| Arc::new(Row::AgentMessage { meta: of(turn), text: text.into(), position: (turn == "a").then(|| "h".into()) });
         let tool =
             |turn: &str| Arc::new(Row::ToolCall { meta: of(turn), name: "shell".into(), card: Box::new(card("completed", false, "", "x")), verdict: None });
         let end = |turn: &str, tool_count| {
@@ -397,6 +391,8 @@ mod tests {
             end("b", None),
         ];
         let foot = |rows: &[Arc<Row>], end| turn_foot(rows, end).map(|foot| (foot.worked, foot.replied));
+        let branches = |end| turn_foot(&rows, end).is_some_and(|foot| foot.branches);
+        assert!(branches(2) && !branches(8), "a reply that is not saved is copied and not gone on from");
         assert_eq!((turn_reply(&rows, 2), foot(&rows, 2)), ("first".into(), Some((true, true))));
         assert_eq!((turn_reply(&rows, 8), foot(&rows, 8)), ("one\n\ntwo".into(), Some((false, true))));
         assert_eq!(foot(&rows, 0), None, "a reply is no end");

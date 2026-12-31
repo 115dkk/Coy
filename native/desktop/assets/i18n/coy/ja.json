@@ -1317,7 +1317,6 @@
   "The conversation goes on with another model.": "会話は別のモデルで続きます。",
   "The conversation goes on with another provider.": "会話は別のプロバイダーで続きます。",
   "The conversation has changed in the meantime. Look again at what would go.": "その間に会話の内容が変わりました。削除される内容をもう一度確認してください。",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "このメッセージの後で会話が圧縮されたため、ここから新規タスクで続けることはできません。",
   "The conversation was compacted after this, so there is nothing to put back.": "この後に会話が圧縮されたため、戻す内容はありません。",
   "The conversations cannot be searched at the moment.": "現在、会話の内容を検索できません。",
   "The core stopped: {{reason}}": "コアが停止しました: {{reason}}",

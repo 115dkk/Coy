@@ -953,7 +953,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">Die Unterhaltung hat sich inzwischen geändert. Prüfen Sie noch einmal, was entfernt würde.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Die Unterhaltung ist für dieses Modell zu lang.</string>
     <string name="core_the_conversation_was_already_cut">die Unterhaltung wurde bereits gekürzt</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">Die Unterhaltung wurde nach dieser Nachricht komprimiert. Deshalb können Sie ab hier nicht in einer neuen Aufgabe fortfahren.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Der Datenträger ist voll oder Ihr Anteil daran ist aufgebraucht. Geben Sie Speicherplatz frei und versuchen Sie es erneut.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s für %1$s: Bei diesem Ereignis kann der Hook kein Modell befragen.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s für %1$s: Der Hook konnte kein Modell befragen, weil keines verfügbar war.</string>

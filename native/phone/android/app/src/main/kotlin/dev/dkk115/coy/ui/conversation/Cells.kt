@@ -112,13 +112,14 @@ fun CellView(
     ways: WaysBelow? = null,
     onChanges: (String) -> Unit = {},
     acts: @Composable (Cell.Bubble) -> Unit = {},
+    branch: @Composable (Cell.End) -> Unit = {},
 ) {
     when (cell) {
         is Cell.Bubble -> ArrivedBubble(cell, computer, onOpen, modifier, acts)
         is Cell.Prose -> BlockView(cell.block, modifier)
         is Cell.Steps -> Steps(cell, onStep, modifier)
         is Cell.Helper -> Helper(cell, onStep, onOpen, modifier)
-        is Cell.End -> End(cell, modifier, ways, onChanges)
+        is Cell.End -> End(cell, modifier, ways, onChanges, branch)
         is Cell.Break -> Break(cell.content, modifier)
         is Cell.Notice -> Notice(cell.notice, modifier)
         is Cell.NothingNew -> Text(text(R.string.nothing_new), modifier.fillMaxWidth(), Coy.colors.muted, style = Type.meta)
@@ -562,9 +563,9 @@ private fun Helper(cell: Cell.Helper, onStep: (Row) -> Unit, onOpen: (SessionRef
 @Immutable
 class WaysBelow(val timed: Boolean, val content: @Composable () -> Unit)
 
-/** The end of a turn: how long it worked and when it was done, and the whole answer to be copied. */
+/** The end of a turn: how long it worked and when it was done, and the whole answer to be copied or gone on from. */
 @Composable
-private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?, onChanges: (String) -> Unit) {
+private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?, onChanges: (String) -> Unit, branch: @Composable (Cell.End) -> Unit) {
     val resources = LocalResources.current
     val colors = Coy.colors
     val end = cell.end
@@ -632,8 +633,11 @@ private fun End(cell: Cell.End, modifier: Modifier, ways: WaysBelow?, onChanges:
                 color = colors.muted,
                 style = Type.meta,
             )
-            // The icon ends where the text does, and not the room around it for the finger.
-            if (cell.reply.isNotEmpty()) CopyAct(text(R.string.copy_response), Modifier.offset(x = 14.dp)) { cell.reply }
+            // The last icon ends where the text does, and not the room around it for the finger.
+            Row(Modifier.offset(x = 14.dp)) {
+                if (cell.branches) branch(cell)
+                if (cell.reply.isNotEmpty()) CopyAct(text(R.string.copy_response)) { cell.reply }
+            }
         }
     }
 }

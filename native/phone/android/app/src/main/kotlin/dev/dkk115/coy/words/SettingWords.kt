@@ -510,7 +510,6 @@ internal val SETTINGS: Map<String, Int> =
         "Record unreadable" to R.string.core_record_unreadable,
         "Running turn" to R.string.core_running_turn,
         "The conversation has changed in the meantime. Look again at what would go." to R.string.core_the_conversation_has_changed_in_the_meantime_look_again,
-        "The conversation was compacted after this message, so a new task can’t go on from it." to R.string.core_the_conversation_was_compacted_after_this_message_so_a,
         "This turn’s change record is no longer kept." to R.string.core_this_turn_s_change_record_is_no_longer_kept,
         "Turn {{number}}" to R.string.core_turn_number,
         "Undo cancelled" to R.string.core_undo_cancelled,

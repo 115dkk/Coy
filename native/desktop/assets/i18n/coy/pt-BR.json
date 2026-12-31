@@ -1317,7 +1317,6 @@
   "The conversation goes on with another model.": "A conversa continua com outro modelo.",
   "The conversation goes on with another provider.": "A conversa continua com outro provedor.",
   "The conversation has changed in the meantime. Look again at what would go.": "A conversa mudou nesse meio-tempo. Confira de novo o que seria removido.",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "A conversa foi compactada depois desta mensagem. Por isso, não é possível continuar daqui em uma nova tarefa.",
   "The conversation was compacted after this, so there is nothing to put back.": "A conversa foi compactada depois disso, então não há nada para colocar de volta.",
   "The conversations cannot be searched at the moment.": "Não é possível pesquisar nas conversas no momento.",
   "The core stopped: {{reason}}": "O núcleo parou: {{reason}}",

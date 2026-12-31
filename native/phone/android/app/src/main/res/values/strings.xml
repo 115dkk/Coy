@@ -953,7 +953,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">The conversation has changed in the meantime. Look again at what would go.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">The conversation is too long for this model.</string>
     <string name="core_the_conversation_was_already_cut">the conversation was already cut</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">The conversation was compacted after this message, so a new task can’t go on from it.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">The disk is full, or your share of it is used up. Free some space, then try again.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">The %1$s hook %2$s cannot ask a model on this event.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">The %1$s hook %2$s could not ask a model because none was ready.</string>

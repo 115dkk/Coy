@@ -47,7 +47,6 @@ keys! {
     RECORD_UNREADABLE => "Record unreadable",
     RUNNING_TURN => "Running turn",
     THE_CONVERSATION_HAS_CHANGED_IN_THE_MEANTIME => "The conversation has changed in the meantime. Look again at what would go.",
-    THE_CONVERSATION_WAS_COMPACTED_AFTER_THIS_MESSAGE => "The conversation was compacted after this message, so a new task can’t go on from it.",
     THIS_TURNS_CHANGE_RECORD_IS_NO_LONGER => "This turn’s change record is no longer kept.",
     TURN_NUMBER => "Turn {{number}}",
     UNDO_CANCELLED => "Undo cancelled",

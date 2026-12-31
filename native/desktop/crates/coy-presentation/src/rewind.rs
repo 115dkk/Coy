@@ -1,12 +1,12 @@
 //! Going back in a conversation (message-undo.tsx, turn-changes-model.ts): the calls that take it to before a message, go on
-//! from a message in a new task, and take back what one turn did to files or bring it again; and what the person is told of
+//! from a message or a reply in a new task, and take back what one turn did to files or bring it again; and what the person is told of
 //! each, decided without a window. The core plans and carries out all of it, and names every reason by a code.
 
 use std::sync::Arc;
 
 use mixdog_app_protocol::v2::thread::{
-    PendingUndoPhase, PendingUndoState, RewindTarget, ThreadRewindTargetsListResponse, ThreadUndoPreviewResponse, ThreadUndoResponse, UndoAbandonReason,
-    UndoAttentionReason, UndoChoiceReason, UndoFileReason, UndoFileState, UndoMode, UndoOutcome, UndoPromptOffer, UndoRefusal,
+    PendingUndoPhase, PendingUndoState, ThreadUndoPreviewResponse, ThreadUndoResponse, UndoAbandonReason, UndoAttentionReason, UndoChoiceReason,
+    UndoFileReason, UndoFileState, UndoMode, UndoOutcome, UndoPromptOffer, UndoRefusal,
 };
 use mixdog_app_server_client::{
     CallOptions, ClientError, ProtocolClient, ProtocolClientExt,
@@ -17,6 +17,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::Row;
+use crate::reading::{replies, turn_rows};
 use crate::settings::{Say, own};
 
 pub mod words;
@@ -42,6 +43,24 @@ pub fn point(row: &Row) -> Option<Point> {
         && matches!(details.source, None | Some(MessageSource::Import));
     let position = position.clone().filter(|_| began)?;
     Some(Point { position, inherited: meta.turn_id.is_none() })
+}
+
+/// Where a new task goes on from a conversation: what stands before it there comes along.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// Ahead of the message at this position, which comes back.
+    Before(String),
+    /// Where the turn of the reply at this position ends.
+    Through(String),
+}
+
+/// Where a new task goes on from the row at `at`: from a message of the person, or from the last reply of the turn that the row ends.
+pub fn cut(rows: &[Arc<Row>], at: usize) -> Option<Cut> {
+    if !matches!(rows[at].as_ref(), Row::TurnEnd { .. }) {
+        return point(&rows[at]).map(|point| Cut::Before(point.position));
+    }
+    let Row::AgentMessage { position, .. } = turn_rows(rows, at).rfind(|row| replies(row))? else { return None };
+    position.clone().map(Cut::Through)
 }
 
 /// Numbers the questions that are on their way to the core. A person can ask for a second one before the first is answered, and
@@ -87,20 +106,6 @@ pub enum Back {
 pub enum Went {
     Undone { operation: String, answer: Box<ThreadUndoResponse> },
     Rewound(Value),
-}
-
-/// Why no new task goes on from a message.
-#[derive(Debug)]
-pub enum NoBranch {
-    /// The conversation was compacted after it, and a new task is given only what the agent still has.
-    Compacted,
-    Call(ClientError),
-}
-
-impl From<ClientError> for NoBranch {
-    fn from(error: ClientError) -> Self {
-        NoBranch::Call(error)
-    }
 }
 
 /// A turn's files as `review/diff/get`, `thread/revertTurnChanges` and `thread/reapplyTurnChanges` answer them.
@@ -207,32 +212,22 @@ async fn undo(client: &Client, method: &str, params: Value, operation: String) -
     Ok(Went::Undone { operation, answer: Box::new(answer) })
 }
 
-/// A new task with the conversation up to the message, and the message itself. `thread/fork` takes a
-/// whole conversation, so the copy goes back to the message, and the conversation it is from stays as it is. A copy that
-/// cannot be finished is deleted.
-pub async fn branch_off(
-    client: Arc<Client>,
-    thread: String,
-    position: String,
-    start: impl Future<Output = Result<ThreadSummary, ClientError>>,
-    delete_failed: impl FnOnce(ClientError),
-) -> Result<(ThreadSummary, Value), NoBranch> {
-    let mine = targets(&client, &thread).await?;
-    let new = start.await?;
-    let branch = new.id.0.clone();
-    let done = async {
-        let copied = client.call_raw("thread/fork", json!({ "threadId": thread, "intoThreadId": branch }), CallOptions::default()).await?;
-        let same = twin(&mine, &targets(&client, &branch).await?, &position).ok_or(NoBranch::Compacted)?;
-        let prompt = rewind(&client, &branch, &same).await?;
-        Ok((serde_json::from_value(copied["thread"].clone()).unwrap_or(new), prompt))
+/// A new task with the conversation up to the cut, and the message that it was cut ahead of. The core makes it with all that the
+/// conversation runs on, and leaves that one as it is.
+pub async fn branch_off(client: Arc<Client>, thread: String, cut: Cut) -> Result<(ThreadSummary, Option<Value>), ClientError> {
+    let broken = |what: String| ClientError::ProtocolViolation(format!("thread/fork: {what}"));
+    let (params, asks_back) = match cut {
+        Cut::Before(position) => (json!({ "threadId": thread, "beforePosition": position }), true),
+        Cut::Through(position) => (json!({ "threadId": thread, "throughPosition": position }), false),
+    };
+    let mut answer = client.call_raw("thread/fork", params, CallOptions::default()).await?;
+    let prompt = Some(answer["restoredPrompt"].take()).filter(|prompt| asks_back && prompt.is_object());
+    // A core that does not know the cut has copied all of the conversation.
+    if asks_back && prompt.is_none() {
+        return Err(broken("the message did not come back".into()));
     }
-    .await;
-    if done.is_err()
-        && let Err(error) = client.call_raw("thread/delete", json!({ "threadId": branch }), CallOptions::default()).await
-    {
-        delete_failed(error);
-    }
-    done
+    let new = serde_json::from_value(answer["thread"].take()).map_err(|error| broken(error.to_string()))?;
+    Ok((new, prompt))
 }
 
 /// Takes back what the turn did to files, or does it `again`. Another device may have done so since the files were read:
@@ -260,27 +255,6 @@ pub async fn change_turn(client: Arc<Client>, thread: String, checkpoint: String
 /// `thread/rewind`: the conversation ends before the message, which comes back with what was attached to it.
 async fn rewind(client: &Client, thread: &str, position: &str) -> Result<Value, ClientError> {
     client.call_raw("thread/rewind", json!({ "threadId": thread, "itemId": position }), CallOptions::default()).await
-}
-
-/// Every message that the thread can go back to, the newest first.
-async fn targets(client: &Client, thread: &str) -> Result<Vec<RewindTarget>, ClientError> {
-    let (mut all, mut params) = (Vec::new(), json!({ "threadId": thread, "limit": 200 }));
-    loop {
-        let page: ThreadRewindTargetsListResponse = client.call_typed("thread/rewindTargets/list", &params, CallOptions::default()).await?;
-        all.extend(page.data);
-        match page.next_cursor {
-            Some(cursor) if params["cursor"] != json!(cursor) => params["cursor"] = json!(cursor),
-            _ => return Ok(all),
-        }
-    }
-}
-
-/// The position in a copy of the message at `position`: a copy gives its messages positions of its own. They are matched from the
-/// newest, for the copy begins where the conversation was last compacted, and every later one has to be the same.
-fn twin(mine: &[RewindTarget], copied: &[RewindTarget], position: &str) -> Option<String> {
-    let at = mine.iter().position(|target| target.position == position)?;
-    let same = copied.len() > at && mine[..=at].iter().zip(copied).all(|(one, other)| one.text == other.text);
-    same.then(|| copied[at].position.clone())
 }
 
 /// The prompt that an undo hands back.
@@ -406,14 +380,14 @@ pub fn cancel_refused(error: &ClientError) -> Told {
     Told::because(line, None)
 }
 
-pub fn branch_refused(why: &NoBranch) -> Told {
-    match why {
-        NoBranch::Compacted => {
-            let line = THE_CONVERSATION_WAS_COMPACTED_AFTER_THIS_MESSAGE;
-            Told::because(line, None)
-        }
-        NoBranch::Call(error) => refused(COULDNT_CONTINUE_IN_A_NEW_TASK, error),
-    }
+/// Why no new task goes on from there.
+pub fn branch_refused(error: &ClientError) -> Told {
+    refused(COULDNT_CONTINUE_IN_A_NEW_TASK, error)
+}
+
+/// The same where the row is one that nothing goes on from.
+pub fn no_cut() -> Told {
+    Told::because(COULDNT_CONTINUE_IN_A_NEW_TASK, None)
 }
 
 /// A file's reason as a few words beside its name.
@@ -786,16 +760,35 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_is_cut_at_the_same_message_and_not_at_another() {
-        let list = |name: &str, texts: &[&str]| -> Vec<RewindTarget> {
-            texts.iter().enumerate().map(|(at, text)| RewindTarget { position: format!("{name}{at}"), text: (*text).into() }).collect()
+    fn a_new_task_goes_on_from_a_message_or_from_the_last_reply_of_a_turn() {
+        let row = |value: Value| Arc::new(Row::read(&value).unwrap());
+        let meta = |turn: &str, position: Option<&str>| json!({ "turnId": turn, "ext": { "historyPosition": position } });
+        let ask = |turn: &str, position: &str| {
+            row(json!({ "type": "userMessage", "id": position, "content": [], "displayText": "go", "countsForPromptHistory": true,
+                "meta": meta(turn, Some(position)) }))
         };
-        let mine = list("m", &["go on", "go on", "first"]);
-        assert_eq!(twin(&mine, &list("c", &["go on", "go on", "first"]), "m1").as_deref(), Some("c1"), "the same words twice");
-        assert_eq!(twin(&mine, &list("c", &["go on", "go on"]), "m1").as_deref(), Some("c1"), "what was compacted away is older");
-        assert_eq!(twin(&mine, &list("c", &["go on", "go on"]), "m2"), None);
-        assert_eq!(twin(&mine, &list("c", &["another", "go on", "first"]), "m1"), None, "somebody went on with it meanwhile");
-        assert_eq!(twin(&mine, &mine, "gone"), None);
+        let say =
+            |turn: &str, text: &str, position: Option<&str>| row(json!({ "type": "agentMessage", "id": text, "text": text, "meta": meta(turn, position) }));
+        let end = |turn: &str| row(json!({ "type": "turnEnd", "id": turn, "status": "done", "elapsedMs": 1, "meta": meta(turn, Some("end")) }));
+        let through = |position: &str| Some(Cut::Through(position.into()));
+
+        let rows = [
+            ask("a", "p1"),
+            say("a", "first", Some("r1")),
+            say("a", "last", Some("r2")),
+            say("a", " ", Some("blank")),
+            end("a"),
+            say("lost", "cut off", Some("r3")),
+            say("b", "of its own", Some("r4")),
+            end("b"),
+        ];
+        assert_eq!(cut(&rows, 0), Some(Cut::Before("p1".into())));
+        assert_eq!(cut(&rows, 2), None, "a turn is gone on from at its end");
+        assert_eq!(cut(&rows, 4), through("r2"), "the last one that says something");
+        assert_eq!(cut(&rows, 7), through("r4"));
+        assert_eq!(cut(&[rows[4].clone(), rows[5].clone(), end("b")], 2), None, "what a turn before it left is not its reply");
+        assert_eq!(cut(&[say("a", "saved", Some("r1")), say("a", "unsaved", None), end("a")], 2), None);
+        assert_eq!(cut(&[ask("a", "p1"), end("a")], 1), None, "nothing was replied");
     }
 
     #[test]

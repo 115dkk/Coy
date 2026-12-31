@@ -919,7 +919,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">Cuộc trò chuyện đã thay đổi trong lúc này. Hãy xem lại những nội dung sẽ bị xóa.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Cuộc trò chuyện quá dài đối với mô hình này.</string>
     <string name="core_the_conversation_was_already_cut">cuộc trò chuyện đã bị cắt</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">Cuộc trò chuyện đã được nén sau tin nhắn này nên bạn không thể tiếp tục từ đây trong tác vụ mới.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Ổ đĩa đã đầy hoặc bạn đã dùng hết hạn mức. Hãy giải phóng dung lượng rồi thử lại.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s cho sự kiện %1$s: hook không thể hỏi mô hình khi xảy ra sự kiện này.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s cho sự kiện %1$s: không thể hỏi mô hình vì không có mô hình nào khả dụng.</string>

@@ -111,54 +111,78 @@ async fn an_undo_waits_until_the_person_retries_it_or_gives_it_up() {
     }
 }
 
+/// A turn that has replied twice, a reply that is not saved, and the end of each.
+async fn at_reply() -> (Arc<MockNetwork>, Arc<Connection>, App, Core) {
+    let (net, phone, mut app, core) = at_message().await;
+    let meta = |turn: &str, position: Option<&str>| json!({"turnId":turn, "ext":{"historyPosition":position}});
+    let reply = |id: &str, turn: &str, position: Option<&str>| json!({"id":id, "type":"agentMessage", "text":id, "meta":meta(turn, position)});
+    let end = |turn: &str| json!({"id":format!("end-{turn}"), "type":"turnEnd", "status":"done", "elapsedMs":1, "meta":meta(turn, None)});
+    let items = [
+        json!({
+            "id":"mine", "type":"userMessage", "content":[], "displayText":"Go", "countsForPromptHistory":true, "meta":meta("t", Some("p-mine"))
+        }),
+        reply("first", "t", Some("p-first")),
+        reply("last", "t", Some("p-last")),
+        end("t"),
+        reply("unsaved", "u", None),
+        end("u"),
+    ];
+    core.tell("a", 3, "thread/snapshot", json!({"thread":summary("a", 3, json!({})), "items":items}));
+    app.until("the replies", |a| a.rows.len() == 6).await;
+    (net, phone, app, core)
+}
+
 #[tokio::test]
-async fn only_a_copy_that_reaches_the_message_survives() {
+async fn a_new_conversation_goes_on_from_a_message_that_comes_back_or_from_the_last_reply_of_a_turn() {
     use coy_phone_core::Branch;
-    let (_net, phone, mut app, mut core) = at_message().await;
-    for (message, id) in [("old", "too-early"), ("mine", "failed"), ("mine", "kept")] {
+    let (_net, phone, mut app, mut core) = at_reply().await;
+    for (row, asked, id) in
+        [("mine", json!({"threadId":"a", "beforePosition":"p-mine"}), "ahead"), ("end-t", json!({"threadId":"a", "throughPosition":"p-last"}), "after")]
+    {
         let branching = tokio::spawn({
             let phone = phone.clone();
-            async move { phone.branch_off("a", message).await }
+            async move { phone.branch_off("a", row).await }
         });
-        let targets = core.asked("thread/rewindTargets/list").await;
-        assert_eq!(targets["params"]["threadId"], "a");
-        core.answer(&targets, json!({"data":[{"position":"p-mine", "text":"again"}], "nextCursor":"older"}));
-        let page = core.asked("thread/rewindTargets/list").await;
-        assert_eq!(page["params"]["cursor"], "older");
-        core.answer(&page, json!({"data":[{"position":"p-old", "text":"first"}]}));
-        let home = core.asked("agent/getLeadHomeRoute").await;
-        core.answer(&home, json!({"provider":"p", "model":"m"}));
-        let start = core.asked("thread/start").await;
-        assert!(start["params"]["initialInput"].is_null());
-        assert_eq!(start["params"]["draft"]["route"]["model"], "m");
-        core.answer(&start, json!({"thread":summary(id, 3, json!({}))}));
         let fork = core.asked("thread/fork").await;
-        assert_eq!(fork["params"]["threadId"], "a");
-        assert_eq!(fork["params"]["intoThreadId"], id);
-        if id == "failed" {
+        let mut params = fork["params"].clone();
+        params.as_object_mut().unwrap().remove("opId");
+        assert_eq!(params, asked, "the computer gives it all that the conversation runs on");
+        let mut answer = json!({"thread":summary(id, 4, json!({"title":id})), "messages":2});
+        if row == "mine" {
+            answer["restoredPrompt"] = json!({"text":"Go"});
+        }
+        core.answer(&fork, answer);
+        let Branch::Opened { session, prompt } = branching.await.unwrap().unwrap() else { panic!() };
+        assert_eq!((session.id.as_str(), prompt.map(|prompt| prompt.text)), (id, (row == "mine").then(|| "Go".to_owned())));
+        app.until("the new one in the list", |a| a.sessions.iter().any(|name| name == id)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_new_conversation_that_is_not_made_as_asked_says_so() {
+    use coy_phone_core::Branch;
+    let (_net, phone, app, mut core) = at_reply().await;
+    for refused in [true, false] {
+        let branching = tokio::spawn({
+            let phone = phone.clone();
+            async move { phone.branch_off("a", "mine").await }
+        });
+        let fork = core.asked("thread/fork").await;
+        if refused {
             core.refuse(&fork, json!({"reason":"domainError", "domain":"session", "message":"copy failed"}));
         } else {
-            core.answer(&fork, json!({"thread":summary(id, 4, json!({"title":"Copied"}))}));
-            let copied = core.asked("thread/rewindTargets/list").await;
-            assert_eq!(copied["params"]["threadId"], id);
-            core.answer(&copied, json!({"data":[{"position":"other", "text":"again"}]}));
+            // As a computer that is too old for this answers, which copies the whole conversation.
+            core.answer(&fork, json!({"thread":summary("whole", 4, json!({"title":"Whole"})), "messages":4}));
         }
-        if id == "kept" {
-            let rewind = core.asked("thread/rewind").await;
-            assert_eq!(rewind["params"]["threadId"], id);
-            assert_eq!(rewind["params"]["itemId"], "other");
-            core.answer(&rewind, json!({"text":"again"}));
-            let Branch::Opened { session, prompt } = branching.await.unwrap().unwrap() else { panic!() };
-            assert_eq!((session.id.as_str(), prompt.text.as_str()), ("kept", "again"));
-            app.until("only the completed copy", |a| a.sessions == ["Copied", "a"]).await;
-        } else {
-            let delete = core.asked("thread/delete").await;
-            assert_eq!(delete["params"]["threadId"], id);
-            core.answer(&delete, json!({}));
-            let Branch::Refused(told) = branching.await.unwrap().unwrap() else { panic!() };
-            assert_eq!(told.line.text.contains("compacted"), message == "old");
-        }
+        let Branch::Refused(told) = branching.await.unwrap().unwrap() else { panic!() };
+        assert_eq!(told.line.text, "Couldn’t continue in a new task");
+        assert!(!told.about.is_empty(), "and why");
     }
+    for row in ["first", "end-u", "gone"] {
+        let Branch::Refused(told) = phone.branch_off("a", row).await.unwrap() else { panic!("{row}") };
+        assert_eq!(told.line.text, "Couldn’t continue in a new task", "{row}");
+    }
+    assert_eq!(app.sessions, ["a"], "nothing of it is shown");
 }
 
 #[tokio::test]
