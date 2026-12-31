@@ -1,22 +1,26 @@
 #!/usr/bin/env node
-// Builds the shell that Coy brings along on Windows, from Linux: bash (unabashed), jq, awk (GoAWK) and the everyday tools (WinuxCmd).
+// Builds the shell that Coy brings along on Windows, from Linux: bash (unabashed), jq, awk (GoAWK), perl, the archives and iconv
+// (native/coy-shell/unixtools), and the everyday tools (WinuxCmd).
 //
-//   node scripts/shell/tools.mjs --out <folder>
+//   node scripts/shell/tools.mjs --out <folder> [--perl-source <file.tar.gz>]
 //
-// It needs git, curl, unzip, make, Go and MinGW-w64 with POSIX threads. Every source is held to a commit or a hash.
+// It needs git, curl, unzip, make, a C compiler, Python, Go and MinGW-w64 with POSIX threads. Every source is held to a commit or a hash.
 //
-// The folder is the root that the shell sees as `/`: `usr/bin` with the programs, and `etc/fstab`, which makes `/tmp` the person's own
-// temporary folder. One program answers to 176 names, and the shell to two. An archive cannot hold links, so `shell.json` names them for
-// whoever unpacks it, and has an id that changes with the contents.
+// The folder is the root that the shell sees as `/`: `usr/bin` with the programs, `usr/lib` with perl's modules, and `etc/fstab`, which
+// makes `/tmp` the person's own temporary folder. One program answers to 176 names, another to nine, and the shell to two. An archive cannot
+// hold links, so `shell.json` names them for whoever unpacks it, and has an id that changes with the contents.
 //
-// Three of them are changed (native/coy-shell/patches), and a change that no longer fits stops the build. awk and jq write CRLF on Windows
-// unless a script asks them not to, and no script that was written for Bash does: `[ "$(jq -r .tool_name)" = Bash ]` would then compare
-// "Bash\r". And bash gives each program the arguments that are right for it (docs/adr/0054): awk and jq take theirs as they are typed, and
-// so find /tmp and /c/x by themselves.
+// Four of them are changed (native/coy-shell/patches, native/coy-shell/perl), and a change that no longer fits stops the build. awk, jq and
+// perl write CRLF on Windows unless a script asks them not to, and no script that was written for Bash does:
+// `[ "$(jq -r .tool_name)" = Bash ]` would then compare "Bash\r". And bash gives each program the arguments that are right for it
+// (docs/adr/0054): its own tools take theirs as they are typed, and so find /tmp and /c/x by themselves.
+//
+// Whoever passes on a changed perl passes on its source too. `--perl-source` puts together what goes with a release for that.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -26,7 +30,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -39,6 +43,11 @@ export const SOURCES = {
   jq: {
     url: 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz',
     sha256: '71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af',
+  },
+  // The Artistic License, with what licenses/perl names
+  perl: {
+    url: 'https://www.cpan.org/src/5.0/perl-5.42.2.tar.xz',
+    sha256: '0a585eeb9e363c0f80482ddb3571625250c2c86aeb408853e8ea50805cfb14bb',
   },
   // MIT, with bzip2, libmagic, tre (each under a BSD licence) and xz (0BSD)
   winuxcmd: {
@@ -61,14 +70,18 @@ watch wc whereis which who whoami xargs xxd yes
   .trim()
   .split(/\s+/);
 
+// What native/coy-shell/unixtools answers to. WinuxCmd has none of them.
+export const ARCHIVES = ['bunzip2', 'bzcat', 'bzip2', 'gunzip', 'gzip', 'iconv', 'unzip', 'zcat', 'zip'];
+
 // A file of its own ends what holds without one: that /c is the drive C. So it says that too, as the one of Git for Windows does.
 export const FSTAB = `none / cygdrive binary,posix=0,noacl,user 0 0
 none /tmp usertemp binary,posix=0,noacl 0 0
 `;
 
-const PATCHES = fileURLToPath(new URL('../../native/coy-shell/patches/', import.meta.url));
+const OURS = fileURLToPath(new URL('../../native/coy-shell/', import.meta.url));
+const PATCHES = join(OURS, 'patches');
 
-function build(out) {
+function build(out, perlSource) {
   const work = mkdtempSync(join(tmpdir(), 'coy-shell-'));
   const run = (cwd, command, args, env = {}) =>
     execFileSync(command, args, { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
@@ -113,15 +126,24 @@ function build(out) {
     run(shell, cc.replace('gcc', 'g++'), [...flags, '-o', join(bin, 'bash.exe'), 'main_win32.cpp'], built);
     licence('unabashed', join(shell, 'UNLICENSE'));
 
+    const go = (dir, program, env = {}) =>
+      run(dir, 'go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', join(bin, `${program}.exe`), '.'], {
+        CGO_ENABLED: '0',
+        GOARCH: 'amd64',
+        GOOS: 'windows',
+        ...env,
+      });
     const awk = checkout('goawk');
     patch('goawk', awk);
-    run(awk, 'go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', join(bin, 'awk.exe'), '.'], {
-      CGO_ENABLED: '0',
-      GOARCH: 'amd64',
-      GOFLAGS: '-mod=mod',
-      GOOS: 'windows',
-    });
+    go(awk, 'awk', { GOFLAGS: '-mod=mod' });
     licence('goawk', join(awk, 'LICENSE.txt'));
+
+    const unixtools = join(OURS, 'unixtools');
+    // Without the commit, which Go would put in and with which every commit of Coy would be another program.
+    go(unixtools, 'unixtools', { GOFLAGS: '-buildvcs=false' });
+    // Go's own library and golang.org/x/text have the same licence.
+    const text = execFileSync('go', ['list', '-m', '-f', '{{.Dir}}', 'golang.org/x/text'], { cwd: unixtools });
+    licence('go', join(text.toString().trim(), 'LICENSE'));
 
     run(work, 'tar', ['xzf', fetched('jq'), '--no-same-owner']);
     const jq = join(work, 'jq-1.8.2');
@@ -143,18 +165,47 @@ function build(out) {
       licence(`winuxcmd-${basename(file, '.txt')}`, join(tools, 'licenses', file));
     }
 
+    const archive = fetched('perl');
+    run(work, join(OURS, 'perl/build.sh'), [archive, out]);
+    if (perlSource) packPerlSource(archive, perlSource);
+    // What MinGW puts into bash, jq and perl. Its packages bring the text along.
+    licence('mingw-w64', '/usr/share/doc/mingw-w64-common/copyright');
+    licence('mingw-w64-gcc', '/usr/share/doc/gcc-mingw-w64-x86-64-posix/copyright');
+
     writeFileSync(join(out, 'etc/fstab'), FSTAB);
-    const links = { bash: ['sh'], winuxcmd: NAMES };
-    const hash = createHash('sha256').update(FSTAB).update(JSON.stringify(links));
-    for (const name of ['awk', 'bash', 'jq', 'winuxcmd']) hash.update(readFileSync(join(bin, `${name}.exe`)));
+    const links = { bash: ['sh'], unixtools: ARCHIVES, winuxcmd: NAMES };
+    // The core keeps a copy for as long as the id stays, so whatever changes in the folder has to change it.
+    const hash = createHash('sha256').update(JSON.stringify(links));
+    for (const file of filesBelow(out)) hash.update(`\n${file}\n`).update(readFileSync(join(out, file)));
     writeFileSync(join(out, 'shell.json'), `${JSON.stringify({ id: hash.digest('hex').slice(0, 12), links })}\n`);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
 }
 
+// The archive as Perl publishes it, and the folder with Coy's changes and the build. The same contents make the same file.
+function packPerlSource(archive, file) {
+  const name = basename(file, '.tar.gz');
+  const folder = mkdtempSync(join(tmpdir(), 'coy-perl-'));
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    cpSync(join(OURS, 'perl'), join(folder, name), { recursive: true });
+    copyFileSync(archive, join(folder, name, basename(SOURCES.perl.url)));
+    const same = ['--sort=name', '--owner=0', '--group=0', '--numeric-owner', '--mtime=@0', '--mode=u+rwX,go+rX,go-w'];
+    execFileSync('tar', [...same, '--use-compress-program=gzip -n', '-cf', file, name], { cwd: folder });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+const filesBelow = (folder) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)))
+    .sort();
+
 if (process.argv[1] && existsSync(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { out: { type: 'string' } } });
+  const { values } = parseArgs({ options: { out: { type: 'string' }, 'perl-source': { type: 'string' } } });
   if (!values.out) throw new Error('--out <folder> is missing');
-  build(resolve(values.out));
+  build(resolve(values.out), values['perl-source'] && resolve(values['perl-source']));
 }

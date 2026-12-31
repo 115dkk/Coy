@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments)
+status: accepted (2026-12-28), amended 2026-12-29 (agents' commands), 2026-12-31 (arguments, perl and archives)
 ---
 
 # Coy brings its own shell on Windows
@@ -8,8 +8,8 @@ Hooks are written for bash. Those of nearly every plugin for Claude Code are: th
 
 ## Decisions
 
-1. **The shell comes with Coy.** `core/native-tools/shell` holds four programs that need nothing else: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools (one program with 176 names), [jq](https://github.com/jqlang/jq) and [GoAWK](https://github.com/benhoyt/goawk). Together they take 15 MB. All are under licences that let them go into a release (Unlicense and MIT).
-2. **It is laid out once where the person's data is.** An archive cannot hold hard links, and an installation may lie where the person cannot write. The core copies the folder to `shell/<id>` in its data folder and makes the names there. The id changes with the contents, so an update that brings the same shell does nothing.
+1. **The shell comes with Coy.** `core/native-tools/shell` holds programs that need nothing else: [unabashed](https://github.com/skeeto/unabashed) as `bash`, [WinuxCmd](https://github.com/unixwin/WinuxCmd) for the everyday tools (one program with 176 names), [jq](https://github.com/jqlang/jq) and [GoAWK](https://github.com/benhoyt/goawk). Together they take 15 MB, and since 2026-12-31 perl and the archives 21 MB more. All are under licences that let them go into a release.
+2. **It is laid out once where the person's data is.** An archive cannot hold hard links, and an installation may lie where the person cannot write. The core copies the folder to `shell/<id>` in its data folder and makes the names there. The id changes with the contents, every module of perl among them, so an update that brings the same shell does nothing.
 3. **Coy never looks for another bash.** Not for Git's, and never for `bash.exe` by its bare name, which on many computers is the launcher of WSL and does not find a Windows path. Which hooks go to bash and which to PowerShell stays as ADR 0039 has it.
 4. **Lines end with LF.** awk and jq write CRLF on Windows by themselves. No script that was written for bash expects it, and `[ "$(jq -r .tool_name)" = Bash ]` would be false for ever. Both are changed (`native/coy-shell/patches`) and built from their sources, held to a commit or a hash (`scripts/shell/tools.mjs`). Two builds give the same files.
 5. **A suite chooses, not a feeling.** All candidates are young. Some 70 cases run on a real Windows beside Git Bash (`scripts/shell`), and each new version of a program has to pass them. A release starts the packed core and has it run a hook for bash.
@@ -38,6 +38,16 @@ The owner asked for the two known limits to go: `/api/v1` became a path, and too
 
 The rules are built in only with `-DCOYARGS=1`, so that unabashed's own tests still say what they said. The cases of the suite run in a real Bash on Linux, in Coy's on Windows and in Git Bash beside it.
 
+## Tools that only Git Bash had (2026-12-31)
+
+A list of what Git Bash has and this shell had not came down to four things that scripts and models use: perl, gzip with its relatives, zip and unzip, and `iconv`. openssl is left for later.
+
+1. **perl is perl.** Models reach for `perl -0pi -e` when an edit spans several lines, and no lookalike would take what they write. It is Perl 5.42.2, built from its source with MinGW (`native/coy-shell/perl`) as one program, with the 220 modules that scripts use most and without their documentation, 17 MB in all. The usual builds for Windows bring a compiler along, write CRLF and give commands to `cmd`.
+2. **It is changed so that it fits this shell.** It writes LF, takes names and text as UTF-8, finds `/tmp`, `/c/x` and `/usr/bin` itself, and gives a command that is one string to Coy's bash.
+3. **Its source goes with each release.** Perl is under the GPL or the Artistic License, and Coy takes the latter. Whoever passes on a changed perl under it says so in each changed file, makes the changes public and passes on the source with them (its clauses 3a and 4b). So the changes are here and marked, `licenses/perl` in the shell says what this is, and `coy-perl-source.tar.gz` stands beside the archives on the release page. Perl stays a program and a folder of its own: nothing of Coy is linked with it.
+4. **The archives and iconv are one small program in Go** (`native/coy-shell/unixtools`), 3.4 MB under nine names. Go's own library reads and writes these formats, and golang.org/x/text knows the encodings, the Korean ones among them. The usual ones are under the GPL (gzip) or would each need a port. `unzip` writes nothing outside of the folder that it was given, whatever the names in an archive say.
+5. **`tar` is that of Windows,** which has one since 2018.
+
 ## Considered
 
 - **niubash** (MIT, with the same tools): one case fewer, a report about 32 GB of memory that is still open, and it brings gawk and Git under the GPL, which would have to be taken out.
@@ -47,7 +57,7 @@ The rules are built in only with `-DCOYARGS=1`, so that unabashed's own tests st
 
 ## Consequences
 
-What `which bash` prints, `/usr/bin/bash`, means nothing to a program of Windows and is not converted: `cygpath -w` gives the path that it can open. In a hook `tool` does not find `tool.cmd`. A hook that relies on a program which only Git Bash has, `perl` for one, does not find it here.
+What `which bash` prints, `/usr/bin/bash`, means nothing to a program of Windows and is not converted: `cygpath -w` gives the path that it can open. In a hook `tool` does not find `tool.cmd`. A hook that relies on a program which only Git Bash has, `openssl` for one, does not find it here.
 
 unabashed is two months old, and most of its commits were written with an AI. The suite is what we go by. Should it fail us, only the program behind `bash.exe` has to be another one.
 

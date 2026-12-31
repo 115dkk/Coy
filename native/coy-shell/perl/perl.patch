@@ -1,0 +1,794 @@
+--- a/perl.h
++++ b/perl.h
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Use LF by default on Windows. */
+ /*    perl.h
+  *
+  *    Copyright (C) 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001
+@@ -8226,7 +8227,8 @@
+ #if O_TEXT != O_BINARY
+     /* If you have different O_TEXT and O_BINARY and you are a CRLF shop,
+      * that is, you are somehow DOSish. */
+-#   if defined(__HAIKU__) || defined(__VOS__) || defined(__CYGWIN__)
++    /* Coy uses LF even with the Windows CRT. */
++#   if defined(__HAIKU__) || defined(__VOS__) || defined(__CYGWIN__) || defined(WIN32)
+     /* Haiku has O_TEXT != O_BINARY but O_TEXT and O_BINARY have no effect;
+      * Haiku is always UNIXoid (LF), not DOSish (CRLF). */
+     /* VOS has O_TEXT != O_BINARY, and they have effect,
+--- a/win32/runperl.c
++++ b/win32/runperl.c
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Keep inherited descriptors binary. */
+ #ifdef _MSC_VER
+ #include <crtdbg.h>
+ #endif
+@@ -36,6 +37,10 @@
+     _CrtSetBreakAlloc(-1L);
+ #endif
+ 
++    /* Keep the CRT from translating bytes even on inherited standard handles. */
++    _fmode = O_BINARY;
++    for (int fd = 0; fd <= 2; ++fd)
++        _setmode(fd, O_BINARY);
+     return RunPerl(argc, argv, env);
+ }
+ 
+--- a/win32/win32sck.c
++++ b/win32/win32sck.c
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Match the case of the header on Linux. */
+ /* win32sck.c
+  *
+  * (c) 1995 Microsoft Corporation. All rights reserved. 
+@@ -22,7 +23,8 @@
+ #include "EXTERN.h"
+ #include "perl.h"
+ 
+-#include "Win32iop.h"
++/* Use the real spelling on a case-sensitive build host. */
++#include "win32iop.h"
+ #include <sys/socket.h>
+ #include <fcntl.h>
+ #include <sys/stat.h>
+--- a/win32/vdir.h
++++ b/win32/vdir.h
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Resolve the paths of Coy bash. */
+ /* vdir.h
+  *
+  * (c) 1999 Microsoft Corporation. All rights reserved. 
+@@ -407,23 +408,58 @@
+      */
+     int driveIndex;
+     char szBuffer[(MAX_PATH+1)*2];
+-    char szlBuf[MAX_PATH+1];
++    /* Resolve shell roots before VDir applies the current drive or directory. */
++    char mapped[MAX_PATH+1];
++    if (pInName[0] == '/' && pInName[1] != '/' &&
++        GetEnvironmentVariableW(L"WINUXSH_ROOT", NULL, 0) > 1) {
++        const char *suffix = pInName;
++        const WCHAR *var = L"WINUXSH_ROOT";
++        DWORD n;
++        if (strcmp(pInName, "/dev/null") == 0)
++            return (char *)"NUL";
++        if ((pInName[1] | 32) >= 'a' && (pInName[1] | 32) <= 'z' &&
++            (!pInName[2] || pInName[2] == '/')) {
++            mapped[0] = pInName[1] & ~32;
++            mapped[1] = ':';
++            n = 2;
++            suffix = pInName[2] ? pInName + 2 : "/";
++        } else {
++            if (strncmp(pInName, "/tmp", 4) == 0 &&
++                (!pInName[4] || pInName[4] == '/')) {
++                var = L"TEMP";
++                suffix += 4;
++            }
++            /* Count encoded bytes rather than UTF-16 units in a Korean shell root. */
++            WCHAR value[MAX_PATH+1];
++            DWORD len = GetEnvironmentVariableW(var, value, MAX_PATH+1);
++            n = len && len <= MAX_PATH ? WideCharToMultiByte(CP_ACP, 0, value, len,
++                                                               mapped, MAX_PATH, NULL, NULL) : 0;
++        }
++        if (!n || n > MAX_PATH || strlen(suffix) > MAX_PATH - n) {
++            errno = ENAMETOOLONG;
++            szLocalBufferA[0] = 0;
++            return szLocalBufferA;
++        }
++        if (!*suffix && n > 3 && IsPathSep(mapped[n-1]))
++            --n;
++        strcpy(mapped + n, suffix);
++        /* Never hand the caller a pointer into the temporary mapped name. */
++        DWORD full = GetFullPathNameA(mapped, sizeof(szLocalBufferA), szLocalBufferA, NULL);
++        if (!full || full >= sizeof(szLocalBufferA))
++            szLocalBufferA[0] = 0;
++        return szLocalBufferA;
++    }
+     int length = strlen(pInName);
+ 
+     if (!length)
+         return (char*)pInName;
+ 
++    /* Refuse an overlong name instead of returning or opening a truncated stack copy. */
+     if (length > MAX_PATH) {
+-        strncpy(szlBuf, pInName, MAX_PATH);
+-        if (IsPathSep(pInName[0]) && !IsPathSep(pInName[1])) {   
+-            /* absolute path - reduce length by 2 for drive specifier */
+-            szlBuf[MAX_PATH-2] = '\0';
+-        }
+-        else
+-            szlBuf[MAX_PATH] = '\0';
+-        pInName = szlBuf;
+-    }
+-    /* strlen(pInName) is now <= MAX_PATH */
++        errno = ENAMETOOLONG;
++        szLocalBufferA[0] = 0;
++        return szLocalBufferA;
++    }
+ 
+     if (length > 1 && pInName[1] == ':') {
+         /* has drive letter */
+@@ -639,23 +675,26 @@
+      */
+     int driveIndex;
+     WCHAR szBuffer[(MAX_PATH+1)*2];
+-    WCHAR szlBuf[MAX_PATH+1];
++    /* Directory searches and hard links enter through the wide interface. */
++    if (pInName[0] == '/' && pInName[1] != '/' &&
++        GetEnvironmentVariableW(L"WINUXSH_ROOT", NULL, 0) > 1) {
++        char path[MAX_PATH+1];
++        if (!WideCharToMultiByte(CP_ACP, 0, pInName, -1, path, sizeof(path), NULL, NULL) ||
++            !MultiByteToWideChar(CP_ACP, 0, MapPathA(path), -1, szLocalBufferW, MAX_PATH+1))
++            szLocalBufferW[0] = 0;
++        return szLocalBufferW;
++    }
+     int length = wcslen(pInName);
+ 
+     if (!length)
+         return (WCHAR*)pInName;
+ 
++    /* Refuse an overlong name instead of returning or opening a truncated stack copy. */
+     if (length > MAX_PATH) {
+-        wcsncpy(szlBuf, pInName, MAX_PATH);
+-        if (IsPathSep(pInName[0]) && !IsPathSep(pInName[1])) {   
+-            /* absolute path - reduce length by 2 for drive specifier */
+-            szlBuf[MAX_PATH-2] = '\0';
+-        }
+-        else
+-            szlBuf[MAX_PATH] = '\0';
+-        pInName = szlBuf;
+-    }
+-    /* strlen(pInName) is now <= MAX_PATH */
++        errno = ENAMETOOLONG;
++        szLocalBufferW[0] = 0;
++        return szLocalBufferW;
++    }
+ 
+     if (length > 1 && pInName[1] == ':') {
+         /* has drive letter */
+--- a/win32/win32.c
++++ b/win32/win32.c
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Use Coy bash, mapped paths and UTF-8 conversions. */
+ /* WIN32.C
+  *
+  * (c) 1995 Microsoft Corporation. All rights reserved.
+@@ -32,6 +33,15 @@
+ #  define WC_NO_BEST_FIT_CHARS 0x00000400
+ #endif
+ 
++/* UTF-8 accepts neither best-fit flags nor a default-character pointer. */
++static int
++coy_to_acp(LPCWSTR src, int n, LPSTR dst, int size, LPCSTR fallback, LPBOOL used)
++{
++    if (GetACP() == CP_UTF8)
++        return WideCharToMultiByte(CP_UTF8, 0, src, n, dst, size, NULL, NULL);
++    return WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, src, n, dst, size, fallback, used);
++}
++
+ #include <winnt.h>
+ #include <commctrl.h>
+ #include <tlhelp32.h>
+@@ -115,13 +125,13 @@
+                         WIN32_NO_REGISTRY_M_(const char *xlib)
+                         const char *libname, STRLEN *const len);
+ 
+-static BOOL	has_shell_metachars(const char *ptr);
+ static long	tokenize(const char *str, char **dest, char ***destv);
+ static int	get_shell(void);
+ static char*	find_next_space(const char *s);
+ static int	do_spawn2(pTHX_ const char *cmd, int exectype);
+ static int	do_spawn2_handles(pTHX_ const char *cmd, int exectype,
+                         const int *handles);
++static int coy_spawn(int, const char *, const char *const *, const int *, const char *);
+ static int	do_spawnvp_handles(int mode, const char *cmdname,
+                         const char * const *argv, const int *handles);
+ static PerlIO * do_popen(const char *mode, const char *command, IV narg,
+@@ -472,47 +482,6 @@
+ win32_get_vendorlib(const char *pl, STRLEN *const len)
+ {
+     return win32_get_xlib(pl, WIN32_NO_REGISTRY_M_("vendorlib") PERL_VENDORLIB_NAME, len);
+-}
+-
+-static BOOL
+-has_shell_metachars(const char *ptr)
+-{
+-    int inquote = 0;
+-    char quote = '\0';
+-
+-    /*
+-     * Scan string looking for redirection (< or >) or pipe
+-     * characters (|) that are not in a quoted string.
+-     * Shell variable interpolation (%VAR%) can also happen inside strings.
+-     */
+-    while (*ptr) {
+-        switch(*ptr) {
+-        case '%':
+-            return TRUE;
+-        case '\'':
+-        case '\"':
+-            if (inquote) {
+-                if (quote == *ptr) {
+-                    inquote = 0;
+-                    quote = '\0';
+-                }
+-            }
+-            else {
+-                quote = *ptr;
+-                inquote++;
+-            }
+-            break;
+-        case '>':
+-        case '<':
+-        case '|':
+-            if (!inquote)
+-                return TRUE;
+-        default:
+-            break;
+-        }
+-        ++ptr;
+-    }
+-    return FALSE;
+ }
+ 
+ #if !defined(PERL_IMPLICIT_SYS)
+@@ -684,6 +653,10 @@
+     if (sp <= mark)
+         return -1;
+ 
++    /* IPC::Open3 uses the numeric asynchronous form of system for one command. */
++    if (!really && sp - mark == 2 && SvNIOKp(mark[1]) && !SvPOKp(mark[1]) && SvIV(mark[1]) == P_NOWAIT)
++        return do_spawn2(aTHX_ SvPV_nolen(mark[2]), EXECF_SPAWN_NOWAIT);
++
+     if (get_shell() < 0)
+         return -1;
+ 
+@@ -768,76 +741,20 @@
+ static int
+ do_spawn2_handles(pTHX_ const char *cmd, int exectype, const int *handles)
+ {
+-    char **a;
+-    char *s;
+-    char **argv;
+-    int status = -1;
+-    BOOL needToTry = TRUE;
+-    char *cmd2;
+-
+-    /* Save an extra exec if possible. See if there are shell
+-     * metacharacters in it */
+-    if (!has_shell_metachars(cmd)) {
+-        Newx(argv, strlen(cmd) / 2 + 2, char*);
+-        Newx(cmd2, strlen(cmd) + 1, char);
+-        strcpy(cmd2, cmd);
+-        a = argv;
+-        for (s = cmd2; *s;) {
+-            while (*s && isSPACE(*s))
+-                s++;
+-            if (*s)
+-                *(a++) = s;
+-            s = find_next_space(s);
+-            if (*s)
+-                *s++ = '\0';
+-        }
+-        *a = NULL;
+-        if (argv[0]) {
+-            switch (exectype) {
+-            case EXECF_SPAWN:
+-                status = win32_spawnvp(P_WAIT, argv[0],
+-                                       (const char* const*)argv);
+-                break;
+-            case EXECF_SPAWN_NOWAIT:
+-                status = do_spawnvp_handles(P_NOWAIT, argv[0],
+-                                            (const char* const*)argv, handles);
+-                break;
+-            case EXECF_EXEC:
+-                status = win32_execvp(argv[0], (const char* const*)argv);
+-                break;
+-            }
+-            if (status != -1 || errno == 0)
+-                needToTry = FALSE;
+-        }
+-        Safefree(argv);
+-        Safefree(cmd2);
+-    }
+-    if (needToTry) {
+-        char **argv;
+-        int i = -1;
+-        if (get_shell() < 0)
+-            return -1;
+-        Newx(argv, w32_perlshell_items + 2, char*);
+-        while (++i < w32_perlshell_items)
+-            argv[i] = w32_perlshell_vec[i];
+-        argv[i++] = (char *)cmd;
+-        argv[i] = NULL;
+-        switch (exectype) {
+-        case EXECF_SPAWN:
+-            status = win32_spawnvp(P_WAIT, argv[0],
+-                                   (const char* const*)argv);
+-            break;
+-        case EXECF_SPAWN_NOWAIT:
+-            status = do_spawnvp_handles(P_NOWAIT, argv[0],
+-                                        (const char* const*)argv, handles);
+-            break;
+-        case EXECF_EXEC:
+-            status = win32_execvp(argv[0], (const char* const*)argv);
+-            break;
+-        }
+-        cmd = argv[0];
+-        Safefree(argv);
+-    }
++    /* Send every one-string command straight to the bash beside this executable. */
++    char shell[MAX_PATH+1];
++    DWORD n = GetModuleFileNameA(NULL, shell, sizeof(shell));
++    char *base = n && n < sizeof(shell) ? strrchr(shell, '\\') : NULL;
++    if (!base || (size_t)(base - shell) + sizeof("\\bash.exe") > sizeof(shell)) {
++        errno = ENOENT;
++        return -1;
++    }
++    strcpy(base, "\\bash.exe");
++    int status = coy_spawn(exectype == EXECF_SPAWN_NOWAIT ? P_NOWAIT : P_WAIT,
++                           shell, NULL, handles, cmd);
++    /* Keep exec's replacement exit status while using the same quoting and handles. */
++    if (exectype == EXECF_EXEC && status >= 0)
++        _exit(status);
+     if (exectype == EXECF_SPAWN_NOWAIT) {
+         PL_statusvalue = -1;	/* >16bits hint for pp_system() */
+     }
+@@ -894,7 +811,7 @@
+     char		scanname[MAX_PATH+3];
+     WCHAR		wscanname[sizeof(scanname)];
+     WIN32_FIND_DATAW	wFindData;
+-    char		buffer[MAX_PATH*2];
++    char		buffer[MAX_PATH*4];
+     BOOL		use_default;
+ 
+     len = strlen(filename);
+@@ -951,11 +868,11 @@
+     }
+ 
+     use_default = FALSE;
+-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++    coy_to_acp(
+                         wFindData.cFileName, -1,
+                         buffer, sizeof(buffer), NULL, &use_default);
+     if (use_default && *wFindData.cAlternateFileName) {
+-        WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++        coy_to_acp(
+                             wFindData.cAlternateFileName, -1,
+                             buffer, sizeof(buffer), NULL, NULL);
+     }
+@@ -998,7 +915,7 @@
+         dirp->curr += len + 1;
+         if (dirp->curr >= dirp->end) {
+             BOOL res;
+-            char buffer[MAX_PATH*2];
++            char buffer[MAX_PATH*4];
+ 
+             if (dirp->handle == INVALID_HANDLE_VALUE) {
+                 res = 0;
+@@ -1011,11 +928,11 @@
+                 res = FindNextFileW(dirp->handle, &wFindData);
+                 if (res) {
+                     BOOL use_default = FALSE;
+-                    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++                    coy_to_acp(
+                                         wFindData.cFileName, -1,
+                                         buffer, sizeof(buffer), NULL, &use_default);
+                     if (use_default && *wFindData.cAlternateFileName) {
+-                        WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++                        coy_to_acp(
+                                             wFindData.cAlternateFileName, -1,
+                                             buffer, sizeof(buffer), NULL, NULL);
+                     }
+@@ -1995,7 +1912,7 @@
+                 return -1;
+             }
+             bytes_out =
+-                WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++                coy_to_acp(
+                                     sd->PathBuffer + sd->PrintNameOffset/2,
+                                     sd->PrintNameLength/2,
+                                     buf, (int)bufsiz, NULL, &used_default);
+@@ -2012,7 +1929,7 @@
+                 return -1;
+             }
+             bytes_out =
+-                WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS,
++                coy_to_acp(
+                                     rd->PathBuffer + rd->PrintNameOffset/2,
+                                     rd->PrintNameLength/2,
+                                     buf, (int)bufsiz, NULL, &used_default);
+@@ -2046,6 +1963,9 @@
+         return -1;
+     }
+ 
++    /* Map readlink before it asks Windows about the reparse point. */
++    dTHX;
++    pathname = PerlDir_mapA(pathname);
+     DWORD fileattr = GetFileAttributes(pathname);
+     if (fileattr == INVALID_FILE_ATTRIBUTES) {
+         translate_to_errno();
+@@ -2085,6 +2005,11 @@
+ {
+     HANDLE f;
+     int result;
++    /* Check the mapped name for links before falling back to stat. */
++    dTHX;
++    char local[MAX_PATH+1];
++    my_strlcpy(local, PerlDir_mapA(path), sizeof(local));
++    path = local;
+     DWORD attr = GetFileAttributes(path); /* doesn't follow symlinks */
+ 
+     if (attr == INVALID_FILE_ATTRIBUTES) {
+@@ -2252,12 +2177,12 @@
+ {
+     BOOL used_default = FALSE;
+     size_t wlen = wcslen(wstr) + 1;
+-    int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wstr, wlen,
++    int len = coy_to_acp(wstr, wlen,
+                                    NULL, 0, NULL, NULL);
+     char* str = (char*)malloc(len);
+     if (!str)
+         out_of_memory(STR_WITH_LEN("win32:wstr_to_str"));
+-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wstr, wlen,
++    coy_to_acp(wstr, wlen,
+                         str, len, NULL, &used_default);
+     return str;
+ }
+@@ -2286,13 +2211,13 @@
+     char *name;
+     BOOL use_default = FALSE;
+     size_t widelen = wcslen(widename)+1;
+-    int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, widename, widelen,
++    int len = coy_to_acp(widename, widelen,
+                                   NULL, 0, NULL, NULL);
+     name = (char*)win32_malloc(len);
+     if (!name)
+         out_of_memory(STR_WITH_LEN("win32:win32_ansipath"));
+ 
+-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, widename, widelen,
++    coy_to_acp(widename, widelen,
+                         name, len, NULL, &use_default);
+     if (use_default) {
+         DWORD shortlen = GetShortPathNameW(widename, NULL, 0);
+@@ -2302,12 +2227,12 @@
+                 out_of_memory(STR_WITH_LEN("win32:win32_ansipath"));
+             shortlen = GetShortPathNameW(widename, shortname, shortlen)+1;
+ 
+-            len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, shortname, shortlen,
++            len = coy_to_acp(shortname, shortlen,
+                                       NULL, 0, NULL, NULL);
+             name = (char*)win32_realloc(name, len);
+             if (!name)
+                 out_of_memory(STR_WITH_LEN("win32:win32_ansipath"));
+-            WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, shortname, shortlen,
++            coy_to_acp(shortname, shortlen,
+                                 name, len, NULL, NULL);
+             win32_free(shortname);
+         }
+@@ -2335,14 +2260,14 @@
+     }
+ 
+     /* Get the number of bytes required to store the ACP encoded string */
+-    aenvstrings_len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, 
++    aenvstrings_len = coy_to_acp(
+                                           lpWStr, wenvstrings_len, NULL, 0, NULL, NULL);
+     lpTmp = lpStr = (char *)win32_calloc(aenvstrings_len, sizeof(char));
+     if(!lpTmp)
+         out_of_memory(STR_WITH_LEN("win32:win32_getenvironmentstrings"));
+ 
+     /* Convert the string from UTF-16 encoding to ACP encoding */
+-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, lpWStr, wenvstrings_len, lpStr, 
++    coy_to_acp(lpWStr, wenvstrings_len, lpStr,
+                         aenvstrings_len, NULL, NULL);
+ 
+     FreeEnvironmentStringsW(lpWStr);
+@@ -2358,6 +2283,33 @@
+     SV *curitem = NULL;
+     DWORD last_err;
+ 
++    /* Wine can return a character count for an ANSI query even when the result is UTF-8. */
++    if (GetACP() == CP_UTF8) {
++        int size = MultiByteToWideChar(CP_UTF8, 0, name, -1, NULL, 0);
++        WCHAR *key, *val;
++        if (!size)
++            return NULL;
++        Newx(key, size, WCHAR);
++        MultiByteToWideChar(CP_UTF8, 0, name, -1, key, size);
++        needlen = GetEnvironmentVariableW(key, NULL, 0);
++        if (!needlen) {
++            Safefree(key);
++            return NULL;
++        }
++        Newx(val, needlen, WCHAR);
++        DWORD actual = GetEnvironmentVariableW(key, val, needlen);
++        Safefree(key);
++        if (actual && actual < needlen) {
++            int n = coy_to_acp(val, actual, NULL, 0, NULL, NULL);
++            curitem = sv_2mortal(newSV(n+1));
++            coy_to_acp(val, actual, SvPVX(curitem), n, NULL, NULL);
++            SvPVX(curitem)[n] = 0;
++            SvCUR_set(curitem, n);
++            SvPOK_on(curitem);
++        }
++        Safefree(val);
++        return curitem ? SvPVX(curitem) : NULL;
++    }
+     needlen = GetEnvironmentVariableA(name,NULL,0);
+     if (needlen != 0) {
+         curitem = sv_2mortal(newSVpvs(""));
+@@ -3330,9 +3282,7 @@
+     if (!*filename)
+         return NULL;
+ 
+-    if (stricmp(filename, "/dev/null")==0)
+-        filename = "NUL";
+-
++    /* Let VDir decide whether the shell mount for /dev/null is active. */
+     aTHXa(PERL_GET_THX);
+     f = fopen(PerlDir_mapA(filename), mode);
+     /* avoid buffering headaches for child processes */
+@@ -3356,9 +3306,7 @@
+ win32_freopen(const char *path, const char *mode, FILE *stream)
+ {
+     dTHXa(NULL);
+-    if (stricmp(path, "/dev/null")==0)
+-        path = "NUL";
+-
++    /* Let VDir decide whether the shell mount for /dev/null is active. */
+     aTHXa(PERL_GET_THX);
+     return freopen(PerlDir_mapA(path), mode, stream);
+ }
+@@ -3535,9 +3483,13 @@
+ DllExport PerlIO*
+ win32_popenlist(const char *mode, IV narg, SV **args)
+ {
++    /* A pipe with just one command string has the same shell semantics as backticks. */
++    if (narg == 1) {
++        dTHX;
++        return do_popen(mode, SvPV_nolen(args[0]), 0, NULL);
++    }
+     if (get_shell() < 0)
+         return NULL;
+-
+     return do_popen(mode, NULL, narg, args);
+ }
+ 
+@@ -3765,6 +3717,12 @@
+     /* oldfile might be relative and we don't want to change that,
+        so don't map that.
+     */
++    /* Translate only absolute shell targets and save them before mapping the link. */
++    char target[MAX_PATH+1];
++    if (oldfile[0] == '/' && oldfile[1] != '/' && GetEnvironmentVariableW(L"WINUXSH_ROOT", NULL, 0) > 1) {
++        oldfile_len = my_strlcpy(target, PerlDir_mapA(oldfile), sizeof(target));
++        oldfile = target;
++    }
+     newfile = PerlDir_mapA(newfile);
+ 
+     if (strchr(oldfile, '/')) {
+@@ -3967,9 +3925,7 @@
+     pmode = va_arg(ap, int);
+     va_end(ap);
+ 
+-    if (stricmp(path, "/dev/null")==0)
+-        path = "NUL";
+-
++    /* Let VDir decide whether the shell mount for /dev/null is active. */
+     aTHXa(PERL_GET_THX);
+     return open(PerlDir_mapA(path), flag, pmode);
+ }
+@@ -4525,6 +4481,12 @@
+ static int
+ do_spawnvp_handles(int mode, const char *cmdname, const char *const *argv,
+                 const int *handles) {
++    return coy_spawn(mode, cmdname, argv, handles, NULL);
++}
++
++static int
++coy_spawn(int mode, const char *cmdname, const char *const *argv,
++          const int *handles, const char *script) {
+     dTHXa(NULL);
+     int ret;
+     void* env;
+@@ -4556,7 +4518,21 @@
+         }
+     }
+ 
+-    cmd = create_command_line(cname, clen, argv);
++    /* Invert unabashed's splitcygwin by escaping every backslash and double quote inside quotes. */
++    if (script) {
++        char *p;
++        Newx(cmd, 2 * strlen(script) + sizeof("bash.exe -c \"\""), char);
++        strcpy(cmd, "bash.exe -c \"");
++        p = cmd + strlen(cmd);
++        while (*script) {
++            if (*script == '\\' || *script == '"')
++                *p++ = '\\';
++            *p++ = *script++;
++        }
++        *p++ = '"';
++        *p = 0;
++    } else
++        cmd = create_command_line(cname, clen, argv);
+ 
+     aTHXa(PERL_GET_THX);
+     env = PerlEnv_get_childenv();
+@@ -4636,7 +4612,7 @@
+          * is undesirable for backward compatibility.  So we
+          * jump through our own hoops by picking out the path
+          * we really want it to use. */
+-        if (!fullcmd) {
++        if (!script && !fullcmd) {
+             fullcmd = qualified_path(cname, FALSE);
+             if (fullcmd) {
+                 if (cname != cmdname)
+--- a/win32/perlexe.manifest
++++ b/win32/perlexe.manifest
+@@ -1,4 +1,5 @@
+ <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
++<!-- Coy 2026-12-31: Select the UTF-8 ANSI code page. -->
+ <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+     <assemblyIdentity version="0.0.0.0" name="Perl" type="Win32" />
+     <description>Perl</description>
+@@ -29,4 +30,10 @@
+         <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+       </application>
+     </compatibility>
++    <!-- Ask Windows 10 1903 and later to interpret narrow file names as UTF-8. -->
++    <application xmlns="urn:schemas-microsoft-com:asm.v3">
++        <windowsSettings>
++            <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
++        </windowsSettings>
++    </application>
+ </assembly>
+--- a/cpan/Win32/Win32.xs
++++ b/cpan/Win32/Win32.xs
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Handle UTF-8 as the process code page. */
+ #define WIN32_LEAN_AND_MEAN
+ #define _WIN32_WINNT 0x0500
+ #include <wchar.h>
+@@ -150,15 +151,16 @@
+ /* Convert wide character string to mortal SV.  Use UTF8 encoding
+  * if the string cannot be represented in the system codepage.
+  */
++/* The Win32 extension must also omit best-fit conversion under a UTF-8 ACP. */
+ SV *
+ wstr_to_sv(pTHX_ WCHAR *wstr)
+ {
+     int wlen = (int)wcslen(wstr)+1;
+     BOOL use_default = FALSE;
+-    int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wstr, wlen, NULL, 0, NULL, NULL);
++    int len = WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, wstr, wlen, NULL, 0, NULL, NULL);
+     SV *sv = sv_2mortal(newSV(len));
+ 
+-    len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, wstr, wlen, SvPVX(sv), len, NULL, &use_default);
++    len = WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, wstr, wlen, SvPVX(sv), len, NULL, GetACP() == CP_UTF8 ? NULL : &use_default);
+     if (use_default) {
+         len = WideCharToMultiByte(CP_UTF8, 0, wstr, wlen, NULL, 0, NULL, NULL);
+         sv_grow(sv, len);
+@@ -253,11 +255,11 @@
+     char *name;
+     BOOL use_default = FALSE;
+     int widelen = (int)wcslen(widename)+1;
+-    int len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, widename, widelen,
++    int len = WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, widename, widelen,
+                                   NULL, 0, NULL, NULL);
+     New(0, name, len, char);
+-    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, widename, widelen,
+-                        name, len, NULL, &use_default);
++    WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, widename, widelen,
++                        name, len, NULL, GetACP() == CP_UTF8 ? NULL : &use_default);
+     if (use_default) {
+         DWORD shortlen = GetShortPathNameW(widename, NULL, 0);
+         if (shortlen) {
+@@ -265,10 +267,10 @@
+             New(0, shortname, shortlen, WCHAR);
+             shortlen = GetShortPathNameW(widename, shortname, shortlen)+1;
+ 
+-            len = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, shortname, shortlen,
++            len = WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, shortname, shortlen,
+                                       NULL, 0, NULL, NULL);
+             Renew(name, len, char);
+-            WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, shortname, shortlen,
++            WideCharToMultiByte(CP_ACP, GetACP() == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS, shortname, shortlen,
+                                 name, len, NULL, NULL);
+             Safefree(shortname);
+         }
+--- a/win32/config_sh.PL
++++ b/win32/config_sh.PL
+@@ -1,4 +1,5 @@
+ #!perl -w
++# Coy 2026-12-31: Use target facts instead of running Windows probes on Linux.
+ use strict;
+ use FindExt;
+ 
+@@ -111,11 +112,10 @@
+ FindExt::scan_ext("../ext");
+ FindExt::set_static_extensions(split ' ', $opt{static_ext});
+ 
+-$opt{nonxs_ext}        = join(' ',FindExt::nonxs_ext()) || ' ';
+-$opt{static_ext}       = join(' ',FindExt::static_ext()) || ' ';
+-$opt{dynamic_ext}      = join(' ',FindExt::dynamic_ext()) || ' ';
+-$opt{extensions}       = join(' ',FindExt::extensions()) || ' ';
+-$opt{known_extensions} = join(' ',FindExt::known_extensions()) || ' ';
++# Report only the extensions selected for this static distribution.
++$opt{static_ext} = join(' ',FindExt::static_ext());
++$opt{dynamic_ext} = '';
++$opt{extensions} = $opt{known_extensions} = "$opt{static_ext} $opt{nonxs_ext}";
+ 
+ my $pl_h = '../patchlevel.h';
+ 
+@@ -144,7 +144,7 @@
+ $opt{version_patchlevel_string} = "version $opt{PERL_VERSION} subversion $opt{PERL_SUBVERSION}";
+ $opt{version_patchlevel_string} .= " patch $opt{PERL_PATCHLEVEL}" if exists $opt{PERL_PATCHLEVEL};
+ 
+-my $ver = `ver 2>nul`;
++my $ver = '10.0';
+ $opt{osvers} = $ver =~ /\b(\d+(?:\.\d+)+)\b/ ? $1 : '4.0';
+ 
+ if (exists $opt{cc}) {
+@@ -154,10 +154,10 @@
+         $opt{ccversion} = $output =~ /\b(\d+(?:\.\d+)+)\b/ ? $1 : '?';
+     }
+     elsif ($opt{cc} =~ /\bgcc\b/) {
++        # Give Errno a dotted GCC version so it suppresses preprocessor line markers.
+         chomp($opt{gccversion} = `$opt{cc} -dumpversion`);
+-        chomp($opt{libc} = `$opt{cc} -o rt.exe configure/rt.c 1>nul 2>&1 && rt`);
+-        if(-e 'rt.exe') { unlink 'rt.exe' } # rt.exe no longer needed
+-        else { die "Failed to identify default runtime" }
++        $opt{gccversion} =~ s/^(\d+)-posix$/$1.0-posix/;
++        $opt{libc} = '-lmsvcrt';
+     }
+ }
+ 
+@@ -419,10 +419,10 @@
+     }
+     open my $fh, ">", $out
+         or die "$0: Cannot create $out: $!\n";
+-    print $fh replace_template($template, %opt, cf_time => scalar localtime);
++    print $fh replace_template($template, %opt, cf_time => scalar gmtime($ENV{SOURCE_DATE_EPOCH}));
+     close $fh
+         or die "$0: Failed to close $template: $!\n";
+ }
+ else {
+-    print replace_template($template, %opt, cf_time => scalar localtime);
+-}
++    print replace_template($template, %opt, cf_time => scalar gmtime($ENV{SOURCE_DATE_EPOCH}));
++}
+--- a/win32/include/dirent.h
++++ b/win32/include/dirent.h
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: Allow four UTF-8 bytes per directory-entry character. */
+ /* dirent.h */
+ 
+ /* djl
+@@ -26,7 +27,7 @@
+ {
+         long	d_ino;			/* inode number (not used by MS-DOS)  */
+         long	d_namlen;		/* name length  */
+-        char	d_name[257];		/* file name  */
++        char	d_name[4*260];		/* file name  */
+ } _DIRECT;
+ 
+ /* structure for dir operations */
