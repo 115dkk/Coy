@@ -95,10 +95,17 @@ fn state(next: &str) -> io::Result<()> {
 
 /// Whether the browser would start another program by now: that of the version which an update has brought.
 fn replaced(registration: &Path) -> bool {
+    replaced_program(registration, std::env::current_exe())
+}
+
+fn replaced_program(registration: &Path, own: io::Result<std::path::PathBuf>) -> bool {
     let registered = std::fs::read(registration).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
     let program = registered.and_then(|doc| std::fs::canonicalize(doc["path"].as_str()?).ok());
-    let own = std::env::current_exe().and_then(std::fs::canonicalize).ok();
-    program.is_some() && own.is_some() && program != own
+    let Some(program) = program else { return false };
+    match own.and_then(std::fs::canonicalize) {
+        Ok(own) => program != own,
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 async fn relay(hello: BrowserLinkJoinParams, registration: Option<&Path>, mut input: mpsc::Receiver<String>) -> io::Result<()> {
@@ -192,6 +199,18 @@ mod tests {
         assert!(write(&mut buf, &"x".repeat(MAX + 1)).is_err());
         assert_eq!(buf.len(), 7);
     }
+    #[test]
+    fn a_removed_program_makes_way_for_an_installed_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let registration = dir.path().join("firefox.json");
+        let newer = dir.path().join("new");
+        let gone = dir.path().join("old");
+        std::fs::write(&registration, json!({"path":newer}).to_string()).unwrap();
+        assert!(!replaced_program(&registration, Ok(gone.clone())));
+        std::fs::write(newer, "").unwrap();
+        assert!(replaced_program(&registration, Ok(gone)));
+    }
+
     #[test]
     fn a_program_makes_way_only_for_another_one_that_is_there() {
         let dir = tempfile::tempdir().unwrap();

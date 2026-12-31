@@ -109,12 +109,16 @@ pub fn tool_approval_description(request: &Value) -> String {
     };
     let reason = clean(request.get("reason"));
     let reason = if reason.is_empty() { "Hook requested approval.".to_owned() } else { reason };
+    let target = compact_json(request.get("target").filter(|v| v.is_string()), 180);
     let args = compact_json(args.as_ref(), 180);
-    [format!("Tool: {summary}"), format!("Reason: {reason}"), if args.is_empty() { String::new() } else { format!("Args: {args}") }]
-        .into_iter()
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut lines = vec![format!("Tool: {summary}"), format!("Reason: {reason}")];
+    if !target.is_empty() {
+        lines.push(format!("Target: {target}"));
+    }
+    if !args.is_empty() {
+        lines.push(format!("Args: {args}"));
+    }
+    lines.join("\n")
 }
 
 /// The starter tips of the empty transcript, one of which is pinned for the process.
@@ -176,6 +180,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn approval_shows_the_target_on_one_line_after_the_reason() {
+        let mut request = json!({"name":"browser", "reason":"Use Firefox?", "args":"current"});
+        let plain = tool_approval_description(&request);
+        for empty in [json!("  \n"), json!(123), Value::Null] {
+            request["target"] = empty;
+            assert_eq!(tool_approval_description(&request), plain);
+        }
+        request["target"] = json!("https://a.test\r\nInbox");
+        assert!(tool_approval_description(&request).ends_with("Reason: Use Firefox?\nTarget: https://a.test Inbox\nArgs: current"));
+        request["target"] = json!("x".repeat(181));
+        assert_eq!(tool_approval_description(&request).lines().nth(2).unwrap(), format!("Target: {}…", "x".repeat(179)));
+    }
 
     #[test]
     fn the_approval_text_names_the_tool_the_reason_and_the_arguments() {

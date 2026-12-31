@@ -8,12 +8,22 @@ pub(super) trait Launch: Send + Sync {
 }
 
 /// Whether this process is the person's Firefox. What stands on the PATH of a Linux is a script or a link, and the program has another folder.
+#[allow(clippy::disallowed_methods, reason = "the process scan runs on the maintenance I/O lane")]
 fn is_browser(image: &Path, program: &Path, ours: &Path) -> bool {
     if cfg!(windows) {
         return image.to_string_lossy().eq_ignore_ascii_case(&program.to_string_lossy());
     }
-    // Coy's own Gecko is a Firefox by name.
-    !image.starts_with(ours) && matches!(image.file_name().and_then(|name| name.to_str()), Some("firefox" | "firefox-bin" | "firefox-esr"))
+    let Some(name) = image.file_name().and_then(|name| name.to_str()) else { return false };
+    #[cfg(target_os = "linux")]
+    let name = name.strip_suffix(" (deleted)").unwrap_or(name);
+    if !matches!(name, "firefox" | "firefox-bin" | "firefox-esr") || image.starts_with(ours) {
+        return false;
+    }
+    // Coy's own Gecko has the same name. Its folder can still be resolved after an update.
+    let ours = ours.canonicalize().unwrap_or_else(|_| ours.to_owned());
+    let image = image.with_file_name(name);
+    let real = image.canonicalize().or_else(|_| image.parent().unwrap_or(&image).canonicalize());
+    !image.starts_with(&ours) && !real.is_ok_and(|path| path.starts_with(ours))
 }
 
 impl Launch for System {
@@ -63,4 +73,26 @@ impl Launch for System {
         }
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn firefox_still_runs_after_its_file_was_replaced() {
+    assert!(is_browser(Path::new("/usr/lib/firefox-bin (deleted)"), Path::new("/usr/bin/firefox"), Path::new("/data/coy")));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[allow(clippy::disallowed_methods, reason = "the test sets up a link in its own temporary folder")]
+fn a_link_to_coys_data_does_not_make_gecko_the_persons_firefox() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("real");
+    std::fs::create_dir(&data).unwrap();
+    let link = dir.path().join("data");
+    std::os::unix::fs::symlink(&data, &link).unwrap();
+    let program = Path::new("/usr/bin/firefox");
+    std::fs::write(data.join("firefox"), "").unwrap();
+    assert!(!is_browser(&data.join("firefox"), program, &link));
+    assert!(!is_browser(&data.join("firefox (deleted)"), program, &link));
+    assert!(!is_browser(&link.join("firefox"), program, &data));
 }

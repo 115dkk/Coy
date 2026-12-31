@@ -61,6 +61,7 @@ impl CoreHandle for Core {
 struct Run {
     link: Arc<BrowserLink>,
     starts: Arc<Starts>,
+    lock: Arc<HumanOnlyLock>,
     port: u16,
     _dir: tempfile::TempDir,
 }
@@ -69,7 +70,8 @@ impl Run {
     async fn start() -> Self {
         let outgoing = Outgoing::new();
         let door = Arc::new(CoreDoor::new(outgoing.clone()));
-        let (link, starts, dir) = linked(outgoing.clone(), door.clone()).await;
+        let lock = human_only();
+        let (link, starts, dir) = linked(outgoing.clone(), door.clone(), lock.clone()).await;
         let firefox = BrowserLinkStatus { browser: Browser::Firefox, on: true, found: true, joined: 0, folder: None, sites: vec![] };
         {
             let mut state = link.lock();
@@ -112,7 +114,7 @@ impl Run {
         door.open(port, tokens, hub.clone());
         let running = crate::server::Running { server, hub, outgoing };
         tokio::spawn(async move { running.serve_transports(local, ssh).await });
-        Self { link, starts, port, _dir: dir }
+        Self { link, starts, lock, port, _dir: dir }
     }
 
     /// The add-on of a Firefox that is there now.
@@ -374,4 +376,97 @@ async fn a_question_about_a_site_goes_when_firefox_is_switched_off() {
     let (answer, ()) = tokio::join!(run.ask(&someone, Some(PAGE)), off);
     assert!(answer.unwrap_err().to_string().contains("cancelled"));
     assert!(run.started() == 0 && run.link.lock().requests.is_empty());
+}
+
+#[tokio::test]
+async fn a_firefox_question_blocks_computer_use_until_dropped() {
+    use mixdog_core_api::domain::computer::{ComputerAction, ComputerBackend, ComputerError, ComputerRequest};
+    use mixdog_core_api::domain::mock::MockComputerBackend;
+    use mixdog_core_session::session::secret_input::GatedComputerBackend;
+
+    let run = Run::start().await;
+    let computer = GatedComputerBackend::new(Arc::new(MockComputerBackend::default()), run.lock.clone());
+    let act = || computer.run(ComputerRequest { action: ComputerAction::Act, input: json!({}) }, CancellationToken::new());
+    let (someone, mut questions) = person([]);
+    {
+        let mut open = std::pin::pin!(run.ask(&someone, Some(PAGE)));
+        tokio::select! {
+            _ = questions.recv() => {},
+            answer = &mut open => panic!("unexpected answer: {answer:?}"),
+        }
+        assert!(matches!(act().await, Err(ComputerError::Failed { code, .. }) if code == "human_only_approval_pending"));
+    }
+    assert!(act().await.is_ok());
+}
+
+#[tokio::test]
+async fn the_domain_policy_refuses_the_front_tab_before_the_question() {
+    let run = Run::start().await;
+    let mut add_on = run.firefox().await;
+    let (someone, mut questions) = person([json!({"approved":false})]);
+    let shows = async {
+        let current = add_on.asked("link/current").await;
+        add_on.answer(&current, json!({"pageId":page("a"),"origin":"https://b.test","title":"Inbox"})).await;
+        let back = add_on.asked("page/unshare").await;
+        add_on.answer(&back, json!({})).await;
+    };
+    let (answer, ()) = tokio::join!(run.ask(&someone, None), shows);
+    assert!(answer.unwrap_err().to_string().contains("navigation to b.test is blocked by the Browser Use domain policy"));
+    assert!(questions.try_recv().is_err());
+    assert_eq!(run.tabs(), json!([]));
+}
+
+#[tokio::test]
+async fn a_queued_opening_stops_when_the_site_is_forgotten_or_firefox_restarted() {
+    for forget in [true, false] {
+        let run = Run::start().await;
+        let (someone, _questions) = person([json!({"approved":true,"remember":"always"})]);
+        let turn = run.link.openings[Browser::Firefox as usize].acquire().await.unwrap();
+        let mut open = std::pin::pin!(run.ask(&someone, Some(PAGE)));
+        while run.link.lock().list()["browsers"][0]["sites"] != json!([SITE]) {
+            assert!(futures::poll!(&mut open).is_pending());
+            tokio::task::yield_now().await;
+        }
+        if forget {
+            run.link.forget(BrowserLinkForgetParams { browser: Browser::Firefox, origin: SITE.into() }).await.unwrap();
+        } else {
+            run.link.disable(Browser::Firefox).await;
+            run.link.lock().browsers[0].on = true;
+        }
+        drop(turn);
+        let answer = timeout(Duration::from_secs(1), open).await.expect("cancelled while queued");
+        assert!(answer.unwrap_err().to_string().contains("cancelled"));
+        assert_eq!(run.started(), 0);
+    }
+}
+
+#[tokio::test]
+async fn switching_off_before_the_save_cancels_always_allow() {
+    let run = Run::start().await;
+    let (someone, mut questions) = person([json!({"approved":true,"remember":"always"})]);
+    let changing = run.link.changing.acquire().await.unwrap();
+    let mut open = std::pin::pin!(run.ask(&someone, Some(PAGE)));
+    tokio::select! {
+        _ = questions.recv() => {},
+        answer = &mut open => panic!("unexpected answer: {answer:?}"),
+    }
+    run.link.disable(Browser::Firefox).await;
+    drop(changing);
+    assert!(open.await.unwrap_err().to_string().contains("cancelled"));
+    assert_eq!(run.link.lock().list()["browsers"][0]["sites"], json!([]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_queued_opening_does_not_start_a_silent_firefox_again() {
+    let run = Run::start().await;
+    let (someone, _questions) = person([json!({"approved":true}), json!({"approved":true})]);
+    let mut first = std::pin::pin!(run.ask(&someone, Some(PAGE)));
+    let mut second = std::pin::pin!(run.ask(&someone, Some(PAGE)));
+    assert!(futures::poll!(&mut first).is_pending());
+    tokio::time::advance(Duration::from_secs(50)).await;
+    assert!(futures::poll!(&mut second).is_pending());
+    tokio::time::advance(Duration::from_secs(10)).await;
+    assert!(first.await.unwrap_err().to_string().contains("Firefox has started"));
+    assert!(second.await.unwrap_err().to_string().contains("did not answer the last time"));
+    assert_eq!(run.started(), 1);
 }

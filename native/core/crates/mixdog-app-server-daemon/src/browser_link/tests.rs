@@ -145,7 +145,23 @@ impl launch::Launch for Starts {
     }
 }
 
-async fn linked(outgoing: Arc<Outgoing>, door: Arc<CoreDoor>) -> (Arc<BrowserLink>, Arc<Starts>, tempfile::TempDir) {
+use mixdog_core_session::session::secret_input::{CardHolds, HumanOnlyLock, TakeoverHold, TakeoverHolds};
+
+impl TakeoverHolds for People {
+    fn hold(&self, _: &mixdog_core_api::ids::ThreadId) -> TakeoverHold {
+        TakeoverHold::default()
+    }
+
+    fn screen(&self) -> Option<String> {
+        None
+    }
+}
+
+fn human_only() -> Arc<HumanOnlyLock> {
+    Arc::new(HumanOnlyLock::new(Arc::new(People)))
+}
+
+async fn linked(outgoing: Arc<Outgoing>, door: Arc<CoreDoor>, lock: Arc<HumanOnlyLock>) -> (Arc<BrowserLink>, Arc<Starts>, tempfile::TempDir) {
     let t = mixdog_rt::testing::tokens();
     let dir = tempfile::tempdir().unwrap();
     let lanes = mixdog_core_config::config::ConfigLanes { read: t.interactive_io, write: t.durability_io };
@@ -156,6 +172,7 @@ async fn linked(outgoing: Arc<Outgoing>, door: Arc<CoreDoor>) -> (Arc<BrowserLin
     let system = System::new(dir.path(), Path::new("/coyd"));
     let starts = Arc::new(Starts::default());
     let link = Arc::new_cyclic(|weak| BrowserLink {
+        access: BrowserAccess { cards: Arc::new(CardHolds::new(lock)), urls: crate::compose_browser_engine::url_policy(&|_| Some("a.test".into())) },
         state: Arc::new(Mutex::new(configured())),
         config,
         door,
@@ -176,7 +193,7 @@ async fn linked(outgoing: Arc<Outgoing>, door: Arc<CoreDoor>) -> (Arc<BrowserLin
 }
 
 async fn fixture() -> (Arc<BrowserLink>, Arc<Starts>, tempfile::TempDir) {
-    let (link, starts, dir) = linked(Outgoing::new(), Arc::new(door())).await;
+    let (link, starts, dir) = linked(Outgoing::new(), Arc::new(door()), human_only()).await;
     link.lock().programs.insert(Browser::Chrome, "/installed/chrome".into());
     link.save_site(Browser::Chrome, "https://a.test", true).await.unwrap();
     for (id, browser) in [(1, Browser::Chrome), (2, Browser::Edge)] {
