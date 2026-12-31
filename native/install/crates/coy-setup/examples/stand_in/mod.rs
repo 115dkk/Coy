@@ -3,7 +3,7 @@
 
 use coy_home::{Home, PROGRAM, SETUP, SignIn, Version, version};
 use coy_release::{Asset, Error, Progress, Release, Stop, Work};
-use coy_setup::{COMPUTER, Entry, Failure, Free, Places, Program, Shortcut, Source, System, Value};
+use coy_setup::{COMPUTER, CommandState, Entry, Failure, Free, Places, Program, Shortcut, Source, System, Value};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ pub fn v(text: &str) -> Version {
 pub fn places(root: &Path, key: &str) -> Places {
     let person = root.join("person");
     Places {
+        command: coy_setup::CommandPlace::on_trial(root, key, false),
         home: Home::at(root.join("programs").join("Coy")),
         menu: root.join("menu"),
         desktop: Some(root.join("desktop")),
@@ -36,6 +37,7 @@ pub fn places(root: &Path, key: &str) -> Places {
 pub fn places_for_all(root: &Path, key: &str) -> Places {
     let everybody = root.join("everybody");
     Places {
+        command: coy_setup::CommandPlace::on_trial(root, key, true),
         home: Home::for_all_at(everybody.join("Coy")),
         menu: everybody.join("menu"),
         desktop: Some(everybody.join("desktop")),
@@ -163,6 +165,7 @@ pub struct Paper {
 #[derive(Default)]
 pub struct Runs {
     pub programs: Vec<Program>,
+    pub commands: Vec<PathBuf>,
     /// On how many tasks the core works.
     pub working: usize,
     /// The desktop asks whether it may close, and nobody answers.
@@ -194,6 +197,19 @@ impl Paper {
 }
 
 impl System for Paper {
+    fn command_state(&self, places: &Places) -> io::Result<CommandState> {
+        Ok(if self.runs.lock().unwrap().commands.contains(&places.terminal()) { CommandState::On } else { CommandState::Off })
+    }
+
+    fn set_command(&self, places: &Places, on: bool) -> io::Result<()> {
+        let mut runs = self.runs.lock().unwrap();
+        runs.commands.retain(|path| path != &places.terminal());
+        if on {
+            runs.commands.push(places.terminal());
+        }
+        Ok(())
+    }
+
     fn make_shortcut(&self, shortcut: &Shortcut) -> io::Result<()> {
         std::fs::create_dir_all(shortcut.path.parent().unwrap())?;
         std::fs::write(&shortcut.path, shortcut.leads_to.display().to_string())
