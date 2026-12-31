@@ -51,11 +51,11 @@ A tab that a person has handed to one session, of one origin, until either side 
 _Avoid_: takeover, remote control
 
 **Add-on**:
-Coy's browser extension. It offers a tab as a shared tab, and in Chrome and Edge closes the window that Coy has opened. `coy` carries its messages to the core.
+Coy's browser extension. It offers a tab as a shared tab, and closes the window (Chrome, Edge) or the tab (Firefox) that Coy has opened. In Firefox it opens that tab as well, once the person has agreed in Coy (ADR 0061). `coy` carries its messages to the core.
 _Avoid_: plugin (that is a Claude Code plugin)
 
 **Allowed site**:
-An origin that Coy may open by itself in the person's own Chrome or Edge, because they have ticked it when they shared a tab of it. The settings list them.
+An origin that Coy may open by itself in the person's own browser: in Chrome or Edge because they have ticked it when they shared a tab of it, in Firefox because they have always allowed it when Coy asked. The settings list them.
 _Avoid_: whitelist, trusted site
 
 ### Harness
