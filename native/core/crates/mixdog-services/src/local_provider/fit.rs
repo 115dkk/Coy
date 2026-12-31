@@ -9,6 +9,15 @@ pub(super) fn gb(bytes: i64) -> f64 {
     bytes as f64 / GIB as f64
 }
 
+/// How the server is started where the runtime can use a card, the processor or both.
+#[derive(Debug, PartialEq)]
+pub(super) struct Start {
+    pub device: String,
+    /// The form of the attention cache.
+    pub cache: &'static str,
+    pub kept_mib: i64,
+}
+
 impl Hardware {
     fn card_capacity(&self) -> i64 {
         self.gpus.iter().map(|g| g.memory_bytes).max().unwrap_or(0)
@@ -50,6 +59,25 @@ impl Hardware {
             Fit::TooLarge => Err(GpuSelectError::TooLarge(self.shortage(estimate))),
             Fit::Cpu => Ok(None),
             _ => Ok(self.gpus.iter().max_by_key(|gpu| gpu.free_memory_bytes).cloned()),
+        }
+    }
+
+    /// A processor reads a long prompt half as fast again from a cache that is not packed. That takes nearly twice the memory, and is
+    /// chosen where there is room for it. Half of what is left then is for the prompts of other conversations, for which the server
+    /// would take up to 8 GiB of any computer.
+    pub(super) fn start(&self, entry: &Value, card: Option<&Gpu>) -> Start {
+        let bytes = |key: &str| entry[key].as_i64().unwrap_or(0);
+        let estimate = bytes("estimatedVramBytes");
+        let here = if card.is_none_or(|card| estimate > card.memory_bytes) { estimate } else { 0 };
+        let room = self.memory.total_bytes.map_or(0, |ram| ram - 2 * GIB - here);
+        // Of 32 values, 64 bytes instead of 34.
+        let more = (estimate - bytes("size") - GIB).max(0) * 30 / 34;
+        let plain = card.is_none() && room >= more;
+        let left = if plain { room - more } else { room };
+        Start {
+            device: card.map_or_else(|| "none".to_owned(), |card| card.uuid.clone()),
+            cache: if plain { "f16" } else { "q8_0" },
+            kept_mib: (left / 2).clamp(0, 8 * GIB) >> 20,
         }
     }
 
@@ -97,20 +125,41 @@ mod tests {
 
     #[test]
     fn the_server_fits_one_card_or_runs_on_the_processor() {
-        for device in ["Vulkan1", "none"] {
-            let args = super::super::provider::llama_server_args(8080, "secret", "model", "alias", 32768, Some(device));
+        for (device, cache) in [("Vulkan1", "q8_0"), ("none", "f16")] {
+            let start = Start { device: device.into(), cache, kept_mib: 2048 };
+            let args = super::super::provider::llama_server_args(8080, "secret", "model", "alias", 32768, Some(&start));
             for pair in [
                 ["--device", device],
                 ["--split-mode", "none"],
                 ["--fit", "on"],
                 ["--flash-attn", "on"],
-                ["--cache-type-k", "q8_0"],
-                ["--cache-type-v", "q8_0"],
+                ["--cache-type-k", cache],
+                ["--cache-type-v", cache],
+                ["--cache-ram", "2048"],
             ] {
                 assert!(args.windows(2).any(|w| w == pair));
             }
             assert!(!args.iter().any(|a| matches!(a.as_str(), "--main-gpu" | "--n-gpu-layers")));
         }
+    }
+
+    #[test]
+    fn a_processor_with_room_reads_from_a_plain_cache_and_keeps_other_prompts_within_the_rest() {
+        let manifest = super::super::more_models::manifest(true);
+        let four = manifest["models"].as_array().unwrap().iter().find(|row| row["id"] == "qwen3.5-4b-q4-k-m").unwrap();
+        let start = |ram, cards: &[i64]| {
+            let hw = computer(ram, cards);
+            let start = hw.start(four, hw.gpus.first());
+            (start.device, start.cache, start.kept_mib / 1024)
+        };
+        assert_eq!(start(8, &[]), ("none".into(), "q8_0", 0));
+        assert_eq!(start(16, &[]), ("none".into(), "f16", 3));
+        assert_eq!(start(64, &[]), ("none".into(), "f16", 8));
+        assert_eq!(start(16, &[8]), ("Vulkan0".into(), "q8_0", 7), "all of it is on the card");
+        assert_eq!(start(16, &[4]), ("Vulkan0".into(), "q8_0", 4));
+        let mut unknown = computer(8, &[]);
+        unknown.memory.total_bytes = None;
+        assert_eq!(unknown.start(four, None), Start { device: "none".into(), cache: "q8_0", kept_mib: 0 });
     }
 
     #[test]

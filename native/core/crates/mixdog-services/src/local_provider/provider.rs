@@ -16,6 +16,7 @@ use super::assets::{
 use super::catalog::{Catalog, RuntimeInstallState, exact_file, file_has_data, is_newer_runtime_version};
 use super::change::ChangeSignal;
 use super::context::{local_context_settings, save_local_context, validate_local_context};
+use super::fit::Start;
 use super::hardware::{HardwareProbe, host_of_platform_key, select_gpu};
 use super::hugging_face::{HfHttp, HuggingFaceCatalog};
 use super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, InstallFailure, Installations, Progress, runtime_progress, wait};
@@ -74,7 +75,7 @@ impl From<QueueError> for ProviderError {
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-pub(super) fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &str, context_window: i64, device: Option<&str>) -> Vec<String> {
+pub(super) fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &str, context_window: i64, start: Option<&Start>) -> Vec<String> {
     let mut args: Vec<String> = ["--host", "127.0.0.1", "--port"].map(String::from).to_vec();
     args.push(port.to_string());
     for (k, v) in [
@@ -84,14 +85,17 @@ pub(super) fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &s
         ("--ctx-size", &context_window.to_string()),
         ("--parallel", "1"),
         ("--split-mode", "none"),
-        device.map_or(("--main-gpu", "0"), |id| ("--device", id)),
-        if device.is_some() { ("--fit", "on") } else { ("--n-gpu-layers", "99") },
+        start.map_or(("--main-gpu", "0"), |start| ("--device", &start.device)),
+        if start.is_some() { ("--fit", "on") } else { ("--n-gpu-layers", "99") },
         ("--flash-attn", "on"),
-        ("--cache-type-k", "q8_0"),
-        ("--cache-type-v", "q8_0"),
+        ("--cache-type-k", start.map_or("q8_0", |start| start.cache)),
+        ("--cache-type-v", start.map_or("q8_0", |start| start.cache)),
     ] {
         args.push(k.into());
         args.push(v.into());
+    }
+    if let Some(start) = start {
+        args.extend(["--cache-ram".into(), start.kept_mib.to_string()]);
     }
     args.extend(["--jinja", "--no-webui"].map(String::from));
     args
@@ -822,7 +826,7 @@ impl LocalProvider {
                     )
                     .map_err(|e| e.to_string())?;
                     if hardware.vulkan {
-                        let _ = chosen.set(gpu.as_ref().map_or_else(|| "none".to_owned(), |g| g.uuid.clone()));
+                        let _ = chosen.set(hardware.start(&entry_for_gpu, gpu.as_ref()));
                     }
                     let env = match &gpu {
                         Some(g) if g.vendor == "NVIDIA" => vec![("CUDA_VISIBLE_DEVICES".to_owned(), g.uuid.clone())],
@@ -844,7 +848,7 @@ impl LocalProvider {
             },
             args: {
                 let model = weights.to_string_lossy().into_owned();
-                Box::new(move |port, key| llama_server_args(port, key, &model, &id, context_window, device.get().map(String::as_str)))
+                Box::new(move |port, key| llama_server_args(port, key, &model, &id, context_window, device.get()))
             },
         };
         self.server.ensure(spec, cancel).await.map_err(ProviderError::Failed)

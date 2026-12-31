@@ -6,7 +6,7 @@ status: accepted (2026-12-31)
 
 Coy wants freedom from servers and freedom from hardware (docs/what-coy-is.md). A model that runs on the person's own computer is where the two meet, and there Coy had the least to offer. The core came with a runtime for NVIDIA cards on Windows and for Apple's chips. A computer with a card of AMD or Intel, one without a card, and every Linux were told that local models are not supported. And what there was had no page: an agent had to be asked for it.
 
-llama.cpp, whose server Coy runs, is also released in a build that uses any card through Vulkan and the processor where there is no card. It is 37 MB for Linux and 39 MB for Windows, a twentieth of the one for NVIDIA. Tried on 2026-12-31 in a container with four cores and no card: Qwen3.5 0.8B reads 288 tokens in a second and writes 36.
+llama.cpp, whose server Coy runs, is also released in a build that uses any card through Vulkan and the processor where there is no card. It is 37 MB for Linux and 39 MB for Windows, a twentieth of the one for NVIDIA. Tried on 2026-12-31 in a container with four cores and no card: Coy installed it with Qwen3.5 0.8B in 14 seconds, and asked it for a word in a file. The first step came after 50 seconds, in which it read the 12,100 tokens that a task of Coy begins with, and each later one after 2 to 6 seconds. It used eight tools, not all of them well, and had the word after 83 seconds.
 
 ## Decisions
 
@@ -19,7 +19,9 @@ llama.cpp, whose server Coy runs, is also released in a build that uses any card
 
 ## What it costs
 
-A processor reads slowly, and an agent begins with a long text. The base instructions can be switched off for one model (docs/prompt-layers.md), and the server keeps what it has read for the next turn. The core gave up a request whose first word took longer than a minute. A request to a local model is therefore never given up for that reason.
+A processor reads slowly, and an agent begins with a long text. The base instructions can be switched off for one model (docs/prompt-layers.md), and the server keeps what it has read for the next turn. The core gave up a request whose first word took longer than a minute. A local model has an hour, and 15 minutes to load.
+
+The server keeps its attention cache packed, which is right for a card with little memory. A processor reads the beginning more than twice as fast from one that is not packed (50 seconds instead of 118), so it gets that where the memory allows. The server also keeps the prompts of other conversations in memory, up to 8 GB on any computer. Coy gives it half of what the model leaves.
 
 ## Considered
 
