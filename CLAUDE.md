@@ -86,6 +86,8 @@ The checks that pull-request CI runs on a core change and that a narrower local 
 - Generate the generated files again instead of resolving them: the lockfiles (`cargo metadata --offline`), the workspace
   hack (`cargo hakari generate`), the crate notices (`node scripts/rust-crates-notice.mjs`, each `--set`) and, when
   `native/desktop/assets/theme` changed, the theme's records (`node crates/coy-theme/tools/golden.mjs` in `native/desktop`).
+- Compile the whole program (`cargo check -p mixdog-cli` in `native/core`). Coy's own crates call upstream's functions, and
+  a renamed one breaks them without a conflict.
 - Run the tests of `native/desktop` too (`cargo test --locked --workspace`): its catalogs and its theme come from upstream.
 - Run `node scripts/brand/apply.mjs --write`, then `cargo fmt --all` in `native/core`: Coy's name is shorter. A merged test
   that still looks for upstream's name can pass without testing anything.
