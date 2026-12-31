@@ -71,6 +71,13 @@ impl DirInner {
                             );
                             if for_use {
                                 me.spawn_resumed_tools(handle.clone());
+                                // The history is read for its images once the recovery has settled it, never beside the recovery's own
+                                // read, and once the thread is in the directory: damage that the read meets is told to a loaded one.
+                                drop(mixdog_rt::spawn(
+                                    "image-gate",
+                                    TaskClass::Work,
+                                    image_gate_run(me.deps.clone(), thread.clone(), handle.image_gate.clone()),
+                                ));
                             } else if loading_for_use.load(std::sync::atomic::Ordering::SeqCst) {
                                 me.ensure_resumed_for_use(handle);
                             }
@@ -391,10 +398,6 @@ impl DirInner {
                 recover_ms = ms(fenced_at, recovered_at),
                 "slow session load"
             );
-        }
-        // The history is read for its images once the recovery has settled it, never beside the recovery's own read.
-        if for_use {
-            drop(mixdog_rt::spawn("image-gate", mixdog_rt::TaskClass::Work, image_gate_run(deps.clone(), id.clone(), handle.image_gate.clone())));
         }
         Ok(handle)
     }
