@@ -94,4 +94,5 @@ The checks that pull-request CI runs on a core change and that a narrower local 
 - Run the tests of `native/desktop` too (`cargo test --locked --workspace`): its catalogs and its theme come from upstream.
 - Run `node scripts/brand/apply.mjs --write`, then `cargo fmt --all` in `native/core`: Coy's name is shorter. A merged test
   that still looks for upstream's name can pass without testing anything.
+- Run `node scripts/check-documents.mjs`: a file that upstream has moved or removed leaves links in `docs/` that lead to nothing.
 - Upstream fixes its own workflows too. Read those changes for a cause Coy's `ci.yml` shares, and port them by hand.
