@@ -486,13 +486,15 @@ async fn skills_status_lists_unreadable_plugin_files_by_path() {
     let s = sources(&[("good", "works")], &[], &[], None, &[]);
     let status = call(&s.service, "skills/skillsStatus", json!({})).await.unwrap();
     assert_eq!(status["unreadable"], json!([]));
-    let plugin = s.dir.path().join("acme/skills");
+    // Each folder by itself: the answer has the separators of the system.
+    let at = |path: &str| path.split('/').fold(s.dir.path().to_owned(), |folder, name| folder.join(name));
+    let plugin = at("acme/skills");
     std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
     std::fs::write(plugin.join(".claude-plugin/plugin.json"), r#"{"name":"demo"}"#).unwrap();
-    let broken = plugin.join("skills/broken/SKILL.md");
-    let other = s.dir.path().join("data/skills/other/SKILL.md");
+    let broken = at("acme/skills/skills/broken/SKILL.md");
+    let other = at("data/skills/other/SKILL.md");
     // Claude Code loads it by its folder and its first paragraph.
-    let loose = plugin.join("skills/loose/SKILL.md");
+    let loose = at("acme/skills/skills/loose/SKILL.md");
     for (file, text) in [(&broken, "---\nname: bad!\n---\nBody"), (&other, "plain"), (&loose, "---\ndescription: Use: always\n---\nWorks all the same.")] {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
