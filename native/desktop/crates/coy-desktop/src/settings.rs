@@ -27,6 +27,7 @@ use crate::hooks_panel::Hooks;
 use crate::import_gate::Appearance;
 use crate::instructions::InstructionsPage;
 use crate::mcp::McpPanel;
+use crate::memory::{self, MemoryPanel};
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
 use crate::own_folders;
@@ -49,6 +50,7 @@ pub enum Category {
     Providers,
     Usage,
     Instructions,
+    Memory,
     AutoMode,
     CommandRules,
     Ultracode,
@@ -63,11 +65,12 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 15] = [
+    pub const ALL: [Category; 16] = [
         Category::General,
         Category::Providers,
         Category::Usage,
         Category::Instructions,
+        Category::Memory,
         Category::AutoMode,
         Category::CommandRules,
         Category::Ultracode,
@@ -87,6 +90,7 @@ impl Category {
             Category::Providers => "Providers",
             Category::Usage => "Usage",
             Category::Instructions => settings_words::INSTRUCTIONS,
+            Category::Memory => settings_words::MEMORY,
             Category::AutoMode => settings_words::AUTO_MODE,
             Category::CommandRules => settings_words::COMMAND_PERMISSIONS,
             Category::Ultracode => settings_words::ULTRACODE,
@@ -107,6 +111,7 @@ impl Category {
             Category::Providers => gpui_kit::assets::IconName::Cable,
             Category::Usage => gpui_kit::assets::IconName::Gauge,
             Category::Instructions => gpui_kit::assets::IconName::ScrollText,
+            Category::Memory => gpui_kit::assets::IconName::Brain,
             Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
             Category::CommandRules => gpui_kit::assets::IconName::ListChecks,
             Category::Ultracode => gpui_kit::assets::IconName::Network,
@@ -183,6 +188,7 @@ pub struct SettingsView {
     auto_mode: Option<Entity<AutoModePanel>>,
     /// Made when it is first shown.
     command_rules: Option<Entity<CommandRulesPanel>>,
+    memory: Option<Entity<MemoryPanel>>,
     /// Made when it is first shown.
     ultracode: Option<Entity<UltracodePanel>>,
     /// Made when it is first shown.
@@ -240,6 +246,7 @@ impl SettingsView {
             instructions: None,
             auto_mode: None,
             command_rules: None,
+            memory: None,
             ultracode: None,
             phone: None,
             mcp: None,
@@ -263,6 +270,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), window, cx));
         }
         if let Some(panel) = &self.command_rules {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(panel) = &self.memory {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         if let Some(panel) = &self.ultracode {
@@ -331,6 +341,9 @@ impl SettingsView {
         if let Some(panel) = self.command_rules.as_ref().filter(|_| notification.method == GRANTS_CHANGED) {
             panel.update(cx, |panel, cx| panel.read_saved(cx));
         }
+        if let Some(panel) = self.memory.as_ref().filter(|_| notification.method == memory::CHANGED) {
+            panel.update(cx, |panel, cx| panel.read(cx));
+        }
         if notification.method == hooks::CHANGED {
             self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
         }
@@ -346,6 +359,9 @@ impl SettingsView {
         }
         if let Some(panel) = &self.command_rules {
             panel.update(cx, |panel, cx| panel.read_saved(cx));
+        }
+        if let Some(panel) = &self.memory {
+            panel.update(cx, |panel, cx| panel.read(cx));
         }
         self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
     }
@@ -425,6 +441,11 @@ impl SettingsView {
         let (models, names) = self.models.clone();
         panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
         self.auto_mode.insert(panel).clone()
+    }
+
+    fn memory(&mut self, cx: &mut Context<Self>) -> Entity<MemoryPanel> {
+        let core = self.core.clone();
+        self.memory.get_or_insert_with(|| cx.new(|cx| MemoryPanel::new(core, cx))).clone()
     }
 
     fn command_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<CommandRulesPanel> {
@@ -728,6 +749,7 @@ impl Render for SettingsView {
             Category::Providers => self.providers.clone().into_any_element(),
             Category::Usage => self.usage(cx).into_any_element(),
             Category::Instructions => self.instructions(window, cx).into_any_element(),
+            Category::Memory => self.memory(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
             Category::CommandRules => self.command_rules(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),
@@ -827,6 +849,7 @@ mod tests {
                 "Providers",
                 "Usage",
                 "Instructions",
+                "Memory",
                 "Auto mode",
                 "Command permissions",
                 "Ultracode",

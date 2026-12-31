@@ -25,6 +25,7 @@ mod lists;
 mod saved;
 mod trial;
 
+pub(crate) use draw::text_field;
 pub use saved::GRANTS_CHANGED;
 
 const UNREAD: &str = "Couldn't load settings.";

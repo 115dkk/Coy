@@ -52,6 +52,7 @@ pub mod layers;
 pub mod leaving;
 pub mod limits;
 pub mod mcp;
+pub mod memory;
 pub mod mentions;
 pub mod model_picker;
 pub mod model_scope;

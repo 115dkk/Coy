@@ -1895,5 +1895,14 @@
   "The tidying is cancelled. Your next message schedules it again.": "整理の予約を取り消しました。次のメッセージを送ると再び予約されます。",
   "Cache left: about {{tokens}}": "残りのキャッシュ: 約 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "会話を圧縮しました: {{before}} → {{after}} トークン",
-  "about {{tokens}}": "約 {{tokens}}"
+  "about {{tokens}}": "約 {{tokens}}",
+  "The memory could not be saved.": "メモリを保存できませんでした。",
+  "The memory could not be deleted.": "メモリを削除できませんでした。",
+  "A memory can have up to {{limit}} characters.": "メモリ1件につき、最大{{limit}}文字まで保存できます。",
+  "This memory has changed in the meantime.": "このメモリはその後変更されました。",
+  "This memory is saved already.": "このメモリはすでに保存されています。",
+  "Starting memory…": "メモリを起動しています…",
+  "Memory deleted": "メモリ削除済み",
+  "No saved memories": "保存済みのメモリはありません",
+  "Summarize recent sessions": "最近のセッションを要約する"
 }

@@ -1909,5 +1909,14 @@
   "The tidying is cancelled. Your next message schedules it again.": "Разгрузка отменена. Coy запланирует её снова, когда вы отправите следующее сообщение.",
   "Cache left: about {{tokens}}": "Осталось в кэше: около {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Беседа сжата. Токенов: {{before}} → {{after}}",
-  "about {{tokens}}": "около {{tokens}}"
+  "about {{tokens}}": "около {{tokens}}",
+  "The memory could not be saved.": "Не удалось сохранить запись.",
+  "The memory could not be deleted.": "Не удалось удалить запись.",
+  "A memory can have up to {{limit}} characters.": "Запись может содержать до {{limit}} символов.",
+  "This memory has changed in the meantime.": "За это время запись была изменена.",
+  "This memory is saved already.": "Эта запись уже сохранена.",
+  "Starting memory…": "Запуск функции «Память»…",
+  "Memory deleted": "Запись удалена",
+  "No saved memories": "Нет сохранённых записей",
+  "Summarize recent sessions": "Кратко излагать содержание последних сеансов"
 }

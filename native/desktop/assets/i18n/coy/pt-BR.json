@@ -1906,5 +1906,14 @@
   "The tidying is cancelled. Your next message schedules it again.": "O alívio foi cancelado. O Coy vai agendá-lo de novo quando você enviar a próxima mensagem.",
   "Cache left: about {{tokens}}": "Cache restante: cerca de {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Conversa compactada: {{before}} → {{after}} tokens",
-  "about {{tokens}}": "cerca de {{tokens}}"
+  "about {{tokens}}": "cerca de {{tokens}}",
+  "The memory could not be saved.": "Não foi possível salvar a memória.",
+  "The memory could not be deleted.": "Não foi possível excluir a memória.",
+  "A memory can have up to {{limit}} characters.": "Uma memória pode ter até {{limit}} caracteres.",
+  "This memory has changed in the meantime.": "Esta memória foi alterada nesse meio-tempo.",
+  "This memory is saved already.": "Esta memória já está salva.",
+  "Starting memory…": "Iniciando a memória…",
+  "Memory deleted": "Memória excluída",
+  "No saved memories": "Nenhuma memória salva",
+  "Summarize recent sessions": "Resumir sessões recentes"
 }

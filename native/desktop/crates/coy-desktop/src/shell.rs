@@ -34,6 +34,7 @@ use crate::drafts::{Drafts, Owner};
 use crate::fonts::{self, CodeText};
 use crate::import_view::ImportView;
 use crate::last_window::{LastWindow, Stood};
+use crate::memory;
 use crate::model_picker::{Models, Names, PickerEvent, RoutePick};
 use crate::network;
 use crate::notices;
@@ -540,7 +541,9 @@ impl Shell {
             Told::Attached => self.has_core(window, cx),
             Told::Detached => self.lose_core(window, cx),
             Told::Imported => self.gate = None,
-            Told::App(notification) if ["reach/", "storage/", command_rules::GRANTS_CHANGED].iter().any(|page| notification.method.starts_with(page)) => {
+            Told::App(notification)
+                if ["reach/", "storage/", command_rules::GRANTS_CHANGED, memory::CHANGED].iter().any(|page| notification.method.starts_with(page)) =>
+            {
                 if let Some(settings) = &self.settings {
                     settings.update(cx, |settings, cx| settings.told(notification, window, cx));
                 }

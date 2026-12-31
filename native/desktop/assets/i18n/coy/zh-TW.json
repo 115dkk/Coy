@@ -1895,5 +1895,14 @@
   "The tidying is cancelled. Your next message schedules it again.": "已取消精簡。傳送下一則訊息後會重新安排。",
   "Cache left: about {{tokens}}": "剩餘快取：約 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "對話已壓縮：{{before}} → {{after}} 個 Token",
-  "about {{tokens}}": "約 {{tokens}}"
+  "about {{tokens}}": "約 {{tokens}}",
+  "The memory could not be saved.": "無法儲存這則記憶。",
+  "The memory could not be deleted.": "無法刪除這則記憶。",
+  "A memory can have up to {{limit}} characters.": "每則記憶最多可包含 {{limit}} 個字元。",
+  "This memory has changed in the meantime.": "這則記憶在此期間已變更。",
+  "This memory is saved already.": "這則記憶先前已儲存。",
+  "Starting memory…": "正在啟動記憶功能…",
+  "Memory deleted": "記憶已刪除",
+  "No saved memories": "沒有已儲存的記憶",
+  "Summarize recent sessions": "為最近的工作階段產生摘要"
 }

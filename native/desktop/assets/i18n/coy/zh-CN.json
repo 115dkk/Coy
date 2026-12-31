@@ -1895,5 +1895,14 @@
   "The tidying is cancelled. Your next message schedules it again.": "已取消精简。发送下一条消息后会重新安排。",
   "Cache left: about {{tokens}}": "剩余缓存：约 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "对话已压缩：{{before}} → {{after}} 个 Token",
-  "about {{tokens}}": "约 {{tokens}}"
+  "about {{tokens}}": "约 {{tokens}}",
+  "The memory could not be saved.": "无法保存这条记忆。",
+  "The memory could not be deleted.": "无法删除这条记忆。",
+  "A memory can have up to {{limit}} characters.": "每条记忆最多可包含 {{limit}} 个字符。",
+  "This memory has changed in the meantime.": "这条记忆在此期间已被修改。",
+  "This memory is saved already.": "这条记忆已保存过。",
+  "Starting memory…": "正在启动记忆功能…",
+  "Memory deleted": "记忆已删除",
+  "No saved memories": "暂无已保存的记忆",
+  "Summarize recent sessions": "总结最近的会话"
 }
