@@ -911,6 +911,7 @@ impl ThreadStore for MemStore {
             })
             .collect();
         Ok(OpenedLog {
+            damage: None,
             header,
             control,
             history_rev: 0,

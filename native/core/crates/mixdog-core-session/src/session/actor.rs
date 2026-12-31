@@ -1227,6 +1227,13 @@ pub(crate) enum Inbox {
     LoopWorkReleased {
         at: Option<i64>,
     },
+    /// Generations of this thread ended that queued completions may have waited for ([`mixdog_tools::exec::WakeHub::gather`]).
+    /// `restart`: they were an earlier run's, cut with it; it is answered once no completion waits in the stored queue for a
+    /// wake, and dropped where one still does as the thread unloads.
+    GenerationsEnded {
+        restart: Option<oneshot::Sender<()>>,
+        loaded: Option<super::control::NoticeHold>,
+    },
     /// The receipts of the executions a producer still holds for this session ([`SessionActor::receipts_due`]). It
     /// arrives here, behind every [`Inbox::TaskNotification`] sent before the producers were asked: a completion a
     /// producer no longer lists was either taken in by then or is listed as on its way.
@@ -1661,6 +1668,11 @@ pub(in crate::session) enum JobDone {
     /// The context status the load's status pass read (`read_context_display`), `null` for none.
     /// `pass` numbers the status pass that read it ([`SessionActor::next_status_pass`]).
     ContextStatus(u64, Value),
+    /// Whether the context of a thread held to be damaged there reads whole now ([`SessionActor::check_context`]).
+    ContextChecked {
+        check: u64,
+        reads: bool,
+    },
     /// The new route's context status a pending route move `seq` read ([`SessionActor::start_route_move`]); `None` when the
     /// read failed or missed its deadline.
     RouteStatus {
@@ -2024,6 +2036,10 @@ pub(crate) struct SessionActor {
     outbox: Outbox,
     /// Records released unsaved (a failed barrier) are handed again with the next records (`retry_due`).
     retry_due: bool,
+    /// The callers of the repair under way ([`Ctl::Repair`]); empty while none is.
+    repairs: Vec<Waiter>,
+    /// The checks of a damaged context started so far: only the newest one's answer counts.
+    context_checks: u64,
     /// [`Inbox::WritesLanded`] waiters, each with the last entry accepted before it: answered once every record up to that
     /// entry is stored, or with the next failed barrier.
     writes_landed: Vec<(u64, oneshot::Sender<Result<(), RunError>>)>,
@@ -2197,6 +2213,8 @@ pub(crate) struct SessionActor {
     /// The holds the queue keeps, by entry: the reports it took in ([`Inbox::TaskNotification`]) and the sends an earlier
     /// runtime queued on this worker, each kept while its entry runs unasked ([`SessionActor::keep_queue_holds`]).
     queue_holds: std::collections::HashMap<String, Vec<mixdog_core_api::work_provenance::WorkLease>>,
+    /// Who waits to hear that the wake a restart owed this thread was taken ([`Inbox::GenerationsEnded`]).
+    restart_wakes: Vec<oneshot::Sender<()>>,
     /// state.stats (usage totals), folded from each model call's usage event.
     stats: super::stats::SessionStats,
     steer_marked: Vec<QueuedId>,
@@ -2638,6 +2656,8 @@ impl SessionActor {
             projected: state.clone(),
             acked: state,
             retry_due: false,
+            repairs: Vec::new(),
+            context_checks: 0,
             writes_landed: Vec::new(),
             unit_jobs: std::collections::VecDeque::from([units::UnitJob::Tail]),
             unit_reading: false,
@@ -2712,6 +2732,7 @@ impl SessionActor {
             loop_withdrawn: false,
             loop_removed: None,
             queue_holds: std::collections::HashMap::new(),
+            restart_wakes: Vec::new(),
             stats,
             steer_marked: Vec::new(),
             sending_steers: Default::default(),
@@ -2963,6 +2984,7 @@ impl SessionActor {
                 self.end_owed_post();
             }
             self.hold_core_while_busy();
+            self.answer_restart_wakes();
             self.publish_flags();
             self.stepped();
             if self.cell.closed.load(SeqCst)
@@ -3886,6 +3908,7 @@ impl SessionActor {
                 );
             }
             JobDone::AgentStatus { agents, listener } => self.agent_status(agents, listener),
+            JobDone::ContextChecked { check, reads } => self.context_checked(check, reads),
             JobDone::ContextStatus(pass, status) => self.context_display(pass, &status),
             JobDone::OwnModelAgain => self.read_context_display(),
             JobDone::RouteStatus { seq, status } => self.route_status_read(seq, status),
@@ -4260,6 +4283,8 @@ impl SessionActor {
             }
             Ctl::Decide(decision, arbitrated) => self.decided(decision, arbitrated),
             Ctl::RunEnded { turn, outcome, changes } => self.run_ended(turn, outcome, changes),
+            Ctl::ContextUnreadable => self.context_unreadable(),
+            Ctl::Repair(tx) => self.repair_requested(tx),
             Ctl::RetryStorage => {
                 let _ = self.ch.dur_tx.try_send(ToDurability::Retry);
             }
@@ -5184,6 +5209,19 @@ impl SessionActor {
                 self.goal_work_released();
             }
             Inbox::CompletionsHeld(held) => self.receipts_listed(held),
+            Inbox::GenerationsEnded { restart, loaded } => {
+                // An archived thread is not woken for what an earlier run left.
+                let archived = restart.is_some() && self.deps.archive.resolve(self.id.as_str(), self.acked.header.get("archivedAt")).archived();
+                if !archived && self.run.is_none() && !self.impending_wake_batch().is_empty() {
+                    self.start_next_queued();
+                }
+                match restart {
+                    // Nothing of an archived thread is to be tried again.
+                    Some(taken) if archived => drop(taken.send(())),
+                    taken => self.restart_wakes.extend(taken),
+                }
+                drop(loaded);
+            }
             Inbox::SensitiveCarried => {
                 self.redact_prompts();
                 // The log now (a queued batch rewrites it before it appends anyway); the search rows once what is
@@ -5467,6 +5505,14 @@ impl SessionActor {
         if let Some(hold) = hold {
             self.queue_holds.entry(qid.clone()).or_default().push(hold);
             self.loop_check = true;
+        }
+        // A generation's end is in the thread now: it keeps its place in its set, and no longer holds the others back.
+        if origin.is_none() {
+            let task = mixdog_js::js_trim(&task_id);
+            if let Some(order) = self.deps.wakes.gathered_order(task) {
+                entry[completions::START_ORDER] = Value::from(order);
+            }
+            self.deps.wakes.gather_closed(task);
         }
         // The same completion queued twice is one entry; its waiter follows that enqueue. Delivered live again (a re-attached
         // report waking the completion a thread opened for it kept), the entry still starts its turn.

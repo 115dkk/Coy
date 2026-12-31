@@ -393,6 +393,10 @@ pub struct ThreadState {
     /// The session's ultracode switch (`thread/ultracode/updated`); absent for a session that cannot have ultracode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultracode: Option<bool>,
+    /// The thread's stored log is damaged: it takes no write, or the model context cannot be read whole (`thread/damage/updated`);
+    /// absent on a thread whose damage keeps nothing from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage: Option<ThreadDamage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_account_change: Option<ProviderAccountChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1162,6 +1166,40 @@ pub struct ThreadContextEditUndoResponse {
     /// How many parts went back.
     #[cfg_attr(feature = "codegen", ts(type = "number"))]
     pub restored: u64,
+}
+
+/// What a client says of a thread whose stored log takes no write (`ThreadState.damage`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadDamage {
+    /// `thread/repair` can make the thread take writes again. `false`: contents the thread's state needs are missing, which a
+    /// cut brings none of back; the thread can still be read, forked and deleted.
+    pub repairable: bool,
+    /// When the newest message that stays was written (epoch ms); `null` when none tells its time.
+    #[serde(default)]
+    #[cfg_attr(feature = "codegen", ts(type = "number | null"))]
+    pub kept_until: Option<i64>,
+}
+
+/// Params of `thread/repair`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ThreadRepairParams {
+    pub thread_id: ThreadId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadRepairResponse {
+    /// Always `true`: the thread takes writes, repaired now or found with nothing to repair. Any other end is an error.
+    pub repaired: bool,
+    /// When the newest message the thread holds before the cut was written (epoch ms); `null` when none tells its time.
+    #[serde(default)]
+    #[cfg_attr(feature = "codegen", ts(type = "number | null"))]
+    pub kept_until: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
