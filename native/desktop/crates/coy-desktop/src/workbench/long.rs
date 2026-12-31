@@ -39,7 +39,7 @@ pub fn shown(line: &str, most: usize) -> Option<(String, usize)> {
 }
 
 /// A number with a space between its thousands, as it is read in every language.
-fn grouped(number: usize) -> String {
+pub fn grouped(number: usize) -> String {
     let digits = number.to_string();
     let parts: Vec<_> = digits.as_bytes().rchunks(3).rev().map(|part| std::str::from_utf8(part).unwrap_or_default()).collect();
     parts.join("\u{202f}")

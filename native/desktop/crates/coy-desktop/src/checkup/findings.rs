@@ -103,7 +103,7 @@ const PARTS: [(&str, &str, Option<Category>); 19] = [
     ("providers", "Providers", Some(Category::Providers)),
     ("mcp", "MCP", Some(Category::Mcp)),
     ("memory", "Memory", None),
-    ("localProvider", "Local Provider", Some(Category::Providers)),
+    ("localProvider", "Local Provider", Some(Category::LocalModels)),
     ("git", "Git", None),
     ("office", "Office", None),
     ("tidy", "Tidy", None),

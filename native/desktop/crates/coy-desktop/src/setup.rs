@@ -55,6 +55,7 @@ fn destination(target: &str) -> Option<Command> {
         "settings" => Command::Settings,
         "profile" => Command::Page(Category::General),
         "providers" => Command::Page(Category::Providers),
+        "localmodels" => Command::Page(Category::LocalModels),
         "usage" => Command::Page(Category::Usage),
         "instructions" => Command::Page(Category::Instructions),
         "automode" => Command::Page(Category::AutoMode),
@@ -384,6 +385,7 @@ mod tests {
         let strings = Strings::new(Locale::Ko);
         assert_eq!(destination("settings"), Some(Command::Settings));
         assert_eq!(destination("profile"), Some(Command::Page(Category::General)));
+        assert_eq!(destination("localmodels"), Some(Command::Page(Category::LocalModels)));
         assert_eq!(destination("skills"), destination("plugins"));
         assert_eq!(destination("model"), Some(Command::Model));
         assert_eq!(destination("context"), Some(Command::Context));

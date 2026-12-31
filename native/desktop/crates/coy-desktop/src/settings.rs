@@ -26,6 +26,7 @@ use crate::general::GeneralPanel;
 use crate::hooks_panel::Hooks;
 use crate::import_gate::Appearance;
 use crate::instructions::InstructionsPage;
+use crate::local_models::LocalModelsPanel;
 use crate::mcp::McpPanel;
 use crate::memory::{self, MemoryPanel};
 use crate::model_picker::{Models, Names, PickerEvent};
@@ -48,6 +49,7 @@ use crate::workbench::page::gecko::Gecko;
 pub enum Category {
     General,
     Providers,
+    LocalModels,
     Usage,
     Instructions,
     Memory,
@@ -65,9 +67,10 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 16] = [
+    pub const ALL: [Category; 17] = [
         Category::General,
         Category::Providers,
+        Category::LocalModels,
         Category::Usage,
         Category::Instructions,
         Category::Memory,
@@ -88,6 +91,7 @@ impl Category {
         match self {
             Category::General => settings_words::GENERAL,
             Category::Providers => "Providers",
+            Category::LocalModels => "Local models",
             Category::Usage => "Usage",
             Category::Instructions => settings_words::INSTRUCTIONS,
             Category::Memory => settings_words::MEMORY,
@@ -109,6 +113,7 @@ impl Category {
         match self {
             Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
             Category::Providers => gpui_kit::assets::IconName::Cable,
+            Category::LocalModels => gpui_kit::assets::IconName::Cpu,
             Category::Usage => gpui_kit::assets::IconName::Gauge,
             Category::Instructions => gpui_kit::assets::IconName::ScrollText,
             Category::Memory => gpui_kit::assets::IconName::Brain,
@@ -181,6 +186,8 @@ pub struct SettingsView {
     general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
+    local_models: Option<Entity<LocalModelsPanel>>,
+    /// Made when it is first shown.
     usage: Option<Entity<UsagePage>>,
     /// Made when it is first shown.
     instructions: Option<Entity<InstructionsPage>>,
@@ -242,6 +249,7 @@ impl SettingsView {
             refocus: true,
             general: None,
             providers,
+            local_models: None,
             usage: None,
             instructions: None,
             auto_mode: None,
@@ -273,6 +281,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         if let Some(panel) = &self.memory {
+            panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
+        }
+        if let Some(panel) = &self.local_models {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
         if let Some(panel) = &self.ultracode {
@@ -448,6 +459,11 @@ impl SettingsView {
         self.memory.get_or_insert_with(|| cx.new(|cx| MemoryPanel::new(core, cx))).clone()
     }
 
+    fn local_models(&mut self, cx: &mut Context<Self>) -> Entity<LocalModelsPanel> {
+        let core = self.core.clone();
+        self.local_models.get_or_insert_with(|| cx.new(|cx| LocalModelsPanel::new(core, cx))).clone()
+    }
+
     fn command_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<CommandRulesPanel> {
         let (core, scroll) = (self.core.clone(), self.scroll.clone());
         self.command_rules.get_or_insert_with(|| cx.new(|cx| CommandRulesPanel::new(core, scroll, window, cx))).clone()
@@ -587,6 +603,9 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.left(cx));
         }
         if let (Category::CommandRules, Some(panel)) = (self.category, &self.command_rules) {
+            panel.update(cx, |panel, _| panel.left());
+        }
+        if let (Category::LocalModels, Some(panel)) = (self.category, &self.local_models) {
             panel.update(cx, |panel, _| panel.left());
         }
         if let (Category::Extensions, Some(page)) = (self.category, &self.extensions) {
@@ -747,6 +766,7 @@ impl Render for SettingsView {
         let body: AnyElement = match self.category {
             Category::General => self.general(cx).into_any_element(),
             Category::Providers => self.providers.clone().into_any_element(),
+            Category::LocalModels => self.local_models(cx).into_any_element(),
             Category::Usage => self.usage(cx).into_any_element(),
             Category::Instructions => self.instructions(window, cx).into_any_element(),
             Category::Memory => self.memory(cx).into_any_element(),
@@ -847,6 +867,7 @@ mod tests {
             [
                 "General",
                 "Providers",
+                "Local models",
                 "Usage",
                 "Instructions",
                 "Memory",
