@@ -26,6 +26,8 @@ struct Fired {
     calls: Mutex<Vec<String>>,
     context: Vec<String>,
     called: tokio::sync::Notify,
+    /// A start that is no `startup` waits for it.
+    slow: Option<Arc<tokio::sync::Notify>>,
 }
 
 impl Fired {
@@ -44,8 +46,12 @@ impl Fired {
 
 #[async_trait]
 impl LifecycleHooks for Fired {
-    async fn session_start(&self, thread: &ThreadId, header: &Header) -> Vec<String> {
-        self.note("SessionStart", thread, header, "");
+    async fn session_start(&self, thread: &ThreadId, header: &Header, source: &str) -> Vec<String> {
+        let startup = source == "startup";
+        self.note("SessionStart", thread, header, if startup { "" } else { source });
+        if let Some(slow) = self.slow.as_ref().filter(|_| !startup) {
+            slow.notified().await;
+        }
         self.context.clone()
     }
     async fn stop_failure(&self, thread: &ThreadId, header: &Header, error_type: &str) {
@@ -106,6 +112,44 @@ async fn a_started_thread_fires_session_start_and_keeps_its_context_ahead_of_the
     eventually_on!(&[&handle.cell.stepped], || (idle(&handle) && rows(&rig, &handle.id).len() == 4).then_some(())).await;
     assert_eq!(rows(&rig, &handle.id)[..2], stored[..], "the context stays ahead of the first prompt");
     assert_eq!(fired.of("SessionStart", &handle.id).len(), 1, "a turn starts no session");
+}
+
+/// A cleared context begins as a new conversation does: the hooks learn of an end and of a start, and what they add is there before the
+/// next prompt, also one that is sent while they are at it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cleared_context_begins_with_what_the_hooks_add() {
+    let rig = Rig::new();
+    rig.set_script(echo());
+    let slow = Arc::new(tokio::sync::Notify::new());
+    let fired = Arc::new(Fired { context: vec!["use the staging database".to_owned()], slow: Some(slow.clone()), ..Fired::default() });
+    let directory = sessions(&rig, &fired);
+    let handle = start_thread(&directory).await;
+    let start = directory.model_context(&handle.id).read().await.expect("the context at the start");
+    let clear = |op: &'static str| {
+        let handle = handle.clone();
+        async move {
+            let req = super::tests::request("thread/contextClear", json!({ "threadId": handle.id, "opId": op }), op);
+            let mixdog_core_api::Reply::Value(answer) = handle.request(req).await.expect("clear") else { panic!("a value") };
+            answer["cleared"] == true
+        }
+    };
+    assert!(!clear("nothing").await, "nobody has said anything yet");
+    assert_eq!(fired.of("SessionStart", &handle.id), ["/ws"], "and the hooks learn of nothing");
+    turn(&handle, "yesterday", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(&handle).then_some(())).await;
+    let clearing = tokio::spawn(clear("clear"));
+    eventually_on!(&[&fired.called], || (fired.of("SessionStart", &handle.id).len() == 2).then_some(())).await;
+    turn(&handle, "today", "op-2").await;
+    slow.notify_one();
+    assert!(clearing.await.expect("the clear"), "a message that comes meanwhile does not stop it");
+    eventually_on!(&[&handle.cell.stepped], || (super::tests::settled_idle(&handle) && handle.cell.queue.load().is_empty()).then_some(())).await;
+    assert_eq!(fired.of("SessionEnd", &handle.id), ["/ws:clear"]);
+    assert_eq!(fired.of("SessionStart", &handle.id), ["/ws", "/ws:clear"]);
+    let context = directory.model_context(&handle.id).read().await.expect("the new context");
+    let bodies = |rows: &[(mixdog_core_api::ids::ItemId, Value)]| rows.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
+    assert_eq!(bodies(&context[..2]), bodies(&start), "as in a new conversation");
+    assert_eq!(context[2].1["content"], "today", "the message is in the new context");
+    assert_eq!(context.len(), 4);
 }
 
 /// `reportTurnError`: a failed turn fires `StopFailure` with its message's class, a stopped one

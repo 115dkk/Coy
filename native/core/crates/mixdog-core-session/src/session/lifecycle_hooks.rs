@@ -2,13 +2,13 @@
 //! payloads are the host's (`mixdog-core` `run_host::lifecycle_hooks::BusLifecycleHooks`); a
 //! session only says when:
 //! - **`SessionStart`**: a runtime built its session (`thread/start`), before anything else uses
-//!   it. The context the handlers add is stored ahead of the first user turn
-//!   ([`session_start_rows`]).
+//!   it, or a person cleared its context (`thread/contextClear`). The context the handlers add is
+//!   stored ahead of the first user turn ([`session_start_rows`]).
 //! - **`UserPromptSubmit`**: every turn, after its prompt row and before the model is asked. A
 //!   block refuses the turn; added context rides the turn.
 //! - **`Stop`**: a turn completed, after its final text.
 //! - **`StopFailure`**: a turn ended any other way.
-//! - **`SessionEnd`**: the session's runtime closes (an unload, the core's shutdown).
+//! - **`SessionEnd`**: the session's runtime closes (an unload, the core's shutdown), or its context is cleared.
 //! - **`CwdChanged`**: the session's folder moved; the session's MCP scope follows it.
 //!
 //! Every call takes the session's header as the caller holds it: the payload's `cwd`, permission
@@ -32,8 +32,8 @@ pub struct PromptVerdict {
 
 #[async_trait]
 pub trait LifecycleHooks: Send + Sync {
-    /// `SessionStart`: the context the handlers add. Best-effort: a hook problem adds none.
-    async fn session_start(&self, _thread: &ThreadId, _header: &Header) -> Vec<String> {
+    /// `SessionStart` with its `source` (`startup`, `clear`): the context the handlers add. Best-effort: a hook problem adds none.
+    async fn session_start(&self, _thread: &ThreadId, _header: &Header, _source: &str) -> Vec<String> {
         Vec::new()
     }
     /// `UserPromptSubmit` for the turn's `prompt` (the input row's content). A hook failure
@@ -66,9 +66,22 @@ pub fn session_start_rows(context: &[String]) -> Option<Vec<Value>> {
         return None;
     }
     Some(vec![
-        json!({ "role": "user", "content": format!("<system-reminder>\n# SessionStart Hook Context\n{context}\n</system-reminder>") }),
-        json!({ "role": "assistant", "content": mixdog_protocol::message_class::CONTEXT_ACK, "meta": { "source": "context-ack" } }),
+        json!({ "role": "user", "content": format!("{START_CONTEXT}{context}\n</system-reminder>") }),
+        json!({ "role": "assistant", "content": mixdog_protocol::message_class::CONTEXT_ACK, "meta": { "source": CONTEXT_ACK_SOURCE } }),
     ])
+}
+
+const START_CONTEXT: &str = "<system-reminder>\n# SessionStart Hook Context\n";
+const CONTEXT_ACK_SOURCE: &str = "context-ack";
+
+/// Whether a row of the model's context stands there before anybody has said something: an instruction, or one of [`session_start_rows`].
+pub fn stands_before_the_first_turn(row: &Value) -> bool {
+    match row.get("role").and_then(Value::as_str) {
+        Some("system") => true,
+        Some("user") => row.get("content").and_then(Value::as_str).is_some_and(|text| text.starts_with(START_CONTEXT)),
+        Some("assistant") => row.pointer("/meta/source").and_then(Value::as_str) == Some(CONTEXT_ACK_SOURCE),
+        _ => false,
+    }
 }
 
 /// How long a closing runtime waits for its `SessionEnd` handlers (`withTeardownDeadline(.., 300)`):

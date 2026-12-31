@@ -2,6 +2,7 @@
 //! turns.
 
 use super::super::context_edit::{ContextChange, PUT_BACK_AT, header_change};
+use super::super::lifecycle_hooks::{SESSION_END_WAIT, session_start_rows, stands_before_the_first_turn};
 use super::super::turn_ops::SideEnd;
 use super::*;
 use mixdog_core_api::ids::ItemId;
@@ -149,7 +150,29 @@ pub(in crate::session) struct ClearRows {
     req: CoreRequest,
     tx: Waiter,
     seen: (u64, u64),
-    estimate: Result<Option<(u64, Option<String>)>, CoreError>,
+    hold: ClearHold,
+    found: Result<Option<Cleared>, CoreError>,
+}
+
+/// What a clear takes out, and what a new conversation would have in its place.
+struct Cleared {
+    tokens: u64,
+    goal: Option<String>,
+    /// What the `SessionStart` hooks add.
+    start: Vec<Value>,
+}
+
+/// The hooks learn of a clear as of an end and a new start, as in Claude Code. What they add to a new conversation is added here too.
+async fn started_anew(deps: &SessionDeps, thread: &ThreadId, header: Header, cancel: &CancellationToken) -> Vec<Value> {
+    let ended = {
+        let (hooks, thread, header) = (deps.lifecycle.clone(), thread.clone(), header.clone());
+        tokio::spawn(async move { hooks.session_end(&thread, &header, "clear").await })
+    };
+    let _ = mixdog_rt::time::timeout(SESSION_END_WAIT, ended).await;
+    tokio::select! {
+        context = deps.lifecycle.session_start(thread, &header, "clear") => session_start_rows(&context).unwrap_or_default(),
+        () = cancel.cancelled() => Vec::new(),
+    }
 }
 
 fn busy() -> CoreError {
@@ -157,7 +180,8 @@ fn busy() -> CoreError {
 }
 
 impl SessionActor {
-    fn can_clear_context(&self) -> Result<(), CoreError> {
+    /// `held`: the clear itself holds back what is sent meanwhile. That waits for the new context, and refuses nothing.
+    fn can_clear_context(&self, held: bool) -> Result<(), CoreError> {
         let header = &self.projected.header;
         if self.compaction_refused()
             || self.deleting
@@ -176,9 +200,9 @@ impl SessionActor {
             || self.compact_scheduled
             || self.pending_retry.is_some()
             || self.reserved_successor().is_some()
-            || self.clear_holds > 0
+            || self.clear_holds > usize::from(held)
             || self.move_held()
-            || !self.projected.queue.is_empty()
+            || (!held && !self.projected.queue.is_empty())
         {
             return Err(busy());
         }
@@ -186,9 +210,12 @@ impl SessionActor {
     }
 
     pub(super) fn clear_context(&mut self, req: CoreRequest, tx: Waiter) {
-        if let Err(error) = self.can_clear_context() {
+        if let Err(error) = self.can_clear_context(false) {
             return self.fail_op(&req, tx, error);
         }
+        // A message that is sent from here on belongs to the new context, however long the hooks take.
+        self.clear_holds += 1;
+        let hold = ClearHold::new(self.jobs_tx.clone());
         let (ack, landed) = oneshot::channel();
         self.when_writes_landed(ack);
         let context = ModelContext {
@@ -199,41 +226,43 @@ impl SessionActor {
             input: ItemId::from(String::new()),
         };
         let seen = (self.runs_begun, self.context_moves);
-        let (jobs, deps, thread) = (self.jobs_tx.clone(), self.deps.clone(), self.id.clone());
+        let (jobs, deps, thread, header) = (self.jobs_tx.clone(), self.deps.clone(), self.id.clone(), self.projected.header.clone());
         tokio::spawn(async move {
-            let estimate = async {
+            let found = async {
                 if !matches!(landed.await, Ok(Ok(()))) {
                     return Err(mixdog_core_base::support::failed("context-edit", "The previous messages could not be saved."));
                 }
                 let rows = context.read().await?;
-                if rows.iter().all(|(_, row)| row.get("role").and_then(Value::as_str) == Some("system")) {
+                if rows.iter().all(|(_, row)| stands_before_the_first_turn(row)) {
                     return Ok(None);
                 }
                 let tokens = deps.compaction.before_clear(&thread, &rows).await?;
                 let goal = deps.goals.stored_goal(&thread).await.map_err(|error| super::super::goal_lane::failure(&error))?;
-                Ok(Some((tokens, goal.and_then(|goal| goal.get("id").and_then(Value::as_str).map(str::to_owned)))))
+                let goal = goal.and_then(|goal| goal.get("id").and_then(Value::as_str).map(str::to_owned));
+                let start = started_anew(&deps, &thread, header, &req.ctx.cancel).await;
+                Ok(Some(Cleared { tokens, goal, start }))
             }
             .await;
-            let _ = jobs.send(JobDone::ClearContextRows(Box::new(ClearRows { req, tx, seen, estimate })));
+            let _ = jobs.send(JobDone::ClearContextRows(Box::new(ClearRows { req, tx, seen, hold, found })));
         });
     }
 
     pub(super) fn clear_context_rows(&mut self, done: ClearRows) {
         use mixdog_app_protocol::v2::thread::ThreadContextClearResponse;
-        let ClearRows { req, tx, seen, estimate } = done;
-        if let Err(error) = self.can_clear_context() {
+        let ClearRows { req, tx, seen, hold, found } = done;
+        if let Err(error) = self.can_clear_context(true) {
             return self.fail_op(&req, tx, error);
         }
         if (self.runs_begun, self.context_moves) != seen {
             return self.fail_op(&req, tx, busy());
         }
-        let before = match estimate {
-            Ok(before) => before,
+        let found = match found {
+            Ok(found) => found,
             Err(error) => return self.fail_op(&req, tx, error),
         };
         let answer =
-            json!(ThreadContextClearResponse { cleared: before.is_some(), tokens_before: before.as_ref().map_or(0, |(tokens, _)| *tokens), tokens_after: 0 });
-        let Some((before, goal)) = before else {
+            json!(ThreadContextClearResponse { cleared: found.is_some(), tokens_before: found.as_ref().map_or(0, |found| found.tokens), tokens_after: 0 });
+        let Some(Cleared { tokens, goal, start }) = found else {
             return self.replied(req.op, tx, Ok(answer));
         };
         let op = match self.op_ref(&req, Some(&answer)) {
@@ -241,11 +270,10 @@ impl SessionActor {
             Ok(None) => return self.fail_op(&req, tx, invalid("opId", "an operation id")),
             Err(error) => return self.fail_op(&req, tx, error),
         };
-        let row = json!({"kind":"contextCleared", "id":new_id(), "tokensBefore":before, "at":self.deps.clock.now_ms()});
-        let change = ContextChange { replacement: Vec::new(), row, first: true };
+        let row = json!({"kind":"contextCleared", "id":new_id(), "tokensBefore":tokens, "at":self.deps.clock.now_ms()});
+        let replacement = start.into_iter().map(|row| (ItemId::from(new_id()), row)).collect();
+        let change = ContextChange { replacement, row, first: true };
         let (ack, durable) = oneshot::channel();
-        self.clear_holds += 1;
-        let hold = ClearHold::new(self.jobs_tx.clone());
         self.disarm_idle_prep();
         self.write_context_change(None, change, Effect::AfterPublish(ack), Some((op, goal)));
         // The goal has its own store. Order its reset before any later goal command and keep turns behind the save.

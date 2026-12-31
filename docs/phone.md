@@ -84,7 +84,7 @@ Tap a message of your own to see what can be done with it. **Edit message** take
 
 ## Commands
 
-Write `/` in the message field, and a list shows the commands: `/compact` shortens the conversation, `/model` and `/effort` open the choice of the model, `/goal` sets a goal, `/new` begins a task, and others open a page of the PC's settings. They have the names of the desktop. Tap one to run it, or write it whole and send it. A mistyped command stays in the field, and a line says that Coy does not know it: the agent never gets it as a message. The commands of your plugins stand in the same list. They go to the agent, with what you write behind them.
+Write `/` in the message field, and a list shows the commands: `/compact` shortens the conversation, `/model` and `/effort` open the choice of the model, `/goal` sets a goal, `/new` begins a task, `/clear` empties the model's context, and others open a page of the PC's settings. They have the names of the desktop. Tap one to run it, or write it whole and send it. `/clear` runs only when it is sent: a tap writes it into the field. What was said stays, a line shows where the context was cleared, and your next message names the conversation anew unless you had named it. A mistyped command stays in the field, and a line says that Coy does not know it: the agent never gets it as a message. The commands of your plugins stand in the same list. They go to the agent, with what you write behind them.
 
 `$` lists the skills and `@` the files of the project. A command or skill that Coy knows has its own colour in the field, and a skill keeps it in the message that you sent.
 
