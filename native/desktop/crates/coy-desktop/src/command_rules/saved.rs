@@ -63,8 +63,11 @@ impl Saved {
     }
 }
 
+/// An answer on a card saves something while the page is open, also one from the phone.
+pub const GRANTS_CHANGED: &str = "approvals/grantsChanged";
+
 impl CommandRulesPanel {
-    pub(super) fn read_saved(&mut self, cx: &mut Context<Self>) {
+    pub fn read_saved(&mut self, cx: &mut Context<Self>) {
         let Some(core) = &self.core else { return };
         let client = core.client.clone();
         let asked = core.spawn(async move { client.call_raw("approvals/listGrants", json!({}), CallOptions::default()).await });

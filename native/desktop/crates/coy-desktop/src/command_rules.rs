@@ -25,6 +25,8 @@ mod lists;
 mod saved;
 mod trial;
 
+pub use saved::GRANTS_CHANGED;
+
 const UNREAD: &str = "Couldn't load settings.";
 const UNSAVED: &str = settings_words::THE_SETTING_COULD_NOT_BE_SAVED;
 

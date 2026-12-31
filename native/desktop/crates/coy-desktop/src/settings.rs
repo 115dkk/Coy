@@ -15,7 +15,7 @@ use mixdog_app_server_client::{ProtocolClient, RpcNotification};
 use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
 use crate::checkup::Checkup;
-use crate::command_rules::CommandRulesPanel;
+use crate::command_rules::{CommandRulesPanel, GRANTS_CHANGED};
 use crate::connection::Core;
 use crate::conversation_width;
 use crate::extensions::{Extensions, ExtensionsPage, List};
@@ -328,6 +328,9 @@ impl SettingsView {
         if let Some(panel) = self.storage.as_ref().filter(|_| notification.method.starts_with("storage/")) {
             panel.update(cx, |panel, cx| panel.told(notification, cx));
         }
+        if let Some(panel) = self.command_rules.as_ref().filter(|_| notification.method == GRANTS_CHANGED) {
+            panel.update(cx, |panel, cx| panel.read_saved(cx));
+        }
         if notification.method == hooks::CHANGED {
             self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
         }
@@ -340,6 +343,9 @@ impl SettingsView {
         }
         if let Some(panel) = &self.storage {
             panel.update(cx, |panel, cx| panel.reread(cx));
+        }
+        if let Some(panel) = &self.command_rules {
+            panel.update(cx, |panel, cx| panel.read_saved(cx));
         }
         self.hooks.update(cx, |hooks, cx| hooks.changed(cx));
     }
