@@ -163,6 +163,18 @@ fn a_card_names_every_file_that_its_question_is_about() {
     assert!(plain.get("target").is_none());
 }
 
+/// The answer for a site of the person's own browser is kept with the site. For any other card what it lists itself counts for nothing.
+#[test]
+fn a_site_of_the_persons_browser_can_be_allowed_for_good() {
+    let offered = |name: &str, remember: Value| {
+        let input = json!({ "name": name, "kind": "approval", "args": { "action": "open" }, "target": "https://a.test/", "remember": remember });
+        normalize_tool_approval_request(input.as_object().unwrap(), "1", 0)["remember"].clone()
+    };
+    assert_eq!(offered("own_browser", json!(["once", "always"])), json!(["once", "always"]));
+    assert_eq!(offered("own_browser", json!(["once"])), json!(["once"]));
+    assert_eq!(offered("shell", json!(["once", "always"])), json!(["once"]));
+}
+
 #[test]
 fn browser_secret_and_takeover_cards_forward_safe_page_metadata_and_snapshot() {
     let favicon = "data:image/png;base64,iVBORw0KGgo=";

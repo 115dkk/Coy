@@ -52,6 +52,12 @@ const NETWORK_TOOLS: [&str; 4] = ["web_fetch", "web_search", "fetch", "http"];
 /// What the tool `send_to_phone` asks (`SECRET_QUESTION` in the core): always the same sentence, so it has a translation.
 const SECRET_QUESTION: &str = "This can hold passwords, keys or other credentials. Send it to your phone?";
 
+/// The name under which the core asks for the person's own Firefox, and what it asks (own_browser.rs there): about a site, or about the tab in front.
+const OWN_BROWSER: &str = "own_browser";
+const OWN_SITE_QUESTION: &str = "The agent wants to open this site in your Firefox and act there with your sign-ins. \
+    Coy starts Firefox if it is closed. If you always allow it, Coy does not ask about this site again.";
+const OWN_TAB_QUESTION: &str = "The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins.";
+
 fn tool_name(approval: &Approval) -> Option<&str> {
     match &approval.kind {
         ApprovalKind::Tool { tool, .. } => Some(tool.as_str()),
@@ -63,7 +69,8 @@ pub fn runs_commands(tool: &str) -> bool {
     COMMAND_TOOLS.contains(&tool)
 }
 
-/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup", or none.
+/// The action noun of a tool (`toolActionNoun`): "Run a command", "Edit files", "Network request", "Send to phone", "Setup",
+/// "Use your own browser", or none.
 pub fn action_noun(tool: &str) -> Option<&'static str> {
     let tool = tool.to_ascii_lowercase();
     if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -76,6 +83,8 @@ pub fn action_noun(tool: &str) -> Option<&'static str> {
         Some("Send to phone")
     } else if tool == "setup" {
         Some("Setup")
+    } else if tool == OWN_BROWSER {
+        Some("Use your own browser")
     } else {
         None
     }
@@ -129,8 +138,8 @@ pub fn text(strings: &Strings, approval: &Approval) -> String {
 
 /// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
 fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
-    if reason == SECRET_QUESTION {
-        return Some(strings.t(SECRET_QUESTION).into_owned());
+    if let Some(question) = [SECRET_QUESTION, OWN_SITE_QUESTION, OWN_TAB_QUESTION].into_iter().find(|question| *question == reason) {
+        return Some(strings.t(question).into_owned());
     }
     let days = retention::DELETE_AFTER.into_iter().find(|days| reason == deletion_question(*days))?;
     Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
@@ -172,6 +181,7 @@ pub fn plate(strings: &Strings, approval: &Approval) -> Option<Plate> {
     } else {
         let icon = match lower.as_str() {
             "setup" => PlateIcon::Setup,
+            OWN_BROWSER => PlateIcon::Page,
             _ if tool.starts_with("mcp__") => PlateIcon::Plug,
             _ => PlateIcon::Terminal,
         };
@@ -308,6 +318,41 @@ mod tests {
         assert_eq!(choices(&ko, &card, None).len(), 2, "there is nothing to remember");
         // What a hook asks stays as it is.
         assert_eq!(text(&ko, &shell(json!(["once"]))), "It writes files.");
+    }
+
+    #[test]
+    fn the_persons_own_browser_is_asked_about_in_their_language() {
+        #[allow(clippy::disallowed_methods, reason = "a test may wait")]
+        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-tools/src/desktop/own_browser.rs")).unwrap();
+        // A text as long as these may stand in the line after its name.
+        let source = source.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (name, said) in [("OWN_SITE_QUESTION", OWN_SITE_QUESTION), ("OWN_TAB_QUESTION", OWN_TAB_QUESTION)] {
+            assert!(source.contains(&format!("pub const {name}: &str = \"{said}\";")), "the core says {name} in these words");
+        }
+        assert_eq!(crate::strings::tests::untranslated(["Use your own browser", OWN_SITE_QUESTION, OWN_TAB_QUESTION]), [""; 0]);
+
+        let asks = |action: &str, target: &str, reason: &str, remember: Value| {
+            approval(json!({"threadId":"t","kind":"builtin","tool":"own_browser","order":1,"requestedAt":1,"request":{"name":"own_browser",
+                "kind":"approval","args":{"action":action,"browser":"firefox"},"target":target,"reason":reason,"remember":remember}}))
+        };
+        let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
+        let site = asks("open", "https://a.test/inbox", OWN_SITE_QUESTION, json!(["once", "always"]));
+        assert_eq!((title(&en, &site).as_str(), text(&en, &site).as_str()), ("Approval: Use your own browser", OWN_SITE_QUESTION));
+        assert_eq!(title(&ko, &site), "내 브라우저 사용 승인");
+        assert_eq!(
+            text(&ko, &site),
+            "평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. \
+             ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다."
+        );
+        assert_eq!(plate(&ko, &site), Some(Plate { icon: PlateIcon::Page, title: "내 브라우저 사용".into(), address: None }));
+        assert_eq!(preview(&site).as_deref(), Some("https://a.test/inbox"));
+        let [_, always, _] = &choices(&ko, &site, None)[..] else { panic!() };
+        assert_eq!((always.label.as_str(), answer(always)), ("항상 허용", json!({"approved":true,"remember":"always"})));
+
+        let tab = asks("current", "https://a.test\nInbox", OWN_TAB_QUESTION, json!(["once"]));
+        assert_eq!(text(&ko, &tab), "평소 쓰는 Firefox의 현재 탭에서 에이전트가 로그인된 상태로 작업하려고 합니다.");
+        assert_eq!(preview(&tab).as_deref(), Some("https://a.test\nInbox"));
+        assert_eq!(choices(&ko, &tab, None).len(), 2, "there is nothing to remember");
     }
 
     #[test]

@@ -338,8 +338,8 @@ fn action_rules(action: &str, input: &Map<String, Value>) -> Result<(), String> 
 fn navigate_rule(action: &str, input: &Map<String, Value>) -> Result<(), String> {
     if action == "open" {
         let own = input.get("own") == Some(&Value::Bool(true));
-        if own && (!has_value(input, "url") || input.contains_key("tab")) {
-            return Err("open with own:true needs a url and no tab".into());
+        if own && input.contains_key("tab") {
+            return Err("open with own:true takes no tab".into());
         }
         if !own && input.contains_key("url") {
             return Err("open with a url requires own:true".into());
@@ -871,11 +871,12 @@ mod tests {
     }
 
     #[test]
-    fn own_belongs_to_open_with_an_address_only() {
-        let args = json!({"action":"open","input":{"own":true,"url":"https://a.test"}});
-        assert!(check("browser", args).is_ok());
+    fn own_belongs_to_open_and_names_no_tab() {
+        for args in [json!({"action":"open","input":{"own":true,"url":"https://a.test"}}), json!({"action":"open","input":{"own":true}})] {
+            assert!(check("browser", args).is_ok());
+        }
         for args in [
-            json!({"action":"open","input":{"own":true}}),
+            json!({"action":"open","input":{"own":true,"tab":"p1"}}),
             json!({"action":"open","input":{"url":"https://a.test"}}),
             json!({"action":"navigate","input":{"own":true,"url":"https://a.test"}}),
         ] {

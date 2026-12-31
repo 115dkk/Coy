@@ -70,6 +70,7 @@ pub(crate) struct Offer {
 struct Registry {
     hosts: Vec<Host>,
     requests: Vec<opening::Request>,
+    asked: u64,
     programs: std::collections::HashMap<Browser, std::path::PathBuf>,
     silent: std::collections::HashMap<Browser, Instant>,
     late: Vec<(Browser, String, Instant)>,
@@ -180,7 +181,8 @@ pub(crate) struct BrowserLink {
     pages: Arc<AgentPages>,
     system: System,
     launch: Arc<dyn launch::Launch>,
-    openings: [Semaphore; 2],
+    openings: [Semaphore; 3],
+    joined: tokio::sync::Notify,
     publishing: Semaphore,
     stop: CancellationToken,
     io: MaintenanceIo,
@@ -204,6 +206,7 @@ impl BrowserLink {
                 changing: Semaphore::new(1),
                 publishing: Semaphore::new(1),
                 openings: std::array::from_fn(|_| Semaphore::new(1)),
+                joined: Default::default(),
                 stop,
                 weak: weak.clone(),
             }
@@ -342,7 +345,7 @@ impl BrowserLink {
         if let Some(thread) = p.thread_id {
             let _permit = self.changing.acquire().await.expect("not closed");
             let row = &offer.row;
-            if row.always && !self.room_for(row) {
+            if row.always && !self.room_for(row.browser, &row.origin) {
                 finish.2 = true;
                 return Err(ShareRefusal::Full.into());
             }
@@ -414,6 +417,7 @@ impl DomainService for BrowserLink {
             "browser/link/claimed" => {
                 let claimed = self.lock().claim(from, &params);
                 if claimed {
+                    self.joined.notify_waiters();
                     self.publish(Some(from), None);
                 }
                 claimed

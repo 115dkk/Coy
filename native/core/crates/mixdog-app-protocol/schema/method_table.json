@@ -16104,6 +16104,18 @@
       "result": "crate::v2::feed::EmptyResult"
     },
     {
+      "method": "host/browser/link/open",
+      "params": "crate::v2::browser_link::HostBrowserLinkOpenParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::browser_link::HostBrowserLinkOpenResult"
+    },
+    {
+      "method": "host/browser/link/current",
+      "params": "crate::v2::browser_link::HostBrowserLinkCurrentParams",
+      "requires": "host.browserEngine",
+      "result": "crate::v2::browser_link::HostBrowserLinkCurrentResult"
+    },
+    {
       "method": "host/browser/link/close",
       "params": "HostBrowserPageUnshareParams",
       "requires": "host.browserEngine",

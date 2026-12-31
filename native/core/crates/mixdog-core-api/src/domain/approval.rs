@@ -105,6 +105,10 @@ pub struct ChainLink {
     pub agent: Option<String>,
 }
 
+/// What a card names as the tool when an agent asks for the person's own browser. The screens have their words for it by this name, and no tool
+/// has it.
+pub const OWN_BROWSER: &str = "own_browser";
+
 /// What a caller asks for. The owning session actor assigns id, surface,
 /// chain, order and `requested_at`, persists `approval.requested`, then
 /// publishes it.
@@ -122,6 +126,13 @@ pub struct ApprovalAsk {
     /// The request's own expiry, measured from `requested_at` (a data timer
     /// of the request, resolved `timedOut` by the actor's timer wheel).
     pub expires_after: Option<Duration>,
+}
+
+impl ApprovalAsk {
+    /// The page that it is about can go while the run goes on. Then nobody waits for the answer, and the card has to go too.
+    pub fn is_about_a_page(&self) -> bool {
+        self.kind == ApprovalKind::Browser || self.tool.as_deref() == Some(OWN_BROWSER)
+    }
 }
 
 /// The persisted request record (`approval.requested`).

@@ -86,6 +86,12 @@ val Asks.Leave.receiver: String? get() = phone.takeIf { Action.of(tool) == Actio
 /** What the core asks before a file goes to a phone that can hold a secret (`SECRET_QUESTION` in send_to_phone.rs): always the same sentence. */
 internal const val SECRET_QUESTION = "This can hold passwords, keys or other credentials. Send it to your phone?"
 
+/** What the core asks before an agent uses the person's own Firefox (own_browser.rs): for a site, and for the tab in front. */
+internal const val OWN_SITE_QUESTION =
+    "The agent wants to open this site in your Firefox and act there with your sign-ins. Coy starts Firefox if it is closed. " +
+        "If you always allow it, Coy does not ask about this site again."
+internal const val OWN_TAB_QUESTION = "The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins."
+
 /** What the core asks before sessions are deleted (`deletion_question` in setup/mod.rs): the sentence of the settings page with its days. */
 internal const val DELETION_QUESTION =
     "A session is deleted for good {{days}} days after it was archived. Those archived longer ago are deleted the next time nobody uses " +
@@ -95,6 +101,8 @@ internal const val DELETION_QUESTION =
 internal val FIXED =
     mapOf(
         SECRET_QUESTION to R.string.send_secret,
+        OWN_SITE_QUESTION to R.string.own_browser_site,
+        OWN_TAB_QUESTION to R.string.own_browser_tab,
         "The page asks this, and the agent is about to agree." to R.string.page_asks,
         "The agent is about to send this from the tab that you shared." to R.string.page_is_shared,
         "The agent is about to pay in the tab that you shared." to R.string.page_is_shared_pays,
@@ -118,7 +126,7 @@ val Asks.icon: ImageVector
 
                     Action.Edit -> Icons.Pencil
 
-                    Action.Network,
+                    Action.Network, Action.OwnBrowser,
                     Action.PageSend, Action.PageUpload, Action.PagePay, Action.PageScript, Action.PageAnswer,
                     -> Icons.Globe
 

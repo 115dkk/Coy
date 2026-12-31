@@ -70,6 +70,39 @@ impl OsHost {
     }
 }
 
+/// Every process whose program can be read. It reads the system's own list, so call it where blocking is fine.
+pub fn process_images() -> Option<Vec<ProcessImage>> {
+    #[cfg(target_os = "linux")]
+    {
+        let entries = fs::read_dir("/proc").ok()?;
+        Some(
+            entries
+                .filter_map(|entry| {
+                    let entry = entry.ok()?;
+                    let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+                    let image = fs::read_link(entry.path().join("exe")).ok()?;
+                    Some(ProcessImage { pid, image })
+                })
+                .collect(),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let output = Command::new("ps").args(["-axww", "-o", "pid=,comm="]).output().ok()?;
+        output.status.success().then(|| {
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let (pid, image) = line.trim_start().split_once(' ')?;
+                    Some(ProcessImage { pid: pid.parse().ok()?, image: PathBuf::from(image.trim()) })
+                })
+                .collect()
+        })
+    }
+    #[cfg(windows)]
+    super::winlist::process_images().ok()
+}
+
 impl EnsureHost for OsHost {
     fn home(&self) -> PathBuf {
         self.home.clone()
@@ -104,35 +137,7 @@ impl EnsureHost for OsHost {
     }
 
     fn process_images(&self) -> Option<Vec<ProcessImage>> {
-        #[cfg(target_os = "linux")]
-        {
-            let entries = fs::read_dir("/proc").ok()?;
-            Some(
-                entries
-                    .filter_map(|entry| {
-                        let entry = entry.ok()?;
-                        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-                        let image = fs::read_link(entry.path().join("exe")).ok()?;
-                        Some(ProcessImage { pid, image })
-                    })
-                    .collect(),
-            )
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let output = Command::new("ps").args(["-axww", "-o", "pid=,comm="]).output().ok()?;
-            output.status.success().then(|| {
-                String::from_utf8_lossy(&output.stdout)
-                    .lines()
-                    .filter_map(|line| {
-                        let (pid, image) = line.trim_start().split_once(' ')?;
-                        Some(ProcessImage { pid: pid.parse().ok()?, image: PathBuf::from(image.trim()) })
-                    })
-                    .collect()
-            })
-        }
-        #[cfg(windows)]
-        super::winlist::process_images().ok()
+        process_images()
     }
 
     fn now_ms(&self) -> u64 {

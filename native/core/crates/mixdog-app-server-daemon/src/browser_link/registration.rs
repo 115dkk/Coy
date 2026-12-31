@@ -58,6 +58,10 @@ impl System {
     pub(super) fn new(data: &Path, program: &Path) -> Self {
         Self { program: program.with_file_name(if cfg!(windows) { "coy.exe" } else { "coy" }), folder: data.join("browser-link") }
     }
+
+    pub(super) fn data(&self) -> &Path {
+        self.folder.parent().expect("a folder in the data")
+    }
 }
 
 fn replace(lane: &impl WriteProof, path: &Path, manifest: Option<Value>) -> io::Result<()> {

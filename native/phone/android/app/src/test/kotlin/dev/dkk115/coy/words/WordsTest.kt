@@ -20,7 +20,11 @@ import dev.dkk115.coy.model.UsedUp
 import dev.dkk115.coy.model.WaitsFor
 import dev.dkk115.coy.model.Work
 import dev.dkk115.coy.ui.parts.DELETION_QUESTION
+import dev.dkk115.coy.ui.parts.Icons
+import dev.dkk115.coy.ui.parts.OWN_SITE_QUESTION
+import dev.dkk115.coy.ui.parts.OWN_TAB_QUESTION
 import dev.dkk115.coy.ui.parts.SECRET_QUESTION
+import dev.dkk115.coy.ui.parts.icon
 import dev.dkk115.coy.ui.parts.why
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -246,6 +250,25 @@ class WordsTest {
         assertEquals(SECRET_QUESTION, why("en-rUS", SECRET_QUESTION))
         for (phone in listOf("ko-rKR", "de-rDE", "zh-rCN")) assertNotEquals(phone, SECRET_QUESTION, why(phone, SECRET_QUESTION))
         assertEquals("an agent's own words stay", listOf("It is needed.", null), listOf("It is needed.", null).map { why("ko-rKR", it) })
+    }
+
+    @Test
+    fun `the person's own browser is asked about in their language`() {
+        // A text as long as these may stand in the line after its name.
+        val source = File("../../../core/crates/mixdog-tools/src/desktop/own_browser.rs").readText().replace(Regex("\\s+"), " ")
+        val said = mapOf("OWN_SITE_QUESTION" to OWN_SITE_QUESTION, "OWN_TAB_QUESTION" to OWN_TAB_QUESTION)
+        for ((name, words) in said) assertTrue("the core says $name in these words", "pub const $name: &str = \"$words\";" in source)
+        val asks = Asks.Leave("own_browser", "https://a.test\nInbox", null)
+        assertEquals(Action.OwnBrowser to Icons.Globe, Action.of(asks.tool) to asks.icon)
+        fun why(phone: String, reason: String) = words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), asks, reason, null, 0, null))
+        val others = listOf("ko-rKR", "ja-rJP", "zh-rCN", "zh-rTW", "de-rDE", "es-rES", "fr-rFR", "it-rIT", "pt-rBR", "ru-rRU", "vi-rVN")
+        for (question in listOf(OWN_SITE_QUESTION, OWN_TAB_QUESTION)) {
+            assertEquals(question, why("en-rUS", question))
+            for (phone in others) assertNotEquals(phone, question, why(phone, question))
+        }
+        assertEquals("Use your own browser", words("en-rUS").text(Action.OwnBrowser.noun))
+        for (phone in others) assertNotEquals(phone, "Use your own browser", words(phone).text(Action.OwnBrowser.noun))
+        assertEquals("내 브라우저 사용", words("ko-rKR").text(Action.OwnBrowser.noun))
     }
 
     @Test

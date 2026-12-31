@@ -137,7 +137,7 @@ async function rpc(name, params = {}, code) {
   return message.result;
 }
 async function share() {
-  await press(values.browser, () => wait((e) => e.method === 'link/hello', 'hello'));
+  await press(values.browser, () => firefox || wait((e) => e.method === 'link/hello', 'hello'));
   const offer = await notice('link/offer');
   assert.notEqual(offer.pageId, pageId);
   pageId = offer.pageId;
@@ -149,6 +149,22 @@ async function share() {
   return facts;
 }
 async function exercise(navigate) {
+  if (firefox) {
+    await wait((e) => e.method === 'link/hello', 'hello');
+    const origin = address(web);
+    await rpc('link/sites', { origins: [] });
+    const opened = await rpc('link/open', { url: `${origin}/arrived`, timeoutMs: 4000 });
+    assert.equal(opened.origin, origin);
+    await rpc('page/share', { pageId: opened.pageId, origin });
+    await wait((e) => e.stream === '/coy', 'the background tab');
+    const front = await rpc('link/current');
+    assert.equal(front.title, 'Coy trial');
+    await rpc('link/close', { pageId: opened.pageId });
+    await wait((e) => e.closed === '/coy', 'the background tab closing');
+    await rpc('page/share', { pageId: front.pageId, origin });
+    await rpc('page/unshare', { pageId: front.pageId });
+    console.log('Opened, shared and closed a background tab; the current tab stayed');
+  }
   await share();
   const { payload, snapshotId, facts } = await rpc('snapshot', { mode: 'full' });
   const expect = { documentId: facts.documentId, snapshotId };

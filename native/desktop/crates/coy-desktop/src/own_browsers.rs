@@ -50,8 +50,8 @@ const END: &str = "Stop sharing this tab";
 const STILL: &str = "Sharing could not be stopped.";
 
 const TITLE: &str = "Tabs of your own browser";
-const ABOUT: &str =
-    "With the Coy extension you can share a tab of your browser with a session. The agent reads the page, clicks and enters text with your sign-ins.";
+const ABOUT: &str = "With the Coy extension you can share a tab of your browser with a session. The agent reads the page, clicks and enters text \
+     with your sign-ins. In Firefox an agent can also ask for a site by itself. You answer in Coy, on this computer or on your phone.";
 const MISSING: &str = "Not installed on this computer";
 const WAITS: &str = "The extension is not connected.";
 const JOINED: &str = "The extension is connected.";
@@ -75,7 +75,8 @@ fn way_in(browser: Browser) -> &'static str {
         Browser::Edge => "Open edge://extensions in Edge, turn on developer mode and load the extension folder there.",
         Browser::Firefox => {
             "Open about:debugging#/runtime/this-firefox in Firefox and load manifest.json from the extension folder as a temporary add-on. \
-             Load it again after each restart of Firefox."
+             Firefox removes it when it closes, so load it again after each start. Coy can open a closed Firefox only with an extension that stays \
+             installed."
         }
     }
 }

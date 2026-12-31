@@ -1556,6 +1556,9 @@
     <string name="other_version">На компьютере «%1$s» другая версия Coy</string>
     <string name="other_version_why">На компьютере установлена версия %1$s, в приложении — %2$s. Для подключения версии должны совпадать.</string>
     <string name="own_answer">Введите свой ответ</string>
+    <string name="own_browser">Использование вашего браузера</string>
+    <string name="own_browser_site">Агент хочет открыть этот сайт в вашем Firefox и работать там под вашими учётными записями. Если Firefox закрыт, Coy запустит его. Если выбрать «Всегда разрешать», Coy больше не будет спрашивать об этом сайте.</string>
+    <string name="own_browser_tab">Агент хочет использовать активную вкладку в вашем Firefox и работать в ней под вашими учётными записями.</string>
     <string name="page_answer">Ответ на вопрос страницы</string>
     <string name="page_asks">На странице задан следующий вопрос. Агент собирается ответить утвердительно.</string>
     <string name="page_is_shared">Агент собирается отправить это из вкладки, к которой вы открыли доступ.</string>

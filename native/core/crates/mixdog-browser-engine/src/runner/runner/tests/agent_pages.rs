@@ -443,3 +443,44 @@ async fn own_open_reports_the_allowed_sites_and_does_not_try_an_agent_tab() {
     let error = run(&engine, "open", json!({"own":true,"url":"https://b.test"})).await.unwrap_err();
     assert!(error.message_for_model.contains(sites), "{}", error.message_for_model);
 }
+
+/// The person takes their time over the question, and then their browser has to start.
+struct Unhurried(Arc<DynamicHost>);
+
+#[async_trait]
+impl crate::port::HostWire for Unhurried {
+    async fn call(&self, method: &'static str, params: Value, cancel: &CancellationToken) -> Result<Value, HostCallError> {
+        if method == "host/browser/pages/resolve" {
+            mixdog_rt::time::sleep(crate::limits::COMMAND_TIMEOUT * 5).await;
+        }
+        self.0.call(method, params, cancel).await
+    }
+
+    fn notify(&self, method: &'static str, params: Value) -> Result<(), HostCallError> {
+        self.0.notify(method, params)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn own_open_waits_for_the_person_and_takes_a_page_or_the_tab_in_front() {
+    for (input, opened, words) in [
+        (json!({"own":true,"url":"https://a.test"}), true, "Opened tab p1 in the person's browser."),
+        (json!({"own":true}), false, "The person shares the tab in front. It is tab p1 in the person's browser."),
+    ] {
+        let host = DynamicHost::new(move |method, _| {
+            assert_eq!(method, "host/browser/pages/resolve");
+            let mut row = page_row("p1", "p1");
+            (row["shared"], row["outside"], row["opened"]) = (json!(true), json!(true), json!(opened));
+            Ok(json!({"page":row,"leaseId":"lease-1"}))
+        });
+        let engine = engine_for_host(Arc::new(Unhurried(host.clone())));
+        engine.use_agent_pages();
+        assert_eq!(run(&engine, "open", input.clone()).await.unwrap().text, words);
+        let asked = host.calls().iter().find(|(method, _)| method == "host/browser/pages/resolve").unwrap().1["open"].clone();
+        let mut expected = json!({"own":true,"reveal":false});
+        if opened {
+            expected["url"] = input["url"].clone();
+        }
+        assert_eq!(asked, expected);
+    }
+}

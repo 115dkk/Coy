@@ -1430,6 +1430,9 @@
     <string name="other_version">%1$s の Coy とバージョンが異なります</string>
     <string name="other_version_why">コンピューターは %1$s、アプリは %2$s です。接続するにはバージョンを揃えてください。</string>
     <string name="own_answer">自分で入力</string>
+    <string name="own_browser">普段のブラウザーの使用</string>
+    <string name="own_browser_site">エージェントが、あなたのFirefoxでこのサイトを開き、ログインした状態で操作しようとしています。Firefoxが閉じている場合は、CoyがFirefoxを起動します。「常に許可」を選ぶと、Coyは今後このサイトについて確認しません。</string>
+    <string name="own_browser_tab">エージェントが、あなたのFirefoxで前面に表示されているタブを、ログインした状態で操作しようとしています。</string>
     <string name="page_answer">ページ上の質問への回答</string>
     <string name="page_asks">ページに次の質問が表示されています。エージェントは同意しようとしています。</string>
     <string name="page_is_shared">エージェントが、あなたが共有したタブから次の内容を送信しようとしています。</string>
