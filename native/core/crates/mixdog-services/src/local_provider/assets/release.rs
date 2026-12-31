@@ -23,6 +23,8 @@ fn platform_release_assets(platform_key: &str, version: &str) -> Option<(&'stati
         "win32-x64-nvidia" => {
             Some(("CUDA 12.4", executable, vec![format!("llama-{version}-bin-win-cuda-12.4-x64.zip"), "cudart-llama-bin-win-cuda-12.4-x64.zip".to_owned()]))
         }
+        "win32-x64-vulkan" => Some(("Vulkan", executable, vec![format!("llama-{version}-bin-win-vulkan-x64.zip")])),
+        "linux-x64-vulkan" => Some(("Vulkan", executable, vec![format!("llama-{version}-bin-ubuntu-vulkan-x64.tar.gz")])),
         "darwin-arm64-metal" => Some(("Metal", executable, vec![format!("llama-{version}-bin-macos-arm64.tar.gz")])),
         _ => None,
     }
@@ -156,7 +158,7 @@ pub async fn check_stable_runtime_release_from(
 pub async fn pinned_runtime_candidate(catalog: &Arc<Catalog>, platform_key: &str) -> Result<RuntimeReleaseCandidate, RuntimeUpdateError> {
     let entry = catalog
         .runtime_platform_entry(platform_key)
-        .ok_or_else(|| RuntimeUpdateError::no_asset("Windows x64 with a compatible NVIDIA RTX GPU, or an Apple Silicon Mac with enough memory, is required"))?;
+        .ok_or_else(|| RuntimeUpdateError::no_asset("Local models require Windows x64, Linux x64 or an Apple Silicon Mac."))?;
     let executable =
         entry["executable"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| RuntimeUpdateError::no_asset("runtime manifest has no executable"))?.to_owned();
     let backend = entry["backend"].as_str().unwrap_or("").to_owned();

@@ -231,7 +231,13 @@ impl LocalProviderService {
 fn hf(e: super::hugging_face::HfError) -> CoreError {
     match e {
         super::hugging_face::HfError::Invalid(m) => failed("localProvider", m),
-        _ => domain("huggingFaceFailed"),
+        // No network, a repository that asks for a sign-in and a file without a licence are not the same for the person.
+        other => CoreError::DomainError {
+            domain: "localProvider".into(),
+            code: Some("huggingFaceFailed".into()),
+            message: Some(other.to_string().into()),
+            detail: None,
+        },
     }
 }
 

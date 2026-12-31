@@ -2684,7 +2684,7 @@ export type GithubStarStatusParams = Record<string, never>;
  */
 export type GithubStatusParams = { refresh?: boolean, };
 
-export type GpuVendor = "NVIDIA" | "Apple";
+export type GpuVendor = "NVIDIA" | "Apple" | "";
 
 export type GrantCoverage = { "type": "tool", tool: string, } | { "type": "kind", kind: string, } | { "type": "site", origin: string, uploads: boolean, };
 
@@ -4500,7 +4500,7 @@ export type LocalGitUnavailableCode = "notFound" | "envDisabled";
  */
 export type LocalGpu = { index?: number, uuid?: string, vendor: GpuVendor, name: string, memoryBytes: number, freeMemoryBytes?: number, };
 
-export type LocalHardware = { platform: string, arch: string, gpu: LocalGpu | null, gpus: Array<LocalGpu>, supported: boolean,
+export type LocalHardware = { platform: string, arch: string, gpu: LocalGpu | null, gpus: Array<LocalGpu>, memory?: LocalMemory, supported: boolean,
 /**
  * Detection still running.
  */
@@ -4552,6 +4552,8 @@ percent: number | null, updatedAt?: number, error?: string | null, errorCode?: L
  */
 receivedBytes?: number, totalBytes?: number, };
 
+export type LocalMemory = { totalBytes: number | null, availableBytes: number | null, };
+
 /**
  * One catalog model (Node's `publicModel`).
  */
@@ -4559,9 +4561,9 @@ export type LocalModel = { id: string, name: string, description: string, sizeBy
 /**
  * The user's context size; `null` runs the default.
  */
-configuredContextWindow: number | null, defaultContextWindow: number, minContextWindow: number, maxContextWindow: number, contextWindow: number, runtimeContextWindow: number, supportsFunctionCalling?: boolean, supportsReasoning?: boolean, supportsImages: boolean, supportsReasoningSettings: boolean, architecture?: string, compatibility: string, revision?: string, capabilities?: LocalModelCapabilities, loadTimeMs?: number | null, inference?: LocalInference, verification?: LocalVerification, license: string, source: string, recommended: boolean,
+configuredContextWindow: number | null, defaultContextWindow: number, minContextWindow: number, maxContextWindow: number, contextWindow: number, runtimeContextWindow: number, supportsFunctionCalling?: boolean, supportsReasoning?: boolean, supportsImages: boolean, supportsReasoningSettings: boolean, architecture?: string, compatibility: string, revision?: string, capabilities?: LocalModelCapabilities, loadTimeMs?: number | null, inference?: LocalInference, verification?: LocalVerification, license: string, source: string, recommended: boolean, fit?: LocalModelFit,
 /**
- * The GPU has the model's minimum VRAM.
+ * The computer can hold this model.
  */
 compatible: boolean,
 /**
@@ -4581,6 +4583,8 @@ export type LocalModelCapabilities = {
  * Tool support: `null` when the template does not say.
  */
 tools: boolean | null, images: boolean, audio: boolean, video: boolean, reasoningSettings: boolean, };
+
+export type LocalModelFit = "gpu" | "split" | "cpu" | "tooLarge";
 
 /**
  * Params of `localProvider/cancelLocalProviderInstallation`.

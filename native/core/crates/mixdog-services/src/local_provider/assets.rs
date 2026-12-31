@@ -10,6 +10,7 @@ pub use super::catalog::{PendingRuntimeDownload, RuntimeAssetSpec, RuntimeReleas
 use super::installations::Progress;
 
 mod download;
+mod links;
 mod paused;
 mod receipt;
 mod release;
@@ -106,7 +107,7 @@ fn is_valid_sha256(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Downloads one model after checking the runtime and GPU memory.
+/// Downloads one model after checking the runtime and memory.
 pub async fn install_model(
     catalog: &Arc<Catalog>,
     fetcher: &dyn Fetcher,
@@ -115,7 +116,7 @@ pub async fn install_model(
     progress: Progress,
     cancel: CancellationToken,
 ) -> Result<Value, AssetError> {
-    let hardware = catalog.hardware.detect(true).await;
+    let hardware = catalog.hardware.detect(!super::platform::vulkan(&catalog.hardware.key)).await;
     if cancel.is_cancelled() {
         return Err(AssetError::Aborted);
     }
@@ -123,8 +124,11 @@ pub async fn install_model(
         return Err(AssetError::Other("[local-provider] install the Local Provider runtime first".into()));
     }
     let minimum = entry["minimumVramBytes"].as_i64().unwrap_or(0);
-    if !hardware.supported || hardware.gpus.first().map_or(0, |g| g.memory_bytes) < minimum {
-        return Err(AssetError::Other(format!("[local-provider] {} requires at least {minimum} bytes of GPU memory", entry["name"].as_str().unwrap_or(""))));
+    if !hardware.supported || hardware.fit(entry) == mixdog_protocol::LocalModelFit::TooLarge {
+        if hardware.vulkan {
+            return Err(AssetError::Other(hardware.shortage(entry["estimatedVramBytes"].as_i64().unwrap_or(minimum))));
+        }
+        return Err(AssetError::Other(format!("[local-provider] This model needs a graphics card with at least {:.1} GB of memory.", super::fit::gb(minimum))));
     }
     let id = entry["id"].clone();
     let on_progress: Progress = std::sync::Arc::new(move |mut p| {

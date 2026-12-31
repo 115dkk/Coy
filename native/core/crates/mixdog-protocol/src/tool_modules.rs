@@ -104,6 +104,28 @@ pub enum GpuVendor {
     Nvidia,
     #[serde(rename = "Apple")]
     Apple,
+    #[serde(rename = "")]
+    Unspecified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum LocalModelFit {
+    Gpu,
+    Split,
+    Cpu,
+    TooLarge,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalMemory {
+    #[cfg_attr(feature = "codegen", ts(type = "number | null"))]
+    pub total_bytes: Option<i64>,
+    #[cfg_attr(feature = "codegen", ts(type = "number | null"))]
+    pub available_bytes: Option<i64>,
 }
 
 /// One GPU. An Apple GPU reports its name and shared memory only.
@@ -133,6 +155,9 @@ pub struct LocalHardware {
     pub arch: String,
     pub gpu: Option<LocalGpu>,
     pub gpus: Vec<LocalGpu>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "codegen", ts(optional))]
+    pub memory: Option<LocalMemory>,
     pub supported: bool,
     /// Detection still running.
     pub checking: bool,
@@ -376,7 +401,9 @@ pub struct LocalModel {
     pub license: String,
     pub source: String,
     pub recommended: bool,
-    /// The GPU has the model's minimum VRAM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fit: Option<LocalModelFit>,
+    /// The computer can hold this model.
     pub compatible: bool,
     /// The weights file is complete.
     pub installed: bool,

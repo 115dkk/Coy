@@ -181,6 +181,7 @@ struct FakeProcesses {
     kill_notifies: Mutex<HashMap<String, Arc<Notify>>>,
     smoke_code: AtomicI32,
     smoke_output: Mutex<String>,
+    device_calls: AtomicUsize,
     smoke_calls: AtomicUsize,
     smoke_notified: Arc<Notify>,
     replies: Mutex<HashMap<String, Replay>>,
@@ -195,6 +196,7 @@ impl FakeProcesses {
             kill_notifies: Mutex::default(),
             smoke_code: AtomicI32::new(0),
             smoke_output: Mutex::new("version: 1.1.1 (build 12977)\n".into()),
+            device_calls: AtomicUsize::new(0),
             smoke_calls: AtomicUsize::new(0),
             smoke_notified: Arc::new(Notify::new()),
             replies: Mutex::default(),
@@ -245,6 +247,9 @@ impl ProcessManager for FakeProcesses {
                     (1, OutputStream::Stderr, format!("unexpected archive {name}"))
                 }
             }
+        } else if args == &["--list-devices"] {
+            self.device_calls.fetch_add(1, Ordering::SeqCst);
+            vulkan_tests::answer(program, &request)
         } else if program == "nvidia-smi" {
             (0, OutputStream::Stdout, "0, GPU-01234567-89ab-cdef-0123-456789abcdef, NVIDIA GeForce RTX 3090, 24576, 20000\n".into())
         } else if args.iter().any(|a| a == "--version") {
@@ -1521,3 +1526,6 @@ async fn receipt_verification_allows_legacy_refuses_tampered_and_install_repairs
     assert_eq!(provider.server.status()["running"], true);
     provider.server.stop().await.unwrap();
 }
+
+#[path = "vulkan_tests.rs"]
+mod vulkan_tests;

@@ -18,11 +18,12 @@ use serde_json::{Map, Value, json};
 
 use super::assets::{AssetError, RUNTIME_RECEIPT, part_path, probe};
 use super::context::{ContextLimits, local_context_settings};
-use super::hardware::{Hardware, HardwareProbe, host_platform_key};
+use super::hardware::{Hardware, HardwareProbe};
 use super::model_state::ModelState;
 use super::registered_models::RegisteredModels;
+use super::{more_models, platform};
 
-const MANIFEST: &str = include_str!("../../data/local-provider-manifest.json");
+pub(super) const MANIFEST: &str = include_str!("../../data/local-provider-manifest.json");
 const DISK_HEADROOM_BYTES: i64 = 1024 * 1024 * 1024;
 pub const LOCAL_PROVIDER_ID: &str = "mixdog-local";
 pub const RUNTIME_STATE_FILE: &str = "state.json";
@@ -114,8 +115,8 @@ pub fn is_safe_runtime_version(version: &str) -> bool {
 /// Expected executable path inside `runtime/<version>/` for a supported host platform.
 pub fn platform_executable_for(platform_key: &str, version: &str) -> Option<String> {
     match platform_key {
-        "win32-x64-nvidia" => Some("llama-server.exe".into()),
-        "darwin-arm64-metal" => Some(format!("llama-{version}/llama-server")),
+        "win32-x64-nvidia" | "win32-x64-vulkan" => Some("llama-server.exe".into()),
+        "darwin-arm64-metal" | "linux-x64-vulkan" => Some(format!("llama-{version}/llama-server")),
         _ => None,
     }
 }
@@ -300,7 +301,7 @@ pub(crate) mod tests {
 impl Catalog {
     /// `lane` is the durability lane every file-system query of the catalog runs on.
     pub fn new(data_dir: &Path, hardware: Arc<HardwareProbe>, state: Arc<ModelState>, lane: DurabilityIo) -> Self {
-        Self::with_manifest(data_dir, serde_json::from_str(MANIFEST).expect("the bundled manifest is valid JSON"), hardware, state, lane)
+        Self::with_manifest(data_dir, more_models::manifest(platform::vulkan(&hardware.key)), hardware, state, lane)
     }
 
     pub(crate) fn with_manifest(data_dir: &Path, manifest: Value, hardware: Arc<HardwareProbe>, state: Arc<ModelState>, lane: DurabilityIo) -> Self {
@@ -341,6 +342,7 @@ impl Catalog {
         let bytes = fs::read(self.runtime_pending_download_path()).ok()?;
         let pending: PendingRuntimeDownload = serde_json::from_slice(&bytes).ok()?;
         if !matches!(pending.kind.as_str(), "pinned_install" | "pin_migration" | "user_update")
+            || pending.candidate.platform_key != self.hardware.key
             || !is_safe_runtime_version(&pending.candidate.version)
             || pending.candidate.assets.is_empty()
         {
@@ -387,10 +389,11 @@ impl Catalog {
     #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
     pub fn read_runtime_state_blocking(&self, platform_key: &str) -> RuntimeInstallState {
         let mut state = self.read_raw_runtime_state_blocking().unwrap_or_default();
-        if state.active.as_ref().is_some_and(|s| !self.slot_present(s)) {
+        let present = |s: &RuntimeSlot| self.slot_present(s) && platform::matches_slot(&self.runtime_dir_for(&s.version), platform_key);
+        if state.active.as_ref().is_some_and(|s| !present(s)) {
             state.active = None;
         }
-        if state.previous.as_ref().is_some_and(|s| !self.slot_present(s)) {
+        if state.previous.as_ref().is_some_and(|s| !present(s)) {
             state.previous = None;
         }
         if state.active.is_none() && !platform_key.is_empty() {
@@ -399,7 +402,7 @@ impl Catalog {
             {
                 let pinned =
                     RuntimeSlot { version: self.runtime_version().to_owned(), release: self.runtime_release().map(str::to_owned), executable: exe.to_owned() };
-                if self.slot_present(&pinned) {
+                if present(&pinned) {
                     state.active = Some(pinned);
                 }
             }
@@ -416,7 +419,7 @@ impl Catalog {
                         }
                         let expected = platform_executable_for(platform_key, &name)?;
                         let slot = RuntimeSlot { version: name.clone(), release: None, executable: expected };
-                        if self.slot_present(&slot) {
+                        if present(&slot) {
                             return Some(slot);
                         }
                         if platform_key == "darwin-arm64-metal" {
@@ -643,6 +646,9 @@ impl Catalog {
     }
 
     fn recommendation(&self, hardware: &Hardware) -> Option<String> {
+        if hardware.vulkan {
+            return hardware.recommend(self.manifest["models"].as_array()?);
+        }
         let vram = hardware.gpus.first().map_or(0, |g| g.memory_bytes);
         self.manifest["models"]
             .as_array()?
@@ -658,8 +664,7 @@ impl Catalog {
         let state = self.state.get(id);
         let weights = self.model_path(entry);
         let size = entry["size"].as_i64().unwrap_or(0);
-        let vram = hardware.gpus.first().map_or(0, |g| g.memory_bytes);
-        let minimum = entry["minimumVramBytes"].as_i64().unwrap_or(0);
+        let fit = hardware.fit(entry);
         let mut row = Map::new();
         let mut put = |k: &str, v: Value| {
             row.insert(k.to_owned(), v);
@@ -688,7 +693,8 @@ impl Catalog {
         put("license", entry["license"].clone());
         put("source", entry["source"].clone());
         put("recommended", json!(self.recommendation(hardware).as_deref() == Some(id)));
-        put("compatible", json!(vram >= minimum));
+        put("fit", json!(fit));
+        put("compatible", json!(fit != mixdog_protocol::LocalModelFit::TooLarge));
         put("installed", json!(exact_file(&weights, size)));
         put("present", json!(weights.exists()));
         Value::Object(row)
@@ -702,7 +708,7 @@ impl Catalog {
     }
 
     fn status_blocking(&self, platform_key: Option<&str>) -> Value {
-        let key = platform_key.unwrap_or_else(|| host_platform_key());
+        let key = platform_key.unwrap_or(&self.hardware.key);
         let hardware = self.hardware.status();
         let platform = self.runtime_platform_entry(key);
         let models: Vec<Value> = self.model_entries().iter().map(|e| self.public_model(e, &hardware)).collect();
@@ -715,7 +721,7 @@ impl Catalog {
         let recommendation = models.iter().find(|m| m["recommended"] == true).cloned().unwrap_or(Value::Null);
         json!({
             "platformSupported": platform.is_some(),
-            "available": platform.is_some() && hardware.supported && models.iter().any(|m| m["compatible"] == true),
+            "available": platform.is_some() && hardware.supported && (hardware.vulkan || models.iter().any(|m| m["compatible"] == true)),
             "runtime": {
                 "installed": installed,
                 "version": active_version,

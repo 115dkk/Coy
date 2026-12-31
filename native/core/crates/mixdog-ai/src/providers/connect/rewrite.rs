@@ -246,7 +246,10 @@ async fn run_attempt_with_state(target: AttemptTarget<'_>, request: &ModelReques
             credential.place(&mut sent.headers, header);
         }
         let identity = &request.options.send_identity;
-        let call = stream_call(label.to_owned(), settings, identity, Some(shared_first_byte_gate(settings, identity, label.to_owned())), false);
+        let mut call = stream_call(label.to_owned(), settings, identity, Some(shared_first_byte_gate(settings, identity, label.to_owned())), false);
+        if label == crate::providers::local::PROVIDER_ID {
+            call.socket_timeout = Some(crate::providers::local::PREFILL_WAIT);
+        }
         let (head, handle) = driver.send(&call, sent, MODEL_STREAM).await?;
         if head.is_success() {
             // `onStreamDelta('transport')` as the stream opens (`reportTransport`, openai-compat-chat-stream.mjs:75).

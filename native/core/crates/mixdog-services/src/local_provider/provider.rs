@@ -16,7 +16,7 @@ use super::assets::{
 use super::catalog::{Catalog, RuntimeInstallState, exact_file, file_has_data, is_newer_runtime_version};
 use super::change::ChangeSignal;
 use super::context::{local_context_settings, save_local_context, validate_local_context};
-use super::hardware::{HardwareProbe, host_of_platform_key, host_platform_key, select_gpu};
+use super::hardware::{HardwareProbe, host_of_platform_key, select_gpu};
 use super::hugging_face::{HfHttp, HuggingFaceCatalog};
 use super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, InstallFailure, Installations, Progress, runtime_progress, wait};
 use super::model_state::ModelState;
@@ -74,7 +74,7 @@ impl From<QueueError> for ProviderError {
 }
 
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &str, context_window: i64) -> Vec<String> {
+pub(super) fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &str, context_window: i64, device: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = ["--host", "127.0.0.1", "--port"].map(String::from).to_vec();
     args.push(port.to_string());
     for (k, v) in [
@@ -84,8 +84,8 @@ fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &str, context
         ("--ctx-size", &context_window.to_string()),
         ("--parallel", "1"),
         ("--split-mode", "none"),
-        ("--main-gpu", "0"),
-        ("--n-gpu-layers", "99"),
+        device.map_or(("--main-gpu", "0"), |id| ("--device", id)),
+        if device.is_some() { ("--fit", "on") } else { ("--n-gpu-layers", "99") },
         ("--flash-attn", "on"),
         ("--cache-type-k", "q8_0"),
         ("--cache-type-v", "q8_0"),
@@ -487,13 +487,15 @@ impl LocalProvider {
         let signal = ChangeSignal::default();
         let durability = parts.processes.durability();
         // A provider given a runtime probes the hardware that runtime runs on.
-        let (os, arch) = parts.platform_key.as_deref().and_then(host_of_platform_key).unwrap_or((std::env::consts::OS, std::env::consts::ARCH));
-        let hardware = HardwareProbe::with_signal(os, arch, None, signal.clone(), parts.processes.clone());
+        let platform_key = parts.platform_key.unwrap_or_else(|| super::platform::for_home(&parts.data_dir).into());
+        let (os, arch) = host_of_platform_key(&platform_key).unwrap_or((std::env::consts::OS, std::env::consts::ARCH));
+        let hardware = HardwareProbe::for_key(&platform_key, os, arch, None, signal.clone(), parts.processes.clone());
         let state = Arc::new(ModelState::with_signal(signal.clone()));
         let catalog = Arc::new(match manifest_override {
             Some(manifest) => Catalog::with_manifest(&parts.data_dir, manifest, hardware, state, durability),
             None => Catalog::new(&parts.data_dir, hardware, state, durability),
         });
+        let _ = catalog.hardware.catalog.set(Arc::downgrade(&catalog));
         let on_exit: Arc<dyn Fn(&Value) + Send + Sync> = Arc::new(|d| {
             if d["expected"] != true {
                 mixdog_rt::node_stderr!("[local-provider] llama-server exit {d}");
@@ -520,7 +522,7 @@ impl LocalProvider {
             durability,
             processes: parts.processes,
             confirmations: Mutex::default(),
-            platform_key: parts.platform_key.unwrap_or_else(|| host_platform_key().to_owned()),
+            platform_key,
             enabled: Mutex::new(parts.enabled),
             signal: signal.clone(),
             tool_settings: std::sync::OnceLock::new(),
@@ -780,6 +782,8 @@ impl LocalProvider {
             return failed(format!("[local-provider] model is not installed: {}", entry["name"].as_str().unwrap_or("")));
         }
         let (this, entry_for_gpu, id, verify_dir) = (self.clone(), entry.clone(), entry["id"].as_str().unwrap_or("").to_owned(), runtime_dir.clone());
+        let device = Arc::new(std::sync::OnceLock::new());
+        let chosen = device.clone();
         let spec = StartSpec {
             key: format!("{}|{}|{context_window}", executable.display(), weights.display()),
             model_id: id.clone(),
@@ -804,7 +808,10 @@ impl LocalProvider {
                         ));
                     }
                     this.clear_runtime_refused();
-                    let hardware = this.catalog.hardware.detect(true).await;
+                    let hardware = tokio::select! {
+                        _ = cancel.cancelled() => return Err("aborted".into()),
+                        result = this.catalog.hardware.detect(true) => result,
+                    };
                     if cancel.is_cancelled() {
                         return Err("aborted".to_owned());
                     }
@@ -814,8 +821,14 @@ impl LocalProvider {
                         entry_for_gpu["minimumVramBytes"].as_i64().unwrap_or(0),
                     )
                     .map_err(|e| e.to_string())?;
-                    let env = if gpu.vendor == "NVIDIA" { vec![("CUDA_VISIBLE_DEVICES".to_owned(), gpu.uuid.clone())] } else { vec![] };
-                    Ok(Launch { gpu: Some(gpu), env })
+                    if hardware.vulkan {
+                        let _ = chosen.set(gpu.as_ref().map_or_else(|| "none".to_owned(), |g| g.uuid.clone()));
+                    }
+                    let env = match &gpu {
+                        Some(g) if g.vendor == "NVIDIA" => vec![("CUDA_VISIBLE_DEVICES".to_owned(), g.uuid.clone())],
+                        _ => vec![],
+                    };
+                    Ok(Launch { gpu, env })
                 })
             }),
             on_ready: {
@@ -831,7 +844,7 @@ impl LocalProvider {
             },
             args: {
                 let model = weights.to_string_lossy().into_owned();
-                Box::new(move |port, key| llama_server_args(port, key, &model, &id, context_window))
+                Box::new(move |port, key| llama_server_args(port, key, &model, &id, context_window, device.get().map(String::as_str)))
             },
         };
         self.server.ensure(spec, cancel).await.map_err(ProviderError::Failed)
@@ -992,6 +1005,7 @@ impl LocalProvider {
             && let Some(active) = state.active.as_ref()
         {
             self.clear_runtime_refused();
+            self.catalog.hardware.runtime_changed().await;
             self.server.clear_last_error();
             self.update_runtime_state(|u| {
                 u.settled_error = None;
@@ -1359,6 +1373,7 @@ impl LocalProvider {
             }
         }
         self.clear_runtime_refused();
+        self.catalog.hardware.runtime_changed().await;
         self.server.clear_last_error();
         self.update_runtime_state(|u| {
             u.settled_error = None;
@@ -1411,13 +1426,13 @@ impl LocalProvider {
                 this.catalog.status(Some(&this.platform_key)).await.map_err(|e| e.to_string())?
             } else {
                 let candidate = pinned_runtime_candidate(&this.catalog, &this.platform_key).await.map_err(|e| e.to_string())?;
-                this.catalog.hardware.detect(true).await;
+                this.catalog.hardware.detect(!super::platform::vulkan(&this.platform_key)).await;
                 if cancel.is_cancelled() {
                     return Err("aborted".into());
                 }
                 let status = this.catalog.status(Some(&this.platform_key)).await.map_err(|e| e.to_string())?;
                 if status["available"] != true {
-                    return Err("[local-provider] Windows x64 with a compatible NVIDIA RTX GPU, or an Apple Silicon Mac with enough memory, is required".into());
+                    return Err("[local-provider] No compatible graphics card has enough memory for a local model.".into());
                 }
                 let staged = stage_and_verify_runtime(
                     &this.catalog,
