@@ -47,11 +47,20 @@ pub enum Keeps {
     },
     /// An older core holds a prepared summary.
     Ready,
-    /// The person has stopped it for this conversation. `summary`: what was to come was a summary.
+    /// The person has stopped it for this conversation. `resumes`: what comes again once it is taken up.
     Held {
-        summary: bool,
+        resumes: Work,
     },
     Stopped(CacheKeepStopped),
+}
+
+/// What Coy does with an entry before its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    Refresh,
+    Compact,
+    /// The model takes out of its context what it needs no longer.
+    Tidy,
 }
 
 impl Keeps {
@@ -60,6 +69,16 @@ impl Keeps {
         match self {
             Self::Refresh { at } | Self::Summary { at } | Self::HeadEdits { at } => Some(at),
             Self::Ready | Self::Held { .. } | Self::Stopped(_) => None,
+        }
+    }
+
+    /// What this is about: what is due, or what was stopped.
+    pub fn work(self) -> Work {
+        match self {
+            Self::Summary { .. } => Work::Compact,
+            Self::HeadEdits { .. } => Work::Tidy,
+            Self::Held { resumes } => resumes,
+            Self::Refresh { .. } | Self::Ready | Self::Stopped(_) => Work::Refresh,
         }
     }
 }
@@ -107,7 +126,13 @@ impl Cache {
             Some(at) if keep.edits == Some(true) => Some(Keeps::HeadEdits { at }),
             Some(at) if keep.action == CacheKeepAction::Summary => Some(Keeps::Summary { at }),
             Some(at) => Some(Keeps::Refresh { at }),
-            None if held => Some(Keeps::Held { summary: keep.action == CacheKeepAction::Summary }),
+            None if held => Some(Keeps::Held {
+                resumes: match keep.action {
+                    CacheKeepAction::Refresh => Work::Refresh,
+                    CacheKeepAction::Summary if keep.edits == Some(true) => Work::Tidy,
+                    CacheKeepAction::Summary => Work::Compact,
+                },
+            }),
             None if stopped.is_some() => stopped.map(Keeps::Stopped),
             None if keep.action == CacheKeepAction::Summary => Some(Keeps::Ready),
             None => None,
@@ -203,7 +228,10 @@ mod tests {
         assert_eq!(scheduled.act(70), Some(KeepAct::Stop));
         keep["actsAt"] = json!(null);
         keep["canStop"] = json!(false);
-        assert_eq!(view(keep).act(70), Some(KeepAct::Resume));
+        assert_eq!(view(keep.clone()).keeps, Some(Keeps::Held { resumes: Work::Compact }));
+        assert_eq!(view(keep.clone()).act(70), Some(KeepAct::Resume));
+        keep["edits"] = json!(true);
+        assert_eq!(view(keep).keeps.map(Keeps::work), Some(Work::Tidy));
         let quota = json!({"action":"summary","edits":true,"actsAt":80,"canStop":true,"stopped":"quota","done":1,"most":19});
         let tidy = view(quota);
         assert_eq!((tidy.keeps, tidy.stopped, tidy.held), (Some(Keeps::HeadEdits { at: 80 }), Some(CacheKeepStopped::Quota), false));

@@ -329,7 +329,7 @@ class CacheLineTest {
     @Test
     fun `a cache that Coy is about to refresh is not said to be gone in the same moment`() {
         val live = gone.copy(gone = null, endsAt = now + 30_000)
-        for (keeps in listOf(Cache.Keeps.Refresh(now + 10_000), Cache.Keeps.Summary(now + 10_000))) {
+        for (keeps in listOf(Cache.Keeps.Refresh(now + 10_000), Cache.Keeps.Compact(now + 10_000))) {
             val cache = live.copy(endsAt = now + 30_000, keeps = keeps)
             if (keeps is Cache.Keeps.Refresh) open(talk(cache)) else tell(talk(cache))
             pass(60_000)
@@ -371,16 +371,19 @@ class CacheLineTest {
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Context 62% used"))).performClick()
         settle()
         rule.onNodeWithText("Stop refreshing").performClick()
-        val held = live.copy(keeps = Cache.Keeps.Held(summary = false), act = Cache.Act.Resume)
+        val held = live.copy(keeps = Cache.Keeps.Held(Cache.Work.Refresh), act = Cache.Act.Resume)
         tell(talk(held))
         assertTrue(sheet(), sheet().endsWith("The refreshes are stopped. Your next message starts them again."))
         rule.onNodeWithText("Refresh again").performClick()
         assertEquals(listOf(Cache.Act.Stop, Cache.Act.Resume), acts)
-        // A summary that somebody has chosen in its place has words of its own.
-        tell(talk(live.copy(keeps = Cache.Keeps.Summary(now + 36 * MINUTE))))
-        rule.onNodeWithText("Cancel the summary").assertExists()
-        tell(talk(held.copy(keeps = Cache.Keeps.Held(summary = true))))
+        // What somebody has chosen in its place has words of its own.
+        tell(talk(live.copy(keeps = Cache.Keeps.Compact(now + 36 * MINUTE))))
+        rule.onNodeWithText("Cancel the compaction").assertExists()
+        tell(talk(held.copy(keeps = Cache.Keeps.Held(Cache.Work.Compact))))
         rule.onNodeWithText("Schedule it again").assertExists()
+        // After the refreshes the last thing that is due can be stopped too.
+        tell(talk(live.copy(keeps = Cache.Keeps.Tidy(now + 36 * MINUTE), stopped = Cache.Stop.Off, held = true)))
+        rule.onNodeWithText("Cancel the tidying").assertExists()
         // An older computer cannot do it, and there is nothing to be had once the cache is gone.
         tell(talk(live.copy(act = null)))
         rule.onNodeWithText("Stop refreshing").assertDoesNotExist()

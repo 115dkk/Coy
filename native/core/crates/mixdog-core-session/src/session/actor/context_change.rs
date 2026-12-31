@@ -170,7 +170,7 @@ struct Cleared {
 }
 
 /// The hooks learn of a clear as of an end and a new start, as in Claude Code. What they add to a new conversation is added here too.
-async fn started_anew(deps: &SessionDeps, thread: &ThreadId, header: Header, cancel: &CancellationToken) -> Vec<Value> {
+async fn started_anew(deps: &SessionDeps, thread: &ThreadId, header: Arc<Header>, cancel: &CancellationToken) -> Vec<Value> {
     let ended = {
         let (hooks, thread, header) = (deps.lifecycle.clone(), thread.clone(), header.clone());
         tokio::spawn(async move { hooks.session_end(&thread, &header, "clear").await })

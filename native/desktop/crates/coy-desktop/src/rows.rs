@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
+use coy_presentation::reading::short_tokens;
 pub use coy_presentation::reading::{ToolState, goal_ended, reasoning_summary, reasoning_text, tool_has_body, tool_outcome, tool_state};
 use coy_presentation::{ContextEdit, Failure, Job, JobState, Row, SessionChange, TakenOut};
 use mixdog_protocol::item::TurnEndChangeState;
@@ -186,10 +187,19 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
     let key = match (status, meta.status) {
         (_, Some(ItemStatus::InProgress)) | (None, None) => "Compacting conversation",
         (Some(CompactionStatus::Failed), _) | (_, Some(ItemStatus::Failed)) => "Failed",
-        _ => "Conversation compacted",
+        _ => {
+            if let Row::ContextCompaction { tokens_before: Some(before), tokens_after: Some(after), .. } = row {
+                let size = |tokens: u64| short_tokens(i64::try_from(tokens).unwrap_or(i64::MAX));
+                let (before, after) = (size(*before), size(*after));
+                return strings.t_with(COMPACTED, &[("before", Arg::Str(&before)), ("after", Arg::Str(&after))]);
+            }
+            "Conversation compacted"
+        }
     };
     strings.t(key).into_owned()
 }
+
+const COMPACTED: &str = "Conversation compacted: {{before}} → {{after}} tokens";
 
 /// How the head's edit of its context stands.
 fn edit_text(strings: &Strings, edit: &ContextEdit) -> String {

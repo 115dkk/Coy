@@ -640,9 +640,10 @@ private fun CacheView.toModel() = Cache(
     keeps =
         when (val keep = keeps) {
             is CacheKeeps.Refresh -> Cache.Keeps.Refresh(keep.at)
-            is CacheKeeps.Summary -> Cache.Keeps.Summary(keep.at)
+            is CacheKeeps.Summary -> Cache.Keeps.Compact(keep.at)
+            is CacheKeeps.HeadEdits -> Cache.Keeps.Tidy(keep.at)
             CacheKeeps.Ready -> Cache.Keeps.Ready
-            is CacheKeeps.Held -> Cache.Keeps.Held(keep.summary)
+            is CacheKeeps.Held -> Cache.Keeps.Held(keep.resumes.toModel())
             is CacheKeeps.Stopped -> Cache.Keeps.Stopped(keep.why.toModel())
             null -> null
         },
@@ -663,7 +664,16 @@ private fun CacheView.toModel() = Cache(
             CacheAct.RESUME -> Cache.Act.Resume
             null -> null
         },
+    stopped = stopped?.toModel(),
+    held = held,
+    front = front?.let { Cache.Front(it.tokens, it.expiresAt) },
 )
+
+private fun CacheWork.toModel() = when (this) {
+    CacheWork.REFRESH -> Cache.Work.Refresh
+    CacheWork.COMPACT -> Cache.Work.Compact
+    CacheWork.TIDY -> Cache.Work.Tidy
+}
 
 internal fun ComputerUpdate.toModel() = ModelComputerUpdate(
     running = running,
@@ -745,6 +755,7 @@ private fun ContextUse.toModel(): ModelContextUse = ModelContextUse(
     next = next,
     byPlan = byPlan,
     compacts = compacts,
+    estimated = estimated,
 )
 
 internal fun StartContext.toModel(): ModelStartContext = ModelStartContext(
@@ -882,7 +893,7 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
     }
 
     is RowContent.Compacted -> {
-        Content.Compacted(running, failed)
+        Content.Compacted(running, failed, before, after)
     }
 
     RowContent.Cleared -> {

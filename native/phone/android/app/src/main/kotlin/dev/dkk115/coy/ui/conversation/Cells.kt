@@ -683,15 +683,12 @@ private fun Break(content: Content, modifier: Modifier) {
     val words =
         when (content) {
             is Content.Compacted -> {
-                text(
-                    if (content.running) {
-                        R.string.compacting
-                    } else if (content.failed) {
-                        R.string.failed
-                    } else {
-                        R.string.compacted
-                    },
-                )
+                when {
+                    content.running -> text(R.string.compacting)
+                    content.failed -> text(R.string.failed)
+                    content.before != null && content.after != null -> text(R.string.compacted_sizes, content.before, content.after)
+                    else -> text(R.string.compacted)
+                }
             }
 
             Content.Cleared -> {

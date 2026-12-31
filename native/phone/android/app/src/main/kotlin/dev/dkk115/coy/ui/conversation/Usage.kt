@@ -279,7 +279,8 @@ private fun Context(use: ContextUse, unset: Boolean, actions: UsageActions, size
         val line = @Composable { place: Modifier ->
             Row(place, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text(text(R.string.context_usage), Modifier.weight(1f), style = Type.entry.breaking)
-                Text("${use.used} / ${use.window}", color = colors.muted, style = Type.body)
+                val used = if (use.estimated) text(R.string.context_about, use.used) else use.used
+                Text("$used / ${use.window}", color = colors.muted, style = Type.body)
                 if (sizes.isNotEmpty()) Glyph(Icons.Unfold, Modifier.rotate(if (open) 0f else 180f), 17.dp, colors.muted)
             }
         }

@@ -152,7 +152,6 @@ keys! {
     GUIDE_FIRST_SETUP_AND_EXPLAIN_COY_CONCEPTS => "Guide first setup and explain Coy concepts.",
     HANDING_OUT_WORK => "Handing out work",
     HANDING_OVER_FILES => "Handing over files",
-    HOW => "How",
     HOW_CALLS_ARE_JUDGED => "How calls are judged",
     HOW_IT_ANSWERS => "How it answers",
     HOW_IT_WORDS_A_DENIAL => "How it words a denial",

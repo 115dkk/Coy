@@ -606,11 +606,24 @@ class Pictures(private val name: String, private val held: Held) {
                     },
                 "cache-held" to
                     usage(asked = UsageAsked(compacts = true)) {
-                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Held(summary = false), refreshed = 3, act = Cache.Act.Resume))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Held(Cache.Work.Refresh), refreshed = 3, act = Cache.Act.Resume))
                     },
                 "cache-unkept" to
                     usage(asked = UsageAsked(compacts = true, unkept = true)) {
-                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Summary(inMinutes(36)), act = Cache.Act.Stop))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = Cache.Keeps.Compact(inMinutes(36)), act = Cache.Act.Stop))
+                    },
+                "cache-tidies" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        val due = Cache.Keeps.Tidy(inMinutes(33))
+                        talkPlan().cached(Cache(inMinutes(42), keeps = due, refreshed = 3, act = Cache.Act.Stop, stopped = Cache.Stop.Off, held = true))
+                    },
+                "cache-front" to
+                    usage(asked = UsageAsked(compacts = true)) {
+                        val front = Cache.Front("11.8k", inMinutes(47))
+                        val rewritten = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = front)
+                        talkPlan().cached(rewritten).run {
+                            copy(conversation = conversation?.let { it.copy(about = it.about?.copy(use = it.about?.use?.copy(used = "33k", percent = 17, estimated = true))) })
+                        }
                     },
                 "cache-last-minute" to
                     usage {

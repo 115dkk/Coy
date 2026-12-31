@@ -114,8 +114,8 @@ sealed interface Content {
 
     data class TurnEnd(val ending: Ending, val workedMs: Long, val tools: Int?, val changes: TurnChanges?, val failure: Failure?) : Content
 
-    /** What came before was summed up to make room. */
-    data class Compacted(val running: Boolean, val failed: Boolean) : Content
+    /** What came before was summed up to make room: from [before] tokens to [after], as they are written, where the computer tells. */
+    data class Compacted(val running: Boolean, val failed: Boolean, val before: String? = null, val after: String? = null) : Content
 
     /** The person has emptied the context: the model knows nothing of what is before this. */
     data object Cleared : Content

@@ -273,7 +273,10 @@ impl Render for ContextSize {
         let sizes = self.sizes();
         let can_choose = !sizes.is_empty();
         let ring = app.border_strong;
-        let tokens = format!("{} / {}", short_tokens(context.used), short_tokens(context.window));
+        // After the context was changed there is an estimate, until the provider counts it with the next answer.
+        let used = short_tokens(context.used);
+        let used = if context.estimated { t_with(cx, "about {{tokens}}", &[("tokens", Arg::Str(&used))]).to_string() } else { used };
+        let tokens = format!("{used} / {}", short_tokens(context.window));
         let tokens = h_flex().id("size-in-use").gap(px(4.)).text_color(app.text_muted).child(tokens).when(can_choose, |button| {
             button
                 .px(px(4.))

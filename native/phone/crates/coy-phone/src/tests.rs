@@ -481,7 +481,7 @@ fn the_phone_knows_about_the_cached_front_before_settings_arrive() {
     let status = json!({"state":"gone","goneWhy":"rewritten","proof":"usage","front":{"tokens":3500,"expiresAt":5150}});
     let view = cache_view(status, None, true, 35_000);
     assert_eq!(view.next, Some(CacheNext::AsIs));
-    assert_eq!(view.front, Some(CacheFront { tokens: 3500, expires_at: 5150 }));
+    assert_eq!(view.front, Some(CacheFront { tokens: "3.5k".into(), expires_at: 5150 }));
 }
 
 #[test]
@@ -506,7 +506,7 @@ fn what_the_phone_knows_of_the_work_before_the_end() {
     assert_eq!(view("refresh", None, Some("off")).act, None);
     let keep = json!({"action":"refresh","stopped":"off","held":true,"done":1,"most":19});
     let held = |state| cache_view(json!({"state":state,"expiresAt":100,"proof":"usage","keep":keep}), None, true, 0);
-    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { summary: false }), Some(CacheAct::Resume)));
+    assert_eq!((held("live").keeps, held("live").act), (Some(CacheKeeps::Held { resumes: CacheWork::Refresh }), Some(CacheAct::Resume)));
     assert_eq!(held("gone").act, None);
     let ready = view("summary", None, None);
     assert_eq!(ready.act, None);

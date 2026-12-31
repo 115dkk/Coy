@@ -880,7 +880,20 @@ export type BrowserWebrtcSignalParams = { signal: JsonValue, };
 /**
  * What is done when the chosen share of the lifetime is left.
  */
-export type CacheBefore = "refresh" | "summary";
+export type CacheBefore = "refresh" | "compact" | "headEdits";
+
+/**
+ * Tools and system prompt still cached after the conversation was rewritten.
+ */
+export type CacheFront = {
+/**
+ * Estimated from the last request that read or wrote these blocks.
+ */
+tokens: number,
+/**
+ * Milliseconds since the Unix epoch.
+ */
+expiresAt: number, };
 
 /**
  * Why the next request reads nothing of the entry.
@@ -892,9 +905,13 @@ export type CacheGoneWhy = "expired" | "rewritten" | "provider" | "model" | "acc
  */
 export type CacheKeep = {
 /**
- * When it is done, in milliseconds since the Unix epoch; absent once nothing is.
+ * When the next action is due, in milliseconds since the Unix epoch, even if renewal has stopped.
  */
 actsAt?: number, action: CacheKeepAction,
+/**
+ * `true`: the head tidies its context instead of the action an older client knows.
+ */
+edits?: boolean,
 /**
  * The refreshes since the conversation's last own request.
  */
@@ -904,10 +921,13 @@ done: number,
  */
 most: number, stopped?: CacheKeepStopped,
 /**
- * Whether the person has stopped it for this conversation: `stopped` is `off` then. `false` is told where something is to come, so that
- * a client knows that this core can stop it.
+ * Whether the person has stopped renewal for this conversation and can take it up again.
  */
-held?: boolean, };
+held?: boolean,
+/**
+ * `true`: the person can stop what comes next, even after stopping renewal.
+ */
+canStop?: boolean, };
 
 export type CacheKeepAction = "refresh" | "summary";
 
@@ -938,7 +958,7 @@ export type CacheStatus = { state: CacheState, expiresAt?: number, ttlMs?: numbe
 /**
  * The last use of the entry, which the lifetime counts from.
  */
-touchedAt?: number, proof: CacheProof, goneWhy?: CacheGoneWhy, keep?: CacheKeep,
+touchedAt?: number, proof: CacheProof, goneWhy?: CacheGoneWhy, front?: CacheFront, keep?: CacheKeep,
 /**
  * How often the core has refreshed an entry of this conversation, whatever became of it since. Absent where it never has.
  */
@@ -948,6 +968,11 @@ refreshed?: number, };
  * What happens to a conversation whose cache is gone when its next turn begins.
  */
 export type CacheWhenGone = "headEdits" | "summarise" | "leave";
+
+/**
+ * What is done before a live entry ends when renewal has stopped.
+ */
+export type CacheWhenStopped = "leave" | "compact" | "headEdits";
 
 export type CancelRequestParams = { id: RequestId, };
 
@@ -1798,6 +1823,11 @@ export type ContextEditKind = "result" | "input" | "answer";
  * How the head's edit of its own context stands.
  */
 export type ContextEditState = "running" | "done" | "kept" | "stopped" | "limit" | "failed" | "undone";
+
+/**
+ * The size of the rewritten context until a request measures it.
+ */
+export type ContextEstimate = { tokens: number, };
 
 export type ConversationNotificationOverride = { target: NotificationTarget, setting: ConversationNotificationSetting, };
 
@@ -6041,7 +6071,7 @@ export type PromptCacheChange = { keep?: boolean,
 /**
  * A whole number from 2 to 20.
  */
-share?: number, before?: CacheBefore, whenGone?: CacheWhenGone, };
+share?: number, before?: CacheBefore, whenStopped?: CacheWhenStopped, whenGone?: CacheWhenGone, };
 
 /**
  * The answer of `config/getPromptCacheSettings` and `config/setPromptCacheSettings`.
@@ -6050,11 +6080,11 @@ export type PromptCacheSettings = { keep: boolean,
 /**
  * 2 to 20 percent.
  */
-share: number, before: CacheBefore, whenGone: CacheWhenGone, rule: CacheRule,
+share: number, before: CacheBefore, whenStopped: CacheWhenStopped, whenGone: CacheWhenGone, rule: CacheRule,
 /**
- * `false`: a summary was chosen and Auto-compact is off, so the choice does nothing.
+ * `false`: compaction was chosen and Auto-compact is off.
  */
-beforeApplies: boolean, whenGoneApplies: boolean, };
+beforeApplies: boolean, whenStoppedApplies: boolean, whenGoneApplies: boolean, };
 
 /**
  * Today's `DesktopPromptContent`: a string or an array of parts.
@@ -8593,7 +8623,7 @@ export type ThreadClearSessionChangeHistoryParams = { opId: OpId, threadId?: Thr
 
 export type ThreadCompactStartParams = { threadId: ThreadId, opId: OpId, options?: JsonValue, };
 
-export type ThreadContext = { contextPercent?: number, contextTokens?: number, contextDefaultPercent?: number, contextWindow: number, displayContextWindow: number, autoCompactTokenLimit: number, stats?: JsonValue, rawContextWindow?: number, effectiveContextWindowPercent?: number, compactBoundaryTokens?: number,
+export type ThreadContext = { contextEstimate?: ContextEstimate, contextPercent?: number, contextTokens?: number, contextDefaultPercent?: number, contextWindow: number, displayContextWindow: number, autoCompactTokenLimit: number, stats?: JsonValue, rawContextWindow?: number, effectiveContextWindowPercent?: number, compactBoundaryTokens?: number,
 /**
  * Until when the provider holds the conversation's prompt cache; absent from a core that does not say.
  */
@@ -8604,7 +8634,7 @@ cache?: CacheStatus, };
  */
 export type ThreadContextClearParams = { threadId: ThreadId, opId: OpId, };
 
-export type ThreadContextClearResponse = { cleared: boolean, tokensBefore: number, tokensAfter: number, };
+export type ThreadContextClearResponse = { cleared: boolean, tokensBefore: number, };
 
 /**
  * Params of `thread/contextEdit/undo`: the `contextEdit` item whose parts go back into the model's context.
@@ -8765,7 +8795,11 @@ importedToolRuns?: Array<ImportedToolRun>, meta: ItemMeta, } | { "type": "reason
  * How it ended; the divider's label (`Conversation compacted`, `Compact failed`, …) and
  * stats are `meta.label` and `meta.detail`.
  */
-status?: CompactionStatus, meta: ItemMeta, } | { "type": "contextCleared", id: ItemId, tokensBefore: number, meta: ItemMeta, } | { "type": "contextEdit", id: ItemId,
+status?: CompactionStatus,
+/**
+ * Message estimates on the same scale, without the request reserve.
+ */
+tokensBefore?: number, tokensAfter?: number, meta: ItemMeta, } | { "type": "contextCleared", id: ItemId, tokensBefore: number, meta: ItemMeta, } | { "type": "contextEdit", id: ItemId,
 /**
  * The size of the conversation before and after, estimated.
  */

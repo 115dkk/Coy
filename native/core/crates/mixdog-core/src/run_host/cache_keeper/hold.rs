@@ -87,10 +87,12 @@ impl CacheKeeper {
         } else {
             keeping.and_then(|k| k.stopped)
         };
+        // With nothing to come, a stop of the person's own names what comes again once it is taken up.
+        let resumes = if held && rule != Rule::Off { settings.before } else { Before::Refresh };
         let mut result = CacheKeep {
             acts_at: None,
-            action: CacheKeepAction::Refresh,
-            edits: None,
+            action: if resumes == Before::Refresh { CacheKeepAction::Refresh } else { CacheKeepAction::Summary },
+            edits: (resumes == Before::HeadEdits).then_some(true),
             can_stop: None,
             done,
             most,

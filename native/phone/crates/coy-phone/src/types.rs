@@ -500,9 +500,10 @@ pub struct CacheView {
     pub front: Option<CacheFront>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+/// The first part of the request, which outlives the rest. `tokens`: as they are written, `11.8k`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CacheFront {
-    pub tokens: u64,
+    pub tokens: String,
     pub expires_at: i64,
 }
 
@@ -521,8 +522,16 @@ pub enum CacheKeeps {
     Summary { at: i64 },
     HeadEdits { at: i64 },
     Ready,
-    Held { summary: bool },
+    Held { resumes: CacheWork },
     Stopped { why: CacheStopped },
+}
+
+/// What Coy does with an entry before its end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CacheWork {
+    Refresh,
+    Compact,
+    Tidy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -553,7 +562,7 @@ pub enum CacheNext {
 
 impl CacheView {
     fn of(state: &core::ConversationState) -> Option<Self> {
-        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS};
+        use presentation::cache::{Cache, CacheGoneWhy, CacheKeepStopped, KeepAct, Keeps, Next, WORTH_TOKENS, Work};
         let cache = Cache::of(state.cache.as_ref()?);
         let used = state.context.as_ref().map_or(0, |context| context.used.used);
         let gone = cache.gone.map(|why| match why {
@@ -577,7 +586,13 @@ impl CacheView {
             Keeps::Summary { at } => CacheKeeps::Summary { at },
             Keeps::HeadEdits { at } => CacheKeeps::HeadEdits { at },
             Keeps::Ready => CacheKeeps::Ready,
-            Keeps::Held { summary } => CacheKeeps::Held { summary },
+            Keeps::Held { resumes } => CacheKeeps::Held {
+                resumes: match resumes {
+                    Work::Refresh => CacheWork::Refresh,
+                    Work::Compact => CacheWork::Compact,
+                    Work::Tidy => CacheWork::Tidy,
+                },
+            },
             Keeps::Stopped(why) => CacheKeeps::Stopped { why: stopped(why) },
         });
         let act = cache.renewal().map(|act| match act {
@@ -593,7 +608,7 @@ impl CacheView {
             Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
-        let front = cache.front.map(|front| CacheFront { tokens: front.tokens, expires_at: front.expires_at });
+        let front = cache.front.map(|front| CacheFront { tokens: short_tokens(i64::try_from(front.tokens).unwrap_or(i64::MAX)), expires_at: front.expires_at });
         Some(Self {
             front,
             ends_at: cache.ends_at,

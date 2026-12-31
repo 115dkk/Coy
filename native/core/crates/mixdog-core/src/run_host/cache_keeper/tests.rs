@@ -174,6 +174,8 @@ impl CacheKeeper {
             let shown = self.shown(id, header).keep.unwrap();
             assert_eq!(shown.stopped, Some(CacheKeepStopped::Off));
             assert_eq!(shown.held, keep.then_some(true));
+            let resumes = if keep { CacheKeepAction::Summary } else { CacheKeepAction::Refresh };
+            assert_eq!(shown.action, resumes, "it names what is taken up again, and nothing where it is off for all");
         }
         self.parts
             .config
@@ -188,6 +190,7 @@ impl CacheKeeper {
         assert!(last.acts_at.is_some());
         let stopped = self.cache_keep(id, header, Some(false)).await.unwrap().keep.unwrap();
         assert_eq!((stopped.held, stopped.acts_at, stopped.can_stop), (Some(true), None, None));
+        assert_eq!((stopped.action, stopped.edits), (CacheKeepAction::Summary, None));
         let resumed = self.cache_keep(id, header, Some(true)).await.unwrap().keep.unwrap();
         assert_eq!((resumed.held, resumed.action), (Some(false), CacheKeepAction::Summary));
         assert!(self.idle_action(id, header).is_some());

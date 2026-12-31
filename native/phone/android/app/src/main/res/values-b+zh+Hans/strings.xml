@@ -55,7 +55,12 @@
     <string name="cable_turn_on">请开启“USB 网络共享”。</string>
     <string name="cache">缓存</string>
     <string name="cache_as_is">下一条消息会按现在的样子发送上下文。</string>
+    <string name="cache_compact_at">Coy 将在 %1$s 压缩对话。</string>
+    <string name="cache_compact_cancel">取消压缩</string>
+    <string name="cache_compact_cancelled">已取消压缩。发送下一条消息后会重新安排。</string>
+    <string name="cache_compact_now">正在压缩对话。</string>
     <string name="cache_ended">已于 %1$s 到期</string>
+    <string name="cache_front">开头约 %1$s 个 Token 将在缓存中保留到 %2$s。</string>
     <string name="cache_gone">已失效</string>
     <string name="cache_held">下一条消息将根据到期前写好的摘要继续。</string>
     <string name="cache_left">剩余 %1$s</string>
@@ -83,13 +88,13 @@
     <string name="cache_refresh_stopped">已停止刷新缓存。发送下一条消息后会恢复刷新。</string>
     <string name="cache_refreshed">已刷新次数：%1$s。</string>
     <string name="cache_rewritten">自上次回答以来，上下文已更改。</string>
+    <string name="cache_schedule_again">重新安排</string>
     <string name="cache_summary">下一条消息将根据对话摘要继续。</string>
-    <string name="cache_summary_again">重新安排</string>
-    <string name="cache_summary_at">Coy 将在 %1$s 编写摘要。</string>
-    <string name="cache_summary_cancel">取消摘要</string>
-    <string name="cache_summary_cancelled">已取消编写摘要。发送下一条消息后，Coy 会重新安排编写摘要的时间。</string>
-    <string name="cache_summary_now">正在编写摘要。</string>
     <string name="cache_tidies">发送下一条消息后，主代理会先整理上下文。</string>
+    <string name="cache_tidy_at">模型将在 %1$s 精简上下文。</string>
+    <string name="cache_tidy_cancel">取消精简</string>
+    <string name="cache_tidy_cancelled">已取消精简。发送下一条消息后会重新安排。</string>
+    <string name="cache_tidy_now">模型正在精简上下文。</string>
     <string name="cache_unkept">未能更改缓存设置。请重试。</string>
     <string name="cache_whole">下一条消息会重新发送整个对话。</string>
     <string name="camera">相机</string>
@@ -138,6 +143,7 @@
     <string name="compact">压缩上下文</string>
     <string name="compact_failed">对话压缩失败</string>
     <string name="compacted">对话已压缩</string>
+    <string name="compacted_sizes">对话已压缩：%1$s → %2$s 个 Token</string>
     <string name="compacting">正在压缩对话</string>
     <string name="computer_choice">选择要使用的电脑</string>
     <string name="computer_must_update">请更新 %1$s 上的 Coy</string>
@@ -160,6 +166,7 @@
     <string name="connecting">正在连接…</string>
     <string name="connection_failed">无法连接到 %1$s</string>
     <string name="connection_failed_why">请确认电脑上的 Coy 正在运行，然后重新连接。</string>
+    <string name="context_about">约 %1$s</string>
     <string name="context_cleared">上下文已清空</string>
     <string name="context_cost_money">上下文越大，费用越高。</string>
     <string name="context_cost_plan">上下文越大，消耗的套餐额度越多。</string>
@@ -282,6 +289,7 @@
     <string name="core_background_output">后台任务输出</string>
     <string name="core_background_task">后台任务</string>
     <string name="core_background_work_didn_t_stop">后台工作没有停止</string>
+    <string name="core_before_the_cache_ends">缓存过期前</string>
     <string name="core_beginner">初学者</string>
     <string name="core_binary_or_too_large">二进制或过大</string>
     <string name="core_block_the_call">阻止调用</string>
@@ -345,6 +353,7 @@
     <string name="core_command">命令</string>
     <string name="core_command_changes_in_a_folder_shared_with_another_session">在与其他会话共享的文件夹中由命令所做的更改未被记录，因此不会撤销。</string>
     <string name="core_compact_session">压缩会话</string>
+    <string name="core_compact_the_conversation">压缩对话</string>
     <string name="core_compact_the_conversation_or_start_a_new_one">请压缩对话或开始新的对话。</string>
     <string name="core_compaction">压缩</string>
     <string name="core_compaction_is_already_scheduled_for_the_end_of_this">已安排在本回合结束时执行压缩。</string>
@@ -586,7 +595,6 @@
     <string name="core_host_cannot_be_reached">无法连接到 %1$s。</string>
     <string name="core_host_is_reached_without_a_proxy">直接连接到 %1$s，不经过代理。</string>
     <string name="core_hour_before_the_end_of_an_hour_five_before">时长为一小时的缓存在到期前 %1$s，5 分钟的在到期前 %2$s。</string>
-    <string name="core_how">方式</string>
     <string name="core_how_calls_are_judged">判定方式</string>
     <string name="core_how_it_answers">回答方式</string>
     <string name="core_how_it_words_a_denial">拒绝时的回答</string>
@@ -619,7 +627,6 @@
     <string name="core_it_can_t_be_cancelled_now_retry_to_finish">现在无法取消。请重试以完成。</string>
     <string name="core_it_finishes_that_one_answer_and_your_next_message">它只完成这一次回答，下一条消息仍由对话原来的模型处理。</string>
     <string name="core_it_is_still_queued">它仍在队列中</string>
-    <string name="core_it_is_written_before_the_end_and_used_only">在到期前写好，只有到期后你才回来时才会使用。</string>
     <string name="core_it_may_let_these_through_and_answer_in_your">模型可以允许执行这些调用，也可以代你回答原本要问你的问题。</string>
     <string name="core_it_reads_the_whole_conversation_anew_which_uses_more">该模型会重读整个对话，因此用量会增加。它不会接手有害请求或要求展示模型推理过程的请求。</string>
     <string name="core_it_uses_a_little_of_your_limit_at_most">这会消耗少量用量，最多不超过丢失一次缓存的消耗。</string>
@@ -742,7 +749,6 @@
     <string name="core_pick_a_model_for_this_agent_first">请先为此代理选择模型。</string>
     <string name="core_pick_a_model_to_turn_this_agent_on">选择模型后才能开启此代理。</string>
     <string name="core_plan_view">查看计划</string>
-    <string name="core_prepare_a_summary">准备摘要</string>
     <string name="core_probability">概率</string>
     <string name="core_profile_title">称呼</string>
     <string name="core_project_check">查看工作项目</string>
@@ -774,7 +780,7 @@
     <string name="core_reconnect">重新连接</string>
     <string name="core_record_still_being_written">记录仍在写入</string>
     <string name="core_record_unreadable">记录无法读取</string>
-    <string name="core_refresh_it">刷新缓存</string>
+    <string name="core_refresh_the_cache">刷新缓存</string>
     <string name="core_refused">已拒绝</string>
     <string name="core_reload">重新加载</string>
     <string name="core_remove_from_favorites">从收藏夹中移除</string>
@@ -874,7 +880,6 @@
     <string name="core_storage_and_n_more">另有 %1$s 个</string>
     <string name="core_storage_total">总计</string>
     <string name="core_sub_agents_get_them_too">子代理也会收到这些指令。</string>
-    <string name="core_summarize">总结</string>
     <string name="core_switch_to_the_standard_tier_or_try_again_later">请切换到标准层级，或稍后再试。</string>
     <string name="core_system_locale">系统语言</string>
     <string name="core_takes_on_changes_and_bugs_that_need_a_lot">负责需要仔细分析的代码改动和错误修复。</string>
@@ -916,13 +921,13 @@
     <string name="core_the_file_changed_elsewhere_while_this_edit_could_not">在此编辑无法保存期间，文件在别处已被更改。请放弃该编辑以加载当前文件。</string>
     <string name="core_the_first_judge_gave_no_verdict_on_tool_so">第一评判未能判定 %1$s 调用，改由第二评判决定。%2$s</string>
     <string name="core_the_first_judge_lets_plain_calls_through_only_what">第一评判放行普通调用，只有被其标记的调用才交给第二评判判定。</string>
-    <string name="core_the_head_tidies_its_context">由主代理精简</string>
     <string name="core_the_judge_gave_no_verdict_on_tool_so_the">评判未能判定 %1$s 调用，按平常的批准方式处理。%2$s</string>
     <string name="core_the_judge_gives_the_probability_that_the_answer_is">评判会给出此问题答案为“是”的概率。</string>
     <string name="core_the_model_does_not_answer_in_time_refuses_or">模型未能及时回复、拒绝回答或已用完配额。</string>
     <string name="core_the_model_no_longer_gets_this_text_you_cannot">模型将不再收到这段文字。删除后无法恢复此指令。</string>
     <string name="core_the_model_of_the_conversation">对话的模型</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">模型拒绝响应（安全拒绝），请重试或调整提示词。</string>
+    <string name="core_the_model_tidies_its_context">由模型精简上下文</string>
     <string name="core_the_project_folder_changed">项目文件夹已变化</string>
     <string name="core_the_project_folder_is_unavailable">项目文件夹不可用</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">提供商找不到所请求的模型或端点。</string>
@@ -1057,6 +1062,7 @@
     <string name="core_when_a_task_is_done_how_problems_are_reported">规定任务何时算完成、如何报告问题，以及你拒绝某项操作后该怎么做。</string>
     <string name="core_when_a_turn_stops_on_an_error">轮次因错误停止时</string>
     <string name="core_when_an_approval_is_requested">收到批准请求时</string>
+    <string name="core_when_renewal_has_stopped_before_the_cache_ends">停止刷新的缓存过期前</string>
     <string name="core_when_the_cache_is_gone">缓存失效时</string>
     <string name="core_when_the_model_keeps_a_list_of_its_steps">规定模型何时以及如何用列表管理工作步骤。</string>
     <string name="core_when_the_model_looks_into_earlier_conversations">规定模型何时查阅以往的对话。</string>

@@ -100,10 +100,19 @@ internal fun CacheDetail(cache: Cache, unkept: Boolean = false, onAct: (Cache.Ac
 }
 
 private fun Cache.Act.words(keeps: Cache.Keeps?): Int {
-    val summary = keeps is Cache.Keeps.Summary || (keeps as? Cache.Keeps.Held)?.summary == true
+    val work = keeps?.work ?: Cache.Work.Refresh
     return when (this) {
-        Cache.Act.Stop -> if (summary) R.string.cache_summary_cancel else R.string.cache_refresh_stop
-        Cache.Act.Resume -> if (summary) R.string.cache_summary_again else R.string.cache_refresh_again
+        Cache.Act.Stop -> {
+            when (work) {
+                Cache.Work.Refresh -> R.string.cache_refresh_stop
+                Cache.Work.Compact -> R.string.cache_compact_cancel
+                Cache.Work.Tidy -> R.string.cache_tidy_cancel
+            }
+        }
+
+        Cache.Act.Resume -> {
+            if (work == Cache.Work.Refresh) R.string.cache_refresh_again else R.string.cache_schedule_again
+        }
     }
 }
 

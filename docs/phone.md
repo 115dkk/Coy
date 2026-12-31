@@ -146,7 +146,7 @@ The ring at the top of a conversation shows how full the model's context is. Tap
 
 You can also choose another context size for the conversation. If the conversation does not fit into it, Coy says so first and asks again.
 
-The same place says how long the provider still holds the conversation in its prompt cache, and what your next message does once the cache is gone. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
+The same place says how long the provider still holds the conversation in its prompt cache, what Coy does before the cache ends, and what your next message does once it is gone. A button stops what comes next. In the settings you choose whether Coy refreshes the cache, compacts the conversation or has the model tidy its context, also for a cache that is not refreshed any more. After a compaction the size of the context is an estimate until the next answer, and the first part of the request, with the tools and the instructions, stays in the cache for a while. In a long conversation, a line over the message field tells you when the cache is gone, since your next message may then cost more than usual.
 
 ## If a phone is lost
 

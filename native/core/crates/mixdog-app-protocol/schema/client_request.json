@@ -1684,7 +1684,8 @@
       "description": "What is done when the chosen share of the lifetime is left.",
       "enum": [
         "refresh",
-        "summary"
+        "compact",
+        "headEdits"
       ],
       "type": "string"
     },
@@ -1706,6 +1707,15 @@
           "type": "string"
         }
       ]
+    },
+    "CacheWhenStopped": {
+      "description": "What is done before a live entry ends when renewal has stopped.",
+      "enum": [
+        "leave",
+        "compact",
+        "headEdits"
+      ],
+      "type": "string"
     },
     "ChannelCallParams": {
       "description": "Channel-bridge tool call (today's channel `POST /call`).",
@@ -11077,6 +11087,16 @@
           "anyOf": [
             {
               "$ref": "#/definitions/CacheWhenGone"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "whenStopped": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CacheWhenStopped"
             },
             {
               "type": "null"
