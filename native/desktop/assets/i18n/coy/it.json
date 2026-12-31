@@ -1872,5 +1872,10 @@
   "Adjusts the terms and how much is explained.": "Adatta la terminologia e il livello di dettaglio delle spiegazioni.",
   "Repair conversation": "Ripara la conversazione",
   "Everything after {{time}} is taken out of this conversation and kept separately.": "Tutto ciò che segue {{time}} viene tolto da questa conversazione e conservato a parte.",
-  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Tutto ciò che va dalla parte danneggiata in poi viene tolto da questa conversazione e conservato a parte."
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Tutto ciò che va dalla parte danneggiata in poi viene tolto da questa conversazione e conservato a parte.",
+  "Clear the context": "Svuota il contesto",
+  "The context cannot be cleared while the agent is working.": "Il contesto non si può svuotare mentre l'agente lavora.",
+  "The context is empty already": "Il contesto è già vuoto",
+  "The context could not be cleared": "Impossibile svuotare il contesto",
+  "Context cleared": "Contesto svuotato"
 }

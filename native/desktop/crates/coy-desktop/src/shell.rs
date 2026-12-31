@@ -1032,6 +1032,11 @@ impl Shell {
                     this.compact(thread, cx);
                 }
             }
+            ComposerEvent::Clear => {
+                if let Some(thread) = this.tabs.iter().find(|tab| &tab.composer == composer).and_then(|tab| tab.thread_id.clone()) {
+                    this.clear_context(thread, cx);
+                }
+            }
         });
         self._subscriptions.push(subscription);
         let owner = composer.downgrade();
@@ -1718,6 +1723,28 @@ impl Shell {
                 // Minutes may have passed, and what stands there now is about something else.
                 Ok(None) => {}
                 Err(error) => shell.report(Some(Err(error)), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The model begins anew in the conversation. The core tells of it with a row, and the next prompt gives it a name.
+    fn clear_context(&mut self, thread: String, cx: &mut Context<Self>) {
+        let Some(core) = &self.core else { return };
+        let clearing = core.spawn(Core::clear_context(core.client.clone(), thread));
+        self.notice = None;
+        cx.spawn(async move |this, cx| {
+            let Some(answer) = clearing.await else { return };
+            let _ = this.update(cx, |shell, cx| {
+                shell.notice = match answer {
+                    Ok(true) => return,
+                    Ok(false) => Some(t(cx, "The context is empty already")),
+                    Err(error) => {
+                        log::warn!("thread/contextClear: {error}");
+                        Some(t(cx, "The context could not be cleared"))
+                    }
+                };
+                cx.notify();
             });
         })
         .detach();

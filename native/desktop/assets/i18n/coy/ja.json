@@ -1862,5 +1862,10 @@
   "Adjusts the terms and how much is explained.": "用語と説明の詳しさを調整します。",
   "Repair conversation": "会話を修復",
   "Everything after {{time}} is taken out of this conversation and kept separately.": "{{time}} より後の内容はこの会話から外され、別に保管されます。",
-  "Everything from the damaged part on is taken out of this conversation and kept separately.": "破損した部分以降の内容はこの会話から外され、別に保管されます。"
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "破損した部分以降の内容はこの会話から外され、別に保管されます。",
+  "Clear the context": "コンテキストを消去",
+  "The context cannot be cleared while the agent is working.": "エージェントの作業中はコンテキストを消去できません。",
+  "The context is empty already": "コンテキストはすでに空です",
+  "The context could not be cleared": "コンテキストを消去できませんでした",
+  "Context cleared": "コンテキスト消去済み"
 }

@@ -137,6 +137,8 @@ pub enum ComposerEvent {
     Place(Place),
     /// Put a summary in place of what was said so far.
     Compact,
+    /// Empty the model's context.
+    Clear,
     /// Go on with a context of so many tokens.
     Size(i64),
     /// Turn ultracode on, or off when it is on.
@@ -362,7 +364,17 @@ impl Composer {
     }
 
     fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        // A line of the list only writes out what empties the context: it is given once it stands there and is sent.
+        if command == Command::Clear && commands::parse(&self.text(cx)) != Some(Ok(command)) {
+            return self.write_command(command, window, cx);
+        }
         self.give(command, true, window, cx);
+    }
+
+    fn write_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(entry) = commands::ALL.iter().find(|entry| entry.command == command) {
+            self.write_mention(format!("/{}", entry.name), window, cx);
+        }
     }
 
     /// Opens the chat beside the conversation, with a question for it when there is one. What cannot go there stays in the field.
@@ -391,8 +403,12 @@ impl Composer {
             return self.ask_beside(String::new(), typed, window, cx);
         }
         self.refusal = None;
-        if command == Command::Compact && self.draft {
+        if matches!(command, Command::Compact | Command::Clear) && self.draft {
             self.not_run = Some(t(cx, "Start the task with a message before running this command."));
+            return cx.notify();
+        }
+        if command == Command::Clear && (self.running.is_some() || self.starting || !self.queued.is_empty()) {
+            self.not_run = Some(t(cx, "The context cannot be cleared while the agent is working."));
             return cx.notify();
         }
         if command == Command::Daybreak && !self.picker.read(cx).offers_daybreak() {
@@ -416,6 +432,7 @@ impl Composer {
         }
         match command {
             Command::Compact => cx.emit(ComposerEvent::Compact),
+            Command::Clear => cx.emit(ComposerEvent::Clear),
             Command::NewTask => cx.emit(ComposerEvent::NewTask),
             Command::Archived => cx.emit(ComposerEvent::Archived),
             Command::Settings => cx.emit(ComposerEvent::Settings(None)),
@@ -561,11 +578,7 @@ impl Composer {
             return self.mark(1, cx);
         }
         match self.marked(composing, cx) {
-            Some(Pick::Command(command)) => {
-                if let Some(entry) = commands::ALL.iter().find(|entry| entry.command == command) {
-                    self.write_mention(format!("/{}", entry.name), window, cx);
-                }
-            }
+            Some(Pick::Command(command)) => self.write_command(command, window, cx),
             Some(pick) => self.take(pick, window, cx),
             None => {}
         }
