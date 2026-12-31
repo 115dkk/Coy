@@ -35,7 +35,6 @@ function show(next) {
   const { can } = state.tab;
   document.querySelector('#tab').hidden = !can;
   act.hidden = offer === 'none' && !(can && (coy === 'ready' || coy === 'joins'));
-  // Coy starts Chrome and Edge, and not Firefox (docs/adr/0056, decision 11).
   always.hidden = firefox || offer !== 'none' || act.hidden || !!state.tab.always;
   origin.textContent = state.tab.origin ?? '';
   title.textContent = state.tab.title ?? '';
@@ -81,7 +80,6 @@ act.addEventListener('click', async () => {
     } else if (what === 'offer' && site && !site.has) {
       // Firefox takes the question only from within the click.
       if (!(await api.permissions.request({ origins: site.origins }))) return;
-      message.granted = true;
     }
     show(await api.runtime.sendMessage(message));
   } finally {

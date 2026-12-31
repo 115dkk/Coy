@@ -49,10 +49,6 @@ export async function press(browser, joined, always = false) {
     key('Return');
     return;
   }
-  if (browser !== 'firefox') return;
-  // Firefox asks for the site, and holds its Allow button back for a second. This is the English access key.
-  await sleep(1300);
-  key('alt+a');
 }
 
 async function firefox({ profile, addon, url, env, program = 'firefox' }) {

@@ -29,12 +29,13 @@ function manifest(firefox, named) {
     icons,
     action: { default_popup: 'popup.html', default_icon: icons },
     permissions: ['activeTab', 'scripting', 'nativeMessaging'],
-    optional_host_permissions: ['http://*/*', 'https://*/*'],
   };
+  const hosts = ['http://*/*', 'https://*/*'];
   // Chromium 105 keeps the worker alive for a native port, and 123 knows the colours of the popup. Edge has the same versions.
   if (!firefox)
     return {
       ...common,
+      optional_host_permissions: hosts,
       // Whether the person is at a window that Coy has opened and may close.
       permissions: [...common.permissions, 'idle'],
       key,
@@ -44,6 +45,7 @@ function manifest(firefox, named) {
   // Firefox 140 is the first desktop release with built-in data collection consent.
   return {
     ...common,
+    host_permissions: hosts,
     background: { scripts: ['background.js'] },
     browser_specific_settings: {
       gecko: {
