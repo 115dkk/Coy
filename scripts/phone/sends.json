@@ -18,6 +18,8 @@
     "autoMode/models": [],
     "blob/put": ["bytesB64", "digest", "offset"],
     "blob/read": ["digest", "length", "offset"],
+    "commandRules/allow": ["opId", "rules"],
+    "commandRules/check": ["command", "rules"],
     "config/getCompactionSettings": [],
     "config/getNetworkProxy": ["options", "options.provider"],
     "config/getOutputStyle": [],
@@ -136,6 +138,7 @@
     "project/create": ["opId", "path"],
     "project/list": [],
     "projectFs/look": ["path"],
+    "projectFs/makeFolder": ["name", "opId", "parent"],
     "projectFs/places": [],
     "review/diff/get": ["checkpointId", "patch", "path", "scope", "threadId"],
     "route/set": [

@@ -1122,6 +1122,10 @@ pub struct Choice {
 pub enum Answer {
     Allow,
     AllowAlways,
+    /// The rules of `rulesFor` go on the computer's list of allowed commands, and the call runs.
+    AllowBy {
+        rules: Vec<String>,
+    },
     Deny {
         reason: Option<String>,
     },
@@ -1400,6 +1404,7 @@ impl From<Answer> for core::Answer {
         match answer {
             Answer::Allow => Self::Allow,
             Answer::AllowAlways => Self::AllowAlways,
+            Answer::AllowBy { rules } => Self::AllowBy { rules },
             Answer::Deny { reason } => Self::Deny { reason },
             Answer::Answers { answers } => {
                 let given = |answer: QuestionAnswer| core::QuestionAnswer { selected: answer.picked, text: answer.text };

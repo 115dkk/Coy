@@ -486,6 +486,7 @@ private fun Question.toModel(): ModelQuestion = ModelQuestion(
 internal fun Decision.toCore(): Answer = when (this) {
     Decision.Allow -> Answer.Allow
     Decision.AllowLasting -> Answer.AllowAlways
+    is Decision.AllowBy -> Answer.AllowBy(rules)
     is Decision.Deny -> Answer.Deny(reason?.trim()?.ifEmpty { null })
     is Decision.Answers -> if (answers.all { it == null }) Answer.Dismiss else Answer.Answers(answers.map { it?.toCore() })
     Decision.Dismiss -> Answer.Dismiss

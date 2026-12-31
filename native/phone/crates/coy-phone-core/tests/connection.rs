@@ -1411,6 +1411,50 @@ async fn a_request_names_the_files_that_a_hook_asks_about() {
     assert_eq!(about.collect::<Vec<_>>(), [(Some("a.apk\ndist/b.zip"), Some("Pixel")), (Some("/w/a.apk"), None), (None, None)]);
 }
 
+#[tokio::test]
+async fn a_command_is_allowed_from_now_on_by_the_rules_that_the_computer_proposes() {
+    let (_net, phone, mut app, mut core) = online().await;
+    let asks = |id: &str, order: u64, remember: Value| {
+        let mut request = approval(id, order);
+        request["params"]["request"]["remember"] = remember;
+        request
+    };
+    core.conn.server_send(&asks("7", 1, json!(["once", "session", "always"])));
+    let mut edit = asks("8", 2, json!(["once", "always"]));
+    (edit["params"]["kind"], edit["params"]["tool"]) = (json!("builtin"), json!("write"));
+    core.conn.server_send(&edit);
+    app.until("the requests", |app| app.requests.len() == 2).await;
+    let lasting = app.requests.iter().map(|request| match &request.kind {
+        RequestKind::Tool { lasting, .. } => *lasting,
+        other => panic!("{other:?}"),
+    });
+    let expected = [Some(ApprovalRemember::Session), Some(ApprovalRemember::Always)];
+    assert_eq!(lasting.collect::<Vec<_>>(), expected, "always would answer for all commands, in every conversation");
+    let section = json!({ "allow": ["git status"] });
+    let computer = async {
+        let read = core.asked("config/read").await;
+        core.answer(&read, json!({ "config": { "commandRules": section } }));
+        let check = core.asked("commandRules/check").await;
+        assert_eq!(check["params"], json!({ "command": "mkdir build", "rules": section }));
+        let part = json!({ "text": "mkdir build", "state": "neither", "proposal": "mkdir" });
+        core.answer(&check, json!({ "verdict": "neither", "parts": [part], "ignored": [] }));
+    };
+    let (_, rules) = tokio::join!(computer, phone.rules_for("7"));
+    assert_eq!(rules, Ok(vec!["mkdir".to_owned()]));
+    assert_eq!(phone.rules_for("8").await, Ok(vec![]), "it runs no command");
+
+    let answering = {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.answer("7", Answer::AllowBy { rules: vec!["mkdir".to_owned()] }).await })
+    };
+    let allow = core.asked("commandRules/allow").await;
+    assert_eq!(allow["params"]["rules"], json!(["mkdir"]));
+    core.answer(&allow, json!({ "added": ["mkdir"], "section": { "allow": ["git status", "mkdir"] } }));
+    assert_eq!(core.asked("").await, json!({ "id": "7", "result": { "approved": true } }));
+    core.conn.server_send(&resolved("7", true));
+    assert_eq!(soon("the answer", answering).await.unwrap(), Ok(()));
+}
+
 fn resolved(id: &str, approved: bool) -> Value {
     let resolution = json!({ "kind": "decided", "decision": { "approved": approved }, "device": "Pixel", "connectionKind": "phone", "at": 6 });
     json!({ "method": "serverRequest/resolved", "params": { "threadId": "a", "requestId": id, "resolution": resolution } })

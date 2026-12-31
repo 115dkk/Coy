@@ -132,6 +132,27 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_offered_the_rules_that_its_other_commands_lack() {
+        let part = |state: CommandPartState, proposal: Option<&str>| CommandPart {
+            text: "x".into(),
+            state,
+            rule: None,
+            why: None,
+            proposal: proposal.map(str::to_owned),
+        };
+        let check = |verdict, parts| CommandCheck { verdict, parts, text: None, ignored: Vec::new() };
+        let (allowed, neither) = (CommandPartState::Allowed, CommandPartState::Neither);
+        let line = |parts| offered(&check(CommandVerdict::Neither, parts));
+        assert_eq!(line(vec![part(allowed, None), part(neither, Some("cargo test")), part(neither, Some("cargo  test"))]), ["cargo test"]);
+        // One of them is not for a button, and then the line would be asked about all the same.
+        assert!(line(vec![part(neither, Some("cargo test")), part(neither, None)]).is_empty());
+        assert!(line(vec![part(CommandPartState::Unreadable, Some("cargo test"))]).is_empty());
+        assert!(line(["a", "b", "c", "d"].map(|rule| part(neither, Some(rule))).into()).is_empty());
+        assert!(line(vec![]).is_empty());
+        assert!(offered(&check(CommandVerdict::Refused, vec![part(neither, Some("cargo test"))])).is_empty());
+    }
+
+    #[test]
     fn a_new_command_is_stored_without_the_spaces_around_it() {
         let saved = saved(&new(Allow, 1, "  cargo   test "), &some());
         assert_eq!(saved["allow"], json!(["npm test", "cargo   test", "git status"]));
@@ -243,6 +264,7 @@ mod tests {
             state: if rule.is_some() { CommandPartState::Forbidden } else { CommandPartState::Allowed },
             rule: rule.map(str::to_owned),
             why: None,
+            proposal: None,
         };
         let ignored = ignored.iter().map(|(list, index, why)| IgnoredRule { list: *list, index: Some(*index), why: *why });
         CommandCheck { verdict: CommandVerdict::Neither, parts: parts.iter().map(part).collect(), text: None, ignored: ignored.collect() }

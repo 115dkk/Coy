@@ -615,6 +615,12 @@ impl CoreConnection {
         .into())
     }
 
+    /// The rules that would let the command of this request run without a question from now on; empty where the computer proposes none.
+    pub async fn rules_for(&self, request: String) -> Result<Vec<String>, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.rules_for(&request).await }).await
+    }
+
     /// Answers a request, and returns once the core has taken it. An answer to a command is not repeated after a loss.
     pub async fn answer(&self, request: String, answer: Answer) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();

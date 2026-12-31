@@ -173,10 +173,10 @@ class AppTest {
         rule.onNodeWithText("Run a command").performTouchInput { click() }
         settle()
         rule.onNodeWithText("Approval: Run a command").assertIsDisplayed()
-        assertEquals(false, shows("Allow for this conversation"))
+        assertEquals(false, shows("Allow all commands in this conversation"))
         rule.onNodeWithText("More choices").performClick()
         settle()
-        rule.onNodeWithText("Allow for this conversation").performClick()
+        rule.onNodeWithText("Allow all commands in this conversation").performClick()
         settle()
         assertEquals(listOf("r" to Answer.AllowAlways), core.answers)
     }
@@ -241,6 +241,24 @@ class AppTest {
             assertEquals(id to answer, core.answers.last())
         }
         assertEquals("nothing runs again that cannot ask then either", 0, rule.onAllNodesWithText("Run again").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a command is allowed from now on by the rules that the computer proposes`() {
+        core.onRules = { listOf("cargo test", "git status") }
+        tell {
+            sessions(add(0, session("a", "Release")))
+            tell(ask(Request("r", "a", RequestKind.Tool("bash", "cargo test -p coy && git status -s", null, null, null), null, "/w", 1, null)))
+        }
+        rule.runOnUiThread { app.going.value = Place.Asked(RequestRef("pc", "r")) }
+        settle()
+        pause(400)
+        rule.onNodeWithText("More choices").performClick()
+        settle()
+        rule.onNodeWithText("Always allow: cargo test, git status").performClick()
+        settle()
+        assertEquals(listOf("r" to Answer.AllowBy(listOf("cargo test", "git status"))), core.answers)
+        rule.onNodeWithText("Allowed").assertIsDisplayed()
     }
 
     @Test

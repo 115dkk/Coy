@@ -122,6 +122,58 @@ impl Skill {
         !matches!(self.state, State::Off { .. })
     }
 }
+/// A folder that looks like a skill's and is none, because of what is in its SKILL.md.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unreadable {
+    pub folder: String,
+    pub source: Source,
+    pub file: PathBuf,
+    /// The core's code for it.
+    pub why: String,
+    /// The words of the parser.
+    pub detail: Option<String>,
+}
+
+impl Unreadable {
+    fn read(row: &Value) -> Option<Unreadable> {
+        let source = match row["source"].as_str() {
+            Some("plugin") => Source::Plugin(text(row, "plugin")),
+            Some("builtin") => Source::Coy,
+            _ => Source::Own,
+        };
+        let detail = Some(text(row, "detail")).filter(|detail| !detail.is_empty());
+        Some(Unreadable { folder: text(row, "folder"), source, file: row["path"].as_str()?.into(), why: text(row, "why"), detail })
+    }
+
+    /// Those in an answer of `skills/skillsStatus`; none from a core that does not name them.
+    pub fn list(answer: &Value) -> Vec<Unreadable> {
+        answer["unreadable"].as_array().into_iter().flatten().filter_map(Unreadable::read).collect()
+    }
+
+    /// The catalog key for the reason, whose `{{max}}` is that of [`Unreadable::limit`].
+    pub fn reason(&self) -> &'static str {
+        FAULTS.iter().find(|(why, ..)| *why == self.why).map_or(words::THE_FILE_COULD_NOT_BE_READ, |(_, words, _)| words)
+    }
+
+    pub fn limit(&self) -> usize {
+        FAULTS.iter().find(|(why, ..)| *why == self.why).map_or(0, |(.., limit)| *limit)
+    }
+}
+
+/// What the core says is wrong with a skill's file, the words for it, and the limit that they name.
+pub const FAULTS: [(&str, &str, usize); 10] = [
+    ("noFrontmatter", "SKILL.md has no front matter at its top.", 0),
+    ("invalidYaml", "The front matter of SKILL.md is not valid YAML.", 0),
+    ("notMapping", "The front matter of SKILL.md has no fields.", 0),
+    ("nameMissing", "The front matter of SKILL.md has no name.", 0),
+    ("nameInvalid", "The name may only have small letters a to z, digits and hyphens, at most {{max}}.", 64),
+    ("descriptionMissing", "The front matter of SKILL.md has no description.", 0),
+    ("descriptionTooLong", "The description is longer than {{max}} characters.", 1024),
+    ("whenToUseInvalid", "The when_to_use of SKILL.md is not text.", 0),
+    ("whenToUseTooLong", "The when_to_use of SKILL.md is longer than {{max}} characters.", 1024),
+    ("nameDiffers", "The name in SKILL.md differs from that of its folder.", 0),
+];
+
 /// The places of the skills in `skills` by where they come from: the person's own first, then as the core lists them.
 pub fn by_source(skills: &[Skill]) -> Vec<(Source, Vec<usize>)> {
     let mut groups: Vec<(Source, Vec<usize>)> = vec![(Source::Own, Vec::new())];

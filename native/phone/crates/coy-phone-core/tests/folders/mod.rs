@@ -26,6 +26,14 @@ async fn a_missing_call_and_a_refused_folder_are_different() {
         let (_, answer) = tokio::join!(refuse, phone.look_into(Some("/work")));
         assert_eq!(answer, Err(expected));
     }
+    for (code, expected) in [("alreadyExists", Taken), ("invalidName", BadName), ("notWritable", Unwritable), ("pathMissing", Gone)] {
+        let refuse = async {
+            let call = core.asked("projectFs/makeFolder").await;
+            core.refuse(&call, json!({"reason":"domainError", "domain":"workspace", "code":code}));
+        };
+        let (_, answer) = tokio::join!(refuse, phone.make_folder("/work", "new"));
+        assert_eq!(answer, Err(expected));
+    }
     let gone = async {
         let call = core.asked("project/create").await;
         core.refuse(&call, json!({"reason":"domainError", "domain":"workspace", "code":"pathMissing"}));
@@ -110,6 +118,20 @@ async fn an_unfamiliar_place_does_not_hide_the_folders_and_drives() {
         ]
     );
     assert_eq!(phone.sessions(), before);
+}
+
+#[tokio::test]
+async fn a_new_folder_is_looked_into_at_once() {
+    let (_, phone, _, mut core) = online().await;
+    let make = async {
+        let call = core.asked("projectFs/makeFolder").await;
+        assert_eq!((&call["params"]["parent"], &call["params"]["name"]), (&json!(r"D:\work"), &json!("new")));
+        assert!(call["params"]["opId"].is_string());
+        core.answer(&call, json!({"path":r"D:\work\new", "name":"new", "parent":r"D:\work", "folders":[], "truncated":false}));
+    };
+    let (_, answer) = tokio::join!(make, phone.make_folder(r"D:\work", "new"));
+    let made = answer.unwrap();
+    assert_eq!((made.path.as_str(), made.folders.len()), (r"D:\work\new", 0));
 }
 
 #[tokio::test]

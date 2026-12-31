@@ -61,6 +61,7 @@ import dev.dkk115.coy.ui.parts.Hairline
 import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
+import dev.dkk115.coy.ui.parts.Naming
 import dev.dkk115.coy.ui.parts.Notice
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.WorkingMark
@@ -88,13 +89,23 @@ data class FoldersShown(
     val choosing: Boolean = false,
     /** Why that did not go. */
     val unchosen: FolderTrouble? = null,
+    /** A new folder is being named. */
+    val naming: NewFolder? = null,
 )
+
+/** A folder that is to be made: whether the computer is at it, and why it did not go. */
+@Immutable
+data class NewFolder(val making: Boolean = false, val unmade: FolderTrouble? = null)
 
 @Immutable
 data class FoldersActions(
     /** Into the folder at this path. */
     val into: (String) -> Unit = {},
     val choose: () -> Unit = {},
+    /** Asks for the name of a new folder, or no more. */
+    val name: (Boolean) -> Unit = {},
+    /** Makes the folder of this name. */
+    val make: (String) -> Unit = {},
     val again: () -> Unit = {},
     /** Leaves without a choice. */
     val close: () -> Unit = {},
@@ -131,6 +142,11 @@ fun FoldersScreen(shown: FoldersShown, actions: FoldersActions, modifier: Modifi
         }
     }
     BackHandler(drawer.isOpen) { shut() }
+    shown.naming?.let { new ->
+        val wrong = new.unmade?.let { if (it == FolderTrouble.OldComputer) text(R.string.computer_must_update, shown.computer) else text(it.says()) }
+        val title = text(R.string.folder_new)
+        Naming(title, text(R.string.folder_name), text(R.string.folder_make), actions.make, { actions.name(false) }, wrong = wrong, busy = new.making)
+    }
 }
 
 @Composable
@@ -165,31 +181,24 @@ private fun Inside(shown: FoldersShown, actions: FoldersActions) {
         }
 
         else -> {
-            kept.SaveableStateProvider(shown.at) { Listed(view, wide, actions.into) }
+            kept.SaveableStateProvider(shown.at) { Listed(view, wide, actions) }
         }
     }
 }
 
 @Composable
-private fun Listed(view: FolderView, wide: Modifier, onInto: (String) -> Unit) {
+private fun Listed(view: FolderView, wide: Modifier, actions: FoldersActions) {
     val colors = Coy.colors
     LazyColumn(wide, rememberLazyListState(), PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+        item("new") { Entry(Icons.Plus, text(R.string.folder_new), { actions.name(true) }) }
         if (view.inside.isEmpty()) {
             item("none") { Text(text(R.string.folder_empty), Modifier.padding(12.dp), color = colors.muted, style = Type.body) }
         }
         items(view.inside, key = { it.path }) { folder ->
-            Pressable({ onInto(folder.path) }, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                    Arrangement.spacedBy(12.dp),
-                    Alignment.CenterVertically,
-                ) {
-                    Glyph(Icons.Folder, tint = colors.muted)
-                    Text(folder.name, Modifier.weight(1f), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (folder.isRepository) {
-                        val says = text(R.string.folder_repository)
-                        Glyph(Icons.Branch, Modifier.semantics { contentDescription = says }, size = 18.dp, tint = colors.muted)
-                    }
+            Entry(Icons.Folder, folder.name, { actions.into(folder.path) }) {
+                if (folder.isRepository) {
+                    val says = text(R.string.folder_repository)
+                    Glyph(Icons.Branch, Modifier.semantics { contentDescription = says }, size = 18.dp, tint = colors.muted)
                 }
             }
         }
@@ -197,6 +206,21 @@ private fun Listed(view: FolderView, wide: Modifier, onInto: (String) -> Unit) {
             item("more") {
                 Text(text(R.string.folder_many, view.inside.size), Modifier.padding(12.dp), color = colors.muted, style = Type.body)
             }
+        }
+    }
+}
+
+@Composable
+private fun Entry(icon: ImageVector, name: String, onClick: () -> Unit, more: @Composable () -> Unit = {}) {
+    Pressable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(icon, tint = Coy.colors.muted)
+            Text(name, Modifier.weight(1f), style = Type.entry, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            more()
         }
     }
 }
@@ -224,6 +248,9 @@ private fun Trouble(why: FolderTrouble, computer: String, onAgain: () -> Unit) =
 private fun FolderTrouble.says() = when (this) {
     FolderTrouble.Gone -> R.string.folder_gone
     FolderTrouble.Denied -> R.string.folder_denied
+    FolderTrouble.Taken -> R.string.folder_taken
+    FolderTrouble.BadName -> R.string.folder_bad_name
+    FolderTrouble.Unwritable -> R.string.folder_unwritable
     FolderTrouble.Away -> R.string.not_connected
     FolderTrouble.OldComputer, FolderTrouble.Failed -> R.string.folder_failed
 }

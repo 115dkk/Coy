@@ -85,6 +85,8 @@ const OPTIONAL_METHODS: &[&str] = &[
     "agent/resetAgentDefinition",
     "agent/saveAgentDefinition",
     "autoMode/models",
+    "commandRules/allow",
+    "commandRules/check",
     "config/getNetworkProxy",
     "config/getOutputStyle",
     "config/getProfile",
@@ -139,6 +141,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "plugins/updatePlugin",
     "project/create",
     "projectFs/look",
+    "projectFs/makeFolder",
     "projectFs/places",
     "review/diff/get",
     "search/start",
@@ -962,6 +965,16 @@ impl Connection {
         self.inner.lists().1
     }
 
+    /// The rules that would let the command of this request run without a question from now on; none where the computer proposes none.
+    pub async fn rules_for(&self, request: &str) -> Result<Vec<String>, PhoneError> {
+        let client = self.inner.client().await?;
+        let Some((asked, _)) = still_asked(&client, request).await? else { return Err(PhoneError::NotAsked) };
+        let Some(command) = coy_presentation::Approval::from_request(&asked).and_then(|approval| approval.command) else { return Ok(Vec::new()) };
+        let config = client.call_raw("config/read", json!({ "keys": ["commandRules"] }), CallOptions::default()).await?;
+        let check = json!({ "command": command, "rules": config["config"]["commandRules"] });
+        Ok(coy_presentation::settings::rules::offered(&client.call_typed("commandRules/check", &check, CallOptions::default()).await?))
+    }
+
     /// Answers a request. After a lost connection an approval is given again if the core still asks. What was typed for a command
     /// is never repeated: the person looks again. [`PhoneError::NotAsked`]: something else came first.
     pub async fn answer(&self, request: &str, answer: Answer) -> Result<(), PhoneError> {
@@ -972,6 +985,9 @@ impl Connection {
                 ShellPromptOutcome::Accepted => Ok(()),
                 ShellPromptOutcome::Ended | ShellPromptOutcome::Gone => Err(PhoneError::NotAsked),
             };
+        }
+        if let Answer::AllowBy { rules } = &answer {
+            client.call_raw("commandRules/allow", json!({ "rules": rules }), CallOptions::default()).await?;
         }
         let mut given = false;
         loop {

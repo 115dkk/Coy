@@ -333,7 +333,7 @@ fun FateLine(fate: Fate, there: Boolean, modifier: Modifier = Modifier, whole: B
 }
 
 private fun Decision.said(): Int = when (this) {
-    Decision.Allow, Decision.AllowLasting -> R.string.allowed
+    Decision.Allow, Decision.AllowLasting, is Decision.AllowBy -> R.string.allowed
     is Decision.Deny -> R.string.denied
     is Decision.Answers, is Decision.Typed -> R.string.answered
     Decision.Dismiss -> R.string.dismissed

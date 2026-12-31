@@ -12,6 +12,12 @@ pub enum FolderFailure {
     Gone,
     #[error("the computer denied access to the folder")]
     Denied,
+    #[error("the name is taken")]
+    Taken,
+    #[error("the name cannot be used")]
+    BadName,
+    #[error("the computer denied writing there")]
+    Unwritable,
     #[error("the computer could not be reached")]
     Away,
     #[error("the folder request failed")]
@@ -24,6 +30,9 @@ impl From<core::FolderFailure> for FolderFailure {
             core::FolderFailure::OldComputer => Self::OldComputer,
             core::FolderFailure::Gone => Self::Gone,
             core::FolderFailure::Denied => Self::Denied,
+            core::FolderFailure::Taken => Self::Taken,
+            core::FolderFailure::BadName => Self::BadName,
+            core::FolderFailure::Unwritable => Self::Unwritable,
             core::FolderFailure::Away => Self::Away,
             core::FolderFailure::Failed => Self::Failed,
         }
@@ -106,6 +115,12 @@ impl CoreConnection {
     pub async fn look_into(&self, path: Option<String>) -> Result<FolderShown, FolderFailure> {
         let connection = self.connection.clone();
         Ok(run(async move { connection.look_into(path.as_deref()).await }).await?.into())
+    }
+
+    /// Makes a folder called `name` in the folder `parent`, and looks into it.
+    pub async fn make_folder(&self, parent: String, name: String) -> Result<FolderShown, FolderFailure> {
+        let connection = self.connection.clone();
+        Ok(run(async move { connection.make_folder(&parent, &name).await }).await?.into())
     }
 
     /// Makes the folder a project the phone may search. It is safe to choose it again after losing the connection.

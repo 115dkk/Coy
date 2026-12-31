@@ -7,6 +7,7 @@ import dev.dkk115.coy.model.FolderView
 import dev.dkk115.coy.ui.folders.FoldersActions
 import dev.dkk115.coy.ui.folders.FoldersScreen
 import dev.dkk115.coy.ui.folders.FoldersShown
+import dev.dkk115.coy.ui.folders.NewFolder
 
 private const val WORK = "D:\\work"
 
@@ -40,5 +41,7 @@ internal val FOLDERS: Map<String, Screen> =
         "folders-empty" to folders(work.copy(inside = emptyList())),
         "folders-denied" to folders(null, FolderTrouble.Denied),
         "folders-old" to folders(null, FolderTrouble.OldComputer) { copy(places = null) },
+        "folders-new" to folders { copy(naming = NewFolder()) },
+        "folders-new-taken" to folders { copy(naming = NewFolder(unmade = FolderTrouble.Taken)) },
         "folders-unchosen" to folders { copy(unchosen = FolderTrouble.Away) },
     )

@@ -883,6 +883,9 @@ class Cores(
     /** The folder at [path] and the folders in it; null for the one that the computer begins with. */
     suspend fun lookInto(computer: String, path: String?): FolderView = looking { connection(computer).lookInto(path).toModel() }
 
+    /** Makes the folder [name] in the folder at [parent]. */
+    suspend fun makeFolder(computer: String, parent: String, name: String): FolderView = looking { connection(computer).makeFolder(parent, name).toModel() }
+
     /** Makes the folder a project of the computer, whose files a phone can look through. */
     suspend fun chooseFolder(computer: String, path: String): Folder = looking { connection(computer).chooseFolder(path).let { Folder(it.path, it.name) } }
 
@@ -1054,6 +1057,9 @@ class Cores(
             (failure as? PhoneFailure.File)?.let { RefusedFile(it.file, it.why) },
         )
     }
+
+    /** The rules that would let the command of this request run without a question from now on. */
+    suspend fun rulesFor(ref: RequestRef): List<String> = asking { connection(ref.computer).rulesFor(ref.id) }
 
     /**
      * Gives the person's decision on a request, once: false when there is one already that is on its way or has arrived. Whoever calls

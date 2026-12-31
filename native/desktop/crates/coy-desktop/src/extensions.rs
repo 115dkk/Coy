@@ -29,7 +29,7 @@ use crate::model_scope::ScopeWords;
 use crate::plugins::marketplaces::Marketplaces;
 use crate::plugins::{self, Plugin, PluginsPanel, ToHooks};
 use crate::settings::Place;
-use crate::skills::{Skill, SkillsPanel};
+use crate::skills::{Skill, SkillsPanel, Unreadable};
 use crate::strings::{I18n, t};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Look};
@@ -125,6 +125,8 @@ pub struct Extensions {
     core: Option<Core>,
     /// `None` until the core has listed them.
     pub skills: Option<Vec<Skill>>,
+    /// The folders beside them that are no skill, and why.
+    pub unreadable: Vec<Unreadable>,
     pub plugins: Option<Vec<Plugin>>,
     pub marketplaces: Option<Marketplaces>,
     layers: Vec<Layer>,
@@ -147,6 +149,7 @@ impl Extensions {
         Extensions {
             core,
             skills: None,
+            unreadable: Vec::new(),
             plugins: None,
             marketplaces: None,
             layers: Vec::new(),
@@ -245,6 +248,7 @@ impl Extensions {
                         self.error = None;
                     }
                     self.skills = Some(Skill::list(&skills));
+                    self.unreadable = Unreadable::list(&skills);
                     self.plugins = Some(Plugin::list(&plugins));
                     if let Some(layers) = layers {
                         self.layers = layers["layers"].as_array().into_iter().flatten().filter_map(Layer::read).collect();

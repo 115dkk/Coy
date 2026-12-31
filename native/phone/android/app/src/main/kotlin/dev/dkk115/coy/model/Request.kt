@@ -90,6 +90,9 @@ sealed interface Decision {
 
     data object AllowLasting : Decision
 
+    /** The command runs now, and by these rules from now on without a question. */
+    data class AllowBy(val rules: List<String>) : Decision
+
     data class Deny(val reason: String? = null) : Decision
 
     /** One for each question; null for one that was left out. */

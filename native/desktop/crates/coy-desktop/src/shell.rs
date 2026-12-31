@@ -62,6 +62,7 @@ use crate::working_mark::WorkingMark;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
+mod always_allow;
 mod asking;
 mod automations;
 mod begun;
@@ -187,6 +188,8 @@ pub struct Shell {
     asked: ways_on::Asked,
     /// Approvals answered here and not yet resolved by the core.
     answering: HashSet<String>,
+    /// The rules that would allow the commands that wait for an answer.
+    offers: always_allow::Offers,
     /// The cards of the pending questions, by their requests: each keeps what was picked in it.
     questions: HashMap<String, Entity<QuestionCard>>,
     /// The cards of the commands that ask, by the question, and the questions whose answers are on their way.
@@ -302,6 +305,7 @@ impl Shell {
             switches: Default::default(),
             asked: Default::default(),
             answering: HashSet::new(),
+            offers: Default::default(),
             questions: HashMap::new(),
             commands: HashMap::new(),
             replying: HashSet::new(),
@@ -346,6 +350,7 @@ impl Shell {
             }
         }
         self.answering.clear();
+        self.offers.forget();
         self.going_back.forget();
         self.repairs.forget();
         self.switches.forget();
@@ -708,7 +713,9 @@ impl Shell {
             let pending: HashSet<String> = approvals.iter().map(request_key).collect();
             self.answering.retain(|id| pending.contains(id));
             self.questions.retain(|id, _| pending.contains(id));
+            self.offers.keep(&pending);
             for approval in approvals {
+                self.look_for_rules(&approval, cx);
                 self.ask(approval, window, cx);
             }
             self.follow_commands(&core, window, cx);
@@ -1982,7 +1989,7 @@ impl Shell {
         let plate = approval::plate(&strings, approval);
         // A tab of the person's own browser cannot be brought here.
         let elsewhere = |act: &Act| matches!(act, Act::Open(tab) if own_browsers::has(tab, cx));
-        let choices: Vec<_> = approval::choices(&strings, approval).into_iter().filter(|choice| !elsewhere(&choice.act)).collect();
+        let choices: Vec<_> = approval::choices(&strings, approval, self.offers.of(approval)).into_iter().filter(|choice| !elsewhere(&choice.act)).collect();
         let buttons = choices.into_iter().enumerate().map(|(index, choice)| {
             let approval = approval.clone();
             let act = choice.act.clone();
@@ -2007,6 +2014,7 @@ impl Shell {
                         button.cursor_pointer().on_click(cx.listener(move |this, _, window, cx| match &act {
                             Act::Answer(decision) => this.answer(&approval, decision.clone(), None, window, cx),
                             Act::Open(tab) => workbench::open_agents_tab(tab, window, cx),
+                            Act::AlwaysAllow(rules) => this.always_allow(&approval, rules.clone(), window, cx),
                         }))
                     } else {
                         button.opacity(0.6)
@@ -2066,7 +2074,7 @@ impl Shell {
                         }),
                 )
             })
-            .child(h_flex().w_full().justify_end().gap(px(8.)).children(buttons))
+            .child(h_flex().w_full().flex_wrap().justify_end().gap(px(8.)).children(buttons))
     }
 
     fn conversation(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
