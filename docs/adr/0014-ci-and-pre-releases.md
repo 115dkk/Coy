@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-20), amended (2026-12-22, 2026-12-25)
+status: accepted (2026-12-20), amended (2026-12-22, 2026-12-25, 2026-12-31)
 ---
 
 # CI runs on hosted Linux and Windows runners, and every release is a pre-release
@@ -89,3 +89,13 @@ The owner asked on 2026-12-24 for an end to the growing row of `0.1.0-pre.N`, "a
 - **A stage between the two.** `preview` takes `v0.Y.Z`: the first is `v0.1.0`, a `feat:` raises Y, anything else Z, and so does a breaking change raise Y. The other two stages stay as they are, but `stable` starts at 1.0.0, so a number below it never says more than it means.
 - **Below 1.0.0 a release is a pre-release on GitHub, whatever its name.** An installed Coy goes by the same rule: whoever has a version below 1.0.0 is offered every newer one, also those that GitHub marks. Without that, nobody would come from 0.1.0 to 0.2.0, for the updater asked for stable versions alone as soon as a number had no `-pre`. Versions up to 0.1.0-pre.28 take 0.1.0 by the rule that they have.
 - **What stays the owner's decision** is 1.0.0, and with it the promise to change nothing without a warning.
+
+## Amended: a merge of documents starts nothing on main (2026-12-31)
+
+A pull request that changes documents alone has long run the jobs `changes` and `complete` and no other. Its merge then ran every job on main for about an hour, for texts that no job reads, and took the place of whatever ran there. The owner asked that such a pull request passes by the long gate and the release.
+
+- **The trigger decides, not a job.** `ci.yml` and `release.yml` have the same `paths-ignore` for a push: `docs/` and the Markdown at the root, by name. A push that changes nothing else starts neither. A job that decided it later would be too late: a run that has started has already cancelled the gate of the merge before it and has taken the place in the release's line, and it would need proof that the commit before it passed. What does not start leaves both alone.
+- **What ships is not among them.** `NOTICE.md` goes into every archive, and the Markdown under `src/` is what the models are told. The list has only names and whole folders. `scripts/ci/ci-wiring.slow.test.mjs` holds both workflows to one list, and each file in it to this: it selects no job of a pull request, it goes into no archive, and a test that reads it runs in `changes`.
+- **The pull request checks the documents.** `scripts/check-documents.mjs` finds links that lead to nothing, and a Korean page whose headings no longer go with the English one. The examples of `docs/hooks.md` are run there too. All of it takes seconds, and every pull request does it, since moving a source file can break a link as well.
+- **Main's tip may have no run.** A release that is started by hand with a new tag therefore gets a gate of its own, as one with an existing tag did. And the release of a merge asks for the newest run of the gate, not for main's tip, to learn whether a newer push has cancelled its own.
+- **Documents may be merged while main's gate or a release runs.** They stop neither. A release that has failed is not made up for by a merge of documents: the next merge of anything else publishes what it would have.

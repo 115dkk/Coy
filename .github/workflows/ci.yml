@@ -5,7 +5,8 @@ name: CI
 #   pull request   the lanes its change can affect; the Rust core on the crates it touches and their dependents
 #                  (scripts/ci/core-select.mjs), tested and linted on Linux and Windows.
 #   push to main   the full gate: every lane, every crate, the core tested on Linux and Windows. It also refreshes the
-#                  dependency caches that pull requests restore.
+#                  dependency caches that pull requests restore. A push that changes documents alone starts no run, so
+#                  it also takes the place of none: the pull request has checked them (job `changes`).
 #   manual         a pull request's selection, or the full gate with `full`.
 #   call           release.yml calls the full gate for the commit it publishes.
 #
@@ -28,6 +29,18 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Documents that no job reads. release.yml has the same list, and ci-wiring.slow.test.mjs holds both to that.
+    paths-ignore:
+      - "docs/**"
+      - CHANGELOG.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTEXT.md
+      - CONTRIBUTING.ko.md
+      - CONTRIBUTING.md
+      - README.ko.md
+      - README.md
+      - SECURITY.md
   workflow_dispatch:
     inputs:
       full:
@@ -375,6 +388,13 @@ jobs:
       # A tracked file that carries a developer-machine path leaks the author's layout into the public repository.
       - name: Check the tracked files for developer-machine paths
         run: node scripts/check-machine-paths.mjs
+
+      # A push of documents alone starts no run on main (`paths-ignore` above). What can be wrong with them is found here: links
+      # that lead to nothing, a translation with other headings, and the examples of docs/hooks.md, which have to work.
+      - name: Check the documents
+        run: |
+          node scripts/check-documents.mjs
+          node --test scripts/hook-examples.test.mjs
 
       # Advisory: a tracked script that reads a file a clean checkout lacks passes in a working tree and fails (or skips) here.
       - name: Point at tracked scripts that read files a clean checkout lacks

@@ -100,7 +100,7 @@ Where supported, this can reduce repeated processing and input cost.
 Cached tokens still count toward the model's context limit, and a cache hit
 is not guaranteed on every request.
 
-Implementation: [cache strategy](../native/core/crates/mixdog-core/src/run_host/session_cache_opts.rs),
+Implementation: [cache strategy](../native/core/crates/mixdog-core-host-adapters/src/session_cache_opts.rs),
 [prompt layers](../native/core/crates/mixdog-core-domains/src/domains/instructions.rs).
 
 ## 5. Structured compaction for continuing work
@@ -289,6 +289,6 @@ mid-conversation. Tool results do not trigger a new effort decision. See
 These layers work together; their individual savings are not additive
 percentages. Effects vary with the model, provider, task, enabled features,
 and amount of repeated or retrieved content. The
-[README benchmarks](../README.md#benchmarks) measure complete harness runs
+[benchmarks](../benchmarks/README.md) measure complete harness runs
 at pinned revisions, not a separate speed or savings guarantee for each
 mechanism described here.

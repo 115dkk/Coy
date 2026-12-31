@@ -18,6 +18,9 @@ and CI mechanics in `docs/testing.md`.
 - A pull request stacked on another one's branch is retargeted to `main` once the lower one has merged. It merges after
   its own CI passes.
 - After a merge, watch the `main` runs it starts, `CI` and `Release`, until they end, as for any push.
+- A pull request that changes documents alone (`docs/` and the Markdown at the root but `NOTICE.md`) runs `changes` and `complete`,
+  and its merge starts nothing on `main` (ADR 0014). It may therefore merge while `main`'s runs for another merge go on. Give a
+  text a pull request of its own when nothing else has to change with it.
 
 ## Releases
 
@@ -32,9 +35,9 @@ and CI mechanics in `docs/testing.md`.
   `[skip ci]` in it would keep both `CI` and the release from starting on `main`.
 - The work ends when the release is out: after a merge that ships something, check that the version is on the Releases page with
   its ten files.
-- A release that fails leaves no tag, and the next merge publishes what it would have. Rerun its failed jobs once for a known
-  flake, and only on the newest release run; for anything else, fix it on `main`. When `CI` failed on `main`, rerun that first,
-  then the release's `main_gate`.
+- A release that fails leaves no tag, and the next merge that starts one publishes what it would have. Rerun its failed jobs
+  once for a known flake, and only on the newest release run; for anything else, fix it on `main`. When `CI` failed on `main`,
+  rerun that first, then the release's `main_gate`.
 - To publish a version by name, run `release.yml` with it:
 
   `gh api -X POST repos/115dkk/Coy/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z'`

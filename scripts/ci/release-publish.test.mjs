@@ -35,9 +35,9 @@ const SETTINGS = ['user.name=t', 'user.email=t@example.com', 'commit.gpgsign=fal
 const git = (cwd, ...args) =>
   execFileSync('git', [...SETTINGS.flatMap((setting) => ['-c', setting]), ...args], { cwd, encoding: 'utf8' }).trim();
 
-// gh writes its arguments down, one a line. It knows the published releases ($PUBLISHED), main's tip ($MAIN_TIP) and the
-// states main's gate goes through ($GATE_STATES). The last two are lists, one an answer, and a "-" among them is an answer
-// that fails. sleep takes no time.
+// gh writes its arguments down, one a line. It knows the published releases ($PUBLISHED), the commit of the newest run of the
+// gate on main ($NEWEST) and the states the gate of one commit goes through ($GATE_STATES). The last two are lists, one an
+// answer, and a "-" among them is an answer that fails. sleep takes no time.
 const bin = join(base, 'bin');
 mkdirSync(bin);
 writeFileSync(
@@ -52,8 +52,8 @@ answer() {
 }
 case "$*" in
   *"/releases?"*) for tag in $PUBLISHED; do echo "$tag"; done ;;
-  *"/commits/main"*) answer /commits/main "$MAIN_TIP" ;;
-  *"/ci.yml/runs?"*) answer '/ci.yml/runs?' "$GATE_STATES" ;;
+  *"/ci.yml/runs?event="*) answer '/ci.yml/runs?event=' "$NEWEST" ;;
+  *"/ci.yml/runs?head_sha="*) answer '/ci.yml/runs?head_sha=' "$GATE_STATES" ;;
   *) exit 1 ;;
 esac
 `
@@ -452,11 +452,11 @@ test('the pushes to main stand in one line, and no other run takes a place in it
 });
 
 test('a release of main waits for the gate of its own commit, and gives way to a newer push', () => {
-  const wait = (states, tip = 'built') =>
+  const wait = (states, newest = 'built') =>
     run(scriptOf('main_gate', "Wait for main's own run of the gate"), base, {
       SHA: 'built',
       GATE_STATES: states.join(','),
-      MAIN_TIP: tip,
+      NEWEST: newest,
     });
   const going = ['null null null', '-', 'queued null u', 'in_progress null u'];
   const passed = wait([...going, 'completed success u']);
@@ -467,7 +467,10 @@ test('a release of main waits for the gate of its own commit, and gives way to a
   const replaced = wait([...going, 'completed cancelled u'], 'newer');
   assert.deepEqual([replaced.status, replaced.outputs], [0, { passed: 'false' }]);
   assert.match(replaced.said, /::notice::A newer push/);
-  // Only main's own tip says that a newer push came: a question without an answer is asked again.
+  // Only a newer run of the gate says that a newer push came: a merge of documents moves main's tip and has no run. A question
+  // without an answer is asked again.
+  assert.ok(replaced.gh.some((argument) => argument.endsWith('ci.yml/runs?event=push&branch=main&per_page=1')));
+  assert.ok(!replaced.gh.some((argument) => argument.includes('/commits/main')));
   const cancelled = ['completed cancelled u', 'completed cancelled u'];
   assert.deepEqual(wait(cancelled, '-,newer').outputs, { passed: 'false' });
   assert.equal(wait(cancelled, '-,built').status, 1);

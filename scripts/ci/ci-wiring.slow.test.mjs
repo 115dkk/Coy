@@ -143,10 +143,11 @@ test('the release gates the exact build commit and only publishes after the buil
   for (const job of [build, desktop, engine, setup, bundle, lab]) {
     assert.equal(stepsOf(job).find((step) => step.uses?.startsWith('actions/checkout@')).with.ref, call.with.ref);
   }
-  // A new tag is on main's tip, whose own run of ci.yml is waited for; the commit of any other publication gets a run here.
+  // A push to main has a run of ci.yml of its own, which is waited for. A run by hand gets one here: main's tip may be a merge of
+  // documents, for which there is none.
   const publishes = "needs.plan.outputs.publish == 'true'";
-  assert.equal(wait.if, `${publishes} && needs.plan.outputs.new_tag == 'true'`);
-  assert.equal(call.if, `${publishes} && needs.plan.outputs.new_tag != 'true'`);
+  assert.equal(wait.if, `${publishes} && github.event_name == 'push'`);
+  assert.equal(call.if, `${publishes} && github.event_name != 'push'`);
   const waiting = stepsOf(wait).find((step) => step.id === 'wait');
   assert.equal(waiting.env.SHA, call.with.ref);
   assert.deepEqual(gate.on.push.branches, ['main']);
@@ -300,14 +301,6 @@ test('ci.yml: every output a job reads from `changes` is declared, and written b
   for (const [, step, output] of JSON.stringify(gate.jobs.changes).matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g)) {
     if (step === 'rust-pin') continue;
     assert.ok(scripts[step]?.includes(output), `step ${step} never writes ${output}`);
-  }
-});
-
-test('ci.yml: unowned shared inputs cannot be excluded by workflow path filters', () => {
-  for (const event of ['pull_request', 'push']) {
-    assert.ok(Object.hasOwn(gate.on, event));
-    assert.equal(gate.on[event]?.paths, undefined, `${event} must reach the conservative selector for every input`);
-    assert.equal(gate.on[event]?.['paths-ignore'], undefined);
   }
 });
 
@@ -553,6 +546,45 @@ const selected = (paths, options) =>
     .filter(([, value]) => value === 'true')
     .map(([key]) => key)
     .sort();
+
+test('a merge of documents alone starts no run on main, and no other merge goes without one', () => {
+  const ignored = gate.on.push['paths-ignore'];
+  // With two lists a push could take the place of the gate that runs and publish nothing, or wait for a gate that never comes.
+  assert.deepEqual(release.on.push['paths-ignore'], ignored);
+  // Every pull request reaches the selector and reports `complete`, which a merge needs. For a push nothing but the list stands
+  // before the full gate.
+  assert.equal(gate.on.pull_request, null);
+  assert.deepEqual(Object.keys(gate.on.push), ['branches', 'paths-ignore']);
+  // Only names and whole folders: a `*` would leave open how far it reaches, and src/ has Markdown that ships.
+  for (const pattern of ignored) assert.match(pattern, /^[\w.-]+(\/\*\*)?$/);
+  const skips = (path) =>
+    ignored.some((pattern) => (pattern.endsWith('/**') ? path.startsWith(pattern.slice(0, -2)) : path === pattern));
+  const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: fileURLToPath(ROOT), encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean);
+  const documents = tracked.filter(skips);
+  for (const pattern of ignored)
+    if (!pattern.endsWith('/**')) assert.ok(tracked.includes(pattern), `${pattern} is no file of the repository`);
+  assert.ok(documents.includes('docs/adr/0014-ci-and-pre-releases.md'));
+  for (const path of ['NOTICE.md', 'LICENSE', 'src/rules/shared/05-tool-calls.md', '.github/release.json'])
+    assert.ok(!skips(path), path);
+  // Nothing of a release, nothing that a job reads, and nothing that a rehearsal is for.
+  assert.deepEqual(selected(documents), []);
+  for (const path of documents) {
+    assert.ok(!ships(path), path);
+    assert.ok(!isCoreInput(path), path);
+  }
+  assert.ok(!release.on.pull_request.paths.some((pattern) => skips(pattern.replace(/^!/, ''))));
+  // A test that says it reads one of them runs in `changes`, for every pull request.
+  const always = stepsOf(gate.jobs.changes)
+    .map((step) => step.run ?? '')
+    .join('\n');
+  assert.match(always, /^node scripts\/check-documents\.mjs$/m);
+  for (const path of tracked.filter((name) => /^(scripts|src|packages)\/.*\.test\.m?[jt]s$/.test(name)))
+    for (const [, input] of read(path).matchAll(/^\/\/ @test-input (\S+)$/gm))
+      if (skips(join(dirname(path), input).split(sep).join('/')))
+        assert.ok(always.includes(`node --test ${path}`), `${path} reads ${input}`);
+});
 
 test('CI path filters select consumers of shared inputs and both sides of a rename', () => {
   const lanes = [
