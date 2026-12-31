@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::input::{Escape, InputEvent, TextareaState};
 use gpui_kit::component::select::{Select, SelectItem, SelectState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, IconName, h_flex, v_flex};
+use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use mixdog_app_protocol::v2::memory::{MemoryEntries, MemoryEntry, MemoryGroup, MemoryState};
@@ -242,7 +242,11 @@ impl MemoryPanel {
             InputEvent::PressEnter { shift: false, .. } => this.save(cx),
             _ => {}
         });
-        text.update(cx, |text, cx| text.focus(window, cx));
+        text.update(cx, |text, cx| {
+            let end = text.text().len();
+            text.set_selected_range(end..end, cx);
+            text.focus(window, cx);
+        });
         (self.gone, self.error) = (None, None);
         self.editor = Some(Editor { of, text, place, _subscription: subscription });
         cx.notify();
@@ -310,7 +314,7 @@ impl MemoryPanel {
         let (edited, deleted) = (kept.clone(), kept.clone());
         let edit = small_button(id("edit-memory"), Lucide::Pencil, t(cx, "Edit"), idle, app)
             .when(idle, |button| button.tab_index(0).on_click(cx.listener(move |this, _, window, cx| this.write(Some(edited.clone()), window, cx))));
-        let delete = small_button(id("delete-memory"), IconName::Delete, t(cx, "Delete"), idle, app)
+        let delete = small_button(id("delete-memory"), Lucide::Trash, t(cx, "Delete"), idle, app)
             .when(idle, |button| button.tab_index(0).on_click(cx.listener(move |this, _, _, cx| this.delete(deleted.clone(), cx))));
         line(text, Some(h_flex().gap(px(4.)).child(edit).child(delete).into_any_element()), last, app).into_any_element()
     }

@@ -365,7 +365,7 @@ impl BranchList {
                 this.ask_for(Some(Naming::Rename(renamed.clone())), renamed.clone(), window, cx);
             }));
             let delete = (!branch.current).then(|| {
-                small_button(("delete", at), IconName::Delete, t(cx, "Delete branch"), true, app).on_click(cx.listener(move |this, _, window, cx| {
+                small_button(("delete", at), Lucide::Trash, t(cx, "Delete branch"), true, app).on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.delete(deleted.clone(), window, cx);
                 }))
