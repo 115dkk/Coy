@@ -776,16 +776,22 @@ impl RowView {
             .into_any_element()
     }
 
+    /// What a notice or a line across the conversation says, with the models in it by the names that the pickers have for them.
+    fn says(&self, cx: &App) -> Option<String> {
+        let strings = &cx.global::<I18n>().0;
+        match (self.row.as_ref(), cx.try_global::<notices::Called>()) {
+            (Row::Notice { notice, .. }, Some(called)) => Some(notices::text(strings, &called.in_notice(notice))),
+            (Row::Notice { notice, .. }, None) => Some(notices::text(strings, notice)),
+            (row, _) => (rows::shape(row) == Shape::Divider).then(|| rows::divider_text(strings, row)),
+        }
+    }
+
     fn divider(&self, app: &AppTheme, cx: &App) -> AnyElement {
-        let strings = cx.global::<I18n>().0;
         let icon = match self.row.as_ref() {
             Row::ContextCompaction { .. } => gpui_kit::assets::IconName::FoldVertical,
             _ => gpui_kit::assets::IconName::ArrowLeftRight,
         };
-        let words = match (self.row.as_ref(), cx.try_global::<notices::Called>()) {
-            (Row::Notice { notice, .. }, Some(called)) => notices::text(&strings, &called.in_notice(notice)),
-            (row, _) => rows::divider_text(&strings, row),
-        };
+        let words = self.marks.text(Part::Words, self.says(cx).unwrap_or_default(), app);
         let icon = Icon::new(icon).size(px(16.)).flex_none().text_color(app.icon_muted);
         // Names can be long: the line goes on in a second one.
         let line = h_flex().min_w_0().gap(px(8.)).child(icon).child(div().min_w_0().text_center().child(words));
@@ -794,9 +800,7 @@ impl RowView {
 
     fn notice(&self, app: &AppTheme, cx: &App) -> AnyElement {
         let Row::Notice { meta, notice } = self.row.as_ref() else { return div().into_any_element() };
-        let strings = &cx.global::<I18n>().0;
-        let text =
-            cx.try_global::<notices::Called>().map_or_else(|| notices::text(strings, notice), |called| notices::text(strings, &called.in_notice(notice)));
+        let text = self.says(cx).unwrap_or_default();
         let (icon, ink) = match notice.tone {
             Tone::Error => (IconName::CircleX, app.danger),
             Tone::Warning => (IconName::TriangleAlert, app.warning),
