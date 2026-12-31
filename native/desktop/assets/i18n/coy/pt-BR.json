@@ -1913,6 +1913,7 @@
   "This memory has changed in the meantime.": "Esta memória foi alterada nesse meio-tempo.",
   "This memory is saved already.": "Esta memória já está salva.",
   "Enter the text of the memory.": "Digite o texto da memória.",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "Faça login com chaves de API ou OAuth. Os modelos locais são instalados em Configurações.",
   "Starting memory…": "Iniciando a memória…",
   "Memory deleted": "Memória excluída",
   "No saved memories": "Nenhuma memória salva",

@@ -1912,6 +1912,7 @@
   "This memory has changed in the meantime.": "Ce souvenir a été modifié entre-temps.",
   "This memory is saved already.": "Ce souvenir est déjà enregistré.",
   "Enter the text of the memory.": "Saisissez le texte du souvenir.",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "Connectez-vous avec les clés API ou OAuth. Les modèles locaux s’installent dans les Réglages.",
   "Starting memory…": "Démarrage de la mémoire…",
   "Memory deleted": "Souvenir supprimé",
   "No saved memories": "Aucun souvenir enregistré",

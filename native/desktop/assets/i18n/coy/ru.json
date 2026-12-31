@@ -1916,6 +1916,7 @@
   "This memory has changed in the meantime.": "За это время запись была изменена.",
   "This memory is saved already.": "Эта запись уже сохранена.",
   "Enter the text of the memory.": "Введите текст записи.",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "Войдите в систему с помощью ключей API или OAuth. Локальные модели устанавливаются в настройках.",
   "Starting memory…": "Запуск функции «Память»…",
   "Memory deleted": "Запись удалена",
   "No saved memories": "Нет сохранённых записей",

@@ -1903,6 +1903,7 @@
   "This memory has changed in the meantime.": "Mục ghi nhớ này đã thay đổi trong thời gian đó.",
   "This memory is saved already.": "Mục ghi nhớ này đã được lưu trước đó.",
   "Enter the text of the memory.": "Nhập nội dung ghi nhớ.",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "Đăng nhập bằng khóa API hoặc OAuth. Các mô hình cục bộ được cài đặt trong phần Cài đặt.",
   "Starting memory…": "Đang khởi động bộ nhớ…",
   "Memory deleted": "Đã xóa mục ghi nhớ",
   "No saved memories": "Không có mục ghi nhớ nào được lưu",

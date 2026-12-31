@@ -1902,6 +1902,7 @@
   "This memory has changed in the meantime.": "这条记忆在此期间已被修改。",
   "This memory is saved already.": "这条记忆已保存过。",
   "Enter the text of the memory.": "请输入记忆内容。",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "使用 API 密钥或 OAuth 登录。本地模型可在设置中安装。",
   "Starting memory…": "正在启动记忆功能…",
   "Memory deleted": "记忆已删除",
   "No saved memories": "暂无已保存的记忆",

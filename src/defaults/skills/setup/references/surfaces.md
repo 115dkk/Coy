@@ -15,6 +15,7 @@ user's language and say what the page is for.
 | `settings`      | Settings, as it was left                                         |
 | `profile`       | Settings → General: about you, network, conversations, folders   |
 | `providers`     | Settings → Providers: sign-ins, API keys, custom providers       |
+| `localmodels`   | Settings → Local models: installing, finding and deleting them   |
 | `usage`         | Settings → Usage: plans, limits, credits, continue after a limit |
 | `instructions`  | Settings → Instructions: base texts, and those for each model    |
 | `memory`        | Settings → Memory: what every conversation knows from the start  |
@@ -58,6 +59,10 @@ that is not on this list does not exist; do not send the user to one.
     (`set_worktree_settings`).
 - Providers: subscription sign-ins, API keys, custom providers and their
   models. Secrets are entered here and nowhere else.
+- Local models: the graphics cards and memory of this computer, the llama.cpp
+  that runs the models, installing and deleting them (`install_local_model`),
+  finding one on Hugging Face, and how long an unused one stays in memory
+  (`set_local_idle_ttl`).
 - Usage: plan limits, credits, tokens and cost, and "Continue when the limit
   resets" (`set_quota_auto_resume`).
 - Instructions
@@ -99,9 +104,9 @@ computer; signing in and entering secrets stay here.
 These work and are changed with `setup` alone. Say so when the user looks for
 them: the Web Search model, workflow packs and delegation mode, built-in
 features (Git, Office, Browser, Computer, voice, Visualize, Media generation),
-local models, favorite and hidden models, the Projects a skill or plugin is
-limited to, hook rules, cache warming, worktree defaults other than the
-cleanup, developer options, bots and their check-ins.
+favorite and hidden models, the Projects a skill or plugin is limited to, hook
+rules, cache warming, worktree defaults other than the cleanup, developer
+options, bots and their check-ins.
 
 ## Desktop-backed settings
 

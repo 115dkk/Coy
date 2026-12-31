@@ -36,7 +36,7 @@ impl Step {
         match self {
             Step::Profile => Some("What Coy calls you, your development experience and the language of the answers."),
             Step::Appearance => None,
-            Step::Providers => Some("Sign in with API keys or OAuth. Local models are set up through chat."),
+            Step::Providers => Some("Sign in with API keys or OAuth. Local models are installed in Settings."),
         }
     }
 }

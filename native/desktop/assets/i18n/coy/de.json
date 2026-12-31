@@ -1907,6 +1907,7 @@
   "This memory has changed in the meantime.": "Diese Erinnerung wurde inzwischen geändert.",
   "This memory is saved already.": "Diese Erinnerung ist bereits gespeichert.",
   "Enter the text of the memory.": "Geben Sie den Text der Erinnerung ein.",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "Melden Sie sich mit API-Schlüsseln oder OAuth an. Lokale Modelle installieren Sie in den Einstellungen.",
   "Starting memory…": "Erinnerungen werden gestartet…",
   "Memory deleted": "Erinnerung gelöscht",
   "No saved memories": "Keine gespeicherten Erinnerungen",

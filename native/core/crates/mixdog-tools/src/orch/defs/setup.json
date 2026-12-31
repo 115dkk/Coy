@@ -164,6 +164,7 @@
           "settings",
           "profile",
           "providers",
+          "localmodels",
           "usage",
           "instructions",
           "memory",

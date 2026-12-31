@@ -1902,6 +1902,7 @@
   "This memory has changed in the meantime.": "このメモリはその後変更されました。",
   "This memory is saved already.": "このメモリはすでに保存されています。",
   "Enter the text of the memory.": "メモリの内容を入力してください。",
+  "Sign in with API keys or OAuth. Local models are installed in Settings.": "API キーまたは OAuth でサインインします。ローカルモデルは設定からインストールできます。",
   "Starting memory…": "メモリを起動しています…",
   "Memory deleted": "メモリ削除済み",
   "No saved memories": "保存済みのメモリはありません",
