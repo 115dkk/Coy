@@ -29,7 +29,7 @@ use tokio::task::JoinHandle;
 use crate::reach::{Hosts, PinnedConnector, Signer, StoreError};
 use crate::requests::{Asked, COMMAND};
 use crate::sessions::{PAGE, SessionList, shown};
-use crate::updates::{ConversationState, StepsNow, Updates};
+use crate::updates::{ConversationState, Damage, StepsNow, Updates};
 use crate::usage::Known;
 use crate::{Answer, Closed, ConnectedFrom, LinkState, PhoneError, Request, Session, Sessions};
 
@@ -556,7 +556,10 @@ impl Connection {
 
     /// Repairs the record of a conversation up to what is damaged in it, as `ConversationState::damage` says. What follows is kept apart.
     pub async fn repair(&self, session: &str) -> Result<(), PhoneError> {
-        self.inner.client().await?.call_raw("thread/repair", json!({ "threadId": session }), CallOptions::default()).await?;
+        let answer = self.inner.client().await?.call_raw("thread/repair", json!({ "threadId": session }), CallOptions::default()).await?;
+        if answer["repaired"] != true {
+            return Err(PhoneError::Refused { code: None, message: "the record could not be repaired".into() });
+        }
         Ok(())
     }
 

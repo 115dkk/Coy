@@ -112,9 +112,12 @@
     <string name="channel_questions">Questions</string>
     <string name="channel_requests">Approval requests</string>
     <string name="channel_staying">Connection</string>
+    <string name="clear_empty">The context is empty already</string>
+    <string name="clear_failed">The context could not be cleared</string>
     <string name="close">Close</string>
     <string name="command_agents">Sub-agents</string>
     <string name="command_answer">Answer the command\'s question</string>
+    <string name="command_clear">Clear the context</string>
     <string name="command_compact">Compact older conversation context</string>
     <string name="command_deaf">It can\'t take an answer as it runs now.</string>
     <string name="command_effort">Set reasoning effort for the current model</string>
@@ -159,6 +162,7 @@
     <string name="connecting">Connecting…</string>
     <string name="connection_failed">Can’t connect to %1$s</string>
     <string name="connection_failed_why">Check that Coy is running on the computer, then connect again.</string>
+    <string name="context_cleared">Context cleared</string>
     <string name="context_cost_money">A larger one costs more.</string>
     <string name="context_cost_plan">A larger one uses up more of the plan.</string>
     <string name="context_counts">It counts from your next message.</string>
@@ -171,6 +175,7 @@
     <string name="context_unset">The size couldn’t be changed. Try again.</string>
     <string name="context_usage">Context usage</string>
     <string name="context_use">Use %1$s</string>
+    <string name="continue_in_copy">Continue in a new task</string>
     <string name="conversation_forked">Copied from another conversation</string>
     <string name="conversation_gone">This conversation was archived or deleted on the computer</string>
     <string name="conversation_refused">The conversation could not be opened</string>
@@ -1118,6 +1123,9 @@
     <string name="core_your_name_or_role">Your name or role</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Your next message sends the whole conversation again, at the full price.</string>
     <string name="core_your_own">Your own</string>
+    <string name="damaged">This conversation is damaged</string>
+    <string name="damaged_for_good">This conversation takes no more messages</string>
+    <string name="damaged_until">You can type here once it is repaired</string>
     <string name="dark">Dark</string>
     <string name="days_short">%1$sd</string>
     <string name="decision_failed">Your answer was not delivered. Try again.</string>
@@ -1580,6 +1588,11 @@
     <string name="remove_computer_ask">Remove this computer?</string>
     <string name="remove_computer_what">This deletes the connection to %1$s, its list of conversations and your unsent drafts from this phone. The computer is not told: remove this phone there too, in Coy under Settings › Phone.</string>
     <string name="rename_task">Rename</string>
+    <string name="repair">Repair</string>
+    <string name="repair_conversation">Repair conversation</string>
+    <string name="repair_failed">Repair failed. Please try again</string>
+    <string name="repair_from_damage">Everything from the damaged part on is taken out of this conversation and kept separately.</string>
+    <string name="repair_from_time">Everything after %1$s is taken out of this conversation and kept separately.</string>
     <string name="request_answerable_until">Can be answered until %1$s</string>
     <string name="request_over">This request is already settled</string>
     <string name="request_over_why">It was answered on another device, or its time ran out.</string>

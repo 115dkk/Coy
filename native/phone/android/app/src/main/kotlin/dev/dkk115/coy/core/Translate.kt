@@ -50,6 +50,7 @@ import dev.dkk115.coy.model.ChangesOf as ModelChangesOf
 import dev.dkk115.coy.model.ComputerUpdate as ModelComputerUpdate
 import dev.dkk115.coy.model.ContextSize as ModelContextSize
 import dev.dkk115.coy.model.ContextUse as ModelContextUse
+import dev.dkk115.coy.model.Damage as ModelDamage
 import dev.dkk115.coy.model.Doing as ModelDoing
 import dev.dkk115.coy.model.Ending as ModelEnding
 import dev.dkk115.coy.model.Failure as ModelFailure
@@ -510,6 +511,7 @@ internal fun ConversationState.toModel(): About = About(
     runs = runs.filter { it.state == RunState.RUNNING }.map { it.toModel() },
     goal = goal?.toModel(),
     undo = undo?.toModel(),
+    damage = damage?.let { ModelDamage(it.repairable, it.keptUntil) },
 )
 
 private fun Goal.toModel() = ModelGoal(words, state.toModel(), turns.place(), limitMs, usedMs, runsSince)
@@ -881,6 +883,10 @@ private fun RowContent.toModel(computer: String): Content = when (this) {
 
     is RowContent.Compacted -> {
         Content.Compacted(running, failed)
+    }
+
+    RowContent.Cleared -> {
+        Content.Cleared
     }
 
     is RowContent.ModelChanged -> {

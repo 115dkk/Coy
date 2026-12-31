@@ -965,6 +965,15 @@ class Cores(
     /** Puts a summary in place of what was said so far, at the end of the turn if one runs. It comes back at the end, and tells of a failure. */
     suspend fun compact(ref: SessionRef): Uncompacted? = asking { connection(ref.computer).compact(ref.session)?.let { Uncompacted(it.why) } }
 
+    /** Empties the context of the model. What was said stays to be read. False: there was nothing in it. */
+    suspend fun clearContext(ref: SessionRef): Boolean = asking { connection(ref.computer).clearContext(ref.session).cleared }
+
+    /** Cuts the stored record of a conversation off where the damage in it begins. */
+    suspend fun repair(ref: SessionRef) = asking { connection(ref.computer).repairConversation(ref.session) }
+
+    /** A new conversation with all that can be read of this one. */
+    suspend fun copyWhole(ref: SessionRef): SessionRef = asking { SessionRef(ref.computer, connection(ref.computer).copyConversation(ref.session)) }
+
     suspend fun thumbnail(computer: String, reference: String): ByteArray? = asking { connection(computer).thumbnail(reference) }
 
     suspend fun more(computer: String) = asking { connection(computer).moreSessions() }

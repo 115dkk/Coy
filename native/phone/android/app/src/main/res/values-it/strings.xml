@@ -113,9 +113,12 @@
     <string name="channel_questions">Domande</string>
     <string name="channel_requests">Richieste di autorizzazione</string>
     <string name="channel_staying">Stato della connessione</string>
+    <string name="clear_empty">Il contesto è già vuoto</string>
+    <string name="clear_failed">Impossibile svuotare il contesto</string>
     <string name="close">Chiudi</string>
     <string name="command_agents">Sotto-agenti</string>
     <string name="command_answer">Rispondi alla domanda del comando</string>
+    <string name="command_clear">Svuota il contesto</string>
     <string name="command_compact">Compatta il contesto meno recente della conversazione</string>
     <string name="command_deaf">Così com’è in esecuzione, non può ricevere una risposta.</string>
     <string name="command_effort">Imposta lo sforzo di ragionamento per il modello corrente</string>
@@ -161,6 +164,7 @@
     <string name="connecting">Connessione…</string>
     <string name="connection_failed">Impossibile connettersi a %1$s</string>
     <string name="connection_failed_why">Verifica che Coy sia in esecuzione sul computer e riprova a connetterti.</string>
+    <string name="context_cleared">Contesto svuotato</string>
     <string name="context_cost_money">Più è ampio, più costa.</string>
     <string name="context_cost_plan">Un contesto più ampio consuma una quota maggiore del tuo abbonamento.</string>
     <string name="context_counts">Vale dal prossimo messaggio.</string>
@@ -173,6 +177,7 @@
     <string name="context_unset">Non è stato possibile cambiare la dimensione. Riprova.</string>
     <string name="context_usage">Utilizzo del contesto</string>
     <string name="context_use">Usa %1$s</string>
+    <string name="continue_in_copy">Continua in una nuova attività</string>
     <string name="conversation_forked">Copiata da un’altra conversazione</string>
     <string name="conversation_gone">La conversazione è stata archiviata o eliminata sul computer</string>
     <string name="conversation_refused">Impossibile aprire la conversazione</string>
@@ -1152,6 +1157,9 @@
     <string name="core_your_name_or_role">Il tuo nome o ruolo</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Il prossimo messaggio invia di nuovo tutta la conversazione, a prezzo pieno.</string>
     <string name="core_your_own">Le tue istruzioni</string>
+    <string name="damaged">Questa conversazione è danneggiata</string>
+    <string name="damaged_for_good">Questa conversazione non accetta più messaggi</string>
+    <string name="damaged_until">Potrai scrivere dopo la riparazione</string>
     <string name="dark">Scuro</string>
     <string name="days_short">%1$s g</string>
     <string name="decision_failed">La tua risposta non è arrivata. Riprova.</string>
@@ -1626,6 +1634,11 @@
     <string name="remove_computer_ask">Vuoi rimuovere questo computer?</string>
     <string name="remove_computer_what">Da questo telefono verranno eliminati la connessione a %1$s, l’elenco delle conversazioni di quel computer e le bozze non inviate. Il computer non riceverà alcun avviso. Sul computer, apri Impostazioni › Telefono in Coy e rimuovi anche questo telefono.</string>
     <string name="rename_task">Rinomina</string>
+    <string name="repair">Ripara</string>
+    <string name="repair_conversation">Ripara la conversazione</string>
+    <string name="repair_failed">Riparazione non riuscita. Riprova</string>
+    <string name="repair_from_damage">Tutto ciò che va dalla parte danneggiata in poi viene tolto da questa conversazione e conservato a parte.</string>
+    <string name="repair_from_time">Tutto ciò che segue %1$s viene tolto da questa conversazione e conservato a parte.</string>
     <string name="request_answerable_until">Scadenza per la risposta: %1$s</string>
     <string name="request_over">Questa richiesta è già stata gestita</string>
     <string name="request_over_why">La risposta è arrivata da un altro dispositivo o il tempo è scaduto.</string>

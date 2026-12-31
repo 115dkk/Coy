@@ -49,6 +49,7 @@ import dev.dkk115.coy.model.ComputerUpdate
 import dev.dkk115.coy.model.ComputerUpdate.Act
 import dev.dkk115.coy.model.ComputerUpdate.Stand
 import dev.dkk115.coy.model.ComputerUpdate.WaitsFor
+import dev.dkk115.coy.model.Damage
 import dev.dkk115.coy.model.FileRef
 import dev.dkk115.coy.model.From
 import dev.dkk115.coy.model.Home
@@ -61,6 +62,7 @@ import dev.dkk115.coy.telling.FileNote
 import dev.dkk115.coy.telling.Notifications
 import dev.dkk115.coy.telling.Stay
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.Mending
 import dev.dkk115.coy.ui.conversation.ModelsDetail
 import dev.dkk115.coy.ui.conversation.ProgressDetail
 import dev.dkk115.coy.ui.conversation.StepSheet
@@ -475,6 +477,9 @@ class Pictures(private val name: String, private val held: Held) {
                 "talk-working" to talk { talkWorking() },
                 "talk-senders" to talk { talkSenders() },
                 "talk-compacting" to talk { talkCompacting() },
+                "talk-cleared" to talk { talkCleared() },
+                "talk-damaged" to talk { talkDone().damaged(Damage(true, Shown.NOW - 3_600_000)) },
+                "talk-damaged-for-good" to talk { talkDone().damaged(Damage(false, null)).copy(mending = Mending.Failed) },
                 "talk-uncompacted" to talk { talkDone().copy(usage = UsageAsked(uncompacted = Uncompacted("Overloaded: try again in a moment."))) },
                 "steps" to talk { talkSteps() },
                 "steps-typing" to typing("OK") { talkSteps() },

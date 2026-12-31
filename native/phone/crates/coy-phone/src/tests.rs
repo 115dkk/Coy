@@ -381,8 +381,6 @@ fn a_quiet_line_comes_by_its_facts() {
     let status = |label: &str, detail: Option<&str>| json!({"type":"statusRow","id":"s","kind":"statusdone","meta":{"label":label,"detail":detail}});
     assert_eq!(facts(status("Reviewing", Some("3 files \u{b7} 12s"))), ["Reviewing", "3 files", "12s"]);
     assert_eq!(facts(status("Read \"a \u{b7} b\"", None)), ["Read \"a \u{b7} b\""], "a name in quotes is one of them");
-    let cleared = json!({"type":"contextCleared","id":"c","tokensBefore":38_413,"meta":{}});
-    assert_eq!(facts(cleared), ["Context cleared", "38.4k tokens"]);
     let edit = json!({"type":"contextEdit","id":"e","tokensBefore":38_413,"tokensAfter":246,"state":"done","entries":[],"meta":{}});
     assert_eq!(facts(edit), ["Context tidied", "38.4k \u{2192} 246 tokens"]);
     let room = json!({"type":"roomRow","id":"r","room":{"kind":"speech"},"text":"tea \u{b7} or coffee","meta":{}});

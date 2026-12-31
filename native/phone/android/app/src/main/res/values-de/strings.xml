@@ -112,9 +112,12 @@
     <string name="channel_questions">Fragen</string>
     <string name="channel_requests">Anfragen zur Freigabe</string>
     <string name="channel_staying">Verbindungsstatus</string>
+    <string name="clear_empty">Der Kontext ist bereits leer</string>
+    <string name="clear_failed">Der Kontext konnte nicht geleert werden</string>
     <string name="close">Schließen</string>
     <string name="command_agents">Sub-Agenten</string>
     <string name="command_answer">Frage des Befehls beantworten</string>
+    <string name="command_clear">Kontext leeren</string>
     <string name="command_compact">Älteren Unterhaltungskontext komprimieren</string>
     <string name="command_deaf">So, wie er läuft, kann er keine Antwort annehmen.</string>
     <string name="command_effort">Reasoning-Aufwand für das aktuelle Modell festlegen</string>
@@ -159,6 +162,7 @@
     <string name="connecting">Verbinden…</string>
     <string name="connection_failed">Keine Verbindung zu %1$s möglich</string>
     <string name="connection_failed_why">Prüfen Sie, ob Coy auf dem Computer läuft. Verbinden Sie sich dann erneut.</string>
+    <string name="context_cleared">Kontext geleert</string>
     <string name="context_cost_money">Je größer der Kontext, desto höher die Kosten.</string>
     <string name="context_cost_plan">Ein größerer Kontext verbraucht mehr vom Kontingent Ihres Abos.</string>
     <string name="context_counts">Gilt ab Ihrer nächsten Nachricht.</string>
@@ -171,6 +175,7 @@
     <string name="context_unset">Die Größe konnte nicht geändert werden. Versuchen Sie es erneut.</string>
     <string name="context_usage">Kontextnutzung</string>
     <string name="context_use">%1$s verwenden</string>
+    <string name="continue_in_copy">In neuer Aufgabe fortfahren</string>
     <string name="conversation_forked">Aus einer anderen Unterhaltung kopiert</string>
     <string name="conversation_gone">Diese Unterhaltung wurde auf dem Computer archiviert oder gelöscht</string>
     <string name="conversation_refused">Die Unterhaltung konnte nicht geöffnet werden</string>
@@ -1118,6 +1123,9 @@
     <string name="core_your_name_or_role">Ihr Name oder Ihre Rolle</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Ihre nächste Nachricht sendet die ganze Unterhaltung erneut, zum vollen Preis.</string>
     <string name="core_your_own">Eigene Anweisungen</string>
+    <string name="damaged">Diese Unterhaltung ist beschädigt</string>
+    <string name="damaged_for_good">Diese Unterhaltung nimmt keine Nachrichten mehr an</string>
+    <string name="damaged_until">Eingabe ist nach der Reparatur möglich</string>
     <string name="dark">Dunkel</string>
     <string name="days_short">%1$s Tg.</string>
     <string name="decision_failed">Ihre Antwort kam nicht an. Versuchen Sie es erneut.</string>
@@ -1580,6 +1588,11 @@
     <string name="remove_computer_ask">Diesen Computer entfernen?</string>
     <string name="remove_computer_what">Die Verbindung zu %1$s, die Liste der zugehörigen Unterhaltungen und Ihre nicht gesendeten Entwürfe werden von diesem Smartphone gelöscht. Der Computer wird nicht benachrichtigt. Entfernen Sie dieses Smartphone daher auch dort in Coy unter „Einstellungen“ › „Smartphone“.</string>
     <string name="rename_task">Umbenennen</string>
+    <string name="repair">Reparieren</string>
+    <string name="repair_conversation">Unterhaltung reparieren</string>
+    <string name="repair_failed">Reparatur fehlgeschlagen. Bitte erneut versuchen</string>
+    <string name="repair_from_damage">Alles ab dem beschädigten Teil wird aus dieser Unterhaltung entfernt und separat aufbewahrt.</string>
+    <string name="repair_from_time">Alles nach %1$s wird aus dieser Unterhaltung entfernt und separat aufbewahrt.</string>
     <string name="request_answerable_until">Antwort möglich bis %1$s Uhr</string>
     <string name="request_over">Diese Anfrage ist bereits erledigt</string>
     <string name="request_over_why">Sie wurde auf einem anderen Gerät beantwortet oder die Zeit ist abgelaufen.</string>

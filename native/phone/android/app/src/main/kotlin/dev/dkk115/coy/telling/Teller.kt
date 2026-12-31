@@ -157,7 +157,7 @@ class Teller(
     private fun List<dev.dkk115.coy.model.Row>.lastTurn(): Content.TurnEnd? = lastOrNull { it.content.isOfTurn() }?.content as? Content.TurnEnd
 
     private fun Content.isOfTurn() = when (this) {
-        is Content.Notice, is Content.Line, is Content.ModelChanged, is Content.Compacted, Content.Forked -> false
+        is Content.Notice, is Content.Line, is Content.ModelChanged, is Content.Compacted, Content.Cleared, Content.Forked -> false
         is Content.Person, is Content.Reply, Content.NothingNew, is Content.Thought, is Content.Tool, is Content.Sent, is Content.TurnEnd -> true
     }
 

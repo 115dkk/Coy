@@ -694,6 +694,10 @@ private fun Break(content: Content, modifier: Modifier) {
                 )
             }
 
+            Content.Cleared -> {
+                text(R.string.context_cleared)
+            }
+
             is Content.ModelChanged -> {
                 text(R.string.switched_to, content.model)
             }

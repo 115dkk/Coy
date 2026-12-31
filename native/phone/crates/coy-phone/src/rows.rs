@@ -58,6 +58,8 @@ pub enum RowContent {
     TurnEnd { ending: Ending, worked_ms: u64, tools: Option<u64>, changes: Option<crate::TurnChanges>, failure: Option<Failure> },
     /// The conversation before this was summed up to make room.
     Compacted { running: bool, failed: bool },
+    /// The person has emptied the context: the model knows nothing of what is before this.
+    Cleared,
     /// The session goes on with another model.
     ModelChanged { model: String },
     /// The session began as a copy of another.
@@ -233,10 +235,7 @@ impl RowContent {
             Row::ContextCompaction { status, .. } => {
                 Self::Compacted { running, failed: *status == Some(CompactionStatus::Failed) || row.meta().status == Some(ItemStatus::Failed) }
             }
-            Row::ContextCleared { tokens_before, .. } => {
-                let size = reading::short_tokens(i64::try_from(*tokens_before).unwrap_or(i64::MAX));
-                Self::Line { facts: vec!["Context cleared".into(), format!("{size} tokens")] }
-            }
+            Row::ContextCleared { .. } => Self::Cleared,
             Row::ContextEdit { edit, .. } => Self::Line { facts: facts_of(&edit.line()) },
             Row::StatusRow { change: Some(SessionChange::Model(model)), .. } => Self::ModelChanged { model: model.clone() },
             Row::StatusRow { change: Some(SessionChange::Inherited), .. } => Self::Forked,

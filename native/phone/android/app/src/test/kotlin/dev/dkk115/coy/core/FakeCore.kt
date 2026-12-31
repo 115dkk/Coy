@@ -61,6 +61,9 @@ class FakeCore {
     var onFilesHere: suspend (Here, String) -> List<String> = { _, _ -> emptyList() }
     var onSearch: suspend (String) -> List<FoundSession> = { emptyList() }
     var onCompact: suspend () -> NotCompacted? = { null }
+    var onClear: suspend () -> Boolean = { true }
+    var onRepair: suspend () -> Unit = {}
+    var onCopy: suspend () -> String = { "copy" }
     var onSize: suspend (Long) -> Unit = {}
 
     var onPlaces: suspend () -> List<FolderPlace> = { emptyList() }
@@ -311,6 +314,22 @@ class FakeCore {
         override suspend fun compact(session: String): NotCompacted? {
             asked += "compact $session"
             return onCompact()
+        }
+
+        override suspend fun clearContext(session: String): ContextClear {
+            asked += "clear $session"
+            val cleared = onClear()
+            return ContextClear(cleared, if (cleared) 38_413u else 0u, 0u)
+        }
+
+        override suspend fun repairConversation(session: String) {
+            asked += "repair $session"
+            onRepair()
+        }
+
+        override suspend fun copyConversation(session: String): String {
+            asked += "copy $session"
+            return onCopy()
         }
 
         override suspend fun renameConversation(session: String, title: String) {

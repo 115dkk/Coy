@@ -32,6 +32,7 @@ import dev.dkk115.coy.model.ChangesOf
 import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Content
 import dev.dkk115.coy.model.Conversation
+import dev.dkk115.coy.model.Damage
 import dev.dkk115.coy.model.Fate
 import dev.dkk115.coy.model.GoalAct
 import dev.dkk115.coy.model.Here
@@ -47,6 +48,7 @@ import dev.dkk115.coy.model.Session
 import dev.dkk115.coy.model.SessionRef
 import dev.dkk115.coy.model.StartContext
 import dev.dkk115.coy.model.Turn
+import dev.dkk115.coy.model.Uncleared
 import dev.dkk115.coy.model.Uncompacted
 import dev.dkk115.coy.model.WayOn
 import dev.dkk115.coy.model.Work
@@ -63,8 +65,10 @@ import dev.dkk115.coy.store.randomId
 import dev.dkk115.coy.store.take
 import dev.dkk115.coy.store.unseen
 import dev.dkk115.coy.ui.conversation.ConversationScreen
+import dev.dkk115.coy.ui.conversation.DamageActions
 import dev.dkk115.coy.ui.conversation.FieldFiles
 import dev.dkk115.coy.ui.conversation.GoalActions
+import dev.dkk115.coy.ui.conversation.Mending
 import dev.dkk115.coy.ui.conversation.Names
 import dev.dkk115.coy.ui.conversation.RunsAsked
 import dev.dkk115.coy.ui.conversation.SentShown
@@ -367,6 +371,25 @@ private class UsageLook(private val app: CoyApp, private val ref: SessionRef) {
         }
     }
 
+    fun clear() {
+        if (asked.clearing) return
+        asked = asked.copy(clearing = true, uncleared = null)
+        app.scope.launch {
+            val failed =
+                try {
+                    Uncleared.Empty.takeUnless { app.cores.clearContext(ref) }
+                } catch (refused: RefusedException) {
+                    // Without an answer it may have been done, and the conversation says so once the computer is back.
+                    Uncleared.Failed.takeIf { refused.why == Refusal.Refused }
+                }
+            asked = asked.copy(clearing = false, uncleared = failed)
+        }
+    }
+
+    fun unclearedRead() {
+        asked = asked.copy(uncleared = null)
+    }
+
     fun uncompactedRead() {
         asked = asked.copy(uncompacted = null)
     }
@@ -408,6 +431,34 @@ private class Aims(private val app: CoyApp, private val ref: SessionRef) {
             } catch (_: RefusedException) {
                 refused = true
             }
+        }
+    }
+}
+
+/** Has the computer repair a damaged conversation, or copy one that cannot be repaired, and knows how that goes. */
+@Stable
+private class Mend(private val app: CoyApp, private val ref: SessionRef, private val open: (SessionRef) -> Unit) {
+    var stands by mutableStateOf<Mending?>(null)
+        private set
+
+    val actions = DamageActions(repair = { work { app.cores.repair(ref) } }, goOnInCopy = { work { open(app.cores.copyWhole(ref)) } })
+
+    /** Whether it is damaged is the computer's word. A later damage has nothing of the last repair. */
+    fun of(damage: Damage?) {
+        if (damage == null && stands != Mending.UnderWay) stands = null
+    }
+
+    private fun work(call: suspend () -> Unit) {
+        if (stands == Mending.UnderWay) return
+        stands = Mending.UnderWay
+        app.scope.launch {
+            stands =
+                try {
+                    call()
+                    Mending.Done
+                } catch (_: RefusedException) {
+                    Mending.Failed
+                }
         }
     }
 }
@@ -610,6 +661,9 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
     val ends = remember(ref) { RunEnds(app, ref) }
     val returning = remember(ref) { Returning(app, ref) { places.go(Place.Talk(it)) } }
     val aims = remember(ref) { Aims(app, ref) }
+    val mend = remember(ref) { Mend(app, ref) { places.go(Place.Talk(it)) } }
+    val damage = conversation?.about?.damage
+    LaunchedEffect(ref, damage, mend.stands) { mend.of(damage) }
     LaunchedEffect(ref, conversation?.about?.ultracode) { change.switched() }
     val models by app.models.all.collectAsStateWithLifecycle()
     // A turn uses something up, and whoever sent it may want to know before the next. The library asks at most every two minutes.
@@ -667,6 +721,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
             returns = returning.asked,
             undo = returning.pending(conversation?.about?.undo),
             goalRefused = aims.refused,
+            mending = mend.stands,
             side = computer?.sideChat == true && conversation?.state != Reading.Gone,
             unasked = unasked.takeUnless { it == Unasked.Files && spoken.pieces.isEmpty() },
             hooks = rememberHookAsk(app, computer, remember(ref) { Here.InSession(ref.session) }),
@@ -726,6 +781,8 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                         cache = look::cache,
                         compact = look::compact,
                         uncompactedRead = look::uncompactedRead,
+                        clear = look::clear,
+                        unclearedRead = look::unclearedRead,
                     ),
                 ways = WaysActions(going::take, going::models, going::goOnIn, going::stopWaiting),
                 // A conversation has a model: there is none to leave to the computer.
@@ -738,6 +795,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 rename = { app.asking { app.cores.rename(ref, it) } },
                 goal = GoalActions(aims::act, aims::set, goOn = { app.outbox.send(ref, it, emptyList()) }),
                 returns = returning.actions,
+                damage = mend.actions,
                 side = { places.go(Place.Side(ref)) },
                 changes = { places.go(Place.Changes(if (it == null) ChangesOf.AProject(ref) else ChangesOf.ATurn(ref, it))) },
                 fresh = places::home,

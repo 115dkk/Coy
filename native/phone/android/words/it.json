@@ -71,6 +71,7 @@
   "connection_failed_why": "Verifica che Coy sia in esecuzione sul computer e riprova a connetterti.",
   "context_counts": "Vale dal prossimo messaggio.",
   "context_unset": "Non è stato possibile cambiare la dimensione. Riprova.",
+  "continue_in_copy": "Continua in una nuova attività",
   "conversation_forked": "Copiata da un’altra conversazione",
   "conversation_gone": "La conversazione è stata archiviata o eliminata sul computer",
   "conversation_refused": "Impossibile aprire la conversazione",

@@ -114,9 +114,12 @@
     <string name="channel_questions">Вопросы</string>
     <string name="channel_requests">Запросы разрешений</string>
     <string name="channel_staying">Состояние подключения</string>
+    <string name="clear_empty">Контекст уже пуст</string>
+    <string name="clear_failed">Не удалось очистить контекст</string>
     <string name="close">Закрыть</string>
     <string name="command_agents">Субагенты</string>
     <string name="command_answer">Ответьте на вопрос команды</string>
+    <string name="command_clear">Очистить контекст</string>
     <string name="command_compact">Сжимать старый контекст беседы</string>
     <string name="command_deaf">В текущем запуске команда не может принять ответ.</string>
     <string name="command_effort">Укажите уровень рассуждений для текущей модели</string>
@@ -163,6 +166,7 @@
     <string name="connecting">Подключение…</string>
     <string name="connection_failed">Не удаётся подключиться к «%1$s»</string>
     <string name="connection_failed_why">Убедитесь, что на компьютере запущен Coy, и подключитесь снова.</string>
+    <string name="context_cleared">Контекст очищен</string>
     <string name="context_cost_money">Чем больше контекст, тем выше стоимость.</string>
     <string name="context_cost_plan">Чем больше контекст, тем быстрее расходуется лимит подписки.</string>
     <string name="context_counts">Действует со следующего сообщения.</string>
@@ -175,6 +179,7 @@
     <string name="context_unset">Не удалось изменить размер. Повторите попытку.</string>
     <string name="context_usage">Использование контекста</string>
     <string name="context_use">Использовать %1$s</string>
+    <string name="continue_in_copy">Продолжить в новой задаче</string>
     <string name="conversation_forked">Скопировано из другой беседы</string>
     <string name="conversation_gone">Эту беседу архивировали или удалили на компьютере</string>
     <string name="conversation_refused">Не удалось открыть беседу</string>
@@ -1186,6 +1191,9 @@
     <string name="core_your_name_or_role">Ваше имя или роль</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Следующее сообщение снова отправит всю беседу по полной цене.</string>
     <string name="core_your_own">Ваши инструкции</string>
+    <string name="damaged">Эта беседа повреждена</string>
+    <string name="damaged_for_good">Эта беседа больше не принимает сообщения</string>
+    <string name="damaged_until">Ввод станет доступен после восстановления</string>
     <string name="dark">Тёмная</string>
     <string name="days_short">%1$s дн.</string>
     <string name="decision_failed">Ваш ответ не доставлен. Повторите попытку.</string>
@@ -1672,6 +1680,11 @@
     <string name="remove_computer_ask">Удалить этот компьютер?</string>
     <string name="remove_computer_what">С телефона будут удалены данные подключения к компьютеру «%1$s», список бесед с этого компьютера и неотправленные черновики. Компьютер не получит уведомления. На компьютере откройте в Coy раздел «Настройки» › «Телефон» и удалите этот телефон из списка.</string>
     <string name="rename_task">Переименовать</string>
+    <string name="repair">Восстановить</string>
+    <string name="repair_conversation">Восстановить беседу</string>
+    <string name="repair_failed">Не удалось восстановить. Попробуйте ещё раз</string>
+    <string name="repair_from_damage">Всё, начиная с повреждённой части, убирается из этой беседы и хранится отдельно.</string>
+    <string name="repair_from_time">Всё, что позже %1$s, убирается из этой беседы и хранится отдельно.</string>
     <string name="request_answerable_until">Можно ответить до %1$s</string>
     <string name="request_over">Этот запрос уже закрыт</string>
     <string name="request_over_why">На запрос ответили с другого устройства или время для ответа истекло.</string>

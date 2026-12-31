@@ -378,9 +378,6 @@ pub struct ConversationState {
     pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
-    /// The stored record is damaged, and the conversation takes no message.
-    #[uniffi(default = None)]
-    pub damage: Option<Damage>,
     pub runs: Vec<Run>,
     /// None where the agent has set itself no steps.
     #[uniffi(default = None)]
@@ -394,6 +391,9 @@ pub struct ConversationState {
     /// None where nothing was sent or the core said nothing about the cache.
     #[uniffi(default = None)]
     pub cache: Option<CacheView>,
+    /// The stored record is damaged, and the conversation takes no message.
+    #[uniffi(default = None)]
+    pub damage: Option<Damage>,
 }
 
 /// What is damaged in the stored record of a conversation.

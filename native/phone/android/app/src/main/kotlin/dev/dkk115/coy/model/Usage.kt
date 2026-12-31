@@ -32,6 +32,9 @@ data class ContextSize(
 /** What was said so far was not put together. [why]: in the words of the provider that was to do it. */
 data class Uncompacted(val why: String?)
 
+/** Why the context was not emptied: there was nothing in it, or the computer did not do it. */
+enum class Uncleared { Empty, Failed }
+
 /** What the computer last said of the prompt cache. Moments are epoch milliseconds. */
 data class Cache(
     val endsAt: Long? = null,

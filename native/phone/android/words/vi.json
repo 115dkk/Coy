@@ -69,6 +69,7 @@
   "connection_failed_why": "Kiểm tra xem Coy có đang chạy trên máy tính không, rồi kết nối lại.",
   "context_counts": "Áp dụng từ tin nhắn tiếp theo.",
   "context_unset": "Không đổi được kích thước. Hãy thử lại.",
+  "continue_in_copy": "Tiếp tục trong tác vụ mới",
   "conversation_forked": "Sao chép từ cuộc trò chuyện khác",
   "conversation_gone": "Cuộc trò chuyện này đã được lưu trữ hoặc xóa trên máy tính",
   "conversation_refused": "Không thể mở cuộc trò chuyện",

@@ -111,9 +111,12 @@
     <string name="channel_questions">Câu hỏi</string>
     <string name="channel_requests">Yêu cầu cấp phép</string>
     <string name="channel_staying">Trạng thái kết nối</string>
+    <string name="clear_empty">Ngữ cảnh đã trống</string>
+    <string name="clear_failed">Không thể xóa ngữ cảnh</string>
     <string name="close">Đóng</string>
     <string name="command_agents">Agent phụ</string>
     <string name="command_answer">Trả lời câu hỏi của lệnh</string>
+    <string name="command_clear">Xóa ngữ cảnh</string>
     <string name="command_compact">Nén ngữ cảnh cuộc trò chuyện cũ</string>
     <string name="command_deaf">Với cách chạy hiện tại, lệnh không thể nhận câu trả lời.</string>
     <string name="command_effort">Đặt mức suy luận cho mô hình hiện tại</string>
@@ -157,6 +160,7 @@
     <string name="connecting">Đang kết nối…</string>
     <string name="connection_failed">Không thể kết nối với %1$s</string>
     <string name="connection_failed_why">Kiểm tra xem Coy có đang chạy trên máy tính không, rồi kết nối lại.</string>
+    <string name="context_cleared">Đã xóa ngữ cảnh</string>
     <string name="context_cost_money">Ngữ cảnh càng lớn, chi phí càng cao.</string>
     <string name="context_cost_plan">Ngữ cảnh càng lớn, hạn mức của gói càng nhanh hết.</string>
     <string name="context_counts">Áp dụng từ tin nhắn tiếp theo.</string>
@@ -169,6 +173,7 @@
     <string name="context_unset">Không đổi được kích thước. Hãy thử lại.</string>
     <string name="context_usage">Mức sử dụng ngữ cảnh</string>
     <string name="context_use">Dùng %1$s</string>
+    <string name="continue_in_copy">Tiếp tục trong tác vụ mới</string>
     <string name="conversation_forked">Sao chép từ cuộc trò chuyện khác</string>
     <string name="conversation_gone">Cuộc trò chuyện này đã được lưu trữ hoặc xóa trên máy tính</string>
     <string name="conversation_refused">Không thể mở cuộc trò chuyện</string>
@@ -1084,6 +1089,9 @@
     <string name="core_your_name_or_role">Tên hoặc vai trò của bạn</string>
     <string name="core_your_next_message_sends_the_whole_conversation_again_at">Tin nhắn tiếp theo gửi lại toàn bộ cuộc trò chuyện với giá đầy đủ.</string>
     <string name="core_your_own">Chỉ dẫn của bạn</string>
+    <string name="damaged">Cuộc trò chuyện này bị hỏng</string>
+    <string name="damaged_for_good">Cuộc trò chuyện này không nhận thêm tin nhắn</string>
+    <string name="damaged_until">Bạn có thể nhập sau khi sửa chữa</string>
     <string name="dark">Tối</string>
     <string name="days_short">%1$s ngày</string>
     <string name="decision_failed">Không chuyển được câu trả lời của bạn. Hãy thử lại.</string>
@@ -1534,6 +1542,11 @@
     <string name="remove_computer_ask">Xóa máy tính này?</string>
     <string name="remove_computer_what">Thông tin kết nối với %1$s, danh sách cuộc trò chuyện trên máy tính đó và các bản nháp chưa gửi sẽ bị xóa khỏi điện thoại này. Máy tính sẽ không nhận được thông báo. Bạn cũng cần xóa điện thoại này trong mục Cài đặt › Điện thoại của Coy trên máy tính.</string>
     <string name="rename_task">Đổi tên</string>
+    <string name="repair">Sửa chữa</string>
+    <string name="repair_conversation">Sửa cuộc trò chuyện</string>
+    <string name="repair_failed">Không sửa chữa được. Vui lòng thử lại</string>
+    <string name="repair_from_damage">Mọi nội dung từ phần bị hỏng trở đi được lấy khỏi cuộc trò chuyện này và lưu riêng.</string>
+    <string name="repair_from_time">Mọi nội dung sau %1$s được lấy khỏi cuộc trò chuyện này và lưu riêng.</string>
     <string name="request_answerable_until">Có thể trả lời đến %1$s</string>
     <string name="request_over">Yêu cầu này đã được xử lý</string>
     <string name="request_over_why">Đã có câu trả lời từ thiết bị khác hoặc đã hết thời gian trả lời.</string>

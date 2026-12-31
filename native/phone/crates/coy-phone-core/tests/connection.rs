@@ -1695,6 +1695,13 @@ async fn a_damaged_conversation_is_repaired_or_copied() {
     });
     let call = core.asked("thread/repair").await;
     assert_eq!(call["params"], json!({ "threadId": "a" }));
+    core.answer(&call, json!({ "repaired": false }));
+    assert!(matches!(soon("no repair", repairing).await.unwrap(), Err(PhoneError::Refused { .. })), "it did not do it");
+    let repairing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.repair("a").await }
+    });
+    let call = core.asked("thread/repair").await;
     core.tell("a", 3, "thread/damage/updated", json!({ "value": null }));
     core.answer(&call, json!({ "repaired": true, "keptUntil": 5 }));
     soon("the repair", repairing).await.unwrap().unwrap();
