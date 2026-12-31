@@ -68,7 +68,7 @@ pub struct TuiOptions {
 }
 
 /// The two lines printed when stdin is not a terminal.
-pub const NO_TTY_MESSAGE: &str = "mixdog: the TUI needs an interactive terminal (TTY).\nRun it directly in a terminal, or use --plain for the readline REPL.\n";
+pub const NO_TTY_MESSAGE: &str = "coy: the TUI needs an interactive terminal (TTY).\nRun it directly in a terminal, or use --plain for the readline REPL.\n";
 
 /// How long the loop sleeps at most while the session is idle: the store publishes only when asked (once per frame) and does not
 /// say when it changed.
@@ -162,7 +162,7 @@ fn install_cleanup(settings: &ExitSettings, restorer: &TerminalRestorer, shared:
 fn boot_error_line(error: &StoreError) -> String {
     match error {
         StoreError::Client(client) => client_error_line(client),
-        other => format!("mixdog: {other}"),
+        other => format!("coy: {other}"),
     }
 }
 
@@ -697,7 +697,7 @@ pub fn run_tui(options: TuiOptions) -> ExitCode {
         Ok(raw) => raw,
         Err(error) => {
             stderr_guard.restore();
-            eprintln!("mixdog: {error}");
+            eprintln!("coy: {error}");
             return ExitCode::from(1);
         }
     };
@@ -713,7 +713,7 @@ pub fn run_tui(options: TuiOptions) -> ExitCode {
         Ok(runtime) => run_session(&options, &profile, &settings, &env, &restorer, &cleanup, &shared, &runtime),
         Err(error) => {
             restorer.restore();
-            eprintln!("mixdog: {error}");
+            eprintln!("coy: {error}");
             1
         }
     };
@@ -757,7 +757,7 @@ fn run_session(
         resume: options.resume.clone(),
     };
     let connecting = runtime.spawn(async move {
-        ensure_core(EnsureOptions::default()).await.map_err(|error| format!("mixdog: {error}"))?;
+        ensure_core(EnsureOptions::default()).await.map_err(|error| format!("coy: {error}"))?;
         SessionStore::connect(store_options).await.map_err(|error| boot_error_line(&error))
     });
     let store = match runtime.block_on(connecting) {
@@ -769,7 +769,7 @@ fn run_session(
         }
         Err(error) => {
             restorer.restore();
-            eprintln!("mixdog: {error}");
+            eprintln!("coy: {error}");
             return 1;
         }
     };

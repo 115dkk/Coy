@@ -123,7 +123,7 @@ pub fn run(options: ReplOptions, footer: Arc<dyn Footer>) -> ExitCode {
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("mixdog: {error}");
+            eprintln!("coy: {error}");
             return ExitCode::FAILURE;
         }
     };
@@ -134,7 +134,7 @@ pub fn run(options: ReplOptions, footer: Arc<dyn Footer>) -> ExitCode {
 fn connect_failure(error: &StoreError) -> String {
     match error {
         StoreError::Client(error) => client_error_line(error),
-        other => format!("mixdog: {other}"),
+        other => format!("coy: {other}"),
     }
 }
 
@@ -185,7 +185,7 @@ fn spawn_input(interactive: bool, tx: UnboundedSender<InputMsg>) -> Option<Reade
 async fn run_process(options: ReplOptions, footer: Arc<dyn Footer>, handle: tokio::runtime::Handle) -> i32 {
     // The core serves before the session connects, as the terminal UI does.
     if let Err(error) = ensure_core(EnsureOptions::default()).await {
-        eprintln!("mixdog: {error}");
+        eprintln!("coy: {error}");
         return 1;
     }
     let cwd = options.cwd.clone().or_else(|| std::env::current_dir().ok().map(|dir| dir.to_string_lossy().into_owned())).unwrap_or_default();
@@ -214,7 +214,7 @@ async fn run_process(options: ReplOptions, footer: Arc<dyn Footer>, handle: toki
         match RawConsole::enable() {
             Ok(raw) => Some(Arc::new(Mutex::new(raw))),
             Err(error) => {
-                eprintln!("mixdog: the terminal cannot be read: {error}");
+                eprintln!("coy: the terminal cannot be read: {error}");
                 store.dispose("cli-exit").await;
                 return 1;
             }

@@ -5349,6 +5349,28 @@
       ]
     },
     {
+      "id": "terminal-help",
+      "pattern": "standalone mixdog CLI/TUI coding agent",
+      "to": "Coy in the terminal"
+    },
+    {
+      "id": "terminal-banner",
+      "pattern": "mixdog coding agent",
+      "to": "Coy"
+    },
+    {
+      "id": "terminal-name",
+      "pattern": "(?:(?<=(?:inside|update|Installed|restart|another) )mixdog(?= to (?:apply|use)| version| client|\\)|[\".]|$)|(?<=\")mixdog(?= v(?:\\{|\\d))|(?<=\"> )mixdog(?=\"))",
+      "to": "Coy",
+      "comments": false
+    },
+    {
+      "id": "terminal-program",
+      "pattern": "(?:(?<=\")mixdog(?=: (?:the (?:TUI|terminal)|\\{(?:error|other)\\}\"))|(?<=`)mixdog(?= --onboarding))",
+      "to": "coy",
+      "comments": false
+    },
+    {
       "id": "product-name",
       "pattern": "(?:(?<![A-Za-z0-9_])|(?<=\\\\[nrt]))(?<!X-|Copyright \\(C\\) |::)Mixdog(?![A-Za-z0-9_]|-(?:Relay|Window|Voice)|\\.(?:internalConsole|requestRefused)| (?:App|Desktop)\\\\?\")",
       "to": "Coy",

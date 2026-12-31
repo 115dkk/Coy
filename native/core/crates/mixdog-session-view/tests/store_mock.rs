@@ -448,7 +448,7 @@ async fn a_staged_update_is_told_once_as_the_notice_of_its_version() {
     rig.app_section("notice/updated", "notice", Some("other"), 1, json!({ "key": "other", "code": "other", "params": {} })).await;
     rig.app_section("notice/updated", "notice", Some("update-ready"), 2, ready).await;
     let notices: Vec<StoreEvent> = Rig::pending_events(&mut events).into_iter().filter(|event| matches!(event, StoreEvent::Notice { .. })).collect();
-    assert_eq!(notices, vec![StoreEvent::Notice { text: "mixdog v1.5.0 ready \u{2014} restart to apply.".to_owned(), level: "info".to_owned() }]);
+    assert_eq!(notices, vec![StoreEvent::Notice { text: "Coy v1.5.0 ready \u{2014} restart to apply.".to_owned(), level: "info".to_owned() }]);
 }
 
 #[tokio::test(flavor = "current_thread")]

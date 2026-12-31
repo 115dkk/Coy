@@ -107,7 +107,7 @@ fn optional_call(host: &mut dyn ProviderHost, method: &str, args: Value) -> Resu
 pub fn onboarding_cancel(host: &mut dyn ProviderHost) {
     host.set_onboarding_active(false);
     match optional_call(host, "skipOnboarding", json!([])) {
-        Ok(_) => host.push_notice("Setup skipped. Run `mixdog --onboarding` to set up later.", Tone::Info),
+        Ok(_) => host.push_notice("Setup skipped. Run `coy --onboarding` to set up later.", Tone::Info),
         Err(error) => host.push_notice(&format!("Couldn\u{2019}t save skip: {error}"), Tone::Error),
     }
 }

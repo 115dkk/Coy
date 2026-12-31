@@ -607,7 +607,7 @@ impl<'a> Repl<'a> {
                     TurnStep::Card(call) => sink.write_tool_card(self.out, &render_tool_card(&call, styler))?,
                     TurnStep::Approval(tool) => {
                         sink.flush(self.out)?;
-                        let notice = self.dim(&format!("approval needed for {tool}: answer it from another mixdog client"));
+                        let notice = self.dim(&format!("approval needed for {tool}: answer it from another Coy client"));
                         self.out.write_str(&format!("{notice}\n"))?;
                     }
                     TurnStep::Done(end) => return Ok(Followed::Ended(end)),
@@ -623,7 +623,7 @@ impl<'a> Repl<'a> {
             Err(error) => {
                 // A terminal that cannot be written to ends the REPL: the session is closed like any other exit.
                 self.session.dispose("cli-exit").await;
-                eprintln!("mixdog: {error}");
+                eprintln!("coy: {error}");
                 1
             }
         }

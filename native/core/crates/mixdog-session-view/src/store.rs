@@ -269,7 +269,7 @@ impl Inner {
             if !told.insert(format!("{}:{version}", entry.key.unwrap_or_default())) {
                 continue;
             }
-            let text = if version.is_empty() { "update ready".to_owned() } else { format!("mixdog v{version} ready \u{2014} restart to apply.") };
+            let text = if version.is_empty() { "update ready".to_owned() } else { format!("Coy v{version} ready \u{2014} restart to apply.") };
             self.notice("info", text);
         }
     }

@@ -95,7 +95,7 @@ fn numbered_rows(grid: &VtGrid) -> Vec<(u16, u32)> {
 fn boot(workspace: &Workspace) -> TuiSession {
     let session = TuiSession::spawn(workspace, COLUMNS, ROWS);
     // An empty session opens on the project list (`useProjectPickerBoot`): the folder the run started in is its first row.
-    session.wait_until("the first frame: banner and the project list", BOOT, |grid| any_row(grid, "mixdog coding agent") && any_row(grid, "Choose a project."));
+    session.wait_until("the first frame: banner and the project list", BOOT, |grid| any_row(grid, "Coy") && any_row(grid, "Choose a project."));
     session.send("\r");
     // The key counts when the list is gone: what follows is typed into the prompt of the entered project.
     session.wait_until("the prompt and the statusline after the project is entered", BOOT, |grid| !any_row(grid, "Choose a project.") && frame_ready(grid));

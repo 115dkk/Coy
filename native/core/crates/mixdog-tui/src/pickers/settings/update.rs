@@ -70,7 +70,7 @@ fn items(settings: &Value, phase: &str, installed: Option<&str>, checking: bool)
             "current",
             "Current version",
             installed.map_or_else(|| current.clone(), |version| format!("{current} \u{2192} {version}")),
-            installed.map_or_else(|| "Installed mixdog version.".to_owned(), |version| format!("v{version} installed \u{2014} restart mixdog to apply.")),
+            installed.map_or_else(|| "Installed Coy version.".to_owned(), |version| format!("v{version} installed \u{2014} restart Coy to apply.")),
         ),
         row("latest", "Latest version", latest_meta, "Enter to re-check now.".to_owned()),
         row(
@@ -127,7 +127,7 @@ impl UpdatePicker {
         host.set_prompt(PromptSurface::Settings, None);
         let panel = Panel {
             title: "Update".to_owned(),
-            description: "Check version and update mixdog.".to_owned(),
+            description: "Check version and update Coy.".to_owned(),
             help: Some("\u{2191}/\u{2193} Select \u{b7} Enter Open/Toggle \u{b7} Esc Close".to_owned()),
             index_mode: Some(IndexMode::Always),
             label_width: Some(16),
