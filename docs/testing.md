@@ -191,6 +191,10 @@ Coy's CI is two workflows on GitHub-hosted runners, Linux and Windows only (docs
 | Pull request                                     | the crates the change can affect: tested on Linux and Windows, linted on Linux and Windows | by changed path |
 | Full gate: a push to main, a call, `full` manual | every crate: tested on Linux and Windows, linted on Linux and Windows                      | every lane      |
 
+A push to main that changes documents alone (`docs/` and the Markdown at the root but `NOTICE.md`; `paths-ignore` in both workflows)
+starts neither workflow. Its pull request runs `changes`, which checks the documents of every pull request
+(`scripts/check-documents.mjs`), and `complete`.
+
 `complete` is the one check a merge needs. A full run requires every job to have succeeded (a skipped job is a missing leg); a
 pull request may skip a job its change did not select and must pass every job it did. Each job's selection is repeated in
 `complete`, and `scripts/ci/ci-wiring.slow.test.mjs` compares the two, so a job added without its line fails that test.
@@ -259,12 +263,13 @@ as the latest; `stable` for `vX.Y.Z` from 1.0.0 on) and the lowest version the n
 requests merged since the last version without `-pre` raise the next one, and the titles of those since the last release make its
 notes.
 
-A publication needs the full gate of its commit: main's own run of `ci.yml` for main's tip, which the release waits for, and a
-run of its own for any other commit. It publishes, with `SHA256SUMS`, only when every job has passed, and makes a new tag
-together with the release, so a run that fails leaves none. The next push publishes what it would have. No version is published
-twice or after a newer one: the publish job looks again right before the release, so an old run started again fails there. The
-builds run on Linux x64 and Windows x64 in the release profile, with no dependency cache; `scripts/set-core-version.mjs` stamps
-the version in their checkouts only. Each platform has three archives, checked before they are published:
+A publication needs the full gate of its commit: after a push, main's own run of `ci.yml` for it, which the release waits for, and
+in a run by hand a gate of its own. It publishes, with `SHA256SUMS`, only when every job has passed, and makes a new tag
+together with the release, so a run that fails leaves none. The next push that starts a run publishes what it would have. No
+version is published twice or after a newer one: the publish job looks again right before the release, so an old run started
+again fails there. The builds run on Linux x64 and Windows x64 in the release profile, with no dependency cache;
+`scripts/set-core-version.mjs` stamps the version in their checkouts only. Each platform has three archives, checked before
+they are published:
 
 - **`coy-core-*`**, the core's programs, native helpers, Office templates and, for Linux, the GNOME Shell extension
   (`scripts/npm-runtime-assets.mjs --from`, with the licence and the crate notices added). `coyd --version` must name the

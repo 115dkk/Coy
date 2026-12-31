@@ -6,6 +6,7 @@ name: Release
 #   push to main   publishes by itself when something that goes into a release has changed since the last one, as the next
 #                  version of the stage in .github/release.json ("preview": v0.Y.Z, a pre-release on GitHub; "stable" from
 #                  1.0.0 on). The builds run beside main's own run of ci.yml, and nothing is published before that has passed.
+#                  A push that changes documents alone starts neither of the two, and leaves those that run as they are.
 #   manual         with `tag`, on main: publishes that version. A new tag takes main's tip, an existing tag the commit it is on,
 #                  after a full gate of its own. Without `tag`: build and pack only.
 #   tag push       publishes nothing, and says to start the workflow by hand on main with that tag: the proof of a release
@@ -49,6 +50,18 @@ on:
     branches: [main]
     # A version only: the tags of the runtime releases (voice-runtime-v1.10.2, runtime-mirror.yml) can start with a v too.
     tags: ["v[0-9]*"]
+    # The list of ci.yml: main_gate waits for its run of the same push. GitHub does not ask it for tags.
+    paths-ignore:
+      - "docs/**"
+      - CHANGELOG.md
+      - CLAUDE.md
+      - CODE_OF_CONDUCT.md
+      - CONTEXT.md
+      - CONTRIBUTING.ko.md
+      - CONTRIBUTING.md
+      - README.ko.md
+      - README.md
+      - SECURITY.md
   workflow_dispatch:
     inputs:
       tag:
@@ -166,12 +179,12 @@ jobs:
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' > "$published"
           node scripts/ci/release-plan.mjs "$published"
 
-  # The full gate for the exact commit a release publishes. A commit of main has had it: main_gate waits for main's own run of
-  # ci.yml, which starts with the same push. Any other commit gets a run of its own. A rehearsal has neither: its pull request
-  # runs the gate anyway.
+  # The full gate for the exact commit a release publishes. A push to main has it: main_gate waits for main's own run of ci.yml,
+  # which starts with the same push. A run by hand gets one of its own, since main's tip may be a merge of documents, which had
+  # none. A rehearsal has neither: its pull request runs the gate anyway.
   main_gate:
     needs: plan
-    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.new_tag == 'true'
+    if: needs.plan.outputs.publish == 'true' && github.event_name == 'push'
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     permissions:
@@ -190,7 +203,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main&per_page=1"
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+          runs="$workflow?head_sha=$SHA&event=push&branch=main&per_page=1"
           for ((minute = 0; minute < 170; minute++)); do
             state=$(gh api "$runs" --jq '.workflow_runs[0] // {} | "\(.status) \(.conclusion) \(.html_url)"' || echo "unknown")
             read -r status conclusion url <<< "$state"
@@ -200,12 +214,13 @@ jobs:
                 exit 0
               fi
               if [[ "$conclusion" == cancelled ]]; then
-                # No answer says nothing about a newer push: ask again.
-                if ! tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha); then
+                # The newest run of main says whether a newer push did it. Main's tip does not: a merge of documents has no run
+                # and cancels none. No answer says nothing: ask again.
+                if ! newest=$(gh api "$workflow?event=push&branch=main&per_page=1" --jq '.workflow_runs[0].head_sha'); then
                   sleep 60
                   continue
                 fi
-                if [[ "$tip" != "$SHA" ]]; then
+                if [[ "$newest" != "$SHA" ]]; then
                   echo "::notice::A newer push to main took this one's place. Its release carries these changes."
                   echo "passed=false" >> "$GITHUB_OUTPUT"
                   exit 0
@@ -221,7 +236,7 @@ jobs:
 
   gate:
     needs: plan
-    if: needs.plan.outputs.publish == 'true' && needs.plan.outputs.new_tag != 'true'
+    if: needs.plan.outputs.publish == 'true' && github.event_name != 'push'
     permissions:
       contents: read
       actions: read
