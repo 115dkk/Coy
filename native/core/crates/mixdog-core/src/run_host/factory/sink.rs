@@ -382,8 +382,9 @@ impl PortSink {
         let (save_status_tx, mut save_status_rx) = watch::channel((0u64, None::<RunError>));
         let (saves, mut saving) = mpsc::unbounded_channel::<SaveJob>();
         let worker = port.clone();
-        // A row held for its place past the run's cancel is handed over on a port whose send outlives the token: it would have
-        // gone before the cancel had the forwarder not held it, and the cancelled run's flush waits for its save.
+        // A row is handed over on a port whose send outlives the run's cancel. The run counts it among the turn's messages from
+        // the moment it is produced (`PortSink::turn`), so one that the cancel kept from the session would be in the model's
+        // context and missing from the conversation. The cancelled run's flush waits for its save.
         let unheld = port.closing();
         // The actor takes each job in order and shows it at once; it orders the writes itself (`outbox.rs`), so nothing here
         // waits for one before handing on the next.
@@ -396,8 +397,7 @@ impl PortSink {
                     let (n, queued, failed, is_commit) = match job {
                         Job::Commit(n, item, turn_final, place) => {
                             let handover = row_handover(place).await;
-                            let target = handover.port(&worker, &unheld);
-                            let queued = if turn_final { target.queue_final_item(item).await } else { target.queue_item(item).await };
+                            let queued = if turn_final { unheld.queue_final_item(item).await } else { unheld.queue_item(item).await };
                             handover.handed();
                             last_commit_seq = n;
                             (n, queued.map(SaveWait::Queued), "[session] message save failed", true)
@@ -411,7 +411,7 @@ impl PortSink {
                             #[cfg(any(test, feature = "test-support"))]
                             settle_held(&parts).await;
                             let handover = row_handover(place).await;
-                            let queued = handover.port(&worker, &unheld).queue_display_settled(parts).await;
+                            let queued = unheld.queue_display_settled(parts).await;
                             handover.handed();
                             (n, queued.map(SaveWait::Queued), "[turn-checkpoint] write failed", false)
                         }
