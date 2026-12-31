@@ -1864,5 +1864,13 @@
   "This folder has {{count}} hooks._other": "Dieser Ordner enthält {{count}} Hooks.",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "Für das Sortieren von Erinnerungen, Sitzungstitel und Zusammenfassungen von Unterhaltungen brauchen Sie den Maintainer. Schalten Sie ihn ein und wählen Sie ein Modell.",
   "Compacts only if usage remains.": "Komprimiert nur, wenn noch Kontingent frei ist.",
-  "Adjusts the terms and how much is explained.": "Passt die Begriffe an und bestimmt, wie viel erklärt wird."
+  "Adjusts the terms and how much is explained.": "Passt die Begriffe an und bestimmt, wie viel erklärt wird.",
+  "Repair conversation": "Unterhaltung reparieren",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "Alles nach {{time}} wird aus dieser Unterhaltung entfernt und separat aufbewahrt.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Alles ab dem beschädigten Teil wird aus dieser Unterhaltung entfernt und separat aufbewahrt.",
+  "Clear the context": "Kontext leeren",
+  "The context cannot be cleared while the agent is working.": "Während der Agent arbeitet, lässt sich der Kontext nicht leeren.",
+  "The context is empty already": "Der Kontext ist bereits leer",
+  "The context could not be cleared": "Der Kontext konnte nicht geleert werden",
+  "Context cleared": "Kontext geleert"
 }

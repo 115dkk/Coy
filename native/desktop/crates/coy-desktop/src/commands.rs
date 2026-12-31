@@ -6,10 +6,12 @@ use std::ops::Range;
 
 use crate::settings::Category;
 
-/// What a command does; each has its button as well.
+/// What a command does; each but [`Command::Clear`] has its button as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Compact,
+    /// Empties what the model has before it. The conversation stays readable. Typed only: no button and no other list has it.
+    Clear,
     NewTask,
     /// Where the new task works.
     Project,
@@ -47,8 +49,8 @@ const fn page(category: Category, name: &'static str, aliases: &'static [&'stati
 }
 
 /// The first match is the one marked, so what cannot be taken back is not at the top.
-pub const ALL: [Entry; 25] = [
-    Entry { command: Command::NewTask, name: "new", aliases: &["clear"], about: "Start a fresh chat" },
+pub const ALL: [Entry; 26] = [
+    Entry { command: Command::NewTask, name: "new", aliases: &[], about: "Start a fresh chat" },
     Entry { command: Command::Project, name: "project", aliases: &["projects"], about: "Select project" },
     Entry { command: Command::Model, name: "model", aliases: &[], about: "Switch model for subsequent turns" },
     Entry { command: Command::Effort, name: "effort", aliases: &[], about: "Set reasoning effort for the current model" },
@@ -58,6 +60,7 @@ pub const ALL: [Entry; 25] = [
     Entry { command: Command::SideChat, name: "btw", aliases: &["side"], about: "Ask a quick side question without interrupting the current work" },
     Entry { command: Command::Automations, name: "automations", aliases: &["schedule"], about: "Automations" },
     Entry { command: Command::Compact, name: "compact", aliases: &[], about: "Compact older conversation context" },
+    Entry { command: Command::Clear, name: "clear", aliases: &[], about: "Clear the context" },
     Entry { command: Command::Context, name: "context", aliases: &[], about: "Context usage" },
     Entry { command: Command::Archived, name: "archived", aliases: &["archive"], about: "Archived sessions" },
     Entry { command: Command::Settings, name: "settings", aliases: &["setting", "config"], about: "Open settings" },
@@ -136,7 +139,7 @@ mod tests {
     #[test]
     fn a_line_of_one_word_after_a_slash_is_a_command() {
         assert_eq!(parse("/compact"), Some(Ok(Command::Compact)));
-        assert_eq!(parse(" /Clear \n"), Some(Ok(Command::NewTask)));
+        assert_eq!(parse(" /Clear \n"), Some(Ok(Command::Clear)));
         assert_eq!(parse("/config"), Some(Ok(Command::Settings)));
         assert_eq!(parse("/usage"), Some(Ok(Command::Page(Category::Usage))));
         assert_eq!(parse("/compcat"), Some(Err("compcat".to_owned())), "a mistyped one does not go to the model");
@@ -184,7 +187,7 @@ mod tests {
     fn the_list_follows_what_is_typed() {
         let names = |text: &str| being_typed(text).map(matching).unwrap_or_default().iter().map(|entry| entry.name).collect::<Vec<_>>();
         assert_eq!(names("/"), ALL.map(|entry| entry.name));
-        assert_eq!(names("/c"), ["new", "compact", "context", "settings"], "clear and config are other names");
+        assert_eq!(names("/c"), ["compact", "clear", "context", "settings"], "config is another name");
         assert_eq!(names("/mo"), ["model"]);
         assert_eq!(names("/Arch"), ["archived"]);
         for none in ["", "/x", "/model ", "/home/", "text"] {

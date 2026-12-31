@@ -1836,6 +1836,7 @@
   "New hook": "Nuovo hook",
   "Event": "Evento",
   "Only for": "Solo per",
+  "{{count}} changed": "Modifiche: {{count}}",
   "{{count}} hooks": "{{count}} hook",
   "{{count}} hooks_many": "{{count}} hook",
   "{{count}} hooks_one": "{{count}} hook",
@@ -1868,5 +1869,13 @@
   "This folder has {{count}} hooks._other": "Questa cartella contiene {{count}} hook.",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "Per organizzare la memoria, generare i titoli delle sessioni e riassumere le conversazioni serve il Maintainer. Attivalo e scegli un modello.",
   "Compacts only if usage remains.": "Compatta solo se resta quota.",
-  "Adjusts the terms and how much is explained.": "Adatta la terminologia e il livello di dettaglio delle spiegazioni."
+  "Adjusts the terms and how much is explained.": "Adatta la terminologia e il livello di dettaglio delle spiegazioni.",
+  "Repair conversation": "Ripara la conversazione",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "Tutto ciò che segue {{time}} viene tolto da questa conversazione e conservato a parte.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Tutto ciò che va dalla parte danneggiata in poi viene tolto da questa conversazione e conservato a parte.",
+  "Clear the context": "Svuota il contesto",
+  "The context cannot be cleared while the agent is working.": "Il contesto non si può svuotare mentre l'agente lavora.",
+  "The context is empty already": "Il contesto è già vuoto",
+  "The context could not be cleared": "Impossibile svuotare il contesto",
+  "Context cleared": "Contesto svuotato"
 }

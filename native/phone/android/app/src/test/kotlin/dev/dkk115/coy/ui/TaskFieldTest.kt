@@ -210,7 +210,7 @@ class TaskFieldTest {
         press("Expected starting context, 7k")
         until("the parts") { shows("7k / 200k") && shows("AGENTS.md") }
         assertTrue(shows("Still connecting, not counted yet: linear"))
-        rule.onNodeWithText("Base instructions").performClick()
+        rule.onNodeWithText("Global instructions").performClick()
         until("the page") { core.asked.contains("settings instructions") }
     }
 

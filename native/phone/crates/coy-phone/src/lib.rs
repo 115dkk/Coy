@@ -39,10 +39,10 @@ pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, 
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
     AmountKind, Answer, Asks, Became, CacheAct, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile, ChangesOf, Choice,
-    Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Doing, FileRefusal, Found, FoundSession, Goal,
-    GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask, OwnNetwork,
-    Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer, Request,
-    RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold,
+    Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing, FileRefusal, Found, FoundSession,
+    Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted, OpenTask,
+    OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question, QuestionAnswer,
+    Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart, TurnChanges, UndoTold,
     WaitingMessage, WayOn, WaysOn,
 };
 
@@ -392,6 +392,18 @@ impl CoreConnection {
         let connection = self.connection.clone();
         let coy_phone_core::ContextClear { cleared, tokens_before, tokens_after } = run(async move { connection.clear_context(&session).await }).await?;
         Ok(ContextClear { cleared, tokens_before, tokens_after })
+    }
+
+    /// Repairs the record of a conversation up to what is damaged in it. What follows is kept apart.
+    pub async fn repair_conversation(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.repair(&session).await }).await
+    }
+
+    /// Copies a whole conversation, as far as it can be read, into a new one, and answers with its name.
+    pub async fn copy_conversation(&self, session: String) -> Result<String, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.copy_whole(&session).await }).await
     }
 
     /// Names a conversation. A blank name changes nothing.

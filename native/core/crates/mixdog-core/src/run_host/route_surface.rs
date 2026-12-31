@@ -826,7 +826,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (facts, _, mut header, previous) = rule_switch(root.path()).await;
         std::fs::write(facts.data_dir.join("prompt-layers/next.md"), "---\nfamilies: claude\nbase-off: shared/base\n---").unwrap();
-        std::fs::remove_file(facts.plugin_root.join("rules/routes/next.md")).unwrap();
+        std::fs::remove_file(facts.plugin_root.join("rules").join("routes/next.md")).unwrap();
         let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
         let lookup = SurfaceLookup { rule_files, ..Default::default() };
         header.insert("promptIdentity".into(), json!({"skipAgentRules":false}));

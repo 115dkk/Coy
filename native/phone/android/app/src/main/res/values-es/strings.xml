@@ -411,7 +411,7 @@
         <item quantity="many">%1$d candidatos</item>
         <item quantity="other">%1$d candidatos</item>
     </plurals>
-    <string name="core_count_changed">%1$d cambios</string>
+    <string name="core_count_changed">Cambios: %1$d</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d definición</item>
         <item quantity="many">%1$d definiciones</item>

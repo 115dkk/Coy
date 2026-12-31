@@ -697,6 +697,12 @@ impl Core {
         Ok(NotCompacted::read(&answer))
     }
 
+    /// `thread/contextClear`: whether something was in the model's context, which is empty now.
+    pub async fn clear_context(client: Arc<Client>, thread_id: String) -> Result<bool, ClientError> {
+        let answer = client.call_raw("thread/contextClear", json!({ "threadId": thread_id }), CallOptions::default()).await?;
+        Ok(answer["cleared"].as_bool().unwrap_or_default())
+    }
+
     /// The compaction settings, after those that `changed` names were set.
     pub async fn compaction_settings(client: Arc<Client>, changed: Option<Value>) -> Result<Value, ClientError> {
         let (method, params) = match changed {

@@ -395,8 +395,13 @@ impl McpGlue {
 
     /// The skill roots of the enabled plugins.
     pub(crate) fn plugin_skill_roots(admin: &PluginAdmin, lane: &mixdog_rt::InLane<MaintenanceIo>) -> Vec<SkillRoot> {
+        McpGlue::skill_roots_of(lane, &admin.list_registered_plugins(lane).unwrap_or_default())
+    }
+
+    /// The skill roots of those of `plugins` that are enabled, for whoever has read the registered ones already.
+    pub(crate) fn skill_roots_of(lane: &mixdog_rt::InLane<MaintenanceIo>, plugins: &[Value]) -> Vec<SkillRoot> {
         let mut roots = Vec::new();
-        for (id, root) in McpGlue::enabled_plugin_roots(admin, lane) {
+        for (id, root) in McpGlue::enabled_roots(plugins) {
             if !McpGlue::path_present(lane, &root) {
                 continue;
             }
@@ -421,8 +426,12 @@ impl McpGlue {
 
     /// The enabled registered plugins, including roots that might be created later.
     fn enabled_plugin_roots(admin: &PluginAdmin, lane: &mixdog_rt::InLane<MaintenanceIo>) -> Vec<(Option<String>, PathBuf)> {
+        McpGlue::enabled_roots(&admin.list_registered_plugins(lane).unwrap_or_default())
+    }
+
+    fn enabled_roots(plugins: &[Value]) -> Vec<(Option<String>, PathBuf)> {
         let mut out = Vec::new();
-        for plugin in admin.list_registered_plugins(lane).unwrap_or_default() {
+        for plugin in plugins {
             if plugin.get("enabled") == Some(&Value::Bool(false)) {
                 continue;
             }

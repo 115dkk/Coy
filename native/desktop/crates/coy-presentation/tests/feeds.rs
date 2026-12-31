@@ -827,6 +827,24 @@ async fn the_heads_edit_of_its_context_is_one_row_from_its_start_to_its_undo() {
 }
 
 #[tokio::test]
+async fn an_open_session_says_that_its_record_is_damaged_until_it_is_whole_again() {
+    let mut peer = Peer::open().await;
+    peer.snapshot(json!([])).await;
+    assert_eq!(peer.model.damage("t"), None);
+    let state = json!({"damage":{"repairable":true,"keptUntil":1_700_000_000_000_i64}});
+    peer.send("t", 2, "thread/snapshot", json!({"thread":summary("Title"),"items":[],"state":state}));
+    assert!(peer.change().await.lanes_changed);
+    let damage = peer.model.damage("t").unwrap();
+    assert_eq!((damage.repairable, damage.kept_until), (true, Some(1_700_000_000_000)));
+    peer.send("t", 3, "thread/damage/updated", json!({"threadId":"t","value":null}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.damage("t"), None);
+    peer.send("t", 4, "thread/damage/updated", json!({"threadId":"t","value":{"repairable":false,"keptUntil":null}}));
+    assert!(peer.change().await.lanes_changed);
+    assert_eq!(peer.model.damage("t").map(|damage| damage.repairable), Some(false));
+}
+
+#[tokio::test]
 async fn an_open_session_says_whether_ultracode_is_on_and_one_without_the_switch_says_nothing() {
     let mut peer = Peer::open().await;
     peer.snapshot(json!([])).await;

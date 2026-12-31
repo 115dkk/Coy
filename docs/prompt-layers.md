@@ -194,8 +194,9 @@ the `enabled:` key of its file.
 A new conversation takes a change at once. A conversation already open keeps
 its text until its prompt is rebuilt: after a compaction, or at the first
 message after the provider's prompt cache has run out. A switch to another
-model does not bring a changed rule in, and in a conversation that was open
-when the rule changed, the new model's layers wait for the rebuild too.
+model brings the shared rules and the layers of that model, with what they
+switch on and off. The rules of a role wait for the rebuild. A changed output
+style is told to the model with the next message.
 
 "Show the whole prompt" gives the prompt that a new conversation starts with on
 the default model, put together by the code that also composes the real one.

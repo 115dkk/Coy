@@ -1873,5 +1873,13 @@
   "This folder has {{count}} hooks._other": "В этой папке {{count}} хука.",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "Для сортировки памяти, создания заголовков сессий и сводок бесед нужен Maintainer. Включите его и выберите модель.",
   "Compacts only if usage remains.": "Сжимает беседу, только если лимит не исчерпан.",
-  "Adjusts the terms and how much is explained.": "Влияет на выбор терминов и подробность объяснений."
+  "Adjusts the terms and how much is explained.": "Влияет на выбор терминов и подробность объяснений.",
+  "Repair conversation": "Восстановить беседу",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "Всё, что позже {{time}}, убирается из этой беседы и хранится отдельно.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Всё, начиная с повреждённой части, убирается из этой беседы и хранится отдельно.",
+  "Clear the context": "Очистить контекст",
+  "The context cannot be cleared while the agent is working.": "Контекст нельзя очистить, пока агент работает.",
+  "The context is empty already": "Контекст уже пуст",
+  "The context could not be cleared": "Не удалось очистить контекст",
+  "Context cleared": "Контекст очищен"
 }

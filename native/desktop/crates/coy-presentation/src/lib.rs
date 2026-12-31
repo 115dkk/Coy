@@ -50,7 +50,7 @@ use mixdog_app_protocol::v2::files::{FileNews, FilesListResponse};
 use mixdog_app_protocol::v2::reach::ReachState;
 use mixdog_app_protocol::v2::shell_prompt::ShellPromptReplyResponse;
 use mixdog_app_protocol::v2::side_chat::SideChatUpdatedNotification;
-use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadListResponse};
+use mixdog_app_protocol::v2::thread::{PendingUndoState, ThreadDamage, ThreadListResponse};
 use mixdog_app_protocol::v2::ultracode::UltracodeListResponse;
 use mixdog_app_server_client::{
     ClientError, ClientEvent, ConnectionStatus, FeedStamp, Json, ProtocolClient, ProtocolClientExt, ReplyAddress, RequestId, ResumeWindow, RpcNotification,
@@ -118,6 +118,8 @@ struct State {
     side_chats: HashMap<String, side_chat::Talk>,
     /// Whether ultracode is on, for the threads that can have it.
     ultracode_on: HashMap<String, bool>,
+    /// The threads whose stored record is damaged.
+    damages: HashMap<String, ThreadDamage>,
     /// The files on their way to the phones, whichever conversation sent them.
     deliveries: Deliveries,
     pending: Pending,
@@ -252,6 +254,15 @@ impl State {
             None => self.ultracode_on.remove(thread_id),
         };
         before != on
+    }
+
+    /// Whether the thread's record has been found damaged, or is whole again.
+    fn set_damage(&mut self, thread_id: &str, damage: Option<ThreadDamage>) -> bool {
+        let before = match damage {
+            Some(damage) => self.damages.insert(thread_id.into(), damage),
+            None => self.damages.remove(thread_id),
+        };
+        before != damage
     }
 
     /// Whether what waits in the thread has changed.
@@ -393,6 +404,11 @@ impl PresentationModel {
     /// Whether ultracode is on in an open thread, `None` for one that cannot have it; a change of it comes as `lanes_changed`.
     pub fn ultracode(&self, thread_id: &str) -> Option<bool> {
         self.state().ultracode_on.get(thread_id).copied()
+    }
+
+    /// What is damaged in the stored record of an open thread, which takes no message then; a change of it comes as `lanes_changed`.
+    pub fn damage(&self, thread_id: &str) -> Option<ThreadDamage> {
+        self.state().damages.get(thread_id).copied()
     }
 
     /// The prompts that the core has given back in an open thread since this was last asked, whoever sent them; that there are
@@ -749,6 +765,7 @@ impl ThreadObserver for PresentationModel {
         change.lanes_changed |= state.hand_back(thread_id, &params["state"]["promptRestore"]);
         change.lanes_changed |= state.set_undo(thread_id, &params["state"]["pendingUndo"]);
         change.lanes_changed |= state.set_ultracode(thread_id, params["state"]["ultracode"].as_bool());
+        change.lanes_changed |= state.set_damage(thread_id, ThreadDamage::deserialize(&params["state"]["damage"]).ok());
         if let Ok(summary) = ThreadSummary::deserialize(&params["thread"]) {
             let lane = Lane::from(summary);
             change.lanes_changed |= state.lanes.get(thread_id) != Some(&lane);
@@ -823,6 +840,9 @@ impl ThreadObserver for PresentationModel {
         if method == "thread/ultracode/updated" {
             change.lanes_changed |= state.set_ultracode(thread_id, p["value"].as_bool());
         }
+        if method == "thread/damage/updated" {
+            change.lanes_changed |= state.set_damage(thread_id, ThreadDamage::deserialize(&p["value"]).ok());
+        }
         if let Some(lane) = state.lanes.get_mut(thread_id) {
             match method {
                 "thread/status/changed" => {
@@ -867,6 +887,7 @@ impl ThreadObserver for PresentationModel {
         state.undos.remove(thread_id);
         state.runs.remove(thread_id);
         state.ultracode_on.remove(thread_id);
+        state.damages.remove(thread_id);
         change.side_chat_changed = state.side_chats.remove(thread_id).is_some();
         if let Some(thread) = state.threads.remove(thread_id) {
             change.removed.extend(thread.into_rows().into_keys());

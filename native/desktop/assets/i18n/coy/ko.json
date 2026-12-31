@@ -1920,5 +1920,16 @@
   "Show hooks": "훅 보기",
   "Run this folder's hooks": "이 폴더의 훅 실행",
   "This folder has {{count}} hooks.": "이 폴더에 훅이 {{count}}개 있습니다.",
-  "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "메모리 정리, 세션 제목 생성, 대화 요약에는 Maintainer가 필요합니다. Maintainer를 켜고 모델을 선택하세요."
+  "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "메모리 정리, 세션 제목 생성, 대화 요약에는 Maintainer가 필요합니다. Maintainer를 켜고 모델을 선택하세요.",
+  "Continue in new session": "새 세션에서 계속",
+  "This conversation takes no more messages": "이 대화에는 메시지를 보낼 수 없습니다",
+  "Repair failed. Please try again": "복구하지 못했습니다. 다시 시도하세요.",
+  "Repair conversation": "대화 복구",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "{{time}} 이후의 내용은 대화에서 빠지고 따로 보관됩니다.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "손상된 부분부터 대화에서 빠지고 따로 보관됩니다.",
+  "Clear the context": "컨텍스트 비우기",
+  "The context cannot be cleared while the agent is working.": "에이전트가 작업하는 동안에는 컨텍스트를 비울 수 없습니다.",
+  "The context is empty already": "비울 컨텍스트 없음",
+  "The context could not be cleared": "컨텍스트를 비우지 못했습니다",
+  "Context cleared": "컨텍스트 비움"
 }

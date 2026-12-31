@@ -48,6 +48,8 @@ pub mod context_edit;
 mod control;
 #[cfg(test)]
 mod core_stop_tests;
+#[cfg(test)]
+mod damage_tests;
 pub mod delegation;
 pub mod delete;
 pub mod delivered;

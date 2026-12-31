@@ -1860,5 +1860,13 @@
   "This folder has {{count}} hooks._other": "Thư mục này có {{count}} hook.",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "Cần có Maintainer để sắp xếp bộ nhớ, đặt tiêu đề phiên và tóm tắt cuộc trò chuyện. Bật Maintainer và chọn mô hình.",
   "Compacts only if usage remains.": "Chỉ nén khi còn hạn mức.",
-  "Adjusts the terms and how much is explained.": "Điều chỉnh thuật ngữ và mức độ chi tiết của phần giải thích."
+  "Adjusts the terms and how much is explained.": "Điều chỉnh thuật ngữ và mức độ chi tiết của phần giải thích.",
+  "Repair conversation": "Sửa cuộc trò chuyện",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "Mọi nội dung sau {{time}} được lấy khỏi cuộc trò chuyện này và lưu riêng.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Mọi nội dung từ phần bị hỏng trở đi được lấy khỏi cuộc trò chuyện này và lưu riêng.",
+  "Clear the context": "Xóa ngữ cảnh",
+  "The context cannot be cleared while the agent is working.": "Không thể xóa ngữ cảnh khi agent đang làm việc.",
+  "The context is empty already": "Ngữ cảnh đã trống",
+  "The context could not be cleared": "Không thể xóa ngữ cảnh",
+  "Context cleared": "Đã xóa ngữ cảnh"
 }

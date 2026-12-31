@@ -92,6 +92,8 @@ pub struct ConversationState {
     pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
+    /// The stored record is damaged, and the conversation takes no message.
+    pub damage: Option<Damage>,
     pub runs: Vec<Run>,
     /// `None` where the agent has set itself no steps.
     pub steps: Option<StepsNow>,
@@ -99,6 +101,15 @@ pub struct ConversationState {
     pub ways_on: Option<WaysOn>,
     /// When the core goes on by itself with a turn that a limit has stopped (epoch ms).
     pub goes_on_at: Option<i64>,
+}
+
+/// What is damaged in the stored record of a conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Damage {
+    /// The core can cut it off there. Otherwise the conversation can only be read, copied and deleted.
+    pub repairable: bool,
+    /// When the last message before the damage was written (epoch ms), where it is known.
+    pub kept_until: Option<i64>,
 }
 
 /// The steps that the agent of a conversation has set itself.

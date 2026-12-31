@@ -79,7 +79,7 @@ export class AppPhone {
     return `found ${basename(folder)} with a finger, and went back once`;
   }
 
-  async start(folder, text, first) {
+  async start(_folder, text, first) {
     const { emulator } = this;
     await emulator.type(text);
     await emulator.picture('new-task');
