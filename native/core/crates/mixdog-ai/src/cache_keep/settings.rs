@@ -215,7 +215,8 @@ impl PromptCache {
             Rule::Off => "off",
         });
         view["beforeApplies"] = json!(settings.before == applied.before);
-        view["whenStoppedApplies"] = json!(settings.when_stopped == applied.when_stopped);
+        // Only the refresh has a choice of its own for when it stops ([`super::choose::last_choice`]).
+        view["whenStoppedApplies"] = json!(applied.before == Before::Refresh && settings.when_stopped == applied.when_stopped);
         view["whenGoneApplies"] = json!(match settings.when_gone {
             WhenGone::Summarise => auto,
             WhenGone::HeadEdits | WhenGone::Leave => true,
@@ -321,10 +322,18 @@ mod tests {
         let edits = PromptCache::of(&tidy);
         assert_eq!(edits.applied(false), edits);
         let view = PromptCache::view(&tidy);
-        for key in ["beforeApplies", "whenStoppedApplies", "whenGoneApplies"] {
+        for key in ["beforeApplies", "whenGoneApplies"] {
             assert_eq!(off[key], false, "{key}");
             assert_eq!(on[key], true, "{key}");
             assert_eq!(view[key], true, "{key}");
         }
+        let stopped = |before: &str, auto: bool| {
+            let settings = json!({ "before": before, "whenStopped": "headEdits" });
+            PromptCache::view(&agent(json!({ "compaction": { "auto": auto }, "promptCache": settings })))["whenStoppedApplies"] == true
+        };
+        assert_eq!(off["whenStoppedApplies"], false);
+        assert!(stopped("refresh", true) && stopped("refresh", false));
+        assert!(!stopped("compact", true) && !stopped("headEdits", true), "whoever does something else is not asked");
+        assert!(stopped("compact", false), "it is refreshed instead");
     }
 }

@@ -76,7 +76,7 @@ async fn an_older_prompt_cache_client_can_still_choose_a_summary_without_changin
     let settings: PromptCacheSettings = serde_json::from_value(answer).unwrap();
     assert_eq!(settings.before, CacheBefore::Compact);
     assert_eq!(settings.when_stopped, CacheWhenStopped::HeadEdits);
-    assert!(settings.when_stopped_applies);
+    assert!(!settings.when_stopped_applies, "it is kept, and counts again under the refresh");
 }
 
 #[test]

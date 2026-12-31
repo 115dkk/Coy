@@ -172,7 +172,7 @@ impl Warmer {
         let at = acts_at(&terms.settings.applied(terms.auto_compact), now.touched_at, now.ttl_ms, now.latency_ms);
         let moment = Moment { now: at, ..now };
         let choice = choose(&terms.settings, &moment);
-        let stopped = stopped(&terms.settings, &moment).or_else(|| match choice {
+        let stopped = stopped(&terms.settings, &moment).or(match choice {
             Choice::Stop(why) => Some(why),
             _ => None,
         });

@@ -233,3 +233,20 @@ pub(super) async fn write(c: Client<'_>, key: &str, change: SettingChange) -> Re
     }
     read(c, checked).await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_question_about_a_stopped_refresh_stands_under_the_refresh_alone() {
+        let rows = |before: &str| {
+            let held = json!({
+                "keep":true,"rule":"share","share":10,"before":before,"whenGone":"leave","beforeApplies":true,"whenGoneApplies":true
+            });
+            cache_group(&serde_json::from_value(held).unwrap()).items.into_iter().map(|row| row.id).collect::<Vec<_>>()
+        };
+        assert_eq!(rows("refresh"), ["keep", "share", "before", "whenStopped", "whenGone"]);
+        assert_eq!(rows("compact"), ["keep", "share", "before", "whenGone"]);
+    }
+}
