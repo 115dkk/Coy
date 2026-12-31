@@ -792,3 +792,51 @@
  } _DIRECT;
  
  /* structure for dir operations */
+--- a/locale.c
++++ b/locale.c
+@@ -1,3 +1,4 @@
++/* Coy 2026-12-31: The environment decides the locale on Windows, and one that the CRT does not have is "C". */
+ /*    locale.c
+  *
+  *    Copyright (C) 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001,
+@@ -3325,14 +3326,8 @@
+             }
+             else {
+ 
+-#    ifdef WIN32
+-                /* If no LANG, use the system default on Windows. */
+-                locale_names[j] = wrap_wsetlocale(categories[i], ".ACP");
+-                if (locale_names[j]) {
+-                    SAVEFREEPV(locale_names[j]);
+-                }
+-                else
+-#    endif
++                /* Coy: "C" on Windows too, as for the other programs of its
++                 * shell. The names of days and months are English then. */
+                 {   /* If nothing was found or worked, use C */
+                     locale_names[j] = "C";
+                 }
+@@ -4313,7 +4308,9 @@
+      * find_locale_from_environment().
+      */
+ 
+-    if (locale != NULL && strEQ(locale, "")) {
++    const bool from_environment = locale != NULL && strEQ(locale, "");
++
++    if (from_environment) {
+         /* Note this function may change the locale, but that's ok because we
+          * are about to change it anyway */
+         locale = find_locale_from_environment(get_category_index(category));
+@@ -4324,6 +4321,12 @@
+     }
+ 
+     const char * result = wrap_wsetlocale(category, locale);
++
++    /* Coy: the CRT has no C.UTF-8, en_US.UTF-8 and the like, which scripts for
++     * a Unix shell set. Perl would warn of it at each start. */
++    if (! result && from_environment) {
++        result = wrap_wsetlocale(category, "C");
++    }
+     DEBUG_L(PerlIO_printf(Perl_debug_log, "%s\n",
+                           setlocale_debug_string_r(category, locale, result)));
+ 

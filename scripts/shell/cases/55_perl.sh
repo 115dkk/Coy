@@ -19,3 +19,6 @@ perl -e 'print `printf %s a/b | tr / _`, "\n"; system("echo", "a  b"); system(q{
 printf '#!/usr/bin/env perl\nprint "script @ARGV\\n"; exit 4;\n' > s.pl && chmod +x s.pl && ./s.pl a /api; echo $?
 perl -e 'die "gone\n"'; echo $?
 perl -we 'use strict; my %h = (a => 1); while (my ($k, $v) = each %h) { print "$k=$v\n" }'
+# Names of days and months are English, whatever language Windows has, as in the shell's other programs.
+perl -MPOSIX=strftime -e 'print strftime("%a %b\n", gmtime 0)'
+env -u LC_ALL -u LANG perl -MPOSIX=strftime -e 'print strftime("%a %b\n", gmtime 0)'
