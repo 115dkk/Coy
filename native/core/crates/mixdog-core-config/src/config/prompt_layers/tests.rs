@@ -89,6 +89,8 @@ fn serialization_preserves_unknown_lines_and_removes_only_owned_lists() {
         providers: items(&["Local"]),
         skill: None,
         plugins: None,
+        base_on: vec![],
+        base_off: vec![],
         body: "New.".into(),
     };
     assert_eq!(
@@ -118,6 +120,8 @@ fn layer_documents_round_trip_and_serialize_idempotently() {
                     providers: (bits & 8 != 0).then(|| vec!["Local".into()]),
                     skill: (bits & 16 != 0).then(|| "plugin:local:korean".into()),
                     plugins: (bits & 32 != 0).then(|| vec!["a".into(), "b".into()]),
+                    base_on: if bits & 2 == 0 { vec![] } else { vec!["layer/a, b".into()] },
+                    base_off: if bits & 4 == 0 { vec![] } else { vec!["role/lead".into()] },
                     body: body.into(),
                 };
                 let bytes = serialize(&spec, previous);
@@ -131,6 +135,8 @@ fn layer_documents_round_trip_and_serialize_idempotently() {
                     providers: keys.providers,
                     skill: keys.skill,
                     plugins: keys.plugins,
+                    base_on: keys.base_on,
+                    base_off: keys.base_off,
                     body: strip_frontmatter(raw),
                 };
                 assert_eq!(read, spec, "{bytes}");
@@ -166,4 +172,17 @@ fn a_plugin_is_available_on_the_union_of_its_layers() {
     assert_eq!(plugins.withheld("p", "b"), ["a", "b", "z"]);
     assert_eq!(plugins.withheld("q", "b"), ["a", "z"]);
     assert_eq!(plugins.withheld("p", "abc"), ["a"]);
+}
+
+#[test]
+fn only_a_scoped_layer_can_switch_base_texts() {
+    let lists = "base-on:\n  - layer/my rules\n  - shared/user-own\nbase-off: [role/agent, role/lead-identity, project/common, model/foo]";
+    let general = keys(lists);
+    assert!(general.is_general() && general.base_on.is_empty() && general.base_off.is_empty());
+    for scope in ["providers: local", "families: gpt", "models: []"] {
+        let layer = keys(&format!("{lists}\n{scope}"));
+        assert!(!layer.is_general());
+        assert_eq!(layer.base_on, ["layer/my rules", "shared/user-own"]);
+        assert_eq!(layer.base_off, ["role/agent"]);
+    }
 }

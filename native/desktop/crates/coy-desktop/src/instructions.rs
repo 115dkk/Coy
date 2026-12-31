@@ -29,7 +29,7 @@ impl InstructionsPage {
     pub fn new(core: Option<Core>, scroll: ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let place = Place::new(scroll.clone());
         let base = cx.new(|cx| BasePanel::new(core.clone(), place, window, cx));
-        let layers = cx.new(|cx| LayersPanel::new(core, cx));
+        let layers = cx.new(|cx| LayersPanel::new(core, false, cx));
         let subscription = cx.subscribe(&layers, |_, _, event: &PickerEvent, cx| match event {
             PickerEvent::Opened => cx.emit(PickerEvent::Opened),
             PickerEvent::Providers => cx.emit(PickerEvent::Providers),
@@ -74,7 +74,7 @@ impl Render for InstructionsPage {
                 this.shown(cx);
                 cx.notify();
             }))
-            .children([Tab::new().label(t(cx, "Base instructions")), Tab::new().label(t(cx, settings_words::MODEL_INSTRUCTIONS))]);
+            .children([Tab::new().label(t(cx, settings_words::GLOBAL_INSTRUCTIONS)), Tab::new().label(t(cx, settings_words::MODEL_INSTRUCTIONS))]);
         let shown = if self.on_layers { self.layers.clone().into_any_element() } else { self.base.clone().into_any_element() };
         v_flex().w_full().gap(px(20.)).child(h_flex().child(tabs)).child(shown)
     }

@@ -681,6 +681,8 @@ pub struct Real {
     /// Node's `closeRequested`: cancelled when the directory's shutdown step starts (see `session_shutdown_step`).
     pub close_requested: tokio_util::sync::CancellationToken,
     pub directory: Arc<mixdog_core_session::session::SessionDirectory>,
+    pub thread_list: Arc<mixdog_core_session::session::thread_list::ThreadListService>,
+    pub project_catalog: Arc<mixdog_workspace::catalog::Catalog>,
     /// The `cycle1-agent` / hidden-role dispatch and its provider host: aborted, then closed, by the first stop step.
     pub agent_dispatch: Arc<mixdog_core::run_host::agent_dispatch::InlineAgentDispatch>,
     pub agent_host: Arc<mixdog_core::run_host::agent_world::AgentHost>,
@@ -5602,6 +5604,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     // `late_room_members` hands a resolved approval back to the rooms. A client answers the member's request as the response to its server request (P §8.3), not through a room method.
     // The workspaces (wp-session-32): the project registry is the concrete `WorkspaceService`; `ProjectConnectors` and the agent connector API share ONE
     // `ConnectorCatalog`; `SessionWorkspaces` is one value for the project service, the thread scm service, `ThreadSettingsParts` and the worktree tool.
+    let project_catalog = project_registry;
     let project_registry: Arc<dyn mixdog_core_session::project::service::Registry> = workspace.clone();
     let connector_catalog: Arc<dyn mixdog_core_agents::agents::connector_api::ConnectorCatalog> =
         Arc::new(mixdog_core_agents::agents::connector_api::McpConnectors::new(mcp.mcp_domain.clone(), connector_policy.clone()));
@@ -6708,6 +6711,8 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         browser_link: links,
         remote: built_remote,
         directory,
+        thread_list,
+        project_catalog,
         agent_dispatch,
         agent_host,
         code_graph_host,

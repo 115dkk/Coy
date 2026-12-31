@@ -132,6 +132,7 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     (Kind::Request, "agent/saveAgentDefinition", &["/payload/name", "/payload/description", "/payload/body", "/payload/persona"]),
     (Kind::Request, "instructions/saveInstructionFile", &["/input/body"]),
     (Kind::Request, "instructions/saveModelRule", &["/input/label", "/input/body"]),
+    (Kind::Request, "instructions/saveOutputStyle", &["/input/body"]),
     (Kind::Request, "instructions/saveProjectInstruction", &["/input/label", "/input/body"]),
     (Kind::Request, "instructions/savePromptLayer", &["/input/body"]),
     (Kind::Request, "instructions/saveSystemRule", &["/input/label", "/input/body"]),

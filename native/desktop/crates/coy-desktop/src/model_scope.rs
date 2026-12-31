@@ -21,6 +21,7 @@ use crate::widgets::{self, Look};
 
 /// How many of the models that a text applies to are named.
 const NAMED: usize = 4;
+const ONE_A_LINE: &str = "One model ID a line. A * stands for any characters, as in claude-opus-*.";
 
 pub use coy_presentation::settings::scope::{Scope, family_name, listed};
 
@@ -79,6 +80,8 @@ pub struct ScopeFields {
     asked: usize,
     /// Nothing follows on the card.
     last: bool,
+    /// What is for every model is written elsewhere, so that a family or a model has to be named here.
+    some: bool,
     _subscriptions: [Subscription; 2],
 }
 
@@ -119,6 +122,7 @@ impl ScopeFields {
             matches: None,
             asked: 0,
             last: false,
+            some: false,
             _subscriptions: subscriptions,
         };
         fields.set_core(core, cx);
@@ -129,6 +133,11 @@ impl ScopeFields {
     /// They end the card they stand on.
     pub fn last(self) -> Self {
         ScopeFields { last: true, ..self }
+    }
+
+    /// They ask for a family or a model, and do not take none for all of them.
+    pub fn for_some(self) -> Self {
+        ScopeFields { some: true, ..self }
     }
 
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
@@ -238,6 +247,9 @@ impl ScopeFields {
 
     /// Which of the person's models the text is for.
     fn reach(&self, app: &AppTheme, cx: &App) -> Option<Div> {
+        if self.some && self.scope(cx) == Scope::default() {
+            return Some(widgets::muted(t(cx, settings_words::CHOOSE_A_MODEL_FAMILY_OR_A_MODEL), app));
+        }
         let known = &self.known.known;
         let matches = self.matches.as_ref().filter(|_| !known.is_empty())?;
         let names: Vec<&str> = matches.iter().filter_map(|at| known.get(*at)).map(|model| model.name.as_str()).collect();
@@ -265,9 +277,11 @@ impl Render for ScopeFields {
             );
             h_flex().gap(px(6.)).child(widgets::pill(label, Tone::Neutral, &app)).child(remove)
         });
-        let families_help = t(cx, "Choose none for every family.");
-        let models_help = t(cx, "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.");
-        v_flex().w_full().child(widgets::section(t(cx, "Model families"), Some(families_help), false, &app).child(self.family_plates(&app, cx))).child(
+        let families_help = (!self.some).then(|| t(cx, "Choose none for every family."));
+        let models_help =
+            if self.some { ONE_A_LINE } else { "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model." };
+        let models_help = t(cx, models_help);
+        v_flex().w_full().child(widgets::section(t(cx, "Model families"), families_help, false, &app).child(self.family_plates(&app, cx))).child(
             widgets::section(t(cx, settings_words::MODELS), Some(models_help), self.last, &app)
                 .child(widgets::text_plate("scope-models", &self.names, &app))
                 .child(h_flex().gap(px(12.)).justify_between().child(div().min_w_0().flex_1().children(self.reach(&app, cx))).child(self.picker.clone()))
@@ -280,7 +294,7 @@ impl Render for ScopeFields {
 mod tests {
     use coy_i18n::{Locale, Strings};
 
-    use super::{Scope, ScopeWords, family_name, listed, named};
+    use super::{ONE_A_LINE, Scope, ScopeWords, family_name, listed, named};
 
     #[test]
     fn a_list_says_what_a_text_is_for() {
@@ -311,6 +325,7 @@ mod tests {
             "Applies to",
             "Model families",
             "Choose none for every family.",
+            ONE_A_LINE,
             "One model ID a line. A * stands for any characters, as in claude-opus-*. Leave it empty for every model.",
         ] {
             assert_ne!(ko.t(text), text);

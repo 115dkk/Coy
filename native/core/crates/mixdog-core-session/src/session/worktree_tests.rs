@@ -1398,6 +1398,74 @@ mod default_worktree_fallback_tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn task_folders_join_the_catalog_only_for_a_person() {
+        use crate::session::thread_settings::WorkspaceFolders;
+        use mixdog_core_api::ThreadDirectory;
+        use mixdog_core_api::call::{CallContext, CoreRequest, Reply};
+        use mixdog_core_api::domain::mock::MockProcessManager;
+        use mixdog_core_api::ids::{ConnectionId, Method, OpId};
+        use mixdog_core_api::mock::{MockLimits, MockScopedFeeds};
+        use mixdog_workspace::lanes::Lanes;
+        use mixdog_workspace::service::{Deps, WorkspaceService};
+
+        let tree = rig();
+        let base = mixdog_workspace::pathguard::canonical(tree._dir.path()).unwrap();
+        let scopes = mixdog_core_base::support::testing::scopes(&base, "git").await;
+        let scm = Arc::new(ThreadScmService::new(tree.ws.clone(), Arc::new(NoopReview), scopes));
+        let tokens = mixdog_rt::testing::tokens();
+        let (state, _) = mixdog_store::state::CoreState::open(tokens.sqlite_writer_thread, tokens.interactive_io, &base.join("projects.sqlite")).unwrap();
+        let workspace = WorkspaceService::new(Deps {
+            lanes: Lanes {
+                interactive: tokens.interactive_io,
+                durability: tokens.durability_io,
+                maintenance: tokens.maintenance_io,
+                cpu_bulk: tokens.cpu_bulk,
+            },
+            feeds: Arc::new(MockScopedFeeds::new(MockLimits::default())),
+            processes: Arc::new(MockProcessManager::default()),
+            tracked: Arc::new(mixdog_scm::tracked::GixTrackedFiles::new(tokens.maintenance_io)),
+            state: state.clone(),
+            recovery_dir: base.join("recovery"),
+            user_data_dir: base.join("userData"),
+            sources: vec![],
+            code_graph: None,
+            turn_review: None,
+            releases: mixdog_workspace::release::FolderReleases::new(),
+            upload_chunk_bytes: mixdog_app_protocol::limits::Limits::default().max_blob_put_chunk_bytes,
+            secret_folders: vec![],
+        })
+        .unwrap();
+        let rig = crate::session::testing::Rig::new();
+        let mut deps = rig.deps_parts(rig.store.clone());
+        let folders = Arc::new(WorkspaceFolders::new(workspace.clone(), deps.lanes));
+        deps.new_place = Arc::new(worktree_service::ScmNewThreadPlace::new(scm, folders));
+        let directory = crate::session::SessionDirectory::new(Arc::new(deps));
+        for op in ["schedule", "narrow", "plain", "first", "phone", "refused"] {
+            let folder = base.join(op);
+            std::fs::create_dir(&folder).unwrap();
+            let mut params = json!({ "kind":"task", "opId":op, "projectPath":folder });
+            let mut ctx = CallContext::connection(ConnectionId(1), mixdog_protocol::Origin::Local, CancellationToken::new());
+            match op {
+                "schedule" => ctx = CallContext::internal("schedule"),
+                "narrow" => params["session"] = json!({ "toolProfile":"headless" }),
+                "first" => params["initialInput"] = json!({ "prompt":"hello", "options": { "clientSubmissionId":"first" } }),
+                "phone" => ctx.origin = mixdog_protocol::Origin::Relay,
+                "refused" => state.fail_commits(),
+                _ => {}
+            }
+            let request = CoreRequest { method: Method("thread/start"), params, op: Some(OpId::from(op)), ctx };
+            let Reply::Subscribe(reply) = directory.request(request).await.expect(op) else { panic!("thread/start subscribes") };
+            assert!(reply.result["thread"]["id"].is_string());
+            let rows = workspace.catalog().list().await.unwrap();
+            match op {
+                "schedule" | "narrow" => assert!(rows.is_empty(), "{op}"),
+                "refused" => assert_eq!(rows.len(), 3),
+                _ => assert_eq!(Path::new(&rows[0].path), folder, "{op}"),
+            }
+        }
+    }
+
     /// A new task's branch is entered before its first prompt, which waits for it: it answers while background work holds
     /// the maintenance lane full.
     #[tokio::test]

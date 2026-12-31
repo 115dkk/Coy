@@ -1,3 +1,4 @@
+use super::layers::Layer;
 use super::words;
 use serde_json::{Value, json};
 /// A text of Coy's: its group and id in the core, what a person calls it, and what it governs. The name that the core has for it is a
@@ -6,9 +7,12 @@ pub type Known = (&'static str, &'static str, &'static str);
 
 pub const LEAD: &str = "role/lead";
 pub const AGENT: &str = "role/agent";
+/// The output style, one text with several kinds of default.
+pub const STYLE: &str = "outputStyle/chosen";
 
 /// In the order of the page: what a person is most likely to look for comes first.
-pub const KNOWN: [Known; 23] = [
+pub const KNOWN: [Known; 24] = [
+    (STYLE, words::OUTPUT_STYLE, words::OUTPUT_STYLE_ABOUT),
     (LEAD, words::TALKING_WITH_YOU, words::WHEN_THE_MODEL_WRITES_TO_YOU_DURING),
     ("shared/30-destructive", words::WHAT_CANNOT_BE_UNDONE, words::WHAT_IS_DONE_ONLY_WHEN_YOU_ASK),
     ("shared/10-tool-workflow", words::FINISHING_AND_REPORTING, words::WHEN_A_TASK_IS_DONE_HOW_PROBLEMS),
@@ -108,6 +112,64 @@ pub fn first_line(text: &str) -> &str {
     text.lines().map(|line| line.trim_start_matches(['#', ' ', '-'])).find(|line| !line.trim().is_empty()).unwrap_or_default()
 }
 
+/// A default of the output style, or one of the person's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kind {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub body: String,
+    /// The person wrote it.
+    pub own: bool,
+}
+
+/// The output style as the core answers it (`instructions/getOutputStyle`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Style {
+    /// What is sent of it.
+    pub text: Text,
+    /// The id of the kind that holds.
+    pub kind: String,
+    pub kinds: Vec<Kind>,
+}
+
+impl Style {
+    pub fn read(state: &Value) -> Option<Style> {
+        let word = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        let kinds = state["kinds"].as_array()?.iter().filter_map(|kind| {
+            let id = kind["id"].as_str()?.to_owned();
+            Some(Kind { id, label: word(kind, "label"), description: word(kind, "description"), body: word(kind, "body"), own: kind["own"] == true })
+        });
+        Some(Style { text: Text::read(state)?, kind: word(state, "kind"), kinds: kinds.collect() })
+    }
+
+    pub fn chosen(&self) -> Option<&Kind> {
+        self.kinds.iter().find(|kind| kind.id == self.kind)
+    }
+
+    /// The call that chooses a kind.
+    pub fn choosing(id: &str) -> (&'static str, Value) {
+        ("thread/setOutputStyle", json!({ "value": id }))
+    }
+
+    /// The call that saves what the person made of it, and chooses that.
+    pub fn saving(&self, body: &str) -> (&'static str, Value) {
+        ("instructions/saveOutputStyle", json!({ "input": { "body": body, "expectedRevision": self.text.revision } }))
+    }
+}
+
+/// A base instruction that some models can get or not, whatever holds for the others.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Base {
+    pub key: String,
+    /// Of one of Coy's a key of the catalogs, of one of the person's own its name.
+    pub title: String,
+    /// What one of Coy's governs.
+    pub about: Option<&'static str>,
+    /// How it stands for every model.
+    pub on: bool,
+}
+
 /// What the page shows of the core.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Held {
@@ -119,6 +181,10 @@ pub struct Held {
     pub introduction: String,
     /// Which of [`FILE_KINDS`] go along with them.
     pub files: [bool; 2],
+    /// `None` from an older core.
+    pub style: Option<Style>,
+    /// The layers that are for every model, in their order.
+    pub general: Vec<Layer>,
 }
 
 impl Held {
@@ -127,15 +193,36 @@ impl Held {
         let mut texts: Vec<Text> = [shared, roles].into_iter().filter_map(Value::as_array).flatten().filter_map(Text::read).collect();
         let place = |text: &Text| if text.own { 0 } else { 1 + KNOWN.iter().position(|(key, ..)| *key == text.key).unwrap_or(KNOWN.len()) };
         texts.sort_by_key(place);
-        Held { texts, off: off(switches), introduction: introduction["body"].as_str().unwrap_or_default().trim().to_owned(), files: [false; 2] }
+        Held { texts, off: off(switches), introduction: introduction["body"].as_str().unwrap_or_default().trim().to_owned(), ..Held::default() }
     }
 
     pub fn text(&self, key: &str) -> Option<&Text> {
-        self.texts.iter().find(|text| text.key == key)
+        self.style.iter().map(|style| &style.text).chain(&self.texts).find(|text| text.key == key)
     }
 
+    /// Whether every model gets it. That of a layer stands in its file.
     pub fn is_on(&self, key: &str) -> bool {
-        !self.off.iter().any(|off| off == key)
+        match self.general.iter().find(|layer| layer.key() == key) {
+            Some(layer) => layer.enabled,
+            None => !self.off.iter().any(|off| off == key),
+        }
+    }
+
+    /// What can be switched for some models, in the groups of the page: the person's own, the way of working, and what is for single tools.
+    pub fn base(&self) -> [Vec<Base>; 3] {
+        let base = |text: &Text| {
+            let known = text.known();
+            let title = known.map_or(text.title.as_str(), |(_, title, _)| title).to_owned();
+            Base { key: text.key.clone(), title, about: known.map(|(.., about)| *about), on: self.is_on(&text.key) }
+        };
+        let general = self.general.iter().filter(|layer| layer.problem.is_none());
+        let general = general.map(|layer| Base { key: layer.key(), title: layer.id.clone(), about: None, on: layer.enabled });
+        let texts = |belongs: fn(&Text) -> bool| self.texts.iter().filter(move |text| belongs(text)).map(base);
+        [
+            general.chain(texts(|text| text.own)).collect(),
+            self.style.iter().map(|style| base(&style.text)).chain(texts(|text| !text.own && !text.tools)).collect(),
+            texts(|text| !text.own && text.tools).collect(),
+        ]
     }
 }
 
@@ -172,4 +259,62 @@ pub fn switched(mut off: Vec<String>, key: &str, on: bool) -> Vec<String> {
         off.push(key.to_owned());
     }
     off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(group: &str, id: &str, more: Value) -> Value {
+        let mut value = json!({ "group": group, "id": id, "label": "Heading", "body": "- Do it.", "revision": "r1" });
+        value.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        value
+    }
+
+    fn style() -> Style {
+        let kinds = json!([{ "id": "simple", "label": "Simple", "description": "Short.", "body": "Be short.", "own": false },
+            { "id": "own", "label": "Own text", "body": "Mine.", "own": true }]);
+        Style::read(&text("outputStyle", "chosen", json!({ "label": "Output style", "body": "Mine.", "kind": "own", "kinds": kinds }))).unwrap()
+    }
+
+    #[test]
+    fn the_output_style_is_one_text_with_kinds_to_choose_from() {
+        let style = style();
+        assert_eq!((style.text.key.as_str(), style.text.known().map(|known| known.1)), (STYLE, Some(words::OUTPUT_STYLE)));
+        assert!(style.chosen().unwrap().own);
+        assert_eq!(Style::choosing("simple"), ("thread/setOutputStyle", json!({ "value": "simple" })));
+        assert_eq!(style.saving("New."), ("instructions/saveOutputStyle", json!({ "input": { "body": "New.", "expectedRevision": "r1" } })));
+        assert_eq!(Style::read(&json!({ "group": "outputStyle", "id": "chosen" })), None);
+    }
+
+    #[test]
+    fn what_can_be_switched_for_some_models_stands_in_the_groups_of_the_page() {
+        let shared = json!([
+            text("shared", "25-editing", json!({})),
+            text("shared", "50-skills", json!({ "tools": ["Skill"] })),
+            text("shared", "user-mine", json!({ "custom": true, "label": "Mine" }))
+        ]);
+        let roles = json!([text("role", "lead", json!({}))]);
+        let layer = |more: Value| {
+            let mut value = json!({ "id": "everyone", "enabled": false, "body": "Be kind.", "revision": "r" });
+            value.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            Layer::read(&value).unwrap()
+        };
+        let general = vec![layer(json!({})), layer(json!({ "id": "broken", "problem": "encoding" }))];
+        let held = Held::read(&shared, &roles, &Value::Null, &json!({ "disabledBlocks": ["shared/50-skills", STYLE] }));
+        let held = Held { style: Some(style()), general, ..held };
+        let groups = held.base().map(|group| group.into_iter().map(|base| (base.key, base.title, base.about.is_some(), base.on)).collect::<Vec<_>>());
+        let line = |key: &str, title: &str, known, on| (key.to_owned(), title.to_owned(), known, on);
+        assert_eq!(groups[0], [line("layer/everyone", "everyone", false, false), line("shared/user-mine", "Mine", false, true)]);
+        assert_eq!(
+            groups[1],
+            [
+                line(STYLE, words::OUTPUT_STYLE, true, false),
+                line(LEAD, words::TALKING_WITH_YOU, true, true),
+                line("shared/25-editing", words::EDITING_FILES, true, true)
+            ]
+        );
+        assert_eq!(groups[2], [line("shared/50-skills", words::SKILLS, true, false)]);
+        assert!(held.text(STYLE).is_some() && !held.is_on("layer/everyone"));
+    }
 }

@@ -4740,6 +4740,22 @@
     },
     {
       "list": "actions",
+      "name": "getOutputStyleText",
+      "target": {
+        "kind": "method",
+        "target": "instructions/getOutputStyle"
+      }
+    },
+    {
+      "list": "actions",
+      "name": "saveOutputStyle",
+      "target": {
+        "kind": "method",
+        "target": "instructions/saveOutputStyle"
+      }
+    },
+    {
+      "list": "actions",
       "name": "saveInstructionFile",
       "target": {
         "kind": "method",

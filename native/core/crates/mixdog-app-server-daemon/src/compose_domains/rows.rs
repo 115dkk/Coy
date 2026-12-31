@@ -138,6 +138,7 @@ pub(super) async fn build(
             shipped_rules,
             data_dir: inputs.paths.data_dir.clone(),
         },
+        config.clone(),
         tool_modules,
         instructions_changed,
         harness_preview,

@@ -236,6 +236,10 @@ export class Emulator {
     }
   }
 
+  back() {
+    return this.shell('input', 'keyevent', 'KEYCODE_BACK');
+  }
+
   /**
    * Types into the field that is on the screen. When the screen changes between the look and the typing, the way to the field leads to something
    * else or to nothing, so it is looked for again.

@@ -464,6 +464,7 @@ fn start_after_ready_tasks(
     // the conversion has run to its completion marker, and a conversion that ends early leaves it to the start that resumes it.
     if behind.is_none() {
         core.start_sub_agent_retention();
+        core.import_session_folders();
     }
     // Mixy's heartbeat (`daemon.mjs:1212`): its first check comes one `FIRST_TICK` later.
     core.start_heartbeat();
@@ -489,6 +490,7 @@ fn start_after_ready_tasks(
                 let migration_ready = migration_ready.clone();
                 move || {
                     core.start_sub_agent_retention();
+                    core.import_session_folders();
                     migration_ready.store(true, std::sync::atomic::Ordering::Release);
                 }
             },

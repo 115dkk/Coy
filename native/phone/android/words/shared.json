@@ -340,7 +340,7 @@
   "skills_unavailable": "Skills unavailable.",
   "skipped": "Skipped",
   "start_about": "This goes with every request, together with the conversation.",
-  "start_base": "Base instructions",
+  "start_base": "Global instructions",
   "start_context": "Expected starting context",
   "start_files": "Instruction files",
   "start_mcp": "MCP servers",

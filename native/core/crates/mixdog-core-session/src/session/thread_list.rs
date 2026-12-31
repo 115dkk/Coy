@@ -449,6 +449,30 @@ impl ThreadListService {
         Ok(row)
     }
 
+    /// Read the person's earlier folders without publishing a listing or marking it loaded. Archived tasks count too.
+    pub async fn session_folders(&self) -> Result<Vec<(String, i64)>, String> {
+        let mut folders = Vec::new();
+        let mut cursor = None;
+        loop {
+            let params = ThreadListParams { cursor, limit: None, sort_key: None, sort_direction: None, archived: None, cwd: None, search_term: None };
+            let page = self.page(params).await.map_err(|error| format!("{error:?}"))?;
+            for row in page.data {
+                if row.source_type.is_none()
+                    && row.agent_home.is_none()
+                    && row.agent_session != Some(true)
+                    && row.parent_thread_id.is_none()
+                    && let Some(path) = row.project_path
+                {
+                    folders.push((path, row.updated_at));
+                }
+            }
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                return Ok(folders);
+            }
+        }
+    }
+
     /// The whole catalog, as one unpaged read of the index at one moment, never pages a session could move between.
     /// Marked loaded only once it is in hand.
     async fn whole_listing(&self) -> Result<Vec<ThreadSummary>, CoreError> {
@@ -1275,6 +1299,19 @@ mod tests {
         let rows = service.whole_listing().await.expect("whole");
         let projects: Vec<&str> = rows.iter().map(|row| row.project_path.as_deref().unwrap_or_default()).collect();
         assert_eq!(projects, [r"B:\my-project", r"B:\my-project\sub", r"\\NAS\share\my-project-2", r"C:\w"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn session_folders_include_archived_tasks_but_not_agents_or_schedules() {
+        let data = crate::session::testing::DataDir::default();
+        let golden = json!({ "sessions": [
+            { "record": { "id":"s_old", "title":"old", "updatedAt":3000, "cwd":"/old", "archivedAt":3100 } },
+            { "record": { "id":"sess_home_bot", "title":"bot", "updatedAt":4000, "cwd":"/bot" } },
+            { "record": { "id":"s_timer", "title":"timer", "updatedAt":5000, "cwd":"/timer", "sourceType":"schedule" } },
+        ] });
+        let service = service(&data, &golden).await;
+        assert_eq!(service.session_folders().await.unwrap(), [("/old".to_owned(), 3000)]);
+        assert!(!service.catalog_loaded());
     }
 
     /// A cursor that does not decode is an `EINVALIDCURSOR` failure; a text search or another

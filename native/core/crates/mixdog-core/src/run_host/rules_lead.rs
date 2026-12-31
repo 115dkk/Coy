@@ -3,20 +3,15 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use mixdog_core_prompt::prompt::source_files::PromptFiles;
-use mixdog_js::{JsRegex, js_trim, locale_compare_en_base};
+use mixdog_js::JsRegex;
 use serde_json::Value;
 
-use super::rules::{KEY_VALUE, QUOTE_EDGES, file_names, read_optional, split_lines, strip_frontmatter};
+use super::rules::{harness_meta_for, read_harness_meta_files, read_optional, read_switch_files, strip_frontmatter};
 use mixdog_core_config::config::PROFILE_EXPERIENCE_LEVELS;
 use mixdog_core_config::config::PROFILE_LANGUAGES;
 use mixdog_core_config::config::normalize_profile;
-use mixdog_core_config::config::output_style::style_slug;
+use mixdog_core_config::config::output_style::Catalog;
 use mixdog_core_domains::domains::instructions::decode_file;
-
-const DEFAULT_OUTPUT_STYLE_ID: &str = "simple";
-const OUTPUT_STYLE_ORDER: [&str; 4] = ["detailed", "simple", "minimal", "extreme-minimal"];
-
-const OUTPUT_STYLE_ANCHOR: &str = "Use this style for user-facing prose unless the user requests another format; it does not govern code or tool calls.";
 
 const EXPERIENCE_PROMPTS: [(&str, &str); 4] = [
     ("beginner", "Assume no development background; briefly explain only the terms and prerequisites needed to understand the answer."),
@@ -28,12 +23,7 @@ const EXPERIENCE_PROMPTS: [(&str, &str); 4] = [
     ),
 ];
 
-static STYLE_FRONTMATTER: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^---\r?\n([\s\S]*?)\r?\n---", ""));
 static LOCALE_SPLIT: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"[-_]", ""));
-static SEPARATORS: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"[_.-]+", "g"));
-static MD_SUFFIX: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"\.md$", "i"));
-static FLAG_TRUE: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^(?:true|1|yes|on)$", ""));
-static FLAG_FALSE: LazyLock<JsRegex> = LazyLock::new(|| JsRegex::new_static(r"^(?:false|0|no|off)$", ""));
 
 /// Where the Lead's prompt parts read from. `config` is the runtime's in-memory config (adopted at
 /// once; the disk copy trails it); without it `mixdog-config.json` in `data_dir` is read.
@@ -41,25 +31,8 @@ pub struct LeadPaths<'a> {
     pub plugin_root: &'a Path,
     pub data_dir: &'a Path,
     pub config: Option<&'a Value>,
+    pub route: Option<(&'a str, &'a str)>,
     pub files: &'a dyn PromptFiles,
-}
-
-#[derive(Clone, Debug)]
-struct StyleEntry {
-    id: String,
-    label: String,
-    aliases: Vec<String>,
-    keep_shared_format: bool,
-    raw: String,
-}
-
-/// `String(value ?? '')`.
-fn text_of(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => mixdog_js::value_to_string(other),
-    }
 }
 
 /// The in-memory config `readUnifiedConfig` takes; `None` reads `mixdog-config.json`.
@@ -94,110 +67,13 @@ fn agent_config(paths: &LeadPaths) -> Value {
     }
 }
 
-/// `outputStyleCompactKey`.
-fn compact_key(value: &str) -> String {
-    SEPARATORS.replace_all_with(&style_slug(value), |_| String::new())
-}
-
-fn title_case(id: &str) -> String {
-    let mut parts = Vec::new();
-    let mut from = 0;
-    for range in SEPARATORS.find_iter(id) {
-        parts.push(&id[from..range.start]);
-        from = range.end;
-    }
-    parts.push(&id[from..]);
-    let title = parts
-        .into_iter()
-        .filter(|p| !p.is_empty())
-        .map(|p| {
-            let mut chars = p.chars();
-            chars.next().map_or_else(String::new, |c| c.to_uppercase().collect::<String>() + chars.as_str())
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    if title.is_empty() { "Default".to_owned() } else { title }
-}
-
-/// `parseOutputStyleFrontmatter`: keys as written, the last of a repeated key wins.
-fn style_frontmatter(markdown: &str) -> Vec<(String, String)> {
-    let Some(block) = STYLE_FRONTMATTER.captures(markdown).and_then(|c| c.get(1).map(str::to_owned)) else { return Vec::new() };
-    let mut meta: Vec<(String, String)> = Vec::new();
-    for line in split_lines(&block) {
-        let Some(kv) = KEY_VALUE.captures(line) else { continue };
-        let key = kv.get(1).unwrap_or_default().to_owned();
-        let value = js_trim(&QUOTE_EDGES.replace_all_with(kv.get(2).unwrap_or_default(), |_| String::new())).to_owned();
-        meta.retain(|(k, _)| *k != key);
-        meta.push((key, value));
-    }
-    meta
-}
-
-fn style_flag(value: Option<&str>, fallback: bool) -> bool {
-    let raw = js_trim(value.unwrap_or_default()).to_lowercase();
-    if raw.is_empty() {
-        fallback
-    } else if FLAG_TRUE.is_match(&raw) {
-        true
-    } else if FLAG_FALSE.is_match(&raw) {
-        false
-    } else {
-        fallback
-    }
-}
-
-/// `outputStyleMetaFromMarkdown`: `None` for the shared partial and for an unusable id.
-fn style_meta(markdown: &str, file_name: &str) -> Option<StyleEntry> {
-    let meta = style_frontmatter(markdown);
-    let field = |key: &str| meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
-    let file_id = style_slug(&MD_SUFFIX.replace_all_with(file_name, |_| String::new()));
-    if file_id == "common" || style_flag(field("partial"), false) {
-        return None;
-    }
-    let named = style_slug(field("name").unwrap_or_default());
-    let id = if named.is_empty() { file_id } else { named };
-    if id.is_empty() {
-        return None;
-    }
-    let title = js_trim(field("title").filter(|t| !t.is_empty()).or(field("label")).unwrap_or_default()).to_owned();
-    Some(StyleEntry {
-        label: if title.is_empty() { title_case(&id) } else { title },
-        aliases: field("aliases").unwrap_or_default().split(',').map(style_slug).filter(|a| !a.is_empty()).collect(),
-        keep_shared_format: style_flag(field("keep-shared-format"), true),
-        raw: String::new(),
-        id,
-    })
-}
-
-/// `sortOutputStyles`: the catalog order, then unknown styles by label.
-fn sort_styles(mut styles: Vec<StyleEntry>) -> Vec<StyleEntry> {
-    let rank = |id: &str| OUTPUT_STYLE_ORDER.iter().position(|o| *o == id).map_or(999, |i| i as i32);
-    styles.sort_by(|a, b| rank(&a.id).cmp(&rank(&b.id)).then_with(|| locale_compare_en_base(&a.label, &b.label)));
-    styles
-}
-
-/// `matchOutputStyle`: an id, label or frontmatter alias, ignoring separators and case.
-fn match_style<'a>(value: &str, styles: &'a [StyleEntry]) -> Option<&'a StyleEntry> {
-    let id = style_slug(value);
-    let compact = compact_key(value);
-    if id.is_empty() && compact.is_empty() {
-        return None;
-    }
-    styles.iter().find(|s| {
-        s.id == id || compact_key(&s.id) == compact || compact_key(&s.label) == compact || s.aliases.iter().any(|a| *a == id || compact_key(a) == compact)
-    })
-}
-
 /// The style folders, shipped first.
 fn style_dirs(paths: &LeadPaths) -> [PathBuf; 2] {
     [paths.plugin_root.join("output-styles"), paths.data_dir.join("output-styles")]
 }
 
-/// The style files of `dir`, by name.
 fn style_names(files: &dyn PromptFiles, dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = file_names(files, dir).unwrap_or_default().into_iter().filter(|n| n.to_lowercase().ends_with(".md")).collect();
-    names.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-    names
+    files.entries(dir).unwrap_or_default().into_iter().filter(|e| e.kind.is_some_and(|kind| kind.file)).filter_map(|e| e.name.into_string().ok()).collect()
 }
 
 /// Reads, through `paths.files`, the files the Lead parts below ask for: the config file when none is given, the
@@ -208,8 +84,9 @@ pub fn read_lead_files(paths: &LeadPaths, include_output_style: bool) {
     }
     paths.files.read(&shipped_common(paths));
     if include_output_style {
+        read_switch_files(paths.files, paths.data_dir);
         for dir in style_dirs(paths) {
-            for name in style_names(paths.files, &dir) {
+            for name in style_names(paths.files, &dir).into_iter().filter(|name| name.to_lowercase().ends_with(".md")) {
                 paths.files.read(&dir.join(name));
             }
             paths.files.read(&dir.join("common.md"));
@@ -221,62 +98,24 @@ fn shipped_common(paths: &LeadPaths) -> PathBuf {
     paths.plugin_root.join("output-styles").join("common.md")
 }
 
-/// `listOutputStyleEntries`: the shipped styles, then the user's (a user file replaces the
-/// shipped one of the same id in its place).
-fn list_styles(paths: &LeadPaths) -> Vec<StyleEntry> {
-    let mut by_id: Vec<StyleEntry> = Vec::new();
-    for dir in style_dirs(paths) {
-        for name in style_names(paths.files, &dir) {
-            // A file the editor reports as unusable is passed over, and the built-in applies.
-            let Some(bytes) = paths.files.read(&dir.join(&name)) else { continue };
-            let Ok(text) = decode_file(&bytes) else { continue };
-            let raw = js_trim(&text).to_owned();
-            let Some(mut meta) = style_meta(&raw, &name) else { continue };
-            if strip_frontmatter(&raw).is_empty() {
-                continue;
-            }
-            meta.raw = raw;
-            match by_id.iter_mut().find(|s| s.id == meta.id) {
-                Some(existing) => *existing = meta,
-                None => by_id.push(meta),
-            }
-        }
-    }
-    sort_styles(by_id)
-}
-
-/// `readSharedFormatPartial`: a user copy overrides the built-in one.
-fn shared_format_partial(paths: &LeadPaths) -> String {
-    let user = strip_frontmatter(&read_optional(paths.files, &paths.data_dir.join("output-styles").join("common.md")));
-    if user.is_empty() { strip_frontmatter(&read_optional(paths.files, &shipped_common(paths))) } else { user }
-}
-
 struct Resolved {
-    label: String,
-    selected: String,
+    section: String,
     common: String,
 }
 
 fn resolve_output_style(paths: &LeadPaths) -> Option<Resolved> {
-    let configured = js_trim(&text_of(unified_config(paths).get("outputStyle"))).to_owned();
-    let configured = if configured.is_empty() { DEFAULT_OUTPUT_STYLE_ID.to_owned() } else { configured };
-    let styles = list_styles(paths);
-    let style = match_style(&configured, &styles).or_else(|| match_style(DEFAULT_OUTPUT_STYLE_ID, &styles)).or_else(|| styles.first())?;
-    let selected = strip_frontmatter(&style.raw);
-    if selected.is_empty() {
+    let meta = match paths.route {
+        Some((provider, model)) => harness_meta_for(paths.files, paths.data_dir, provider, model),
+        None => read_harness_meta_files(paths.files, paths.data_dir),
+    };
+    if meta.is_block_disabled("outputStyle", "chosen") {
         return None;
     }
-    let common = if style.keep_shared_format { shared_format_partial(paths) } else { String::new() };
-    Some(Resolved { label: style.label.clone(), selected, common })
-}
-
-fn load_output_style(paths: &LeadPaths) -> String {
-    let Some(Resolved { label, selected, common }) = resolve_output_style(paths) else { return String::new() };
-    [format!("# Output Style: {label}"), OUTPUT_STYLE_ANCHOR.to_owned(), common, selected]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
+    let dirs = style_dirs(paths);
+    let catalog = Catalog::read(dirs.each_ref().map(PathBuf::as_path), |dir| style_names(paths.files, dir), |path| decode_file(&paths.files.read(path)?).ok());
+    let style = catalog.chosen(unified_config(paths).get("outputStyle"))?;
+    let section = format!("# Output Style: {}\n\n{}", style.label(), style.body(&catalog));
+    Some(Resolved { section, common: style.common(&catalog).to_owned() })
 }
 
 fn language_prompt_of(id: &str) -> Option<&'static str> {
@@ -366,7 +205,7 @@ fn profile_of(paths: &LeadPaths) -> serde_json::Map<String, Value> {
     normalize_profile(agent_config(paths).get("profile"))
 }
 
-fn build_profile_preferences(paths: &LeadPaths) -> String {
+fn build_profile_preferences(paths: &LeadPaths, styled: bool) -> String {
     let profile = profile_of(paths);
     let mut lines = Vec::new();
     let title = profile.get("title").and_then(Value::as_str).unwrap_or_default();
@@ -376,20 +215,22 @@ fn build_profile_preferences(paths: &LeadPaths) -> String {
     let level = profile.get("experienceLevel").and_then(Value::as_str).unwrap_or_default();
     if let Some((id, label)) = PROFILE_EXPERIENCE_LEVELS.iter().find(|(id, _)| *id == level) {
         let prompt = EXPERIENCE_PROMPTS.iter().find(|(i, _)| i == id).map_or("", |(_, p)| *p);
-        lines.push(format!("- Development experience: {label}. {prompt} Output style controls information depth."));
+        let depth = if styled { " Output style controls information depth." } else { "" };
+        lines.push(format!("- Development experience: {label}. {prompt}{depth}"));
     }
     // No configured preference means no section: a bare heading would ship an empty block.
     if lines.is_empty() { String::new() } else { format!("# Profile Preferences\n\n{}", lines.join("\n")) }
 }
 
-fn build_language_section(paths: &LeadPaths, shared_format_active: bool, system_locale: &str) -> String {
+fn build_language_section(paths: &LeadPaths, styled: bool, shared_format_active: bool, system_locale: &str) -> String {
     let profile = profile_of(paths);
     let Some(language) = profile_language_prompt(profile.get("language").and_then(Value::as_str).unwrap_or("system"), system_locale) else {
         return String::new();
     };
+    let priority = if styled { " It overrides output style." } else { "" };
     let mut lines = vec![
         format!(
-            "- Write all user-facing text in {}, including short progress lines before tool calls or waits; this sets the language only, not how often to write. It overrides output style.",
+            "- Write all user-facing text in {}, including short progress lines before tool calls or waits; this sets the language only, not how often to write.{priority}",
             language.prompt
         ),
         "- Your thinking, instructions, tool results, runtime/system tags and earlier replies do not change this language. Code comments follow the file's existing language.".to_owned(),
@@ -408,14 +249,14 @@ fn build_language_section(paths: &LeadPaths, shared_format_active: bool, system_
 /// `buildLeadMetaContent`: the profile preferences, then the selected output style.
 pub fn build_lead_meta_content(paths: &LeadPaths, include_output_style: bool) -> String {
     let mut parts = Vec::new();
-    let preferences = build_profile_preferences(paths);
+    let style = if include_output_style { resolve_output_style(paths) } else { None };
+    let preferences = build_profile_preferences(paths, style.is_some());
     if !preferences.is_empty() {
         parts.push(preferences);
     }
     // The response-language section closes the session environment block instead.
-    let style = if include_output_style { load_output_style(paths) } else { String::new() };
-    if !style.is_empty() {
-        parts.push(style);
+    if let Some(style) = style {
+        parts.push(style.section);
     }
     parts.join("\n\n")
 }
@@ -425,8 +266,8 @@ pub fn build_lead_language_content(paths: &LeadPaths, include_output_style: bool
     let resolved = if include_output_style { resolve_output_style(paths) } else { None };
     // Only the shipped partial is known to keep literals verbatim; a user override may not.
     let shipped = strip_frontmatter(&read_optional(paths.files, &shipped_common(paths)));
-    let active = !shipped.is_empty() && resolved.is_some_and(|r| r.common == shipped);
-    build_language_section(paths, active, system_locale)
+    let active = !shipped.is_empty() && resolved.as_ref().is_some_and(|r| r.common == shipped);
+    build_language_section(paths, resolved.is_some(), active, system_locale)
 }
 
 /// `buildLeadLanguage`: the configured response language as `(id, name)`.
@@ -435,3 +276,6 @@ pub fn build_lead_language(paths: &LeadPaths, system_locale: &str) -> Option<(St
     let language = profile_language_prompt(profile.get("language").and_then(Value::as_str).unwrap_or("system"), system_locale)?;
     Some((language.id, language.prompt.to_owned()))
 }
+
+#[cfg(test)]
+mod tests;

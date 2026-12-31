@@ -30,7 +30,7 @@ use serde_json::Value;
 use super::prewarm::ComposeJob;
 use super::prewarm::PromptFacts;
 use super::prewarm::StartupProbes;
-use super::prewarm::compose;
+use super::prewarm::compose_with_reads;
 use super::prompt_session::PromptPaths;
 use super::prompt_session::SessionPrompt;
 use super::prompt_session::SessionPromptInput;
@@ -326,7 +326,9 @@ impl PromptRebuild for ComposedPrompt {
         let facts = self.facts.clone();
         super::prewarm::waited(self.io.interactive, &turn_cancel(), "prompt layers", move |lane| {
             let files = mixdog_core_prompt::prompt::source_files::FileReads::new(lane);
-            Arc::new(PromptLayers::read(&files, &facts.data_dir))
+            let mut layers = PromptLayers::read(&files, &facts.data_dir);
+            layers.snapshot = Some(Arc::new(files.snapshot()));
+            Arc::new(layers)
         })
         .await
     }
@@ -338,6 +340,7 @@ impl PromptRebuild for ComposedPrompt {
             request.unlisted = super::session_plugins::unlisted(&request.header);
             request.layers = Some(layers);
         }
+        let earlier = request.layers.as_ref().and_then(|layers| layers.snapshot.clone());
         let observed = self.observations(&request);
         let (owned, workflow_name) = self.prepare_owned(request).await?;
         let reads = {
@@ -355,12 +358,13 @@ impl PromptRebuild for ComposedPrompt {
             prompt
         });
         let job: ComposeJob<SessionPrompt> = ComposeJob { wants, reads, assemble };
-        let mut composed = compose(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job).await?;
+        let mut composed = compose_with_reads(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job, earlier).await?;
         composed.sections.workflow_name = workflow_name;
         Ok(composed)
     }
 
     async fn sections(&self, request: &RebuildRequest) -> Result<Option<OwnedSections>, String> {
+        let earlier = request.layers.as_ref().and_then(|layers| layers.snapshot.clone());
         let observed = self.observations(request);
         let mut request = request.clone();
         request.layers = None; // Sections do not include BP1.
@@ -372,7 +376,7 @@ impl PromptRebuild for ComposedPrompt {
         let wants = session_prompt_sections_wants(&owned.input());
         let assemble = Arc::new(move |paths: PromptPaths<'_>, sources: &RealSources<'_>| compose_session_prompt_sections(&owned.input(), &paths, sources));
         let job: ComposeJob<OwnedSections> = ComposeJob { wants, reads, assemble };
-        let mut sections = compose(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job).await?;
+        let mut sections = compose_with_reads(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job, earlier).await?;
         sections.workflow_name = workflow_name;
         Ok(Some(sections))
     }
@@ -442,6 +446,50 @@ pub(crate) mod tests {
         std::fs::remove_file(&path).unwrap();
         let gone = composer.rebuild(input).await.unwrap().blocks.base.unwrap();
         assert!(!gone.contains("Changed advice.") && !gone.contains("Replaced text.") && !gone.contains("The skill \"forms\""));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods, reason = "the fixture changes between the two phases of a composition")]
+    async fn model_switches_use_the_same_files_for_roles_layers_and_the_style_notice() {
+        use mixdog_core_prompt::prompt::notice::{snapshot_pending, stage_prompt_settings_notice};
+        let data = tempfile::tempdir().unwrap();
+        let composer = composer(data.path());
+        for dir in ["prompt-layers", "rules/lead", "rules/agent"] {
+            std::fs::create_dir_all(data.path().join(dir)).unwrap();
+        }
+        let write = |path: &str, body| std::fs::write(data.path().join(path), body).unwrap();
+        write("rules/lead/LEAD.md", "Lead marker.");
+        write("rules/agent/AGENT.md", "Agent marker.");
+        write("prompt-layers/general.md", "General marker.");
+        let switches = "---\nproviders: anthropic\nbase-off: [role/agent, role/lead, outputStyle/chosen, layer/general]\n---";
+        write("prompt-layers/some.md", switches);
+        let mut worker = request(worker_header(data.path(), Value::Null), None);
+        worker.layers = Some(composer.layers().await.unwrap());
+        let mut lead = worker.clone();
+        lead.header.shift_remove("owner");
+        write("prompt-layers/some.md", "Edited.");
+        let first = composer.rebuild(lead.clone()).await.unwrap();
+        assert!(!first.blocks.core.unwrap().contains("Lead marker."));
+        assert!(!first.blocks.base.unwrap().contains("General marker."));
+        assert!(!first.sections.meta.contains("# Output Style:"));
+        assert_eq!(composer.sections(&lead).await.unwrap().unwrap().meta, first.sections.meta);
+        assert!(!composer.rebuild(worker.clone()).await.unwrap().blocks.core.unwrap().contains("Agent marker."));
+        write("prompt-layers/some.md", switches);
+        for input in [&mut worker, &mut lead] {
+            input.layers = None;
+            input.provider = "openai".into();
+            input.model = "gpt-5".into();
+        }
+        let second = composer.rebuild(lead.clone()).await.unwrap();
+        assert!(second.blocks.core.unwrap().contains("Lead marker."));
+        assert!(second.blocks.base.unwrap().contains("General marker."));
+        assert!(composer.rebuild(worker).await.unwrap().blocks.core.unwrap().contains("Agent marker."));
+        let mut header = Header::new();
+        header.insert("promptSettings".into(), first.prompt_settings);
+        let sections = composer.sections(&lead).await.unwrap().unwrap();
+        assert_eq!(sections.meta, second.sections.meta);
+        stage_prompt_settings_notice(&mut header, &sections, 1);
+        assert!(snapshot_pending(&header).unwrap().1.contains("Output Style"));
     }
 
     pub(crate) struct NoSkills;

@@ -372,6 +372,7 @@ impl ConfigSeams for ConfigRunSeams {
     fn response_language(&self) -> Option<(String, String)> {
         let whole = Value::Object((*self.config.full()).clone());
         let paths = LeadPaths {
+            route: None,
             plugin_root: &self.plugin_root,
             data_dir: &self.data_dir,
             config: Some(&whole),

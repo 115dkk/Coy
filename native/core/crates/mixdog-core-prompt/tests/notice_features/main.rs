@@ -147,6 +147,19 @@ fn a_new_output_style_is_named_and_a_removed_one_is_withdrawn() {
 }
 
 #[test]
+fn an_edited_output_style_includes_its_headings_and_waits_at_the_byte_limit() {
+    let style = |body: &str| OwnedSections { meta: format!("# Output Style: Own text\n\n{body}"), ..base() };
+    for len in [1535, 1536] {
+        let mut session = session_presenting(&style("# Notes\nBefore."));
+        let body = format!("# Notes\n{}", "x".repeat(len - 8));
+        stage(&mut session, &style(&body));
+        let (_, content) = snapshot_pending(&session).unwrap();
+        assert_eq!(content.contains(&body), len < 1536);
+        assert_eq!(content.contains("It applies from the next prompt rebuild."), len == 1536);
+    }
+}
+
+#[test]
 fn a_changed_instruction_file_is_diffed_line_by_line_and_a_dropped_one_is_withdrawn() {
     let files = |a: &str| format!("# Instruction Files\n\n## /w/a.md\n\n{a}\n\n## /w/b.md\n\nkeep");
     let was = OwnedSections { instruction_files: files("one\ntwo"), ..base() };

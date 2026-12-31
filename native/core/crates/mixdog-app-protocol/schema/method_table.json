@@ -4085,6 +4085,50 @@
       }
     },
     {
+      "class": "C1",
+      "method": "instructions/getOutputStyle",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsGetOutputStyleParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "instructions/saveOutputStyle",
+      "mutation": {
+        "domain": "instructions",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "instructions",
+        "field": "threadId",
+        "kind": "threadOrDomain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "InstructionsSaveOutputStyleParams",
+      "result": "JsonValue",
+      "scope": {
+        "field": "threadId",
+        "kind": "threadOrNone"
+      }
+    },
+    {
       "class": "C2",
       "method": "instructions/resetInstructionFile",
       "mutation": {
@@ -9888,6 +9932,46 @@
         "relay"
       ],
       "params": "ProjectFsBrowseDirsParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "projectFs/places",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ProjectFsPlacesParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C1",
+      "method": "projectFs/look",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ProjectFsLookParams",
       "result": "JsonValue",
       "scope": {
         "kind": "none"

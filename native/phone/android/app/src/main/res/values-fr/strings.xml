@@ -190,7 +190,7 @@
     <string name="core_7_days">7 jours</string>
     <string name="core_90_days">90 jours</string>
     <string name="core_a_change_between_powershell_and_bash_applies_to_new">Le passage de PowerShell à Bash, ou l’inverse, s’applique aux nouvelles sessions.</string>
-    <string name="core_a_change_counts_from_your_next_message_in_open">Les modifications s’appliquent dès votre prochain message, même dans les conversations en cours. Seul le style de sortie n’y change qu’après compactage.</string>
+    <string name="core_a_change_counts_from_your_next_message_in_open">Les modifications s’appliquent dès votre prochain message, même dans les conversations en cours.</string>
     <string name="core_a_conversation_gets_one_of_these_only_while_it">L’instruction ne s’applique que si l’outil est disponible dans la conversation.</string>
     <string name="core_a_event_hook_blocked_the_stop_of_an_unattended">Un hook %1$s a bloqué l’arrêt d’une session autonome et a été ignoré.</string>
     <string name="core_a_event_hook_blocked_the_stop_without_a_reason">Un hook %1$s a bloqué l’arrêt sans raison et a été ignoré.</string>
@@ -263,6 +263,7 @@
     <string name="core_always_block">Toujours bloquer</string>
     <string name="core_an_agent_wrote_it">un agent l’a écrit</string>
     <string name="core_an_attached_image_exceeds_the_provider_limit">Une image jointe dépasse la limite du fournisseur.</string>
+    <string name="core_an_open_conversation_takes_a_change_once_it_is">Dans les conversations en cours, les modifications s’appliquent après compactage.</string>
     <string name="core_another_claude_model_that_anthropic_picks_goes_on_with">Un autre modèle Claude choisi par Anthropic prend le relais. Avec les autres fournisseurs, la réponse s’arrête là.</string>
     <string name="core_another_cleanup_is_running">Un autre nettoyage est en cours.</string>
     <string name="core_another_program">Autre programme</string>
@@ -303,6 +304,7 @@
     <string name="core_can_t_undo_to_this_message">Impossible d’annuler jusqu’à ce message</string>
     <string name="core_cancelled">annulé</string>
     <string name="core_cannot_be_reverted">Ne peut pas être rétabli</string>
+    <string name="core_change_base_instructions">Modifier les instructions de base</string>
     <plurals name="core_change_count_files">
         <item quantity="one">Modifier %1$d fichier</item>
         <item quantity="many">Modifier %1$d fichiers</item>
@@ -325,6 +327,7 @@
     <string name="core_check_your_billing_with_the_provider_then_try_again">Vérifiez votre facturation auprès du fournisseur, puis réessayez.</string>
     <string name="core_check_your_sign_in_or_api_key_then_try">Vérifiez votre connexion ou votre clé API, puis réessayez.</string>
     <string name="core_checking_the_result">Vérification du résultat</string>
+    <string name="core_choose_a_model_family_or_a_model">Choisissez une famille de modèles ou un modèle.</string>
     <string name="core_choose_a_model_without_one_every_check_fails">Choisissez un modèle. Sans modèle, toutes les vérifications échoueront.</string>
     <string name="core_choose_another_model_or_check_the_model_and_endpoint">Choisissez un autre modèle ou vérifiez le modèle et le point de terminaison dans Fournisseurs.</string>
     <string name="core_chosen_automatically">Choix automatique</string>
@@ -408,6 +411,7 @@
         <item quantity="many">%1$d candidats</item>
         <item quantity="other">%1$d candidats</item>
     </plurals>
+    <string name="core_count_changed">Modifications : %1$d</string>
     <plurals name="core_count_definitions">
         <item quantity="one">%1$d définition</item>
         <item quantity="many">%1$d définitions</item>
@@ -641,6 +645,7 @@
     <string name="core_how_it_words_a_denial">Formulation d\'un refus</string>
     <string name="core_how_large_a_change_may_be_and_what_it">Définit l’ampleur permise d’une modification et ce qui doit rester intact.</string>
     <string name="core_how_likely_it_may_be_that_a_rule_applies">Probabilité tolérée qu\'une règle s\'applique. Au-delà, l\'appel est transmis au second juge.</string>
+    <string name="core_how_long_answers_are_and_what_form_they_have">Longueur et forme des réponses.</string>
     <string name="core_how_text_in_a_file_is_replaced_and_when">Définit comment le texte d’un fichier est remplacé et quand un commentaire est utile.</string>
     <string name="core_how_the_model_finds_its_way_in_the_files">Définit comment le modèle se repère dans les fichiers et quand il en a assez lu.</string>
     <string name="core_how_the_model_is_introduced">Présentation du modèle</string>
@@ -684,6 +689,7 @@
     <string name="core_just_used">Utilisé à l’instant</string>
     <string name="core_keep_the_cache_during_breaks">Garder le cache pendant les pauses</string>
     <string name="core_kept_by_the_app">Conservé par l’app</string>
+    <string name="core_kind">Type</string>
     <string name="core_leave_everything">Tout laisser</string>
     <string name="core_let_through_up_to">Laisser passer jusqu\'à</string>
     <string name="core_letters_a_to_z_digits_dots_hyphens_and_underscores">Utilisez uniquement des lettres de a à z, des chiffres, des points, des traits d’union et des tirets bas. Une fois enregistré, le nom ne peut plus être modifié.</string>
@@ -1264,8 +1270,19 @@
     <string name="first_connected">Première connexion</string>
     <string name="folder">Dossier</string>
     <string name="folder_choice">Dossier de travail</string>
+    <string name="folder_choose">Choisir ce dossier</string>
+    <string name="folder_denied">Coy n’est pas autorisé à ouvrir ce dossier</string>
+    <string name="folder_empty">Aucun sous-dossier</string>
+    <string name="folder_failed">Impossible de charger le dossier</string>
+    <string name="folder_gone">Dossier introuvable</string>
+    <string name="folder_many">Les dossiers sont nombreux. Les %1$d premiers sont affichés.</string>
+    <string name="folder_other">Choisir un autre dossier</string>
+    <string name="folder_places">Lecteurs et dossiers</string>
+    <string name="folder_repository">Dépôt Git</string>
+    <string name="folder_up">Dossier parent</string>
     <string name="folders_failed">Impossible de charger les projets</string>
     <string name="folders_none">Aucun projet sur cet ordinateur pour le moment</string>
+    <string name="folders_old">La version installée ne permet pas d’afficher ses dossiers sur le téléphone.</string>
     <string name="from_to">%1$s à %2$s</string>
     <string name="go_on">Continuer</string>
     <string name="go_on_again">Réessayer</string>
@@ -1554,6 +1571,12 @@
     <string name="photo_unreadable">Les photos illisibles ne sont pas envoyées</string>
     <string name="photos">Photos</string>
     <string name="pick_several">Vous pouvez choisir plusieurs réponses</string>
+    <string name="place_desktop">Bureau</string>
+    <string name="place_documents">Documents</string>
+    <string name="place_downloads">Téléchargements</string>
+    <string name="place_home">Dossier personnel</string>
+    <string name="places_drives">Lecteurs</string>
+    <string name="places_folders">Dossiers</string>
     <string name="plan_balance">Solde</string>
     <string name="plan_credits">Crédits</string>
     <string name="plan_left">%1$s restantes</string>
@@ -1692,7 +1715,7 @@
     <string name="start">Démarrer</string>
     <string name="start_about">Ce contenu est envoyé avec la conversation à chaque requête.</string>
     <string name="start_again">Relancer</string>
-    <string name="start_base">Instructions de base</string>
+    <string name="start_base">Instructions globales</string>
     <string name="start_context">Contexte initial estimé</string>
     <string name="start_files">Fichiers d’instructions</string>
     <string name="start_mcp">Serveurs MCP</string>

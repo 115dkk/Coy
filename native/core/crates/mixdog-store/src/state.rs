@@ -105,6 +105,12 @@ pub struct StateTx<'a> {
 }
 
 impl StateTx<'_> {
+    /// Including removed projects, as of this write.
+    pub fn project_paths(&self) -> Result<Vec<String>, DbError> {
+        let mut stmt = self.tx.prepare_cached("SELECT path FROM projects")?;
+        Ok(stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)
+    }
+
     pub fn put_project(&self, row: &ProjectRow) -> Result<(), DbError> {
         self.tx
             .prepare_cached(

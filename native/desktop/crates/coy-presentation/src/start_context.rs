@@ -40,7 +40,7 @@ impl Kind {
     /// Its key in the catalogs.
     pub fn name(self) -> &'static str {
         match self {
-            Kind::Base => "Base instructions",
+            Kind::Base => crate::settings::words::GLOBAL_INSTRUCTIONS,
             Kind::Model => crate::settings::words::MODEL_INSTRUCTIONS,
             Kind::Files => "Instruction files",
             Kind::Project => "Project instructions",

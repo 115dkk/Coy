@@ -36,6 +36,9 @@ const USAGE: &str = "usage: coy-soft-phone [--core <daemon.json> | --host <id>] 
   setting <page>          the computer's settings; an empty page name opens the list
   set <page> <setting> <json>   one change, for example {\"On\":true}
   models                  the picker and the model for new tasks
+  places                  where the host lets one begin to look for a folder: the kind, the path and the name of each
+  look [<folder>]         the folder's path and its parent's (\"-\" for none), then the folders in it; none: the person's own
+  choose <folder>         makes it a project, which a phone may search
   starting <folder>       the tokens that a task there would begin with (\"-\" for no folder)
   set-model <session> --model <provider>/<id> [--effort <effort>]
   list                    the sessions, the most recent first
@@ -76,6 +79,9 @@ enum Command {
     New(NewTask),
     Settings(String, Option<(String, coy_phone_core::SettingChange)>),
     Models,
+    Places,
+    Look(Option<String>),
+    Choose(String),
     /// What a task in this folder would begin with.
     Starting(Option<String>),
     SetModel(String, coy_phone_core::ModelChoice),
@@ -185,6 +191,10 @@ fn parse(mut args: Vec<String>) -> Option<Options> {
                 text: text.into(),
                 ultracode,
             }),
+            ["places"] => Command::Places,
+            ["look"] => Command::Look(None),
+            ["look", folder] => Command::Look(Some(folder.into())),
+            ["choose", folder] => Command::Choose(folder.into()),
             ["ultracode", session, on] => Command::Switch(session.into(), switch(on)?),
             ["runs", session] => Command::Runs(session.into()),
             ["stop-run", session, run] => Command::StopRun(session.into(), run.into()),
@@ -299,7 +309,16 @@ struct Screen {
     asking: Vec<Request>,
 }
 
+fn told(why: coy_phone_core::FolderFailure) -> PhoneError {
+    PhoneError::Refused { code: None, message: format!("{why:?}") }
+}
+
 impl Screen {
+    /// The calls for folders do not wait for a connection as others do. The app asks again once there is one.
+    async fn known(&self) -> Result<(), PhoneError> {
+        self.phone.projects().await.map(drop)
+    }
+
     async fn run(&mut self, command: Command) -> Result<(), PhoneError> {
         match command {
             Command::Settings(id, change) => {
@@ -321,6 +340,27 @@ impl Screen {
                         println!("{}\t{}\t{}", setting.id, setting.title.text, serde_json::json!(setting));
                     }
                 }
+                Ok(())
+            }
+            Command::Places => {
+                self.known().await?;
+                for place in self.phone.folder_places().await.map_err(told)? {
+                    println!("{}\t{}\t{}", format!("{:?}", place.kind).to_lowercase(), place.path, place.name);
+                }
+                Ok(())
+            }
+            Command::Look(folder) => {
+                self.known().await?;
+                let shown = self.phone.look_into(folder.as_deref()).await.map_err(told)?;
+                println!("{}\t{}", shown.path, shown.parent.as_deref().unwrap_or("-"));
+                for folder in shown.folders {
+                    println!("{}\t{}\t{}", folder.name, folder.path, if folder.is_repository { "git" } else { "" });
+                }
+                Ok(())
+            }
+            Command::Choose(folder) => {
+                self.known().await?;
+                println!("{}", self.phone.choose_folder(&folder).await.map_err(told)?.path);
                 Ok(())
             }
             Command::Models => {

@@ -336,7 +336,8 @@ async function holdWithTheApp({ core, phone, folder, root, model }) {
 async function lab(options) {
   const evidence = resolve(options.evidence);
   mkdirSync(evidence, { recursive: true });
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
+  // Windows names the folder of a runner by its short name, `RUNNER~1`, and the core tells of folders by their long ones.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
   const model = await playModel();
   const screen = await pcScreen(evidence).open();
   const phone = phoneOf(options, evidence, root);
@@ -363,9 +364,10 @@ async function lab(options) {
     });
     await core.call('config/completeOnboarding', { payload: {} });
     await core.call('route/set', { route: { provider, model: MODEL, keepMainModel: false } });
-    const folder = join(root, 'project');
-    mkdirSync(folder);
-    await core.call('project/create', { path: folder });
+    // Nobody tells the core of it: the phone finds it, and what a person works in is a project from then on.
+    const folder = join(root, 'home', 'project');
+    mkdirSync(folder, { recursive: true });
+    const projects = async () => (await core.call('project/list', {})).projects.map((project) => project.path);
     const reach = () => core.call('reach/read', {});
 
     say('1. pairing');
@@ -411,7 +413,13 @@ async function lab(options) {
       say(`   the person has allowed ${installed.program}`);
     }
 
-    say('2. a task from the phone');
+    say('2. a task from the phone, in a folder that it finds by itself');
+    assert.deepEqual(await projects(), []);
+    say(`   ${await phone.finds(folder)}`);
+    assert.deepEqual(
+      (await projects()).map((path) => realpathSync(path)),
+      [realpathSync(folder)]
+    );
     await phone.start(folder, COUNT, FIRST_HALF);
     await phone.meanwhile(() => model.go());
     await phone.answered(FIRST_HALF + SECOND_HALF);

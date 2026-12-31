@@ -14,7 +14,10 @@ use serde_json::json;
 
 use super::Config;
 use super::on_lane;
+
+mod instructions;
 use crate::tool_modules::ToolModulesError;
+pub use instructions::{ANCHOR, Catalog, Kind};
 
 const DEFAULT_STYLE: &str = "simple";
 const SHARED_FORMAT_PARTIAL: &str = "common";
@@ -28,6 +31,7 @@ struct Style {
     description: String,
     aliases: Vec<String>,
     source: &'static str,
+    shared: bool,
 }
 
 impl Style {
@@ -75,16 +79,7 @@ impl OutputStyles {
         let id = selected.id.clone();
         self.config
             .update(move |doc| {
-                // Defaults live in code: the default style is an absent key.
-                if id == DEFAULT_STYLE {
-                    doc.shift_remove("outputStyle");
-                } else {
-                    doc.insert("outputStyle".into(), Value::String(id));
-                }
-                // The retired `agent.outputStyle` copy goes.
-                if let Some(Value::Object(agent)) = doc.get_mut("agent") {
-                    agent.shift_remove("outputStyle");
-                }
+                choose(doc, id);
                 Ok(())
             })
             .await
@@ -97,18 +92,32 @@ impl OutputStyles {
     }
 
     fn configured(&self) -> String {
-        let stored = self.config.get("outputStyle");
-        let text = match stored {
-            None | Some(Value::Null) => String::new(),
-            Some(value) => js_trim(&mixdog_js::value_to_string(&value)).to_owned(),
-        };
-        if text.is_empty() { DEFAULT_STYLE.to_owned() } else { text }
+        configured(self.config.get("outputStyle").as_ref())
     }
 
     async fn catalog(&self) -> Result<Vec<Style>, ToolModulesError> {
         let dirs = [(self.shipped.clone(), "builtin"), (self.data_dir.clone(), "user")];
         let lane = self.config.lanes.read;
         on_lane(lane, move |lane| read_catalog(lane, &dirs)).await.map_err(ToolModulesError::Config)
+    }
+}
+
+fn configured(stored: Option<&Value>) -> String {
+    let text = match stored {
+        None | Some(Value::Null) => String::new(),
+        Some(value) => js_trim(&mixdog_js::value_to_string(value)).to_owned(),
+    };
+    if text.is_empty() { DEFAULT_STYLE.to_owned() } else { text }
+}
+
+fn choose(doc: &mut Map<String, Value>, id: String) {
+    if id == DEFAULT_STYLE {
+        doc.shift_remove("outputStyle");
+    } else {
+        doc.insert("outputStyle".into(), Value::String(id));
+    }
+    if let Some(Value::Object(agent)) = doc.get_mut("agent") {
+        agent.shift_remove("outputStyle");
     }
 }
 
@@ -119,6 +128,7 @@ fn status_of(configured: &str, styles: &[Style]) -> Value {
         description: String::new(),
         aliases: Vec::new(),
         source: "builtin",
+        shared: true,
     });
     json!({
         "configured": configured,
@@ -202,6 +212,7 @@ fn style_of(markdown: &str, file_name: &str, source: &'static str) -> Option<Sty
     Some(Style {
         label: label.unwrap_or_else(|| title_case(&id)),
         description: text(&meta, "description"),
+        shared: !matches!(text(&meta, "keep-shared-format").to_lowercase().as_str(), "false" | "0" | "no" | "off"),
         aliases: text(&meta, "aliases").split(',').map(style_slug).filter(|a| !a.is_empty()).collect(),
         id,
         source,
@@ -227,18 +238,30 @@ fn compact(value: &str) -> String {
 
 /// `sortOutputStyles`.
 fn sort(mut styles: Vec<Style>) -> Vec<Style> {
-    let rank = |style: &Style| ORDER.iter().position(|id| *id == style.id).map_or(999, |at| at as i32);
-    styles.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| mixdog_js::locale_compare_en_base(&a.label, &b.label)));
+    sort_by_meta(&mut styles, |style| style);
     styles
+}
+
+fn sort_by_meta<T>(styles: &mut [T], meta: impl Fn(&T) -> &Style) {
+    let rank = |style: &Style| ORDER.iter().position(|id| *id == style.id).map_or(999, |at| at as i32);
+    styles.sort_by(|a, b| {
+        let (a, b) = (meta(a), meta(b));
+        rank(a).cmp(&rank(b)).then_with(|| mixdog_js::locale_compare_en_base(&a.label, &b.label))
+    });
 }
 
 /// `matchOutputStyle`: an id, label or alias, ignoring separators and case.
 fn find<'a>(value: &str, styles: &'a [Style]) -> Option<&'a Style> {
+    matching(value, styles, |style| style)
+}
+
+fn matching<'a, T>(value: &str, styles: &'a [T], meta: impl Fn(&T) -> &Style) -> Option<&'a T> {
     let (id, key) = (style_slug(value), compact(value));
     if id.is_empty() && key.is_empty() {
         return None;
     }
-    styles.iter().find(|style| {
+    styles.iter().find(|item| {
+        let style = meta(item);
         style.id == id || compact(&style.id) == key || compact(&style.label) == key || style.aliases.iter().any(|alias| *alias == id || compact(alias) == key)
     })
 }

@@ -41,6 +41,7 @@ import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.telling.Looking
 import dev.dkk115.coy.ui.changes.ChangesRoute
 import dev.dkk115.coy.ui.files.FilesRoute
+import dev.dkk115.coy.ui.folders.FoldersRoute
 import dev.dkk115.coy.ui.hooks.HooksRoute
 import dev.dkk115.coy.ui.pairing.PairingRoute
 import dev.dkk115.coy.ui.parts.CoyMark
@@ -231,6 +232,10 @@ private fun Way(app: CoyApp, places: Places, wide: Boolean, next: NextTask, modi
 
                     is Place.Files -> {
                         FilesRoute(app, places, place.computer, back = !wide || places.stack.indexOf(place) > 1)
+                    }
+
+                    is Place.Folders -> {
+                        FoldersRoute(app, places, place, next)
                     }
 
                     Place.Receiving -> {

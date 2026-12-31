@@ -624,6 +624,15 @@
      ]
     }
    },
+   "instructions/saveOutputStyle": {
+    "/input": {
+     "source": "native/core/crates/mixdog-core-domains/src/domains/instructions/output_style.rs save_output_style",
+     "fields": [
+      "/body",
+      "/expectedRevision"
+     ]
+    }
+   },
    "instructions/resetInstructionFile": {
     "/expectedRevision": {
      "source": "native/core/crates/mixdog-core-domains/src/domains/instructions.rs reset",
@@ -2683,6 +2692,7 @@
     "request agent/setLeadCreated /description",
     "request instructions/saveInstructionFile /input/body",
     "request instructions/saveModelRule /input/body",
+    "request instructions/saveOutputStyle /input/body",
     "request instructions/saveProjectInstruction /input/body",
     "request instructions/savePromptLayer /input/body",
     "request instructions/saveSystemRule /input/body",
@@ -3545,6 +3555,8 @@
     "request instructions/saveHarnessMeta /input/disabledTools/*",
     "request instructions/saveModelRule /input/model/*",
     "request instructions/saveModelRule /input/provider/*",
+    "request instructions/savePromptLayer /input/baseOff/*",
+    "request instructions/savePromptLayer /input/baseOn/*",
     "request instructions/savePromptLayer /input/families/*",
     "request instructions/savePromptLayer /input/models/*",
     "request instructions/savePromptLayer /input/plugins/*",
@@ -3821,6 +3833,7 @@
     "request projectFs/localPage/assetType /dataRoot",
     "request projectFs/localPage/assetType /file",
     "request projectFs/localPage/assetType /root",
+    "request projectFs/look /path",
     "request projectFs/move /rel",
     "request projectFs/move /root",
     "request projectFs/move /targetDirRel",
@@ -4700,6 +4713,7 @@
     "request instructions/deleteSystemRule /opId",
     "request instructions/deleteSystemRule /threadId",
     "request instructions/getHarnessMeta /threadId",
+    "request instructions/getOutputStyle /threadId",
     "request instructions/getInstructionFile /id",
     "request instructions/getInstructionFile /threadId",
     "request instructions/listHarnessTools /threadId",
@@ -4726,6 +4740,9 @@
     "request instructions/saveModelRule /input/id",
     "request instructions/saveModelRule /opId",
     "request instructions/saveModelRule /threadId",
+    "request instructions/saveOutputStyle /input/expectedRevision",
+    "request instructions/saveOutputStyle /opId",
+    "request instructions/saveOutputStyle /threadId",
     "request instructions/saveProjectInstruction /input/expectedRevision",
     "request instructions/saveProjectInstruction /input/id",
     "request instructions/saveProjectInstruction /opId",

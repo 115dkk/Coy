@@ -11,6 +11,7 @@ mod editorconfig;
 pub mod error;
 pub mod feedpub;
 pub mod fitted;
+mod folders;
 pub mod fsops;
 pub mod glob;
 pub mod grants;

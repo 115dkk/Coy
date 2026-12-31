@@ -689,8 +689,20 @@ pub(crate) fn route_rules_change(
     if is_first_route(previous) {
         return HeaderChange::default();
     }
-    let blocks = SystemBlocks::from_header(header);
+    // Never mistake the other untiered message for BP1, even when the last shared rule was switched off.
+    let mut blocks = SystemBlocks { base: header.get("promptBase").and_then(Value::as_str).map(str::to_owned), ..Default::default() };
+    let before = blocks.clone();
+    if blocks.base.is_none() {
+        let composed = header.get("promptIdentity").and_then(|id| id.get("skipAgentRules")) == Some(&Value::Bool(false));
+        let tool_free =
+            mixdog_store::agent_mode::is_agent_owner(header) && header.get("schemaAllowedTools").and_then(Value::as_array).is_some_and(Vec::is_empty);
+        if !composed || tool_free {
+            return HeaderChange::default();
+        }
+        blocks.base = Some(String::new());
+    }
     let mut session = Value::Object(header.clone());
+    session["promptBase"] = serde_json::json!(blocks.base);
     session["messages"] = Value::Array(blocks.node_messages());
     let (model, provider) = (clean(previous.get("model")), clean(previous.get("provider")));
     let provider = Some(provider.as_str()).filter(|provider| !provider.is_empty());
@@ -699,8 +711,8 @@ pub(crate) fn route_rules_change(
     }
     let Some(Value::Array(messages)) = session.get("messages") else { return HeaderChange::default() };
     let Ok(mut rebuilt) = SystemBlocks::from_node_messages(messages) else { return HeaderChange::default() };
-    rebuilt.combined = blocks.combined;
-    rebuilt.change_from(&blocks)
+    rebuilt.base = rebuilt.base.filter(|base| !base.is_empty());
+    rebuilt.change_from(&before)
 }
 
 /// `SessionDeps.resumed_tools`: `_refreshResumedTools(session, sessionId, toolSpecForMode(getMode()))`
@@ -775,6 +787,58 @@ mod tests {
         assert!(base.contains("Next route.") && base.contains("Next layer."), "{base}");
         root.close().unwrap(); // Only the snapshot is left when the synchronous change runs.
         assert_eq!(lookup.rules_change(&header, &previous, &facts), live);
+    }
+
+    #[tokio::test]
+    async fn switching_models_replaces_the_previous_models_base_even_after_a_switch_edit() {
+        use crate::run_host::prompt_rebuild::tests::NoSkills;
+        let root = tempfile::tempdir().unwrap();
+        let (facts, _, mut header, previous) = rule_switch(root.path()).await;
+        let file = facts.data_dir.join("prompt-layers/next.md");
+        std::fs::write(&file, "---\nfamilies: claude\nbase-off: shared/base\n---\nNext layer.").unwrap();
+        let switch = async |mut header: Header, previous: Route| {
+            let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
+            let mut lookup = SurfaceLookup { rule_files, ..Default::default() };
+            lookup.resolve_layers(&header, &facts, &NoSkills).await;
+            let change = lookup.rules_change(&header, &previous, &facts);
+            header = with_change(header, change);
+            header
+        };
+        let claude = switch(header.clone(), previous.clone()).await;
+        assert_eq!(claude["promptBase"], "Next route.\n\n---\n\nNext layer.");
+        let mut gpt = claude.clone();
+        gpt.extend(previous.clone());
+        let back = switch(gpt.clone(), claude.clone()).await;
+        assert_eq!(back["promptBase"], "Shared rules.");
+        header.insert("promptBase".into(), back["promptBase"].clone());
+        assert_eq!(switch(header, previous).await, claude);
+        std::fs::write(file, "---\nfamilies: claude\nbase-on: shared/base\n---\nEdited layer.").unwrap();
+        assert_eq!(switch(gpt.clone(), claude.clone()).await, gpt, "a legacy header cannot identify the edited block");
+        gpt.insert("promptIdentity".into(), json!({}));
+        gpt.insert("promptStable".into(), json!("Other text."));
+        let replaced = switch(gpt, claude).await;
+        assert_eq!(replaced["promptBase"], "Shared rules.");
+        assert_eq!(replaced["promptStable"], "Other text.");
+    }
+
+    #[tokio::test]
+    async fn a_switch_can_restore_the_only_base_text_without_taking_the_stable_block() {
+        let root = tempfile::tempdir().unwrap();
+        let (facts, _, mut header, previous) = rule_switch(root.path()).await;
+        std::fs::write(facts.data_dir.join("prompt-layers/next.md"), "---\nfamilies: claude\nbase-off: shared/base\n---").unwrap();
+        std::fs::remove_file(facts.plugin_root.join("rules").join("routes/next.md")).unwrap();
+        let rule_files = read_route_rules(mixdog_rt::testing::tokens().interactive_io, facts.clone()).await;
+        let lookup = SurfaceLookup { rule_files, ..Default::default() };
+        header.insert("promptIdentity".into(), json!({"skipAgentRules":false}));
+        header.insert("promptStable".into(), json!("Skills."));
+        let change = lookup.rules_change(&header, &previous, &facts);
+        let mut off = with_change(header.clone(), change);
+        assert!(!off.contains_key("promptBase"));
+        off.extend(previous);
+        let change = lookup.rules_change(&off, &header, &facts);
+        let back = with_change(off, change);
+        assert_eq!(back["promptBase"], "Shared rules.");
+        assert_eq!(back["promptStable"], "Skills.");
     }
 
     #[tokio::test]

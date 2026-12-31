@@ -51,7 +51,9 @@ pub fn quiet(source: &Path, record: &Path) -> Result<ownership::ReadOnlyLock> {
             let time = &doc["core"]["processStartTime"];
             let start = time.as_str().map(str::to_owned).or_else(|| time.as_u64().map(|n| n.to_string())).context("missing process start time")?;
             ensure!(start.parse::<u64>().is_ok(), "bad process start time");
-            Ok(discovery::names_running_core(pid, &start)?)
+            // Without the port, only the process and its start time tell whether it still runs.
+            let port = doc["core"]["control"]["port"].as_u64().and_then(|port| u16::try_from(port).ok()).unwrap_or(0);
+            Ok(discovery::running_core(pid, &start, port)?.is_some())
         })()
         .map_err(|e| refuse("discovery", format!("Start and quit Mixdog to refresh its discovery record: {e}")))?;
         if live {

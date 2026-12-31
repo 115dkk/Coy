@@ -151,6 +151,7 @@ pub const ACTION_NAMESPACES: &[(&str, &[&str])] = &[
             "listInstructionFiles",
             "getInstructionFile",
             "saveInstructionFile",
+            "saveOutputStyle",
             "resetInstructionFile",
             "setInstructionFiles",
             "getHarnessMeta",

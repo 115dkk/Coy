@@ -116,6 +116,16 @@ pub fn prompt_layer_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("prompt-layers")
 }
 
+/// Only text can be switched. A layer key is consulted only for a general layer.
+pub fn switchable(key: &str) -> bool {
+    match key.split_once('/') {
+        Some(("shared" | "layer", id)) => {
+            !id.trim().is_empty() && !id.contains(['/', '\\']) && !id.chars().any(char::is_control) && !id.contains(['\u{2028}', '\u{2029}'])
+        }
+        _ => matches!(key, "role/lead" | "role/agent" | "outputStyle/chosen"),
+    }
+}
+
 /// A layer's keys. Among selectors, an absent key is unrestricted, a present empty list matches nothing.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LayerKeys {
@@ -125,11 +135,13 @@ pub struct LayerKeys {
     pub providers: Option<Vec<String>>,
     pub skill: Option<String>,
     pub plugins: Option<Vec<String>>,
+    pub base_on: Vec<String>,
+    pub base_off: Vec<String>,
 }
 
 impl Default for LayerKeys {
     fn default() -> Self {
-        Self { enabled: true, families: None, models: None, providers: None, skill: None, plugins: None }
+        Self { enabled: true, families: None, models: None, providers: None, skill: None, plugins: None, base_on: vec![], base_off: vec![] }
     }
 }
 
@@ -142,9 +154,10 @@ fn header(markdown: &str) -> &str {
 
 /// Read inline or block lists and keep the other lines, including comments inside a list.
 /// A repeated key replaces its earlier value.
-fn layer_lists(markdown: &str, mut keep: impl FnMut(&str)) -> LayerKeys {
+fn layer_lists(markdown: &str, switches_only: bool, mut keep: impl FnMut(&str)) -> LayerKeys {
     let mut keys = LayerKeys::default();
     let mut block = None;
+    let (mut base_on, mut base_off) = (None, None);
     for raw in header(markdown).split_inclusive('\n') {
         let line = raw.strip_suffix('\n').unwrap_or(raw);
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -152,11 +165,17 @@ fn layer_lists(markdown: &str, mut keep: impl FnMut(&str)) -> LayerKeys {
             let value = kv.get(2).unwrap_or_default();
             block = None;
             let key = kv.get(1).unwrap_or_default().to_ascii_lowercase();
+            if switches_only && !matches!(key.as_str(), "base-on" | "base-off") {
+                keep(raw);
+                continue;
+            }
             let list = match key.as_str() {
                 "families" => &mut keys.families,
                 "models" => &mut keys.models,
                 "providers" => &mut keys.providers,
                 "plugins" => &mut keys.plugins,
+                "base-on" => &mut base_on,
+                "base-off" => &mut base_off,
                 "skill" => {
                     let name = QUOTE_EDGES.replace_all_with(value, |_| String::new());
                     let name = js_trim(&name);
@@ -176,7 +195,12 @@ fn layer_lists(markdown: &str, mut keep: impl FnMut(&str)) -> LayerKeys {
                 }
             };
             let inline = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')).unwrap_or(value);
-            let items = list.insert(route_list(inline));
+            let items = list.insert(if matches!(key.as_str(), "base-on" | "base-off") {
+                // A layer name may itself contain a comma or end in a quote.
+                serde_json::from_str(value).unwrap_or_else(|_| route_list(inline))
+            } else {
+                route_list(inline)
+            });
             if value.is_empty() {
                 block = Some(Some(items));
             }
@@ -194,12 +218,21 @@ fn layer_lists(markdown: &str, mut keep: impl FnMut(&str)) -> LayerKeys {
             keep(raw);
         }
     }
+    if !keys.is_general() {
+        let allowed = |items: Option<Vec<String>>| items.into_iter().flatten().filter(|key| switchable(key)).collect();
+        keys.base_on = allowed(base_on);
+        keys.base_off = allowed(base_off);
+    }
     keys
 }
 
 impl LayerKeys {
+    pub fn is_general(&self) -> bool {
+        self.families.is_none() && self.models.is_none() && self.providers.is_none()
+    }
+
     pub fn read(markdown: &str) -> Self {
-        layer_lists(markdown, |_| {})
+        layer_lists(markdown, false, |_| {})
     }
 
     /// All selectors must match the same candidate.
@@ -230,10 +263,12 @@ pub struct ModelPlugins(BTreeMap<String, Vec<Arc<LayerKeys>>>);
 
 impl ModelPlugins {
     pub fn of<'a>(layers: impl IntoIterator<Item = &'a str>) -> Self {
+        Self::from_keys(layers.into_iter().map(|markdown| Arc::new(LayerKeys::read(js_trim(markdown)))))
+    }
+
+    pub fn from_keys(layers: impl IntoIterator<Item = Arc<LayerKeys>>) -> Self {
         let mut plugins = Self::default();
-        for markdown in layers {
-            // With no closing fence, header() gives us no keys.
-            let keys = Arc::new(LayerKeys::read(js_trim(markdown)));
+        for keys in layers {
             for id in keys.plugins.iter().flatten() {
                 plugins.0.entry(id.clone()).or_default().push(keys.clone());
             }
@@ -260,7 +295,46 @@ pub struct PromptLayerSpec {
     pub providers: Option<Vec<String>>,
     pub skill: Option<String>,
     pub plugins: Option<Vec<String>>,
+    pub base_on: Vec<String>,
+    pub base_off: Vec<String>,
     pub body: String,
+}
+
+fn write_switches(lines: &mut String, name: &str, keys: &[String]) {
+    if keys.is_empty() {
+        return;
+    }
+    let list = if keys.iter().any(|key| key.contains([',', '\'', '"'])) {
+        serde_json::to_string(keys).expect("string list")
+    } else {
+        format!("[{}]", keys.join(", "))
+    };
+    lines.push_str(&format!("{name}: {list}\n"));
+}
+
+/// Change only the two lists. In particular, never normalize a neighbour's body or selectors on a rename.
+pub fn rename_reference(raw: &str, old: &str, new: &str) -> Option<String> {
+    let markdown = js_trim(raw);
+    let mut keys = LayerKeys::read(markdown);
+    let old = format!("layer/{old}");
+    let mut changed = false;
+    for key in keys.base_on.iter_mut().chain(&mut keys.base_off) {
+        if *key == old {
+            *key = format!("layer/{new}");
+            changed = true;
+        }
+    }
+    if !changed {
+        return None;
+    }
+    let mut lines = String::new();
+    write_switches(&mut lines, "base-on", &keys.base_on);
+    write_switches(&mut lines, "base-off", &keys.base_off);
+    layer_lists(markdown, true, |line| lines.push_str(line));
+    let start = raw.find(markdown)? + markdown.find('\n')? + 1;
+    let mut result = raw.to_owned();
+    result.replace_range(start..start + header(markdown).len(), &lines);
+    Some(result)
 }
 
 /// Write normalized input, preserving comments and other keys from the previous document.
@@ -280,11 +354,13 @@ pub fn serialize(spec: &PromptLayerSpec, previous: Option<&str>) -> String {
     if let Some(plugins) = &spec.plugins {
         lines.push_str(&format!("plugins: [{}]\n", plugins.join(", ")));
     }
+    write_switches(&mut lines, "base-on", &spec.base_on);
+    write_switches(&mut lines, "base-off", &spec.base_off);
     if let Some(raw) = previous {
         let previous = js_trim(raw);
         // A fence immediately after the opener leaves no metadata to inherit.
         if !header(previous).lines().next().is_some_and(|line| line.trim_end_matches([' ', '\t']) == "---") {
-            layer_lists(previous, |line| lines.push_str(line));
+            layer_lists(previous, false, |line| lines.push_str(line));
         }
     }
     if lines.trim().is_empty() {

@@ -74,3 +74,41 @@ async fn owed_rows_do_not_hold_the_start() {
     assert!(!index.owes_projection(), "the read was answered with rows still owed");
     mixdog_rt::time::timeout(Duration::from_secs(30), core.stop("owed rows start test")).await.expect("core shutdown did not complete within 30 seconds");
 }
+
+/// The one-time import runs against the same index as thread/list and the same catalog as project/list.
+#[test]
+#[allow(clippy::disallowed_methods, reason = "fixture folders in the test profile")]
+fn earlier_session_folders_join_the_composed_catalog_after_start() {
+    crate::compose_test_support::on_marked_runtime(async {
+        let tokens = mixdog_rt::testing::tokens();
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let project = dir.path().join("older");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&data).unwrap();
+        let stop = mixdog_rt::CancellationToken::new();
+        let log = crate::daemon_log::DaemonLog::new(data.join("daemon.log"), tokens.maintenance_io, stop.clone());
+        let config = tests::config_without_postgres(&data, dir.path(), log, stop, "folder import needs no PostgreSQL");
+        let core = compose(&tokens, config).await.unwrap();
+        let header = serde_json::json!({"id": SESSION, "cwd": project, "title": "An earlier task", "updatedAt": 3000});
+        let head =
+            CatalogHead { session: SESSION.to_owned(), log_id: "earlier".into(), base_session: None, header: header.as_object().unwrap().clone().into() };
+        core.catalog_index().upsert(head, DirtyMark::Clear).await.unwrap();
+        core.import_session_folders();
+        let rows = mixdog_rt::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let rows = core.real.project_catalog.list().await.unwrap();
+                if !rows.is_empty() {
+                    break rows;
+                }
+                mixdog_rt::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the earlier folder was not imported");
+        assert_eq!(Path::new(&rows[0].path), project);
+        assert_eq!(rows[0].last_used_at, Some(3000));
+        assert!(!project.join(".coy").exists());
+        core.stop("folder import test").await;
+    });
+}

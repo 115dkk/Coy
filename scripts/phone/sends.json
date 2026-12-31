@@ -82,6 +82,7 @@
     "instructions/deleteSystemRule": ["expectedRevision", "id", "opId"],
     "instructions/getHarnessMeta": [],
     "instructions/getInstructionFile": ["group", "id"],
+    "instructions/getOutputStyle": [],
     "instructions/listInstructionFiles": ["group"],
     "instructions/listPromptLayers": [],
     "instructions/resetInstructionFile": ["expectedRevision", "group", "id", "opId"],
@@ -94,6 +95,7 @@
       "input.id",
       "opId"
     ],
+    "instructions/saveOutputStyle": ["input", "input.body", "input.expectedRevision", "opId"],
     "instructions/savePromptLayer": [
       "input",
       "input.body",
@@ -123,7 +125,10 @@
     "plugins/removePlugin": ["opId", "plugin"],
     "plugins/setPluginEnabled": ["enabled", "opId", "plugin"],
     "plugins/updatePlugin": ["opId", "plugin"],
+    "project/create": ["opId", "path"],
     "project/list": [],
+    "projectFs/look": ["path"],
+    "projectFs/places": [],
     "review/diff/get": ["checkpointId", "patch", "path", "scope", "threadId"],
     "route/set": [
       "opId",

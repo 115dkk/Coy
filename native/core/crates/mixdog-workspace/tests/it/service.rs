@@ -35,6 +35,8 @@ use serde_json::Value;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
+mod folders;
+
 pub(crate) struct Env {
     _dir: tempfile::TempDir,
     pub(crate) root: PathBuf,

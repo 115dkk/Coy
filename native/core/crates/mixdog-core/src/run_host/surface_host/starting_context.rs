@@ -110,7 +110,7 @@ impl StartingContext {
         let blocks = SystemBlocks::from_header(&header);
         let base = blocks.base.as_deref().unwrap_or_default();
         let mut rules = PromptOrigins::default();
-        let before_layers = origins.layers.first().map_or(base.len(), |(_, span)| span.start).min(base.len());
+        let before_layers = origins.layers.first().map_or(base.len(), |layer| layer.span.start).min(base.len());
         if before_layers > 0 {
             rules.0.push(("rules", 0..before_layers));
         }
@@ -168,12 +168,15 @@ impl StartingContext {
         }
         let rules = parts.remove("rules").unwrap_or_default().tokens + parts.remove("model").unwrap_or_default().tokens;
         let weights: Vec<_> = std::iter::once(price(base.get(..before_layers).unwrap_or_default()))
-            .chain(origins.layers.iter().map(|(_, span)| price(base.get(span.clone()).unwrap_or_default()).max(1.0)))
+            .chain(origins.layers.iter().map(|layer| price(base.get(layer.span.clone()).unwrap_or_default()).max(1.0)))
             .collect();
         let split = starting_items(&weights, rules);
         parts.entry("base").or_default().add("", split[0]);
-        for ((name, _), tokens) in origins.layers.into_iter().zip(&split[1..]) {
-            parts.entry("model").or_default().add(&name, *tokens);
+        for (layer, tokens) in origins.layers.into_iter().zip(&split[1..]) {
+            match layer.model_file {
+                Some(name) => parts.entry("model").or_default().add(&name, *tokens),
+                None => parts.entry("base").or_default().add("", *tokens),
+            }
         }
         if let Some(files) = parts.get_mut("files") {
             let mut text = header["promptSettings"]["texts"]["instructionFiles"].as_str().unwrap_or_default();

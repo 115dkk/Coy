@@ -1,11 +1,12 @@
 # Prompt layers
 
 Prompt layers add your own text to the model's base rules, for a model family
-(Claude, GPT, Gemini, ...) or for one model. Write them in the desktop app
-under Settings, Instructions, on the tab Model instructions. They are plain
-Markdown files, so you can also edit them with any editor; the page shows what
-the files say. The base rules themselves are on the tab beside it (see
-[below](#the-base-rules)).
+(Claude, GPT, Gemini, ...), for one model, or for every model. Write them in
+the desktop app under Settings, Instructions: those for some models on the tab
+Model instructions, those for every model on the tab Global instructions, where
+the base rules themselves are as well (see [below](#the-global-instructions)).
+They are plain Markdown files, so you can also edit them with any editor; the
+page shows what the files say.
 See [ADR 0011](adr/0011-user-prompt-layers-per-family-and-model.md).
 
 ## Where the files go
@@ -48,7 +49,7 @@ families:
 ```
 
 A layer applies when every key it gives matches. A layer without these keys
-applies to every model. Mistakes fail closed: a key that is present but lists
+applies to every model, and stands among the global instructions. Mistakes fail closed: a key that is present but lists
 nothing (`models: []`, or `families:` with no list under it) matches no model,
 and a layer whose frontmatter has no closing `---` is skipped.
 
@@ -95,6 +96,33 @@ changes, the plugins change with the next request; a changed layer counts from
 the next conversation, or from the next change of the model. `/name` in the
 message field loads a skill whatever the model is.
 See [ADR 0046](adr/0046-instructions-of-a-model-can-be-a-skill-and-bring-plugins.md).
+
+## Base instructions for some models only
+
+`base-off:` leaves base instructions out for the models of the layer, and
+`base-on:` gives them some that are switched off for all:
+
+```markdown
+---
+families: [claude]
+base-off: [outputStyle/chosen, shared/50-skills]
+base-on: [layer/house-style]
+---
+```
+
+On the page this is "Change base instructions" in the form of a model's
+instructions. It keeps only what differs from the global switches, so everything
+else follows a later change there.
+
+What can be switched: the shared rules (`shared/<name>`, your own among them),
+the rules for talking with you (`role/lead`) and for sub-agents (`role/agent`),
+the output style (`outputStyle/chosen`), and a layer for every model
+(`layer/<its name>`). Any other key counts for nothing, and a layer for every
+model cannot switch anything itself.
+
+When several layers apply, each changes what the ones before it left, in the
+[order](#order) below, so the most specific one decides. A layer that is
+switched off switches nothing. A layer may consist of switches alone.
 
 ## Order
 
@@ -145,20 +173,30 @@ agent rules, carry no base rules and so no layers.
 The context view (`/context`) splits the base rules at level-one headings.
 Start a layer with one (`# Claude notes`) to see it as its own entry there.
 
-## The base rules
+## The global instructions
 
-The tab Base instructions lists the rules that Coy ships in `src/rules`: the
-shared ones, those of the model you talk to and those of every sub-agent. A
-rule you change is saved as `<data>/rules/<folder>/<name>.md` and read in place
-of the shipped one; "Reset to defaults" deletes that copy. A rule of your own
-is a `user-*.md` file in `<data>/rules/shared` and follows the shipped rules,
-before any layer. What you switch off is kept in `<data>/harness.json`.
+The tab Global instructions has what every model gets.
+
+- Your own texts: the layers for every model, and rules of your own
+  (`<data>/rules/shared/user-*.md`), which follow the shipped rules, before any
+  layer.
+- The output style: one text with four kinds of default. A text that you change
+  is saved as `<data>/output-styles/own.md` and sent as it stands. Switched off,
+  no style is sent.
+- The rules that Coy ships in `src/rules`: the shared ones, those of the model
+  you talk to and those of every sub-agent. A rule you change is saved as
+  `<data>/rules/<folder>/<name>.md` and read in place of the shipped one;
+  "Reset to defaults" deletes that copy.
+
+What you switch off is kept in `<data>/harness.json`; the switch of a layer is
+the `enabled:` key of its file.
 
 A new conversation takes a change at once. A conversation already open keeps
 its text until its prompt is rebuilt: after a compaction, or at the first
 message after the provider's prompt cache has run out. A switch to another
-model does not bring a changed rule in, and in a conversation that was open
-when the rule changed, the new model's layers wait for the rebuild too.
+model brings the shared rules and the layers of that model, with what they
+switch on and off. The rules of a role wait for the rebuild. A changed output
+style is told to the model with the next message.
 
 "Show the whole prompt" gives the prompt that a new conversation starts with on
 the default model, put together by the code that also composes the real one.

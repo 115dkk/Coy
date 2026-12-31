@@ -48,8 +48,8 @@ test('no language was left in English', () => {
   );
   for (const [language, texts] of strings.filter(([language]) => language !== 'en')) {
     const same = own.filter((name) => texts.get(name).join() === english.get(name).join());
-    // `Message`, `Photos` and `{{count}} questions` are French too.
-    assert.ok(same.length <= 5, `${language}: ${same.join(', ')}`);
+    // `Message`, `Photos`, `Documents` and `{{count}} questions` are French too.
+    assert.ok(same.length <= 6, `${language}: ${same.join(', ')}`);
   }
 });
 

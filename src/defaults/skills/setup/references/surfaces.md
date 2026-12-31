@@ -41,7 +41,7 @@ that is not on this list does not exist; do not send the user to one.
 
 - General
   - About you: how the user is addressed, development experience, response
-    language, output style (`set_profile`, `set_output_style`).
+    language (`set_profile`).
   - Keep system awake while working; Window and tray: what closing the last
     window does, and starting in the tray at sign-in.
   - Network: how AI services are reached, and a check of the connection
@@ -59,11 +59,12 @@ that is not on this list does not exist; do not send the user to one.
 - Usage: plan limits, credits, tokens and cost, and "Continue when the limit
   resets" (`set_quota_auto_resume`).
 - Instructions
-  - Base instructions: the texts every model gets, which can be edited, turned
-    off and reset; the user's own texts; which instruction files are read
-    (`set_instruction_files`).
+  - Global instructions: the texts every model gets, which can be edited,
+    turned off and reset, the output style (`set_output_style`) among them; the
+    user's own texts and skills for every model; which instruction files are
+    read (`set_instruction_files`).
   - Model instructions: a text of the user's own, a skill or plugins for one
-    model or a family of models.
+    model or a family of models, and which global instructions they get.
 - Auto mode (`set_auto_mode`) and Command permissions (`set_command_rules`).
 - Ultracode: its limits, guide and directives.
 - Phone: letting phones connect, pairing over the network or a USB cable, and

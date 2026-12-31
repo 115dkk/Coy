@@ -6,6 +6,7 @@
 mod commands;
 mod computer_update;
 mod contract;
+mod folders;
 mod goals;
 mod going_back;
 mod hooks;

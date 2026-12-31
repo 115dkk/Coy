@@ -80,6 +80,8 @@ async fn starting_context_prices_only_the_folders_and_models_own_files_and_serve
     write(data.path().join("projects/acme.md"), "---\nid: acme\nlabel: Acme\n---\nprojectMarker");
     write(data.path().join("prompt-layers/rules.md"), "---\nfamilies: claude\nplugins: pdf\n---\nmodelMarker");
     write(data.path().join("prompt-layers/skill.md"), "---\nfamilies: claude\nskill: plugin:pdf:forms\n---\nreplacedMarker");
+    write(data.path().join("prompt-layers/general.md"), &format!("---\nenabled: false\n---\n{}", "Global sentence. ".repeat(100)));
+    write(data.path().join("prompt-layers/switch.md"), "---\nfamilies: claude\nbase-on: layer/general\n---");
     write(data.path().join("prompt-layers/other.md"), "---\nfamilies: gpt\n---\notherLayerMarker");
     let mut composer = composer_with(data.path(), json!({"instructionFiles":"agents"}));
     let (skills, skill) = style_plugin(data.path());
@@ -112,6 +114,12 @@ async fn starting_context_prices_only_the_folders_and_models_own_files_and_serve
     assert_eq!(keys, ["base", "model", "files", "project", "agents", "skills", "memory", "tools", "mcp"], "{answer}");
     assert!(!answer.to_string().contains("Marker") && !answer.to_string().contains("prefers tabs"));
     let layers = &part(&answer, "model")["items"];
+    assert_eq!(layers.as_array().unwrap().len(), 2);
+    assert!(!answer.to_string().contains("general.md"));
+    std::fs::remove_file(data.path().join("prompt-layers/switch.md")).unwrap();
+    let without = h.host.starting_context(cwd, "anthropic-oauth", "claude-opus-4-6", false).await.unwrap().measure(None);
+    assert!(part(&answer, "base")["tokens"].as_u64() > part(&without, "base")["tokens"].as_u64());
+    write(data.path().join("prompt-layers/switch.md"), "---\nfamilies: claude\nbase-on: layer/general\n---");
     assert_eq!(layers[0]["name"], "skill.md");
     assert_eq!(layers[1]["name"], "rules.md");
     assert_eq!(part(&answer, "files")["items"][0]["name"], json!(file));

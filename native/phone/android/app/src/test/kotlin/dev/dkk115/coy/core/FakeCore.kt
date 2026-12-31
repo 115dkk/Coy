@@ -63,6 +63,10 @@ class FakeCore {
     var onCompact: suspend () -> NotCompacted? = { null }
     var onSize: suspend (Long) -> Unit = {}
 
+    var onPlaces: suspend () -> List<FolderPlace> = { emptyList() }
+    var onLook: suspend (String?) -> FolderShown = { throw FolderFailure.Gone() }
+    var onChoose: suspend (String) -> Project = { Project(it, it.substringAfterLast('/')) }
+
     var onHookChange: suspend (String) -> HookFailure? = { null }
     var onHookWatch: (HookTarget) -> Unit = {}
 
@@ -133,6 +137,18 @@ class FakeCore {
         }
 
         override suspend fun projects() = listOf(Project("/w/app", "app"))
+
+        override suspend fun folderPlaces() = onPlaces()
+
+        override suspend fun lookInto(path: String?): FolderShown {
+            asked += "look ${path.orEmpty()}"
+            return onLook(path)
+        }
+
+        override suspend fun chooseFolder(path: String): Project {
+            asked += "choose $path"
+            return onChoose(path)
+        }
 
         override suspend fun refreshSessions() {
             asked += "refresh"

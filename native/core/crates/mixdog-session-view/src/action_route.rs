@@ -117,6 +117,7 @@ const OVERRIDES: &[&str] = &[
     "listProviderModels",
     "setFast",
     "setRoute",
+    "getOutputStyleText",
     "setPluginAutoUpdate",
 ];
 
@@ -243,6 +244,7 @@ fn override_of(action: &str, args: &[Value], ctx: &RouteContext<'_>) -> Option<R
         }
         "listProviderModels" => request("model/list", Value::Object(object(args.first()))),
         "setFast" => request("fast/set", defined(vec![("threadId", thread), ("on", arg(args, 0))])),
+        "getOutputStyleText" => request("instructions/getOutputStyle", defined(vec![("threadId", thread)])),
         // `setAutoUpdate` is the application setting, not a plugin setting.
         "setPluginAutoUpdate" => request(
             "plugins/setAutoUpdate",

@@ -1308,6 +1308,24 @@ impl ComposedCore {
         self.real.directory.clone()
     }
 
+    /// Only after the earlier version's sessions have all joined the index.
+    pub fn import_session_folders(&self) {
+        let catalog = self.real.project_catalog.clone();
+        let list = self.real.thread_list.clone();
+        let work = self.storage_work();
+        let stop = work.stop.clone();
+        work.spawn("folders-of-sessions", async move {
+            tokio::select! {
+                () = stop.cancelled() => {}
+                result = catalog.import_session_folders(list.session_folders()) => {
+                    if let Err(error) = result {
+                        tracing::warn!(%error, "[projects] could not import folders of earlier sessions; the next start tries again");
+                    }
+                }
+            }
+        });
+    }
+
     /// Mixy's heartbeat on its timers; `serve` calls it once startup has finished.
     pub fn start_sub_agent_retention(&self) {
         self.real.start_sub_agent_retention();

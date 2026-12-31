@@ -47,3 +47,14 @@ The working rules that Coy ships looked hard-coded to the owner. The page is cal
 - `lead/identity.md`, and the line that Anthropic's server demands from its sign-in, are shown and cannot be changed there.
 - Unlike a layer, a changed rule does not reach an open conversation with a change of its model: the switch rebuild finds BP1 by the shipped part as it reads now, and does not recognize one that was composed before the change. That conversation then also keeps the layers and the edit rule of its previous model until its prompt is rebuilt, for example after a compaction.
 - The core keeps no trace of the shipped text that an override was made from, so the page cannot say that an update brought another one. It would need the digest of that text beside the override.
+
+## Amended with the global instructions (2026-12-30)
+
+The owner asked for two things. A model's instructions can switch Coy's own instructions off for that model alone. And a text for every model belongs beside those of Coy that every model gets, where a switch for all is, and not among the instructions of single models.
+
+- The first tab is called **Global instructions**. It shows the layers without a family, a model or a provider (**general layers**) among the person's own texts, and the second tab shows the others only. The files stay in `<data>/prompt-layers`, so nothing had to be moved, and a general layer keeps its place in the prompt: after the shipped rules and before the layers of a family. Its switch is `enabled:` in its file, while that of a shipped rule stands in `harness.json`. A text that is added there is a general layer too; custom system rules from before stay where they are and are edited in place.
+- The page asks for a family or a model before it saves a text on the second tab.
+- Two more keys, `base-on:` and `base-off:`, switch base instructions for the models of a layer: the shared rules, `lead/LEAD.md`, `agent/AGENT.md`, the output style and the general layers. What is off for a model is what is off for all, then changed by each layer that applies, in their order, so that the more specific one decides. Only what differs from the switch for all is kept, and so the rest follows a later change there.
+- Rejected: a list of what is off for each model in `harness.json`. The choice of the models would stand in two places, and a layer that is deleted or switched off would leave its switches behind.
+- The base rules can now depend on layer files, which this record kept apart so that an edited layer does not hide BP1 from a change of the model. The block is found by the text that the session recorded when it was composed.
+- The output style is a text on the first tab as well, with the shipped styles as kinds of default. A changed one is a style of the person's own (`<data>/output-styles/own.md`), which is sent without the shared format, since what the page shows has to be all that is sent. Switched off, no style is sent.

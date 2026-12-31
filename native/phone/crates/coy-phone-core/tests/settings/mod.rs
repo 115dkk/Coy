@@ -30,6 +30,11 @@ fn recorded(method: &str, params: &Value) -> Value {
         }
         "instructions/listInstructionFiles" => json!([]),
         "instructions/getInstructionFile" => json!({"body":"Coy"}),
+        "instructions/getOutputStyle" => json!({
+            "group":"outputStyle", "id":"chosen", "label":"Output style", "kind":"simple", "body":"Keep it short.", "revision":"style1",
+            "kinds":[{"id":"simple","label":"Simple","description":"Short answers","body":"Keep it short.","own":false},
+                     {"id":"own","label":"Own text","description":"","body":"My way.","own":true}]
+        }),
         "instructions/getHarnessMeta" => json!({"disabledBlocks":["other"]}),
         "instructions/listPromptLayers" => json!({"layers":[
             {"id":"mine","body":"go","models":["m"],"revision":"r"},
@@ -55,12 +60,24 @@ fn recorded(method: &str, params: &Value) -> Value {
 }
 /// The computer can alter a list before a change, and the page is read again after the write.
 async fn exchange(core: &mut Core, request: impl Future<Output = Result<SettingsPage, Refused>>, expected: Option<(&str, Value)>) -> SettingsPage {
+    serve_settings(core, request, expected, false).await
+}
+async fn serve_settings(
+    core: &mut Core,
+    request: impl Future<Output = Result<SettingsPage, Refused>>,
+    expected: Option<(&str, Value)>,
+    old: bool,
+) -> SettingsPage {
     let mut expected = expected;
     let serve = async {
         loop {
             let frame = core.next().await;
             let name = frame["method"].as_str().unwrap();
             let mut params = frame["params"].clone();
+            if old && name == "instructions/getOutputStyle" {
+                core.refuse(&frame, json!({"reason":"methodNotFound"}));
+                continue;
+            }
             let result = if name == "thread/list" {
                 json!({"data":[]})
             } else if name == "ultracode/list" {
@@ -244,6 +261,50 @@ async fn a_command_added_at_the_computer_meanwhile_stays() {
         answer.unwrap();
     }
 }
+#[tokio::test]
+async fn the_style_is_chosen_edited_and_switched_among_instructions() {
+    let (_net, phone, _app, mut core) = online().await;
+    let general = exchange(&mut core, phone.settings_page("general"), None).await;
+    assert!(!general.groups.iter().flat_map(|g| &g.items).any(|s| s.id == "style"));
+    let page = exchange(&mut core, phone.settings_page("instructions"), None).await;
+    let id = "instructions/style";
+    let working = page.groups.iter().find(|g| g.title.as_ref().is_some_and(|title| title.text == words::WAY_OF_WORKING)).unwrap();
+    let first = working.items.first().unwrap();
+    assert_eq!(first.id, id);
+    assert!(matches!(&first.kind, SettingKind::Further { says: Some(s), .. } if s.text == "Simple"));
+    let page = exchange(&mut core, phone.settings_page(id), None).await;
+    assert_eq!(find(&page, "enabled").kind, SettingKind::Switch { on: true });
+    assert!(matches!(&find(&page, "kind").kind, SettingKind::OneOf { chosen: Some(s), options }
+        if s == "simple" && options[0].under.as_ref().unwrap().text == "Short answers"));
+    assert!(matches!(&find(&page, "body").kind, SettingKind::Written { text, lines: true, .. } if text == "Keep it short."));
+    let choose = phone.change_setting(id, "kind", Chosen("own".into()));
+    exchange(&mut core, choose, Some(("thread/setOutputStyle", json!({"value":"own"})))).await;
+    let write = phone.change_setting(id, "body", Text("Be exact.".into()));
+    let saved = json!({"input":{"body":"Be exact.","expectedRevision":"style1"}});
+    exchange(&mut core, write, Some(("instructions/saveOutputStyle", saved))).await;
+    let switch = phone.change_setting(id, "enabled", On(false));
+    let off = json!({"input":{"disabledBlocks":["other","outputStyle/chosen"]}});
+    exchange(&mut core, switch, Some(("instructions/saveHarnessMeta", off))).await;
+    let (answer, ()) = tokio::join!(soon("refused", phone.change_setting(id, "body", Text("mine".into()))), async {
+        let read = core.asked("instructions/getOutputStyle").await;
+        let mut changed = recorded("instructions/getOutputStyle", &Value::Null);
+        changed["body"] = json!("Changed elsewhere.");
+        core.answer(&read, changed);
+    });
+    assert!(matches!(answer, Err(Refused::Said(s)) if s.text == words::THE_FILE_CHANGED_ELSEWHERE_WHILE_THIS_EDIT));
+}
+
+#[tokio::test]
+async fn an_older_computer_still_offers_its_styles_in_general() {
+    let (_net, phone, _app, mut core) = online().await;
+    let instructions = serve_settings(&mut core, phone.settings_page("instructions"), None, true).await;
+    assert!(!instructions.groups.iter().flat_map(|g| &g.items).any(|s| s.id == "instructions/style"));
+    let general = serve_settings(&mut core, phone.settings_page("general"), None, true).await;
+    assert!(matches!(&find(&general, "style").kind, SettingKind::OneOf { options, .. } if options[0].id == "extreme-minimal"));
+    let choose = phone.change_setting("general", "style", Chosen("extreme-minimal".into()));
+    serve_settings(&mut core, choose, Some(("thread/setOutputStyle", json!({"value":"extreme-minimal"}))), true).await;
+}
+
 /// Coy's own words are not kept as a copy: the file goes on with what Coy ships later.
 #[tokio::test]
 async fn an_instruction_that_says_what_coy_ships_is_reset() {

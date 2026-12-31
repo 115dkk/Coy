@@ -1336,6 +1336,24 @@ fn reach_is_local_and_only_the_screen_can_confirm() {
 }
 
 #[test]
+fn a_paired_phone_can_choose_a_folder_on_the_computer() {
+    use mixdog_app_protocol::common::Origin;
+    for (method, params) in [("projectFs/places", json!({})), ("projectFs/look", json!({})), ("projectFs/look", json!({"path":"/work"}))] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+        let request = ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+        .unwrap();
+        assert!(request.op().is_none());
+    }
+}
+
+#[test]
 fn a_person_controls_hooks_from_any_client_and_forgetting_requires_explicit_null() {
     use mixdog_app_protocol::common::Origin;
     let request = |method: &str, params: Value| {
@@ -1360,4 +1378,23 @@ fn a_person_controls_hooks_from_any_client_and_forgetting_requires_explicit_null
         assert_eq!(request(method, params.clone()).unwrap().op().is_some(), params.get("opId").is_some());
     }
     assert!(request("hooks/answerFolder", json!({"opId":"op", "path":"/work"})).is_err());
+}
+
+#[test]
+fn output_style_text_is_available_to_every_instruction_client() {
+    use mixdog_app_protocol::common::Origin;
+    let save = json!({"opId":"op", "input":{"body":"Write briefly.", "expectedRevision":"r1"}});
+    for (method, params) in [("instructions/getOutputStyle", json!({})), ("instructions/saveOutputStyle", save)] {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+        let request = ClientRequest::from_jsonrpc(JsonRpcRequest {
+            id: RequestId::Integer(1),
+            method: method.into(),
+            params: Some(params.clone()),
+            trace: None,
+            lone_surrogates: Vec::new(),
+        })
+        .unwrap();
+        assert_eq!(request.op().is_some(), params.get("opId").is_some());
+    }
 }

@@ -140,9 +140,10 @@ fn headed_blocks(text: &str) -> Ordered {
 
 /// `outputStyleOf(meta)`: `(name, body)`.
 fn output_style_of(meta: &str) -> Option<(String, String)> {
-    headed_blocks(meta).into_iter().find_map(|(heading, body)| {
-        heading.strip_prefix("Output Style: ").filter(|name| !name.is_empty() && plain(name)).map(|name| (js_trim(name).to_owned(), body))
-    })
+    // The style closes meta. A heading in the person's own text belongs to that text.
+    let rest = meta.strip_prefix("# Output Style: ").or_else(|| meta.split_once("\n# Output Style: ").map(|(_, rest)| rest))?;
+    let (name, body) = rest.split_once('\n').unwrap_or((rest, ""));
+    (!name.is_empty() && plain(name)).then(|| (js_trim(name).to_owned(), js_trim(body).to_owned()))
 }
 
 fn bullet_lines(text: &str) -> Vec<String> {

@@ -217,7 +217,7 @@ pub struct RuleRoute {
 
 /// Resolves the profile response language id (`build_lead_language`), or `None` when unresolved.
 pub fn profile_response_language(plugin_root: &Path, data_dir: &Path, config: &Value, system_locale: &str) -> Option<String> {
-    let paths = LeadPaths { plugin_root, data_dir, config: Some(config), files: &LiveFiles };
+    let paths = LeadPaths { route: None, plugin_root, data_dir, config: Some(config), files: &LiveFiles };
     build_lead_language(&paths, system_locale).map(|(id, _)| id)
 }
 

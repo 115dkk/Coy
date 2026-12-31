@@ -436,6 +436,10 @@ impl crate::session::NewThreadPlace for ScmNewThreadPlace {
         self.folders.touch_selected(path).await
     }
 
+    async fn worked_in(&self, path: &str) -> Result<(), String> {
+        self.folders.worked_in(path).await
+    }
+
     async fn enter_worktree(
         &self,
         thread: &ThreadId,
