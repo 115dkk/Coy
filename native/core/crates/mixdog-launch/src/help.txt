@@ -4,6 +4,7 @@ Usage:
   coy [options]           start the TUI in the current project
   coy exec --provider <name> --model <name> [--effort <level>] [--fast] [--web-search] [--json] <message...>
   coy --help
+  coy --version
 
 Options:
   --provider <name>   provider route for this session

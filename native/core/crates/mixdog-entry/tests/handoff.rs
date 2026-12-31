@@ -102,7 +102,7 @@ fn without_a_mixdogd_beside_it_an_exec_or_a_helper_is_refused_and_none_elsewhere
 }
 
 /// A `coyd` beside the program that does not report this build's version is refused before it is handed the line: here the
-/// terminal program itself, laid out as the `coyd`, which has no `--version`.
+/// terminal program itself, laid out as the `coyd`, which goes by another name.
 #[test]
 fn a_mixdogd_of_another_build_beside_it_is_refused() {
     let sandbox = Sandbox::new();
@@ -112,7 +112,8 @@ fn a_mixdogd_of_another_build_beside_it_is_refused() {
     let output = run(&program, &["exec", "hi"], &sandbox, &[]);
     let (out, err) = (text(&output.stdout), text(&output.stderr));
     assert_eq!((output.status.code(), out.as_str()), (Some(1), ""), "{err}");
-    let own = format!(" reports \"\", not coyd {}: it is not the coyd of this program's version\n", env!("CARGO_PKG_VERSION"));
+    let version = env!("CARGO_PKG_VERSION");
+    let own = format!(" reports \"coy {version}\", not coyd {version}: it is not the coyd of this program's version\n");
     assert!(err.starts_with("coy: ") && err.ends_with(&own), "{err}");
 }
 

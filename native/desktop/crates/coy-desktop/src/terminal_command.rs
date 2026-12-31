@@ -169,7 +169,7 @@ impl Render for TerminalCommand {
 
 #[cfg(test)]
 mod tests {
-    use super::{FROM_NOW_ON, NOT_IN_PATH, Stands, TAKEN, TITLE, change, state};
+    use super::{FROM_NOW_ON, NOT_IN_PATH, TAKEN, TITLE};
     use crate::strings::tests::untranslated;
 
     #[test]
@@ -183,6 +183,7 @@ mod tests {
     #[test]
     #[allow(clippy::disallowed_methods, reason = "a test may wait")]
     fn the_setup_answers_and_changes_it() {
+        use super::{Stands, change, state};
         let folder = tempfile::tempdir().unwrap();
         let (text, setup) = (folder.path().join("text"), folder.path().join("coy-setup"));
         let script = "#!/bin/sh\ncd \"$(dirname \"$0\")\" || exit 1\n[ \"$1\" = --command ] || exit 2\ncase \"$2\" in\nstate) cat now ;;\non) [ -e refused ] && exit 3\n\
