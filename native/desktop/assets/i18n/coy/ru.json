@@ -1885,7 +1885,7 @@
   "Cancel the tidying": "Отменить разгрузку",
   "The compaction is cancelled. Your next message schedules it again.": "Сжатие отменено. Coy запланирует его снова, когда вы отправите следующее сообщение.",
   "The tidying is cancelled. Your next message schedules it again.": "Разгрузка отменена. Coy запланирует её снова, когда вы отправите следующее сообщение.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "Начало контекста останется в кэше до {{time}}. Токенов: около {{tokens}}.",
+  "Cache left: about {{tokens}}": "Осталось в кэше: около {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Беседа сжата. Токенов: {{before}} → {{after}}",
   "about {{tokens}}": "около {{tokens}}"
 }

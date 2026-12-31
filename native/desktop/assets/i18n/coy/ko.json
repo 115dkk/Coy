@@ -1935,7 +1935,7 @@
   "Cancel the tidying": "정리 취소",
   "The compaction is cancelled. Your next message schedules it again.": "압축이 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.",
   "The tidying is cancelled. Your next message schedules it again.": "컨텍스트 정리가 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "앞부분 약 {{tokens}} 토큰은 {{time}}까지 캐시에 남습니다.",
+  "Cache left: about {{tokens}}": "잔여 캐시: 약 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "대화 압축됨: {{before}} → {{after}} 토큰",
   "about {{tokens}}": "약 {{tokens}}"
 }

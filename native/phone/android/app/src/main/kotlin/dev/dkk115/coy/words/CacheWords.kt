@@ -8,8 +8,11 @@ import dev.dkk115.coy.model.cacheNow
 
 // How the prompt cache of a conversation stands, in the words of the desktop's `cache_line.rs` and by the same cases.
 
-/** [beside]: what stands beside the word "Cache"; null where nothing is known of the time. [below]: the sentences under it. */
-data class CacheSaid(val beside: String?, val below: List<String>)
+/**
+ * [beside]: what stands beside the word "Cache"; null where nothing is known of the time. [below]: the sentences under it. [left]: how much of
+ * it is left all the same, and until when.
+ */
+data class CacheSaid(val beside: String?, val below: List<String>, val left: List<String> = emptyList())
 
 /** Sentences one behind the other. */
 fun Resources.running(sentences: List<String>): String = sentences.joinToString(if (language == "ja" || language.startsWith("zh")) "" else " ")
@@ -43,8 +46,11 @@ private fun Resources.said(stand: CacheNow, cache: Cache, now: Long): CacheSaid 
                 Cache.Gone.Account -> text(R.string.cache_other_account)
                 Cache.Gone.Expired -> null
             }
-        val front = cache.frontAt(now)?.let { text(R.string.cache_front, it.tokens, dayAndTime(it.endsAt, now)) }
-        CacheSaid(text(R.string.cache_gone), listOfNotNull(why, front, cache.next?.let(::nextWords)))
+        val left =
+            cache.frontAt(now)?.let {
+                listOf(text(R.string.cache_rest, it.tokens), text(R.string.cache_rest_until, dayAndTime(it.endsAt, now)))
+            }
+        CacheSaid(text(R.string.cache_gone), listOfNotNull(why, cache.next?.let(::nextWords)), left.orEmpty())
     }
 
     CacheNow.Open -> {

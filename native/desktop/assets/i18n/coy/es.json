@@ -1882,7 +1882,7 @@
   "Cancel the tidying": "Cancelar el aligeramiento",
   "The compaction is cancelled. Your next message schedules it again.": "Se ha cancelado la compactación. Coy volverá a programarla cuando envíes tu próximo mensaje.",
   "The tidying is cancelled. Your next message schedules it again.": "Se ha cancelado el aligeramiento. Coy volverá a programarlo cuando envíes tu próximo mensaje.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "Unos {{tokens}} tokens del principio siguen en la caché hasta las {{time}}.",
+  "Cache left: about {{tokens}}": "Caché restante: unos {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Conversación compactada: {{before}} → {{after}} tokens",
   "about {{tokens}}": "unos {{tokens}}"
 }

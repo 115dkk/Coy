@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">La compattazione è stata annullata. Coy la programmerà di nuovo quando invierai il prossimo messaggio.</string>
     <string name="cache_compact_now">Compattazione della conversazione in corso.</string>
     <string name="cache_ended">Scaduta: %1$s</string>
-    <string name="cache_front">Circa %1$s token iniziali restano nella cache fino alle %2$s.</string>
     <string name="cache_gone">non c’è più</string>
     <string name="cache_held">Il prossimo messaggio riparte dal riassunto scritto prima della scadenza.</string>
     <string name="cache_left">Mancano %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Interrompi i rinnovi</string>
     <string name="cache_refresh_stopped">I rinnovi della cache sono sospesi. Riprenderanno quando invierai il prossimo messaggio.</string>
     <string name="cache_refreshed">Rinnovi finora: %1$s.</string>
+    <string name="cache_rest">Cache rimanente: circa %1$s</string>
+    <string name="cache_rest_until">fino alle %1$s</string>
     <string name="cache_rewritten">Il contesto è cambiato dopo l’ultima risposta.</string>
     <string name="cache_schedule_again">Programma di nuovo</string>
     <string name="cache_summary">Il prossimo messaggio riparte da un riassunto della conversazione.</string>

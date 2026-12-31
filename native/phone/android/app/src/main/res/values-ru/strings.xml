@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">Сжатие отменено. Coy запланирует его снова, когда вы отправите следующее сообщение.</string>
     <string name="cache_compact_now">Беседа сжимается.</string>
     <string name="cache_ended">Истёк: %1$s</string>
-    <string name="cache_front">Начало контекста останется в кэше до %2$s. Токенов: около %1$s.</string>
     <string name="cache_gone">больше нет</string>
     <string name="cache_held">Следующее сообщение продолжит беседу с кратким содержанием, составленным до истечения срока.</string>
     <string name="cache_left">Осталось %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Приостановить</string>
     <string name="cache_refresh_stopped">Обновление кэша приостановлено. Оно возобновится, когда вы отправите следующее сообщение.</string>
     <string name="cache_refreshed">Обновлений на данный момент: %1$s.</string>
+    <string name="cache_rest">Осталось в кэше: около %1$s</string>
+    <string name="cache_rest_until">до %1$s</string>
     <string name="cache_rewritten">После последнего ответа контекст изменился.</string>
     <string name="cache_schedule_again">Запланировать снова</string>
     <string name="cache_summary">Следующее сообщение продолжит беседу с кратким содержанием.</string>

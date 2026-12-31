@@ -140,16 +140,18 @@ fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
     let before = one("before", words::BEFORE_THE_CACHE_ENDS, wire(held.before), BEFORE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
         .enabled(on)
         .help(if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE });
-    let stopped = one(
-        "whenStopped",
-        words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS,
-        wire(held.when_stopped),
-        WHEN_STOPPED.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)),
-    )
-    .help(if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE });
+    let stopped = asks_when_stopped(held).then(|| {
+        one(
+            "whenStopped",
+            words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS,
+            wire(held.when_stopped),
+            WHEN_STOPPED.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)),
+        )
+        .help(if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE })
+    });
     let gone = one("whenGone", words::WHEN_THE_CACHE_IS_GONE, wire(held.when_gone), WHEN_GONE.all.iter().map(|(v, t, h)| option(wire(v), *t).help(h)))
         .help(if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE });
-    group(words::PROMPT_CACHE, vec![keep, share, before, stopped, gone])
+    group(words::PROMPT_CACHE, [Some(keep), Some(share), Some(before), stopped, Some(gone)].into_iter().flatten().collect())
 }
 async fn proxy(c: Client<'_>, method: &str, patch: Option<Value>) -> Result<Value> {
     let mut params = json!({});

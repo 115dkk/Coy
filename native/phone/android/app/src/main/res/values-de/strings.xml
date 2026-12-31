@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">Die Komprimierung ist nicht mehr geplant. Mit Ihrer nächsten Nachricht plant Coy sie wieder ein.</string>
     <string name="cache_compact_now">Die Unterhaltung wird gerade komprimiert.</string>
     <string name="cache_ended">Abgelaufen: %1$s</string>
-    <string name="cache_front">Etwa %1$s Token am Anfang bleiben bis %2$s im Cache.</string>
     <string name="cache_gone">weg</string>
     <string name="cache_held">Ihre nächste Nachricht setzt auf der Zusammenfassung auf, die vor Ablauf geschrieben wurde.</string>
     <string name="cache_left">Noch %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Auffrischen stoppen</string>
     <string name="cache_refresh_stopped">Coy frischt den Cache nicht mehr auf. Sobald Sie die nächste Nachricht senden, beginnt Coy wieder damit.</string>
     <string name="cache_refreshed">Bisher aufgefrischt: %1$s.</string>
+    <string name="cache_rest">Im Cache verblieben: etwa %1$s</string>
+    <string name="cache_rest_until">bis %1$s</string>
     <string name="cache_rewritten">Der Kontext wurde seit der letzten Antwort geändert.</string>
     <string name="cache_schedule_again">Erneut einplanen</string>
     <string name="cache_summary">Ihre nächste Nachricht setzt auf einer Zusammenfassung der Unterhaltung auf.</string>

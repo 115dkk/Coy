@@ -247,8 +247,9 @@ key's source.
   disable it.
 - `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
   percent), `before` (the cache ends: `refresh`, the default | `compact` |
-  `headEdits`), `whenStopped` (before the end of a cache that is not refreshed
-  any more: `leave`, the default | `compact` | `headEdits`) and `whenGone`
+  `headEdits`), `whenStopped` (with `refresh` alone: before the end of a cache
+  that is not refreshed any more: `leave`, the default | `compact` |
+  `headEdits`) and `whenGone`
   (`headEdits` | `summarise` | `leave`, the default). It decides for Lead
   sessions and chats; bots, headless runs and heartbeats keep idle clearing.
   `compact` and `summarise` need Auto-compact: `beforeApplies`,

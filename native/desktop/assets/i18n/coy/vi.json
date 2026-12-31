@@ -1872,7 +1872,7 @@
   "Cancel the tidying": "Hủy thu gọn",
   "The compaction is cancelled. Your next message schedules it again.": "Đã hủy lịch nén. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.",
   "The tidying is cancelled. Your next message schedules it again.": "Đã hủy lịch thu gọn. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "Khoảng {{tokens}} token đầu vẫn ở trong bộ nhớ đệm đến {{time}}.",
+  "Cache left: about {{tokens}}": "Bộ nhớ đệm còn lại: khoảng {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Đã nén cuộc trò chuyện: {{before}} → {{after}} token",
   "about {{tokens}}": "khoảng {{tokens}}"
 }

@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">Le compactage a été annulé. Coy le reprogrammera à l’envoi de votre prochain message.</string>
     <string name="cache_compact_now">Compactage de la conversation en cours.</string>
     <string name="cache_ended">Expiré : %1$s</string>
-    <string name="cache_front">Environ %1$s jetons du début restent dans le cache jusqu’à %2$s.</string>
     <string name="cache_gone">disparu</string>
     <string name="cache_held">Votre prochain message repart du résumé rédigé avant l’expiration du cache.</string>
     <string name="cache_left">Encore %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Ne plus renouveler</string>
     <string name="cache_refresh_stopped">Le renouvellement du cache est suspendu. Il reprendra à l’envoi de votre prochain message.</string>
     <string name="cache_refreshed">Renouvellements jusqu’ici : %1$s.</string>
+    <string name="cache_rest">Cache restant : environ %1$s</string>
+    <string name="cache_rest_until">jusqu\'à %1$s</string>
     <string name="cache_rewritten">Le contexte a changé depuis la dernière réponse.</string>
     <string name="cache_schedule_again">Reprogrammer</string>
     <string name="cache_summary">Votre prochain message repart d’un résumé de la conversation.</string>

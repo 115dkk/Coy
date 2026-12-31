@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">已取消压缩。发送下一条消息后会重新安排。</string>
     <string name="cache_compact_now">正在压缩对话。</string>
     <string name="cache_ended">已于 %1$s 到期</string>
-    <string name="cache_front">开头约 %1$s 个 Token 将在缓存中保留到 %2$s。</string>
     <string name="cache_gone">已失效</string>
     <string name="cache_held">下一条消息将根据到期前写好的摘要继续。</string>
     <string name="cache_left">剩余 %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">停止刷新</string>
     <string name="cache_refresh_stopped">已停止刷新缓存。发送下一条消息后会恢复刷新。</string>
     <string name="cache_refreshed">已刷新次数：%1$s。</string>
+    <string name="cache_rest">剩余缓存：约 %1$s</string>
+    <string name="cache_rest_until">直到 %1$s</string>
     <string name="cache_rewritten">自上次回答以来，上下文已更改。</string>
     <string name="cache_schedule_again">重新安排</string>
     <string name="cache_summary">下一条消息将根据对话摘要继续。</string>

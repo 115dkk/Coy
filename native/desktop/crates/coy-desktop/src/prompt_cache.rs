@@ -232,25 +232,32 @@ impl Render for CacheGroup {
             .on_click(cx.listener(|this, on: &bool, _, cx| this.change(PromptCacheChange { keep: Some(*on), ..PromptCacheChange::default() }, cx)));
         let help = t(cx, settings_words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
         let keep = widgets::wrapping_setting(t(cx, settings_words::KEEP_THE_CACHE_DURING_BREAKS), help, keep, false, &app);
+        let asks = asks_when_stopped(&held);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
         let when = widgets::wrapping_setting(
             t(cx, settings_words::WHEN_TO_ACT),
             SharedString::from(when),
-            self.slider(connected && (on || held.when_stopped != CacheWhenStopped::Leave), &app, cx),
+            self.slider(connected && (on || (asks && held.when_stopped != CacheWhenStopped::Leave)), &app, cx),
             false,
             &app,
         );
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
-        let how = widgets::wrapping_setting(t(cx, settings_words::BEFORE_THE_CACHE_ENDS), t(cx, help), how, false, &app);
-        let stopped = self.choices(&WHEN_STOPPED, held.when_stopped, connected, &app, cx);
-        let help = if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE };
-        let stopped = widgets::wrapping_setting(t(cx, settings_words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS), t(cx, help), stopped, false, &app);
+        let how = widgets::wrapping_setting(t(cx, settings_words::BEFORE_THE_CACHE_ENDS), t(cx, help), how, asks, &app);
+        // It unfolds under the choice that it belongs to.
+        let stopped = asks.then(|| {
+            let choices = self.choices(&WHEN_STOPPED, held.when_stopped, connected, &app, cx);
+            let help = if held.when_stopped_applies { WHEN_STOPPED.does(held.when_stopped) } else { WHEN_STOPPED_IDLE };
+            let title = t(cx, settings_words::WHEN_RENEWAL_HAS_STOPPED_BEFORE_THE_CACHE_ENDS);
+            let row = widgets::wrapping_setting(title, t(cx, help), choices, true, &app);
+            div().w_full().mt(px(-10.)).pl(px(20.)).border_b_1().border_color(app.border_muted).child(row).into_any_element()
+        });
         let gone = self.choices(&WHEN_GONE, held.when_gone, connected, &app, cx);
         let help = if held.when_gone_applies { WHEN_GONE.does(held.when_gone) } else { WHEN_GONE_IDLE };
         let gone = widgets::wrapping_setting(t(cx, settings_words::WHEN_THE_CACHE_IS_GONE), t(cx, help), gone, true, &app);
-        group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, vec![keep, when, how, stopped, gone], &app))
+        let rows = [Some(keep), Some(when), Some(how), stopped, Some(gone)].into_iter().flatten().collect();
+        group.child(widgets::group(t(cx, settings_words::PROMPT_CACHE), None, rows, &app))
     }
 }
 

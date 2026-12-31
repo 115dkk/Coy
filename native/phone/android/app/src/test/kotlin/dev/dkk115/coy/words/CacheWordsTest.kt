@@ -94,11 +94,12 @@ class CacheWordsTest {
     @Test
     fun `what a change of the context leaves in the cache is told until it ends`() {
         val cache = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = Cache.Front("11.8k", now + 9 * minute))
-        val below = "The context was changed since the last answer. About 11.8k tokens at the start stay in the cache until 14:41."
-        assertEquals("gone" to "$below Your next message sends it as it is now.", said(cache))
+        val left = { language: String, at: Long -> words(language).cacheSaid(cache, at).left.map { it.replace('\u00a0', ' ') } }
+        assertEquals(listOf("Cache left: about 11.8k", "until 14:41"), left("en-rUS", now))
+        assertEquals("잔여 캐시: 약 11.8k", left("ko-rKR", now).first())
+        assertEquals("gone" to "The context was changed since the last answer. Your next message sends it as it is now.", said(cache))
         assertEquals(9 * minute, changesIn(cache, now))
-        val later = said(cache, at = now + 9 * minute).second
-        assertEquals("The context was changed since the last answer. Your next message sends it as it is now.", later)
+        assertEquals(emptyList<String>(), left("en-rUS", now + 9 * minute))
         assertNull("the conversation has a line of its own about it", words("en-rUS").cacheGone(cache, now))
     }
 

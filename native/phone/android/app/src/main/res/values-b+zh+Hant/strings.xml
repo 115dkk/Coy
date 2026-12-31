@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">已取消壓縮。傳送下一則訊息後會重新安排。</string>
     <string name="cache_compact_now">正在壓縮對話。</string>
     <string name="cache_ended">已於 %1$s 到期</string>
-    <string name="cache_front">開頭約 %1$s 個 Token 會在快取中保留到 %2$s。</string>
     <string name="cache_gone">已失效</string>
     <string name="cache_held">下一則訊息將根據到期前寫好的摘要繼續。</string>
     <string name="cache_left">剩餘 %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">停止更新</string>
     <string name="cache_refresh_stopped">已停止更新快取。傳送下一則訊息後會恢復更新。</string>
     <string name="cache_refreshed">已更新次數：%1$s。</string>
+    <string name="cache_rest">剩餘快取：約 %1$s</string>
+    <string name="cache_rest_until">直到 %1$s</string>
     <string name="cache_rewritten">自上次回答以來，上下文已變更。</string>
     <string name="cache_schedule_again">重新排程</string>
     <string name="cache_summary">下一則訊息將根據對話摘要繼續。</string>

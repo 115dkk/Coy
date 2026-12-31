@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">Đã hủy lịch nén. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ lên lịch lại.</string>
     <string name="cache_compact_now">Đang nén cuộc trò chuyện.</string>
     <string name="cache_ended">Hết hạn: %1$s</string>
-    <string name="cache_front">Khoảng %1$s token đầu vẫn ở trong bộ nhớ đệm đến %2$s.</string>
     <string name="cache_gone">không còn</string>
     <string name="cache_held">Tin nhắn tiếp theo sẽ tiếp tục từ bản tóm tắt đã viết trước khi hết hạn.</string>
     <string name="cache_left">Còn %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Dừng gia hạn</string>
     <string name="cache_refresh_stopped">Coy đã ngừng gia hạn bộ nhớ đệm. Khi bạn gửi tin nhắn tiếp theo, Coy sẽ tiếp tục gia hạn.</string>
     <string name="cache_refreshed">Số lần đã gia hạn: %1$s.</string>
+    <string name="cache_rest">Bộ nhớ đệm còn lại: khoảng %1$s</string>
+    <string name="cache_rest_until">cho đến %1$s</string>
     <string name="cache_rewritten">Ngữ cảnh đã thay đổi kể từ câu trả lời gần nhất.</string>
     <string name="cache_schedule_again">Lên lịch lại</string>
     <string name="cache_summary">Tin nhắn tiếp theo sẽ tiếp tục từ bản tóm tắt cuộc trò chuyện.</string>

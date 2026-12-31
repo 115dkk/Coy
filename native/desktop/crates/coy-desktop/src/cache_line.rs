@@ -29,6 +29,8 @@ use crate::widgets::{self, Look};
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Said {
     beside: Option<String>,
+    /// How much of it is left all the same, and until when.
+    left: Option<[String; 2]>,
     below: Vec<String>,
 }
 
@@ -38,15 +40,15 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
     let cache = Cache::of(cache);
     let after = || cache.next(settings, used).map(next_words).map(words);
     let count = (cache.refreshed > 0).then(|| strings.t_with("Refreshes so far: {{done}}.", &[("done", Arg::Int(cache.refreshed.into()))]));
-    let Said { beside, below } = match cache.stand(now) {
+    let Said { beside, left, below } = match cache.stand(now) {
         Stand::Live { left_ms, about } => {
             let time = elapsed(strings, shown_ms(left_ms).unsigned_abs());
             let key = if about { "about {{time}} left" } else { "{{time}} left" };
-            Said { beside: Some(strings.t_with(key, &[("time", Arg::Str(&time))])), below: kept(strings, &cache, now) }
+            Said { beside: Some(strings.t_with(key, &[("time", Arg::Str(&time))])), left: None, below: kept(strings, &cache, now) }
         }
         Stand::Ended { at } => {
             let ended = at.and_then(|end| moment(strings, end, now)).map(|time| strings.t_with("ended at {{time}}", &[("time", Arg::Str(&time))]));
-            Said { beside: Some(ended.unwrap_or_else(|| words(GONE))), below: after().into_iter().collect() }
+            Said { beside: Some(ended.unwrap_or_else(|| words(GONE))), left: None, below: after().into_iter().collect() }
         }
         Stand::Lost { why } => {
             let what = match why {
@@ -56,18 +58,18 @@ fn said(strings: &Strings, cache: &CacheStatus, settings: Option<&PromptCacheSet
                 CacheGoneWhy::Account => "The conversation goes on with another account.",
                 CacheGoneWhy::Expired => return Said::default(),
             };
-            let front = cache.front_at(now).and_then(|front| {
+            let left = cache.front_at(now).and_then(|front| {
                 let (time, tokens) = (moment(strings, front.expires_at, now)?, short_tokens(i64::try_from(front.tokens).unwrap_or(i64::MAX)));
-                Some(strings.t_with(FRONT, &[("tokens", Arg::Str(&tokens)), ("time", Arg::Str(&time))]))
+                Some([strings.t_with(LEFT, &[("tokens", Arg::Str(&tokens))]), strings.t_with(UNTIL, &[("time", Arg::Str(&time))])])
             });
-            Said { beside: Some(words(GONE)), below: [words(what)].into_iter().chain(front).chain(after()).collect() }
+            Said { beside: Some(words(GONE)), left, below: [words(what)].into_iter().chain(after()).collect() }
         }
-        Stand::Open => Said { beside: None, below: vec![words("This provider does not say how long it holds the cache.")] },
+        Stand::Open => Said { beside: None, left: None, below: vec![words("This provider does not say how long it holds the cache.")] },
     };
     // What comes next is read first, but that another one does not pay follows from the count.
     let first = cache.stopped == Some(CacheKeepStopped::Most) && matches!(cache.stand(now), Stand::Live { .. });
     let (before, after) = if first { (count, None) } else { (None, count) };
-    Said { beside, below: before.into_iter().chain(below).chain(after).collect() }
+    Said { beside, left, below: before.into_iter().chain(below).chain(after).collect() }
 }
 
 const GONE: &str = "gone";
@@ -75,7 +77,8 @@ const NO_REFRESH: &str = "The refreshes are stopped. Your next message starts th
 const NO_COMPACTION: &str = "The compaction is cancelled. Your next message schedules it again.";
 const NO_TIDYING: &str = "The tidying is cancelled. Your next message schedules it again.";
 /// The tools and the instructions at the start of the request, which the change of the conversation leaves as they are.
-const FRONT: &str = "About {{tokens}} tokens at the start stay in the cache until {{time}}.";
+const LEFT: &str = "Cache left: about {{tokens}}";
+const UNTIL: &str = "until {{time}}";
 const REFUSED: &str = "The cache setting could not be changed. Try again.";
 const HELD: &str = "Your next message goes on from the summary that was written before the end.";
 
@@ -247,7 +250,7 @@ impl Render for CacheLine {
         let now = now_ms();
         self.tick(now, cx);
         let Some(cache) = &self.cache else { return div() };
-        let Said { beside, below } = said(&cx.global::<I18n>().0, cache, self.settings.as_ref(), self.used, now);
+        let Said { beside, left, below } = said(&cx.global::<I18n>().0, cache, self.settings.as_ref(), self.used, now);
         let line = h_flex().w_full().justify_between().gap(px(24.)).text_size(app.font_ui).line_height(app.line_ui);
         let line = line.child(div().flex_none().font_weight(fonts::LABEL).text_color(app.text).child(t(cx, "Cache")));
         let line = line.children(beside.map(|beside| div().min_w_0().text_right().text_color(app.text_muted).child(beside)));
@@ -258,8 +261,9 @@ impl Render for CacheLine {
             h_flex().w_full().justify_end().pt(px(6.)).child(button)
         });
         let refused = self.refused.then(|| widgets::muted(t(cx, REFUSED), &app).text_color(app.warning));
+        let left = left.map(|left| widgets::quiet(widgets::facts_in_lines(left.map(widgets::fact)), &app));
         let below = (!below.is_empty()).then(|| widgets::muted(below.join(" "), &app));
-        v_flex().w_full().gap(px(2.)).child(line).children(below).children(refused).children(button)
+        v_flex().w_full().gap(px(2.)).child(line).children(left).children(below).children(refused).children(button)
     }
 }
 
@@ -270,7 +274,7 @@ mod tests {
     use mixdog_app_protocol::v2::cache::{CacheProof, CacheStatus, PromptCacheSettings};
     use serde_json::{Value, json};
 
-    use super::{Cache, FRONT, GONE, HELD, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, WORTH_TOKENS, button, changes_in, next, said};
+    use super::{Cache, GONE, HELD, LEFT, NO_COMPACTION, NO_REFRESH, NO_TIDYING, REFUSED, Said, UNTIL, WORTH_TOKENS, button, changes_in, next, said};
     use crate::strings::tests::untranslated;
 
     const NOW: i64 = 1_798_000_320_000;
@@ -293,7 +297,7 @@ mod tests {
     }
 
     fn told(cache: &CacheStatus, settings: Option<&PromptCacheSettings>, used: i64) -> (String, String) {
-        let Said { beside, below } = said(&Strings::new(Locale::En), cache, settings, used, NOW);
+        let Said { beside, below, .. } = said(&Strings::new(Locale::En), cache, settings, used, NOW);
         (beside.unwrap_or_default(), below.join(" "))
     }
 
@@ -404,8 +408,11 @@ mod tests {
         );
         let mut front = gone("rewritten");
         front.front = serde_json::from_value(json!({ "tokens": 11_830, "expiresAt": NOW + 600_000 })).unwrap();
-        let said = next(&front, "leave", true, 50_000);
-        assert!(said.contains("About 11.8k tokens at the start stay in the cache until ") && said.ends_with("as it is now."), "{said}");
+        let said = said(&Strings::new(Locale::Ko), &front, Some(&settings("leave", true)), 50_000, NOW);
+        let [left, until] = said.left.expect("what is left");
+        assert_eq!(left, "잔여 캐시: 약 11.8k");
+        assert!(until.ends_with("까지"), "{until}");
+        assert_eq!(said.below.len(), 2, "the sentences are those of any other change: {:?}", said.below);
         assert_eq!(changes_in(&front, NOW), Some(1), "it goes from the line in time");
     }
 
@@ -426,7 +433,8 @@ mod tests {
             NO_REFRESH,
             NO_COMPACTION,
             NO_TIDYING,
-            FRONT,
+            LEFT,
+            UNTIL,
             REFUSED,
             "Stop refreshing",
             "Refresh again",

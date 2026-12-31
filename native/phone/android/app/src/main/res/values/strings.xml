@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">The compaction is cancelled. Your next message schedules it again.</string>
     <string name="cache_compact_now">Coy is compacting the conversation.</string>
     <string name="cache_ended">ended at %1$s</string>
-    <string name="cache_front">About %1$s tokens at the start stay in the cache until %2$s.</string>
     <string name="cache_gone">gone</string>
     <string name="cache_held">Your next message goes on from the summary that was written before the end.</string>
     <string name="cache_left">%1$s left</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Stop refreshing</string>
     <string name="cache_refresh_stopped">The refreshes are stopped. Your next message starts them again.</string>
     <string name="cache_refreshed">Refreshes so far: %1$s.</string>
+    <string name="cache_rest">Cache left: about %1$s</string>
+    <string name="cache_rest_until">until %1$s</string>
     <string name="cache_rewritten">The context was changed since the last answer.</string>
     <string name="cache_schedule_again">Schedule it again</string>
     <string name="cache_summary">Your next message goes on from a summary of the conversation.</string>

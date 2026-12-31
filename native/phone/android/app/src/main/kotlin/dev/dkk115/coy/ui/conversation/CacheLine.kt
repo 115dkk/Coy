@@ -36,6 +36,7 @@ import dev.dkk115.coy.model.cacheNow
 import dev.dkk115.coy.model.changesIn
 import dev.dkk115.coy.store.Outgoing
 import dev.dkk115.coy.ui.parts.Act
+import dev.dkk115.coy.ui.parts.Facts
 import dev.dkk115.coy.ui.parts.Glyph
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
@@ -43,6 +44,7 @@ import dev.dkk115.coy.ui.parts.LocalClock
 import dev.dkk115.coy.ui.parts.Pressable
 import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.breaking
+import dev.dkk115.coy.ui.parts.facts
 import dev.dkk115.coy.ui.parts.withText
 import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
@@ -90,6 +92,7 @@ internal fun CacheDetail(cache: Cache, unkept: Boolean = false, onAct: (Cache.Ac
                 // Seconds that go by do not move what stands before them.
                 said.beside?.let { Text(it, color = colors.muted, style = Type.body.breaking.copy(fontFeatureSettings = "tnum")) }
             }
+            Facts(facts(*said.left.toTypedArray()), color = colors.muted, style = Type.body)
             if (said.below.isNotEmpty()) Text(resources.running(said.below), color = colors.muted, style = Type.body.breaking)
             if (unkept) Text(text(R.string.cache_unkept), color = colors.warning, style = Type.body.breaking)
         }

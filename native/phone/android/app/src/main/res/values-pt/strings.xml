@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">A compactação foi cancelada. O Coy vai agendá-la de novo quando você enviar a próxima mensagem.</string>
     <string name="cache_compact_now">A conversa está sendo compactada.</string>
     <string name="cache_ended">Expirou: %1$s</string>
-    <string name="cache_front">Cerca de %1$s tokens do início continuam no cache até %2$s.</string>
     <string name="cache_gone">não há mais</string>
     <string name="cache_held">Sua próxima mensagem continua a partir do resumo escrito antes de o cache expirar.</string>
     <string name="cache_left">Faltam %1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">Parar de renovar</string>
     <string name="cache_refresh_stopped">A renovação do cache foi interrompida. Ela será retomada quando você enviar a próxima mensagem.</string>
     <string name="cache_refreshed">Renovações até agora: %1$s.</string>
+    <string name="cache_rest">Cache restante: cerca de %1$s</string>
+    <string name="cache_rest_until">até as %1$s</string>
     <string name="cache_rewritten">O contexto mudou desde a última resposta.</string>
     <string name="cache_schedule_again">Agendar de novo</string>
     <string name="cache_summary">Sua próxima mensagem continua a partir de um resumo da conversa.</string>

@@ -58,6 +58,12 @@ pub const BEFORE_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_THE_CACHE;
 pub const WHEN_STOPPED_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STAYS;
 pub const WHEN_GONE_IDLE: &str = words::AUTO_COMPACT_IS_OFF_SO_EVERYTHING_STAYS;
 
+/// Whether it is asked what is done once nothing refreshes the cache any more. Whoever compacts or tidies before the end has that done
+/// then too.
+pub fn asks_when_stopped(settings: &PromptCacheSettings) -> bool {
+    settings.before == CacheBefore::Refresh || !settings.before_applies
+}
+
 /// How long before the end the core does something, for a cache that lasts `ttl`.
 pub fn lead(settings: &PromptCacheSettings, share: u8, ttl: u64) -> u64 {
     let rewrite = settings.before != CacheBefore::Refresh && settings.before_applies;
@@ -69,6 +75,18 @@ pub fn lead(settings: &PromptCacheSettings, share: u8, ttl: u64) -> u64 {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_whoever_has_it_refreshed_is_asked_what_follows_the_refreshes() {
+        let asks = |before: &str, applies: bool| {
+            let held = json!({
+                "keep":true,"rule":"share","share":10,"before":before,"whenGone":"leave","beforeApplies":applies,"whenGoneApplies":true
+            });
+            asks_when_stopped(&serde_json::from_value(held).unwrap())
+        };
+        assert_eq!(["refresh", "compact", "headEdits"].map(|before| asks(before, true)), [true, false, false]);
+        assert!(asks("compact", false), "without Auto-compact it is refreshed all the same");
+    }
 
     #[test]
     fn compact_and_tidy_have_time_to_finish_even_on_a_short_cache() {

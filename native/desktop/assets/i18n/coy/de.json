@@ -1876,7 +1876,7 @@
   "Cancel the tidying": "Entlastung abbrechen",
   "The compaction is cancelled. Your next message schedules it again.": "Die Komprimierung ist nicht mehr geplant. Mit Ihrer nächsten Nachricht plant Coy sie wieder ein.",
   "The tidying is cancelled. Your next message schedules it again.": "Die Entlastung ist nicht mehr geplant. Mit Ihrer nächsten Nachricht plant Coy sie wieder ein.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "Etwa {{tokens}} Token am Anfang bleiben bis {{time}} im Cache.",
+  "Cache left: about {{tokens}}": "Im Cache verblieben: etwa {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Unterhaltung komprimiert: {{before}} → {{after}} Token",
   "about {{tokens}}": "etwa {{tokens}}"
 }

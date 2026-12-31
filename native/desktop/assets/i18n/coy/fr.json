@@ -1881,7 +1881,7 @@
   "Cancel the tidying": "Annuler l’allègement",
   "The compaction is cancelled. Your next message schedules it again.": "Le compactage a été annulé. Coy le reprogrammera à l’envoi de votre prochain message.",
   "The tidying is cancelled. Your next message schedules it again.": "L’allègement a été annulé. Coy le reprogrammera à l’envoi de votre prochain message.",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "Environ {{tokens}} jetons du début restent dans le cache jusqu’à {{time}}.",
+  "Cache left: about {{tokens}}": "Cache restant : environ {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "Conversation compactée : {{before}} → {{after}} jetons",
   "about {{tokens}}": "environ {{tokens}}"
 }

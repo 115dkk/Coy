@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">압축이 취소되었습니다. 다음 메시지를 보내면 다시 예약됩니다.</string>
     <string name="cache_compact_now">대화를 압축하는 중입니다.</string>
     <string name="cache_ended">%1$s에 만료됨</string>
-    <string name="cache_front">앞부분 약 %1$s 토큰은 %2$s까지 캐시에 남습니다.</string>
     <string name="cache_gone">사라짐</string>
     <string name="cache_held">다음 메시지부터는 캐시가 만료되기 전에 작성한 요약으로 이어갑니다.</string>
     <string name="cache_left">%1$s 남음</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">갱신 중단</string>
     <string name="cache_refresh_stopped">캐시 갱신이 중단되었습니다. 다음 메시지를 보내면 다시 시작됩니다.</string>
     <string name="cache_refreshed">지금까지 캐시를 %1$s회 갱신했습니다.</string>
+    <string name="cache_rest">잔여 캐시: 약 %1$s</string>
+    <string name="cache_rest_until">%1$s까지</string>
     <string name="cache_rewritten">마지막 답변 이후에 컨텍스트가 바뀌었습니다.</string>
     <string name="cache_schedule_again">다시 예약</string>
     <string name="cache_summary">다음 메시지부터는 대화를 요약한 내용으로 이어갑니다.</string>

@@ -60,7 +60,6 @@
     <string name="cache_compact_cancelled">圧縮の予約を取り消しました。次のメッセージを送ると再び予約されます。</string>
     <string name="cache_compact_now">会話を圧縮しています。</string>
     <string name="cache_ended">%1$s に終了</string>
-    <string name="cache_front">先頭の約 %1$s トークンは %2$s までキャッシュに残ります。</string>
     <string name="cache_gone">なし</string>
     <string name="cache_held">次のメッセージからは、期限が切れる前に作成した要約をもとに続けます。</string>
     <string name="cache_left">残り%1$s</string>
@@ -87,6 +86,8 @@
     <string name="cache_refresh_stop">更新を停止</string>
     <string name="cache_refresh_stopped">キャッシュの更新を停止しました。次のメッセージを送ると再開します。</string>
     <string name="cache_refreshed">これまでの更新回数：%1$s。</string>
+    <string name="cache_rest">残りのキャッシュ: 約 %1$s</string>
+    <string name="cache_rest_until">%1$sまで</string>
     <string name="cache_rewritten">前回の回答の後にコンテキストが変わりました。</string>
     <string name="cache_schedule_again">もう一度予約</string>
     <string name="cache_summary">次のメッセージからは、会話の要約をもとに続けます。</string>

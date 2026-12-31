@@ -1871,7 +1871,7 @@
   "Cancel the tidying": "取消精簡",
   "The compaction is cancelled. Your next message schedules it again.": "已取消壓縮。傳送下一則訊息後會重新安排。",
   "The tidying is cancelled. Your next message schedules it again.": "已取消精簡。傳送下一則訊息後會重新安排。",
-  "About {{tokens}} tokens at the start stay in the cache until {{time}}.": "開頭約 {{tokens}} 個 Token 會在快取中保留到 {{time}}。",
+  "Cache left: about {{tokens}}": "剩餘快取：約 {{tokens}}",
   "Conversation compacted: {{before}} → {{after}} tokens": "對話已壓縮：{{before}} → {{after}} 個 Token",
   "about {{tokens}}": "約 {{tokens}}"
 }
