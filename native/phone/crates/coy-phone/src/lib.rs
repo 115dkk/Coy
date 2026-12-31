@@ -38,11 +38,11 @@ pub use going_back::{About, Asked, Back, Branch, GoingBack, Left, Returned, Retu
 pub use reach::{Association, Host, HostAddress, HostProblem, Hosts, KeyFailure, KeystoreSigner, PhonePairing, ReachFailure};
 pub use rows::{Agent, Attachment, Ending, Failure, NoticeTone, RowContent, RowItem, SentFile, ToolState, UsedUp, Verdict};
 pub use types::{
-    AmountKind, Answer, Asks, Became, CacheAct, CacheFront, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, Change, ChangeLine, ChangedFile,
-    ChangesOf, Choice, Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing, FileRefusal, Found,
-    FoundSession, Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask, NoWay, NotCompacted,
-    OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider, Question,
-    QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart,
+    AmountKind, Answer, Asks, Became, CacheAct, CacheFront, CacheGone, CacheKeeps, CacheNext, CacheStopped, CacheView, CacheWork, Change, ChangeLine,
+    ChangedFile, ChangesOf, Choice, Closing, ConnectedFrom, ContextClear, ContextSize, ContextUse, ConversationState, CoreInfo, CoreOnly, Damage, Doing,
+    FileRefusal, Found, FoundSession, Goal, GoalAct, GoalState, Here, Hunk, Lasting, LineKind, LinkProblem, LinkState, Message, Model, ModelChoice, NewTask,
+    NoWay, NotCompacted, OpenTask, OwnNetwork, Passage, PhoneFailure, PhoneUpdate, Plan, PlanAmount, PlanLimit, Project, ProjectChanges, PromptFile, Provider,
+    Question, QuestionAnswer, Request, RequestKind, RowEdit, Run, RunState, SessionEdit, SessionItem, SkillName, StartContext, StartItem, StartKind, StartPart,
     TurnChanges, UndoTold, WaitingMessage, WayOn, WaysOn,
 };
 
