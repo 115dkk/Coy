@@ -1836,6 +1836,7 @@
   "New hook": "Nuovo hook",
   "Event": "Evento",
   "Only for": "Solo per",
+  "{{count}} changed": "Modifiche: {{count}}",
   "{{count}} hooks": "{{count}} hook",
   "{{count}} hooks_many": "{{count}} hook",
   "{{count}} hooks_one": "{{count}} hook",

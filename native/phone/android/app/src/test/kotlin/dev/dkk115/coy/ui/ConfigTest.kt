@@ -385,8 +385,10 @@ class ConfigTest {
             val resources = RuntimeEnvironment.getApplication().resources
             for (key in SETTINGS.keys) {
                 val names = Regex("\\{\\{(\\w+)\\}\\}").findAll(key).map { it.groupValues[1] }.toSet()
-                val said = resources.text(Say(key, names.associateWith { "<$it>" }))
-                assertTrue("$language: $said", names.all { "<$it>" in said } && "%" + "1" !in said && "{{" !in said)
+                // A count is a number, everything else is a name.
+                val given = names.associateWith { if (it == "count") "7" else "<$it>" }
+                val said = resources.text(Say(key, given))
+                assertTrue("$language: $said", given.values.all { it in said } && "%" + "1" !in said && "{{" !in said)
             }
         }
     }
