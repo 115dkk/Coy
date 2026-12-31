@@ -336,7 +336,8 @@ async function holdWithTheApp({ core, phone, folder, root, model }) {
 async function lab(options) {
   const evidence = resolve(options.evidence);
   mkdirSync(evidence, { recursive: true });
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
+  // Windows names the folder of a runner by its short name, `RUNNER~1`, and the core tells of folders by their long ones.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'coy-phone-lab-')));
   const model = await playModel();
   const screen = await pcScreen(evidence).open();
   const phone = phoneOf(options, evidence, root);
