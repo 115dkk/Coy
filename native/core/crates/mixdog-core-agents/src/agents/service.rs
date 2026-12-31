@@ -49,6 +49,8 @@ pub const METHODS: &[&str] = &[
     "agent/getAgentAlwaysAllowedTools",
     "agent/getAgentConnectorTools",
     "agent/getAgentPermissions",
+    "approvals/listGrants",
+    "approvals/revokeGrant",
     "agent/setAgentConnectors",
     "agent/setAgentConnectorEnabled",
     "agent/setAgentConnectorToolPermission",
@@ -227,6 +229,7 @@ impl AgentService {
             "agent/getAgentConnectors" => self.connectors.list(text(params, "agentId")?).await.map_err(failed),
             "agent/getAgentAlwaysAllowedTools" => self.connectors.always_allowed(text(params, "agentId")?).await.map_err(failed),
             "agent/getAgentConnectorTools" => self.connectors.tools(text(params, "agentId")?).await.map_err(failed),
+            "approvals/listGrants" => self.permissions.list_grants().await.map_err(failed),
             "agent/getAgentPermissions" => self.permissions.table(arg("agentId")).await.map_err(failed),
             "agent/setAgentConnectors" => self.connectors.set(text(params, "agentId")?, arg("connectors"), no_widen(params)).await.map_err(failed),
             "agent/setAgentConnectorEnabled" => {
@@ -263,6 +266,19 @@ impl DomainService for AgentService {
     }
 
     async fn call(&self, req: CoreRequest) -> Result<Reply, CoreError> {
+        if req.method.as_str() == "approvals/revokeGrant" {
+            let id = text(&req.params, "id")?;
+            let relay = req.ctx.origin == mixdog_protocol::Origin::Relay;
+            return self
+                .ops
+                .run(
+                    &req,
+                    None,
+                    || async { self.permissions.revoke_grant(id, relay).await.map_err(failed) },
+                    || async { self.permissions.list_grants().await.map_err(failed) },
+                )
+                .await;
+        }
         if req.method.as_str() == "agent/resetAgentDefinition" {
             let agent_id = text(&req.params, "agentId")?.to_owned();
             let agents = self.agents.clone();
@@ -328,6 +344,66 @@ mod tests {
         }
         assert!(!cut.exists(), "the marked folder is gone");
         assert!(live.join("AGENT.md").exists(), "a live agent is left alone");
+    }
+
+    #[tokio::test]
+    async fn standing_grants_are_newest_first_and_a_retried_revoke_spares_a_later_allow() {
+        use mixdog_core_base::support::testing::{request, scopes, value, with_op};
+        use mixdog_protocol::ApprovalRemember;
+        use mixdog_tools::policy::{GrantKey, GrantStore, PermissionMode, grants::grant_id};
+        use std::sync::atomic::{AtomicI64, Ordering};
+
+        let (dir, agents) = writable(json!({})).await;
+        let agents = Arc::new(agents);
+        let tokens = mixdog_rt::testing::tokens();
+        let home = dir.path().join("data/human-gate");
+        let now = Arc::new(AtomicI64::new(10));
+        let clock = now.clone();
+        let store = FileGrantStore::with_clock(&home, tokens.interactive_io, tokens.durability_io, Arc::new(move || clock.load(Ordering::Relaxed)));
+        let service = AgentService::new(
+            agents.clone(),
+            AgentConnectors::new(agents, Arc::new(NoCatalog)),
+            AgentPermissions::new(store.clone()),
+            crate::agents::lifecycle_tests::quiet_lifecycle(),
+            scopes(dir.path(), "agent").await,
+        );
+        let list = async || value(&service, request("approvals/listGrants", json!({}), None)).await.unwrap();
+        let revoke = async |id: &str, op| {
+            let mut req = request("approvals/revokeGrant", with_op(json!({"id":id}), op), Some(op));
+            req.ctx.origin = mixdog_protocol::Origin::Relay;
+            value(&service, req).await
+        };
+        let shell = GrantKey::tool("shell").unwrap();
+        let id = grant_id("*", &shell);
+        let allow = async || store.grant("lead", &shell, ApprovalRemember::Always, "private").await.unwrap();
+        assert!(allow().await);
+        let kind = GrantKey::parse("comment").unwrap();
+        let block = grant_id("ada", &kind);
+        now.store(30, Ordering::Relaxed);
+        store.set_mode("ada", &kind, PermissionMode::Block, "", false).await.unwrap().unwrap();
+        now.store(20, Ordering::Relaxed);
+        let site = GrantKey::browser_site("https://example.com").unwrap();
+        let upload = GrantKey::browser_upload_site("https://example.com").unwrap();
+        for key in [&site, &upload] {
+            assert!(store.grant("ada", key, ApprovalRemember::Agent, "").await.unwrap());
+        }
+        let mut expected = json!({"grants":[
+            {"id":block,"agentId":"ada","mode":"block","covers":{"type":"kind","kind":"comment"},"atMs":30},
+            {"id":grant_id("ada", &upload),"agentId":"ada","mode":"allow","covers":{"type":"site","origin":"https://example.com","uploads":true},"atMs":20},
+            {"id":grant_id("ada", &site),"agentId":"ada","mode":"allow","covers":{"type":"site","origin":"https://example.com","uploads":false},"atMs":20},
+            {"id":id,"agentId":"*","mode":"allow","covers":{"type":"tool","tool":"shell"},"atMs":10}
+        ]});
+        assert_eq!(list().await, expected);
+        assert!(revoke(&block, 1).await.is_err());
+        assert_eq!(revoke("missing", 2).await.unwrap(), expected);
+        expected["grants"].as_array_mut().unwrap().pop();
+        assert_eq!(revoke(&id, 3).await.unwrap(), expected);
+        assert_eq!(list().await, expected);
+        assert!(allow().await);
+        assert_eq!(revoke(&id, 3).await.unwrap(), expected);
+        assert_eq!(list().await["grants"][1]["id"], id);
+        std::fs::write(home.join("grants.json"), "{ torn").unwrap();
+        assert_eq!(list().await, json!({"grants":[]}));
     }
 
     #[tokio::test]

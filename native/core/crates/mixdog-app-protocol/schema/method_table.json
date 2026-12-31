@@ -247,6 +247,49 @@
     },
     {
       "class": "C1",
+      "method": "approvals/listGrants",
+      "mutation": {
+        "kind": "none"
+      },
+      "opScope": {
+        "kind": "none"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "Option<v2::grants::ListGrantsParams>",
+      "result": "v2::grants::ApprovalGrants",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "approvals/revokeGrant",
+      "mutation": {
+        "domain": "agent",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "agent",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "v2::grants::RevokeGrantParams",
+      "result": "v2::grants::ApprovalGrants",
+      "scope": {
+        "key": "agent",
+        "kind": "global"
+      }
+    },
+    {
+      "class": "C1",
       "method": "reach/ways",
       "mutation": {
         "kind": "none"
@@ -15662,6 +15705,11 @@
     {
       "delivery": "app",
       "method": "hooks/changed",
+      "params": "crate::v2::feed::EmptyResult"
+    },
+    {
+      "delivery": "app",
+      "method": "approvals/grantsChanged",
       "params": "crate::v2::feed::EmptyResult"
     },
     {

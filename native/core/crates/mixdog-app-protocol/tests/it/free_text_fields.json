@@ -4397,6 +4397,8 @@
     "request app/subscribe /resumeFrom/epoch",
     "request approval/provideSecret /opId",
     "request approval/provideSecret /requestId",
+    "request approvals/revokeGrant /id",
+    "request approvals/revokeGrant /opId",
     "request blob/put /digest",
     "request blob/read /digest",
     "request browser/bridge/abort /signalId",

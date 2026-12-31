@@ -2159,6 +2159,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn revoking_always_brings_back_the_very_next_hook_card_in_the_same_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = mixdog_rt::testing::tokens();
+        let store = crate::policy::FileGrantStore::new(dir.path(), tokens.interactive_io, tokens.durability_io);
+        let h = Harness::new(Tools::default().with("shell", None));
+        let lead = SessionFacts { agent_id: "lead".into(), life: Some("life".into()), ..SessionFacts::default() };
+        let hook = FixedHook(Ok(Some(HookDecision { action: HookAction::Ask, ..HookDecision::default() })));
+        let policy = ToolPolicy::new(store.clone(), h.connectors.clone()).with_hook(Arc::new(hook));
+        let run = async || h.run(&policy, &lead, "shell", json!({"command":"pwd"})).await.unwrap();
+        h.answer(decided(true, Some(ApprovalRemember::Always)));
+        run().await;
+        let rows = store.list_grants(None).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].agent_id, "*");
+        assert_eq!(rows[0].action.render(), "tool:shell");
+        run().await;
+        assert_eq!(h.asks().len(), 1);
+        assert!(store.revoke_grant(&rows[0].id).await.unwrap());
+        h.answer(decided(true, Some(ApprovalRemember::Session)));
+        run().await;
+        assert_eq!(h.asks().len(), 2);
+        assert!(store.list_grants(None).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_connector_set_to_ask_asks_unless_the_outbound_card_did() {
         let tools = Tools::default().with("mcp__notes__append", None).with("github", Some(ActionKind::Comment));
         let mut h = Harness::new(tools);

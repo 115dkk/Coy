@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use mixdog_app_protocol::v2::grants::{ApprovalGrant, ApprovalGrants, GrantCoverage, GrantMode};
 use mixdog_core_api::domain::approval::ActionKind;
 use mixdog_tools::policy::AuditEntry;
 use mixdog_tools::policy::FileGrantStore;
@@ -56,6 +57,37 @@ pub struct AgentPermissions {
 impl AgentPermissions {
     pub fn new(store: Arc<FileGrantStore>) -> Self {
         Self { store }
+    }
+
+    pub(super) async fn list_grants(&self) -> Result<Value, AgentsError> {
+        let mut rows = self.store.list_grants(None).await.map_err(|error| refused(error.0))?;
+        // The writer appends, so the last row wins a tie in milliseconds.
+        rows.reverse();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.at_ms));
+        let grants = rows
+            .into_iter()
+            .filter_map(|row| {
+                let mode = match row.mode {
+                    PermissionMode::Allow => GrantMode::Allow,
+                    PermissionMode::Block => GrantMode::Block,
+                    PermissionMode::Ask => return None,
+                };
+                let covers = match row.action {
+                    GrantKey::Tool(tool) => GrantCoverage::Tool { tool },
+                    GrantKey::Kind(kind) => GrantCoverage::Kind { kind: kind_name(kind).into() },
+                    GrantKey::BrowserSite(origin) => GrantCoverage::Site { origin, uploads: false },
+                    GrantKey::BrowserUploadSite(origin) => GrantCoverage::Site { origin, uploads: true },
+                };
+                let agent_id = if row.agent_id == ANY_AGENT { "*".into() } else { row.agent_id };
+                Some(ApprovalGrant { id: row.id, agent_id, mode, covers, at_ms: row.at_ms })
+            })
+            .collect();
+        Ok(json!(ApprovalGrants { grants }))
+    }
+
+    pub(super) async fn revoke_grant(&self, id: &str, relay: bool) -> Result<Value, AgentsError> {
+        self.store.revoke_grant_checked(id, relay).await.map_err(|error| refused(error.0))?;
+        self.list_grants().await
     }
 
     /// `agentPermissions`: every action kind with the agent's mode, then one shared row per tool

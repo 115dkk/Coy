@@ -7485,6 +7485,10 @@
       ],
       "description": "Opaque cursor, or an item anchor (today's `before`/`after` row reads)."
     },
+    "ListGrantsParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
     "LocalProviderCancelLocalProviderInstallationParams": {
       "description": "Params of `localProvider/cancelLocalProviderInstallation`.",
       "properties": {
@@ -12926,6 +12930,22 @@
           "type": "string"
         }
       ]
+    },
+    "RevokeGrantParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
     },
     "RoomContinueParams": {
       "description": "Params of `room/continue`.",
@@ -18552,6 +18572,58 @@
         },
         "params": {
           "$ref": "#/definitions/CommandRulesAllowParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Standing approvals, newest first.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "approvals/listGrants"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ListGrantsParams"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "method"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Remove one standing approval and return the remaining grants.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "approvals/revokeGrant"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/RevokeGrantParams"
         }
       },
       "required": [
