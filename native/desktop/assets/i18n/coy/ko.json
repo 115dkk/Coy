@@ -677,7 +677,7 @@
   "The agent is about to pay in the tab that you shared.": "공유한 탭에서 에이전트가 결제하려고 합니다.",
   "Answer the page's question": "페이지의 질문에 답변",
   "The page asks this, and the agent is about to agree.": "공유한 탭에 다음 질문이 표시되었고, 에이전트가 동의하려고 합니다.",
-  "Use your own browser": "내 브라우저 사용",
+  "Use your own browser": "평소 쓰는 브라우저 사용",
   "The agent wants to open this site in your Firefox and act there with your sign-ins. Coy starts Firefox if it is closed. If you always allow it, Coy does not ask about this site again.": "평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다.",
   "The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins.": "평소 쓰는 Firefox의 현재 탭에서 에이전트가 로그인된 상태로 작업하려고 합니다.",
   "A session can have up to 4 shared tabs. Stop sharing another tab first.": "세션 하나에 탭을 4개까지 공유할 수 있습니다. 다른 탭의 공유를 먼저 중지하세요.",

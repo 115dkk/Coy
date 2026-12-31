@@ -338,13 +338,13 @@ mod tests {
         let (en, ko) = (Strings::new(Locale::En), Strings::new(Locale::Ko));
         let site = asks("open", "https://a.test/inbox", OWN_SITE_QUESTION, json!(["once", "always"]));
         assert_eq!((title(&en, &site).as_str(), text(&en, &site).as_str()), ("Approval: Use your own browser", OWN_SITE_QUESTION));
-        assert_eq!(title(&ko, &site), "내 브라우저 사용 승인");
+        assert_eq!(title(&ko, &site), "평소 쓰는 브라우저 사용 승인");
         assert_eq!(
             text(&ko, &site),
             "평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. \
              ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다."
         );
-        assert_eq!(plate(&ko, &site), Some(Plate { icon: PlateIcon::Page, title: "내 브라우저 사용".into(), address: None }));
+        assert_eq!(plate(&ko, &site), Some(Plate { icon: PlateIcon::Page, title: "평소 쓰는 브라우저 사용".into(), address: None }));
         assert_eq!(preview(&site).as_deref(), Some("https://a.test/inbox"));
         let [_, always, _] = &choices(&ko, &site, None)[..] else { panic!() };
         assert_eq!((always.label.as_str(), answer(always)), ("항상 허용", json!({"approved":true,"remember":"always"})));

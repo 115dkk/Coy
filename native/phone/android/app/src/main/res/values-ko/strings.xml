@@ -1430,7 +1430,7 @@
     <string name="other_version">%1$s의 Coy와 버전이 다릅니다</string>
     <string name="other_version_why">컴퓨터는 %1$s, 앱은 %2$s 버전입니다. 같은 버전이어야 연결됩니다.</string>
     <string name="own_answer">직접 입력</string>
-    <string name="own_browser">내 브라우저 사용</string>
+    <string name="own_browser">평소 쓰는 브라우저 사용</string>
     <string name="own_browser_site">평소 쓰는 Firefox에서 에이전트가 이 사이트를 열고 로그인된 상태로 작업하려고 합니다. Firefox가 꺼져 있으면 Coy가 실행합니다. ‘항상 허용’을 선택하면 이 사이트는 다시 묻지 않습니다.</string>
     <string name="own_browser_tab">평소 쓰는 Firefox의 현재 탭에서 에이전트가 로그인된 상태로 작업하려고 합니다.</string>
     <string name="page_answer">페이지의 질문에 답변</string>
