@@ -51,6 +51,7 @@ pub mod last_window;
 pub mod layers;
 pub mod leaving;
 pub mod limits;
+pub mod local_models;
 pub mod mcp;
 pub mod memory;
 pub mod mentions;

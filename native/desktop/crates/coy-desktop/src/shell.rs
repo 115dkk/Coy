@@ -642,13 +642,26 @@ impl Shell {
         self.show_conversation(window, cx);
     }
 
-    /// A new task that works in `place`. The one that is on the screen is taken if it is new and nothing is written in it.
-    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+    /// A new task before the person. The one that is on the screen is taken if it is new and nothing is written in it.
+    fn bring_a_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_untouched = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.composer.read(cx).is_empty(cx));
         if !is_untouched {
             self.new_task(window, cx);
         }
         self.show_conversation(window, cx);
+    }
+
+    /// A new task that runs on `route`.
+    pub fn begin_a_task_on(&mut self, route: RoutePick, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_a_new_task(window, cx);
+        self.pick_route(self.active, route, cx);
+        // The model may be newer than the list that is known here.
+        self.read_models(cx);
+    }
+
+    /// A new task that works in `place`.
+    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_a_new_task(window, cx);
         if let Some(composer) = self.tabs.get(self.active).map(|tab| tab.composer.clone()) {
             self.set_place(&composer, place, window, cx);
         }

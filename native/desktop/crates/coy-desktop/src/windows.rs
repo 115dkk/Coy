@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use coy_presentation::settings::routes::RoutePick;
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use tokio::sync::oneshot;
@@ -286,6 +287,16 @@ pub fn begin_a_task_in(place: Place, cx: &mut App) {
     if let Some((window, shell)) = front(cx) {
         let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.begin_a_task_in(place, window, cx)));
     }
+}
+
+/// Brings a new task that is to run on `route` before the person, in the window that is in front.
+pub fn begin_a_task_on(route: RoutePick, cx: &mut App) {
+    // Whoever asks for it is in that window.
+    cx.defer(|cx| {
+        if let Some((window, shell)) = front(cx) {
+            let _ = window.update(cx, |_, window, cx| shell.update(cx, |shell, cx| shell.begin_a_task_on(route, window, cx)));
+        }
+    });
 }
 
 fn show_and(token: Option<String>, cx: &mut App, act: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static) {
