@@ -73,9 +73,19 @@ func TestSafeExtraction(t *testing.T) {
 	if read(t, "outside/file") != "original" || read(t, "out/hard") != "safe" {
 		t.Fatal("hard link followed")
 	}
-	for _, file := range []string{"outside/abs", "out/inside/bypass", "out/C:"} {
+	for _, file := range []string{"outside/abs", "out/inside/bypass"} {
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("unexpected path %s: %v", file, err)
+		}
+	}
+	// Windows cannot be asked for the name "C:", and what was written under it would lie in a file "C".
+	files, err := os.ReadDir("out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if strings.HasPrefix(file.Name(), "C") {
+			t.Errorf("unexpected file %s", file.Name())
 		}
 	}
 	fi, err := os.Stat("out/ok/run")
