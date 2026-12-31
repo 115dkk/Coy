@@ -457,6 +457,7 @@ internal val SETTINGS: Map<String, Int> =
         "Refused" to R.string.core_refused,
         "Kept by the app" to R.string.core_kept_by_the_app,
         "All projects" to R.string.core_all_projects,
+        "Local models" to R.string.local_models,
         "Add memory" to R.string.core_add_memory,
         "Memory text" to R.string.core_memory_text,
         "Memory scope" to R.string.core_memory_scope,

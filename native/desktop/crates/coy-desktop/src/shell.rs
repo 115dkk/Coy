@@ -60,6 +60,8 @@ use crate::wizard::{WizardEvent, WizardView};
 use crate::workbench::side::{BAND, band_button};
 use crate::workbench::{self, DraggedFile, ForPrompt, Side, Workbench};
 use crate::working_mark::WorkingMark;
+use coy_presentation::models::LOCAL;
+use coy_presentation::settings::words as settings_words;
 use mixdog_app_server_client::{ProtocolClient, StoreChange};
 use mixdog_protocol::SectionName;
 
@@ -441,17 +443,19 @@ impl Shell {
         if let Some(wizard) = &self.wizard {
             wizard.update(cx, |wizard, cx| wizard.sections_changed(cx));
         }
-        if self.read_providers() {
+        if self.read_providers(cx) {
             self.read_models(cx);
         }
         self.sync_composers(cx);
     }
 
     /// Answers whether other providers are connected than before.
-    fn read_providers(&mut self) -> bool {
+    fn read_providers(&mut self, cx: &App) -> bool {
         let setup = self.core.as_ref().and_then(|core| core.section(SectionName::ProviderSetup, None));
         let Some(page) = setup.as_ref().and_then(ProviderPage::from_setup) else { return false };
-        self.provider_names = Names::new(page.names());
+        let mut names = page.names();
+        names.insert(LOCAL.into(), t(cx, settings_words::LOCAL_MODELS).into());
+        self.provider_names = Names::new(names);
         let connected = page.connected();
         std::mem::replace(&mut self.connected, connected.clone()) != connected
     }
@@ -611,7 +615,7 @@ impl Shell {
             self.relist(cx);
         }
         self.list_files();
-        self.read_providers();
+        self.read_providers(cx);
         self.read_default_route(cx);
         // The composer shows what the model in use offers.
         self.read_models(cx);

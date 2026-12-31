@@ -1455,6 +1455,7 @@
     <string name="limit_reached_any">Vous avez atteint la limite d’utilisation du fournisseur.</string>
     <string name="limit_resets">Réinitialisation : %1$s.</string>
     <string name="loading">Chargement</string>
+    <string name="local_models">Modèles locaux</string>
     <string name="local_network">Autoriser l’accès au réseau local</string>
     <string name="local_network_off">L’accès au réseau local n’est pas autorisé</string>
     <string name="local_network_settings">Dans les paramètres du téléphone, accordez à Coy l’autorisation « Appareils à proximité ». Sans elle, l’application ne peut pas se connecter à vos ordinateurs.</string>

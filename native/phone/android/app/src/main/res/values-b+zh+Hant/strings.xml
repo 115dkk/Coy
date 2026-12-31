@@ -1373,6 +1373,7 @@
     <string name="limit_reached_any">你已達到提供者的使用上限。</string>
     <string name="limit_resets">將於 %1$s 重設。</string>
     <string name="loading">正在載入</string>
+    <string name="local_models">本機模型</string>
     <string name="local_network">請允許存取區域網路</string>
     <string name="local_network_off">這個應用程式無權存取區域網路</string>
     <string name="local_network_settings">請在手機設定中授予 Coy「鄰近裝置」權限，否則這個應用程式無法連線至你的電腦。</string>

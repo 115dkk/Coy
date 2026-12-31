@@ -1496,6 +1496,7 @@
     <string name="limit_reached_any">Достигнут лимит использования провайдера.</string>
     <string name="limit_resets">Сброс: %1$s.</string>
     <string name="loading">Загрузка</string>
+    <string name="local_models">Локальные модели</string>
     <string name="local_network">Разрешите доступ к локальной сети</string>
     <string name="local_network_off">Нет разрешения на доступ к локальной сети</string>
     <string name="local_network_settings">В настройках телефона дайте Coy разрешение «Устройства поблизости». Без него приложение не сможет подключиться к вашим компьютерам.</string>

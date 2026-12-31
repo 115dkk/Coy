@@ -1455,6 +1455,7 @@
     <string name="limit_reached_any">Has alcanzado el límite de uso del proveedor.</string>
     <string name="limit_resets">Restablecimiento: %1$s.</string>
     <string name="loading">Cargando</string>
+    <string name="local_models">Modelos locales</string>
     <string name="local_network">Permitir el acceso a la red local</string>
     <string name="local_network_off">La app no tiene permiso para usar la red local</string>
     <string name="local_network_settings">En los ajustes del teléfono, concede a Coy el permiso «Dispositivos cercanos». Sin él, la app no puede conectarse a tus equipos.</string>

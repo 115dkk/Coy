@@ -247,6 +247,7 @@
   "limit_reached": "You reached the {{provider}} usage limit.",
   "limit_reached_any": "You reached the provider usage limit.",
   "limit_resets": "Resets at {{time}}.",
+  "local_models": "Local models",
   "minutes_short": "{{minutes}}m",
   "model": "Model",
   "model_usual": "Default model",

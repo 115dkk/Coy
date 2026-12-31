@@ -1414,6 +1414,7 @@
     <string name="limit_reached_any">You reached the provider usage limit.</string>
     <string name="limit_resets">Resets at %1$s.</string>
     <string name="loading">Loading</string>
+    <string name="local_models">Local models</string>
     <string name="local_network">Allow access to the local network</string>
     <string name="local_network_off">This app may not use the local network</string>
     <string name="local_network_settings">Allow “Nearby devices” for Coy in your phone’s settings. Without it, this app can’t reach your computers.</string>

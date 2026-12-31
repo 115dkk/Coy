@@ -1455,6 +1455,7 @@
     <string name="limit_reached_any">Hai raggiunto il limite di utilizzo del provider.</string>
     <string name="limit_resets">Azzeramento: %1$s.</string>
     <string name="loading">Caricamento</string>
+    <string name="local_models">Modelli locali</string>
     <string name="local_network">Consenti l’accesso alla rete locale</string>
     <string name="local_network_off">Accesso alla rete locale non consentito</string>
     <string name="local_network_settings">Nelle impostazioni del telefono, concedi a Coy l’autorizzazione “Dispositivi nelle vicinanze”. Senza questa autorizzazione l’app non può connettersi ai tuoi computer.</string>

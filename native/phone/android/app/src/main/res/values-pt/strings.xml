@@ -1455,6 +1455,7 @@
     <string name="limit_reached_any">Você atingiu o limite de uso do provedor.</string>
     <string name="limit_resets">Renovação: %1$s.</string>
     <string name="loading">Carregando</string>
+    <string name="local_models">Modelos locais</string>
     <string name="local_network">Permitir acesso à rede local</string>
     <string name="local_network_off">O app não tem permissão para usar a rede local</string>
     <string name="local_network_settings">Nas configurações do celular, dê ao Coy a permissão “Dispositivos por perto”. Sem ela, o app não consegue se conectar aos seus computadores.</string>

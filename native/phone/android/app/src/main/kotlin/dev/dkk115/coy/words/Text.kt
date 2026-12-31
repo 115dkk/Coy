@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalResources
 import dev.dkk115.coy.R
+import dev.dkk115.coy.model.ModelGroup
 import dev.dkk115.coy.model.Say
 
 /** The language of the strings that the system chose for this app. */
@@ -103,3 +104,10 @@ private fun finalConsonant(c: Char): Int = when (c) {
     'n', 'N' -> 4
     else -> 0
 }
+
+/** The models that run on the computer itself, by the core's id. */
+private const val LOCAL = "mixdog-local"
+
+/** The provider as a person reads it. The names of the others are the same in every language. */
+@Composable
+fun ModelGroup.title(): String = if (provider == LOCAL) text(R.string.local_models) else name
