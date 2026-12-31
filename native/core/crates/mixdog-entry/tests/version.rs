@@ -7,8 +7,13 @@ use std::process::Command;
 fn the_command_says_its_version() {
     let nowhere = std::env::temp_dir().join(format!("coy-version-{}", std::process::id())).join("home");
     for word in ["--version", "-V"] {
-        let said =
-            Command::new(env!("CARGO_BIN_EXE_coy")).arg(word).env("HOME", &nowhere).env("USERPROFILE", &nowhere).env("COY_HOME", &nowhere).output().unwrap();
+        let said = Command::new(mixdog_testkit::bin_exe!("coy"))
+            .arg(word)
+            .env("HOME", &nowhere)
+            .env("USERPROFILE", &nowhere)
+            .env("COY_HOME", &nowhere)
+            .output()
+            .unwrap();
         assert!(said.status.success());
         assert_eq!(String::from_utf8(said.stdout).unwrap().trim_end(), format!("coy {}", env!("CARGO_PKG_VERSION")));
         assert!(said.stderr.is_empty() && !nowhere.exists());
