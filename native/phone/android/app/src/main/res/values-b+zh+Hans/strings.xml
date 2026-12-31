@@ -1419,6 +1419,9 @@
     <string name="other_version">%1$s 上的 Coy 版本与此应用不同</string>
     <string name="other_version_why">电脑版为 %1$s，手机版为 %2$s。版本一致才能连接。</string>
     <string name="own_answer">输入你的答案</string>
+    <string name="own_browser">使用您自己的浏览器</string>
+    <string name="own_browser_site">代理想在您的 Firefox 中打开此网站，并以您的登录状态进行操作。如果 Firefox 已关闭，Coy 会启动它。如果选择“始终允许”，Coy 不会再就此网站询问您。</string>
+    <string name="own_browser_tab">代理想使用您 Firefox 中当前的标签页，并以您的登录状态进行操作。</string>
     <string name="page_answer">回答网页提出的问题</string>
     <string name="page_asks">网页提出了以下问题，代理即将表示同意。</string>
     <string name="page_is_shared">代理即将从您共享的标签页发送以下内容。</string>

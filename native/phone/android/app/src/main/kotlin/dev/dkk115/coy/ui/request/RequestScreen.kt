@@ -435,7 +435,9 @@ private fun LeaveChoices(asks: Asks.Leave, reason: TextFieldState, decide: (Deci
                         Lasting.Agent -> R.string.allow_agent to R.string.allow_agent_means
                         Lasting.Always -> R.string.allow_always to R.string.allow_always_means
                     }
-                MoreRow(text(name), text(means)) { decide(Decision.AllowLasting) }
+                // For the person's own browser it holds for the one site, as the question says.
+                val told = means.takeIf { Action.of(asks.tool) != Action.OwnBrowser }
+                MoreRow(text(name), told?.let { text(it) }) { decide(Decision.AllowLasting) }
             }
             MoreRow(text(R.string.deny_with_reason), null) {
                 more = false

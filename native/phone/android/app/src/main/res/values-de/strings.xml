@@ -1461,6 +1461,9 @@
     <string name="other_version">Auf %1$s läuft eine andere Version von Coy</string>
     <string name="other_version_why">Der Computer nutzt Version %1$s, die App Version %2$s. Für die Verbindung müssen beide Versionen übereinstimmen.</string>
     <string name="own_answer">Eigene Antwort eingeben</string>
+    <string name="own_browser">Ihren eigenen Browser verwenden</string>
+    <string name="own_browser_site">Der Agent möchte diese Website in Ihrem Firefox öffnen und dort mit Ihren Anmeldungen arbeiten. Falls Firefox geschlossen ist, startet Coy ihn. Wenn Sie „Immer erlauben“ wählen, fragt Coy bei dieser Website nicht mehr nach.</string>
+    <string name="own_browser_tab">Der Agent möchte den Tab im Vordergrund Ihres Firefox verwenden und dort mit Ihren Anmeldungen arbeiten.</string>
     <string name="page_answer">Die Frage der Seite beantworten</string>
     <string name="page_asks">Die Seite stellt folgende Frage. Der Agent möchte zustimmen.</string>
     <string name="page_is_shared">Der Agent möchte Folgendes aus dem Tab senden, den Sie geteilt haben.</string>

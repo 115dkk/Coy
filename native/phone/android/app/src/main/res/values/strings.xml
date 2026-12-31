@@ -1461,6 +1461,9 @@
     <string name="other_version">%1$s runs another version of Coy</string>
     <string name="other_version_why">The computer has %1$s and this app %2$s. Both must be the same to connect.</string>
     <string name="own_answer">Type your own answer</string>
+    <string name="own_browser">Use your own browser</string>
+    <string name="own_browser_site">The agent wants to open this site in your Firefox and act there with your sign-ins. Coy starts Firefox if it is closed. If you always allow it, Coy does not ask about this site again.</string>
+    <string name="own_browser_tab">The agent wants to use the tab that is in front in your Firefox and act there with your sign-ins.</string>
     <string name="page_answer">Answer the page\'s question</string>
     <string name="page_asks">The page asks this, and the agent is about to agree.</string>
     <string name="page_is_shared">The agent is about to send this from the tab that you shared.</string>
