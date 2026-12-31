@@ -174,7 +174,7 @@ impl Gate {
     /// Whether another Coy comes up after this one. It is asked as a later start would, which wants no window.
     fn is_followed(&self, mut started: Child) -> bool {
         let place = Place::of(&self.folder);
-        let given = Given { arguments: vec![WAITS.into()], token: None };
+        let given = Given { arguments: vec![WAITS.into()], ..Given::default() };
         let (mut nobody, mut patience) = (Duration::ZERO, NOBODY);
         while nobody < patience {
             match place.call() {

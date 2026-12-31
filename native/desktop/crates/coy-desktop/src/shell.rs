@@ -642,6 +642,18 @@ impl Shell {
         self.show_conversation(window, cx);
     }
 
+    /// A new task that works in `place`. The one that is on the screen is taken if it is new and nothing is written in it.
+    pub fn begin_a_task_in(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        let is_untouched = self.tabs.get(self.active).is_some_and(|tab| tab.thread_id.is_none() && tab.composer.read(cx).is_empty(cx));
+        if !is_untouched {
+            self.new_task(window, cx);
+        }
+        self.show_conversation(window, cx);
+        if let Some(composer) = self.tabs.get(self.active).map(|tab| tab.composer.clone()) {
+            self.set_place(&composer, place, window, cx);
+        }
+    }
+
     /// Whether a tab has this session.
     pub fn has_session(&self, thread: &str) -> bool {
         self.tabs.iter().any(|tab| tab.thread_id.as_deref() == Some(thread))

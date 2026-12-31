@@ -21,23 +21,25 @@ pub struct Given {
     pub arguments: Vec<OsString>,
     /// By this a desktop on Linux knows that the person has just started the program, and lets its window come to the front.
     pub token: Option<String>,
+    /// The folder that it was started in, where the person can have meant that. Whoever starts it says so.
+    pub folder: Option<OsString>,
 }
 
 impl Given {
     pub fn of_this_start() -> Self {
         let token = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"].into_iter().find_map(|name| std::env::var(name).ok().filter(|token| !token.is_empty()));
-        Self { arguments: std::env::args_os().skip(1).collect(), token }
+        Self { arguments: std::env::args_os().skip(1).collect(), token, folder: None }
     }
 
     pub(crate) fn say(&self, to: &mut impl Write) -> io::Result<()> {
         let arguments: Vec<_> = self.arguments.iter().map(|argument| write_argument(argument)).collect();
-        say(to, &json!({ "arguments": arguments, "token": self.token }))
+        say(to, &json!({ "arguments": arguments, "token": self.token, "folder": self.folder.as_deref().map(write_argument) }))
     }
 
     pub(crate) fn hear(from: &mut impl BufRead) -> io::Result<Self> {
         let said = hear(from)?.ok_or(io::ErrorKind::UnexpectedEof)?;
         let arguments = said["arguments"].as_array().into_iter().flatten().filter_map(read_argument).collect();
-        Ok(Self { arguments, token: said["token"].as_str().map(str::to_owned) })
+        Ok(Self { arguments, token: said["token"].as_str().map(str::to_owned), folder: read_argument(&said["folder"]) })
     }
 }
 
@@ -130,8 +132,12 @@ mod tests {
         let odd = from_units(vec![0x61, 0xd800]).unwrap();
         for given in [
             Given::default(),
-            Given { arguments: ["", "--open", r#"C:\a "b"\"#, "한글\n", " "].map(OsString::from).into(), token: Some("a_TIME17".into()) },
-            Given { arguments: vec![odd], token: None },
+            Given {
+                arguments: ["", "--open", r#"C:\a "b"\"#, "한글\n", " "].map(OsString::from).into(),
+                token: Some("a_TIME17".into()),
+                folder: Some("/home/a/내 프로젝트".into()),
+            },
+            Given { arguments: vec![odd.clone()], token: None, folder: Some(odd) },
         ] {
             let mut line = Vec::new();
             given.say(&mut line).unwrap();
@@ -143,7 +149,7 @@ mod tests {
     #[test]
     fn what_a_later_version_adds_is_passed_over() {
         let given = Given::hear(&mut &br#"{"arguments": ["a", {"of": 2031}, "b"], "windows": 2}"#[..]).unwrap();
-        assert_eq!(given, Given { arguments: vec!["a".into(), "b".into()], token: None });
+        assert_eq!(given, Given { arguments: vec!["a".into(), "b".into()], token: None, folder: None });
         let mut said = &b"{\"is\": \"thinking\"}\n{\"at\": 7}\n{\"is\": \"open\", \"since\": 1}\n"[..];
         assert_eq!([Word::hear(&mut said), Word::hear(&mut said)], [Some(Word::Open), None]);
         assert!(Given::hear(&mut &b""[..]).is_err() && Given::hear(&mut &b"GET / HTTP/1.1\n"[..]).is_err());
