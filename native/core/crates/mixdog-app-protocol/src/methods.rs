@@ -127,6 +127,24 @@ crate::client_request_definitions! {
         mutation: op(Config),
         origins: [Local, Ssh, Relay],
     },
+    /// Standing approvals, newest first.
+    ApprovalsListGrants => "approvals/listGrants" {
+        params: Option<v2::grants::ListGrantsParams>,
+        result: v2::grants::ApprovalGrants,
+        scope: none,
+        class: C1,
+        mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Remove one standing approval and return the remaining grants.
+    ApprovalsRevokeGrant => "approvals/revokeGrant" {
+        params: v2::grants::RevokeGrantParams,
+        result: v2::grants::ApprovalGrants,
+        scope: global("agent"),
+        class: C2,
+        mutation: op(Agent),
+        origins: [Local, Ssh, Relay],
+    },
     /// The ways to this PC, for a paired phone. Its pinned key, not an address, identifies it.
     ReachWays => "reach/ways" {
         params: Option<ReachReadParams>,

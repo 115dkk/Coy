@@ -233,6 +233,7 @@ pub struct FileGrantStore {
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     /// Parsed `grants.json` cached by content SHA-256 so repeated `mode_for` checks skip JSON parsing.
     cache: Arc<std::sync::Mutex<Option<CachedTable>>>,
+    changed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     #[cfg(test)]
     corrupt_waiting: tokio::sync::Notify,
 }
@@ -241,6 +242,11 @@ impl FileGrantStore {
     /// `dir` is `<data>/human-gate`.
     pub fn new(dir: impl Into<PathBuf>, interactive: InteractiveIo, durability: DurabilityIo) -> Arc<Self> {
         Self::with_clock(dir, interactive, durability, Arc::new(now_ms))
+    }
+
+    /// One observer for all writers, including cards answered during a turn.
+    pub fn on_change(&self, notify: impl Fn() + Send + Sync + 'static) {
+        let _ = self.changed.set(Box::new(notify));
     }
 
     /// Shutdown: callers queued for the writer order end with an error.
@@ -260,6 +266,7 @@ impl FileGrantStore {
             writes: mixdog_rt::Gate::new(),
             cancel: mixdog_rt::CancellationToken::new(),
             cache: Arc::new(std::sync::Mutex::new(None)),
+            changed: std::sync::OnceLock::new(),
             #[cfg(test)]
             corrupt_waiting: tokio::sync::Notify::new(),
         })
@@ -298,7 +305,7 @@ impl FileGrantStore {
                 |current| {
                     let mut table = current.as_ref().map(table_of).unwrap_or_default();
                     let (result, changed) = change(&mut table);
-                    outcome = Some(result);
+                    outcome = Some((result, changed));
                     if changed { grants_doc(&table).map(Some) } else { Ok(None) }
                 },
                 &grant_opts(),
@@ -312,7 +319,11 @@ impl FileGrantStore {
         })
         .await;
         *self.cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        result
+        let (value, changed) = result?;
+        if changed && let Some(notify) = self.changed.get() {
+            notify();
+        }
+        Ok(value)
     }
 
     /// Sets one row of the permission table (A236); `Ask` removes the grant.
@@ -328,8 +339,9 @@ impl FileGrantStore {
         let (agent, action, device) = (agent_id.to_owned(), action.clone(), device.to_owned());
         let now = (self.clock)();
         self.update(move |table| {
+            let before = table.rows().len();
             let result = table.set_mode(&agent, &action, mode, &device, now, no_widen);
-            let changed = result.is_ok();
+            let changed = matches!(result, Ok(Some(_))) || table.rows().len() != before;
             (result, changed)
         })
         .await
@@ -349,12 +361,20 @@ impl FileGrantStore {
     }
 
     pub async fn revoke_grant(&self, id: &str) -> Result<bool, StoreError> {
+        self.revoke_grant_checked(id, false).await
+    }
+
+    /// A block can hide a shared allow. Check under the write lock since the id does not include the mode.
+    pub async fn revoke_grant_checked(&self, id: &str, no_widen: bool) -> Result<bool, StoreError> {
         let id = id.to_owned();
         self.update(move |table| {
+            if no_widen && table.rows().iter().any(|g| g.id == id && g.mode == PermissionMode::Block) {
+                return (Err(StoreError(super::grants::NO_WIDEN_MESSAGE.into())), false);
+            }
             let revoked = table.revoke(&id);
-            (revoked, revoked)
+            (Ok(revoked), revoked)
         })
-        .await
+        .await?
     }
 
     pub async fn read_audit(&self, agent_id: Option<&str>, limit: usize) -> Result<Vec<AuditEntry>, StoreError> {
@@ -583,6 +603,29 @@ mod tests {
             std::fs::read_dir(dir.path()).expect("dir").filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().contains(".corrupt-")).count();
         assert_eq!(aside, 0);
         assert_eq!(store.mode_for("bot", &comment(), false).await, Ok(PermissionMode::Allow));
+    }
+
+    #[tokio::test]
+    async fn only_persisted_grant_changes_notify_the_observer() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        store.on_change(move || tx.send(()).unwrap());
+        let key = GrantKey::Kind(ActionKind::Comment);
+        assert!(store.grant("bot", &key, ApprovalRemember::Agent, "").await.unwrap());
+        assert_eq!(rx.try_recv(), Ok(()));
+        let id = store.list_grants(None).await.unwrap()[0].id.clone();
+        assert!(!store.revoke_grant("missing").await.unwrap());
+        assert!(!store.grant("bot", &key, ApprovalRemember::Session, "").await.unwrap());
+        assert!(rx.try_recv().is_err());
+        store.set_mode("bot", &key, PermissionMode::Block, "", false).await.unwrap().unwrap();
+        assert_eq!(rx.try_recv(), Ok(()));
+        assert!(store.revoke_grant_checked(&id, true).await.is_err());
+        assert_eq!(store.mode_for("bot", &key, false).await, Ok(PermissionMode::Block));
+        assert!(rx.try_recv().is_err());
+        assert!(store.revoke_grant(&id).await.unwrap());
+        assert_eq!(rx.try_recv(), Ok(()));
+        assert!(rx.try_recv().is_err());
     }
 
     #[tokio::test]

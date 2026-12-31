@@ -1218,6 +1218,49 @@
       ],
       "type": "object"
     },
+    "ApprovalGrant": {
+      "properties": {
+        "agentId": {
+          "description": "`*` covers every agent.",
+          "type": "string"
+        },
+        "atMs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "covers": {
+          "$ref": "#/definitions/GrantCoverage"
+        },
+        "id": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/GrantMode"
+        }
+      },
+      "required": [
+        "agentId",
+        "atMs",
+        "covers",
+        "id",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ApprovalGrants": {
+      "properties": {
+        "grants": {
+          "items": {
+            "$ref": "#/definitions/ApprovalGrant"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "grants"
+      ],
+      "type": "object"
+    },
     "ApprovalMode": {
       "description": "Node accepts only `implicit`; anything else means none.",
       "enum": [
@@ -8220,6 +8263,75 @@
       ],
       "type": "string"
     },
+    "GrantCoverage": {
+      "oneOf": [
+        {
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "tool"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "tool",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "kind"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "origin": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "site"
+              ],
+              "type": "string"
+            },
+            "uploads": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "origin",
+            "type",
+            "uploads"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "GrantMode": {
+      "enum": [
+        "allow",
+        "block"
+      ],
+      "type": "string"
+    },
     "HeldRequest": {
       "description": "A held request of an unattended run (Node `meta.heldRequest`, `normalizeHeldRequest`). The desktop paints a pending one as an approval card and answers it with `id` through the ordinary approval call; `status` and `device` show how it settled.",
       "properties": {
@@ -10764,6 +10876,10 @@
         "terminalInputBufferBytes",
         "terminalRingChars"
       ],
+      "type": "object"
+    },
+    "ListGrantsParams": {
+      "additionalProperties": false,
       "type": "object"
     },
     "LocalDisk": {
@@ -20073,6 +20189,22 @@
           "type": "string"
         }
       ]
+    },
+    "RevokeGrantParams": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "opId"
+      ],
+      "type": "object"
     },
     "RewindTarget": {
       "description": "A prompt the thread can be rewound to.",
@@ -33129,6 +33261,29 @@
       },
       "result": {
         "$ref": "#/definitions/EmptyResult"
+      }
+    },
+    "approvals/listGrants": {
+      "params": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/ListGrantsParams"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "$ref": "#/definitions/ApprovalGrants"
+      }
+    },
+    "approvals/revokeGrant": {
+      "params": {
+        "$ref": "#/definitions/RevokeGrantParams"
+      },
+      "result": {
+        "$ref": "#/definitions/ApprovalGrants"
       }
     },
     "autoMode/models": {

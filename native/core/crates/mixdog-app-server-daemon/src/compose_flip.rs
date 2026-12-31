@@ -1664,6 +1664,10 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
 
     // ---- 2. policy, hub, hook bus; the late views and the one secret input ---------------------
     let PolicyParts { policy: _, connectors, grants, connector_policy } = build_policy(&b.tokens, &b.data_dir);
+    grants.on_change({
+        let config = config.clone();
+        move || config.announce("approvals/grantsChanged", serde_json::json!({}))
+    });
     // The connector policies on disk at start; a call and a turn read them again as saved (`ConnectorPolicy::refresh`).
     connector_policy.reload().await;
     // The hook event log (`createHookEventLog`, the hook bus's observer) and the one `HookStatus` over it that the doctor and the `hooks` status read; the first
