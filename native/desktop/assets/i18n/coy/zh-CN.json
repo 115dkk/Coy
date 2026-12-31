@@ -1318,7 +1318,6 @@
   "The conversation goes on with another model.": "对话将使用另一个模型继续。",
   "The conversation goes on with another provider.": "对话将使用另一个提供商继续。",
   "The conversation has changed in the meantime. Look again at what would go.": "在此期间，对话内容已发生变化。请再次确认将要删除的内容。",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "这条消息发出后，对话已被压缩，因此无法在新任务中从这里继续。",
   "The conversation was compacted after this, so there is nothing to put back.": "此后对话已被压缩，没有可放回的内容。",
   "The conversations cannot be searched at the moment.": "暂时无法搜索对话内容。",
   "The core stopped: {{reason}}": "核心已停止运行：{{reason}}",

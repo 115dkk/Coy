@@ -1,4 +1,4 @@
-//! The desktop supplies its way of starting a task, reads attachments into the composer and translates the shared answers.
+//! The desktop reads attachments into the composer and translates the shared answers.
 use std::sync::Arc;
 
 use coy_i18n::{Arg, Strings};
@@ -7,11 +7,11 @@ use coy_presentation::settings::Say;
 use mixdog_app_protocol::v2::thread::{ThreadContextEditUndoResponse, UndoPromptOffer};
 use mixdog_app_server_client::{CallOptions, ClientError, ProtocolClientExt, engine::Client};
 use mixdog_protocol::ThreadSummary;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::attachments::{self, Prompt};
 use crate::connection::Core;
-pub use shared::{Back, Latest, Outlook, Point, RENAMED, Way, Went, change_turn, go_back, goes_on, outlook, point, settle_undo, unfinished};
+pub use shared::{Back, Cut, Latest, Outlook, Point, RENAMED, Way, Went, change_turn, cut, go_back, goes_on, outlook, point, settle_undo, unfinished};
 
 pub type Told = shared::Told<String>;
 pub type Asked = shared::Asked<String>;
@@ -71,18 +71,10 @@ impl Core {
         client.call_typed("thread/contextEdit/undo", &json!({ "threadId": thread, "itemId": edit }), CallOptions::default()).await
     }
 
-    pub async fn branch_off(
-        client: Arc<Client>,
-        thread: String,
-        position: String,
-        folder: Option<String>,
-        route: Option<Value>,
-        ultracode: Option<bool>,
-    ) -> Result<(ThreadSummary, Prompt), shared::NoBranch> {
-        let start = Core::start_thread(client.clone(), folder, route, ultracode);
-        let failed = |error| log::warn!("an unfinished copy of a session stays: {error}");
-        let (summary, answer) = shared::branch_off(client, thread, position, start, failed).await?;
-        Ok((summary, attachments::returned(&answer, "text")))
+    /// The new task, and the message for its field when it goes on from one.
+    pub async fn branch_off(client: Arc<Client>, thread: String, cut: Cut) -> Result<(ThreadSummary, Option<Prompt>), ClientError> {
+        let (summary, prompt) = shared::branch_off(client, thread, cut).await?;
+        Ok((summary, prompt.map(|prompt| attachments::returned(&prompt, "text"))))
     }
 }
 

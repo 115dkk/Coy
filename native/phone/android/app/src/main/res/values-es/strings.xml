@@ -987,7 +987,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">La conversación ha cambiado mientras tanto. Vuelve a revisar lo que se eliminaría.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">La conversación es demasiado larga para este modelo.</string>
     <string name="core_the_conversation_was_already_cut">la conversación ya se recortó</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">La conversación se compactó después de este mensaje, así que no puedes continuar desde aquí en una nueva tarea.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">El disco está lleno o has agotado tu cuota. Libera espacio y vuelve a intentarlo.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Hook %2$s para %1$s: en este evento, el hook no puede consultar a un modelo.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Hook %2$s para %1$s: no había ningún modelo disponible al que consultar.</string>

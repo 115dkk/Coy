@@ -1,6 +1,22 @@
-//! What a row says of itself, before any word of the app: how a call stands and what came of it, and what a thought shows.
+//! What a row says of itself, before any word of the app: how a call stands and what came of it, what a thought shows, and which rows a
+//! turn is made of.
+
+use std::sync::Arc;
 
 use crate::{JobState, Row, ToolCard};
+
+/// The rows of the turn that ends at `end`, from its end back to that of the turn before it.
+pub fn turn_rows(rows: &[Arc<Row>], end: usize) -> impl DoubleEndedIterator<Item = &Row> {
+    let turn = rows[end].meta().turn_id.as_deref();
+    let first = rows[..end].iter().rposition(|row| matches!(row.as_ref(), Row::TurnEnd { .. })).map_or(0, |previous| previous + 1);
+    // A core that ended without closing its turn leaves that turn's rows here too: they name it.
+    rows[first..end].iter().map(Arc::as_ref).filter(move |row| turn.is_none() || row.meta().turn_id.is_none() || row.meta().turn_id.as_deref() == turn)
+}
+
+/// Whether the row is a reply that says something: the core makes the row before it has a word for it.
+pub fn replies(row: &Row) -> bool {
+    matches!(row, Row::AgentMessage { text, .. } if !text.trim().is_empty())
+}
 
 /// The line a collapsed reasoning row shows: its latest summary part, else the start of its text, without Markdown
 /// emphasis marks.

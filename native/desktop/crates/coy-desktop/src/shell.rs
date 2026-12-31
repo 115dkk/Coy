@@ -1158,7 +1158,7 @@ impl Shell {
                 }
             }
             TranscriptEvent::GoBack(point) => this.go_back(transcript.read(cx).thread_id().to_owned(), point.clone(), false, window, cx),
-            TranscriptEvent::BranchOff(point) => this.branch_off(transcript.read(cx).thread_id().to_owned(), point.clone(), window, cx),
+            TranscriptEvent::BranchOff(cut) => this.branch_off(transcript.read(cx).thread_id().to_owned(), cut.clone(), window, cx),
             TranscriptEvent::ChangeTurn { end, checkpoint, again } => {
                 let thread = transcript.read(cx).thread_id().to_owned();
                 this.change_turn(thread, end.clone(), checkpoint.clone(), *again, window, cx);

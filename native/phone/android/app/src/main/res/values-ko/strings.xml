@@ -919,7 +919,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">그사이 대화가 바뀌었습니다. 무엇이 삭제되는지 다시 확인하세요.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">이 모델에서 처리하기에는 대화가 너무 깁니다.</string>
     <string name="core_the_conversation_was_already_cut">대화가 이미 잘림</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">이 메시지 이후에 대화가 압축되어 여기서부터 새 작업으로 이어갈 수 없습니다.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">디스크 공간이 부족하거나 할당된 용량을 모두 사용했습니다. 공간을 확보한 뒤 다시 시도하세요.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 훅 %2$s: 이 이벤트에서는 모델에게 물을 수 없습니다.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 훅 %2$s: 사용할 수 있는 모델이 없어 판단을 받지 못했습니다.</string>

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +72,7 @@ import dev.dkk115.coy.ui.changes.Lines
 import dev.dkk115.coy.ui.changes.Undoing
 import dev.dkk115.coy.ui.conversation.AddDetail
 import dev.dkk115.coy.ui.conversation.Adding
+import dev.dkk115.coy.ui.conversation.BranchAct
 import dev.dkk115.coy.ui.conversation.Bubble
 import dev.dkk115.coy.ui.conversation.ConversationScreen
 import dev.dkk115.coy.ui.conversation.FieldFiles
@@ -331,6 +333,11 @@ internal val COMPOSER: Map<String, Screen> =
                 Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(), ReturnActions()) }
                 Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = true, free = true, ReturnAsked(branching = "u1"), ReturnActions()) }
                 Bubble("Go", emptyList()) { MessageActs("u1", "Go", returns = false, free = true, ReturnAsked(), ReturnActions()) }
+                Row {
+                    BranchAct("e1", free = true, ReturnAsked(), ReturnActions())
+                    BranchAct("e1", free = false, ReturnAsked(), ReturnActions())
+                    BranchAct("e1", free = true, ReturnAsked(branching = "e1"), ReturnActions())
+                }
             }
         },
         "changes-turn" to { shown, _ -> ChangesScreen(shown.turnShown(), ChangesActions()) },

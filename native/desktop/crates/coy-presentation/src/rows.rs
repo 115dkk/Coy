@@ -259,6 +259,8 @@ pub enum Row {
     AgentMessage {
         meta: RowMeta,
         text: String,
+        /// The same of a reply: what a new task goes on from. One that is still being written has none.
+        position: Option<String>,
     },
     Reasoning {
         meta: RowMeta,
@@ -323,6 +325,10 @@ fn inline(text: MaybeBlob<String>) -> Option<String> {
     }
 }
 
+fn position(meta: &ItemMeta) -> Option<String> {
+    meta.ext.get("historyPosition").and_then(Json::as_str).map(str::to_owned)
+}
+
 /// Whether the model's summary of these arguments is words for a reader.
 fn summary_is_prose(tool: &str, input: &Json) -> bool {
     let tool = normalize_tool_name(tool);
@@ -378,13 +384,16 @@ impl Row {
             |meta: ItemMeta| RowMeta { id, turn_id: meta.turn_id.map(|id| id.0), status: meta.status, label: meta.label, detail: meta.detail, at: meta.at };
         Some(match item {
             ThreadItem::UserMessage { meta, display_text, details, client_submission_id, applied_skills, .. } => {
-                let position = meta.ext.get("historyPosition").and_then(Json::as_str).map(str::to_owned);
+                let position = position(&meta);
                 let mut sent_as = details.submission_ids.clone();
                 sent_as.extend(client_submission_id.filter(|name| !name.is_empty() && !details.submission_ids.contains(name)));
                 let skills = applied_skills.unwrap_or_default();
                 Self::UserMessage { meta: common(meta), text: display_text.into(), details, position, sent_as, skills }
             }
-            ThreadItem::AgentMessage { meta, text, .. } => Self::AgentMessage { meta: common(meta), text: inline(text).unwrap_or_default() },
+            ThreadItem::AgentMessage { meta, text, .. } => {
+                let position = position(&meta);
+                Self::AgentMessage { meta: common(meta), text: inline(text).unwrap_or_default(), position }
+            }
             ThreadItem::Reasoning { meta, summary, content, .. } => Self::Reasoning { meta: common(meta), summary, content },
             ThreadItem::ContextCompaction { meta, summary, status, tokens_before, tokens_after, .. } => {
                 Self::ContextCompaction { meta: common(meta), summary: summary.and_then(inline), status, tokens_before, tokens_after }

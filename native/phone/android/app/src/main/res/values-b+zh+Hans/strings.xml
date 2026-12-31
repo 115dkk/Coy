@@ -919,7 +919,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">在此期间，对话内容已发生变化。请再次确认将要删除的内容。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">对话内容超出此模型的长度限制。</string>
     <string name="core_the_conversation_was_already_cut">对话已被截断</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">这条消息发出后，对话已被压缩，因此无法在新任务中从这里继续。</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">磁盘已满，或你的配额已用完。请释放空间后重试。</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 钩子“%2$s”：此事件不支持向模型提问。</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 钩子“%2$s”：没有可用的模型，无法请模型作出判断。</string>

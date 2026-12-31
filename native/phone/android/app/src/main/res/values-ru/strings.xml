@@ -1021,7 +1021,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">За это время беседа изменилась. Ещё раз проверьте, что будет удалено.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">Беседа слишком длинная для этой модели.</string>
     <string name="core_the_conversation_was_already_cut">разговор уже обрезан</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">После этого сообщения беседа была сжата, поэтому продолжить её отсюда в новой задаче нельзя.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">Диск заполнен, или ваша квота исчерпана. Освободите место и повторите попытку.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">Хук %2$s для %1$s: при этом событии хук не может обращаться к модели.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">Хук %2$s для %1$s: не удалось обратиться к модели, так как не было доступных моделей.</string>

@@ -280,9 +280,9 @@ class FakeCore {
             return onSettle(goOn)
         }
 
-        override suspend fun branchOff(session: String, message: String): Branch {
-            asked += "branch $session $message"
-            return onBranch(message)
+        override suspend fun branchOff(session: String, row: String): Branch {
+            asked += "branch $session $row"
+            return onBranch(row)
         }
 
         override suspend fun projectChanges(session: String): ProjectChanges? {
@@ -506,7 +506,9 @@ class FakeCore {
 
         fun cut(at: Int, remove: Int, vararg items: SessionItem) = SessionEdit.Splice(at.toUInt(), remove.toUInt(), items.toList())
 
-        fun reply(id: String, text: String) = RowItem(id, null, RowContent.Reply(text))
+        fun reply(id: String, text: String, branches: Boolean = false) = RowItem(id, null, RowContent.Reply(text, branches))
+
+        fun end(id: String) = RowItem(id, null, RowContent.TurnEnd(Ending.DONE, 5_000u, null, null, null))
 
         fun person(id: String, text: String, vararg names: String, at: Long? = null, returns: Boolean = false) =
             RowItem(id, at, RowContent.Person(text, names.toList(), emptyList(), returns, emptyList(), null))

@@ -919,7 +919,6 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">その間に会話の内容が変わりました。削除される内容をもう一度確認してください。</string>
     <string name="core_the_conversation_is_too_long_for_this_model">会話がこのモデルには長すぎます。</string>
     <string name="core_the_conversation_was_already_cut">会話はすでに切り取られています</string>
-    <string name="core_the_conversation_was_compacted_after_this_message_so_a">このメッセージの後で会話が圧縮されたため、ここから新規タスクで続けることはできません。</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">ディスクの空き容量がないか、割り当て容量を使い切りました。空きを作ってから、もう一度お試しください。</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s フック「%2$s」: このイベントではモデルに問い合わせることができません。</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s フック「%2$s」: 利用できるモデルがなかったため、問い合わせられませんでした。</string>

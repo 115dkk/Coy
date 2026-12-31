@@ -1,12 +1,14 @@
 package dev.dkk115.coy.ui.conversation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -33,8 +36,11 @@ import dev.dkk115.coy.ui.parts.Act
 import dev.dkk115.coy.ui.parts.Card
 import dev.dkk115.coy.ui.parts.Edge
 import dev.dkk115.coy.ui.parts.Facts
+import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.Look
+import dev.dkk115.coy.ui.parts.NOT_NOW
+import dev.dkk115.coy.ui.parts.TouchSize
 import dev.dkk115.coy.ui.parts.WorkingMark
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.facts
@@ -42,7 +48,7 @@ import dev.dkk115.coy.ui.theme.Coy
 import dev.dkk115.coy.ui.theme.Type
 import dev.dkk115.coy.words.text
 
-// Going back to a message of one's own, and going on from it in a new conversation. The rules and the words are the desktop's (`rewind.rs`).
+// Going back to a message of one's own, and going on from it or from an answer in a new conversation. The rules and the words are the desktop's (`rewind.rs`).
 
 /** What is under way with the messages of a conversation. */
 @Immutable
@@ -53,18 +59,21 @@ data class ReturnAsked(
     val question: GoingBack? = null,
     /** The computer goes back, or finishes an undo. */
     val going: Boolean = false,
-    /** The message from which a new conversation is being made. */
+    /** The row from which a new conversation is being made: a message, or the end of a turn. */
     val branching: String? = null,
     /** What there is to say of the last one. */
     val told: Told? = null,
     /** The names of files that came back and have to be attached again. */
     val without: List<String> = emptyList(),
-)
+) {
+    /** Nothing is under way that another one would have to wait for. */
+    val rests: Boolean get() = branching == null && !going
+}
 
 @Immutable
 data class ReturnActions(
     val ask: (message: String) -> Unit = {},
-    val branch: (message: String) -> Unit = {},
+    val branch: (row: String) -> Unit = {},
     val go: (WayBack) -> Unit = {},
     val close: () -> Unit = {},
     /** Goes on with an undo that waits, or gives it up. */
@@ -79,10 +88,23 @@ internal fun MessageActs(message: String, words: String, returns: Boolean, free:
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End), verticalArrangement = Arrangement.Center) {
         if (words.isNotEmpty()) CopyAct(text(R.string.copy_message)) { words }
         if (!returns) return@FlowRow
-        val can = free && asked.branching == null && !asked.going
+        val can = free && asked.rests
         Act(text(R.string.edit_message), { actions.ask(message) }, look = Look.Bare, icon = Icons.Pen, enabled = can)
         Act(text(R.string.branch_message), { actions.branch(message) }, look = Look.Bare, icon = Icons.Branch, enabled = can)
         if (asked.branching == message) WorkingMark(size = 16.dp, color = Coy.colors.muted)
+    }
+}
+
+/** Goes on from the answer of the turn that the row [end] ends, beside the copy of it. [free]: as for [MessageActs]. */
+@Composable
+internal fun BranchAct(end: String, free: Boolean, asked: ReturnAsked, actions: ReturnActions) {
+    val muted = Coy.colors.muted
+    if (asked.branching == end) {
+        Box(Modifier.size(TouchSize), Alignment.Center) { WorkingMark(size = 16.dp, color = muted) }
+    } else {
+        val can = free && asked.rests
+        val seen = Modifier.alpha(if (can) 1f else NOT_NOW)
+        IconAct(Icons.Branch, text(R.string.branch_message), { actions.branch(end) }, seen, enabled = can, tint = muted, iconSize = 18.dp)
     }
 }
 

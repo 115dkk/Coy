@@ -80,7 +80,7 @@ At the end of a turn that changed files a line says how many. Tap it to see them
 
 Tap a message of your own to see what can be done with it. **Edit message** takes the conversation back to the point before it and puts its text into the field, together with its pictures and small files. First you see which files have changed since then, and choose whether they go back too or only the conversation. What a command did outside the project folder and what was committed to Git stays.
 
-**Continue in a new task from here** leaves the conversation as it is and opens a new one with everything before the message. While a turn is at work, neither can be pressed.
+**Continue in a new task from here** leaves the conversation as it is and opens a new one with everything before the message. The same icon at the end of an answer, beside the one that copies it, opens a new one with everything up to there, and its field is empty. While a turn is at work, none of them can be pressed.
 
 ## Commands
 

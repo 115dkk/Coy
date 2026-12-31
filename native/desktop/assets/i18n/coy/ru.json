@@ -1317,7 +1317,6 @@
   "The conversation goes on with another model.": "Беседа продолжается с другой моделью.",
   "The conversation goes on with another provider.": "Беседа продолжается с другим провайдером.",
   "The conversation has changed in the meantime. Look again at what would go.": "За это время беседа изменилась. Ещё раз проверьте, что будет удалено.",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "После этого сообщения беседа была сжата, поэтому продолжить её отсюда в новой задаче нельзя.",
   "The conversation was compacted after this, so there is nothing to put back.": "После этого беседа была сжата, поэтому возвращать нечего.",
   "The conversations cannot be searched at the moment.": "Сейчас поиск по беседам недоступен.",
   "The core stopped: {{reason}}": "Ядро остановилось: {{reason}}",

@@ -1329,7 +1329,6 @@
   "The conversation goes on with another model.": "대화를 다른 모델로 이어갑니다.",
   "The conversation goes on with another provider.": "대화를 다른 프로바이더로 이어갑니다.",
   "The conversation has changed in the meantime. Look again at what would go.": "그사이 대화가 바뀌었습니다. 무엇이 삭제되는지 다시 확인하세요.",
-  "The conversation was compacted after this message, so a new task can’t go on from it.": "이 메시지 이후에 대화가 압축되어 여기서부터 새 작업으로 이어갈 수 없습니다.",
   "The conversation was compacted after this, so there is nothing to put back.": "이후에 대화가 압축되어 되돌려 넣을 내용이 없습니다.",
   "The conversations cannot be searched at the moment.": "지금은 대화 내용을 검색할 수 없습니다.",
   "The core stopped: {{reason}}": "코어가 종료되었습니다: {{reason}}",
