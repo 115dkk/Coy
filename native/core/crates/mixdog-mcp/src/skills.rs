@@ -23,6 +23,9 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::skill_deps::SkillToolDependencies;
 use crate::skill_deps::read_skill_tool_dependencies;
 
+mod fault;
+pub use fault::{SkillFault, UnreadableSkill};
+
 pub const NAME_MAX: usize = 64;
 pub const DESCRIPTION_MAX: usize = 1024;
 pub const WHEN_TO_USE_MAX: usize = 1024;
@@ -168,12 +171,19 @@ pub(crate) fn frontmatter_of(markdown: &str) -> Result<&str, SkillDocumentError>
 }
 
 pub fn parse_document(markdown: &str) -> Result<SkillDocument, SkillDocumentError> {
+    parse_with(markdown, yaml_error_text)
+}
+
+fn parse_with(markdown: &str, explain: fn(&str, &serde_yaml::Error) -> String) -> Result<SkillDocument, SkillDocumentError> {
     let (front, body) = split_frontmatter(markdown)?;
-    let yaml: serde_yaml::Value = serde_yaml::from_str(front).map_err(|e| SkillDocumentError::InvalidYaml(yaml_error_text(front, &e)))?;
+    let yaml: serde_yaml::Value = serde_yaml::from_str(front).map_err(|e| SkillDocumentError::InvalidYaml(explain(front, &e)))?;
     if !yaml.is_mapping() {
         return Err(SkillDocumentError::NotMapping);
     }
     let frontmatter = serde_json::to_value(&yaml).map_err(|e| SkillDocumentError::InvalidYaml(e.to_string()))?;
+    if frontmatter["name"].is_null() {
+        return Err(SkillDocumentError::NameRequired);
+    }
     let name = text_field(&frontmatter, "name", true)?;
     validate_name(&name)?;
     let description = text_field(&frontmatter, "description", true)?;
@@ -307,25 +317,33 @@ fn walk_skill_dir(dir: &Path, out: &mut Vec<PathBuf>, ancestors: &mut Vec<PathBu
         match std::fs::metadata(&path) {
             Ok(meta) if meta.is_dir() => queue.push_back((path, ancestors.clone())),
             Ok(meta) if meta.is_file() && entry.file_name() == "SKILL.md" => out.push(path),
+            Err(_) if entry.file_name() == "SKILL.md" => out.push(path),
             _ => {}
         }
     }
 }
 
+#[derive(Default)]
+pub struct CollectedSkills {
+    pub skills: Vec<Skill>,
+    pub unreadable: Vec<UnreadableSkill>,
+}
+
 /// Collects skills from `roots` in order (global, plugins, bundled), every source's skill of a
 /// name included; within one source the first skill of a name wins. Which one of a name is in
 /// use is [`SkillGate::states`]. A non-plugin skill's folder name must equal its name; plugins
-/// ship nested layouts and load by their declared name. Unparseable documents are skipped.
+/// ship nested layouts and load by their declared name. Unreadable files are listed separately.
 #[allow(clippy::disallowed_methods, reason = "runs as a maintenance-lane job (InLane proof)")]
-pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[SkillRoot]) -> Vec<Skill> {
+pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[SkillRoot]) -> CollectedSkills {
     let mut seen = HashSet::new();
     let mut skills = Vec::new();
+    let mut unreadable = Vec::new();
     for root in roots {
         if root.source == SkillSource::Plugin
             && let Some(id) = &root.plugin
             && let Some(plugin) = crate::claude_components::Plugin::at(lane, &root.dir, id)
         {
-            for skill in plugin.skills(lane, data_dir) {
+            for skill in plugin.skills(lane, data_dir, &mut unreadable) {
                 if seen.insert((skill.source_key(), skill.name.clone())) {
                     skills.push(skill);
                 }
@@ -335,10 +353,21 @@ pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[Sk
         let mut files = Vec::new();
         skill_files(&root.dir, &mut files);
         for file in files {
-            let Ok(text) = std::fs::read_to_string(&file) else { continue };
-            let Ok(document) = parse_document(js_trim(&text)) else { continue };
+            let fault = |why| UnreadableSkill::new(&file, root.source, root.plugin.as_deref(), why);
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                unreadable.push(fault(SkillFault::CannotRead));
+                continue;
+            };
+            let document = match parse_with(js_trim(&text), |_, e| e.to_string()) {
+                Ok(doc) => doc,
+                Err(error) => {
+                    unreadable.push(UnreadableSkill::document(&file, root.source, root.plugin.as_deref(), error));
+                    continue;
+                }
+            };
             let folder = file.parent().and_then(Path::file_name).and_then(|n| n.to_str());
             if root.source != SkillSource::Plugin && folder != Some(document.name.as_str()) {
+                unreadable.push(fault(SkillFault::NameDiffers));
                 continue;
             }
             if !seen.insert((source_key(root.source, root.plugin.as_deref()), document.name.clone())) {
@@ -358,7 +387,8 @@ pub fn collect_skills(lane: &InLane<MaintenanceIo>, data_dir: &Path, roots: &[Sk
             });
         }
     }
-    skills
+    unreadable.sort_by(|a, b| a.file_path.as_os_str().cmp(b.file_path.as_os_str()));
+    CollectedSkills { skills, unreadable }
 }
 
 /// Where a skill stands among the skills of its name.

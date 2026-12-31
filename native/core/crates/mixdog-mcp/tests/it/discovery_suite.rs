@@ -41,7 +41,7 @@ async fn collect_fixture_skills(tokens: &mixdog_rt::LaneTokens, dir: &Path) -> (
     ];
     let found = {
         let data = data.clone();
-        tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| skills::collect_skills(lane, &data, &roots)).unwrap().await.unwrap()
+        tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| skills::collect_skills(lane, &data, &roots).skills).unwrap().await.unwrap()
     };
     (found, data)
 }

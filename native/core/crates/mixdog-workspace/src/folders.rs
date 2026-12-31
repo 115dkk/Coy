@@ -40,7 +40,7 @@ fn visible(entry: &std::fs::DirEntry) -> bool {
     entry.path().is_dir()
 }
 
-pub(super) fn look(raw: &str) -> WsResult<Value> {
+fn directory(raw: &str) -> WsResult<PathBuf> {
     let given = validated_path(raw)?;
     let path = canonical_as_named(Path::new(&given)).map_err(refusal)?;
     if path.to_str().is_none() || path.to_string_lossy().starts_with(r"\\?\") {
@@ -49,6 +49,50 @@ pub(super) fn look(raw: &str) -> WsResult<Value> {
     if !std::fs::metadata(&path).map_err(refusal)?.is_dir() {
         return Err(WsError::new(Reason::NotADirectory, "Not a directory."));
     }
+    Ok(path)
+}
+
+fn portable(name: &str) -> bool {
+    if name.is_empty()
+        || name.len() > 200
+        || name.ends_with('.')
+        || name.ends_with(mixdog_js::is_js_space)
+        || name.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+    {
+        return false;
+    }
+    // A device stays reserved with a space before the extension or a superscript digit.
+    let stem = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
+    let number = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+        && !matches!(number, Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+}
+
+fn creation_error(error: std::io::Error) -> WsError {
+    match error.kind() {
+        std::io::ErrorKind::AlreadyExists => WsError::new(Reason::AlreadyExists, "That name is already in use."),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => refusal(error),
+        _ => WsError::coded("notWritable", "Cannot create a folder here."),
+    }
+}
+
+pub(super) fn make_folder(parent: &str, name: &str) -> WsResult<Value> {
+    if !portable(name) {
+        return Err(WsError::coded("invalidName", "Folder name is not allowed."));
+    }
+    if mixdog_js::js_trim(parent).is_empty() {
+        return Err(WsError::invalid("parent must be absolute."));
+    }
+    let parent = directory(parent)?;
+    // A write-only directory is not a place the picker can show.
+    std::fs::read_dir(&parent).map_err(refusal)?;
+    let child = parent.join(name);
+    std::fs::create_dir(&child).map_err(creation_error)?;
+    look(&child.to_string_lossy())
+}
+
+pub(super) fn look(raw: &str) -> WsResult<Value> {
+    let path = directory(raw)?;
     let mut names = Vec::new();
     for entry in std::fs::read_dir(&path).map_err(refusal)?.flatten() {
         let Ok(name) = entry.file_name().into_string() else { continue };
@@ -219,6 +263,15 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_write_failures_have_a_code_and_no_os_text() {
+        for kind in [std::io::ErrorKind::PermissionDenied, std::io::ErrorKind::ReadOnlyFilesystem] {
+            let error = creation_error(std::io::Error::new(kind, "private path"));
+            assert_eq!(error.reason.code(), "notWritable");
+            assert!(!error.message.contains("private"));
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

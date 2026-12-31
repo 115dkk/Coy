@@ -242,7 +242,22 @@ impl SkillsService {
     /// [`status`](Self::status); `scoped`, the winner of a name is chosen as for a session in `cwd`: among the skills its
     /// project scope admits there, the others reporting `offBy: "scope"`.
     async fn status_in(&self, cwd: &Path, scoped: bool) -> Result<Value, Failure> {
-        let skills = self.every_skill().await?;
+        let collection = self.catalog.collection().await.map_err(|e| e.to_string())?;
+        let skills = collection.skills;
+        let unreadable = collection
+            .unreadable
+            .iter()
+            .map(|issue| {
+                let mut row = json!({"path":path_text(&issue.file_path), "folder":issue.folder, "source":issue.source.name(), "why":issue.why});
+                if let Some(plugin) = &issue.plugin {
+                    row["plugin"] = json!(plugin);
+                }
+                if let Some(detail) = &issue.detail {
+                    row["detail"] = json!(detail);
+                }
+                row
+            })
+            .collect::<Vec<_>>();
         let settings = self.settings.current();
         let gate = &settings.gate;
         let states = gate.states_where(&skills, |s| !scoped || settings.scopes.skill_allowed_for_cwd(s, cwd));
@@ -302,7 +317,7 @@ impl SkillsService {
                 row
             })
             .collect();
-        Ok(json!({"cwd": path_text(cwd), "count": rows.len(), "tools": tools, "skills": rows}))
+        Ok(json!({"cwd": path_text(cwd), "count": rows.len(), "tools": tools, "skills": rows, "unreadable": unreadable}))
     }
 
     async fn current_cwd(&self, params: &Value) -> Result<PathBuf, Failure> {

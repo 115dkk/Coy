@@ -39,11 +39,12 @@ use mixdog_core_base::support::failed;
 use mixdog_core_base::support::wrong_method;
 use mixdog_services::local_provider::provider::ProviderError;
 
-/// What [`ConfigService`] serves: `dispatch` handles the first thirteen, `settings_call` the rest.
+/// What [`ConfigService`] serves through `dispatch` and `settings_call`.
 /// The compaction and network-proxy methods are their services' own.
 const METHODS: &[&str] = &[
     "config/read",
     "config/value/write",
+    "commandRules/allow",
     "config/batchWrite",
     "config/getToolModuleSettings",
     "config/setWebSearchEnabled",
@@ -133,6 +134,7 @@ impl ConfigService {
     async fn dispatch(&self, method: &str, params: &Value, relay: bool) -> Result<Value, CoreError> {
         match method {
             "config/read" => read(&self.config, params),
+            "commandRules/allow" => super::command_rules::allow(&self.config, &params["rules"]).await.map_err(core_error),
             "config/value/write" => value_write(&self.config, params, relay).await,
             "config/batchWrite" => {
                 let edits = params

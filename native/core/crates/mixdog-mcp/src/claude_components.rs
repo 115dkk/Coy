@@ -8,7 +8,7 @@ use mixdog_tools::orch::skill::ClaudeTemplate;
 use serde_json::{Value, json};
 
 use crate::plugins::{PluginFormat, manifest, read_registry, resolve_contained, skills_roots};
-use crate::skills::{DESCRIPTION_MAX, Skill, SkillSource, model_invocation_disabled, required_features, split_frontmatter};
+use crate::skills::{DESCRIPTION_MAX, Skill, SkillFault, SkillSource, UnreadableSkill, model_invocation_disabled, required_features, split_frontmatter};
 
 type Lane = InLane<MaintenanceIo>;
 
@@ -131,14 +131,20 @@ impl<'a> Plugin<'a> {
         (self.files(lane, "commands").len(), self.files(lane, "agents").len())
     }
 
-    pub(crate) fn skills(&self, lane: &Lane, data: &Path) -> Vec<Skill> {
+    pub(crate) fn skills(&self, lane: &Lane, data: &Path, unreadable: &mut Vec<UnreadableSkill>) -> Vec<Skill> {
         let mut skills = Vec::new();
         let mut names = HashSet::new();
         for kind in ["skills", "commands"] {
             for (leaf, path) in self.files(lane, kind) {
-                let Some(text) = read(&path) else { continue };
-                let (mut front, body) = markdown(text.trim());
                 let command = kind == "commands";
+                let fault = |why| UnreadableSkill::new(&path, SkillSource::Plugin, Some(self.id), why);
+                let Some(text) = read(&path) else {
+                    if !command {
+                        unreadable.push(fault(SkillFault::CannotRead));
+                    }
+                    continue;
+                };
+                let (mut front, body) = markdown(text.trim());
                 let name = if command {
                     if !names.insert(leaf.to_lowercase()) {
                         continue;
@@ -147,6 +153,7 @@ impl<'a> Plugin<'a> {
                 } else {
                     let name = front["name"].as_str().unwrap_or(&leaf).trim();
                     if !segment(name) {
+                        unreadable.push(fault(SkillFault::NameInvalid));
                         continue;
                     }
                     names.insert(leaf.to_lowercase());

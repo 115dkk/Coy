@@ -118,6 +118,15 @@ crate::client_request_definitions! {
         mutation: none,
         origins: [Local, Ssh, Relay],
     },
+    /// Append rules to the person's allowed commands.
+    CommandRulesAllow => "commandRules/allow" {
+        params: CommandRulesAllowParams,
+        result: JsonValue,
+        scope: global("config"),
+        class: C2,
+        mutation: op(Config),
+        origins: [Local, Ssh, Relay],
+    },
     /// The ways to this PC, for a paired phone. Its pinned key, not an address, identifies it.
     ReachWays => "reach/ways" {
         params: Option<ReachReadParams>,
@@ -4065,6 +4074,15 @@ crate::client_request_definitions! {
         scope: none,
         class: C1,
         mutation: none,
+        origins: [Local, Ssh, Relay],
+    },
+    /// Create a single folder and show its contents.
+    ProjectFsMakeFolder => "projectFs/makeFolder" {
+        params: ProjectFsMakeFolderParams,
+        result: JsonValue,
+        scope: none,
+        class: C2,
+        mutation: op(ProjectFs),
         origins: [Local, Ssh, Relay],
     },
     /// Workspace text search.

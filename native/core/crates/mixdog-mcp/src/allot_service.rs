@@ -169,7 +169,7 @@ impl AllotService {
         let job = self.maintenance.submit_wait(&cancel, move |lane| {
             // Both go by one reading: a plugin that is switched on in between would seem to have no skills, and be asked about twice.
             let rows = admin.list_registered_plugins(lane).map_err(|e| e.0)?;
-            let skills = collect_skills(lane, admin.data_dir(), &McpGlue::skill_roots_of(lane, &rows));
+            let skills = collect_skills(lane, admin.data_dir(), &McpGlue::skill_roots_of(lane, &rows)).skills;
             let enabled = rows.iter().filter(|row| row["enabled"] != false && row["exists"] == true);
             let facts = enabled.map(|row| {
                 let id = clean(field(row, "id"));

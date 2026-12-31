@@ -131,6 +131,17 @@ pub struct CommandRulesCheckParams {
     pub rules: JsonValue,
 }
 
+/// Params of `commandRules/allow`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CommandRulesAllowParams {
+    pub op_id: OpId,
+    pub rules: Vec<String>,
+}
+
+has_op_id!(CommandRulesAllowParams);
+
 /// Params of `feedback/upload`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
@@ -4926,6 +4937,18 @@ pub struct ProjectFsLookParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }
+
+/// Params of `projectFs/makeFolder`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectFsMakeFolderParams {
+    pub op_id: OpId,
+    pub parent: String,
+    pub name: String,
+}
+
+has_op_id!(ProjectFsMakeFolderParams);
 
 /// Params of `projectFs/searchText`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

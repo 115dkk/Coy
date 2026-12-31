@@ -480,3 +480,33 @@ async fn a_command_uses_the_skill_status_lookup_and_switch() {
     s.switch(key, true).await.unwrap();
     assert_eq!(s.loaded(name).await, "Run $branch");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn skills_status_lists_unreadable_plugin_files_by_path() {
+    let s = sources(&[("good", "works")], &[], &[], None, &[]);
+    let status = call(&s.service, "skills/skillsStatus", json!({})).await.unwrap();
+    assert_eq!(status["unreadable"], json!([]));
+    let plugin = s.dir.path().join("acme/skills");
+    std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap();
+    std::fs::write(plugin.join(".claude-plugin/plugin.json"), r#"{"name":"demo"}"#).unwrap();
+    let broken = plugin.join("skills/broken/SKILL.md");
+    let other = s.dir.path().join("data/skills/other/SKILL.md");
+    // Claude Code loads it by its folder and its first paragraph.
+    let loose = plugin.join("skills/loose/SKILL.md");
+    for (file, text) in [(&broken, "---\nname: bad!\n---\nBody"), (&other, "plain"), (&loose, "---\ndescription: Use: always\n---\nWorks all the same.")] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    s.catalog.invalidate();
+    let status = call(&s.service, "skills/skillsStatus", json!({})).await.unwrap();
+    let named = |name: &str| status["skills"].as_array().unwrap().iter().find(|skill| skill["name"] == name).unwrap_or_else(|| panic!("{name} is missing"));
+    assert_eq!((status["count"].as_u64(), &named("good")["source"]), (Some(2), &json!("global")));
+    assert_eq!(named("loose")["description"], "Works all the same.");
+    assert_eq!(
+        status["unreadable"],
+        json!([
+            {"path":broken,"folder":"broken","source":"plugin","plugin":"acme","why":"nameInvalid"},
+            {"path":other,"folder":"other","source":"global","why":"noFrontmatter"}
+        ])
+    );
+}

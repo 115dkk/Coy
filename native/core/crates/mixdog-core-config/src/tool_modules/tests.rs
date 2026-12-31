@@ -333,3 +333,37 @@ async fn enabling_git_without_local_git_saves_preference_and_reports_availabilit
     assert!(typed_blocked.local_git_unavailable_reason.as_deref().unwrap().contains("COY_FEATURE_GIT"));
     cancel3.cancel();
 }
+
+#[tokio::test]
+async fn command_rules_allow_on_relay_announces_one_change() {
+    use crate::config::{ConfigService, NoEffects, OutputStyles, SETTINGS_CHANGED, Settings};
+    use mixdog_core_api::call::CallContext;
+    use mixdog_core_api::ids::{ConnectionId, Method};
+    use mixdog_core_api::{CoreError, CoreRequest, DomainService, Reply};
+    let dir = tempfile::tempdir().unwrap();
+    let (modules, _, _, config, cancel) = service(&dir, None, plain_external(), Arc::new(|_| None)).await;
+    let announcements = Arc::new(Mutex::new(Vec::new()));
+    let sink = announcements.clone();
+    config.announce_to(Arc::new(move |method, params| sink.lock().unwrap().push((method, params))));
+    let settings = Settings::new(config.clone(), Arc::new(NoEffects), Arc::new(|_| None));
+    let styles = OutputStyles::new(config.clone(), dir.path().join("styles"), dir.path().join("data"));
+    let service = ConfigService::new(config, modules, settings, styles);
+    let method = "commandRules/allow";
+    assert!(service.methods().contains(&method));
+    let call = |id: &str, rules: Value| {
+        service.call(CoreRequest {
+            method: Method(method),
+            params: json!({"opId":id,"rules":rules}),
+            op: Some(id.to_owned().into()),
+            ctx: CallContext::connection(ConnectionId(1), mixdog_protocol::Origin::Relay, CancellationToken::new()),
+        })
+    };
+    let rules = json!(["git status", "cargo test"]);
+    let Ok(Reply::Value(saved)) = call("a", rules.clone()).await else { panic!("not saved") };
+    assert_eq!(saved, json!({"added":rules,"section":{"allow":rules}}));
+    let Ok(Reply::Value(again)) = call("b", rules.clone()).await else { panic!("no answer") };
+    assert_eq!(again, json!({"added":[],"section":{"allow":rules}}));
+    assert!(matches!(call("c", json!(["bad && rule"])).await, Err(CoreError::InvalidParams { .. })));
+    assert_eq!(*announcements.lock().unwrap(), [(SETTINGS_CHANGED, json!({"scope":"agent"}))]);
+    cancel.cancel();
+}

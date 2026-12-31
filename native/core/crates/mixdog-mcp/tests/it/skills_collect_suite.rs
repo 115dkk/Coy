@@ -27,7 +27,7 @@ fn document(name: &str, description: &str, extra: &str) -> String {
 
 async fn collected(data: PathBuf, roots: Vec<SkillRoot>) -> Vec<mixdog_mcp::skills::Skill> {
     let tokens = mixdog_rt::testing::tokens();
-    tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| collect_skills(lane, &data, &roots)).unwrap().await.unwrap()
+    tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| collect_skills(lane, &data, &roots).skills).unwrap().await.unwrap()
 }
 
 #[tokio::test]
@@ -75,4 +75,44 @@ async fn command_sources_stay_inside_the_plugin_and_can_be_renamed() {
     assert_eq!(skills.len(), 1);
     assert_eq!(skills[0].name, "sample:safe");
     assert_eq!(skills[0].description, "From manifest");
+}
+
+#[tokio::test]
+async fn unreadable_skills_name_the_fault_but_not_a_duplicate() {
+    use mixdog_mcp::skills::SkillFault::*;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("skills");
+    let long = "x".repeat(1025);
+    let cases = [
+        ("a", CannotRead, String::new()),
+        ("b", NoFrontmatter, "plain".into()),
+        ("c", InvalidYaml, "---\nname: [bad\n---".into()),
+        ("d", NotMapping, "---\n- name\n---".into()),
+        ("e", NameMissing, "---\ndescription: missing\n---".into()),
+        ("f", NameInvalid, document("bad--name", "test", "")),
+        ("g", DescriptionMissing, "---\nname: g\n---".into()),
+        ("h", DescriptionTooLong, document("h", &long, "")),
+        ("i", WhenToUseTooLong, document("i", "test", &format!("when_to_use: {long}\n"))),
+        ("j", NameDiffers, document("other", "test", "")),
+        ("k", WhenToUseInvalid, document("k", "test", "when_to_use: []\n")),
+    ];
+    for (folder, _, text) in &cases {
+        write(&root, &format!("{folder}/SKILL.md"), text);
+    }
+    std::fs::write(root.join("a/SKILL.md"), [0xff]).unwrap();
+    write(&root, "good/SKILL.md", &document("good", "first", ""));
+    write(&root, "nested/good/SKILL.md", &document("good", "second", ""));
+    let data = dir.path().join("data");
+    let roots = [SkillRoot { dir: root, source: SkillSource::Global, plugin: None }];
+    let tokens = mixdog_rt::testing::tokens();
+    let result = tokens.maintenance_io.submit(&CancellationToken::new(), move |lane| collect_skills(lane, &data, &roots)).unwrap().await.unwrap();
+    assert_eq!(result.skills.len(), 1);
+    assert_eq!(result.skills[0].description, "first");
+    assert_eq!(result.unreadable.len(), cases.len());
+    for (issue, (folder, why, _)) in result.unreadable.iter().zip(cases) {
+        assert_eq!((issue.folder.as_str(), issue.why), (folder, why));
+        assert_eq!(issue.detail.is_some(), why == InvalidYaml);
+    }
+    let message = serde_yaml::from_str::<serde_yaml::Value>("name: [bad").unwrap_err().to_string();
+    assert_eq!(result.unreadable[2].detail.as_ref(), Some(&message));
 }

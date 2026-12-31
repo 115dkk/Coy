@@ -223,6 +223,29 @@
       }
     },
     {
+      "class": "C2",
+      "method": "commandRules/allow",
+      "mutation": {
+        "domain": "config",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "config",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "CommandRulesAllowParams",
+      "result": "JsonValue",
+      "scope": {
+        "key": "config",
+        "kind": "global"
+      }
+    },
+    {
       "class": "C1",
       "method": "reach/ways",
       "mutation": {
@@ -10016,6 +10039,28 @@
         "relay"
       ],
       "params": "ProjectFsLookParams",
+      "result": "JsonValue",
+      "scope": {
+        "kind": "none"
+      }
+    },
+    {
+      "class": "C2",
+      "method": "projectFs/makeFolder",
+      "mutation": {
+        "domain": "projectFs",
+        "kind": "op"
+      },
+      "opScope": {
+        "domain": "projectFs",
+        "kind": "domain"
+      },
+      "origins": [
+        "local",
+        "ssh",
+        "relay"
+      ],
+      "params": "ProjectFsMakeFolderParams",
       "result": "JsonValue",
       "scope": {
         "kind": "none"

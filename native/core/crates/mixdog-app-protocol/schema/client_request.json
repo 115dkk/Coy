@@ -2059,6 +2059,26 @@
       ],
       "type": "object"
     },
+    "CommandRulesAllowParams": {
+      "additionalProperties": false,
+      "description": "Params of `commandRules/allow`.",
+      "properties": {
+        "opId": {
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "opId",
+        "rules"
+      ],
+      "type": "object"
+    },
     "CommandRulesCheckParams": {
       "description": "Params of `commandRules/check`.",
       "properties": {
@@ -10187,6 +10207,27 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "ProjectFsMakeFolderParams": {
+      "additionalProperties": false,
+      "description": "Params of `projectFs/makeFolder`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "opId",
+        "parent"
+      ],
       "type": "object"
     },
     "ProjectFsMoveParams": {
@@ -18488,6 +18529,29 @@
         },
         "params": {
           "$ref": "#/definitions/CommandRulesCheckParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Append rules to the person's allowed commands.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "commandRules/allow"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/CommandRulesAllowParams"
         }
       },
       "required": [
@@ -28573,6 +28637,29 @@
         },
         "params": {
           "$ref": "#/definitions/ProjectFsLookParams"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    {
+      "description": "Create a single folder and show its contents.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/RequestId"
+        },
+        "method": {
+          "enum": [
+            "projectFs/makeFolder"
+          ],
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/definitions/ProjectFsMakeFolderParams"
         }
       },
       "required": [
