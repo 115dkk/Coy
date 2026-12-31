@@ -761,6 +761,7 @@ internal fun TalkRoute(app: CoyApp, places: Places, ref: SessionRef, back: Boole
                 again = app.outbox::again,
                 takeBack = { id -> app.outbox.takeBack(id) { files -> app.attaching.giveBack(slot, files) }?.let(field::giveBack) },
                 openAgain = { app.cores.openAgain(ref) },
+                readOlder = { app.cores.readOlder(ref) },
                 add = adding,
                 names = names,
                 dropPiece = { app.attaching.drop(slot, it) },

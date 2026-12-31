@@ -1183,6 +1183,8 @@
     <string name="dismiss">Cerrar sin responder</string>
     <string name="dismissed">Cerrada sin responder</string>
     <string name="done">Listo</string>
+    <string name="earlier_failed">No se pudieron cargar los mensajes anteriores</string>
+    <string name="earlier_loading">Cargando mensajes anteriores</string>
     <string name="edit_files">Editar archivos</string>
     <string name="edit_message">Editar mensaje</string>
     <string name="effort">Esfuerzo</string>

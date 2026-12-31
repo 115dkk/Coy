@@ -4,8 +4,8 @@ use std::{sync::Arc, time::Duration};
 
 use coy_presentation::asking::{self, CommandReply, ShellPromptOutcome};
 use coy_presentation::{
-    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, Pace, PresentationModel, Queued,
-    Remedy, Route, Row, RunPart, RunState, SentCard, StepCount, Tone, ToolCard,
+    Activity, Agent, ApprovalKind, ChangeReceiver, ChangeSet, DiffScope, GoalState, HandedBack, Job, JobState, NullReducer, Older, Pace, PresentationModel,
+    Queued, Remedy, Route, Row, RunPart, RunState, SentCard, StepCount, Tone, ToolCard,
 };
 use mixdog_app_protocol::v2::thread::PendingUndoPhase;
 use mixdog_app_server_client::{
@@ -1390,4 +1390,113 @@ async fn a_side_chat_follows_the_feed_and_costs_the_conversation_no_drawing() {
     let (closed, _) = tokio::join!(peer.model.close("t"), reply(&peer.conn, "thread/unsubscribe", json!({})));
     closed.unwrap();
     assert!(peer.model.side_chat("t").is_none() && !peer.model.is_heard("t"));
+}
+
+/// A conversation that goes on before the messages that the core has sent.
+async fn with_older(items: Json) -> Peer {
+    let mut peer = Peer::open().await;
+    peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"items":items,"hasOlder":true}));
+    peer.change().await;
+    peer
+}
+
+fn ids(peer: &Peer) -> Vec<String> {
+    peer.model.rows("t").iter().map(|row| row.id().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn older_messages_come_before_those_that_are_here() {
+    let mut peer = with_older(json!([agent("c", "3"), agent("d", "4")])).await;
+    assert_eq!(peer.model.older("t"), Older::More);
+    let page = json!({"data":[{"type":"notice","id":"unseen"}, agent("b", "2")], "hasOlder":true, "hasNewer":true, "nextCursor":"place-b"});
+    let (read, asked, again) = tokio::join!(peer.model.read_older("t", 9), reply(&peer.conn, "thread/items/list", page), async {
+        tokio::task::yield_now().await;
+        assert_eq!(peer.model.older("t"), Older::Reading);
+        peer.model.read_older("t", 9).await
+    });
+    read.unwrap();
+    again.unwrap();
+    assert_eq!((&asked["cursor"], &asked["sortDirection"], &asked["limit"]), (&json!("c"), &json!("desc"), &json!(9)));
+    assert!(peer.change().await.reset);
+    assert_eq!(ids(&peer), ["b", "c", "d"]);
+    assert_eq!(peer.model.older("t"), Older::More);
+
+    let page = json!({"data":[agent("a", "1")], "hasOlder":false, "hasNewer":true});
+    let (read, asked) = tokio::join!(peer.model.read_older("t", 9), reply(&peer.conn, "thread/items/list", page));
+    read.unwrap();
+    assert_eq!(asked["cursor"], "place-b");
+    assert_eq!((ids(&peer), peer.model.older("t")), (["a", "b", "c", "d"].map(str::to_owned).into(), Older::None));
+    peer.model.read_older("t", 9).await.unwrap();
+
+    // What was read stays when the core sends the end of the conversation anew, and a rewind takes away what came after.
+    peer.send("t", 2, "thread/snapshot", json!({"thread":summary("Title"),"items":[agent("d", "4"), agent("e", "5")],"hasOlder":true}));
+    timeout(WAIT, async {
+        while ids(&peer).len() < 5 {
+            peer.changes.recv().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((ids(&peer), peer.model.older("t")), (["a", "b", "c", "d", "e"].map(str::to_owned).into(), Older::None));
+    peer.send("t", 3, "thread/historyReset", json!({"fromItemId":"b"}));
+    timeout(WAIT, async {
+        while ids(&peer).len() > 2 {
+            peer.changes.recv().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(ids(&peer), ["a", "b"]);
+
+    // Another end does not meet what is here, so there is something between the two.
+    peer.send("t", 4, "thread/snapshot", json!({"thread":summary("Title"),"items":[agent("y", ""), agent("z", "")],"hasOlder":true}));
+    timeout(WAIT, async {
+        while ids(&peer)[0] != "y" {
+            peer.changes.recv().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!((ids(&peer).len(), peer.model.older("t")), (2, Older::More));
+}
+
+#[tokio::test]
+async fn older_messages_are_found_where_the_first_one_here_has_gone_from_the_record() {
+    let peer = with_older(json!([agent("live", ""), agent("d", "4")])).await;
+    let (read, _) = tokio::join!(peer.model.read_older("t", 9), async {
+        let call = next(&peer.conn).await;
+        let gone = json!({"code":-32000, "message":"gone", "data":{"reason":"cursorInvalidated","threadId":"t","historyRev":2}});
+        peer.conn.server_send(&json!({"id":call["id"],"error":gone}));
+        let page = json!({"data":[agent("b", "2"), agent("c", "3"), agent("d", "4")], "hasOlder":true, "hasNewer":false, "nextCursor":"b"});
+        let asked = reply(&peer.conn, "thread/items/list", page).await;
+        assert!(asked.get("cursor").is_none());
+    });
+    read.unwrap();
+    assert_eq!(ids(&peer), ["b", "c", "live", "d"]);
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_too_late_has_no_place() {
+    let peer = with_older(json!([agent("c", "3")])).await;
+    let (read, _) = tokio::join!(peer.model.read_older("t", 9), async {
+        let call = next(&peer.conn).await;
+        peer.send("t", 2, "thread/snapshot", json!({"thread":summary("Title"),"items":[agent("z", "")],"hasOlder":true}));
+        timeout(WAIT, async {
+            while ids(&peer) != ["z"] {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        peer.conn.server_send(&json!({"id":call["id"],"result":{"data":[agent("b", "2")], "hasOlder":false, "hasNewer":true}}));
+    });
+    read.unwrap();
+    assert_eq!((ids(&peer), peer.model.older("t")), (vec!["z".to_owned()], Older::More));
+
+    let (read, _) = tokio::join!(peer.model.read_older("t", 9), async {
+        let call = next(&peer.conn).await;
+        peer.conn.server_send(&json!({"id":call["id"],"error":{"code":-32603, "message":"no"}}));
+    });
+    assert!(read.is_err());
+    assert_eq!(peer.model.older("t"), Older::Failed);
 }

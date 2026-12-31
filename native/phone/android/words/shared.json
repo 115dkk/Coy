@@ -125,6 +125,8 @@
   "discard_ask": "Discard your changes?",
   "discard_what": "What you typed is not saved, and will be lost.",
   "done": "Done",
+  "earlier_failed": "Earlier messages could not be loaded",
+  "earlier_loading": "Loading earlier messages",
   "edit_files": "Edit files",
   "edit_message": "Edit message",
   "effort": "Effort",

@@ -788,6 +788,18 @@ class Cores(
         open(ref)
     }
 
+    /** Has the messages before the first one read. They come as those that are written do, and the conversation says how that goes. */
+    fun readOlder(ref: SessionRef) {
+        val connection = synchronized(held) { held[ref.computer] }?.connection ?: return
+        scope.launch {
+            try {
+                connection.readOlder(ref.session)
+            } catch (failure: PhoneFailure) {
+                note("${failure::class.simpleName}: ${failure.message}")
+            }
+        }
+    }
+
     private fun open(ref: SessionRef) {
         val it = one(ref)
         val one = synchronized(held) { held[ref.computer] } ?: return

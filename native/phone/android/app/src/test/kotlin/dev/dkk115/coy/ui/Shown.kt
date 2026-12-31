@@ -34,6 +34,7 @@ import dev.dkk115.coy.core.LinkProblem
 import dev.dkk115.coy.core.LinkState
 import dev.dkk115.coy.core.ModelChoice
 import dev.dkk115.coy.core.NoticeTone
+import dev.dkk115.coy.core.Older
 import dev.dkk115.coy.core.Paired
 import dev.dkk115.coy.core.PhoneKey
 import dev.dkk115.coy.core.PhoneUpdate
@@ -636,7 +637,22 @@ class Shown(internal val korean: Boolean) {
         )
 
     private fun state(working: Boolean = false, doing: Doing? = null, waiting: List<WaitingMessage> = emptyList(), runs: List<Run> = emptyList()) =
-        ConversationState(null, null, sessions[0].title, working, doing, waiting, "anthropic-oauth", "claude-opus-5-6", "high", use, plan, null, runs)
+        ConversationState(
+            null,
+            null,
+            sessions[0].title,
+            working,
+            doing,
+            waiting,
+            "anthropic-oauth",
+            "claude-opus-5-6",
+            "high",
+            use,
+            plan,
+            null,
+            runs,
+            older = Older.NOTHING,
+        )
 
     // What a conversation uses, as the library tells it.
 

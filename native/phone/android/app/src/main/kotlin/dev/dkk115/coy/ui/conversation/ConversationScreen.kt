@@ -40,6 +40,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import dev.dkk115.coy.model.Computer
 import dev.dkk115.coy.model.Conversation
 import dev.dkk115.coy.model.Decision
 import dev.dkk115.coy.model.Doing
+import dev.dkk115.coy.model.Older
 import dev.dkk115.coy.model.PendingUndo
 import dev.dkk115.coy.model.PieceState
 import dev.dkk115.coy.model.Reading
@@ -106,6 +108,7 @@ import dev.dkk115.coy.ui.parts.IconAct
 import dev.dkk115.coy.ui.parts.Icons
 import dev.dkk115.coy.ui.parts.InnerShape
 import dev.dkk115.coy.ui.parts.LinkLine
+import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.ModelActions
 import dev.dkk115.coy.ui.parts.ModelChip
 import dev.dkk115.coy.ui.parts.ModelField
@@ -217,6 +220,8 @@ data class TalkActions(
     val again: (String) -> Unit = {},
     val takeBack: (String) -> Unit = {},
     val openAgain: () -> Unit = {},
+    /** Reads the messages before the first one that is here. */
+    val readOlder: () -> Unit = {},
     /** How pictures and files come to the message. */
     val add: Adding = Adding(),
     /** What the message can name. */
@@ -268,10 +273,25 @@ class Following(val list: LazyListState, follows: Boolean = true) {
         if (follows && end > 0) list.requestScrollToItem(end - 1)
     }
 
+    /**
+     * Keeps what is read where it is when earlier messages come in above it: [places] says where each entry stands from now on. The list does
+     * that by itself for an entry that it finds again, which it does only near where it was.
+     */
+    fun hold(places: Map<Any, Int>) {
+        if (follows) return
+        val seen = list.layoutInfo.visibleItemsInfo
+        val first = seen.firstOrNull() ?: return
+        if (places[first.key]?.let { it - first.index in 0..FOUND_AGAIN } == true) return
+        val stays = seen.firstOrNull { it.key in places } ?: return
+        list.requestScrollToItem(places.getValue(stays.key), -stays.offset)
+    }
+
     /** How many entries the list is about to have. */
     var ends = 0
 
     companion object {
+        private const val FOUND_AGAIN = 60
+
         val Saver =
             listSaver<Following, Any>(
                 save = { listOf(it.list.firstVisibleItemIndex, it.list.firstVisibleItemScrollOffset, it.follows) },
@@ -494,7 +514,15 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             }
         }
     val cells = talk.cells
-    KeepsEnd(following, cells.size + talk.outgoing.size + 1, remember(cells, talk.outgoing) { Any() })
+    val older = about?.older ?: Older.Nothing
+    val above = if (older == Older.Reading || older == Older.Failed) 1 else 0
+    KeepsEnd(following, above + cells.size + talk.outgoing.size + 1, remember(cells, talk.outgoing) { Any() })
+    WhenOther(remember(cells.firstOrNull()?.key) { Any() }) {
+        following.hold(cells.withIndex().associate { (at, cell) -> cell.key to at + above })
+    }
+    val there = talk.computer?.there == true
+    val near by remember(list) { derivedStateOf { list.firstVisibleItemIndex < NEAR } }
+    LaunchedEffect(near, older, there, cells.size) { if (near && there && older == Older.More) actions.readOlder() }
     LazyColumn(
         // The keyboard and a request take room from below: the end stays in sight then too.
         Modifier.fillMaxSize().onSizeChanged { following.keep() },
@@ -502,6 +530,7 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
         PaddingValues(top = 8.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        if (above > 0) item("earlier") { Earlier(older == Older.Failed, actions.readOlder.takeIf { there }) }
         itemsIndexed(cells, key = { _, cell -> cell.key }, contentType = { _, cell -> cell::class }) { place, cell ->
             val gap = remember(cells.getOrNull(place - 1), cell) { gapAbove(cells.getOrNull(place - 1), cell) }
             val place = Modifier.widthIn(max = ReadingColumn).padding(horizontal = Edge).padding(top = gap.dp)
@@ -533,6 +562,22 @@ private fun Cells(talk: Talk, following: Following, actions: TalkActions, onStep
             )
         }
         item("end") { Spacer(Modifier.size(1.dp)) }
+    }
+}
+
+/** With fewer entries than this above what is read, earlier messages are read in. */
+private const val NEAR = 12
+
+/** What stands above the first message while the ones before it are on their way, or when they did not come. */
+@Composable
+private fun Earlier(failed: Boolean, onAgain: (() -> Unit)?) {
+    val colors = Coy.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = Edge, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!failed) WorkingMark(size = 12.dp, color = colors.muted)
+            Text(text(if (failed) R.string.earlier_failed else R.string.earlier_loading), color = colors.muted, style = Type.meta, textAlign = TextAlign.Center)
+        }
+        if (failed && onAgain != null) Act(text(R.string.try_again), onAgain, look = Look.Bare)
     }
 }
 

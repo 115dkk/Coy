@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use coy_presentation::cache::{CacheStatus, PromptCacheSettings};
 use coy_presentation::mirror::{Batch, Mirror, RowOp, coalesce, edits};
-use coy_presentation::{Activity, ChangeReceiver, Queued, Route, Row, Steps, Stillness, WayOn};
+use coy_presentation::{Activity, ChangeReceiver, Older, Queued, Route, Row, Steps, Stillness, WayOn};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -101,6 +101,8 @@ pub struct ConversationState {
     pub ways_on: Option<WaysOn>,
     /// When the core goes on by itself with a turn that a limit has stopped (epoch ms).
     pub goes_on_at: Option<i64>,
+    /// What there is before the first row.
+    pub older: Older,
 }
 
 /// What is damaged in the stored record of a conversation.

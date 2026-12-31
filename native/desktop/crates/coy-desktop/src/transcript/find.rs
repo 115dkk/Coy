@@ -1,20 +1,18 @@
 //! Finding in the conversation: every row that is loaded is looked through, drawn or not, away from the thread that draws. What was
-//! found is marked where it stands; nothing moves until the person goes to a place, and a closed card that has it opens then. The same
-//! way leads to a message that a search in the sessions has found.
+//! found is marked where it stands; nothing moves until the person goes to a place, and a closed card that has it opens then. The
+//! messages before the loaded ones are read in meanwhile. The same way leads to a message that a search in the sessions has found.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use coy_i18n::Strings;
+use coy_presentation::Older;
 use gpui_kit::base::text::{RangeHighlight, RenderedText};
-use mixdog_app_server_client::ProtocolClient;
-use serde_json::json;
 
 use super::*;
 use crate::find_bar::{BarEvent, Count, FindBar};
 use crate::found::{self, Needle};
 use crate::session_search::{Message, show_passage};
-use crate::shell::Shell;
 use crate::strings::facts_of;
 use crate::typed::Dressed;
 use crate::widgets::Fact;
@@ -205,6 +203,11 @@ impl Finding {
         self.stays = None;
     }
 
+    /// Whether something is looked for that may stand anywhere in the conversation.
+    pub(super) fn wants_all(&self) -> bool {
+        self.goal.is_some() || self.shown && self.needle.is_some()
+    }
+
     /// The places, each by the row that it is in.
     fn places(&self) -> Vec<usize> {
         self.found.iter().enumerate().flat_map(|(at, found)| std::iter::repeat_n(at, found.places.len())).collect()
@@ -234,7 +237,11 @@ impl TranscriptView {
         }
         let Some(goal) = self.finding.goal.take() else { return };
         let Some(at) = goal.item.as_deref().and_then(|item| row_of(self.mirror.rows(), item)) else {
-            // The core gives a conversation from its last rows on, and none before them.
+            // It may stand before the messages that are here.
+            if matches!(self.older(), Older::More | Older::Reading) {
+                self.finding.goal = Some(goal);
+                return self.read_back(cx);
+            }
             if let Some(message) = goal.message {
                 cx.defer(move |cx| {
                     let _ = goal.window.update(cx, |_, window, cx| show_passage(goal.title, message, goal.words, window, cx));
@@ -278,7 +285,8 @@ impl TranscriptView {
         if !std::mem::replace(&mut self.finding.shown, true) {
             self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(0..1, cx));
             self.look_anew(cx);
-            self.ask_for_earlier(bar, window, cx);
+            self.set_older(self.older(), cx);
+            self.read_back(cx);
         }
         cx.notify();
     }
@@ -290,6 +298,7 @@ impl TranscriptView {
                 (self.finding.current, self.finding.found) = (None, Arc::default());
                 self.finding.let_go();
                 self.look_anew(cx);
+                self.read_back(cx);
             }
             BarEvent::Step(by) => self.step_to(*by, cx),
             BarEvent::Close => {
@@ -313,30 +322,10 @@ impl TranscriptView {
         self.finding.bar.clone().filter(|_| self.finding.shown)
     }
 
-    /// Asks whether the core has more of the conversation than is loaded here.
-    fn ask_for_earlier(&self, bar: Entity<FindBar>, window: &mut Window, cx: &mut Context<Self>) {
-        let first = self.mirror.rows().iter().find(|row| matches!(row.as_ref(), Row::UserMessage { .. } | Row::AgentMessage { .. }));
-        let Some(first) = first.map(|row| row.id().to_owned()) else { return };
-        let thread = self.thread_id.clone();
-        // The window is busy with this.
-        window.defer(cx, move |window, cx| {
-            let Some(core) = Shell::of(window, cx).and_then(|shell| shell.read(cx).core()) else { return };
-            let params = json!({ "threadId": thread, "cursor": { "type": "item", "itemId": first }, "limit": 1, "sortDirection": "desc" });
-            let client = core.client.clone();
-            let asking = core.spawn(async move { client.call_raw("thread/items/list", params, Default::default()).await });
-            let bar = bar.downgrade();
-            cx.spawn(async move |cx| {
-                let Some(Ok(answer)) = asking.await else { return };
-                let earlier = answer["data"].as_array().is_some_and(|items| !items.is_empty());
-                let _ = bar.update(cx, |bar, cx| bar.tell_earlier(earlier, cx));
-            })
-            .detach();
-        });
-    }
-
     /// The rows are others than before.
     pub(super) fn rows_changed(&mut self, cx: &mut Context<Self>) {
         self.go_to_goal(cx);
+        self.read_back(cx);
         if self.finding.shown && self.finding.needle.is_some() {
             self.finding.changed = true;
             if self.finding.looking.is_none() {
@@ -625,6 +614,8 @@ mod tests {
 
     use coy_i18n::Locale;
     use coy_presentation::{RowMeta, ToolCard};
+
+    use serde_json::json;
 
     use super::*;
 

@@ -572,6 +572,8 @@
   "Download now": "Tải ngay",
   "Downloading {{version}}… {{percent}}%": "Đang tải {{version}}… {{percent}}%",
   "Earlier conversations": "Các cuộc trò chuyện trước",
+  "Earlier messages could not be loaded": "Không thể tải các tin nhắn trước đó",
+  "Loading earlier messages": "Đang tải các tin nhắn trước đó",
   "Edit directive": "Sửa chỉ dẫn riêng",
   "Edit message": "Sửa tin nhắn",
   "Editing files": "Sửa tệp",

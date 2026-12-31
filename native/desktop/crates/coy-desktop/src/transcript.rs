@@ -47,6 +47,7 @@ mod agent_card;
 mod automation_row;
 mod changes_card;
 mod context_card;
+mod earlier;
 mod find;
 mod goal_row;
 mod message_buttons;
@@ -93,6 +94,7 @@ pub struct TranscriptView {
     folds: steps_line::Folds,
     ways: Option<WaysOn>,
     compacting: Option<Compacting>,
+    earlier: earlier::Earlier,
 }
 
 /// A summary is being written for the conversation while no turn runs. The core makes the row of it at its end, which until then a line
@@ -136,7 +138,9 @@ impl TranscriptView {
             folds: steps_line::Folds::default(),
             ways: None,
             compacting: None,
+            earlier: earlier::Earlier::default(),
         };
+        view.set_older(model.older(&view.thread_id), cx);
         view.fold_rows(&[RowOp::Splice { at: 0, remove: 0, insert: count }], cx);
         view.settle_ends(0..count, cx);
         // What was loaded before is here at once.
@@ -209,6 +213,7 @@ impl TranscriptView {
     /// One batch's worth of this thread's changes: splices for rows that came or went, an update for each row that
     /// changed in place.
     pub fn apply(&mut self, model: &PresentationModel, delta: &ThreadDelta, cx: &mut Context<Self>) {
+        self.set_older(model.older(&self.thread_id), cx);
         // Whether the person has scrolled is to be known before the rows move.
         self.rail.update(cx, |rail, cx| rail.hold(cx));
         let ops = self.mirror.apply(model, &self.thread_id, delta);
@@ -295,6 +300,8 @@ impl TranscriptView {
 }
 
 pub enum TranscriptEvent {
+    /// The messages before the first one that is here are wanted.
+    ReadOlder,
     /// An attachment of a message was clicked: its id.
     OpenAttachment(String),
     /// The session of a sub-agent is asked for: its id.
@@ -373,7 +380,9 @@ impl Render for TranscriptView {
             }))
             .child(self.keep_place(cx))
             .child(list)
+            .children(self.reach_back(cx))
             .child(self.rail.clone())
+            .children(self.earlier_line(&app, cx))
             .children(self.find_bar().map(|bar| div().absolute().top(px(6.)).right(px(14.)).max_w(relative(0.95)).child(bar)));
         v_flex().size_full().child(conversation).children(self.compacting_line(&app, cx))
     }

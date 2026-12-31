@@ -571,6 +571,8 @@
   "Download now": "立即下载",
   "Downloading {{version}}… {{percent}}%": "正在下载 {{version}}… {{percent}}%",
   "Earlier conversations": "以往的对话",
+  "Earlier messages could not be loaded": "无法加载更早的消息",
+  "Loading earlier messages": "正在加载更早的消息",
   "Edit directive": "编辑附加指令",
   "Edit message": "编辑消息",
   "Editing files": "编辑文件",

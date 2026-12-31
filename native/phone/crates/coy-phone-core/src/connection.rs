@@ -164,6 +164,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/backgroundTerminals/output",
     "thread/compact/start",
     "thread/contextClear",
+    "thread/items/list",
     "thread/delete",
     "thread/fork",
     "thread/goal/control",
@@ -552,6 +553,15 @@ impl Connection {
     pub async fn clear_context(&self, session: &str) -> Result<ContextClear, PhoneError> {
         let client = self.inner.client().await?;
         Ok(client.call_typed("thread/contextClear", &json!({ "threadId": session }), CallOptions::default()).await?)
+    }
+
+    /// Reads the rows before the first one of an open conversation, a page of them. They come as an update, and `ConversationState::older`
+    /// says how that goes.
+    pub async fn read_older(&self, session: &str) -> Result<(), PhoneError> {
+        // The list on the phone finds the place that is read again where not too much has come before it.
+        const ROWS: u32 = 60;
+        self.inner.client().await?;
+        Ok(self.inner.model.read_older(session, ROWS).await?)
     }
 
     /// Repairs the record of a conversation up to what is damaged in it, as `ConversationState::damage` says. What follows is kept apart.
@@ -1198,6 +1208,7 @@ impl Inner {
             steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
             ways_on,
             goes_on_at: waits.map(|plan| plan.at),
+            older: self.model.older(session),
         })
     }
 

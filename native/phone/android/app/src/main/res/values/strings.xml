@@ -1149,6 +1149,8 @@
     <string name="dismiss">Close without answering</string>
     <string name="dismissed">Closed without an answer</string>
     <string name="done">Done</string>
+    <string name="earlier_failed">Earlier messages could not be loaded</string>
+    <string name="earlier_loading">Loading earlier messages</string>
     <string name="edit_files">Edit files</string>
     <string name="edit_message">Edit message</string>
     <string name="effort">Effort</string>

@@ -571,6 +571,8 @@
   "Download now": "今すぐダウンロード",
   "Downloading {{version}}… {{percent}}%": "{{version}} をダウンロードしています… {{percent}}%",
   "Earlier conversations": "以前の会話",
+  "Earlier messages could not be loaded": "以前のメッセージを読み込めませんでした",
+  "Loading earlier messages": "以前のメッセージを読み込み中",
   "Edit directive": "追加指示を編集",
   "Edit message": "メッセージを編集",
   "Editing files": "ファイルの編集",

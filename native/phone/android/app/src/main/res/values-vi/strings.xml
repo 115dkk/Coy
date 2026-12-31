@@ -1115,6 +1115,8 @@
     <string name="dismiss">Đóng mà không trả lời</string>
     <string name="dismissed">Đã đóng mà không trả lời</string>
     <string name="done">Xong</string>
+    <string name="earlier_failed">Không thể tải các tin nhắn trước đó</string>
+    <string name="earlier_loading">Đang tải các tin nhắn trước đó</string>
     <string name="edit_files">Chỉnh sửa tệp</string>
     <string name="edit_message">Sửa tin nhắn</string>
     <string name="effort">Mức suy luận</string>

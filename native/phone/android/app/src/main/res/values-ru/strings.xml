@@ -1217,6 +1217,8 @@
     <string name="dismiss">Закрыть без ответа</string>
     <string name="dismissed">Закрыто без ответа</string>
     <string name="done">Готово</string>
+    <string name="earlier_failed">Не удалось загрузить предыдущие сообщения</string>
+    <string name="earlier_loading">Загрузка предыдущих сообщений</string>
     <string name="edit_files">Редактирование файлов</string>
     <string name="edit_message">Изменить сообщение</string>
     <string name="effort">Уровень рассуждений</string>

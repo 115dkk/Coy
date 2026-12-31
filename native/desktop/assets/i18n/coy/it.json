@@ -570,6 +570,8 @@
   "Download now": "Scarica ora",
   "Downloading {{version}}… {{percent}}%": "Download di {{version}}… {{percent}}%",
   "Earlier conversations": "Conversazioni precedenti",
+  "Earlier messages could not be loaded": "Impossibile caricare i messaggi precedenti",
+  "Loading earlier messages": "Caricamento dei messaggi precedenti",
   "Edit directive": "Modifica direttiva",
   "Edit message": "Modifica messaggio",
   "Editing files": "Modifica dei file",

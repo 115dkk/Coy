@@ -316,6 +316,10 @@ class FakeCore {
             return onCompact()
         }
 
+        override suspend fun readOlder(session: String) {
+            asked += "older $session"
+        }
+
         override suspend fun clearContext(session: String): ContextClear {
             asked += "clear $session"
             val cleared = onClear()
@@ -564,6 +568,7 @@ class FakeCore {
             runs: List<Run> = emptyList(),
             cache: CacheView? = null,
             doing: Doing? = null,
+            older: Older = Older.NOTHING,
         ) = ConversationState(
             null,
             null,
@@ -582,6 +587,7 @@ class FakeCore {
             ways,
             goesOnAt,
             cache,
+            older = older,
         )
 
         /** The end of a turn that a limit has stopped until [until], or without one an error that may pass. */

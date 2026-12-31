@@ -1149,6 +1149,8 @@
     <string name="dismiss">Ohne Antwort schließen</string>
     <string name="dismissed">Ohne Antwort geschlossen</string>
     <string name="done">Fertig</string>
+    <string name="earlier_failed">Frühere Nachrichten konnten nicht geladen werden</string>
+    <string name="earlier_loading">Frühere Nachrichten werden geladen</string>
     <string name="edit_files">Dateien bearbeiten</string>
     <string name="edit_message">Nachricht bearbeiten</string>
     <string name="effort">Aufwand</string>

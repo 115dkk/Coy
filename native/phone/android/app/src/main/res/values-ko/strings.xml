@@ -1115,6 +1115,8 @@
     <string name="dismiss">답하지 않고 닫기</string>
     <string name="dismissed">답하지 않고 닫았습니다</string>
     <string name="done">완료</string>
+    <string name="earlier_failed">이전 메시지를 불러오지 못했습니다</string>
+    <string name="earlier_loading">이전 메시지를 불러오는 중</string>
     <string name="edit_files">파일 편집</string>
     <string name="edit_message">메시지 수정</string>
     <string name="effort">추론 강도</string>

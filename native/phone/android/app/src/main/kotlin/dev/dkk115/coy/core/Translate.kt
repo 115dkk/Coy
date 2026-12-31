@@ -80,6 +80,7 @@ import dev.dkk115.coy.model.Lasting as ModelLasting
 import dev.dkk115.coy.model.LineKind as ModelLineKind
 import dev.dkk115.coy.model.ModelChoice as ModelModelChoice
 import dev.dkk115.coy.model.NoWay as ModelNoWay
+import dev.dkk115.coy.model.Older as ModelOlder
 import dev.dkk115.coy.model.Passage as ModelPassage
 import dev.dkk115.coy.model.Plan as ModelPlan
 import dev.dkk115.coy.model.PlanAmount as ModelPlanAmount
@@ -512,6 +513,13 @@ internal fun ConversationState.toModel(): About = About(
     goal = goal?.toModel(),
     undo = undo?.toModel(),
     damage = damage?.let { ModelDamage(it.repairable, it.keptUntil) },
+    older =
+        when (older) {
+            Older.NOTHING -> ModelOlder.Nothing
+            Older.MORE -> ModelOlder.More
+            Older.READING -> ModelOlder.Reading
+            Older.FAILED -> ModelOlder.Failed
+        },
 )
 
 private fun Goal.toModel() = ModelGoal(words, state.toModel(), turns.place(), limitMs, usedMs, runsSince)

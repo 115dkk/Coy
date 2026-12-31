@@ -1115,6 +1115,8 @@
     <string name="dismiss">不回答，直接關閉</string>
     <string name="dismissed">已關閉，未回答</string>
     <string name="done">完成</string>
+    <string name="earlier_failed">無法載入較早的訊息</string>
+    <string name="earlier_loading">正在載入較早的訊息</string>
     <string name="edit_files">編輯檔案</string>
     <string name="edit_message">編輯訊息</string>
     <string name="effort">推理強度</string>

@@ -580,6 +580,8 @@
   "Download now": "지금 받기",
   "Downloading {{version}}… {{percent}}%": "{{version}} 받는 중… {{percent}}%",
   "Earlier conversations": "이전 대화",
+  "Earlier messages could not be loaded": "이전 메시지를 불러오지 못했습니다",
+  "Loading earlier messages": "이전 메시지를 불러오는 중",
   "Edit directive": "지시 사항 편집",
   "Edit message": "메시지 수정",
   "Editing files": "파일 수정",

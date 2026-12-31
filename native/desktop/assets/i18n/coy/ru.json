@@ -570,6 +570,8 @@
   "Download now": "Скачать сейчас",
   "Downloading {{version}}… {{percent}}%": "Загрузка {{version}}… {{percent}} %",
   "Earlier conversations": "Прошлые беседы",
+  "Earlier messages could not be loaded": "Не удалось загрузить предыдущие сообщения",
+  "Loading earlier messages": "Загрузка предыдущих сообщений",
   "Edit directive": "Изменить указание",
   "Edit message": "Изменить сообщение",
   "Editing files": "Правка файлов",

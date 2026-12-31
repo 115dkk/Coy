@@ -199,6 +199,7 @@
     "thread/backgroundTerminals/output": ["offset", "taskId", "threadId"],
     "thread/compact/start": ["opId", "threadId"],
     "thread/contextClear": ["opId", "threadId"],
+    "thread/items/list": ["byteBudget", "cursor", "limit", "sortDirection", "threadId"],
     "thread/continueInModel": [
       "opId",
       "threadId",

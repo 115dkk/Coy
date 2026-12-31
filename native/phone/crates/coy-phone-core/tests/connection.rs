@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use coy_phone_core::presentation::compaction::NotCompacted;
-use coy_phone_core::presentation::{Pace, STANDS_STILL};
+use coy_phone_core::presentation::{Older, Pace, STANDS_STILL};
 use coy_phone_core::{
     AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Damage, Edit, LinkState, Message,
     NewTask, PhoneError, Place, QuestionAnswer, Refused, RequestKind, Row, SkillName, Target, TransportHalves, Update, Updates, WayOn,
@@ -1622,6 +1622,30 @@ async fn take_back_uses_the_cores_count_when_a_turn_has_just_begun() {
         core.answer(&call, json!({"count":count,"text":text}));
         assert_eq!(taking.await.unwrap(), Ok((count == 1).then(|| "go on".into())));
     }
+}
+
+#[tokio::test]
+async fn older_messages_come_before_the_first_one_and_the_state_says_how_that_goes() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    core.tell("a", 2, "thread/snapshot", json!({ "thread": summary("a", 1, json!({})), "items": [agent("one", "first")], "hasOlder": true }));
+    app.until("older ones", |app| app.state.older == Older::More).await;
+    let read = || {
+        let phone = phone.clone();
+        tokio::spawn(async move { phone.read_older("a").await })
+    };
+    let reading = read();
+    let call = core.asked("thread/items/list").await;
+    assert_eq!((&call["params"]["cursor"], &call["params"]["limit"], &call["params"]["sortDirection"]), (&json!("one"), &json!(60), &json!("desc")));
+    app.until("the reading", |app| app.state.older == Older::Reading).await;
+    core.refuse(&call, json!({"reason":"internalError"}));
+    assert!(reading.await.unwrap().is_err());
+    app.until("the failure", |app| app.state.older == Older::Failed).await;
+
+    let reading = read();
+    let call = core.asked("thread/items/list").await;
+    core.answer(&call, json!({ "data": [agent("zero", "before")], "hasOlder": false, "hasNewer": true }));
+    reading.await.unwrap().unwrap();
+    app.until("the older one", |app| app.texts() == [("zero", "before"), ("one", "first")] && app.state.older == Older::None).await;
 }
 
 #[tokio::test]

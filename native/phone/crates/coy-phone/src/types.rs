@@ -394,6 +394,27 @@ pub struct ConversationState {
     /// The stored record is damaged, and the conversation takes no message.
     #[uniffi(default = None)]
     pub damage: Option<Damage>,
+    pub older: Older,
+}
+
+/// What a conversation has before its first row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Older {
+    Nothing,
+    More,
+    Reading,
+    Failed,
+}
+
+impl From<presentation::Older> for Older {
+    fn from(older: presentation::Older) -> Self {
+        match older {
+            presentation::Older::None => Self::Nothing,
+            presentation::Older::More => Self::More,
+            presentation::Older::Reading => Self::Reading,
+            presentation::Older::Failed => Self::Failed,
+        }
+    }
 }
 
 /// What is damaged in the stored record of a conversation.
@@ -1324,6 +1345,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             steps: state.steps.map(Into::into),
             ways_on: state.ways_on.map(Into::into),
             goes_on_at: state.goes_on_at,
+            older: state.older.into(),
         }
     }
 }

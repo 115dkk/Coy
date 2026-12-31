@@ -571,6 +571,8 @@
   "Download now": "Jetzt herunterladen",
   "Downloading {{version}}… {{percent}}%": "{{version}} wird heruntergeladen… {{percent}} %",
   "Earlier conversations": "Frühere Unterhaltungen",
+  "Earlier messages could not be loaded": "Frühere Nachrichten konnten nicht geladen werden",
+  "Loading earlier messages": "Frühere Nachrichten werden geladen",
   "Edit directive": "Vorgabe bearbeiten",
   "Edit message": "Nachricht bearbeiten",
   "Editing files": "Dateien bearbeiten",

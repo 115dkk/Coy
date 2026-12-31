@@ -1087,9 +1087,23 @@ impl Shell {
         }
     }
 
+    fn read_older(&self, thread: String) {
+        /// A few screens of a conversation.
+        const OLDER_ROWS: u32 = 200;
+        let Some(core) = &self.core else { return };
+        let model = core.model.clone();
+        // The model tells of what comes, and of what does not.
+        drop(core.spawn(async move {
+            if let Err(error) = model.read_older(&thread, OLDER_ROWS).await {
+                log::warn!("thread/items/list: {error}");
+            }
+        }));
+    }
+
     fn make_transcript(thread: String, core: &Core, window: &Window, cx: &mut Context<Self>) -> Entity<TranscriptView> {
         let transcript = cx.new(|cx| TranscriptView::new(thread, &core.model, cx));
         cx.subscribe_in(&transcript, window, |this, transcript, event: &TranscriptEvent, window, cx| match event {
+            TranscriptEvent::ReadOlder => this.read_older(transcript.read(cx).thread_id().to_owned()),
             TranscriptEvent::OpenSession(session) => this.show_agents_session(session.clone(), window, cx),
             TranscriptEvent::OpenAttachment(id) => {
                 let thread = transcript.read(cx).thread_id().to_owned();
