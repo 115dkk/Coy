@@ -68,6 +68,13 @@ impl Registry {
         self.hosts.iter().rev().filter(|h| h.browser == browser).find_map(|h| h.from)
     }
 
+    fn check_silence(&self, browser: Browser) -> Result<(), HostError> {
+        if self.silent.get(&browser).is_some_and(|at| at.elapsed() < SILENCE) {
+            return Err(failed(&format!("The Coy extension in {browser:?} did not answer the last time. Ask the person to look whether it is switched on.")));
+        }
+        Ok(())
+    }
+
     fn keeps(&self, browser: Browser, site: &str) -> bool {
         self.allowed().any(|b| b.browser == browser && b.sites.iter().any(|s| s == site))
     }
@@ -100,7 +107,7 @@ impl Registry {
         }
         let browser = host.browser;
         self.late.retain(|(_, _, at)| at.elapsed() < LATE);
-        let Some(r) = self.requests.iter_mut().find(|r| r.browser == browser && !r.revoked.is_cancelled()) else {
+        let Some(r) = self.requests.iter_mut().find(|r| r.browser == browser && r.answer.is_some() && !r.revoked.is_cancelled()) else {
             let site = origin(&p.url)?;
             let index = self.late.iter().position(|(b, s, _)| *b == browser && *s == site)?;
             self.late.remove(index);
@@ -208,29 +215,37 @@ impl BrowserLink {
     async fn open_site(&self, session: &str, lead: &str, raw: &str) -> Result<String, HostError> {
         let url = address(raw).ok_or_else(|| failed("Use an HTTP or HTTPS address without a username or password."))?;
         let site = origin(&url).expect("checked address");
-        let (browser, asks) = self.lock().choose(&site)?;
-        if self.lock().silent.get(&browser).is_some_and(|at| at.elapsed() < SILENCE) {
-            return Err(failed(&format!("The Coy extension in {browser:?} did not answer the last time. Ask the person to look whether it is switched on.")));
-        }
+        let revoked = CancellationToken::new();
+        let (browser, asks, registration) = {
+            let mut state = self.lock();
+            let (browser, asks) = state.choose(&site)?;
+            state.check_silence(browser)?;
+            // A switch or a forgotten site must also reach an answered question waiting for its turn.
+            let id = state.expect(browser, &site, lead, &revoked);
+            (browser, asks, Waiting(self, id, revoked.clone()))
+        };
         if asks {
             self.pages.can_open(session, lead).await?;
-            self.ask_for(browser, &site, lead, &url).await?;
+            self.ask_for(browser, &site, session, &url, &registration).await?;
         }
-        let turn = timeout(LIMIT, self.openings[browser as usize].acquire()).await;
+        let turn = tokio::select! {
+            biased;
+            () = revoked.cancelled() => return Err(stopped()),
+            turn = timeout(LIMIT, self.openings[browser as usize].acquire()) => turn,
+        };
         let _permit = turn.map_err(|_| failed(&format!("{browser:?} is opening another page. Try again.")))?.expect("never closed");
+        let waiting = registration;
         self.pages.can_open(session, lead).await?;
-        let revoked = CancellationToken::new();
         let (tx, answer) = oneshot::channel();
-        let (program, waiting) = {
+        let program = {
             let mut state = self.lock();
-            if !state.enabled(browser) || (!asks && !state.keeps(browser, &site)) {
+            if revoked.is_cancelled() || !state.enabled(browser) || (!asks && !state.keeps(browser, &site)) {
                 return Err(stopped());
             }
+            state.check_silence(browser)?;
             let program = state.programs.get(&browser).cloned().ok_or_else(stopped)?;
-            let id = state.expect(browser, &site, lead, &revoked);
-            let request = state.request(id).expect("just made");
-            request.answer = Some(tx);
-            (program, Waiting(self, id, revoked.clone()))
+            state.request(waiting.1).ok_or_else(stopped)?.answer = Some(tx);
+            program
         };
         let work = async {
             let (from, page) = match browser {
@@ -246,19 +261,24 @@ impl BrowserLink {
         }
     }
 
-    async fn ask_for(&self, browser: Browser, site: &str, lead: &str, url: &str) -> Result<(), HostError> {
+    async fn question(&self, session: &str, browser: Browser, wanted: Wanted<'_>, id: u64) -> Result<Allowed, HostError> {
+        let _hold = crate::compose_browser_engine::hold_card(&self.access.cards, &format!("own-browser-{id}"), &session.into());
+        self.access.cards.drained().await;
+        ask_person(browser.key(), wanted).await.map_err(|why| failed(&why))
+    }
+
+    async fn ask_for(&self, browser: Browser, site: &str, session: &str, url: &str, waiting: &Waiting<'_>) -> Result<(), HostError> {
         let keep = self.room_for(browser, site);
-        let revoked = CancellationToken::new();
-        // The question goes with the switch and the conversation. An answer that comes after them opens nothing.
-        let id = self.lock().expect(browser, site, lead, &revoked);
-        let _waiting = Waiting(self, id, revoked.clone());
         let allowed = tokio::select! {
             biased;
-            () = revoked.cancelled() => return Err(stopped()),
-            answer = ask_person(browser.key(), Wanted::Site { url, keep }) => answer.map_err(|why| failed(&why))?,
+            () = waiting.2.cancelled() => return Err(stopped()),
+            answer = self.question(session, browser, Wanted::Site { url, keep }, waiting.1) => answer?,
         };
         if allowed == Allowed::Always {
             let _permit = self.changing.acquire().await.expect("not closed");
+            if waiting.2.is_cancelled() {
+                return Err(stopped());
+            }
             // Where it cannot be kept the answer holds for this once, and the next opening asks again.
             let _ = self.save_site(browser, site, true).await;
         }
@@ -378,7 +398,7 @@ impl BrowserLink {
             }
         }
         let mut held = Held(self, &offer, false);
-        let _waiting = {
+        let waiting = {
             let mut state = self.lock();
             let (site, title) = (&offer.row.origin, &offer.row.title);
             if !state.enabled(browser) || origin(site).as_ref() != Some(site) || !state.fresh(from, &offer.page, site, title) {
@@ -390,7 +410,8 @@ impl BrowserLink {
         };
         let work = async {
             let wanted = Wanted::Tab { origin: &offer.row.origin, title: &offer.row.title };
-            ask_person(browser.key(), wanted).await.map_err(|why| failed(&why))?;
+            mixdog_browser_policy::url_policy::normalize_agent_url(&offer.row.origin, &self.access.urls, None, 0).map_err(|why| failed(&why.reason))?;
+            self.question(session, browser, wanted, waiting.1).await?;
             self.pages.lend_front(&offer, session).await
         };
         let page = tokio::select! {

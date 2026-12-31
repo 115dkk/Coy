@@ -928,6 +928,26 @@ test('Firefox gives up its last tab instead of closing the window', async (t) =>
   await rpc('link/close', { pageId }, -32011);
 });
 
+test('Firefox counts reading until the window loses focus', async (t) => {
+  for (const age of [59999, 60001]) {
+    const { rpc, grants, active, advance, closed, person, windows, tabs } = setup(t, 'firefox');
+    grants.add(match);
+    person.at = 1;
+    const { pageId } = await rpc('link/open', { url: origin, timeoutMs: 5000 });
+    await rpc('page/share', { pageId, origin });
+    active.get(7).active = false;
+    active.get(8).active = true;
+    tabs.onActivated.fire({ tabId: 8, windowId: 1 });
+    advance(90000);
+    person.at = 2;
+    windows.onFocusChanged.fire(2);
+    advance(age);
+    windows.onFocusChanged.fire(3);
+    await rpc('link/close', { pageId });
+    assert.deepEqual(closed, age < 60000 ? [] : [8]);
+  }
+});
+
 test('Firefox closes abandoned openings but leaves a tab in use alone', async (t) => {
   for (const how of ['expiry', 'redirect', 'absent', 'front', 'recent', 'away']) {
     const { rpc, grants, active, docs, advance, closed, person, state, tabs } = setup(t, 'firefox');

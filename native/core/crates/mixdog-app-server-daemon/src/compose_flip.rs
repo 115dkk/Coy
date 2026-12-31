@@ -6575,6 +6575,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
         agent_pages.clone(),
         crate::browser_link::BrowserLink::system(&b.data_dir, &b.core_program),
         b.tokens.maintenance_io,
+        crate::browser_link::BrowserAccess { cards: card_holds, urls: crate::compose_browser_engine::url_policy(&*b.env) },
     );
     builder.register(links.clone())?;
     let browser_engine = Arc::new(browser_engine.with_links(links.clone()));

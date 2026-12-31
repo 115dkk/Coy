@@ -173,7 +173,13 @@ impl Registry {
     }
 }
 
+pub(crate) struct BrowserAccess {
+    pub cards: Arc<mixdog_core_session::session::secret_input::CardHolds>,
+    pub urls: mixdog_browser_policy::url_policy::UrlPolicy,
+}
+
 pub(crate) struct BrowserLink {
+    access: BrowserAccess,
     state: Arc<Mutex<Registry>>,
     config: Config,
     door: Arc<CoreDoor>,
@@ -191,10 +197,19 @@ pub(crate) struct BrowserLink {
 }
 
 impl BrowserLink {
-    pub(crate) fn new(config: Config, door: Arc<CoreDoor>, outgoing: Arc<Outgoing>, pages: Arc<AgentPages>, system: System, io: MaintenanceIo) -> Arc<Self> {
+    pub(crate) fn new(
+        config: Config,
+        door: Arc<CoreDoor>,
+        outgoing: Arc<Outgoing>,
+        pages: Arc<AgentPages>,
+        system: System,
+        io: MaintenanceIo,
+        access: BrowserAccess,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|weak| {
             let stop = pages.bind_links(weak.clone());
             Self {
+                access,
                 state: Arc::default(),
                 config,
                 door,

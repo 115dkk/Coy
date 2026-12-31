@@ -612,7 +612,16 @@ impl Inner {
                 if !self.agent_pages.load(Ordering::Relaxed) || !tab.is_empty() {
                     return Err(RunError::Failed("Use own:true only for the person's own browser, without a tab.".into()));
                 }
-                Some(BrowserOpenSpec { own: Some(true), url: command["url"].as_str().map(str::to_owned), reveal: false })
+                let check = approval::approval_command(thread, &command, "");
+                crate::approval::classify::plan(&self.ports.approval_policy, &check)?;
+                let url = if command["url"].is_null() {
+                    None
+                } else {
+                    // Only navigate can reload. A supplied address must never become a request for the front tab.
+                    command["reload"] = Value::Bool(false);
+                    navigation::opening_url(&command, &self.ports.urls, wall_clock_ms()).map_err(RunError::Failed)?
+                };
+                Some(BrowserOpenSpec { own: Some(true), url, reveal: false })
             }
             Action::Open => Some(BrowserOpenSpec { own: None, url: None, reveal: !background }),
             Action::Navigate => {

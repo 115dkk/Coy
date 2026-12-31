@@ -17,8 +17,10 @@ does not protect as well.
 2. **The question names what it is about.** For a site it shows the address without its query. For the tab in front it shows the origin first and
    then the title, which is the page's own word. The agent learns of neither before the answer.
 3. **Neither the auto mode nor an allowance for the tool answers it.** It is about the person's sign-ins, not about one call. An automation is
-   refused before anybody is asked, as in ADR 0056.
-4. **"Always allow" keeps the site**, in the list of ADR 0056, decision 9, and the settings take it away again. The tab in front can only be lent once.
+   refused before anybody is asked, as in ADR 0056. While the question stands no agent may use the computer's mouse and keys, as with every card about a
+   page. What the operator has ruled out, an address or an action (`COY_BROWSER_*`), is refused before the question too.
+4. **"Always allow" keeps the site**, in the list of ADR 0056, decision 9, and the settings take it away again. That, and switching Firefox off, also stops an
+   opening that was allowed and still waits for its turn. The tab in front can only be lent once.
 5. **Coy starts a Firefox that is off**, as the person starts it: without an address, minimised where the system lets it, with their own tabs or start
    page. The page comes in a tab of its own behind them. When the agent is done the add-on closes that tab, unless the person is at it or has used
    it in the last minute. **Firefox stays on.** Its last session can be brought back only until it ends once more, so a Firefox that Coy ended

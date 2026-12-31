@@ -343,6 +343,7 @@ async function openTab({ url, timeoutMs }, signal) {
   const tab = await api.tabs.create({ windowId: window.id, url, active: false });
   const s = page(tab, origin, match);
   s.window = tab.windowId;
+  s.focused = window.focused;
   opened.set(tab.id, s);
   try {
     while (!signal.aborted) {
@@ -640,7 +641,9 @@ if (firefox) {
   api.windows.onFocusChanged.addListener((id) => {
     connect();
     for (const s of opened.values()) {
-      if (s.active && s.window === id) s.used = Date.now();
+      // Reading can last longer than a minute without a key press.
+      if (s.active && (s.focused || s.window === id)) s.used = Date.now();
+      s.focused = s.window === id;
     }
   });
   api.windows.onCreated.addListener(connect);
