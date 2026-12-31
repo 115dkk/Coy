@@ -7,6 +7,9 @@ use mixdog_tools::policy::{SessionGrantRegistry, SessionGrants};
 const SHARE: Method = Method("host/browser/page/share");
 const UNSHARE: Method = Method("host/browser/page/unshare");
 
+/// How long a tab may take to become the agent's. It waits for the shares of other sessions too.
+const LENDING: Duration = Duration::from_secs(20);
+
 pub(super) fn page_number(name: &str) -> bool {
     name.strip_prefix(['p', 'P']).is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
@@ -237,12 +240,23 @@ impl AgentPages {
         let site = params.origin.as_deref().and_then(origin).ok_or_else(refused)?;
         let link = Link { connection: held()?, engine: Some(params.engine), physical: params.page_id.clone(), offset: 0 };
         let link_connection = link.connection;
-        self.lend_tab(Holder::Desktop(desktop), link, site, &params.thread_id, || held().ok() == Some(link_connection)).await
+        self.lend_tab(Holder::Desktop(desktop), link, site, &params.thread_id, || held().ok() == Some(link_connection)).await?;
+        Ok(json!(BrowserSurfaceShareResult { shared: true }))
     }
 
     pub(crate) async fn accept_offer(self: &Arc<Self>, offer: &crate::browser_link::Offer, thread: &str) -> Result<Value, ShareRefusal> {
+        self.lend_offered(offer, thread).await?;
+        Ok(json!(BrowserSurfaceShareResult { shared: true }))
+    }
+
+    async fn lend_offered(self: &Arc<Self>, offer: &crate::browser_link::Offer, thread: &str) -> Result<String, ShareRefusal> {
         let link = Link { connection: offer.from, engine: None, physical: offer.page.clone(), offset: 0 };
         self.lend_tab(Holder::Browser(offer.row.browser), link, offer.row.origin.clone(), thread, || !offer.revoked.is_cancelled()).await
+    }
+
+    /// The tab that an agent has asked for, once the person has agreed.
+    pub(crate) async fn lend_front(self: &Arc<Self>, offer: &crate::browser_link::Offer, session: &str) -> Result<String, HostError> {
+        timeout(LENDING, self.lend_offered(offer, session)).await.map_err(|_| gone())?.map_err(Self::open_refusal)
     }
 
     pub(crate) fn already_shared(&self, from: ConnectionId, id: &str) -> bool {
@@ -289,8 +303,7 @@ impl AgentPages {
         let link = Link { connection: from, engine: None, physical: page, offset: 0 };
         // It waits for shares of other sessions too. Dropping it closes the window.
         let lent = self.lend_tab(Holder::Opened(browser), link, site, session, || !revoked.is_cancelled());
-        let result = timeout(Duration::from_secs(20), lent).await.map_err(|_| gone())?.map_err(Self::open_refusal)?;
-        result["pageId"].as_str().map(str::to_owned).ok_or_else(gone)
+        timeout(LENDING, lent).await.map_err(|_| gone())?.map_err(Self::open_refusal)
     }
 
     async fn lend_tab(
@@ -300,7 +313,7 @@ impl AgentPages {
         site: String,
         thread: &str,
         held: impl Fn() -> bool + Send + Sync,
-    ) -> Result<Value, ShareRefusal> {
+    ) -> Result<String, ShareRefusal> {
         let refused = || ShareRefusal::Unavailable;
         let available = || self.switch.enabled() && (link.engine.is_none() || self.has_engine()) && held();
         if thread.trim().is_empty() || !available() {
@@ -334,7 +347,7 @@ impl AgentPages {
                     return Err(refused());
                 }
                 if page.lead() == lead {
-                    return Ok(json!(BrowserSurfaceShareResult { shared: true }));
+                    return Ok(page.row.page_id.clone());
                 }
             }
             if state.pages.iter().filter(|p| p.shared().is_some() && p.lead() == lead).count() >= 4 {
@@ -405,10 +418,7 @@ impl AgentPages {
             handing_over: false,
         });
         self.changed.notify_one();
-        if matches!(holder, Holder::Opened(_)) {
-            return Ok(json!({"pageId":id}));
-        }
-        Ok(json!(BrowserSurfaceShareResult { shared: true }))
+        Ok(id)
     }
 
     pub(super) fn unshare(&self, state: &mut Directory, link: Link, opened: bool) {
@@ -541,7 +551,10 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn directory() -> Arc<AgentPages> {
-        let outgoing = Outgoing::new();
+        directory_of(Outgoing::new())
+    }
+
+    pub(crate) fn directory_of(outgoing: Arc<Outgoing>) -> Arc<AgentPages> {
         AgentPages::new(outgoing.clone(), outgoing, Arc::new(On), "test-run".into())
     }
 

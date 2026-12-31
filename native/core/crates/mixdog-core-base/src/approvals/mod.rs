@@ -600,10 +600,7 @@ impl ApprovalBook {
     pub async fn withdrawn_browser_card(&mut self) -> (ApprovalId, TurnId) {
         std::future::poll_fn(|cx| {
             for (aid, open) in &mut self.open {
-                if !open.resolving
-                    && open.request.ask.kind == ApprovalKind::Browser
-                    && open.waiter.as_mut().is_some_and(|waiter| waiter.poll_closed(cx).is_ready())
-                {
+                if !open.resolving && open.request.ask.is_about_a_page() && open.waiter.as_mut().is_some_and(|waiter| waiter.poll_closed(cx).is_ready()) {
                     open.resolving = true;
                     return std::task::Poll::Ready((*aid, open.rid.clone()));
                 }

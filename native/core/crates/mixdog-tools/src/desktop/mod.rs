@@ -57,6 +57,7 @@ mod computer_verify;
 mod computer_zoom;
 pub mod host;
 pub mod mail_links;
+pub mod own_browser;
 pub mod pending;
 pub mod reveal;
 pub mod terminal;

@@ -132,6 +132,16 @@ crate::server_request_definitions! {
         result: crate::v2::feed::EmptyResult,
         requires: Some("host.browserEngine"),
     },
+    HostBrowserLinkOpen => "host/browser/link/open" {
+        params: crate::v2::browser_link::HostBrowserLinkOpenParams,
+        result: crate::v2::browser_link::HostBrowserLinkOpenResult,
+        requires: Some("host.browserEngine"),
+    },
+    HostBrowserLinkCurrent => "host/browser/link/current" {
+        params: crate::v2::browser_link::HostBrowserLinkCurrentParams,
+        result: crate::v2::browser_link::HostBrowserLinkCurrentResult,
+        requires: Some("host.browserEngine"),
+    },
     HostBrowserLinkClose => "host/browser/link/close" {
         params: HostBrowserPageUnshareParams,
         result: crate::v2::feed::EmptyResult,

@@ -17,6 +17,7 @@ use mixdog_core_api::CoreError;
 use mixdog_core_api::domain::approval::ApprovalAsk;
 use mixdog_core_api::domain::approval::ApprovalKind;
 use mixdog_core_api::domain::approval::ApprovalRequest;
+use mixdog_core_api::domain::approval::OWN_BROWSER;
 use mixdog_core_api::ids::ConnectionId;
 use mixdog_core_api::ids::ServerRequestId;
 use mixdog_core_api::ids::ThreadId;
@@ -197,6 +198,11 @@ fn row_scopes(input: &Obj) -> Vec<ApprovalRemember> {
             }
         }
         return scopes;
+    }
+    // What is kept here is a site, by the browser link itself. No tool or action of the policy stands for it.
+    if kind_of(input) == Some("approval") && input.get("name").and_then(Value::as_str) == Some(OWN_BROWSER) {
+        let kept = input.get("remember").and_then(Value::as_array).is_some_and(|listed| listed.iter().any(|scope| scope == "always"));
+        return std::iter::once(ApprovalRemember::Once).chain(kept.then_some(ApprovalRemember::Always)).collect();
     }
     let (card, category) = match kind_of(input) {
         Some("outbound") => (Card::Outbound, text(input.get("outbound").and_then(|outbound| outbound.get("category")), TEXT_LIMIT)),

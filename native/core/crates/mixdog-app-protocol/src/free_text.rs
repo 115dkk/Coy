@@ -402,6 +402,8 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
         "host/browser/page/share",
         &["/facts/title", "/facts/fault", "/facts/pendingDialog/message", "/facts/pendingDialog/defaultPrompt", "/facts/dismissedDialog/message"],
     ),
+    (Kind::Answer, "host/browser/link/open", &["/title"]),
+    (Kind::Answer, "host/browser/link/current", &["/title"]),
     (
         Kind::Answer,
         "host/browser/page/stop",
