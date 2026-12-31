@@ -46,11 +46,13 @@ Full license texts live in `LICENSES/`:
   files that Visual Studio lets be given out with a program. They are not under
   Coy's licence.
 - On Windows `native-tools/shell/` holds the shell that hooks written for bash
-  run in: unabashed (Unlicense), WinuxCmd (MIT, Copyright (c) 2026 caomengxuan666),
+  run in: unabashed (Unlicense), WinuxCmd 1.2.11 (MIT, Copyright (c) 2026 caomengxuan666,
+  with bzip2, libmagic and tre under BSD licences and xz under 0BSD),
   jq 1.8.2 (MIT, with Oniguruma under BSD-2-Clause and decNumber under the ICU
-  licence) and GoAWK 1.34.0 (MIT, Copyright (c) 2022 Ben Hoyt). jq and GoAWK are changed in one
-  place each, so that their lines end with LF. Their licences lie beside them in
-  `native-tools/shell/licenses/`.
+  licence) and GoAWK 1.34.0 (MIT, Copyright (c) 2022 Ben Hoyt). Coy changes
+  three of them with the patches in `native/coy-shell/patches`: unabashed in how it
+  hands arguments to programs, jq and GoAWK in how they end lines and find files.
+  Their licences lie beside them in `native-tools/shell/licenses/`.
 - `LICENSES/rust-crates-install-NOTICE.txt` — the same for the setup and the
   starter (`native/install`). The setup carries it, and puts it into the folder
   that it installs Coy to.

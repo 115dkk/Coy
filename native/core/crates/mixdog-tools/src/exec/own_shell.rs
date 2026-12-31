@@ -142,7 +142,7 @@ fn install(shipped: &Path, data: &Path, link: impl Fn(&Path, &Path) -> io::Resul
     let manifest: Manifest =
         serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, format!("invalid shell.json: {error}")))?;
     if !valid_name(&manifest.id)
-        || manifest.links.iter().any(|(program, names)| !PROGRAMS.contains(&program.as_str()) || names.iter().any(|name| !valid_name(name)))
+        || manifest.links.iter().any(|(program, names)| !PROGRAMS.contains(&program.as_str()) || names.iter().any(|name| name != "[" && !valid_name(name)))
     {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "shell.json has an invalid folder or program name"));
     }

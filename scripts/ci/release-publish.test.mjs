@@ -392,6 +392,8 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'LICENSES/rust-crates-NOTICE.txt',
     'rust-toolchain.toml',
     'scripts/npm-runtime-assets.mjs',
+    'scripts/shell/tools.mjs',
+    'native/coy-shell/patches/unabashed.patch',
   ])
     assert.ok(ships(path), path);
   for (const path of [
@@ -402,6 +404,7 @@ test('what an archive holds, and what decides it, makes a release due; tests, to
     'package.json',
     'packages/protocol-client/src/index.ts',
     'scripts/ci/core-select.mjs',
+    'scripts/shell/suite.mjs',
     'scripts/set-core-version.test.mjs',
     'src/lib/a.test.mjs',
     'native/.config/nextest.toml',

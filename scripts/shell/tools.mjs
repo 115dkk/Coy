@@ -6,16 +6,27 @@
 // It needs git, curl, unzip, make, Go and MinGW-w64 with POSIX threads. Every source is held to a commit or a hash.
 //
 // The folder is the root that the shell sees as `/`: `usr/bin` with the programs, and `etc/fstab`, which makes `/tmp` the person's own
-// temporary folder. One program answers to 171 names, and the shell to two. An archive cannot hold links, so `shell.json` names them for
+// temporary folder. One program answers to 176 names, and the shell to two. An archive cannot hold links, so `shell.json` names them for
 // whoever unpacks it, and has an id that changes with the contents.
 //
-// Two of them are changed in one place each. Both write CRLF on Windows unless a script asks them not to, and no script that was written
-// for Bash does: `[ "$(jq -r .tool_name)" = Bash ]` would then compare "Bash\r".
+// Three of them are changed (native/coy-shell/patches), and a change that no longer fits stops the build. awk and jq write CRLF on Windows
+// unless a script asks them not to, and no script that was written for Bash does: `[ "$(jq -r .tool_name)" = Bash ]` would then compare
+// "Bash\r". And bash gives each program the arguments that are right for it (docs/adr/0054): awk and jq take theirs as they are typed, and
+// so find /tmp and /c/x by themselves.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -29,22 +40,22 @@ export const SOURCES = {
     url: 'https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-1.8.2.tar.gz',
     sha256: '71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af',
   },
-  // MIT
+  // MIT, with bzip2, libmagic, tre (each under a BSD licence) and xz (0BSD)
   winuxcmd: {
-    url: 'https://github.com/unixwin/WinuxCmd/releases/download/v1.2.9/WinuxCmd-1.2.9-win-x64.zip',
-    sha256: 'adb1d1eda024ef6bc2ff5e580eb8ea560b386de7acd6067862dff358816cf945',
+    url: 'https://github.com/unixwin/WinuxCmd/releases/download/v1.2.11/WinuxCmd-1.2.11-win-x64.zip',
+    sha256: 'e41b4362f8c83ba27932611f2bf6ecea8f4188732bcb0af08bae822c7e458af2',
   },
 };
 
 // The names winuxcmd.exe answers to. Left out: `awk`, which it lists and does not have, and `wpm`, which installs packages.
 export const NAMES = `
-arch b2sum base32 base64 basename basenc cal cat chattr chcon chgrp chmod chown chroot cksum clear cmp col column comm cp cpio csplit cut
-cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix du echo egrep env envsubst expand expr factor fgrep file find fmt fold free
-getconf getfacl getopt grep groups head hexdump hmac256 hostid hostname id infocmp install join killall ldd less ln locale locate logger
+[ arch b2sum base32 base64 basename basenc cal cat chattr chcon chgrp chmod chown chroot cksum clear cmp col column comm cp cpio csplit cut
+cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix du echo egrep env envsubst expand expr factor false fgrep file find fmt fold free
+getconf getfacl getopt grep groups head hexdump hmac256 hostid hostname id infocmp install join kill killall ldd less ln locale locate logger
 logname look ls lsattr lsof man md5sum mkdir mkfifo mkgroup mknod mkpasswd mktemp more mpicalc mv namei nice nl nohup nproc numfmt od paste
 patch pathchk pgrep pidof pinky pkill pldd pr printenv printf ps ptx pwd readlink realpath regtool renice reset rev rm rmdir runcon sdiff
-sed seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf strings stty sum sync tac tail tee tic
-timeout toe top touch tput tr tree truncate tsort tty tzset u2d uname unexpand uniq unix2dos unlink updatedb uptime users vdir vmstat w
+sed seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf strings stty sum sync tac tail tee test tic
+timeout toe top touch tput tr tree true truncate tsort tty tzset u2d uname unexpand uniq unix2dos unlink updatedb uptime users vdir vmstat w
 watch wc whereis which who whoami xargs xxd yes
 `
   .trim()
@@ -55,20 +66,7 @@ export const FSTAB = `none / cygdrive binary,posix=0,noacl,user 0 0
 none /tmp usertemp binary,posix=0,noacl 0 0
 `;
 
-/** `text` with the one `from` in it changed. A new version that reads otherwise must be looked at, not built. */
-export function changed(text, from, to) {
-  const parts = text.split(from);
-  if (parts.length !== 2) throw new Error(`expected one place, found ${parts.length - 1}: ${from}`);
-  return parts.join(to);
-}
-
-const JQ_TEXT = `  _setmode(fileno(stdout), _O_TEXT | _O_U8TEXT);
-  _setmode(fileno(stderr), _O_TEXT | _O_U8TEXT);
-`;
-const JQ_PLAIN = `  _setmode(fileno(stdin),  _O_BINARY);
-  _setmode(fileno(stdout), _O_BINARY);
-  _setmode(fileno(stderr), _O_BINARY);
-`;
+const PATCHES = fileURLToPath(new URL('../../native/coy-shell/patches/', import.meta.url));
 
 function build(out) {
   const work = mkdtempSync(join(tmpdir(), 'coy-shell-'));
@@ -89,7 +87,9 @@ function build(out) {
     if (hash !== SOURCES[name].sha256) throw new Error(`${SOURCES[name].url} has the hash ${hash}`);
     return file;
   };
-  const edit = (file, from, to) => writeFileSync(file, changed(readFileSync(file, 'utf8'), from, to));
+  // Outside of a repository git takes the paths in a patch as they are, and one line that does not fit fails the whole.
+  const patch = (name, dir) =>
+    run(dir, 'git', ['apply', join(PATCHES, `${name}.patch`)], { GIT_CEILING_DIRECTORIES: work });
   const licence = (name, file) => copyFileSync(file, join(out, 'licenses', `${name}.txt`));
 
   try {
@@ -98,14 +98,23 @@ function build(out) {
     const cc = 'x86_64-w64-mingw32-gcc-posix';
 
     const shell = checkout('unabashed');
+    patch('unabashed', shell);
     // A fork tells its own build from another by the time it was built. Here that is the commit, so that two builds are alike.
     const built = { SOURCE_DATE_EPOCH: String(Number.parseInt(SOURCES.unabashed.commit.slice(0, 8), 16)) };
-    const flags = ['-std=c++20', '-nostartfiles', '-fno-exceptions', '-O2', '-s', '-Wl,--no-insert-timestamp'];
+    const flags = [
+      '-std=c++20',
+      '-DCOYARGS=1',
+      '-nostartfiles',
+      '-fno-exceptions',
+      '-O2',
+      '-s',
+      '-Wl,--no-insert-timestamp',
+    ];
     run(shell, cc.replace('gcc', 'g++'), [...flags, '-o', join(bin, 'bash.exe'), 'main_win32.cpp'], built);
     licence('unabashed', join(shell, 'UNLICENSE'));
 
     const awk = checkout('goawk');
-    edit(join(awk, 'goawk.go'), 'newlineOutput := interp.SmartNewlineMode', 'newlineOutput := interp.RawNewlineMode');
+    patch('goawk', awk);
     run(awk, 'go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', join(bin, 'awk.exe'), '.'], {
       CGO_ENABLED: '0',
       GOARCH: 'amd64',
@@ -114,9 +123,9 @@ function build(out) {
     });
     licence('goawk', join(awk, 'LICENSE.txt'));
 
-    run(work, 'tar', ['xzf', fetched('jq')]);
+    run(work, 'tar', ['xzf', fetched('jq'), '--no-same-owner']);
     const jq = join(work, 'jq-1.8.2');
-    edit(join(jq, 'src/main.c'), JQ_TEXT, JQ_PLAIN);
+    patch('jq', jq);
     run(jq, './configure', [
       ...['--host=x86_64-w64-mingw32', '--with-oniguruma=builtin', '--disable-maintainer-mode'],
       ...['--disable-shared', '--enable-static', '--enable-all-static'],
@@ -127,9 +136,12 @@ function build(out) {
     licence('jq', join(jq, 'COPYING'));
 
     run(work, 'unzip', ['-q', fetched('winuxcmd')]);
-    const tools = join(work, 'WinuxCmd-1.2.9-win-x64');
+    const tools = join(work, 'WinuxCmd-1.2.11-win-x64');
     copyFileSync(join(tools, 'usr/bin/winuxcmd.exe'), join(bin, 'winuxcmd.exe'));
     licence('winuxcmd', join(tools, 'LICENSE'));
+    for (const file of readdirSync(join(tools, 'licenses'))) {
+      licence(`winuxcmd-${basename(file, '.txt')}`, join(tools, 'licenses', file));
+    }
 
     writeFileSync(join(out, 'etc/fstab'), FSTAB);
     const links = { bash: ['sh'], winuxcmd: NAMES };

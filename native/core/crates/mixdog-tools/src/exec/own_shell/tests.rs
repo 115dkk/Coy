@@ -1,6 +1,6 @@
 use super::*;
 
-const MANIFEST: &str = r#"{"id":"a-1","links":{"bash":["sh"],"winuxcmd":["cat","grep","sha256sum"]}}"#;
+const MANIFEST: &str = r#"{"id":"a-1","links":{"bash":["sh"],"winuxcmd":["[","cat","grep","sha256sum"]}}"#;
 
 fn package() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -32,6 +32,7 @@ fn links_belong_to_the_copy_and_a_second_core_reuses_it() {
     assert_ne!(identity(&shell.bash), identity(&shipped.join("usr/bin/bash.exe")));
     assert_eq!(identity(&shell.bash), identity(&shell.bin.join("sh.exe")));
     assert_eq!(identity(&shell.bin.join("winuxcmd.exe")), identity(&shell.bin.join("cat.exe")));
+    assert_eq!(identity(&shell.bin.join("winuxcmd.exe")), identity(&shell.bin.join("[.exe")));
     assert_eq!(fs::read(&Unlaned, target.join("licenses/awk.txt")).unwrap(), b"terms");
     assert_eq!(fs::read(&Unlaned, target.join("etc/fstab")).unwrap(), b"tmp");
     assert!(!fs::exists(&Unlaned, shipped.join("usr/bin/sh.exe")).unwrap());
@@ -58,7 +59,7 @@ fn two_cores_publish_one_complete_shell() {
         assert_eq!(first.join().unwrap(), second);
         assert_eq!(identity(&second.bash), identity(&second.bin.join("sh.exe")));
     });
-    assert_eq!(links.into_inner(), 4);
+    assert_eq!(links.into_inner(), 5);
 }
 
 #[test]
