@@ -509,7 +509,8 @@ mod telemetry_work_tests {
 }
 
 /// The non-thread op scopes (protocol §9.2); each has a gate over its rows in state/core.sqlite.
-pub(crate) const OP_SCOPES: [&str; 25] = [
+pub(crate) const OP_SCOPES: [&str; 26] = [
+    "memory",
     "config",
     "account",
     "agent",

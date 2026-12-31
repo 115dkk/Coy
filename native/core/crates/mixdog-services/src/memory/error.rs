@@ -55,6 +55,15 @@ pub enum MemoryError {
     /// A request the caller must change. The text is shown to the model verbatim.
     #[error("{0}")]
     Rejected(String),
+    #[error("{0}")]
+    EntryExists(String),
+    #[error("{0}")]
+    EntryChanged(String),
+    #[error("empty memory text")]
+    EntryEmpty,
+    #[error("memory text too long")]
+    /// More characters than this.
+    EntryTooLong(u32),
     #[error("postgres: {0}")]
     Pg(#[from] tokio_postgres::Error),
     #[error("postgres pool: {0}")]

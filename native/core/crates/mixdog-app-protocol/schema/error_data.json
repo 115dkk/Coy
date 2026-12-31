@@ -21,6 +21,27 @@
       "description": "Structured detail of a coded domain failure, one variant per code that carries details today (worktree, merge, room and schedule refusals). Fields and their optionality are the union over every producer of that code. Shared by core-api and the wire. The error's text is never here: it is the error's own `message`, as Node's `error.message`.",
       "oneOf": [
         {
+          "description": "Maximum UTF-8 bytes in a standing memory text or topic.",
+          "properties": {
+            "limit": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "memoryTooLong"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "limit",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "`WORKTREE_BUSY_JOBS`; `reason` picks the refusal text.",
           "properties": {
             "admission": {

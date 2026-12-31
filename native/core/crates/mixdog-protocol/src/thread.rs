@@ -537,6 +537,8 @@ pub enum Origin {
 #[cfg_attr(feature = "codegen", derive(schemars::JsonSchema, ts_rs::TS))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DomainErrorDetail {
+    /// Maximum characters in a standing memory text or topic.
+    MemoryTooLong { limit: u32 },
     /// `WORKTREE_BUSY_JOBS`; `reason` picks the refusal text.
     #[serde(rename_all = "camelCase")]
     WorktreeBusyJobs {

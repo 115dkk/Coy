@@ -6,6 +6,7 @@ pub mod config;
 pub mod domain;
 pub mod files;
 pub mod import_progress;
+pub mod memory;
 pub mod op;
 pub mod params;
 pub mod reach;

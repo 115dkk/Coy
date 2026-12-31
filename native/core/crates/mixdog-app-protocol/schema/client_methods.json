@@ -13091,6 +13091,272 @@
       ],
       "type": "object"
     },
+    "MemoryChange": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "add"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "text",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "to": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/MemoryDestination"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "topic": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "enum": [
+                "edit"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project",
+            "revision",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "revision": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "delete"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "project",
+            "revision",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MemoryChangeEntryParams": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/definitions/MemoryChange"
+        },
+        "opId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "opId"
+      ],
+      "type": "object"
+    },
+    "MemoryDestination": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "type": "object"
+    },
+    "MemoryEntries": {
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MemoryFailure"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/definitions/MemoryGroup"
+          },
+          "type": "array"
+        },
+        "historyPaused": {
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/definitions/MemoryState"
+        },
+        "step": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "failure",
+        "groups",
+        "historyPaused",
+        "state"
+      ],
+      "type": "object"
+    },
+    "MemoryEntry": {
+      "properties": {
+        "id": {
+          "description": "One-based position in this revision of the group.",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "topic": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "MemoryFailure": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "MemoryGroup": {
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/definitions/MemoryEntry"
+          },
+          "type": "array"
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "entries",
+        "project",
+        "revision"
+      ],
+      "type": "object"
+    },
     "MemoryMemoryControlParams": {
       "description": "Params of `memory/memoryControl`.",
       "properties": {
@@ -13133,6 +13399,10 @@
       ],
       "type": "object"
     },
+    "MemoryReadEntriesParams": {
+      "additionalProperties": false,
+      "type": "object"
+    },
     "MemoryRecallParams": {
       "description": "Params of `memory/recall`.",
       "properties": {
@@ -13155,6 +13425,15 @@
         "query"
       ],
       "type": "object"
+    },
+    "MemoryState": {
+      "enum": [
+        "off",
+        "starting",
+        "ready",
+        "failed"
+      ],
+      "type": "string"
     },
     "MessageAttachment": {
       "description": "One attachment of a user message (`meta.transcript.attachments`, `normalizeMessageAttachments`).",
@@ -35622,11 +35901,34 @@
       },
       "result": true
     },
+    "memory/changeEntry": {
+      "params": {
+        "$ref": "#/definitions/MemoryChangeEntryParams"
+      },
+      "result": {
+        "$ref": "#/definitions/MemoryEntries"
+      }
+    },
     "memory/memoryControl": {
       "params": {
         "$ref": "#/definitions/MemoryMemoryControlParams"
       },
       "result": true
+    },
+    "memory/readEntries": {
+      "params": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/MemoryReadEntriesParams"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "result": {
+        "$ref": "#/definitions/MemoryEntries"
+      }
     },
     "memory/recall": {
       "params": {

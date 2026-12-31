@@ -171,6 +171,7 @@ pub static FREE_TEXT: &[(Kind, &str, &[&str])] = &[
     (Kind::Request, "git/log", &["/query"]),
     (Kind::Request, "thread/search", &["/query"]),
     (Kind::Request, "thread/list", &["/searchTerm"]),
+    (Kind::Request, "memory/changeEntry", &["/change/text", "/change/topic"]),
     (Kind::Request, "memory/recall", &["/query", "/args/query"]),
     (Kind::Request, "project/codeGraph", &["/query"]),
     (Kind::Request, "tools/toolsStatus", &["/query", "/snapshotUserMessage"]),

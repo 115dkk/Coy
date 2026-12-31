@@ -1464,3 +1464,22 @@ fn a_paired_phone_can_allow_rules_and_make_a_folder_with_an_op_id() {
         assert_eq!(request.op().unwrap().0, scope);
     }
 }
+
+#[test]
+fn standing_memory_uses_explicit_pools_and_only_writes_take_an_operation() {
+    use mixdog_app_protocol::common::Origin;
+    let request = |method: &str, params: Option<Value>| {
+        let row = CLIENT_METHODS.iter().find(|row| row.method == method).unwrap();
+        assert_eq!(row.origins, [Origin::Local, Origin::Ssh, Origin::Relay]);
+        ClientRequest::from_jsonrpc(JsonRpcRequest { id: RequestId::Integer(1), method: method.into(), params, trace: None, lone_surrogates: Vec::new() })
+    };
+    assert!(request("memory/readEntries", None).unwrap().op().is_none());
+    assert!(request("memory/readEntries", Some(json!({}))).is_ok());
+    assert!(request("memory/readEntries", Some(json!({"agentId":"a"}))).is_err());
+    let change = |body| request("memory/changeEntry", Some(json!({"opId":"op","change":body})));
+    assert!(change(json!({"type":"add","project":null,"text":"one"})).unwrap().op().is_some());
+    assert!(change(json!({"type":"add","text":"one"})).is_err());
+    assert!(change(json!({"type":"delete","project":null,"revision":"a","id":1,"agentId":"a"})).is_err());
+    assert!(change(json!({"type":"edit","project":"a","revision":"b","id":1,"to":{"project":null}})).is_ok());
+    assert!(change(json!({"type":"edit","project":"a","revision":"b","id":1,"to":{}})).is_err());
+}
