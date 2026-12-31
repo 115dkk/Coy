@@ -129,11 +129,15 @@ pub fn stopped(settings: &PromptCache, moment: &Moment) -> Option<Stopped> {
     }
 }
 
-pub fn last_choice(last: WhenStopped) -> Option<Before> {
-    match last {
-        WhenStopped::Leave => None,
-        WhenStopped::Compact => Some(Before::Compact),
-        WhenStopped::HeadEdits => Some(Before::HeadEdits),
+/// What is done before the entry ends although `stop` keeps it from being refreshed, by settings that are
+/// [`applied`](PromptCache::applied). Only the refresh has a choice of its own for that (ADR 0026, 3a). Whoever compacts or
+/// tidies has the same done, unless it is switched off or the person has cancelled it.
+pub fn last_choice(settings: &PromptCache, stop: Stopped) -> Option<Before> {
+    match (settings.before, settings.when_stopped) {
+        (Before::Refresh, WhenStopped::Leave) => None,
+        (Before::Refresh, WhenStopped::Compact) => Some(Before::Compact),
+        (Before::Refresh, WhenStopped::HeadEdits) => Some(Before::HeadEdits),
+        (before, _) => (stop != Stopped::Off).then_some(before),
     }
 }
 
@@ -141,15 +145,8 @@ pub fn last_choice(last: WhenStopped) -> Option<Before> {
 pub fn choose(settings: &PromptCache, moment: &Moment) -> Choice {
     let stop = stopped(settings, moment);
     let fallback = stop.map_or(Choice::Refresh, Choice::Stop);
-    let before = if stop.is_some() {
-        let Some(last) = last_choice(settings.when_stopped) else { return fallback };
-        if last == Before::Compact && !moment.auto_compact {
-            return fallback;
-        }
-        last
-    } else {
-        settings.applied(moment.auto_compact).before
-    };
+    let applied = settings.applied(moment.auto_compact);
+    let Some(before) = stop.map_or(Some(applied.before), |stop| last_choice(&applied, stop)) else { return fallback };
     let left = moment.touched_at + moment.ttl_ms - moment.now;
     if left <= moment.latency_ms.unwrap_or(0.0).max(0.0) {
         return Choice::Stop(stop.unwrap_or(Stopped::Late));
@@ -236,6 +233,20 @@ mod tests {
                 assert_eq!(choose(&PromptCache { when_stopped: WhenStopped::Leave, ..settings }, &facts), Choice::Stop(reason));
             }
         }
+    }
+
+    #[test]
+    fn the_choice_for_a_stopped_refresh_counts_under_the_refresh_alone() {
+        let settings = |before, when_stopped| PromptCache { before, when_stopped, ..Default::default() };
+        for stop in [Stopped::Provider, Stopped::Most, Stopped::Quota] {
+            assert_eq!(last_choice(&settings(Before::Compact, WhenStopped::HeadEdits), stop), Some(Before::Compact));
+            assert_eq!(last_choice(&settings(Before::HeadEdits, WhenStopped::Leave), stop), Some(Before::HeadEdits));
+        }
+        for when_stopped in [WhenStopped::Leave, WhenStopped::Compact, WhenStopped::HeadEdits] {
+            assert_eq!(last_choice(&settings(Before::Compact, when_stopped), Stopped::Off), None, "it is switched off or cancelled");
+        }
+        let unable = settings(Before::Compact, WhenStopped::HeadEdits).applied(false);
+        assert_eq!(last_choice(&unable, Stopped::Most), Some(Before::HeadEdits), "without Auto-compact the cache is refreshed, and the question is asked");
     }
 
     #[test]

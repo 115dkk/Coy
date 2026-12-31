@@ -1,5 +1,4 @@
 use super::*;
-use mixdog_ai::cache_keep::choose::last_choice;
 
 impl CacheKeeper {
     pub(in crate::run_host) fn rests(&self, thread: &ThreadId) -> bool {
@@ -27,7 +26,7 @@ impl CacheKeeper {
 
     pub(super) async fn check_removable(&self, thread: &ThreadId, header: &Header) {
         let settings = self.settings();
-        if settings.before != Before::HeadEdits && last_choice(settings.when_stopped) != Some(Before::HeadEdits) {
+        if last_choice(&settings, Stopped::Most) != Some(Before::HeadEdits) {
             return;
         }
         let Some(sent) = self.sent(thread.as_str()) else { return };
@@ -120,7 +119,7 @@ impl CacheKeeper {
             return Some(result);
         }
         let before = match reason {
-            Some(Stopped::Off | Stopped::Most | Stopped::Provider | Stopped::Quota) => last_choice(settings.when_stopped),
+            Some(stop @ (Stopped::Off | Stopped::Most | Stopped::Provider | Stopped::Quota)) => last_choice(&settings, stop),
             Some(_) => None,
             None => Some(settings.before),
         };

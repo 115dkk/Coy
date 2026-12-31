@@ -128,7 +128,7 @@ impl Warmer {
         Some(c.asks_again.unwrap_or_else(|| {
             let at = |settings: &PromptCache| acts_at(settings, c.touch_at, c.ttl_ms, c.latency_ms);
             let next = at(&settings);
-            last_choice(settings.when_stopped).map_or(next, |before| next.min(at(&PromptCache { before, ..settings })))
+            last_choice(&settings, Stopped::Most).map_or(next, |before| next.min(at(&PromptCache { before, ..settings })))
         }))
     }
 
@@ -143,8 +143,11 @@ impl Warmer {
         if waiting {
             terms.settings.before = Before::Refresh;
         }
+        let applied = terms.settings.applied(terms.auto_compact);
+        // A rewrite that needs no refresh does not depend on whether one would be refused.
+        let asks = !waiting && applied.before == Before::Refresh && last_choice(&applied, Stopped::Quota).is_some();
         Some(match choose(&terms.settings, &moment) {
-            Choice::Wait(at) if !waiting && last_choice(terms.settings.applied(terms.auto_compact).when_stopped).is_some() => Step::Check(at),
+            Choice::Wait(at) if asks => Step::Check(at),
             Choice::Wait(at) => Step::Wait(at),
             Choice::Refresh => Step::Refresh,
             Choice::Stop(stopped) => Step::Stop(stopped),

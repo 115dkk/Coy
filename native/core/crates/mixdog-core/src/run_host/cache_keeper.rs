@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use async_trait::async_trait;
 use mixdog_agent::env::Clock;
 use mixdog_agent::response::ModelResponse;
+use mixdog_ai::cache_keep::choose::last_choice;
 use mixdog_ai::cache_keep::settings::auto_compact;
 use mixdog_ai::cache_keep::{
     Before, Choice, Entry, Facts, GoneWhy, Lifetime, Moment, PromptCache, Proof, Rule, State, Status, Stopped, acts_at, choose, entry_status, most_refreshes,
@@ -221,7 +222,7 @@ impl CacheKeeper {
                 self.told().remove(thread.as_str());
                 // A restart loses actor timers. Open only a living head with an actual rewrite to schedule.
                 let settings = self.settings();
-                if settings.before == Before::Refresh && mixdog_ai::cache_keep::choose::last_choice(settings.when_stopped).is_none() {
+                if last_choice(&settings, Stopped::Most).is_none() {
                     return;
                 }
                 if !self.sent(thread.as_str()).is_some_and(|s| s.kept && !s.attempted && !s.rewritten && s.context_tokens >= WORTH_TOKENS) {
@@ -564,7 +565,7 @@ impl KeepPolicy for Keeps {
         let Some(keeper) = self.0.upgrade() else { return };
         let mut told: std::collections::HashSet<String> = keeper.told().keys().cloned().collect();
         let settings = keeper.settings();
-        if settings.before != Before::Refresh || mixdog_ai::cache_keep::choose::last_choice(settings.when_stopped).is_some() {
+        if last_choice(&settings, Stopped::Most).is_some() {
             told.extend(keeper.parts.touches.entry_ids());
         }
         told.into_iter().for_each(|id| keeper.changed(&ThreadId::from(id)));
