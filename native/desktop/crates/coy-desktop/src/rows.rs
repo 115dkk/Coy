@@ -181,20 +181,18 @@ pub fn divider_text(strings: &Strings, row: &Row) -> String {
         Row::ContextEdit { edit, .. } => return edit_text(strings, edit),
         _ => return String::new(),
     };
+    if let Row::ContextCompaction { status: Some(CompactionStatus::Compacted), tokens_before: Some(before), tokens_after: Some(after), .. } = row {
+        let size = |tokens: u64| short_tokens(i64::try_from(tokens).unwrap_or(i64::MAX));
+        let (before, after) = (size(*before), size(*after));
+        return strings.t_with(COMPACTED, &[("before", Arg::Str(&before)), ("after", Arg::Str(&after))]);
+    }
     if let Some(label) = meta.label.as_deref().filter(|label| !label.trim().is_empty()) {
         return strings.t(label).into_owned();
     }
     let key = match (status, meta.status) {
         (_, Some(ItemStatus::InProgress)) | (None, None) => "Compacting conversation",
         (Some(CompactionStatus::Failed), _) | (_, Some(ItemStatus::Failed)) => "Failed",
-        _ => {
-            if let Row::ContextCompaction { tokens_before: Some(before), tokens_after: Some(after), .. } = row {
-                let size = |tokens: u64| short_tokens(i64::try_from(tokens).unwrap_or(i64::MAX));
-                let (before, after) = (size(*before), size(*after));
-                return strings.t_with(COMPACTED, &[("before", Arg::Str(&before)), ("after", Arg::Str(&after))]);
-            }
-            "Conversation compacted"
-        }
+        _ => "Conversation compacted",
     };
     strings.t(key).into_owned()
 }
@@ -447,6 +445,17 @@ mod tests {
             tokens_after: None,
         };
         assert_eq!(divider_text(&en, &done), "Conversation compacted");
+        // The core sends its label with every compaction.
+        let label = Some("Conversation compacted".to_owned());
+        let sized = Row::ContextCompaction {
+            meta: RowMeta { label, ..meta(None) },
+            summary: None,
+            status: Some(CompactionStatus::Compacted),
+            tokens_before: Some(40_007),
+            tokens_after: Some(30_741),
+        };
+        assert_eq!(divider_text(&en, &sized), "Conversation compacted: 40k → 30.7k tokens");
+        assert_eq!(divider_text(&Strings::new(Locale::Ko), &sized), "대화 압축됨: 40k → 30.7k 토큰");
         let running = Row::ContextCompaction { meta: meta(Some(ItemStatus::InProgress)), summary: None, status: None, tokens_before: None, tokens_after: None };
         assert_eq!(divider_text(&en, &running), "Compacting conversation");
         let mut labelled = meta(None);

@@ -622,7 +622,14 @@ class Pictures(private val name: String, private val held: Held) {
                         val front = Cache.Front("11.8k", inMinutes(47))
                         val rewritten = Cache(gone = Cache.Gone.Rewritten, next = Cache.Next.AsIs, again = "33k", front = front)
                         talkPlan().cached(rewritten).run {
-                            copy(conversation = conversation?.let { it.copy(about = it.about?.copy(use = it.about?.use?.copy(used = "33k", percent = 17, estimated = true))) })
+                            copy(
+                                conversation =
+                                    conversation?.let {
+                                        it.copy(
+                                            about = it.about?.copy(use = it.about.use?.copy(used = "33k", percent = 17, estimated = true)),
+                                        )
+                                    },
+                            )
                         }
                     },
                 "cache-last-minute" to

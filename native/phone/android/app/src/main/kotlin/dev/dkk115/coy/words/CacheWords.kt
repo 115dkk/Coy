@@ -65,9 +65,17 @@ private fun Resources.kept(cache: Cache, now: Long): List<String> {
                 }
             }
 
-            keeps == Cache.Keeps.Ready -> R.string.cache_ready
-            cache.held -> R.string.cache_refresh_stopped
-            else -> cache.stopped?.words()
+            keeps == Cache.Keeps.Ready -> {
+                R.string.cache_ready
+            }
+
+            cache.held -> {
+                R.string.cache_refresh_stopped
+            }
+
+            else -> {
+                ((keeps as? Cache.Keeps.Stopped)?.why ?: cache.stopped)?.words()
+            }
         }
     val next =
         keeps?.at?.let { at ->
@@ -120,8 +128,10 @@ fun Resources.cacheGone(cache: Cache, now: Long): List<String>? {
     val gone =
         when (cacheNow(cache, now)) {
             is CacheNow.Ended -> R.string.cache_line_expired
+
             // The line in the conversation says that its context was changed, and what to.
             is CacheNow.Lost -> if (cache.gone == Cache.Gone.Rewritten) return null else R.string.cache_line_gone
+
             is CacheNow.Live, CacheNow.Open -> return null
         }
     val next =
