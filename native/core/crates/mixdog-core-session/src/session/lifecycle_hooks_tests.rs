@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use mixdog_core_api::ThreadHandle;
 use mixdog_core_api::ids::ThreadId;
 use mixdog_store::schema::blob::Slot;
 use mixdog_store::schema::record::Header;

@@ -266,9 +266,14 @@ pub struct OffloadCopies {
 /// owns the turn guard and the Goal reminder the compaction re-marks.
 #[async_trait]
 pub trait ManualCompaction: Send + Sync {
-    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation.
-    async fn before_clear(&self, _thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<u64, CoreError> {
-        Ok(rows.iter().map(|(_, row)| mixdog_js::token_estimate::estimate_tokens(&row.to_string())).sum())
+    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation, and [`Self::counted_ratio`].
+    async fn before_clear(&self, _thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<(u64, Option<f64>), CoreError> {
+        Ok((rows.iter().map(|(_, row)| mixdog_js::token_estimate::estimate_tokens(&row.to_string())).sum(), None))
+    }
+
+    /// What the provider counted of one estimated token of `rows`. The estimate of what replaces them is shown at it.
+    async fn counted_ratio(&self, _thread: &ThreadId, _rows: &[(ItemId, Value)]) -> Option<f64> {
+        None
     }
 
     /// Forget the old context only once its replacement has landed.

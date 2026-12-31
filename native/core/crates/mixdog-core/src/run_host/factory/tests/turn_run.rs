@@ -1221,7 +1221,7 @@ async fn a_message_the_session_takes_after_the_stop_is_stored() {
         fail_first: AtomicBool::new(false),
     });
     let parts: Arc<dyn RunParts> = Arc::new(Parts { provider, workspace: workspace.path().to_path_buf(), more: Vec::new(), settle: None, effort: None });
-    let produced = Arc::new(Notify::new());
+    let produced = Arc::new(tokio::sync::Notify::new());
     rig.set_script(Arc::new({
         let (parts, produced) = (parts.clone(), produced.clone());
         move |run| {

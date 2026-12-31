@@ -66,3 +66,25 @@ async fn renewal_from_a_phone_or_desktop_and_the_next_persons_message() {
     turn(&handle, "again", "op-9").await;
     assert_eq!(*lock(&notes.typed), [handle.id.clone()]);
 }
+
+/// While a turn runs its cache is only ever refreshed. What is due after it is told once nobody works any more, by what a reader sees then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_host_hears_of_the_end_of_a_turn_when_the_conversation_is_idle() {
+    let rig = Rig::new();
+    rig.set_script(echo());
+    let directory = Arc::new(SessionDirectory::new(rig.deps()));
+    let handle = start_thread(&directory).await;
+    let (seen, told) = tokio::sync::mpsc::unbounded_channel();
+    let (weak, id) = (Arc::downgrade(&directory), handle.id.clone());
+    *lock(&rig.compaction.settled) = Some(Arc::new(move || {
+        if let Some(directory) = weak.upgrade() {
+            use mixdog_services::bots::delivery::env::HomeThreads as _;
+            let _ = seen.send(crate::session::home_threads::DirectoryHomeThreads::new(directory).turn_in_flight(id.as_str()));
+        }
+    }));
+    turn(&handle, "hello", "op-1").await;
+    eventually_on!(&[&handle.cell.stepped], || settled_idle(&handle).then_some(())).await;
+    let mut told = told;
+    let heard: Vec<bool> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    assert_eq!(heard.last(), Some(&false), "{heard:?}");
+}

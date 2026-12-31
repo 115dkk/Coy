@@ -38,7 +38,8 @@ async fn only_the_next_exchange_reaches_the_model_but_both_stay_in_history() {
     let answer = clear(&handle, "empty").await.expect("clear");
     assert_eq!(answer["cleared"], true);
     assert!(answer["tokensBefore"].as_u64().expect("estimate") > 0);
-    assert_eq!(json!(handle.cell.view.load_full().state.context)["contextEstimate"], json!({"tokens": 0}));
+    let shown = || json!(handle.cell.view.load_full().state.context);
+    assert!(shown().get("contextEstimate").is_none(), "what is left is read, and is not said to be nothing");
     assert_eq!(clear(&handle, "empty").await.expect("retry"), answer);
     assert_eq!(clear(&handle, "again").await.expect("already empty"), json!({"cleared":false,"tokensBefore":0}));
     let reopened = SessionDirectory::new(deps());
@@ -46,7 +47,7 @@ async fn only_the_next_exchange_reaches_the_model_but_both_stay_in_history() {
     let view = handle.cell.view.load_full();
     assert_eq!(view.items.len(), before + 1);
     assert_eq!(json!(view.items.last().expect("marker").as_ref())["type"], "contextCleared");
-    assert_eq!(json!(view.state.context)["contextEstimate"], json!({"tokens": 0}));
+    assert!(json!(view.state.context).get("contextEstimate").is_none());
     let model = reopened.model_context(&handle.id);
     assert!(model.read().await.expect("context").is_empty());
     say(&handle, "today").await;

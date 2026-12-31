@@ -163,6 +163,8 @@ pub struct TestCompaction {
     /// What the host says of the thread's prompt cache for the header it is asked about.
     pub cache: Mutex<Option<CacheOf>>,
     pub renewals: Mutex<Vec<(ThreadId, Option<bool>)>>,
+    /// Runs each time the host hears that what it said of the cache may have changed.
+    pub settled: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
@@ -197,6 +199,12 @@ pub fn offload_store(data: &std::path::Path, thread: &ThreadId) -> mixdog_core_r
 
 #[async_trait::async_trait]
 impl super::turn_ops::ManualCompaction for TestCompaction {
+    fn settled_cache(&self, _: &ThreadId) {
+        let settled = lock(&self.settled).clone();
+        if let Some(settled) = settled {
+            settled();
+        }
+    }
     async fn compact_for_heir(
         &self,
         _: &ThreadId,

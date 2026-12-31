@@ -533,6 +533,22 @@ impl Coverage {
             baseline_at: 0.0,
         })
     }
+
+    /// The figure the status shows for a context that was rewritten without a compaction, scaled as [`rewrite_ratio`] says.
+    pub(super) fn rewritten(session: &Header, status: &Value, messages: usize) -> Option<Self> {
+        rewrite_ratio(session)?;
+        let tokens = positive_int(status.get("usedTokens"))?;
+        (status.get("usedSource").and_then(Value::as_str) == Some("estimated")).then_some(Self { tokens, count: messages, measured: false, baseline_at: 0.0 })
+    }
+}
+
+/// The header member that keeps [`provider_token_ratio`] over a rewrite of the context, which ends every reading it came from.
+pub const REWRITE_RATIO: &str = "contextEstimateRatio";
+
+/// The estimate of a tidied or cleared context is shown at what the provider counted before, until it counts again.
+fn rewrite_ratio(session: &Header) -> Option<f64> {
+    let ratio = number(get(session, REWRITE_RATIO));
+    (session.contains_key("contextEstimate") && (CALIBRATION_MIN..=CALIBRATION_MAX).contains(&ratio)).then_some(ratio)
 }
 
 /// What the provider counted of one locally estimated token: its reading of the prefix of `input.messages` it is
@@ -544,7 +560,9 @@ pub fn provider_token_ratio(input: &StatusInput<'_>) -> Option<f64> {
     let Some(coverage) = provider_coverage(session, input.messages, input.signer) else {
         let compaction = get(session, "compaction").and_then(Value::as_object);
         let boundary = number_or_zero(or(get(session, "compactBoundaryTokens"), compaction.and_then(|c| get(c, "boundaryTokens"))));
-        let snapshot = usage_snapshot(session, &contextual_policy(session, input, boundary), input.messages, input.signer)?;
+        let Some(snapshot) = usage_snapshot(session, &contextual_policy(session, input, boundary), input.messages, input.signer) else {
+            return rewrite_ratio(session);
+        };
         return Some(positive_int(get(snapshot, "shownTokens"))? / positive_int(get(snapshot, "usedTokens"))?);
     };
     let Some(Worker::Policy(policy)) = worker_policy(input.env, session, &input.request_tools, true, input.route.model_window) else { return None };
@@ -1080,7 +1098,8 @@ pub fn context_status(input: &StatusInput<'_>) -> Value {
         None => resolve_tokens(session, estimated, &policy, messages, input),
     };
     // What is shown is in the provider's tokens where the snapshot holds the figure so; what decides stays the estimate.
-    let shown = snapshot.and_then(|snapshot| positive_int(get(snapshot, "shownTokens"))).unwrap_or(used);
+    let rewritten = rewrite_ratio(session).filter(|_| source == "estimated").map(|ratio| round(used * ratio));
+    let shown = snapshot.and_then(|snapshot| positive_int(get(snapshot, "shownTokens"))).or(rewritten).unwrap_or(used);
     let free = if display_window != 0.0 { (display_window - shown).max(0.0) } else { 0.0 };
     let mut out = identity(input);
     let window_or = |first: f64, second: f64| {

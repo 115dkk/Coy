@@ -546,7 +546,7 @@ impl SessionActor {
                     let _ = ack.send(Err(RunError::NotApplied));
                     return;
                 }
-                self.accept_context_change(Some(&turn), change, Effect::ItemAck(ack));
+                self.accept_context_change(Some(&turn), change, None, Effect::ItemAck(ack));
             }
             ProducerMsg::ContextEditRow { turn, row } => {
                 if self.active(&turn) {

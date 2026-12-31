@@ -889,17 +889,24 @@ impl HostManualCompaction {
 
 #[async_trait]
 impl ManualCompaction for HostManualCompaction {
-    async fn before_clear(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<u64, CoreError> {
+    async fn before_clear(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<(u64, Option<f64>), CoreError> {
         let Some(snapshot) = self.parts.world.snapshot(Some(thread)).await? else {
             return Err(failed(DOMAIN, "The conversation is not available."));
         };
         let messages = rows.iter().map(|(_, row)| message_of(row).map_err(|e| failed(DOMAIN, e))).collect::<Result<Vec<_>, _>>()?;
         let priced = priced(&snapshot.header, &messages);
         let plan = forced_plan(&snapshot, &priced).map_err(|message| failed(DOMAIN, message))?;
-        Ok(plan.map_or_else(
+        let tokens = plan.map_or_else(
             || with_status(&snapshot, &snapshot.header, &priced, |status| status.meter.messages(&priced)),
             |plan| plan.before_tokens.round() as u64,
-        ))
+        );
+        Ok((tokens, with_status(&snapshot, &snapshot.header, &priced, provider_token_ratio)))
+    }
+
+    async fn counted_ratio(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Option<f64> {
+        let snapshot = self.parts.world.snapshot(Some(thread)).await.ok()??;
+        let messages = rows.iter().map(|(_, row)| message_of(row)).collect::<Result<Vec<_>, _>>().ok()?;
+        with_status(&snapshot, &snapshot.header, &priced(&snapshot.header, &messages), provider_token_ratio)
     }
 
     fn context_cleared(&self, thread: &ThreadId) {

@@ -677,8 +677,11 @@ async fn a_repair_the_index_did_not_follow_is_finished_by_what_comes_next() {
             }
         }
         world.says(&handle, "four").await;
+        let messages = handle.history_context().read().await.expect("the context").len();
+        // The list's row follows the log a moment later. It is there once the conversation is let go of.
+        world.left(&handle).await;
         let summary: Value = serde_json::from_str(&world.index.summary(id.as_str()).await.unwrap().expect("listed")).unwrap();
-        assert_eq!(summary["messageCount"], handle.history_context().read().await.expect("the context").len(), "{next}: {summary}");
+        assert_eq!(summary["messageCount"], messages, "{next}: {summary}");
     }
 }
 
