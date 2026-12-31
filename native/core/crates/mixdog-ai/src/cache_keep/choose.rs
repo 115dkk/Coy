@@ -279,7 +279,7 @@ mod tests {
             ("a summary of a small context", summary, at(51.0, Moment { context_tokens: 19_999.0, ..hour() }), Choice::Refresh),
             ("a small context is refreshed", refresh, at(54.0, Moment { context_tokens: 3_000.0, ..hour() }), Choice::Refresh),
             ("no refresh for this provider", refresh, at(54.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
-            ("no renewal: leave by default", summary, at(51.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
+            ("a summary needs no renewal", summary, at(51.0, Moment { refreshes: false, ..hour() }), Choice::Compact),
             ("a summary missed where nothing refreshes", summary, at(57.0, Moment { refreshes: false, ..hour() }), Choice::Stop(Stopped::Provider)),
             ("one refresh left", refresh, at(54.0, Moment { done: 18, ..hour() }), Choice::Refresh),
             ("the most reached", refresh, at(54.0, Moment { done: 19, ..hour() }), Choice::Stop(Stopped::Most)),
