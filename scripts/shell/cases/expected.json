@@ -272,7 +272,7 @@
   },
   "cases/55_perl": {
     "status": 0,
-    "stdout": "fn keep() {}\n x \\r \\n b \\n\nfn keep() {}\nkeep()\n1\n2\n3\n10 9\n{\"a\":\"x\",\"b\":[1,2]}\n2b[\n  1\n]\n2 나가\n한글\nca978112 YS9i\nin\n3\n파일\na_b\na  b\nc  2\n0\n3\nscript a /api\n4\n255\na=1\n",
+    "stdout": "fn keep() {}\n x \\r \\n b \\n\nfn keep() {}\nkeep()\n1\n2\n3\n10 9\n{\"a\":\"x\",\"b\":[1,2]}\n2b[\n  1\n]\n2 나가\n한글\nca978112 YS9i\nin\n3\n파일\na_b\na  b\nc  2\n0\n3\nscript a /api\n4\n255\na=1\nThu Jan\nThu Jan\n",
     "stderr": "gone\n"
   },
   "cases/56_archives": {
