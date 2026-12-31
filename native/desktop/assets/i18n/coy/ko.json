@@ -1999,7 +1999,6 @@
   "Runs on the graphics card": "그래픽 카드에서 실행",
   "Runs on the processor, slow": "CPU에서 실행, 느림",
   "Runs partly on the processor, slower": "일부를 CPU에서 실행, 다소 느림",
-  "Runs the models": "모델을 실행하는 프로그램",
   "Stays in memory": "메모리에 유지",
   "The check for updates failed.": "업데이트를 확인하지 못했습니다.",
   "The model could not be added.": "모델을 추가하지 못했습니다.",

@@ -1935,7 +1935,6 @@
   "Runs on the graphics card": "使用顯示卡執行",
   "Runs on the processor, slow": "使用處理器執行（速度慢）",
   "Runs partly on the processor, slower": "部分使用處理器執行（速度較慢）",
-  "Runs the models": "用來執行模型",
   "Stays in memory": "一律保留在記憶體中",
   "The check for updates failed.": "檢查更新失敗。",
   "The model could not be added.": "無法新增模型。",

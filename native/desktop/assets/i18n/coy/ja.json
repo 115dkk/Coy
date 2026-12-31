@@ -1935,7 +1935,6 @@
   "Runs on the graphics card": "グラフィックボードで実行",
   "Runs on the processor, slow": "CPU で実行（低速）",
   "Runs partly on the processor, slower": "一部を CPU で実行（速度が低下）",
-  "Runs the models": "モデルを実行します",
   "Stays in memory": "常にメモリに保持",
   "The check for updates failed.": "更新を確認できませんでした。",
   "The model could not be added.": "モデルを追加できませんでした。",

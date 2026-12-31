@@ -446,11 +446,11 @@ impl LocalModelsPanel {
             Some(Stands::Comes(job)) if elsewhere => {
                 let percent = job.percent().map(|percent| fact(format!("{percent:.0}%")));
                 parts.says = Some(widgets::quiet(widgets::facts(percent), app));
-                t(cx, "Downloading…")
+                Some(t(cx, "Downloading…"))
             }
             Some(stands) if !elsewhere => {
                 parts = self.job_parts(stands, None, app, cx);
-                t(cx, "Runs the models")
+                None
             }
             _ if runtime.installed => {
                 let update = runtime.update.clone().unwrap_or_default();
@@ -475,18 +475,17 @@ impl LocalModelsPanel {
                     widgets::error_notice(t(cx, what), Some(core_words(&error.detail)), app)
                 });
                 match &newer {
-                    Some(version) => t_with(cx, "Version {{version}} is available", &[("version", Arg::Str(version))]),
-                    None if update.state == "up_to_date" => t(cx, "Up to date"),
-                    None => t(cx, "Runs the models"),
+                    Some(version) => Some(t_with(cx, "Version {{version}} is available", &[("version", Arg::Str(version))])),
+                    None => (update.state == "up_to_date").then(|| t(cx, "Up to date")),
                 }
             }
             _ => {
                 parts.says = Some(widgets::quiet(widgets::facts([fact(size(runtime.download_bytes))]), app).text_color(app.text_soft));
-                t(cx, "Downloaded with the first model")
+                Some(t(cx, "Downloaded with the first model"))
             }
         };
         parts.notice = self.trouble_at(&Place::Runtime, app).or(parts.notice);
-        let head = v_flex().gap(px(4.)).child(title(RUNTIME, app)).child(widgets::muted(help, app));
+        let head = v_flex().gap(px(4.)).child(title(RUNTIME, app)).children(help.map(|help| widgets::muted(help, app)));
         parts.row(head, last, app)
     }
 

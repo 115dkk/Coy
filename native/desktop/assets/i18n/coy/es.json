@@ -1946,7 +1946,6 @@
   "Runs on the graphics card": "Se ejecuta en la tarjeta gráfica",
   "Runs on the processor, slow": "Se ejecuta en el procesador (lento)",
   "Runs partly on the processor, slower": "Se ejecuta en parte en el procesador (más lento)",
-  "Runs the models": "Ejecuta los modelos",
   "Stays in memory": "Permanece en memoria",
   "The check for updates failed.": "No se pudieron buscar actualizaciones.",
   "The model could not be added.": "No se pudo añadir el modelo.",
