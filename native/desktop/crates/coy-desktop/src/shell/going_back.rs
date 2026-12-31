@@ -206,12 +206,12 @@ impl Shell {
     }
 
     /// The person sees the session.
-    fn shows(&self, thread: &str) -> bool {
+    pub(super) fn shows(&self, thread: &str) -> bool {
         self.page == Page::Sessions && self.active_thread() == Some(thread)
     }
 
     /// Opens a tab for the session and leaves the person where they are, with the keys in the field they type in.
-    fn open_behind(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_behind(&mut self, thread: String, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.make_tab(Some(thread.clone()), window, cx);
         self.tabs.push(tab);
         self.open_thread(thread, window, cx);

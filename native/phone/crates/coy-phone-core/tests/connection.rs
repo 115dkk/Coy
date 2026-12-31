@@ -22,8 +22,8 @@ use async_trait::async_trait;
 use coy_phone_core::presentation::compaction::NotCompacted;
 use coy_phone_core::presentation::{Pace, STANDS_STILL};
 use coy_phone_core::{
-    AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Edit, LinkState, Message, NewTask,
-    PhoneError, Place, QuestionAnswer, Refused, RequestKind, Row, SkillName, Target, TransportHalves, Update, Updates, WayOn,
+    AmountKind, Answer, ApprovalRemember, Closed, Connection, ConnectionOptions, Connector, ConversationState, CoreRef, Damage, Edit, LinkState, Message,
+    NewTask, PhoneError, Place, QuestionAnswer, Refused, RequestKind, Row, SkillName, Target, TransportHalves, Update, Updates, WayOn,
 };
 use mixdog_app_server_client::mock::{MockConn, MockNetwork};
 use serde_json::{Value, json};
@@ -1656,6 +1656,32 @@ async fn compact_and_rename_name_the_conversation_and_tell_of_a_refusal() {
         }
     }
     soon("both writes", writes).await.unwrap();
+}
+
+/// The state says that the record is damaged, until the core has repaired it. One that cannot be repaired goes on in a copy.
+#[tokio::test]
+async fn a_damaged_conversation_is_repaired_or_copied() {
+    let (_net, phone, mut app, mut core) = reading().await;
+    core.tell("a", 2, "thread/damage/updated", json!({ "value": { "repairable": true, "keptUntil": 5 } }));
+    app.until("the damage", |app| app.state.damage == Some(Damage { repairable: true, kept_until: Some(5) })).await;
+    let repairing = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.repair("a").await }
+    });
+    let call = core.asked("thread/repair").await;
+    assert_eq!(call["params"], json!({ "threadId": "a" }));
+    core.tell("a", 3, "thread/damage/updated", json!({ "value": null }));
+    core.answer(&call, json!({ "repaired": true, "keptUntil": 5 }));
+    soon("the repair", repairing).await.unwrap().unwrap();
+    app.until("a whole one", |app| app.state.damage.is_none()).await;
+    let copying = tokio::spawn({
+        let phone = phone.clone();
+        async move { phone.copy_whole("a").await }
+    });
+    let call = core.asked("thread/fork").await;
+    assert_eq!(call["params"]["threadId"], "a");
+    core.answer(&call, json!({ "thread": { "id": "b" } }));
+    assert_eq!(soon("the copy", copying).await.unwrap().unwrap(), "b");
 }
 
 /// The core answers at the end, and one that failed as it does one that was done. The session's own status knows nothing of it.

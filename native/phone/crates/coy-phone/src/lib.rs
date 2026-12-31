@@ -387,6 +387,18 @@ impl CoreConnection {
         Ok(run(async move { connection.compact(&session).await }).await?.map(|failed| NotCompacted { why: failed.why }))
     }
 
+    /// Repairs the record of a conversation up to what is damaged in it. What follows is kept apart.
+    pub async fn repair_conversation(&self, session: String) -> Result<(), PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.repair(&session).await }).await
+    }
+
+    /// Copies a whole conversation, as far as it can be read, into a new one, and answers with its name.
+    pub async fn copy_conversation(&self, session: String) -> Result<String, PhoneFailure> {
+        let connection = self.connection.clone();
+        run(async move { connection.copy_whole(&session).await }).await
+    }
+
     /// Names a conversation. A blank name changes nothing.
     pub async fn rename_conversation(&self, session: String, title: String) -> Result<(), PhoneFailure> {
         let connection = self.connection.clone();

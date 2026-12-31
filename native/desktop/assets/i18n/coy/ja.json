@@ -1859,5 +1859,8 @@
   "This folder has {{count}} hooks._other": "このフォルダーにはフックが{{count}}件あります。",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "メモリの整理、セッションのタイトル生成、会話の要約には Maintainer が必要です。オンにしてモデルを選んでください。",
   "Compacts only if usage remains.": "残量がある場合のみ会話を圧縮します。",
-  "Adjusts the terms and how much is explained.": "用語と説明の詳しさを調整します。"
+  "Adjusts the terms and how much is explained.": "用語と説明の詳しさを調整します。",
+  "Repair conversation": "会話を修復",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "{{time}} より後の内容はこの会話から外され、別に保管されます。",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "破損した部分以降の内容はこの会話から外され、別に保管されます。"
 }

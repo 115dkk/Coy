@@ -1870,5 +1870,8 @@
   "This folder has {{count}} hooks._other": "Esta pasta contém {{count}} hooks.",
   "Memory sorting, session titles and conversation summaries need the Maintainer. Turn it on and pick a model.": "Para organizar a memória, gerar títulos de sessão e resumir conversas, você precisa do Maintainer. Ative-o e escolha um modelo.",
   "Compacts only if usage remains.": "Compacta somente se ainda houver cota.",
-  "Adjusts the terms and how much is explained.": "Ajusta a terminologia e o nível de detalhe das explicações."
+  "Adjusts the terms and how much is explained.": "Ajusta a terminologia e o nível de detalhe das explicações.",
+  "Repair conversation": "Reparar a conversa",
+  "Everything after {{time}} is taken out of this conversation and kept separately.": "Tudo depois de {{time}} é retirado desta conversa e guardado à parte.",
+  "Everything from the damaged part on is taken out of this conversation and kept separately.": "Tudo a partir da parte danificada é retirado desta conversa e guardado à parte."
 }

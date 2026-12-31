@@ -378,6 +378,9 @@ pub struct ConversationState {
     pub plan: Option<Plan>,
     /// None when the session cannot have ultracode.
     pub ultracode: Option<bool>,
+    /// The stored record is damaged, and the conversation takes no message.
+    #[uniffi(default = None)]
+    pub damage: Option<Damage>,
     pub runs: Vec<Run>,
     /// None where the agent has set itself no steps.
     #[uniffi(default = None)]
@@ -391,6 +394,15 @@ pub struct ConversationState {
     /// None where nothing was sent or the core said nothing about the cache.
     #[uniffi(default = None)]
     pub cache: Option<CacheView>,
+}
+
+/// What is damaged in the stored record of a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Damage {
+    /// `repair_conversation` can cut it off there. Otherwise the conversation can only be read, copied and deleted.
+    pub repairable: bool,
+    /// When the last message before the damage was written (epoch ms), where it is known.
+    pub kept_until: Option<i64>,
 }
 
 /// The ways on at the end of a conversation, for the row that says why it has stopped.
@@ -1250,6 +1262,7 @@ impl From<Box<core::ConversationState>> for ConversationState {
             model,
             effort,
             ultracode: state.ultracode,
+            damage: state.damage.map(|damage| Damage { repairable: damage.repairable, kept_until: damage.kept_until }),
             runs: state.runs.into_iter().map(Into::into).collect(),
             context: state.context.map(Into::into),
             cache,

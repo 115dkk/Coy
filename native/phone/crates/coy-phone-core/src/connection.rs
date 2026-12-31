@@ -169,6 +169,7 @@ const OPTIONAL_METHODS: &[&str] = &[
     "thread/name/set",
     "thread/read",
     "thread/reapplyTurnChanges",
+    "thread/repair",
     "thread/revertTurnChanges",
     "thread/rewind",
     "thread/rewindTargets/list",
@@ -209,6 +210,7 @@ const NOTIFICATIONS: &[&str] = &[
     "update/status/updated",
     "serverRequest/resolved",
     "shell/prompts/updated",
+    "thread/damage/updated",
     "thread/ultracode/updated",
     "ultracode/run/updated",
     "thread/snapshot",
@@ -534,6 +536,18 @@ impl Connection {
     pub async fn compact(&self, session: &str) -> Result<Option<NotCompacted>, PhoneError> {
         let answer = self.inner.client().await?.call_raw("thread/compact/start", json!({ "threadId": session }), CallOptions::default()).await?;
         Ok(NotCompacted::read(&answer))
+    }
+
+    /// Repairs the record of a conversation up to what is damaged in it, as `ConversationState::damage` says. What follows is kept apart.
+    pub async fn repair(&self, session: &str) -> Result<(), PhoneError> {
+        self.inner.client().await?.call_raw("thread/repair", json!({ "threadId": session }), CallOptions::default()).await?;
+        Ok(())
+    }
+
+    /// Copies a whole conversation, as far as it can be read, into a new one, and answers with its name.
+    pub async fn copy_whole(&self, session: &str) -> Result<String, PhoneError> {
+        let answer = self.inner.client().await?.call_raw("thread/fork", json!({ "threadId": session }), CallOptions::default()).await?;
+        answer["thread"]["id"].as_str().map(str::to_owned).ok_or_else(|| PhoneError::Protocol("thread/fork: no thread".into()))
     }
 
     /// Names a conversation. A blank name changes nothing.
@@ -1160,6 +1174,7 @@ impl Inner {
             plan: route.as_ref().and_then(|route| known.plan(route)),
             route,
             ultracode: self.model.ultracode(session),
+            damage: self.model.damage(session).map(|damage| Damage { repairable: damage.repairable, kept_until: damage.kept_until }),
             runs: self.running(session),
             steps: self.model.steps(session).map(|steps| StepsNow { steps, is_still: false }),
             ways_on,

@@ -211,6 +211,7 @@
     "thread/quotaResume/schedule": ["opId", "threadId"],
     "thread/read": ["threadId", "window", "window.lastItems"],
     "thread/reapplyTurnChanges": ["checkpointId", "file", "opId", "revision", "threadId"],
+    "thread/repair": ["threadId"],
     "thread/rewind": ["itemId", "opId", "threadId"],
     "thread/rewindTargets/list": ["cursor", "limit", "threadId"],
     "thread/undo": ["mode", "opId", "position", "previewToken", "threadId"],
