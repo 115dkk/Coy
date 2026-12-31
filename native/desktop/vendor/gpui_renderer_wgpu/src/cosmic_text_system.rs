@@ -352,6 +352,25 @@ impl CosmicTextSystemState {
         })
     }
 
+    /// Coy: asks for the face that the fallback was loaded with. Upstream asks for the weight of the primary font, and a family that
+    /// has no face of just that weight is then passed over for a font of the system.
+    fn fallback_attributes<'a>(
+        &self,
+        properties: &'a FontMatchProperties,
+        font_id: FontId,
+        family_name: &'a str,
+    ) -> Attrs<'a> {
+        let attributes = properties.attributes(font_id, family_name);
+        let loaded_font = self.loaded_font(font_id);
+        match self.font_system.db().face(loaded_font.font.id()) {
+            Some(face) => attributes
+                .weight(face.weight)
+                .style(face.style)
+                .stretch(face.stretch),
+            None => attributes,
+        }
+    }
+
     fn prewarm_fonts(&mut self, font_ids: &[FontId]) {
         for &font_id in font_ids {
             let Some(properties) = self.font_match_properties(font_id) else {
@@ -362,7 +381,8 @@ impl CosmicTextSystemState {
             self.font_system.get_font_matches(&primary_attributes);
 
             for (fallback_id, fallback_name) in &*properties.fallback_chain {
-                let fallback_attributes = properties.attributes(*fallback_id, fallback_name);
+                let fallback_attributes =
+                    self.fallback_attributes(&properties, *fallback_id, fallback_name);
                 self.font_system.get_font_matches(&fallback_attributes);
             }
         }
@@ -751,7 +771,9 @@ impl CosmicTextSystemState {
             let fallback_attrs: SmallVec<[Attrs<'_>; 4]> = properties
                 .fallback_chain
                 .iter()
-                .map(|(font_id, family_name)| properties.attributes(*font_id, family_name))
+                .map(|(font_id, family_name)| {
+                    self.fallback_attributes(&properties, *font_id, family_name)
+                })
                 .collect();
 
             let spans = if properties.fallback_chain.is_empty() {

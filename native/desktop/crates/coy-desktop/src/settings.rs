@@ -615,6 +615,9 @@ impl SettingsView {
             )
             .into_any_element(),
         ];
+        let write = widgets::action("about-feedback", t(cx, "Create issue"), widgets::Look::Plain, true, app);
+        let write = write.on_click(|_, _, cx| cx.open_url(ISSUES)).into_any_element();
+        rows.push(widgets::row_with(t(cx, "Feedback"), vec![], [], vec![write], false, app).into_any_element());
         let (folder, detail) = &*LICENCES;
         let gecko = gecko_settings::whose(app, cx);
         rows.push(
@@ -644,6 +647,9 @@ impl SettingsView {
         page.children(own_folders::group(app, cx)).child(widgets::card(rows, app)).into_any_element()
     }
 }
+
+/// Where people write what is missing or broken.
+const ISSUES: &str = "https://github.com/115dkk/Coy/issues/new";
 
 /// Where the licences are: an archive's `licenses` folder beside the program (release.yml packs `LICENSE` and the crate
 /// notice there), else the repository's `LICENSES/` with the desktop's and the core's crate notices.

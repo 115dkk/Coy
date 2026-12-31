@@ -51,9 +51,17 @@ pub(super) enum Part {
     Markdown,
 }
 
-/// The texts of a row, in the order in which they are read. That of its Markdown comes from the view that draws it.
-fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Part, String)> {
-    let markdown = || drawn.map(|drawn| (Part::Markdown, drawn.as_str().to_owned()));
+/// What the view that draws a row knows of its text.
+#[derive(Clone, PartialEq)]
+pub(super) enum Drawn {
+    Markdown(RenderedText),
+    /// A notice, or a line across the conversation, with the models in it by the names that the pickers have for them.
+    Line(String),
+}
+
+/// The texts of a row, in the order in which they are read.
+fn parts(row: &Row, strings: &Strings, drawn: Option<&Drawn>) -> Vec<(Part, String)> {
+    let markdown = || if let Some(Drawn::Markdown(drawn)) = drawn { Some((Part::Markdown, drawn.as_str().to_owned())) } else { None };
     match row {
         Row::UserMessage { text, details, .. } => {
             vec![(Part::Words, sender::words(text, details))]
@@ -72,8 +80,13 @@ fn parts(row: &Row, strings: &Strings, drawn: Option<&RenderedText>) -> Vec<(Par
             let body = rows::tool_has_body(card).then(|| (Part::Body, card.displayed_result_body_text.clone()));
             [summary].into_iter().chain(body).collect()
         }
-        Row::Notice { notice, .. } if !notices::names_models(notice) => vec![(Part::Words, notices::text(strings, notice))],
-        _ => Vec::new(),
+        _ => {
+            if let Some(Drawn::Line(line)) = drawn {
+                vec![(Part::Words, line.clone())]
+            } else {
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -96,20 +109,20 @@ fn is_folded(row: &Row, part: Part) -> bool {
 #[derive(Clone)]
 pub(super) struct InRow {
     row: Arc<Row>,
-    drawn: Option<RenderedText>,
+    drawn: Option<Drawn>,
     places: Vec<(Part, Range<usize>)>,
 }
 
 impl InRow {
-    fn is_of(&self, row: &Arc<Row>, drawn: Option<&RenderedText>) -> bool {
+    fn is_of(&self, row: &Arc<Row>, drawn: Option<&Drawn>) -> bool {
         Arc::ptr_eq(&self.row, row) && self.drawn.as_ref() == drawn
     }
 }
 
 /// Looks through the rows. What was found `before`, with the same words, is good for those that have not changed since.
-fn look(rows: Vec<(Arc<Row>, Option<RenderedText>)>, before: &[InRow], needle: &Needle, strings: &Strings) -> Vec<InRow> {
+fn look(rows: Vec<(Arc<Row>, Option<Drawn>)>, before: &[InRow], needle: &Needle, strings: &Strings) -> Vec<InRow> {
     let before: HashMap<&str, &InRow> = before.iter().map(|found| (found.row.id(), found)).collect();
-    let look = |(row, drawn): (Arc<Row>, Option<RenderedText>)| {
+    let look = |(row, drawn): (Arc<Row>, Option<Drawn>)| {
         if let Some(found) = before.get(row.id()).filter(|found| found.is_of(&row, drawn.as_ref())) {
             return (*found).clone();
         }
@@ -540,9 +553,10 @@ fn wash(shown: bool, app: &AppTheme) -> Hsla {
 }
 
 impl RowView {
-    /// The Markdown of the row as it reads, by the last text that was read.
-    fn drawn(&self, cx: &App) -> Option<RenderedText> {
-        self.markdown.as_ref().map(|markdown| markdown.read(cx).rendered_text())
+    /// The Markdown of the row as it reads, by the last text that was read, or the line that it is.
+    fn drawn(&self, cx: &App) -> Option<Drawn> {
+        let markdown = self.markdown.as_ref().map(|markdown| Drawn::Markdown(markdown.read(cx).rendered_text()));
+        markdown.or_else(|| self.says(cx).map(Drawn::Line))
     }
 
     fn is_parsing(&self, cx: &App) -> bool {
@@ -630,6 +644,16 @@ mod tests {
 
     fn own(id: &str, text: &str) -> Arc<Row> {
         Arc::new(Row::UserMessage { meta: meta(id), text: text.into(), details: Box::default(), position: None, sent_as: Vec::new(), skills: Vec::new() })
+    }
+
+    #[test]
+    fn a_line_across_the_conversation_is_found_in_as_it_reads() {
+        let strings = Strings::new(Locale::En);
+        let row = Row::read(&json!({ "type": "contextCompaction", "id": "c", "tokensBefore": 90_000, "tokensAfter": 9_000, "status": "compacted" })).unwrap();
+        let line = rows::divider_text(&strings, &row);
+        assert!(line.contains("90k"), "{line}");
+        assert_eq!(parts(&row, &strings, Some(&Drawn::Line(line.clone()))), [(Part::Words, line)]);
+        assert_eq!(parts(&row, &strings, None), []);
     }
 
     #[test]
