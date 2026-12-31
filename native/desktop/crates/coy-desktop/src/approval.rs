@@ -207,7 +207,7 @@ pub fn choices(strings: &Strings, approval: &Approval, rules: Option<&[String]>)
         return vec![deny];
     }
     let mut buttons = vec![deny];
-    if let Some(rules) = rules.filter(|rules| !rules.is_empty()) {
+    if let Some(rules) = rules.filter(|rules| !rules.is_empty() && approval.command_for_rules().is_some()) {
         let label = strings.t_with("Always allow: {{commands}}", &[("commands", Arg::Str(&rules.join(", ")))]);
         buttons.push(Choice { label, primary: false, act: Act::AlwaysAllow(rules.to_vec()) });
     } else if let Some(scope) = approval.lasting().filter(|_| approval.command.is_none() || rules.is_some()) {
@@ -288,6 +288,8 @@ mod tests {
         assert_eq!(labels(&without), ["Deny", "Allow all commands in this session", "Allow just once"]);
         assert_eq!(answer(&without[1]), json!({"approved": true, "remember": "session"}));
         assert_eq!(labels(&choices(&en, &shell(json!(["once", "always"])), Some(&[]))), ["Deny", "Allow just once"]);
+        // What is answered once each time cannot be allowed for good by a rule either.
+        assert_eq!(labels(&choices(&en, &shell(json!(["once"])), Some(&rules))), ["Deny", "Allow just once"]);
     }
 
     #[test]

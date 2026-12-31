@@ -23,6 +23,8 @@ use mixdog_protocol::ToolCallId;
 use mixdog_tools::policy::AuthorizeRequest;
 use mixdog_tools::policy::ConnectorPermissions;
 use mixdog_tools::policy::FileGrantStore;
+use mixdog_tools::policy::GrantKey;
+use mixdog_tools::policy::GrantStore;
 use mixdog_tools::policy::HookAction;
 use mixdog_tools::policy::HookCall;
 use mixdog_tools::policy::HookDecision;
@@ -191,7 +193,7 @@ async fn a_denied_hook_ask_leaves_its_audit_row_and_no_grant_across_a_restart() 
 }
 
 /// An approval remembered for always answers the next ask after a restart without a card; one given for this session only does
-/// not (the registry of session grants is the process's).
+/// not (the registry of session grants is the process's). A card stores none for the shell any more, and what an earlier version stored holds.
 #[tokio::test]
 async fn an_always_approval_survives_a_restart_and_a_session_approval_does_not() {
     let folder = tempfile::tempdir().expect("data folder");
@@ -206,6 +208,9 @@ async fn an_always_approval_survives_a_restart_and_a_session_approval_does_not()
     restarted.answer_with(answer(true, Some(ApprovalRemember::Always)));
     assert!(restarted.lead_runs_shell().await);
     assert_eq!(restarted.cards_shown(), 1, "the session grant did not outlive the process: the card is shown again");
+    assert!(restarted.store.list_grants(None).await.expect("grants").is_empty(), "no card allows every command for good");
+    let shell = GrantKey::tool("shell").expect("a key");
+    assert!(restarted.store.grant("lead", &shell, ApprovalRemember::Always, "").await.expect("stored"));
     drop(restarted);
 
     let again = Daemon::start(folder.path());

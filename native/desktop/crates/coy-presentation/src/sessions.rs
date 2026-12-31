@@ -353,6 +353,12 @@ impl Approval {
         self.envelope.surface_thread_id.as_ref().unwrap_or(&self.envelope.thread_id).as_str()
     }
 
+    /// The command that rules can be proposed for. What the core has answered once each time gets none: an unattended run's, and what cannot
+    /// be remembered.
+    pub fn command_for_rules(&self) -> Option<&str> {
+        self.command.as_deref().filter(|_| !self.remember.is_empty())
+    }
+
     /// How long an answer can hold beyond this once, as the card offers it.
     pub fn lasting(&self) -> Option<ApprovalRemember> {
         // The core remembers a tool and not a command: "always" for one command would answer every later question about any other, in all

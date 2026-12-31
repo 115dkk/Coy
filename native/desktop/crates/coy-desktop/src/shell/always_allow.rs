@@ -43,7 +43,7 @@ impl Shell {
     /// Asks the core for the rules that would allow the command of `approval`, once for each request.
     pub(super) fn look_for_rules(&mut self, approval: &Approval, cx: &mut Context<Self>) {
         let key = request_key(approval);
-        let Some(command) = approval.command.clone().filter(|_| !self.offers.0.contains_key(&key)) else { return };
+        let Some(command) = approval.command_for_rules().map(str::to_owned).filter(|_| !self.offers.0.contains_key(&key)) else { return };
         let Some(core) = &self.core else { return };
         self.offers.0.insert(key.clone(), None);
         let asking = core.spawn(Core::rules_to_offer(core.client.clone(), command));

@@ -5,6 +5,7 @@
 //     turn runs while the phone is away, and the phone shows it all once: the same text a second phone reads afterwards.
 //   Request: a command asks for leave. The connection is cut while it is on the screen, the answer typed meanwhile waits for the
 //     next one, and the command runs once.
+//   The rules that the core proposes for a command, taken on the phone, and a new folder for a task.
 //   Message to a session that is there, a reply that streams, a turn that another phone stops, and the list of sessions.
 // The phone connects through a proxy of this script, which cuts, so nothing in the phone or the core knows of the test. The proxy
 // brings it to the core as what it is: a phone (origin `relay`), to which not every call is open.
@@ -12,7 +13,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -78,7 +79,11 @@ async function startModel() {
       event({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] });
       return end('tool_calls');
     } else if (last.includes('Build')) say('It is **built**.');
-    else for (const word of ['Fine, ', 'thank ', 'you.']) say(word);
+    else if (last.includes('Check') && !answersTool) {
+      const call = { name: 'shell', arguments: JSON.stringify({ command: 'date -u' }) };
+      event({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_2', type: 'function', function: call }] });
+      return end('tool_calls');
+    } else for (const word of ['Fine, ', 'thank ', 'you.']) say(word);
     end('stop');
   });
   server.listen(0, '127.0.0.1');
@@ -243,8 +248,25 @@ export async function drive({ coyd, phone: bin }) {
     const listed = await run('list').end();
     const [id, mark, where] = listed.trim().split('\t');
     assert.deepEqual([id, mark, where], [session, '-', folder], listed);
-    // Eight phones, two of which had to connect twice.
-    assert.equal(way.opened(), 10);
+    // The rules that the core proposes go on the list by a press on the phone, and the next command of the kind asks nobody.
+    const checking = run('say', session, 'Check the time');
+    await checking.says('stderr', 'or deny?');
+    checking.type('rules');
+    await checking.says('stderr', 'rules: date');
+    await checking.end();
+    const { config } = await core.call('config/read', { keys: ['commandRules'] });
+    assert.deepEqual(config.commandRules, { allow: ['date'] });
+    const unasked = run('say', session, 'Check the time again');
+    await unasked.end();
+    assert.doesNotMatch(unasked.said.stderr, /or deny\?/);
+
+    const made = join(folder, 'notes');
+    assert.equal((await run('make', folder, 'notes').end()).trim(), made);
+    assert.ok(statSync(made).isDirectory());
+    const refused = run('make', folder, 'notes');
+    await assert.rejects(refused.end(), /Taken/, 'the same name a second time');
+    // Twelve phones, two of which had to connect twice.
+    assert.equal(way.opened(), 14);
   } catch (error) {
     failure = error;
     throw error;
@@ -271,6 +293,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   }
   await drive({ coyd, phone });
   console.log(
-    'the software phone started a task, was cut off twice, answered a request, was stopped, and read it all again'
+    'the software phone started a task, was cut off twice, answered requests, made a folder, was stopped, and read it all again'
   );
 }

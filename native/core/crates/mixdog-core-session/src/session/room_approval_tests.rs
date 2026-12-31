@@ -76,9 +76,11 @@ fn a_row_offers_only_what_its_writer_can_store_whatever_it_lists() {
     assert_eq!(offered(unattended), json!(["once", "agent"]), "no conversation scope where nobody attends");
     let category_hook = json!({ "kind": "approval", "remember": every, "grantAction": "email", "actionKind": "email" });
     assert_eq!(offered(category_hook), json!(["once"]), "a hook ask never offers standing scopes for a category");
-    let hook = json!({ "kind": "approval", "remember": every, "grantAction": "tool:shell" });
+    let hook = json!({ "kind": "approval", "remember": every, "grantAction": "tool:write" });
     assert_eq!(offered(hook), json!(["once", "session", "always"]));
-    let lists_less = json!({ "kind": "approval", "remember": ["once"], "grantAction": "tool:shell" });
+    let shell = json!({ "kind": "approval", "remember": every, "grantAction": "tool:shell" });
+    assert_eq!(offered(shell), json!(["once", "session"]), "the shell is every command there is");
+    let lists_less = json!({ "kind": "approval", "remember": ["once"], "grantAction": "tool:write" });
     assert_eq!(offered(lists_less), json!(["once", "session", "always"]), "the row's own list decides nothing");
     let connector = json!({ "kind": "approval", "connectorPolicy": true, "remember": every });
     assert_eq!(offered(connector), json!(["once", "agent"]));

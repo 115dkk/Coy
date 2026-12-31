@@ -969,7 +969,8 @@ impl Connection {
     pub async fn rules_for(&self, request: &str) -> Result<Vec<String>, PhoneError> {
         let client = self.inner.client().await?;
         let Some((asked, _)) = still_asked(&client, request).await? else { return Err(PhoneError::NotAsked) };
-        let Some(command) = coy_presentation::Approval::from_request(&asked).and_then(|approval| approval.command) else { return Ok(Vec::new()) };
+        let approval = coy_presentation::Approval::from_request(&asked);
+        let Some(command) = approval.as_ref().and_then(|approval| approval.command_for_rules()) else { return Ok(Vec::new()) };
         let config = client.call_raw("config/read", json!({ "keys": ["commandRules"] }), CallOptions::default()).await?;
         let check = json!({ "command": command, "rules": config["config"]["commandRules"] });
         Ok(coy_presentation::settings::rules::offered(&client.call_typed("commandRules/check", &check, CallOptions::default()).await?))
