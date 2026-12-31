@@ -7105,6 +7105,39 @@
           "type": "object"
         },
         {
+          "description": "Everything above this line remains in the transcript, but not in the model context.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "meta": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ItemMeta"
+                }
+              ],
+              "default": {}
+            },
+            "tokensBefore": {
+              "format": "uint64",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "contextCleared"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "tokensBefore",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The head's edit of its own context before a turn whose prompt cache was gone. Only what the model is sent changed.",
           "properties": {
             "entries": {

@@ -4660,6 +4660,14 @@
     },
     {
       "list": "actions",
+      "name": "contextClear",
+      "target": {
+        "kind": "method",
+        "target": "thread/contextClear"
+      }
+    },
+    {
+      "list": "actions",
       "name": "compact",
       "target": {
         "kind": "method",

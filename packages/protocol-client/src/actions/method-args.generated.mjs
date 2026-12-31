@@ -252,6 +252,7 @@ export const METHOD_ARGS = Object.freeze({
   'thread/cancelSide': { thread: true, args: ["targetThreadId"] },
   'thread/clear': { thread: true, args: ["rebuildPrompt"] },
   'thread/clearSessionChangeHistory': { thread: true, args: [] },
+  'thread/contextClear': { thread: true, args: [] },
   'thread/contextStatus': { thread: true, args: ["options"] },
   'thread/getBranchMenu': { thread: true, args: [] },
   'thread/getSessionUsage': { thread: true, args: ["options"] },
