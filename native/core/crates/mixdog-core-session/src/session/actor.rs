@@ -1362,6 +1362,7 @@ pub(crate) enum Inbox {
     /// `commitSessionCompaction`: a manual compaction's result, committed when no turn runs.
     /// `snapshot`: the model context (item ids) the compaction was planned on.
     CommitCompaction {
+        at_rest: bool,
         snapshot: Vec<mixdog_core_api::ids::ItemId>,
         compaction: super::run::Compaction,
         header: Option<super::turn_ops::CompactionHeader>,
@@ -1372,6 +1373,7 @@ pub(crate) enum Inbox {
     /// A model context rewritten between turns ([`super::context_edit`]), made of `snapshot`. `false`: a turn runs, or the context
     /// is another one by now.
     CommitContextChange {
+        at_rest: bool,
         snapshot: Vec<(mixdog_core_api::ids::ItemId, Value)>,
         change: super::context_edit::ContextChange,
         tx: oneshot::Sender<Result<bool, CoreError>>,
@@ -1733,7 +1735,7 @@ pub(in crate::session) enum JobDone {
         hold: ClearHold,
         op: Option<OpId>,
         tx: Waiter,
-        answer: Result<Value, CoreError>,
+        answer: Result<(Value, Option<Goal>), CoreError>,
     },
     /// The idle auto-clear's check of the thread's context meter answered: whether the turn waiting to start is to be
     /// preceded by a compaction.
@@ -1790,6 +1792,7 @@ pub(in crate::session) enum JobDone {
 
 /// A manual compaction's result and the context read to reconcile it with.
 pub(crate) struct CommitRows {
+    at_rest: bool,
     snapshot: Vec<mixdog_core_api::ids::ItemId>,
     compaction: super::run::Compaction,
     header: Option<super::turn_ops::CompactionHeader>,
@@ -3854,6 +3857,9 @@ impl SessionActor {
                 self.clear_holds = self.clear_holds.saturating_sub(1);
                 if self.clear_holds == 0 && !self.deleting {
                     self.start_next_queued();
+                    if self.goal_active() {
+                        self.schedule_goal_continuation();
+                    }
                 }
             }
             JobDone::UndoFlightEnded => self.undo_flight_ended(),
@@ -3890,12 +3896,13 @@ impl SessionActor {
             JobDone::ContextChangeRows(done) => self.context_change_rows(*done),
             JobDone::ClearContextRows(done) => self.clear_context_rows(*done),
             JobDone::ContextCleared { op, tx, answer, hold } => {
-                if answer.is_ok() {
+                let answer = answer.map(|(value, goal)| {
                     self.supersede_quota_resume();
                     self.goal_waiting = false;
-                    self.goal_changed(None);
+                    self.goal_changed(goal);
                     self.read_context_display();
-                }
+                    value
+                });
                 drop(hold);
                 self.replied(op, tx, answer);
             }
@@ -4051,6 +4058,7 @@ impl SessionActor {
         for (done, outcome) in std::mem::take(&mut self.agent_done) {
             let _ = done.send(outcome);
         }
+        let goal = goal.map(|goal| goal.filter(|g| self.current_goal(g)));
         self.finish_quota_settlement(goal.clone().flatten().as_ref());
         let active = goal.and_then(|goal| self.publish_goal(goal)).is_some_and(|goal| goal_lane_status(&goal) == "active");
         if self.deleting {
@@ -5318,8 +5326,10 @@ impl SessionActor {
                     .collect();
                 let _ = tx.send(rows);
             }
-            Inbox::CommitContextChange { snapshot, change, tx } => self.commit_context_change(snapshot, change, tx),
-            Inbox::CommitCompaction { snapshot, compaction, header, cancel, tx } => self.commit_compaction(snapshot, compaction, header, cancel, tx),
+            Inbox::CommitContextChange { snapshot, change, at_rest, tx } => self.commit_context_change(snapshot, change, at_rest, tx),
+            Inbox::CommitCompaction { snapshot, compaction, header, cancel, at_rest, tx } => {
+                self.commit_compaction(snapshot, compaction, header, cancel, at_rest, tx)
+            }
             Inbox::PushToast { text, tone, notice, tx } => {
                 // The caller is told when the toast is published, not when it is queued: an earlier unacknowledged record holds it back.
                 self.push_toast_with(&super::live_rows::polish_notice_text(&text), &tone, None, notice.as_ref(), vec![Effect::AfterPublish(tx)]);

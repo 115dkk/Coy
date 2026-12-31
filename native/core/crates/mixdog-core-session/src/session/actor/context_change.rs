@@ -13,7 +13,8 @@ pub(in crate::session) struct ChangeRows {
     change: ContextChange,
     /// The turns begun and the records that moved the context when it was read: one accepted since is in none of its rows.
     seen: (u64, u64),
-    ratio: Option<f64>,
+    at_rest: bool,
+    ratio: Option<Value>,
     rows: Result<Vec<(ItemId, Value)>, CoreError>,
     tx: oneshot::Sender<Result<bool, CoreError>>,
 }
@@ -21,7 +22,7 @@ pub(in crate::session) struct ChangeRows {
 impl SessionActor {
     /// The context restarts at the change's rows and the person's row says so, in one unit: a save that fails leaves neither.
     /// `durable` runs once all of it is on disk.
-    pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, ratio: Option<f64>, durable: Effect) {
+    pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, ratio: Option<Value>, durable: Effect) {
         self.write_context_change(turn, change, ratio, durable, None);
         if turn.is_some() {
             self.read_rewritten_context();
@@ -33,7 +34,7 @@ impl SessionActor {
         &mut self,
         turn: Option<&TurnId>,
         change: ContextChange,
-        ratio: Option<f64>,
+        ratio: Option<Value>,
         durable: Effect,
         clear: Option<(OpRef, Option<String>)>,
     ) {
@@ -80,7 +81,7 @@ impl SessionActor {
         let estimate = row.get(if first { "tokensAfter" } else { "tokensBefore" }).and_then(Value::as_u64);
         self.rewrite_estimate(&mut header, estimate);
         if let Some(ratio) = ratio {
-            header.set.insert(mixdog_agent::compact::pressure::REWRITE_RATIO.into(), json!(ratio));
+            header.set.insert(mixdog_agent::compact::pressure::REWRITE_RATIO.into(), ratio);
         }
         self.status_applied = self.next_status_pass();
         if !first {
@@ -122,7 +123,13 @@ impl SessionActor {
 
     /// A change made between turns: refused while one runs, else the context is read again, to be the one it was made of, word
     /// for word: another client's change leaves every row where it was.
-    pub(super) fn commit_context_change(&mut self, snapshot: Vec<(ItemId, Value)>, change: ContextChange, tx: oneshot::Sender<Result<bool, CoreError>>) {
+    pub(super) fn commit_context_change(
+        &mut self,
+        snapshot: Vec<(ItemId, Value)>,
+        change: ContextChange,
+        at_rest: bool,
+        tx: oneshot::Sender<Result<bool, CoreError>>,
+    ) {
         // What is not written yet is in none of the rows read below.
         let unwritten = self.outbox.last_id().is_some_and(|through| self.outbox.unwritten_through(through));
         if tx.is_closed() || unwritten || self.compaction_blocked() || self.compacting() {
@@ -143,26 +150,34 @@ impl SessionActor {
                 Ok(rows) => compaction.counted_ratio(&thread, rows).await,
                 Err(_) => None,
             };
-            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, seen, ratio, rows, tx })));
+            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, seen, ratio, rows, at_rest, tx })));
         });
     }
 
     pub(super) fn context_change_rows(&mut self, done: ChangeRows) {
-        let ChangeRows { snapshot, change, seen, ratio, rows, tx } = done;
+        let ChangeRows { snapshot, change, seen, ratio, rows, at_rest, tx } = done;
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => return drop(tx.send(Err(error))),
         };
-        if tx.is_closed() || rows != snapshot || self.compaction_blocked() || self.compacting() || (self.runs_begun, self.context_moves) != seen {
+        let interrupted = at_rest && self.idle_rewrite_interrupted();
+        if interrupted || tx.is_closed() || rows != snapshot || self.compaction_blocked() || self.compacting() || (self.runs_begun, self.context_moves) != seen
+        {
             return drop(tx.send(Ok(false)));
         }
         let (ack, durable) = oneshot::channel();
+        let hold = at_rest.then(|| self.hold_rewrite());
+        let host = self.deps.compaction.clone();
         self.accept_context_change(None, change, ratio, Effect::MarkAck(ack));
         let pass = self.next_status_pass();
         let (gauge, thread, jobs) = (self.deps.context_status.clone(), self.id.clone(), self.jobs_tx.clone());
         tokio::spawn(async move {
+            let _hold = hold;
             if !matches!(durable.await, Ok(Ok(()))) {
                 return drop(tx.send(Err(CoreError::Internal { incident_id: "context-edit-commit".into() })));
+            }
+            if at_rest {
+                host.finish_idle_rewrite(&thread, false).await;
             }
             let status = gauge.context_status(Some(thread), None).await.unwrap_or(Value::Null);
             let _ = jobs.send(JobDone::ContextStatus(pass, status));
@@ -182,7 +197,7 @@ pub(in crate::session) struct ClearRows {
 /// What a clear takes out, and what a new conversation would have in its place.
 struct Cleared {
     tokens: u64,
-    ratio: Option<f64>,
+    ratio: Option<Value>,
     goal: Option<String>,
     /// What the `SessionStart` hooks add.
     start: Vec<Value>,
@@ -199,6 +214,18 @@ async fn started_anew(deps: &SessionDeps, thread: &ThreadId, header: Arc<Header>
         context = deps.lifecycle.session_start(thread, &header, "clear") => session_start_rows(&context).unwrap_or_default(),
         () = cancel.cancelled() => Vec::new(),
     }
+}
+
+/// On the goal lane a command that ran during the hooks may already have replaced the old goal.
+async fn retire_goal(deps: &SessionDeps, thread: &ThreadId, cleared: Option<&str>) -> Option<Goal> {
+    let current = deps.goals.stored_goal(thread).await.ok().flatten()?;
+    if cleared.is_none() || current.get("id").and_then(Value::as_str) != cleared {
+        return Some(current);
+    }
+    if let Err(error) = deps.goals.goal_control(thread, json!({"action":"clear"})).await {
+        tracing::warn!(%thread, "the cleared goal could not be retired: {error:?}");
+    }
+    None
 }
 
 fn busy() -> CoreError {
@@ -235,13 +262,17 @@ impl SessionActor {
         Ok(())
     }
 
+    pub(super) fn hold_rewrite(&mut self) -> ClearHold {
+        self.clear_holds += 1;
+        ClearHold::new(self.jobs_tx.clone())
+    }
+
     pub(super) fn clear_context(&mut self, req: CoreRequest, tx: Waiter) {
         if let Err(error) = self.can_clear_context(false) {
             return self.fail_op(&req, tx, error);
         }
         // A message that is sent from here on belongs to the new context, however long the hooks take.
-        self.clear_holds += 1;
-        let hold = ClearHold::new(self.jobs_tx.clone());
+        let hold = self.hold_rewrite();
         let (ack, landed) = oneshot::channel();
         self.when_writes_landed(ack);
         let context = ModelContext {
@@ -287,20 +318,23 @@ impl SessionActor {
             Err(error) => return self.fail_op(&req, tx, error),
         };
         let answer = json!(ThreadContextClearResponse { cleared: found.is_some(), tokens_before: found.as_ref().map_or(0, |found| found.tokens) });
-        let Some(Cleared { tokens, ratio, goal, start }) = found else {
-            return self.replied(req.op, tx, Ok(answer));
-        };
         let op = match self.op_ref(&req, Some(&answer)) {
             Ok(Some(op)) => op,
             Ok(None) => return self.fail_op(&req, tx, invalid("opId", "an operation id")),
             Err(error) => return self.fail_op(&req, tx, error),
+        };
+        let Some(Cleared { tokens, ratio, goal, start }) = found else {
+            use mixdog_store::schema::record::{OpRecord, OpState};
+            let record = Record::Op(OpRecord { op, state: OpState::Applied, at: self.deps.clock.now_ms(), detail: None });
+            let reply = Effect::Reply { op: req.op, tx: Some(tx), value: answer };
+            return self.accept_record(record, Class::Control, Display::None, Vec::new(), vec![reply]);
         };
         let row = json!({"kind":"contextCleared", "id":new_id(), "tokensBefore":tokens, "at":self.deps.clock.now_ms()});
         let replacement = start.into_iter().map(|row| (ItemId::from(new_id()), row)).collect();
         let change = ContextChange { replacement, row, first: true };
         let (ack, durable) = oneshot::channel();
         self.disarm_idle_prep();
-        self.write_context_change(None, change, ratio, Effect::AfterPublish(ack), Some((op, goal)));
+        self.write_context_change(None, change, ratio, Effect::AfterPublish(ack), Some((op, goal.clone())));
         // The goal has its own store. Order its reset before any later goal command and keep turns behind the save.
         let (deps, thread) = (self.deps.clone(), self.id.clone());
         self.goal_call(Box::pin(async move {
@@ -311,10 +345,8 @@ impl SessionActor {
                 }
                 deps.side.forget(&thread, SideEnd::Transcript);
                 deps.compaction.context_cleared(&thread);
-                if let Err(error) = deps.goals.goal_control(&thread, json!({"action":"clear"})).await {
-                    tracing::warn!(%thread, "the cleared goal will be retired on reopening: {error:?}");
-                }
-                Ok(answer)
+                let current = retire_goal(&deps, &thread, goal.as_deref()).await;
+                Ok((answer, current))
             }
             .await;
             JobDone::ContextCleared { op: req.op, tx, answer: result, hold }
@@ -330,16 +362,8 @@ impl SessionActor {
             self.supersede_quota_resume();
         }
         if let Some(goal) = goal {
-            let (goals, thread) = (self.deps.goals.clone(), self.id.clone());
-            self.goal_call(Box::pin(async move {
-                if let Ok(Some(current)) = goals.stored_goal(&thread).await
-                    && current.get("id").and_then(Value::as_str) == Some(&goal)
-                    && let Err(error) = goals.goal_control(&thread, json!({"action":"clear"})).await
-                {
-                    tracing::warn!(%thread, "the cleared goal could not be retired: {error:?}");
-                }
-                JobDone::GoalSeen(None)
-            }));
+            let (deps, thread) = (self.deps.clone(), self.id.clone());
+            self.goal_call(Box::pin(async move { JobDone::GoalSeen(Some(retire_goal(&deps, &thread, Some(&goal)).await)) }));
         }
     }
 

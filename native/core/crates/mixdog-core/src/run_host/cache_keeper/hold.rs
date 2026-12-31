@@ -46,6 +46,23 @@ impl CacheKeeper {
         self.removable.lock().unwrap_or_else(PoisonError::into_inner).insert(thread.as_str().to_owned(), (sent.at, worth));
     }
 
+    pub(super) fn eligible(&self, id: &str, at: i64, action: Before) -> bool {
+        match action {
+            Before::Refresh => true,
+            Before::Compact => self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).get(id) != Some(&at),
+            Before::HeadEdits => self.removable.lock().unwrap_or_else(PoisonError::into_inner).get(id) != Some(&(at, false)),
+        }
+    }
+
+    pub(in crate::run_host) fn cannot_compact(&self, thread: &ThreadId, at: i64) {
+        self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).insert(thread.as_str().to_owned(), at);
+        self.changed(thread);
+    }
+
+    pub(in crate::run_host) fn send_time(&self, thread: &ThreadId) -> Option<i64> {
+        Some(self.sent(thread.as_str())?.at)
+    }
+
     pub(in crate::run_host) fn idle_action(&self, thread: &ThreadId, header: &Header) -> Option<(Before, f64)> {
         let status = self.status(thread, header);
         let plan = self.plan(thread, header, &status, false)?;
@@ -113,8 +130,7 @@ impl CacheKeeper {
             && let Some(before @ (Before::Compact | Before::HeadEdits)) = before
             && let (Some(sent), Some(at), Some(ttl)) = (sent, status.touched_at, status.ttl_ms)
         {
-            let eligible = before != Before::HeadEdits
-                || !self.removable.lock().unwrap_or_else(PoisonError::into_inner).get(id).is_some_and(|(time, worth)| *time == sent.at && !worth);
+            let eligible = self.eligible(id, sent.at, before);
             let latency = self.parts.warmer.chain_state(id).and_then(|c| c.latency_ms);
             let settings = PromptCache { keep: true, before, ..settings };
             let at_work = acts_at(&settings, at as f64, ttl as f64, latency);
@@ -166,16 +182,20 @@ impl CacheKeeper {
     }
 
     /// Claim this send before starting the fork. The real request that follows replaces the marker.
-    pub(in crate::run_host) fn claim(&self, thread: &ThreadId, header: &Header, action: Before) -> bool {
+    pub(in crate::run_host) async fn claim(&self, thread: &ThreadId, header: &Header, action: Before, send: i64) -> bool {
         let id = thread.as_str();
         let Some((next, at)) = self.idle_action(thread, header) else { return false };
         if next != action || at.ceil() as i64 > self.now() || self.parts.warmer.turn_waits(id) {
             return false;
         }
         let Some(mut sent) = self.sent(id) else { return false };
+        if sent.at != send {
+            return false;
+        }
         sent.attempted = true;
         self.parts.touches.record_entry(id, Some(sent.json()));
         self.parts.warmer.cancel(id);
+        self.parts.touches.flush().await;
         true
     }
 }

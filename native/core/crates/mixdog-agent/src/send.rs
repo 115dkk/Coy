@@ -592,7 +592,7 @@ impl Run {
             if self.side_ticket.is_none()
                 && let Some(tap) = &self.env.side
             {
-                self.side_ticket = Some(tap.begin_shared(&request));
+                self.side_ticket = Some(tap.begin_shared(&request, self.request_started_ms));
             }
             if let Some(begin) = &self.config.request_begin {
                 begin();

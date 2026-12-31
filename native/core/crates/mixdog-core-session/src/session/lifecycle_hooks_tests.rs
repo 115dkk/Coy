@@ -211,3 +211,31 @@ async fn a_closing_runtime_fires_session_end_with_nodes_reason() {
     directory.shutdown().await;
     assert_eq!(fired.of("SessionEnd", &live.id), ["/ws:exit"]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_set_during_the_clear_hooks_belongs_to_the_new_context() {
+    use mixdog_core_goal::goal::hooks::GoalViewHooks;
+    let rig = Rig::new();
+    rig.set_script(echo());
+    let slow = Arc::new(tokio::sync::Notify::new());
+    let fired = Arc::new(Fired { slow: Some(slow.clone()), ..Fired::default() });
+    let directory = sessions(&rig, &fired);
+    let handle = start_thread(&directory).await;
+    turn(&handle, "yesterday", "first").await;
+    eventually_on!(&[&handle.cell.stepped], || super::tests::settled_idle(&handle).then_some(())).await;
+    let clearing = {
+        let handle = handle.clone();
+        tokio::spawn(async move {
+            handle.request(super::tests::request("thread/contextClear", json!({"threadId":handle.id,"opId":"clear"}), "clear")).await.unwrap();
+        })
+    };
+    eventually_on!(&[&fired.called], || (fired.of("SessionStart", &handle.id).len() == 2).then_some(())).await;
+    let set = json!({"threadId":handle.id,"opId":"set","goal":"new objective"});
+    handle.request(super::tests::request("thread/goal/set", set, "set")).await.unwrap();
+    rig.goals.goal_control(&handle.id, json!({"action":"pause"})).await.unwrap();
+    slow.notify_one();
+    clearing.await.unwrap();
+    let goal = rig.goals.stored_goal(&handle.id).await.unwrap().expect("new goal");
+    assert_eq!(goal["objective"], "new objective");
+    eventually_on!(&[&handle.cell.stepped], || { (handle.cell.view.load().state.goal.as_ref()?.get("id")? == &goal["id"]).then_some(()) }).await;
+}

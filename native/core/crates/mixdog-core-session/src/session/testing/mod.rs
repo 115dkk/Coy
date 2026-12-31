@@ -167,6 +167,7 @@ pub struct TestCompaction {
     pub settled: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// An idle summary waits on it before asking whether the thread is still idle, when set.
     pub idle_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    pub cleanup_hold: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 /// What [`TestCompaction::cache`] says for a header.
@@ -241,6 +242,15 @@ impl super::turn_ops::ManualCompaction for TestCompaction {
             Some(commit) => commit(thread.clone()).await,
             None => Ok(lock(&self.result).clone()),
         }
+    }
+    async fn finish_idle_rewrite(&self, _: &ThreadId, compacted: bool) {
+        let hold = lock(&self.cleanup_hold).take();
+        if let Some(hold) = hold {
+            lock(&self.calls).push(format!("cleaning {compacted}"));
+            self.idle_called.notify_waiters();
+            hold.notified().await;
+        }
+        lock(&self.calls).push("cleaned".into());
     }
     async fn post_compact(&self, _: &ThreadId, trigger: &str) {
         lock(&self.calls).push(format!("post {trigger}"));

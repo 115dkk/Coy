@@ -1137,8 +1137,10 @@ fn run_stop_reply(
 fn fresh_heir_state(header: &mut mixdog_store::schema::record::Header) {
     const COMPACTION_CONFIG: [&str; 9] =
         ["auto", "model", "summaryModel", "timeoutMs", "memoryTimeoutMs", "bufferTokens", "mainBufferTokens", "reservedTokens", "boundaryTokens"];
-    const NOT_CARRIED: [&str; 54] = [
+    const NOT_CARRIED: [&str; 56] = [
         "contextEstimate",
+        mixdog_agent::compact::pressure::REWRITE_RATIO,
+        "contextRewrittenAt",
         "offloadInheriting",
         "offloadInheritingBoot",
         "bp3Cursor",

@@ -526,7 +526,16 @@ pub(crate) mod tests {
         assert!(prompt > 500 && tools > 100, "{cleared}");
         let used = cleared["usedTokens"].as_u64().unwrap();
         assert!(used >= prompt + tools, "{cleared}");
-        let counted = new_thread_status(ThreadId::from("s_a"), header(json!({ "contextEstimate": null, "contextEstimateRatio": 0.5 }))).await;
+        let measured = |provider: &str, model: &str| {
+            header(json!({
+                "contextEstimate": null, "contextEstimateRatio": {"ratio":0.5, "provider":provider, "model":model}
+            }))
+        };
+        for other in [measured("another", "m"), measured("anthropic", "older"), header(json!({"contextEstimate":null,"contextEstimateRatio":0.5}))] {
+            let status = new_thread_status(ThreadId::from("s_a"), other).await;
+            assert_eq!(status["usedTokens"], used);
+        }
+        let counted = new_thread_status(ThreadId::from("s_a"), measured("anthropic", "m")).await;
         assert_eq!((counted["usedTokens"].as_u64(), &counted["currentEstimatedTokens"]), (Some(used.div_ceil(2)), &cleared["currentEstimatedTokens"]));
     }
 

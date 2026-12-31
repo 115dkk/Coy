@@ -279,7 +279,7 @@ pub async fn tidy_at_rest(
     let id = new_item_id();
     let replacement = edited(&rows, &list.entries, &decided, id.as_str());
     let row = row_of(&shown(id.as_str(), ContextEditState::Done, list.tokens, conversation_tokens(&replacement), taken_entries(&list, &decided), None));
-    still_idle() && directory.commit_context_change(thread, rows, ContextChange { replacement, row, first: true }).await.unwrap_or(false)
+    still_idle() && directory.commit_context_change(thread, rows, ContextChange { replacement, row, first: true }, true).await.unwrap_or(false)
 }
 
 impl ContextEditor {

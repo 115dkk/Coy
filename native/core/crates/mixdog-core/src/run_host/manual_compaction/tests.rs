@@ -190,6 +190,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
             compaction: Compaction,
             header: CompactionHeader,
             _: &Cancel,
+            _: bool,
         ) -> Result<CompactionCommit, CoreError> {
             let _ = header(&self.header, &[]);
             *self.rows.lock().unwrap() = compaction.replacement;
@@ -371,7 +372,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     let probe_rows = make_rows(&base_latest);
     let probe_tx = Transcript { header: probe_header.clone(), rows: Mutex::new(probe_rows.clone()), commits: AtomicUsize::new(0) };
     replies.lock().unwrap().push_back(CONCISE_SUMMARY.to_owned());
-    let probe_res = host.pass(&thread, "manual", false, true, make_snapshot(probe_header, &probe_rows), &probe_tx, &cancel).await.unwrap().unwrap();
+    let probe_res = host.pass(&thread, "manual", false, true, make_snapshot(probe_header, &probe_rows), &probe_tx, &cancel, None).await.unwrap().unwrap();
     assert_eq!(probe_res["changed"], json!(true));
     let probe_msgs: Vec<_> = probe_tx.rows.lock().unwrap().iter().map(|(_, r)| message_of(r).unwrap()).collect();
     let base_header_bytes = fresh_prompt_text_bytes(&project_for_wire(&probe_msgs)) - (2 + CONCISE_SUMMARY.len());
@@ -389,7 +390,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     let acp_header = make_header(ACP_ANTIGRAVITY, false);
     let pre_switch_tx = Transcript { header: acp_header.clone(), rows: Mutex::new(tight_rows.clone()), commits: AtomicUsize::new(0) };
     let pre_switch_res =
-        host.pass(&thread, "manual", false, false, make_snapshot(acp_header.clone(), &tight_rows), &pre_switch_tx, &cancel).await.unwrap().unwrap();
+        host.pass(&thread, "manual", false, false, make_snapshot(acp_header.clone(), &tight_rows), &pre_switch_tx, &cancel, None).await.unwrap().unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 0, "scheduled pre-switch pass must respect ACP failed-room guard");
     assert_eq!(pre_switch_res["changed"], json!(false));
     assert_eq!(pre_switch_tx.commits.load(Ordering::SeqCst), 0);
@@ -399,7 +400,8 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     // Non-ACP route with the same scheduled pass (summarize = false) and armed room floor is unaffected.
     let non_acp_header = make_header("anthropic", true);
     let non_acp_tx = Transcript { header: non_acp_header.clone(), rows: Mutex::new(tight_rows.clone()), commits: AtomicUsize::new(0) };
-    let non_acp_res = host.pass(&thread, "manual", false, false, make_snapshot(non_acp_header, &tight_rows), &non_acp_tx, &cancel).await.unwrap().unwrap();
+    let non_acp_res =
+        host.pass(&thread, "manual", false, false, make_snapshot(non_acp_header, &tight_rows), &non_acp_tx, &cancel, None).await.unwrap().unwrap();
     assert_eq!(non_acp_res["changed"], json!(true));
     assert_eq!(non_acp_tx.commits.load(Ordering::SeqCst), 1);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -409,7 +411,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     *failed_room.lock().unwrap() = Some(180);
     replies.lock().unwrap().push_back(CONCISE_SUMMARY.to_owned());
     let manual_tx = Transcript { header: acp_header.clone(), rows: Mutex::new(tight_rows.clone()), commits: AtomicUsize::new(0) };
-    let manual_res = host.pass(&thread, "manual", false, true, make_snapshot(acp_header, &tight_rows), &manual_tx, &cancel).await.unwrap().unwrap();
+    let manual_res = host.pass(&thread, "manual", false, true, make_snapshot(acp_header, &tight_rows), &manual_tx, &cancel, None).await.unwrap().unwrap();
     assert_eq!(manual_res["changed"], json!(true), "explicit manual /compact must stay allowed: {manual_res}");
     assert_eq!(manual_res["freshContext"], json!(true));
     assert_eq!(manual_tx.commits.load(Ordering::SeqCst), 1);
@@ -431,7 +433,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     let resting = Transcript { header: idle_header.clone(), rows: Mutex::new(idle_rows.clone()), commits: AtomicUsize::new(0) };
     let summaries = calls.load(Ordering::SeqCst);
     replies.lock().unwrap().push_back(CONCISE_SUMMARY.replace("OK599", "NOW42"));
-    let result = host.pass(&thread, CACHE_END, true, true, make_snapshot(idle_header.clone(), &idle_rows), &resting, &cancel).await.unwrap().unwrap();
+    let result = host.pass(&thread, CACHE_END, true, true, make_snapshot(idle_header.clone(), &idle_rows), &resting, &cancel, None).await.unwrap().unwrap();
     assert_eq!(result["changed"], json!(true));
     assert_eq!(resting.commits.load(Ordering::SeqCst), 1);
     assert!(resting.rows.lock().unwrap().iter().any(|(_, row)| message_of(row).unwrap().text().contains("NOW42")));
@@ -444,7 +446,7 @@ async fn scheduled_pre_switch_pass_respects_acp_failed_room_guard_unlike_manual_
     host.prepare_idle_on(&thread, make_snapshot(idle_header.clone(), &idle_rows), &idle_tx, &|| true).await;
     assert_eq!(idle_tx.commits.load(Ordering::SeqCst), 0, "nothing is applied while the thread sits idle");
     let summaries = calls.load(Ordering::SeqCst);
-    let idle_res = host.pass(&thread, "auto_clear", true, false, make_snapshot(idle_header, &idle_rows), &idle_tx, &cancel).await.unwrap().unwrap();
+    let idle_res = host.pass(&thread, "auto_clear", true, false, make_snapshot(idle_header, &idle_rows), &idle_tx, &cancel, None).await.unwrap().unwrap();
     assert_eq!((idle_res["changed"].clone(), idle_res["preparedSummary"].clone()), (json!(true), json!(true)), "{idle_res}");
     assert_eq!(prepared.load(Ordering::SeqCst), 1);
     assert_eq!(calls.load(Ordering::SeqCst), summaries, "the swap sends no summary request");

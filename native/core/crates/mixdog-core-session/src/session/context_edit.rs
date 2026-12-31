@@ -182,7 +182,7 @@ impl super::SessionDirectory {
         }
         let mut row = shown.clone();
         row["state"] = json!("undone");
-        let committed = self.commit_context_change(thread, context, ContextChange { replacement, row, first: false }).await?;
+        let committed = self.commit_context_change(thread, context, ContextChange { replacement, row, first: false }, false).await?;
         Ok(committed.then_some(ThreadContextEditUndoResponse { undone: true, restored: restored as u64 }))
     }
 
@@ -192,9 +192,15 @@ impl super::SessionDirectory {
 
     /// Commits `change`, made of the context `snapshot`. `false`: a turn runs, or the context is another one by now, and nothing
     /// of it is written.
-    pub async fn commit_context_change(&self, thread: &ThreadId, snapshot: Vec<(ItemId, Value)>, change: ContextChange) -> Result<bool, CoreError> {
+    pub async fn commit_context_change(
+        &self,
+        thread: &ThreadId,
+        snapshot: Vec<(ItemId, Value)>,
+        change: ContextChange,
+        at_rest: bool,
+    ) -> Result<bool, CoreError> {
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.actor_of(thread).await?.send(Inbox::CommitContextChange { snapshot, change, tx }).await.map_err(|_| closed())?;
+        self.actor_of(thread).await?.send(Inbox::CommitContextChange { snapshot, change, at_rest, tx }).await.map_err(|_| closed())?;
         rx.await.map_err(|_| closed())?
     }
 }

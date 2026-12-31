@@ -70,10 +70,10 @@ fn cache_strategy(request: &ModelRequest) -> Option<serde_json::Value> {
 
 impl SendTap for RunTap {
     fn begin(&self, request: &ModelRequest) -> Box<dyn SendTicket> {
-        self.begin_shared(&Arc::new(request.clone()))
+        self.begin_shared(&Arc::new(request.clone()), self.side.clock.now_ms())
     }
 
-    fn begin_shared(&self, shared: &Arc<ModelRequest>) -> Box<dyn SendTicket> {
+    fn begin_shared(&self, shared: &Arc<ModelRequest>, started_ms: i64) -> Box<dyn SendTicket> {
         let shared = shared.clone();
         let request = shared.as_ref();
         let side = &self.side;
@@ -93,7 +93,7 @@ impl SendTap for RunTap {
             model: request.model.clone(),
             cache_strategy: cache_strategy(request),
             catalog_supports_prompt_caching: (side.caching)(&provider_name, &request.model),
-            sent_at: side.clock.now_ms().max(0) as u64,
+            sent_at: started_ms.max(0) as u64,
             settled: false,
             compacted: false,
             prompt_tokens: 0,
@@ -557,7 +557,7 @@ mod tests {
             account_routing: Some(AccountRouting { provider: "mock".into(), account_id: "acct-7".into(), session_account_id: None }),
             ..ModelResponse::default()
         };
-        side.tap(run(provider, true)).begin_shared(&shared).settle(&response);
+        side.tap(run(provider, true)).begin_shared(&shared, side.clock.now_ms()).settle(&response);
 
         let thread = ThreadId::from("t");
         let saved = side.store.saved_request(&thread).expect("the agent's send is kept for its compaction");

@@ -14,6 +14,7 @@ pub(super) fn snapshot_estimate(header: &Header) -> Option<u64> {
 impl SessionActor {
     /// Store the best figure already known in the rewrite's own unit. Null asks for a full reading on open without claiming zero.
     pub(super) fn rewrite_estimate(&mut self, change: &mut HeaderChange, tokens: Option<u64>) {
+        change.set.insert("contextRewrittenAt".into(), json!(self.deps.clock.now_ms()));
         change.set.insert("contextEstimate".into(), json!(tokens));
         change.set.insert("lastContextTokens".into(), json!(0));
         change.unset.retain(|key| key != "contextEstimate" && key != "lastContextTokens");
@@ -25,6 +26,7 @@ impl SessionActor {
     pub(super) fn retire_estimate(&self, change: &mut HeaderChange) {
         if self.projected.header.contains_key("contextEstimate") && change.set.get("lastContextTokens").and_then(Value::as_u64).is_some_and(|n| n > 0) {
             change.unset.push("contextEstimate".into());
+            change.unset.push(mixdog_agent::compact::pressure::REWRITE_RATIO.into());
         }
     }
 

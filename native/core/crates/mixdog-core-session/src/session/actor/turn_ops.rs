@@ -1352,6 +1352,7 @@ impl SessionActor {
         compaction: super::super::run::Compaction,
         header: Option<super::super::turn_ops::CompactionHeader>,
         cancel: Option<mixdog_agent::cancel::Cancel>,
+        at_rest: bool,
         tx: oneshot::Sender<Result<super::super::turn_ops::CompactionCommit, CoreError>>,
     ) {
         use super::super::turn_ops::CompactionCommit;
@@ -1368,7 +1369,7 @@ impl SessionActor {
         let (jobs, begun) = (self.jobs_tx.clone(), self.runs_begun);
         tokio::spawn(async move {
             let rows = context.read().await;
-            let _ = jobs.send(JobDone::CompactionRows(Box::new(CommitRows { snapshot, compaction, header, cancel, begun, rows, tx })));
+            let _ = jobs.send(JobDone::CompactionRows(Box::new(CommitRows { snapshot, compaction, header, cancel, begun, rows, at_rest, tx })));
         });
     }
 
@@ -1377,9 +1378,13 @@ impl SessionActor {
         self.deleting || self.cell.closed.load(SeqCst) || self.ui_busy() || self.pending_undo_blocking()
     }
 
+    pub(super) fn idle_rewrite_interrupted(&self) -> bool {
+        self.turn_held() || self.queue_holds_work() || self.clear_holds > 0 || self.compacting()
+    }
+
     pub(super) fn compaction_rows(&mut self, done: CommitRows) {
         use super::super::turn_ops::CompactionCommit;
-        let CommitRows { snapshot, mut compaction, header, cancel, begun, rows, tx } = done;
+        let CommitRows { snapshot, mut compaction, header, cancel, begun, rows, at_rest, tx } = done;
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => return drop(tx.send(Err(error))),
@@ -1387,7 +1392,8 @@ impl SessionActor {
         let extends = rows.len() >= snapshot.len() && rows.iter().zip(&snapshot).all(|((iid, _), planned)| iid == planned);
         // An aborted compaction's result never lands: a given-up clear's summary that finished after the turn took over included.
         let aborted = cancel.as_ref().is_some_and(mixdog_agent::cancel::Cancel::is_aborted);
-        if aborted || tx.is_closed() || self.compaction_blocked() || self.runs_begun != begun || !extends {
+        let interrupted = at_rest && self.idle_rewrite_interrupted();
+        if interrupted || aborted || tx.is_closed() || self.compaction_blocked() || self.runs_begun != begun || !extends {
             return drop(tx.send(Ok(CompactionCommit::Moved)));
         }
         let appended: Vec<_> = rows.into_iter().skip(snapshot.len()).collect();
@@ -1400,7 +1406,8 @@ impl SessionActor {
         let leaves_agent = self.projected.header.contains_key(agent_session);
         // In the commit too: a start after it would compact again.
         let pays = self.projected.header.contains_key(COMPACTION_OWED) && !self.compaction_waits();
-        let header: Option<super::super::run::DeferredHeader> = (header.is_some() || leaves_agent || pays).then(|| {
+        let reminder = at_rest.then(|| self.deps.clock.now_ms());
+        let header: Option<super::super::run::DeferredHeader> = (header.is_some() || leaves_agent || pays || at_rest).then(|| {
             let appended = appended.clone();
             Box::new(move |current: &_| {
                 let mut change = match header {
@@ -1415,6 +1422,10 @@ impl SessionActor {
                 if pays {
                     change.unset.push(COMPACTION_OWED.to_owned());
                 }
+                // Save the reminder with the replacement, never on its own if the save fails.
+                if let Some(now) = reminder {
+                    super::super::goal_reminder::mark_into(&mut change, current, "compaction", now);
+                }
                 change
             }) as super::super::run::DeferredHeader
         });
@@ -1426,11 +1437,21 @@ impl SessionActor {
         let (gauge, thread) = (self.deps.context_status.clone(), self.id.clone());
         let (ack, durable) = oneshot::channel();
         // No turn: the divider is shown live with no turn id, as a card outside a turn is.
+        let hold = at_rest.then(|| self.hold_rewrite());
+        let host = self.deps.compaction.clone();
         self.on_producer(ProducerMsg::Compacted { turn: TurnId::from(""), compaction, header, ack });
+        if at_rest {
+            self.context_compacted();
+            super::super::goal_lane::mark_goal_reminder(&*self.deps.goals, &self.id);
+        }
         tokio::spawn(async move {
+            let _hold = hold;
             let answer = match durable.await {
                 Ok(Ok(())) => {
                     super::super::new_task::crash_gate("compaction-committed");
+                    if at_rest {
+                        host.finish_idle_rewrite(&thread, true).await;
+                    }
                     // `pruneCompactedOffloads(session)` on the actor (`prune_offloads`); the commit answers after it.
                     let (told, pruned) = oneshot::channel();
                     if jobs.send(JobDone::PruneOffloads(told)).is_ok() {

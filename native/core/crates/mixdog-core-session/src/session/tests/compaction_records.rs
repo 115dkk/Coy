@@ -15,6 +15,7 @@ async fn the_compaction_divider_and_estimate_survive_a_restart_until_the_next_me
     let header: super::super::turn_ops::CompactionHeader = Box::new(|_, _| {
         let set = json!({
             "lastContextTokens": 0,
+            "contextEstimateRatio": {"ratio": 0.5, "provider":"a", "model":"m"},
             "compaction": {"lastBeforeTokens": 40_000, "lastAfterTokens": 51_635, "lastBeforeMessageTokens": 60_000, "lastAfterMessageTokens": 48_000},
             "contextUsageSnapshot": {"source": "post_compact", "usedTokens": 51_635, "shownTokens": 33_171}
         });
@@ -65,6 +66,7 @@ async fn the_compaction_divider_and_estimate_survive_a_restart_until_the_next_me
     let last = SessionDirectory::new(rig.deps_on(store));
     let last = last.open_handle(&handle.id, &CallContext::internal("test")).await.expect("reopen after usage");
     assert!(json!(last.cell.view.load_full().state.context).get("contextEstimate").is_none());
+    assert!(!last.header_snapshot().contains_key("contextEstimateRatio"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

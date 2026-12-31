@@ -54,6 +54,15 @@ fn what_parts_the_next_request_from_the_entry_is_named() {
     assert_eq!(broken(&Sent { rewritten: true, ..sent() }, &with(json!({}))), Some(GoneWhy::Rewritten));
 }
 
+#[test]
+fn the_journal_retires_the_old_entry_but_not_the_next_step() {
+    let header = header(json!({"contextRewrittenAt": 2_000, "lastProviderSendAt":1_000}));
+    for at in [1_000, 2_000] {
+        assert_eq!(broken(&Sent { at, ..sent() }, &header), Some(GoneWhy::Rewritten));
+    }
+    assert_eq!(broken(&Sent { at: 2_001, ..sent() }, &header), None);
+}
+
 /// What somebody put back counts for the next message, however late, and no longer once that one was answered.
 #[test]
 fn a_context_put_back_counts_until_the_next_request() {

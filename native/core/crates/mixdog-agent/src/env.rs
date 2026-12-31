@@ -1845,7 +1845,7 @@ pub trait SendTap: Send + Sync {
 
     /// [`begin`](Self::begin) with the request the loop holds: a tap that keeps it shares it instead of copying it. The
     /// request is the one sent, its tail reminder included ([`crate::send::kept_messages`] are the ones before it).
-    fn begin_shared(&self, request: &std::sync::Arc<ModelRequest>) -> Box<dyn SendTicket> {
+    fn begin_shared(&self, request: &std::sync::Arc<ModelRequest>, _started_ms: i64) -> Box<dyn SendTicket> {
         self.begin(request)
     }
 

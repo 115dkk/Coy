@@ -203,3 +203,20 @@ async fn opening_finishes_only_the_goal_named_by_a_clear() {
     assert!(status["goal"].is_null(), "{status}");
     assert!(rig.goals.stored_goal(&id).await.unwrap().is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retrying_an_empty_clear_after_restart_keeps_new_messages() {
+    let data = tempfile::tempdir().unwrap();
+    let store = real_store(data.path()).await;
+    let rig = Rig::new();
+    rig.set_script(echo());
+    let directory = SessionDirectory::new(rig.deps_on(store.clone()));
+    let handle = start_thread(&directory).await;
+    let answer = clear(&handle, "empty").await.unwrap();
+    assert_eq!(answer, json!({"cleared":false,"tokensBefore":0}));
+    say(&handle, "today").await;
+    let reopened = SessionDirectory::new(rig.deps_on(store));
+    let handle = reopened.open_handle(&handle.id, &CallContext::internal("test")).await.unwrap();
+    assert_eq!(clear(&handle, "empty").await.unwrap(), answer);
+    assert_eq!(reopened.model_context(&handle.id).read().await.unwrap()[0].1["content"], "today");
+}

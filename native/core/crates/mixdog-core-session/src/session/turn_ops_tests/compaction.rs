@@ -477,7 +477,7 @@ async fn an_auto_clear_given_up_for_the_turn_does_not_commit_a_summary_that_fini
             let summary = (mixdog_core_api::ids::ItemId::from("msum".to_owned()), json!({ "role": "user", "content": "[summary] late" }));
             let compaction = super::super::run::Compaction { replacement: vec![summary], at: 9_000, dropped_count: 1, dropped: None };
             let cancel = lock(&engine.cancels)[0].clone();
-            *lock(&seen) = Some(directory.commit_compaction_unless_aborted(&thread, snapshot, compaction, None, Some(cancel)).await?);
+            *lock(&seen) = Some(directory.commit_compaction_unless_aborted(&thread, snapshot, compaction, None, Some(cancel), false).await?);
             Ok(Some(json!({ "changed": false })))
         })
     }));

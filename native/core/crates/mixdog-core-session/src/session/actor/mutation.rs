@@ -976,7 +976,7 @@ impl SessionActor {
         let note = self.history_reset(HistoryResetReason::Rewind, previous);
         let mut records = vec![(record, Class::Normal, Display::None, vec![note])];
         if self.projected.header.contains_key("contextEstimate") {
-            let change = HeaderChange { unset: vec!["contextEstimate".into()], ..Default::default() };
+            let change = HeaderChange { unset: vec!["contextEstimate".into(), mixdog_agent::compact::pressure::REWRITE_RATIO.into()], ..Default::default() };
             records.push((Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new()));
         }
         // The provider continuation is keyed on the truncated prefix (`session-crud.mjs:473`).
@@ -1019,6 +1019,7 @@ impl SessionActor {
         for key in [
             PROVIDER_STATE,
             "contextEstimate",
+            mixdog_agent::compact::pressure::REWRITE_RATIO,
             crate::session::turn_ops::AGENT_SESSION,
             crate::session::owner_opens::VISUAL_OPENS_KEY,
             crate::session::skill_grants::USER_INVOKED_KEY,

@@ -63,6 +63,7 @@ pub struct CacheKeeper {
     front_ends: Arc<Mutex<HashMap<String, i64>>>,
     /// The quarter gate requires the transcript. Only the answer, keyed by the send, stays in memory.
     removable: Mutex<HashMap<String, (i64, bool)>>,
+    cannot_compact: Mutex<HashMap<String, i64>>,
 }
 
 /// What a conversation's last answered request was, as its next one is compared with it.
@@ -152,7 +153,14 @@ impl CacheKeeper {
     /// The keeper over the process's warmer, whose rule it becomes. Sending the status starts with the runtime.
     pub fn new(parts: KeeperParts) -> Arc<Self> {
         let (changes, mut heard) = mpsc::unbounded_channel::<ThreadId>();
-        let keeper = Arc::new(Self { parts, changes, told: Mutex::default(), front_ends: Default::default(), removable: Default::default() });
+        let keeper = Arc::new(Self {
+            parts,
+            changes,
+            told: Mutex::default(),
+            front_ends: Default::default(),
+            removable: Default::default(),
+            cannot_compact: Default::default(),
+        });
         let weak = Arc::downgrade(&keeper);
         drop(mixdog_rt::spawn("cache-status", mixdog_rt::TaskClass::Work, async move {
             while let Some(thread) = heard.recv().await {
@@ -331,12 +339,14 @@ impl CacheKeeper {
             context_tokens,
         };
         self.removable.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
+        self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
         self.parts.touches.record_entry(thread.as_str(), Some(sent.json()));
     }
 
     /// `thread`'s history was rewritten: nothing it sent is read again.
     fn rewritten(&self, thread: &ThreadId) {
         self.removable.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
+        self.cannot_compact.lock().unwrap_or_else(PoisonError::into_inner).remove(thread.as_str());
         if let Some(sent) = self.sent(thread.as_str()) {
             self.parts.touches.record_entry(thread.as_str(), Some(Sent { rewritten: true, ..sent }.json()));
         }
@@ -452,7 +462,8 @@ fn broken(sent: &Sent, header: &Header) -> Option<GoneWhy> {
     if !pinned.is_empty() && !sent.account.is_empty() && pinned != sent.account {
         return Some(GoneWhy::Account);
     }
-    sent.rewritten.then_some(GoneWhy::Rewritten)
+    let rewritten = header.get("contextRewrittenAt").and_then(Value::as_i64).is_some_and(|at| at >= sent.at);
+    (sent.rewritten || rewritten).then_some(GoneWhy::Rewritten)
 }
 
 fn wire(status: &Status) -> CacheStatus {
@@ -512,10 +523,16 @@ impl KeepPolicy for Keeps {
     fn terms(&self, request: &dyn WarmRequest) -> Option<Terms> {
         let keeper = self.0.upgrade()?;
         let agent = keeper.parts.config.agent();
-        let Rule::Share(settings) = PromptCache::rule(&agent) else { return None };
+        let Rule::Share(mut settings) = PromptCache::rule(&agent) else { return None };
         let id = request.session_id();
-        let kept = request.owner_session_id().is_none() && keeper.sent(id).is_some_and(|sent| sent.kept);
-        kept.then(|| Terms { settings, auto_compact: auto_compact(&agent) })
+        let sent = keeper.sent(id)?;
+        if request.owner_session_id().is_some() || !sent.kept {
+            return None;
+        }
+        if !keeper.eligible(id, sent.at, settings.before) {
+            settings.before = Before::Refresh;
+        }
+        Some(Terms { settings, auto_compact: auto_compact(&agent) })
     }
 
     fn keeps(&self) -> bool {

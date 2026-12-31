@@ -27,9 +27,14 @@ impl SessionActor {
         }));
     }
 
+    /// The journal retires the goal even when its own store could not be written.
+    pub(super) fn current_goal(&self, goal: &Goal) -> bool {
+        self.projected.header.get("contextClearedGoal").and_then(Value::as_str).is_none_or(|id| goal.get("id").and_then(Value::as_str) != Some(id))
+    }
+
     /// `publishGoal(raw)`: the lane changes only when the visible Goal does.
     pub(super) fn publish_goal(&mut self, raw: Option<Goal>) -> Option<Goal> {
-        let goal = super::super::goal_lane::visible_goal(raw.as_ref(), &self.goal_suppressed);
+        let goal = super::super::goal_lane::visible_goal(raw.as_ref().filter(|g| self.current_goal(g)), &self.goal_suppressed);
         let value = goal.clone().map(Value::Object);
         if self.projected.sections.goal != value {
             self.accept_view(Change::Section(Section::Goal(value)), Vec::new());
@@ -78,6 +83,7 @@ impl SessionActor {
     /// `onGoalChanged`: the lane shows the new Goal, queued automatic work for the old one goes,
     /// the deadline notices are delivered, and an active Goal continues once the thread is idle.
     pub(super) fn goal_changed(&mut self, raw: Option<Goal>) {
+        let raw = raw.filter(|g| self.current_goal(g));
         let visible = super::super::goal_lane::visible_goal(raw.as_ref(), &self.goal_suppressed);
         // Deadline notices tell the model the time used now, so they read the unmasked record.
         let timed = visible.as_ref().and(raw.as_ref());
@@ -136,7 +142,7 @@ impl SessionActor {
     /// `goalControl`: the answer, then what the session API does after a pause or stop (queued
     /// automatic work goes, the running turn is cancelled) and the lane reads the Goal again.
     pub(super) fn goal_controlled(&mut self, op: Option<OpId>, tx: Waiter, result: Result<Value, mixdog_core_goal::goal::GoalError>) {
-        let value = match result {
+        let mut value = match result {
             Ok(value) => value,
             Err(error) => {
                 let error = super::super::goal_lane::failure(&error);
@@ -147,6 +153,9 @@ impl SessionActor {
                 return;
             }
         };
+        if value.get("goal").and_then(Value::as_object).is_some_and(|g| !self.current_goal(g)) {
+            value["goal"] = Value::Null;
+        }
         match value.get("action").and_then(Value::as_str) {
             Some("edit") => self.mark_goal_reminder("objective-updated"),
             Some("pause" | "stop") => {
@@ -233,6 +242,7 @@ impl SessionActor {
     pub(super) fn goal_decision(&mut self, decision: Option<mixdog_core_goal::goal::Continuation>) {
         self.goal_scheduled = false;
         let deferred = !self.goal_checking && std::mem::take(&mut self.goal_deferred);
+        let decision = decision.filter(|d| d.goal.as_ref().is_none_or(|g| self.current_goal(g)));
         if let Some(decision) = &decision {
             self.note_goal_wait(decision);
         }
@@ -372,6 +382,7 @@ impl SessionActor {
                 let goal = self.publish_goal(raw);
                 super::super::goal_lane::closeout_still_due(entry, goal.as_ref())
             }
+            Some(GoalCheck::Decision(decision)) if decision.goal.as_ref().is_some_and(|g| !self.current_goal(g)) => false,
             Some(GoalCheck::Decision(decision)) => {
                 self.note_goal_wait(&decision);
                 self.publish_goal(decision.goal.clone());

@@ -2179,7 +2179,8 @@ async fn turn_world_routed(
             docs: compaction_docs,
             reader: compaction_reader,
             facts: compaction_facts,
-            clock: clock.clone(),
+            // Building a request takes time. Its capture must use the send's clock reading.
+            clock: Arc::new(Moving(AtomicI64::new(clock.now_ms() + 1))),
         },
         next: next.clone(),
         files,

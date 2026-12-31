@@ -467,7 +467,7 @@ impl SessionActor {
     fn record_goal_reminder(&mut self, shown: Option<Goal>) -> Option<super::super::goal_reminder::GoalReminder> {
         let (goal_reminder, change) = super::super::goal_reminder::snapshot(
             &self.projected.header,
-            shown,
+            shown.filter(|goal| self.current_goal(goal)),
             &mixdog_core_ports::ports::todo_list::list_of(&self.projected.header),
             self.deps.clock.now_ms(),
         );

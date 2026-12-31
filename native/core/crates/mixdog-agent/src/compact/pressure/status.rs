@@ -547,7 +547,13 @@ pub const REWRITE_RATIO: &str = "contextEstimateRatio";
 
 /// The estimate of a tidied or cleared context is shown at what the provider counted before, until it counts again.
 fn rewrite_ratio(session: &Header) -> Option<f64> {
-    let ratio = number(get(session, REWRITE_RATIO));
+    let saved = session.get(REWRITE_RATIO)?.as_object()?;
+    for key in ["provider", "model"] {
+        if saved.get(key)?.as_str()? != session.get(key)?.as_str()? {
+            return None;
+        }
+    }
+    let ratio = number(get(saved, "ratio"));
     (session.contains_key("contextEstimate") && (CALIBRATION_MIN..=CALIBRATION_MAX).contains(&ratio)).then_some(ratio)
 }
 
