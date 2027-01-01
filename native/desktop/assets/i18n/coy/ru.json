@@ -565,6 +565,7 @@
   "Delete their copies of changed files too": "Удалять также копии файлов, изменённых в этих сессиях",
   "Describe how to use this skill.": "Опишите, как пользоваться этим навыком.",
   "Development experience": "Опыт разработки",
+  "Dictation": "Диктовка",
   "Dictate into the message field": "Диктовка в поле ввода сообщения",
   "Dictating into “{{title}}”": "Идёт диктовка для беседы «{{title}}»",
   "Dictation could not be started. Try again.": "Не удалось начать диктовку. Повторите попытку.",

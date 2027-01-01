@@ -1,5 +1,5 @@
-//! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main
-//! area. Instructions, Auto mode, Command permissions, Ultracode and Phone are Coy's own; those of Mixdog's that are missing come later and are not shown.
+//! The Settings page (SettingsView.tsx, 17-settings.css, settings.css): Mixdog's category list and panel, in the main area. A setting stands on the
+//! page of its subject, and General has only what has none (docs/adr/0065).
 
 use coy_presentation::hooks;
 use coy_presentation::settings::words as settings_words;
@@ -7,17 +7,23 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::LazyLock;
 
+use gpui_kit::assets::IconName as Lucide;
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use mixdog_app_server_client::{ProtocolClient, RpcNotification};
+use mixdog_app_server_client::{ProtocolClient, RpcNotification, StoreChange};
+use mixdog_protocol::SectionName;
 
 use crate::agents::AgentsPanel;
 use crate::auto_mode::AutoModePanel;
+use crate::browser_page::BrowserPage;
 use crate::checkup::Checkup;
 use crate::command_rules::{CommandRulesPanel, GRANTS_CHANGED};
 use crate::connection::Core;
+use crate::context_page::ContextPage;
 use crate::conversation_width;
+use crate::dictation::{self, Dictation};
 use crate::extensions::{Extensions, ExtensionsPage, List};
 use crate::font_settings::FontsPanel;
 use crate::fonts;
@@ -31,9 +37,11 @@ use crate::mcp::McpPanel;
 use crate::memory::{self, MemoryPanel};
 use crate::model_picker::{Models, Names, PickerEvent};
 use crate::notifications::NotificationsPanel;
+use crate::own_browsers::OwnBrowsers;
 use crate::own_folders;
 use crate::phone_settings::PhonePanel;
 use crate::prefs::Prefs;
+use crate::prompt_rail;
 use crate::providers::{PanelMode, ProvidersPanel};
 use crate::storage::StoragePanel;
 use crate::strings::t;
@@ -41,6 +49,7 @@ use crate::theme::{self, AppTheme};
 use crate::ultracode_settings::UltracodePanel;
 use crate::updates::panel::UpdatesPanel;
 use crate::usage_page::UsagePage;
+use crate::when_stopped;
 use crate::widgets::{self, fact};
 use crate::workbench::page::gecko::Gecko;
 
@@ -48,88 +57,111 @@ use crate::workbench::page::gecko::Gecko;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Category {
     General,
+    Appearance,
+    Notifications,
+    Phone,
     Providers,
     LocalModels,
     Usage,
+    Context,
     Instructions,
     Memory,
-    AutoMode,
-    CommandRules,
-    Ultracode,
-    Phone,
-    Mcp,
     Agents,
+    Ultracode,
+    AutoMode,
+    Commands,
+    Browser,
+    Mcp,
     Extensions,
-    Notifications,
-    Appearance,
+    Dictation,
     Storage,
     About,
 }
 
+/// The list: the program and the person, the models, what a model works with, what an agent may do and with what, and the data of it all.
+pub const BLOCKS: [&[Category]; 5] = [
+    &[Category::General, Category::Appearance, Category::Notifications, Category::Phone],
+    &[Category::Providers, Category::LocalModels, Category::Usage],
+    &[Category::Context, Category::Instructions, Category::Memory, Category::Agents, Category::Ultracode],
+    &[Category::AutoMode, Category::Commands, Category::Browser, Category::Mcp, Category::Extensions, Category::Dictation],
+    &[Category::Storage, Category::About],
+];
+
 impl Category {
-    pub const ALL: [Category; 17] = [
-        Category::General,
-        Category::Providers,
-        Category::LocalModels,
-        Category::Usage,
-        Category::Instructions,
-        Category::Memory,
-        Category::AutoMode,
-        Category::CommandRules,
-        Category::Ultracode,
-        Category::Phone,
-        Category::Mcp,
-        Category::Agents,
-        Category::Extensions,
-        Category::Notifications,
-        Category::Appearance,
-        Category::Storage,
-        Category::About,
-    ];
+    /// Whether the list has it: a page with nothing on it is left out.
+    pub fn is_there(self, cx: &App) -> bool {
+        self != Category::Browser || BrowserPage::is_there(cx)
+    }
 
     pub fn label(self) -> &'static str {
         match self {
             Category::General => settings_words::GENERAL,
+            Category::Appearance => "Appearance",
+            Category::Notifications => settings_words::NOTIFICATIONS,
+            Category::Phone => "Phone",
             Category::Providers => "Providers",
             Category::LocalModels => "Local models",
             Category::Usage => "Usage",
+            Category::Context => settings_words::CONTEXT,
             Category::Instructions => settings_words::INSTRUCTIONS,
             Category::Memory => settings_words::MEMORY,
-            Category::AutoMode => settings_words::AUTO_MODE,
-            Category::CommandRules => settings_words::COMMAND_PERMISSIONS,
-            Category::Ultracode => settings_words::ULTRACODE,
-            Category::Phone => "Phone",
-            Category::Mcp => settings_words::MCP,
             Category::Agents => settings_words::AGENTS,
+            Category::Ultracode => settings_words::ULTRACODE,
+            Category::AutoMode => settings_words::AUTO_MODE,
+            Category::Commands => settings_words::COMMANDS,
+            Category::Browser => "Browser",
+            Category::Mcp => settings_words::MCP,
             Category::Extensions => "Skills and plugins",
-            Category::Notifications => settings_words::NOTIFICATIONS,
-            Category::Appearance => "Appearance",
+            Category::Dictation => "Dictation",
             Category::Storage => "Settings: Storage",
             Category::About => "About",
         }
     }
 
-    fn icon(self) -> gpui_kit::assets::IconName {
+    fn icon(self) -> Lucide {
         match self {
-            Category::General => gpui_kit::assets::IconName::SlidersHorizontal,
-            Category::Providers => gpui_kit::assets::IconName::Cable,
-            Category::LocalModels => gpui_kit::assets::IconName::Cpu,
-            Category::Usage => gpui_kit::assets::IconName::Gauge,
-            Category::Instructions => gpui_kit::assets::IconName::ScrollText,
-            Category::Memory => gpui_kit::assets::IconName::Brain,
-            Category::AutoMode => gpui_kit::assets::IconName::ShieldCheck,
-            Category::CommandRules => gpui_kit::assets::IconName::ListChecks,
-            Category::Ultracode => gpui_kit::assets::IconName::Network,
-            Category::Phone => gpui_kit::assets::IconName::Smartphone,
-            Category::Mcp => gpui_kit::assets::IconName::Plug,
-            Category::Agents => gpui_kit::assets::IconName::Bot,
-            Category::Extensions => gpui_kit::assets::IconName::Blocks,
-            Category::Notifications => gpui_kit::assets::IconName::Bell,
-            Category::Appearance => gpui_kit::assets::IconName::Palette,
-            Category::Storage => gpui_kit::assets::IconName::HardDrive,
-            Category::About => gpui_kit::assets::IconName::Heart,
+            Category::General => Lucide::SlidersHorizontal,
+            Category::Appearance => Lucide::Palette,
+            Category::Notifications => Lucide::Bell,
+            Category::Phone => Lucide::Smartphone,
+            Category::Providers => Lucide::Cable,
+            Category::LocalModels => Lucide::Cpu,
+            Category::Usage => Lucide::Gauge,
+            Category::Context => Lucide::Layers,
+            Category::Instructions => Lucide::ScrollText,
+            Category::Memory => Lucide::Brain,
+            Category::Agents => Lucide::Bot,
+            Category::Ultracode => Lucide::Network,
+            Category::AutoMode => Lucide::ShieldCheck,
+            Category::Commands => Lucide::SquareTerminal,
+            Category::Browser => Lucide::Globe,
+            Category::Mcp => Lucide::Plug,
+            Category::Extensions => Lucide::Blocks,
+            Category::Dictation => Lucide::Mic,
+            Category::Storage => Lucide::HardDrive,
+            Category::About => Lucide::Heart,
         }
     }
+}
+
+/// Has a page read again what another window, or an agent that sets Coy up, has changed in the section of the core's configuration that holds the
+/// proxy, the shell and what agents do with pages.
+pub fn follow_agent_section<P: 'static>(core: &Core, cx: &mut Context<P>, read_again: impl Fn(&mut P, &mut Context<P>) + 'static) -> Task<()> {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut changes = core.client.store().subscribe();
+    cx.spawn(async move |this, cx| {
+        loop {
+            match changes.recv().await {
+                Ok(StoreChange::Section { section: SectionName::Config, key }) if key.as_deref() == Some(when_stopped::SECTION) => {}
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+                Ok(_) => continue,
+            }
+            if this.update(cx, |page, cx| read_again(page, cx)).is_err() {
+                break;
+            }
+        }
+    })
 }
 
 /// The Appearance tiles (appearance-choice.tsx `THEME_TILES`): System, Dark, Light.
@@ -186,6 +218,12 @@ pub struct SettingsView {
     general: Option<Entity<GeneralPanel>>,
     providers: Entity<ProvidersPanel>,
     /// Made when it is first shown.
+    context: Option<Entity<ContextPage>>,
+    /// Made when it is first shown.
+    browser: Option<Entity<BrowserPage>>,
+    /// Made when it is first shown.
+    dictation: Option<Entity<dictation::Section>>,
+    /// Made when it is first shown.
     local_models: Option<Entity<LocalModelsPanel>>,
     /// Made when it is first shown.
     usage: Option<Entity<UsagePage>>,
@@ -241,6 +279,9 @@ impl SettingsView {
             }
         })
         .detach();
+        // The core says which browsers of the person it knows, and the list has a page for them then.
+        let own = OwnBrowsers::shared(cx);
+        cx.observe(&own, |_, _, cx| cx.notify()).detach();
         SettingsView {
             category: Category::Providers,
             core,
@@ -249,6 +290,9 @@ impl SettingsView {
             refocus: true,
             general: None,
             providers,
+            context: None,
+            browser: None,
+            dictation: None,
             local_models: None,
             usage: None,
             instructions: None,
@@ -298,6 +342,12 @@ impl SettingsView {
         if let Some(panel) = &self.general {
             panel.update(cx, |panel, cx| panel.set_core(core.clone(), cx));
         }
+        if let Some(page) = &self.context {
+            page.update(cx, |page, cx| page.set_core(core.clone(), cx));
+        }
+        if let Some(page) = &self.browser {
+            page.update(cx, |page, cx| page.set_core(core.clone(), cx));
+        }
         if let Some(page) = &self.instructions {
             page.update(cx, |page, cx| page.set_core(core.clone(), window, cx));
         }
@@ -336,6 +386,12 @@ impl SettingsView {
             panel.update(cx, |panel, cx| panel.read(window, cx));
         }
         if let Some(panel) = &self.general {
+            panel.update(cx, |panel, cx| panel.section_changed(cx));
+        }
+        if let Some(page) = &self.context {
+            page.update(cx, |page, cx| page.section_changed(cx));
+        }
+        if let Some(panel) = &self.storage {
             panel.update(cx, |panel, cx| panel.section_changed(cx));
         }
         self.notifications.update(cx, |panel, cx| panel.section_changed(cx));
@@ -412,8 +468,8 @@ impl SettingsView {
         if let Some(panel) = &self.ultracode {
             panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
         }
-        if let Some(panel) = &self.general {
-            panel.update(cx, |panel, cx| panel.set_models(models.clone(), names.clone(), cx));
+        if let Some(page) = &self.context {
+            page.update(cx, |page, cx| page.set_models(models.clone(), names.clone(), cx));
         }
         if let Some(panel) = &self.auto_mode {
             panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
@@ -471,7 +527,7 @@ impl SettingsView {
 
     /// Shows a rule that forbids a command, for whoever comes from the card of a call that it blocked.
     pub fn show_command_rule(&mut self, rule: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.show(Category::CommandRules, cx);
+        self.show(Category::Commands, cx);
         self.command_rules(window, cx).update(cx, |panel, cx| panel.show_rule(rule, cx));
     }
 
@@ -502,20 +558,24 @@ impl SettingsView {
     }
 
     fn general(&mut self, cx: &mut Context<Self>) -> Entity<GeneralPanel> {
-        if let Some(panel) = &self.general {
-            return panel.clone();
-        }
-        let (core, scroll) = (self.core.clone(), self.scroll.clone());
-        let panel = cx.new(|cx| GeneralPanel::new(core, scroll, cx));
-        let (models, names) = self.models.clone();
-        panel.update(cx, |panel, cx| panel.set_models(models, names, cx));
-        self.general.insert(panel).clone()
+        let core = self.core.clone();
+        self.general.get_or_insert_with(|| cx.new(|cx| GeneralPanel::new(core, cx))).clone()
     }
 
-    /// The part about dictation, for whoever wants to speak and has switched it off, and for an agent that leads there.
-    pub fn show_dictation(&mut self, cx: &mut Context<Self>) {
-        self.show(Category::General, cx);
-        self.general(cx).update(cx, |panel, cx| panel.show_dictation(cx));
+    fn context(&mut self, cx: &mut Context<Self>) -> Entity<ContextPage> {
+        if let Some(page) = &self.context {
+            return page.clone();
+        }
+        let core = self.core.clone();
+        let page = cx.new(|cx| ContextPage::new(core, cx));
+        let (models, names) = self.models.clone();
+        page.update(cx, |page, cx| page.set_models(models, names, cx));
+        self.context.insert(page).clone()
+    }
+
+    fn browser(&mut self, cx: &mut Context<Self>) -> Entity<BrowserPage> {
+        let core = self.core.clone();
+        self.browser.get_or_insert_with(|| cx.new(|cx| BrowserPage::new(core, cx))).clone()
     }
 
     fn usage(&mut self, cx: &mut Context<Self>) -> Entity<UsagePage> {
@@ -577,6 +637,18 @@ impl SettingsView {
         if let (Category::General, Some(panel)) = (category, &self.general) {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
+        if let (Category::Context, Some(page)) = (category, &self.context) {
+            page.update(cx, |page, cx| page.shown(cx));
+        }
+        if let (Category::Commands, Some(panel)) = (category, &self.command_rules) {
+            panel.update(cx, |panel, cx| panel.shown(cx));
+        }
+        if let (Category::Browser, Some(page)) = (category, &self.browser) {
+            page.update(cx, |page, cx| page.shown(cx));
+        }
+        if let (Category::Dictation, Some(_)) = (category, &self.dictation) {
+            Dictation::shared(cx).update(cx, Dictation::read);
+        }
         if let (Category::Agents, Some(panel)) = (category, &self.agents) {
             panel.update(cx, |panel, cx| panel.shown(cx));
         }
@@ -608,7 +680,7 @@ impl SettingsView {
         if let (Category::Phone, Some(panel)) = (self.category, &self.phone) {
             panel.update(cx, |panel, cx| panel.left(cx));
         }
-        if let (Category::CommandRules, Some(panel)) = (self.category, &self.command_rules) {
+        if let (Category::Commands, Some(panel)) = (self.category, &self.command_rules) {
             panel.update(cx, |panel, _| panel.left());
         }
         if let (Category::LocalModels, Some(panel)) = (self.category, &self.local_models) {
@@ -622,32 +694,50 @@ impl SettingsView {
         }
     }
 
-    fn rail(&self, app: &AppTheme, cx: &mut Context<Self>) -> impl IntoElement {
-        let buttons = Category::ALL.map(|category| {
-            let active = category == self.category;
-            h_flex()
-                .id(category.label())
-                .w_full()
-                .min_h(px(32.))
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(4.))
-                .rounded(app.radius_lg)
-                .cursor_pointer()
-                .text_size(app.font_body)
-                .when(active, |row| row.bg(app.pressed).text_color(app.text).font_weight(fonts::LABEL))
-                .when(!active, |row| row.text_color(app.text_soft).hover(|style| style.bg(app.hover).text_color(app.text)))
-                .child(Icon::new(category.icon()).size(px(16.)).text_color(if active { app.icon } else { app.text_soft }))
-                .child(t(cx, category.label()))
-                .on_click(cx.listener(move |this, _, _, cx| this.show(category, cx)))
+    fn rail(&self, app: &AppTheme, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let blocks = BLOCKS.map(|block| {
+            // The one that is open stays while the connection comes back.
+            let listed = block.iter().copied().filter(|category| *category == self.category || category.is_there(cx));
+            let pages: Vec<_> = listed.map(|category| self.entry(category, app, cx)).collect();
+            v_flex().w_full().flex_none().gap(px(4.)).children(pages)
         });
-        let rail = v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(4.)).border_r_1().border_color(app.border_muted).bg(app.window_band);
+        let rail = v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(12.)).border_r_1().border_color(app.border_muted).bg(app.window_band);
         // A low window has no room for all of them.
-        rail.id("settings-rail").overflow_y_scroll().children(buttons)
+        rail.id("settings-rail").overflow_y_scroll().children(blocks)
+    }
+
+    fn entry(&self, category: Category, app: &AppTheme, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let active = category == self.category;
+        h_flex()
+            .id(category.label())
+            .w_full()
+            .min_h(px(32.))
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(4.))
+            .rounded(app.radius_lg)
+            .cursor_pointer()
+            .text_size(app.font_body)
+            .when(active, |row| row.bg(app.pressed).text_color(app.text).font_weight(fonts::LABEL))
+            .when(!active, |row| row.text_color(app.text_soft).hover(|style| style.bg(app.hover).text_color(app.text)))
+            .child(Icon::new(category.icon()).size(px(16.)).text_color(if active { app.icon } else { app.text_soft }))
+            .child(t(cx, category.label()))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(category, cx)))
     }
 
     fn appearance(&self, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         appearance_tiles(app, cx).into_any_element()
+    }
+
+    /// How a conversation looks: how wide its text runs, and the dots beside it that stand for the person's messages.
+    fn of_conversations(app: &AppTheme, cx: &mut Context<Self>) -> Div {
+        let rail = Switch::new("message-list").checked(!Prefs::get(cx).hide_message_rail).on_click(cx.listener(|_, on: &bool, _, cx| {
+            Prefs::update(cx, |prefs| prefs.hide_message_rail = !on);
+            cx.notify();
+        }));
+        let (title, help) = prompt_rail::SETTING;
+        let rail = widgets::setting(t(cx, title), Some(t(cx, help)), rail, true, app);
+        widgets::card(vec![conversation_width::setting(app, cx), rail], app)
     }
 
     fn about(&mut self, app: &AppTheme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -771,13 +861,16 @@ impl Render for SettingsView {
         }
         let body: AnyElement = match self.category {
             Category::General => self.general(cx).into_any_element(),
+            Category::Context => self.context(cx).into_any_element(),
+            Category::Browser => self.browser(cx).into_any_element(),
+            Category::Dictation => self.dictation.get_or_insert_with(|| cx.new(|cx| dictation::Section::new(window, cx))).clone().into_any_element(),
             Category::Providers => self.providers.clone().into_any_element(),
             Category::LocalModels => self.local_models(cx).into_any_element(),
             Category::Usage => self.usage(cx).into_any_element(),
             Category::Instructions => self.instructions(window, cx).into_any_element(),
             Category::Memory => self.memory(cx).into_any_element(),
             Category::AutoMode => self.auto_mode(window, cx).into_any_element(),
-            Category::CommandRules => self.command_rules(window, cx).into_any_element(),
+            Category::Commands => self.command_rules(window, cx).into_any_element(),
             Category::Ultracode => self.ultracode(window, cx).into_any_element(),
             Category::Phone => self.phone(window, cx).into_any_element(),
             Category::Mcp => {
@@ -791,7 +884,7 @@ impl Render for SettingsView {
                 .gap(px(16.))
                 .child(div().text_size(app.font_body).font_weight(fonts::TITLE).text_color(app.text).child(t(cx, "Choose an appearance")))
                 .child(self.appearance(&app, cx))
-                .child(widgets::card(vec![conversation_width::setting(&app, cx)], &app))
+                .child(Self::of_conversations(&app, cx))
                 .child(div().pt(px(16.)).child(self.fonts.get_or_insert_with(|| cx.new(|cx| FontsPanel::new(window, cx))).clone()))
                 .into_any_element(),
             Category::Storage => self.storage(cx).into_any_element(),
@@ -831,10 +924,12 @@ impl Render for SettingsView {
 
 #[cfg(test)]
 mod tests {
+    use coy_presentation::settings::{CATEGORIES, words};
     use gpui_kit::{ScrollHandle, point, px};
 
-    use super::{APPEARANCES, Category, Place};
+    use super::{APPEARANCES, BLOCKS, Category, Place};
     use crate::import_gate::Appearance;
+    use crate::strings::tests::untranslated;
 
     #[test]
     fn an_answer_moves_the_page_only_once_its_panel_is_drawn() {
@@ -866,30 +961,37 @@ mod tests {
         assert_eq!(scroll.offset(), at(-300.));
     }
 
+    /// By subject, and no page twice.
     #[test]
-    fn the_categories_stand_in_mixdogs_order_with_coys_own_after_the_providers() {
-        assert_eq!(
-            Category::ALL.map(Category::label),
-            [
-                "General",
-                "Providers",
-                "Local models",
-                "Usage",
-                "Instructions",
-                "Memory",
-                "Auto mode",
-                "Command permissions",
-                "Ultracode",
-                "Phone",
-                "MCP",
-                "Agents",
-                "Skills and plugins",
-                "Notifications",
-                "Appearance",
-                "Settings: Storage",
-                "About"
-            ]
-        );
+    fn the_pages_stand_in_five_blocks() {
+        let labels = BLOCKS.map(|block| block.iter().map(|category| category.label()).collect::<Vec<_>>());
+        let expected: [&[&str]; 5] = [
+            &["General", "Appearance", "Notifications", "Phone"],
+            &["Providers", "Local models", "Usage"],
+            &["Context", "Instructions", "Memory", "Agents", "Ultracode"],
+            &["Auto mode", "Commands", "Browser", "MCP", "Skills and plugins", "Dictation"],
+            &["Settings: Storage", "About"],
+        ];
+        assert_eq!(labels, expected.map(<[&str]>::to_vec));
+        let (all, icons) = (BLOCKS.concat(), BLOCKS.concat().into_iter().map(|category| format!("{:?}", category.icon())));
+        assert_eq!(icons.collect::<std::collections::HashSet<_>>().len(), all.len(), "no icon stands for two pages");
         assert_eq!(APPEARANCES.map(|(appearance, _)| appearance), [Appearance::System, Appearance::Dark, Appearance::Light]);
+    }
+    /// The phone has the same pages in the same order, without those whose settings the core does not know. It has the skills and the plugins apart.
+    #[test]
+    fn the_phone_follows_the_order_of_the_desktop() {
+        let desktop: Vec<_> = BLOCKS.concat().into_iter().map(Category::label).collect();
+        let on_desktop = |title| if [words::SKILLS, words::PLUGINS].contains(&title) { Category::Extensions.label() } else { title };
+        let places = CATEGORIES.map(|(id, title)| desktop.iter().position(|label| *label == on_desktop(title)).unwrap_or_else(|| panic!("{id}")));
+        assert!(places.is_sorted(), "{places:?}");
+        assert_eq!(places.iter().collect::<std::collections::HashSet<_>>().len() + 1, places.len(), "only the two that the desktop has on one page");
+    }
+
+    #[test]
+    fn the_names_of_the_pages_are_in_the_catalogs() {
+        // Some languages write these like English.
+        let same = ["MCP", "Ultracode", "Usage", "Browser", "Agents", "General", "Notifications", "Instructions"];
+        let labels = BLOCKS.concat().into_iter().map(Category::label).filter(|label| !same.contains(label));
+        assert_eq!(untranslated(labels), [""; 0]);
     }
 }

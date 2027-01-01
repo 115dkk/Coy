@@ -566,6 +566,7 @@
   "Delete their copies of changed files too": "Auch die Kopien der in diesen Sitzungen geänderten Dateien löschen",
   "Describe how to use this skill.": "Beschreiben Sie, wie dieser Skill verwendet wird.",
   "Development experience": "Entwicklungserfahrung",
+  "Dictation": "Diktierfunktion",
   "Dictate into the message field": "Im Nachrichtenfeld diktieren",
   "Dictating into “{{title}}”": "Diktat für „{{title}}“ läuft",
   "Dictation could not be started. Try again.": "Das Diktat konnte nicht gestartet werden. Versuchen Sie es erneut.",

@@ -202,7 +202,7 @@ impl Shell {
             Command::Daybreak => ready && tab.composer.read(cx).picker().read(cx).offers_daybreak(),
             Command::Ultracode => ready && self.ultracode_of(tab).is_some(),
             // It stands among the shortcuts, with its keys.
-            Command::SideChat | Command::Dictation => false,
+            Command::SideChat => false,
             // It is typed, and nothing else gives it.
             Command::Clear => false,
         };

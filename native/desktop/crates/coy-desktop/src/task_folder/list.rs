@@ -1,4 +1,4 @@
-//! Settings, General, Task folders: whether a new task gets a folder of its own by itself, whether folders go by themselves once their work is
+//! Settings, Storage, Task folders: whether a new task gets a folder of its own by itself, whether folders go by themselves once their work is
 //! in the project, and all that there are, with what is in them and nowhere else. The core reads each of them for the list, which takes
 //! a moment, so it is read when the page is shown and after something was done.
 

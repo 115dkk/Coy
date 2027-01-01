@@ -1,4 +1,4 @@
-//! The Gecko engine in the settings (docs/adr/0040). On the page General, below the switch for websites in tabs: whether it is on this computer, its
+//! The Gecko engine in the settings (docs/adr/0040). On the page Browser, below the switch for websites in tabs: whether it is on this computer, its
 //! download and its removal, and the sites that open with it. On the page About: whose it is. Where it cannot be had, nothing of this is there.
 
 use coy_i18n::Arg;
@@ -28,7 +28,7 @@ fn source_of(version: &str) -> Option<String> {
     Some(format!("https://github.com/mozilla-firefox/firefox/tree/esr{major}"))
 }
 
-/// The row on the page General.
+/// The row on the page Browser.
 pub fn row(app: &AppTheme, cx: &mut App) -> Option<AnyElement> {
     let stands = Gecko::stands(cx);
     if stands == Stands::Never {

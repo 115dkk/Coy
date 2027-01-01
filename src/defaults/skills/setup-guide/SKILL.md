@@ -36,7 +36,7 @@ then act with `setup`, never file edits. Stop whenever the user wants.
    `references/workflow-models.md` before suggesting models, delegation or a
    roster. `open agents` shows the agents and their models.
 4. Explain Auto mode (`open automode`), where a model judges tool calls, and
-   Command permissions (`open commandrules`), which always allow or block
+   command permissions (`open commandrules`), which always allow or block
    named commands. Change neither unless asked.
 5. `status features`: skip enabled features. Read `references/features.md`
    before offering built-ins or discussing connectors. Offer only what fits,

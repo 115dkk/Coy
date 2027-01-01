@@ -7,7 +7,7 @@
 //! procedure cancels it and awaits it before the session directory shuts down, so no pass is
 //! reading or deleting sessions while the directory closes.
 //!
-//! The same stop ends the user sessions' cycle (`with_auto`: Settings → General → Sessions, auto-archive and auto-delete,
+//! The same stop ends the user sessions' cycle (`with_auto`: Settings → Storage → Sessions, auto-archive and auto-delete,
 //! `mixdog_core_session::session::auto_retention`).
 
 use std::sync::Arc;

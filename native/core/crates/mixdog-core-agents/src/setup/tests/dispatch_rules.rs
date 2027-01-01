@@ -260,7 +260,7 @@ async fn a_deletion_the_user_did_not_approve_keeps_the_whole_change_out() {
         (ApprovalResolution::Unavailable { at: 1 }, "nobody is here to approve it"),
     ] {
         let (result, _) = set_desktop(json!({}), json!({ "keepAwake": true, "sessionAutoDeleteDays": 30 }), answer).await;
-        let expected = format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → General.");
+        let expected = format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → Storage.");
         assert_eq!(result.unwrap_err(), expected);
     }
 }

@@ -174,7 +174,7 @@ const UNATTENDED_OWN: [&str; 5] = ["save_automation", "set_automation_enabled", 
 
 const DESKTOP_ROUTED: [&str; 2] = ["set_desktop_settings", "set_appearance"];
 
-/// What the page General asks before sessions are deleted. The apps know the sentence and show it in their language.
+/// What the page Storage asks before sessions are deleted. The apps know the sentence and show it in their language.
 fn deletion_question(days: i64) -> String {
     format!(
         "A session is deleted for good {days} days after it was archived. Those archived longer ago are deleted the next time nobody uses the \
@@ -183,16 +183,18 @@ fn deletion_question(days: i64) -> String {
 }
 
 /// Where to go when no app opens the page.
-const OPEN_TARGETS: [(&str, &str); 24] = [
+const OPEN_TARGETS: [(&str, &str); 26] = [
     ("settings", "Settings (the gear at the lower left)"),
     ("profile", "Settings → General"),
     ("providers", "Settings → Providers"),
     ("localmodels", "Settings → Local models"),
     ("usage", "Settings → Usage"),
+    ("contextsettings", "Settings → Context"),
     ("instructions", "Settings → Instructions"),
     ("memory", "Settings → Memory"),
     ("automode", "Settings → Auto mode"),
-    ("commandrules", "Settings → Command permissions"),
+    ("commandrules", "Settings → Commands"),
+    ("browser", "Settings → Browser"),
     ("ultracode", "Settings → Ultracode"),
     ("phone", "Settings → Phone"),
     ("mcp", "Settings → MCP servers"),
@@ -204,7 +206,7 @@ const OPEN_TARGETS: [(&str, &str); 24] = [
     ("storage", "Settings → Storage"),
     ("update", "Settings → About"),
     ("automations", "Automations (the calendar with a clock at the upper left)"),
-    ("dictation", "Settings → General → Dictation"),
+    ("dictation", "Settings → Dictation"),
     ("import", "Settings → General → Import conversations from other apps, or `/import` in the message field"),
     ("model", "the model beside the message field"),
     ("context", "the percentage beside the message field (context and compaction)"),
@@ -811,7 +813,7 @@ impl SetupService {
             CardOutcome::Settled(_) => "the user did not approve it",
             CardOutcome::NoHook => "nobody is here to approve it",
         };
-        Err(PortError::Denied(format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → General.")))
+        Err(PortError::Denied(format!("Nothing was changed: {why}. The user can choose when archived sessions are deleted in Settings → Storage.")))
     }
 
     async fn hosted(&self, thread: &ThreadId, args: &Value) -> Result<Value, PortError> {

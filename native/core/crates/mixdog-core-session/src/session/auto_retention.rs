@@ -1,4 +1,4 @@
-//! Settings → General → Sessions: auto-archive of unused sessions and auto-delete of archived ones (1.4.5
+//! Settings → Storage → Sessions: auto-archive of unused sessions and auto-delete of archived ones (1.4.5
 //! `session-auto-retention.ts`), run in the core.
 //!
 //! Known difference from 1.4.5: a session made a favorite and plain again while its worktree is checked is deleted in that pass

@@ -392,6 +392,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">Подключение через %1$s из переменной среды %2$s.</string>
     <string name="core_content_search">Поиск по содержимому</string>
     <string name="core_contents_differ">Содержимое отличается</string>
+    <string name="core_context">Контекст</string>
     <string name="core_context_too_long">контекст слишком длинный</string>
     <string name="core_conversation">Беседа</string>
     <string name="core_conversation_history">История бесед</string>

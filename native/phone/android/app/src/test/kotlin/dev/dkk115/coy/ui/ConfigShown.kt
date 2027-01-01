@@ -73,15 +73,18 @@ internal class ConfigShown(private val korean: Boolean) {
             group(
                 null,
                 further("general", "General"),
-                further("auto", "Auto mode"),
-                further("commands", "Command permissions"),
-                further("ultracode", "Ultracode"),
+                further("notifications", "Notifications"),
+                further("context", "Context"),
                 further("instructions", "Instructions"),
+                further("memory", "Memory"),
                 further("agents", "Agents"),
+                further("ultracode", "Ultracode"),
+                further("auto", "Auto mode"),
+                further("commands", "Commands"),
                 further("mcp", "MCP"),
                 further("skills", "Skills"),
                 further("plugins", "Plugins"),
-                further("notifications", "Notifications"),
+                further("storage", "Settings: Storage"),
             ),
         )
 
@@ -101,22 +104,29 @@ internal class ConfigShown(private val korean: Boolean) {
         page(
             "general",
             say("General"),
+            group("About you", item("title", "Profile: Title", SettingKind.Written("", lines = false, hint = say("Your name or role")))),
             group(
-                "Running commands",
-                item(
-                    "command",
-                    "Shell program",
-                    SettingKind.OneOf(
-                        "coy-bash",
-                        listOf(
-                            SettingOption("", say("Chosen automatically"), own(newer)),
-                            SettingOption("coy-bash", say("Coy's Bash"), say("Included in Coy, with grep, find, sed, awk and other Unix tools.")),
-                            SettingOption(newer, own("PowerShell"), own(newer)),
-                            SettingOption(bundled, own("Windows PowerShell"), own(bundled)),
-                        ),
+                "Network",
+                item("mode", "Proxy", SettingKind.OneOf("system", listOf(option("system", "Use the system setting"), option("off", "No proxy")))),
+            ),
+        )
+
+    private val shell =
+        group(
+            "Running commands",
+            item(
+                "command",
+                "Shell program",
+                SettingKind.OneOf(
+                    "coy-bash",
+                    listOf(
+                        SettingOption("", say("Chosen automatically"), own(newer)),
+                        SettingOption("coy-bash", say("Coy's Bash"), say("Included in Coy, with grep, find, sed, awk and other Unix tools.")),
+                        SettingOption(newer, own("PowerShell"), own(newer)),
+                        SettingOption(bundled, own("Windows PowerShell"), own(bundled)),
                     ),
-                    "A change between PowerShell and Bash applies to new sessions.",
                 ),
+                "A change between PowerShell and Bash applies to new sessions.",
             ),
         )
 
@@ -195,7 +205,8 @@ internal class ConfigShown(private val korean: Boolean) {
 
     fun commands(more: Int = 0) = page(
         "commands",
-        say("Command permissions"),
+        say("Commands"),
+        shell,
         list(
             "allow",
             "Allowed commands",
@@ -304,7 +315,7 @@ internal class ConfigShown(private val korean: Boolean) {
 
         private fun catalog(language: String): Map<String, String> {
             val words = HashMap<String, String>()
-            for (folder in listOf("coy", "locales")) {
+            for (folder in listOf("locales", "coy")) {
                 val all = JSONObject(File("../../../desktop/assets/i18n/$folder/$language.json").readText())
                 all.keys().forEach { words[it] = all.getString(it) }
             }
@@ -336,7 +347,7 @@ internal val CONFIG: Map<String, Screen> =
         "config-form-typing" to typing { ConfigState.There(server) },
         "config-options" to config(Opened("onJudgeFailure")) { ConfigState.There(auto) },
         "config-general" to config { ConfigState.There(general) },
-        "config-shells" to config(Opened("command")) { ConfigState.There(general) },
+        "config-shells" to config(Opened("command")) { ConfigState.There(commands()) },
         "config-quiet" to config { ConfigState.There(quiet) },
         "config-time" to config(Opened("start")) { ConfigState.There(quiet) },
         "config-number" to config(Opened("passUpToPercent")) { ConfigState.There(auto) },

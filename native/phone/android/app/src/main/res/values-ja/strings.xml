@@ -380,6 +380,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">環境変数 %2$s で指定されたプロキシ %1$s を経由して接続します。</string>
     <string name="core_content_search">内容の検索</string>
     <string name="core_contents_differ">内容が異なる</string>
+    <string name="core_context">コンテキスト</string>
     <string name="core_context_too_long">コンテキスト超過</string>
     <string name="core_conversation">会話</string>
     <string name="core_conversation_history">会話履歴</string>

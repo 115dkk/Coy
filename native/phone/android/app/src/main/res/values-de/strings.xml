@@ -384,6 +384,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">Verbindung über den Proxy %1$s aus der Umgebungsvariablen %2$s.</string>
     <string name="core_content_search">Inhaltssuche</string>
     <string name="core_contents_differ">Inhalt weicht ab</string>
+    <string name="core_context">Kontext</string>
     <string name="core_context_too_long">Kontext zu lang</string>
     <string name="core_conversation">Unterhaltung</string>
     <string name="core_conversation_history">Unterhaltungsverlauf</string>

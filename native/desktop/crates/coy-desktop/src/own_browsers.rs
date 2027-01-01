@@ -2,7 +2,7 @@
 //! for the conversation that they look at, or refuses it. All windows see the same, so it is held once.
 //!
 //! What stands over the message field: the tab that is offered, as a card, and a line for each that is shared, with the button that ends it. In the
-//! settings, on the page General: the switch for each browser and the way to the add-on.
+//! settings, on the page Browser: the switch for each browser and the way to the add-on.
 
 use std::sync::Arc;
 
@@ -344,10 +344,15 @@ pub fn shared_tabs(thread: &str, app: &AppTheme, cx: &App) -> Vec<AnyElement> {
     Agents::of_own_browsers(thread, cx).enumerate().filter_map(line).collect()
 }
 
-/// The group of the page General. Nothing, from a core that knows no such browsers.
+/// Whether the core knows such browsers.
+pub fn are_known(cx: &App) -> bool {
+    now(cx).and_then(|(_, now)| now.links.as_ref()).is_some_and(|links| !links.browsers.is_empty())
+}
+
+/// The group of the page Browser. Nothing, from a core that knows no such browsers.
 pub fn settings(app: &AppTheme, cx: &App) -> Option<AnyElement> {
     let (browsers, now) = now(cx)?;
-    let known = &now.links.as_ref()?.browsers;
+    let known = Some(&now.links.as_ref()?.browsers).filter(|browsers| !browsers.is_empty())?;
     let rows = known.iter().enumerate().map(|(at, status)| row(browsers, status, at + 1 == known.len(), app, cx)).collect();
     let heading = v_flex().w_full().gap(px(4.)).child(widgets::heading(t(cx, TITLE), app)).child(widgets::muted(t(cx, ABOUT), app));
     let error = now.error.clone().map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), app));

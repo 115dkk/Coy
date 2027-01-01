@@ -566,6 +566,7 @@
   "Delete their copies of changed files too": "Excluir também as cópias dos arquivos alterados nessas sessões",
   "Describe how to use this skill.": "Descreva como usar esta skill.",
   "Development experience": "Experiência em desenvolvimento",
+  "Dictation": "Ditado",
   "Dictate into the message field": "Ditar no campo de mensagem",
   "Dictating into “{{title}}”": "Ditando em “{{title}}”",
   "Dictation could not be started. Try again.": "Não foi possível iniciar o ditado. Tente novamente.",

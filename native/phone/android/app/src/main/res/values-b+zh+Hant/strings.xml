@@ -380,6 +380,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">透過環境變數 %2$s 指定的 Proxy %1$s 連線。</string>
     <string name="core_content_search">內容搜尋</string>
     <string name="core_contents_differ">內容不一致</string>
+    <string name="core_context">上下文</string>
     <string name="core_context_too_long">內容過長</string>
     <string name="core_conversation">對話</string>
     <string name="core_conversation_history">對話紀錄</string>

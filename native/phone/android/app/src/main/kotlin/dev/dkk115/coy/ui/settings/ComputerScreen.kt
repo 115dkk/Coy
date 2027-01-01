@@ -105,7 +105,7 @@ fun ComputerScreen(facts: ComputerFacts, name: TextFieldState, actions: Computer
         facts.updating?.let { ComputerUpdateGroup(it, actions.update) }
         Lines(
             {
-                val some = listOf(R.string.auto_mode, R.string.command_permissions, R.string.agents).map { text(it) } + "MCP"
+                val some = listOf(R.string.auto_mode, R.string.commands, R.string.agents).map { text(it) } + "MCP"
                 Line(text(R.string.computer_settings), under = LocalResources.current.listed(some), icon = Icons.Sliders, onClick = actions.settings)
             },
             { Line(text(R.string.files_title), under = text(R.string.files_of_computer), icon = Icons.File, onClick = actions.files) },

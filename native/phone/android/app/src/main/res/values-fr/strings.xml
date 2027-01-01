@@ -388,6 +388,7 @@
     <string name="core_connects_through_proxy_which_the_environment_variable_variable_names">Connexion via %1$s, indiqué par la variable d’environnement %2$s.</string>
     <string name="core_content_search">Recherche de contenu</string>
     <string name="core_contents_differ">Contenu différent</string>
+    <string name="core_context">Contexte</string>
     <string name="core_context_too_long">contexte trop long</string>
     <string name="core_conversation">Conversation</string>
     <string name="core_conversation_history">Historique des conversations</string>

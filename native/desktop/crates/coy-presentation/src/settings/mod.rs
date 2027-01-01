@@ -6,6 +6,7 @@ pub mod cache;
 pub mod commands;
 pub mod connectors;
 pub mod context;
+mod context_page;
 pub mod extensions;
 pub mod failure;
 pub mod files;
@@ -114,18 +115,20 @@ fn version(value: &Value) -> String {
 fn part(id: &str) -> (&str, &str) {
     id.split_once('/').unwrap_or((id, ""))
 }
-const CATEGORIES: [(&str, &str); 12] = [
+/// The pages in the order of the desktop's, without those whose settings the core does not know (docs/adr/0065).
+pub const CATEGORIES: [(&str, &str); 13] = [
     ("general", words::GENERAL),
-    ("auto", words::AUTO_MODE),
-    ("commands", words::COMMAND_PERMISSIONS),
-    ("ultracode", words::ULTRACODE),
+    ("notifications", words::NOTIFICATIONS),
+    ("context", words::CONTEXT),
     ("instructions", words::INSTRUCTIONS),
     ("memory", words::MEMORY),
     ("agents", words::AGENTS),
+    ("ultracode", words::ULTRACODE),
+    ("auto", words::AUTO_MODE),
+    ("commands", words::COMMANDS),
     ("mcp", words::MCP),
     ("skills", words::SKILLS),
     ("plugins", words::PLUGINS),
-    ("notifications", words::NOTIFICATIONS),
     ("storage", words::STORAGE),
 ];
 
@@ -137,6 +140,7 @@ pub async fn page(client: Client<'_>, id: &str) -> Result<SettingsPage, Refused>
     let title = CATEGORIES.iter().find(|(key, _)| *key == category).ok_or(Refused::Gone)?.1;
     match category {
         "general" if subject.is_empty() => general::read(client, None).await,
+        "context" if subject.is_empty() => context_page::read(client).await,
         "auto" | "commands" | "ultracode" | "notifications" => sections::read(client, id, title).await,
         "storage" => storage::read(client, id, subject).await,
         "instructions" => instructions::read(client, id, subject).await,
@@ -151,6 +155,7 @@ pub async fn change(client: Client<'_>, id: &str, setting: &str, change: Setting
     let (category, subject) = part(id);
     let removed = match category {
         "general" if subject.is_empty() => return general::write(client, setting, change).await,
+        "context" if subject.is_empty() => return context_page::write(client, setting, change).await,
         "auto" | "commands" | "ultracode" | "notifications" => sections::write(client, category, subject, setting, change, seen).await?,
         "storage" => return storage::write(client, id, subject, setting, change).await,
         "memory" => return memory::write(client, subject, setting, change).await,

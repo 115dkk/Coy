@@ -29,7 +29,7 @@ pub struct SettingsPage {
     pub title: Say,
     pub groups: Vec<SettingsGroup>,
     pub draft: bool,
-    /// The general page reads this after a write too. A followed conversation can take the answer without a second call.
+    /// The page of the context reads this after a write too. A followed conversation can take the answer without a second call.
     #[serde(skip)]
     pub prompt_cache: Option<mixdog_app_protocol::v2::cache::PromptCacheSettings>,
 }

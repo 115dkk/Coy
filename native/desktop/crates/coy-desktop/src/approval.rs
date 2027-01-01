@@ -154,7 +154,7 @@ fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
     Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
 }
 
-/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page General.
+/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page Storage.
 fn deletion_question(days: i64) -> String {
     words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", &days.to_string())
 }
