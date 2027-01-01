@@ -59,7 +59,6 @@ Bản cập nhật này giúp ghi nhớ tốt hơn nội dung đã trao đổi k
 - Tin nhắn từ phiên khác hoặc bot nay hiển thị tên nơi gửi dưới dạng thẻ phía trên tin nhắn; nhấn vào đó để mở cuộc trò chuyện tương ứng.
 - Ảnh và video do agent khởi chạy cùng lúc nay chỉ báo cáo một lần khi tất cả hoàn tất để tiết kiệm token; từng kết quả vẫn hiện ngay khi sẵn sàng.
 - Thay đổi cơ chế nén cuộc trò chuyện để ghi nhớ nhiều nội dung trước đó hơn trong các cuộc trò chuyện dài. Chọn một mô hình nhẹ hơn làm Maintainer sẽ giúp giảm chi phí nén.
-- Rút gọn chỉ dẫn mặc định và mô tả công cụ để tiết kiệm token trong mỗi cuộc trò chuyện.
 - Thay đổi Trực quan hóa trên điện thoại sao cho chạm một lần để chọn tùy chọn và chạm lại để bỏ chọn.
 - Trang onboarding nay hiển thị ChatGPT, Claude, Antigravity và Grok ở trên cùng và thu gọn phần còn lại. Ngay khi kết nối một tùy chọn, bạn có thể chọn mô hình để trò chuyện ngay tại đó.
 - Dọn dẹp worktree tự động nay cũng xử lý các worktree có thay đổi chưa commit hoặc commit chưa hợp nhất: lưu lại trước khi dọn và khôi phục nguyên trạng khi bạn mở lại cuộc trò chuyện.
@@ -82,6 +81,7 @@ Bản cập nhật này giúp ghi nhớ tốt hơn nội dung đã trao đổi k
 - Sửa lỗi chạm nhầm trên điện thoại, máy tính bảng và máy tính màn hình cảm ứng kích hoạt các nút đang ẩn hoặc hủy một tác vụ Studio đang chạy.
 - Sửa lỗi một số gói bị thiếu trong Thống kê và một số công việc bị tính hai lần.
 - Sửa lỗi bộ chọn mô hình không hiển thị hoặc không chọn được mô hình trong Tách phiên, và bị kéo giãn khắp cửa sổ khi chọn mô hình cho agent.
+- Sửa lỗi “Tóm tắt rồi tách nhánh” trên cuộc trò chuyện dài bị thất bại sau khoảng một phút.
 - Sửa lỗi ảnh bị Dreamina từ chối vẫn ở trạng thái đang chạy và chặn các yêu cầu sau; nay chúng báo lỗi kèm lý do từ Dreamina và tạm dừng ngắn các yêu cầu mới.
 - Sửa lỗi cập nhật thất bại do phiên bản cũ vẫn đang đóng, bao gồm trên Linux sau khi đổi đồng hồ hệ thống và trên các máy chủ từ xa đang bận.
 - Sửa lỗi các thông báo phía trên ô nhập trên điện thoại, như giới hạn sử dụng, bị nổi cách một khoảng thay vì nằm sát ngay trên ô nhập.
@@ -95,7 +95,6 @@ Bản cập nhật này giúp ghi nhớ tốt hơn nội dung đã trao đổi k
 - Sửa lỗi các chương trình do Mixdog mở tự đóng sau vài phút trên Windows, hoặc đóng theo khi Mixdog thoát hay cập nhật trên Windows và Linux (#726).
 - Sửa lỗi các chương trình do lệnh đã kết thúc khởi chạy bị đóng và máy chủ agent để lại bị dừng ở lần xuất tiếp theo khi Mixdog thoát hoặc cập nhật; các lệnh đang chạy vẫn được kết thúc như trước.
 - Sửa lỗi cửa sổ máy tính hoặc điện thoại liên tục bị ngắt kết nối khi có nhiều thẻ phê duyệt đang chờ.
-- Sửa lỗi kết quả nén cuộc trò chuyện bị mất nếu việc lưu gặp sự cố thoáng qua vào cùng thời điểm.
 - Sửa lỗi `mixdog exec` đôi khi để lại các thư mục tạm.
 - Sửa lỗi gõ chữ, cuộn và mở cuộc trò chuyện trong ứng dụng máy tính chậm dần từng chút một sau thời gian dài sử dụng hoặc sau khi xem nhiều ảnh Studio.
 - Sửa lỗi cửa sổ ứng dụng máy tính đột ngột bị trắng và tự tải lại sau khi chuyển qua lại nhiều lần giữa các cuộc trò chuyện có mở trang Trực quan hóa.
