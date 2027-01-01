@@ -144,14 +144,16 @@ impl PromptCache {
         self
     }
 
-    /// Who decides about refreshes: this setting, unless `agent` has only the switch of upstream's rule on.
+    /// Who decides about refreshes: this setting, unless `agent` has only the switch of upstream's rule on. Whoever switches this
+    /// setting off has decided later, so that the older switch does not count either.
     pub fn rule(agent: &Doc) -> Rule {
-        let learned = agent.get("promptCacheWarming") == Some(&Value::Bool(true));
-        match (Self::stored(agent), Self::of(agent)) {
-            (None, _) if learned => Rule::Learned,
-            (_, settings) if settings.keep => Rule::Share(settings),
-            _ if learned => Rule::Learned,
-            _ => Rule::Off,
+        let settings = Self::of(agent);
+        if Self::stored(agent).is_none() && agent.get("promptCacheWarming") == Some(&Value::Bool(true)) {
+            Rule::Learned
+        } else if settings.keep {
+            Rule::Share(settings)
+        } else {
+            Rule::Off
         }
     }
 
@@ -216,7 +218,7 @@ impl PromptCache {
         });
         view["beforeApplies"] = json!(settings.before == applied.before);
         // Only the refresh has a choice of its own for when it stops ([`super::choose::last_choice`]).
-        view["whenStoppedApplies"] = json!(applied.before == Before::Refresh && settings.when_stopped == applied.when_stopped);
+        view["whenStoppedApplies"] = json!(settings.keep && applied.before == Before::Refresh && settings.when_stopped == applied.when_stopped);
         view["whenGoneApplies"] = json!(match settings.when_gone {
             WhenGone::Summarise => auto,
             WhenGone::HeadEdits | WhenGone::Leave => true,
@@ -251,7 +253,7 @@ mod tests {
         assert_eq!(PromptCache::rule(&learned), Rule::Learned, "only upstream's switch is on");
         let both = |keep: bool| agent(json!({ "promptCacheWarming": true, "promptCache": { "keep": keep } }));
         assert!(matches!(PromptCache::rule(&both(true)), Rule::Share(_)));
-        assert_eq!(PromptCache::rule(&both(false)), Rule::Learned);
+        assert_eq!(PromptCache::rule(&both(false)), Rule::Off, "the older switch does not keep it on");
         assert_eq!(PromptCache::rule(&agent(json!({ "promptCache": { "keep": false } }))), Rule::Off);
     }
 

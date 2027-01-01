@@ -18,6 +18,7 @@ use super::chain::{TimerHandle, WarmDeps, WarmRequest, WarmTarget, WarmTimers};
 use super::plan::{Prices, TTL_1H_MS, warming_enabled};
 use super::stores::{Log, Now};
 use super::stream::{WarmFailure, WarmUsage};
+use crate::cache_keep::settings::{PromptCache, Rule};
 use crate::catalog::UsageArgs;
 use crate::registry::accounting::{Facts, RecordArgs, UsagePricing, UsageSink, make_usage_record, random_uuid};
 
@@ -152,7 +153,9 @@ impl WarmDeps for ProcessWarmDeps {
     }
 
     fn read_config_enabled(&self) -> bool {
-        warming_enabled(Some(&self.config.load()))
+        let config = self.config.load();
+        // The switch of `cache_keep::settings` is the later decision: off is off.
+        warming_enabled(Some(&config)) && config.as_object().is_none_or(|agent| PromptCache::rule(agent) != Rule::Off)
     }
 
     fn turn_in_flight(&self, session_id: &str) -> bool {
