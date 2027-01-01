@@ -405,7 +405,8 @@ impl ShellGroup {
     fn rows(&self, held: &Held, app: &AppTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let own = self.entering || held.choice(&self.found) == Choice::Own;
         let ready = self.core.is_some() && !self.busy;
-        let select = Select::new(&self.list).id("command-shell").accessibility_label(t(cx, SHELL)).menu_width(px(440.)).variable_item_height(true).disabled(!ready);
+        let select =
+            Select::new(&self.list).id("command-shell").accessibility_label(t(cx, SHELL)).menu_width(px(440.)).variable_item_height(true).disabled(!ready);
         let select = div().w(px(240.)).max_w_full().child(select);
         let used = held.in_use(&self.found);
         // The list names it, unless Coy has chosen.

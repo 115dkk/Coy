@@ -233,13 +233,7 @@ impl Render for CacheGroup {
         let keep = widgets::wrapping_setting(t(cx, settings_words::MANAGE_THE_CACHE_BEFORE_IT_ENDS), None, keep, false, &app);
         let asks = asks_when_stopped(&held);
         let when = leads(&cx.global::<I18n>().0, &held, self.share);
-        let when = widgets::wrapping_setting(
-            t(cx, settings_words::WHEN_TO_ACT),
-            SharedString::from(when),
-            self.slider(connected && on, &app, cx),
-            false,
-            &app,
-        );
+        let when = widgets::wrapping_setting(t(cx, settings_words::WHEN_TO_ACT), SharedString::from(when), self.slider(connected && on, &app, cx), false, &app);
         let how = self.choices(&BEFORE, held.before, connected && on, &app, cx);
         // While nothing is done, nothing is done instead of it either.
         let help = if held.before_applies || !on { BEFORE.does(held.before) } else { BEFORE_IDLE };
