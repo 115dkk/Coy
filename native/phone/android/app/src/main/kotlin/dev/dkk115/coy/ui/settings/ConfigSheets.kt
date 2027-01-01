@@ -71,7 +71,6 @@ import dev.dkk115.coy.ui.parts.Look
 import dev.dkk115.coy.ui.parts.Option
 import dev.dkk115.coy.ui.parts.Sheet
 import dev.dkk115.coy.ui.parts.WorkingMark
-import dev.dkk115.coy.ui.parts.about
 import dev.dkk115.coy.ui.parts.breaking
 import dev.dkk115.coy.ui.parts.withText
 import dev.dkk115.coy.ui.theme.Coy
@@ -239,7 +238,7 @@ internal fun ModelDetail(title: String, under: Say?, kind: SettingKind.AModel, m
                 }
                 items(group.models, key = { "model/${group.provider}/${it.id}" }) { one ->
                     val holds = chosen?.provider == group.provider && chosen.model == one.id
-                    Option(one.name, one.about(chosen?.effort?.takeIf { holds }), holds, Rounded, InList) {
+                    Option(one.name, one.mark, holds, Rounded, InList, chosen?.effort?.takeIf { holds }?.let(::effortName)) {
                         if (one.efforts.isEmpty()) onPick(ModelChoice(group.provider, one.id)) else next = group.provider to one.id
                     }
                 }
