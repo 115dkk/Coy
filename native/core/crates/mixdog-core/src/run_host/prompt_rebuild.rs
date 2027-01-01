@@ -9,21 +9,26 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use mixdog_agent::compact::blob_reads::turn_cancel;
 use mixdog_core_api::domain::tool::ToolIo;
+use mixdog_core_config::config::harness::COMMON_PROJECT_ID;
 use mixdog_core_config::config::ultracode;
 use mixdog_core_config::config::ultracode::Ultracode;
+use mixdog_core_config::workflow::WorkflowPaths;
 use mixdog_core_prompt::prompt::compose::ProfileSkip;
 use mixdog_core_prompt::prompt::notice::OwnedSections;
+use mixdog_core_prompt::prompt::notice::held_files;
 use mixdog_core_prompt::prompt::real_sources::RealSources;
 use mixdog_core_prompt::prompt::real_sources::SourceWants;
 use mixdog_core_session::session::UserCwd;
 use mixdog_core_session::session::thread_switches::WorkflowTarget;
 use mixdog_mcp::skill_catalog::SkillCatalog;
 use mixdog_mcp::skills::Skill;
+use mixdog_mcp::skills::SkillSource;
 use mixdog_mcp::skills::build_manifest;
 use mixdog_services::memory::core::context::CoreMemoryContext;
 use mixdog_store::agent_mode::session_mode_of;
 use mixdog_store::agent_mode::ultracode_on;
 use mixdog_store::schema::record::Header;
+use mixdog_tools::policy::SessionSurface;
 use mixdog_tools::policy::surface::ULTRACODE_TOOL;
 use serde_json::Value;
 
@@ -69,6 +74,9 @@ pub struct RebuildRequest {
     pub unlisted: Vec<String>,
     /// The files already read when the surface took its plugins.
     pub layers: Option<Arc<PromptLayers>>,
+    /// The thread has sent nothing yet: [`PromptRebuild::sections`] follow every rule its prompt is composed from
+    /// (`OwnedSections::base_revision`), not only what a conversation is told of.
+    pub empty: bool,
 }
 
 /// Composes a thread's prompt from the settings as they stand.
@@ -92,7 +100,7 @@ pub trait PromptRebuild: Send + Sync + 'static {
 /// without those of the plugins `unlisted`.
 #[async_trait]
 pub trait PromptSkills: Send + Sync + 'static {
-    async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String>;
+    async fn manifest(&self, cwd: &str, unlisted: &[String], owner: Option<&SessionSurface>) -> Result<String, String>;
 
     /// A standing instruction, not a tool call: no arguments or tool dependencies.
     async fn layer(&self, _key: &str, _session: &str) -> Option<String> {
@@ -112,11 +120,46 @@ impl PromptSkills for CatalogPromptSkills {
         Some(resource.instruction(session))
     }
 
-    async fn manifest(&self, cwd: &str, unlisted: &[String]) -> Result<String, String> {
+    async fn manifest(&self, cwd: &str, unlisted: &[String], owner: Option<&SessionSurface>) -> Result<String, String> {
         let visible = self.0.model_skills(Path::new(cwd), unlisted).await.map_err(|error| error.to_string())?;
-        let listed: Vec<&Skill> = visible.iter().map(Arc::as_ref).collect();
+        let listed: Vec<&Skill> = visible.iter().map(Arc::as_ref).filter(|skill| owner.is_none_or(|owner| !denied_every_tool(skill, owner))).collect();
         Ok(build_manifest(&listed))
     }
+}
+
+/// The session's tool policy as `request` has it. The header's denials and allowlist are those of the prompt being
+/// replaced, and an empty thread is composed without the old workflow overlay.
+///
+/// A read-only session's refusal of tools outside its list and catalog is left out: a thread that has only just begun has
+/// neither yet, and a skill is left out only for a tool known to be denied.
+fn surface_now(request: &RebuildRequest) -> SessionSurface {
+    let mut header = request.header.clone();
+    header.insert("disallowedTools".to_owned(), serde_json::json!(request.denied));
+    match &request.allow {
+        Some(allow) => {
+            header.insert("schemaAllowedTools".to_owned(), serde_json::json!(allow));
+        }
+        None => {
+            header.shift_remove("schemaAllowedTools");
+        }
+    }
+    header.shift_remove("harnessDisabledTools");
+    if request.empty {
+        header.shift_remove("workflowOverlay");
+    }
+    let mut surface = SessionSurface::from_header(&header, Vec::new());
+    surface.readonly = false;
+    surface
+}
+
+/// A shipped skill that declares only tools, every one of them refused to `session`. A user's own skill is always listed.
+fn denied_every_tool(skill: &Skill, session: &SessionSurface) -> bool {
+    let dependencies = &skill.tool_dependencies.tool_dependencies;
+    let refused = |dependency: &Value| {
+        dependency.get("type").and_then(Value::as_str) == Some("tool")
+            && dependency.get("value").and_then(Value::as_str).is_some_and(|name| session.refusal(name, None).is_some())
+    };
+    skill.source == SkillSource::Builtin && !dependencies.is_empty() && dependencies.iter().all(refused)
 }
 
 /// [`PromptRebuild`] over the prompt composition with the startup probes (`prewarm::compose`): read on
@@ -225,7 +268,8 @@ async fn session_core_memory_of(
 }
 
 impl ComposedPrompt {
-    async fn prepare_owned(&self, request: RebuildRequest) -> Result<(Arc<Owned>, Option<String>), String> {
+    /// The composition's inputs, and the workflow's name and file as a notice names them.
+    async fn prepare_owned(&self, request: RebuildRequest) -> Result<(Arc<Owned>, Option<String>, String), String> {
         let header = &request.header;
         let text = |key: &str| header.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let identity = header.get("promptIdentity").cloned().unwrap_or(Value::Null);
@@ -254,7 +298,8 @@ impl ComposedPrompt {
                 Ok(cwd.clone())
             }
         };
-        let skill_manifest_fut = async { if no_tools { Ok(String::new()) } else { self.skills.manifest(&cwd, &request.unlisted).await } };
+        let owner_surface = surface_now(&request);
+        let skill_manifest_fut = async { if no_tools { Ok(String::new()) } else { self.skills.manifest(&cwd, &request.unlisted, Some(&owner_surface)).await } };
         let (core_memory, prompt_cwd, skill_manifest) = tokio::join!(core_memory_fut, prompt_cwd_fut, skill_manifest_fut);
         let prompt_cwd = prompt_cwd?;
         let skill_manifest = skill_manifest?;
@@ -267,14 +312,18 @@ impl ComposedPrompt {
             if source.is_empty() {
                 None
             } else {
-                mixdog_services::memory::project::resolve_project_scope(self.io.durability, Some(source), None).await.ok().flatten()
+                // A folder of no project is told so: the composition would walk its parents for the marker again.
+                let found = mixdog_services::memory::project::resolve_project_scope(self.io.durability, Some(source), None).await;
+                found.ok().map(|project| project.unwrap_or_else(|| COMMON_PROJECT_ID.to_owned()))
             }
         };
         let mut omit = request.denied.clone();
         omit.push(unused_model_edit_tool_name(&request.model).to_owned());
         // `summary?.name || summary?.id || null`: the workflow the notice names.
-        let workflow_name =
-            ["name", "id"].iter().find_map(|key| request.target.summary.get(*key).and_then(Value::as_str).filter(|name| !name.is_empty())).map(str::to_owned);
+        let summary = &request.target.summary;
+        let name = ["name", "id"].iter().find_map(|key| summary.get(*key).and_then(Value::as_str).filter(|name| !name.is_empty())).map(str::to_owned);
+        let paths = WorkflowPaths { root: self.facts.plugin_root.clone(), data: self.facts.data_dir.clone() };
+        let file = paths.file_of(summary).to_string_lossy().into_owned();
         let isolated_worktree_root =
             header.get("isolatedWorktreeRoot").and_then(Value::as_str).map(str::trim).filter(|root| !root.is_empty()).map(str::to_owned);
         // Beside the tool, never without it: a tool the user switched off for Leads takes the texts about it along.
@@ -310,7 +359,7 @@ impl ComposedPrompt {
             config,
             request,
         });
-        Ok((owned, workflow_name))
+        Ok((owned, name, file))
     }
 
     /// The startup observations a composition for `request` reads and records: a preview's is a private copy, so it
@@ -342,7 +391,8 @@ impl PromptRebuild for ComposedPrompt {
         }
         let earlier = request.layers.as_ref().and_then(|layers| layers.snapshot.clone());
         let observed = self.observations(&request);
-        let (owned, workflow_name) = self.prepare_owned(request).await?;
+        let held = held_files(&request.header);
+        let (owned, workflow_name, workflow_file) = self.prepare_owned(request).await?;
         let reads = {
             let owned = owned.clone();
             Arc::new(move |paths: PromptPaths<'_>| read_session_prompt_files(&owned.input(), &paths))
@@ -357,27 +407,29 @@ impl PromptRebuild for ComposedPrompt {
             prompt.profile_revision = profile_revision;
             prompt
         });
-        let job: ComposeJob<SessionPrompt> = ComposeJob { wants, reads, assemble };
+        let job: ComposeJob<SessionPrompt> = ComposeJob { wants, reads, assemble, held };
         let mut composed = compose_with_reads(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job, earlier).await?;
         composed.sections.workflow_name = workflow_name;
+        composed.sections.workflow_file = workflow_file;
         Ok(composed)
     }
 
     async fn sections(&self, request: &RebuildRequest) -> Result<Option<OwnedSections>, String> {
         let earlier = request.layers.as_ref().and_then(|layers| layers.snapshot.clone());
         let observed = self.observations(request);
-        let mut request = request.clone();
-        request.layers = None; // Sections do not include BP1.
-        let (owned, workflow_name) = self.prepare_owned(request).await?;
+        let base = request.empty;
+        let (owned, workflow_name, workflow_file) = self.prepare_owned(request.clone()).await?;
         let reads = {
             let owned = owned.clone();
-            Arc::new(move |paths: PromptPaths<'_>| read_session_prompt_sections_files(&owned.input(), &paths))
+            Arc::new(move |paths: PromptPaths<'_>| read_session_prompt_sections_files(&owned.input(), &paths, base))
         };
-        let wants = session_prompt_sections_wants(&owned.input());
-        let assemble = Arc::new(move |paths: PromptPaths<'_>, sources: &RealSources<'_>| compose_session_prompt_sections(&owned.input(), &paths, sources));
-        let job: ComposeJob<OwnedSections> = ComposeJob { wants, reads, assemble };
+        let wants = session_prompt_sections_wants(&owned.input(), base);
+        let assemble =
+            Arc::new(move |paths: PromptPaths<'_>, sources: &RealSources<'_>| compose_session_prompt_sections(&owned.input(), &paths, sources, base));
+        let job: ComposeJob<OwnedSections> = ComposeJob { wants, reads, assemble, held: held_files(&request.header) };
         let mut sections = compose_with_reads(&self.io, &self.probes, &observed, self.facts.clone(), &turn_cancel(), job, earlier).await?;
         sections.workflow_name = workflow_name;
+        sections.workflow_file = workflow_file;
         Ok(Some(sections))
     }
 }
@@ -389,6 +441,10 @@ pub(crate) mod tests {
     use mixdog_mcp::skills::SkillSource;
 
     use super::*;
+    use mixdog_app_protocol::v2::thread::SessionToolMode;
+    use mixdog_app_protocol::v2::thread::ThreadSessionOptions;
+    use mixdog_app_protocol::v2::thread::ToolProfile;
+    use mixdog_core_session::session::session_options::write_header;
 
     /// A real Claude-format plugin, read through the same catalog as the Skill tool.
     #[allow(clippy::disallowed_methods, reason = "the test creates its plugin on the test thread")]
@@ -469,7 +525,7 @@ pub(crate) mod tests {
         lead.header.shift_remove("owner");
         write("prompt-layers/some.md", "Edited.");
         let first = composer.rebuild(lead.clone()).await.unwrap();
-        assert!(!first.blocks.core.unwrap().contains("Lead marker."));
+        assert!(!first.blocks.base.as_deref().unwrap().contains("Lead marker."));
         assert!(!first.blocks.base.unwrap().contains("General marker."));
         assert!(!first.sections.meta.contains("# Output Style:"));
         assert_eq!(composer.sections(&lead).await.unwrap().unwrap().meta, first.sections.meta);
@@ -481,7 +537,7 @@ pub(crate) mod tests {
             input.model = "gpt-5".into();
         }
         let second = composer.rebuild(lead.clone()).await.unwrap();
-        assert!(second.blocks.core.unwrap().contains("Lead marker."));
+        assert!(second.blocks.base.as_deref().unwrap().contains("Lead marker."));
         assert!(second.blocks.base.unwrap().contains("General marker."));
         assert!(composer.rebuild(worker).await.unwrap().blocks.core.unwrap().contains("Agent marker."));
         let mut header = Header::new();
@@ -495,7 +551,7 @@ pub(crate) mod tests {
     pub(crate) struct NoSkills;
     #[async_trait]
     impl PromptSkills for NoSkills {
-        async fn manifest(&self, _: &str, _: &[String]) -> Result<String, String> {
+        async fn manifest(&self, _: &str, _: &[String], _: Option<&SessionSurface>) -> Result<String, String> {
             Ok(String::new())
         }
     }
@@ -576,6 +632,7 @@ pub(crate) mod tests {
             preview: false,
             unlisted: Vec::new(),
             layers: None,
+            empty: false,
         }
     }
 
@@ -649,6 +706,72 @@ pub(crate) mod tests {
             assert!(!prompt.blocks.core.unwrap_or_default().contains("# Ultracode"), "{who}");
             assert_eq!(prompt.sections.ultracode, "", "{who}");
         }
+    }
+
+    struct NoSettings;
+    impl mixdog_mcp::skill_catalog::SkillSettingsSource for NoSettings {
+        fn current(&self) -> mixdog_mcp::skill_catalog::SkillSettings {
+            mixdog_mcp::skill_catalog::SkillSettings::default()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[allow(clippy::disallowed_methods, reason = "the test writes its skills on the test thread")]
+    async fn no_owner_is_offered_a_shipped_skill_whose_every_tool_it_is_denied_now() {
+        let data = tempfile::tempdir().unwrap();
+        let roots: Vec<_> = [("builtin", SkillSource::Builtin), ("own", SkillSource::Global)]
+            .into_iter()
+            .map(|(folder, source)| mixdog_mcp::skills::SkillRoot { dir: data.path().join(folder), source, plugin: None })
+            .collect();
+        for (folder, name, tools) in [
+            ("builtin", "settings", &["setup"][..]),
+            ("builtin", "browsing", &["read", "handoff_user"]),
+            ("builtin", "gated", &["office"]),
+            ("builtin", "plain", &[]),
+            ("own", "mine", &["setup"]),
+        ] {
+            let dir = data.path().join(folder).join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let tools: String = tools.iter().map(|tool| format!("    - type: tool\n      value: {tool}\n")).collect();
+            std::fs::write(dir.join("SKILL.md"), format!("---\nname: {name}\ndescription: Does it.\ndependencies:\n  tools:\n{tools}---\n\nBody.\n")).unwrap();
+        }
+        let catalog = SkillCatalog::new(
+            data.path().to_path_buf(),
+            mixdog_rt::testing::tokens().maintenance_io,
+            Arc::new(move |_lane| roots.clone()),
+            Arc::new(NoSettings),
+            &mixdog_mcp::skills_watch::SkillsWatch::new(),
+        );
+        let mut composer = composer(data.path());
+        composer.skills = Arc::new(CatalogPromptSkills(catalog));
+        let listed = async |header: Header, denied: &[&str], allow: Option<Vec<String>>| {
+            let mut request = request(header, allow);
+            request.denied = denied.iter().map(|name| (*name).to_owned()).collect();
+            let prompt = composer.rebuild(request).await.unwrap();
+            let sent = format!("{:?}", prompt.blocks);
+            ["browsing", "gated", "mine", "plain", "settings"].into_iter().filter(|name| sent.contains(&format!("- {name}: "))).collect::<Vec<_>>()
+        };
+        let worker = worker_header(data.path(), Value::Null);
+        assert_eq!(listed(worker.clone(), &["office"], None).await, ["browsing", "mine", "plain"]);
+        // Office was denied when the header was written and is allowed again.
+        let was_denied = serde_json::json!({ "disallowedTools": ["office"], "harnessDisabledTools": ["office"] });
+        assert_eq!(listed(worker_header(data.path(), was_denied), &[], None).await, ["browsing", "gated", "mine", "plain"]);
+        let mut lead = worker;
+        lead.shift_remove("owner");
+        assert_eq!(listed(lead.clone(), &[], None).await, ["browsing", "gated", "mine", "plain", "settings"]);
+        assert_eq!(listed(lead.clone(), &["office"], None).await, ["browsing", "mine", "plain", "settings"]);
+        // A thread that has only just begun has no tool list or catalog yet.
+        let begun = |options: ThreadSessionOptions| {
+            let mut header = lead.clone();
+            write_header(&options, &mut header);
+            let allow = header.get("schemaAllowedTools").map(|names| serde_json::from_value(names.clone()).unwrap());
+            (header, allow)
+        };
+        let (header, allow) = begun(ThreadSessionOptions { tool_mode: Some(SessionToolMode::Readonly), ..Default::default() });
+        assert_eq!(listed(header, &[], allow).await, ["browsing", "gated", "mine", "plain", "settings"]);
+        // The headless allowlist holds office and not setup.
+        let (header, allow) = begun(ThreadSessionOptions { tool_profile: Some(ToolProfile::Headless), ..Default::default() });
+        assert_eq!(listed(header, &[], allow).await, ["browsing", "gated", "mine", "plain"]);
     }
 
     /// A delegated worker's prompt carries the project's Core Memory as the Lead's does; a tool-free role still carries none.

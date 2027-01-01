@@ -272,7 +272,7 @@
     "--mx-text-faint": {"css":"#aba2bf","kind":"color","value":[0.670588,0.635294,0.74902,1]},
     "--mx-text-muted": {"css":"#aba2bf","kind":"color","value":[0.670588,0.635294,0.74902,1]},
     "--mx-text-soft": {"css":"color-mix(in srgb, #e6e0f2 85%, transparent)","kind":"color","value":[0.901961,0.878431,0.94902,0.85]},
-    "--mx-text-time": {"css":"color-mix(in srgb, #aba2bf 70%, #b69cff)","kind":"color","value":[0.683529,0.628235,0.824314,1]},
+    "--mx-text-time": {"css":"color-mix(in srgb, #aba2bf 78%, #15121f)","kind":"color","value":[0.541176,0.511059,0.61098,1]},
     "--mx-toast-z-index": {"css":"1000","kind":"number","value":1000},
     "--mx-tone-dark-danger": {"css":"#ff6e69","kind":"color","value":[1,0.431373,0.411765,1]},
     "--mx-tone-dark-danger-bg": {"css":"#4a1618","kind":"color","value":[0.290196,0.086275,0.094118,1]},

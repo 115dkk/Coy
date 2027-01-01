@@ -1439,7 +1439,7 @@ impl SessionActor {
         // No turn: the divider is shown live with no turn id, as a card outside a turn is.
         let hold = at_rest.then(|| self.hold_rewrite());
         let host = self.deps.compaction.clone();
-        self.on_producer(ProducerMsg::Compacted { turn: TurnId::from(""), compaction, header, ack });
+        self.on_producer(ProducerMsg::Compacted { turn: TurnId::from(""), compaction, header, pass: None, sizes: None, ack });
         if at_rest {
             self.context_compacted();
             super::super::goal_lane::mark_goal_reminder(&*self.deps.goals, &self.id);

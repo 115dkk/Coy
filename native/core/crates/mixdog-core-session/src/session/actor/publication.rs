@@ -1,6 +1,9 @@
 //! What a released change tells clients: the notes it derives and the frames and cell they are published in.
 
 use super::super::transcript::transcript_rows::texts_unshown;
+use mixdog_services::memory::ingest_shape::item_id;
+use mixdog_services::memory::ingest_shape::with_item_id;
+
 use super::*;
 
 impl SessionActor {
@@ -313,8 +316,56 @@ impl SessionActor {
             Effect::Decided(_) => {}
             Effect::Draft(write, ack) => self.draft_push(write, ack),
             Effect::ChainUndo { .. } => {}
+            Effect::RunCompacted(compacted) => {
+                let super::super::outbox::RunCompacted { turn, last, input, before, own_pass, ack } = *compacted;
+                if let Some(run) = self.run.as_mut().filter(|run| run.turn == turn) {
+                    // The turn's end is recorded on the row as the compaction left it, and acknowledges what the input still tells.
+                    if let Some((iid, body)) = last
+                        && let Some(held) = run.last_model.as_mut().filter(|held| held.iid.as_str() == iid.as_str())
+                    {
+                        held.body = Slot::Inline(body);
+                    }
+                    run.notice.carry(super::super::reminders::still_told(run.notice.take(), input.as_ref()));
+                    run.before_compaction.get_or_insert(before);
+                }
+                if own_pass {
+                    self.context_compacted();
+                    let now = self.deps.clock.now_ms();
+                    let output = self.run.as_mut().and_then(|run| run.live_output.reset(now));
+                    self.publish_live(output);
+                }
+                let _ = ack.send(Ok(()));
+            }
+            Effect::Transcribe { row } => self.transcribe(row),
             Effect::SteerCommit(commit) => self.complete_steer_commit(*commit),
         }
+    }
+
+    /// The session's record names the folder its transcript is written in, so a delete finds the file.
+    pub(super) fn record_transcript_cwd(&mut self) {
+        if let Some(cwds) = self.deps.transcripts.as_ref().and_then(|files| files.cwds_to_record(&self.projected.header)) {
+            let key = super::super::transcript_writer::TRANSCRIPT_CWDS;
+            let set = serde_json::Map::from_iter([(key.to_owned(), Value::from(cwds))]);
+            self.accept_header(Some(HeaderChange { set, ..Default::default() }));
+        }
+    }
+
+    /// The stored `row` goes to the transcript; for a message a session with no writer gets one seeded from what the context
+    /// holds before the row. A reply finds the writer of its turn's prompt.
+    fn transcribe(&mut self, row: Value) {
+        let Some(transcripts) = self.deps.transcripts.clone() else { return };
+        if transcripts.append(self.id.as_str(), &self.projected.header, &row) || row["role"] == "assistant" {
+            return;
+        }
+        self.record_transcript_cwd();
+        let header = self.projected.header.clone();
+        let (store, lanes, thread) = (self.deps.store.clone(), self.deps.lanes, self.id.clone());
+        drop(mixdog_rt::spawn("session-transcript-resume", TaskClass::Work, async move {
+            let context = super::super::run::read_context(&store, &lanes, &thread).await.unwrap_or_default();
+            let at = context.iter().position(|(iid, _)| Some(iid.as_str()) == item_id(&row)).unwrap_or(0);
+            let (ids, prior): (Vec<_>, Vec<Value>) = context.into_iter().take(at).unzip();
+            transcripts.resume(thread.as_str(), &header, &prior, &ids, vec![row]);
+        }));
     }
 
     pub(super) fn rebuild_projected(&mut self) {
@@ -516,4 +567,45 @@ impl SessionActor {
             }
         }
     }
+}
+
+/// The lines of the turn of input row `input` that a kill left unwritten. The stored history says what the turn holds:
+/// a compaction of the turn takes its messages out of the context.
+pub(super) async fn resume_crashed_turn(
+    transcripts: &super::super::transcript_writer::TranscriptFiles,
+    store: &std::sync::Arc<dyn super::super::seams::ThreadStore>,
+    lane: mixdog_rt::InteractiveIo,
+    thread: &ThreadId,
+    header: &mixdog_store::schema::record::Header,
+    input: &str,
+    context: &[(mixdog_core_api::ids::ItemId, Value)],
+) {
+    let (history, of) = (store.clone(), thread.clone());
+    let read = mixdog_core_base::support::on_lane_wait(lane, &mixdog_rt::CancellationToken::new(), move |lane| history.history_rows(lane, &of)).await;
+    let Ok(Ok((_, rows))) = read else {
+        tracing::warn!("session {}: the crashed turn's history could not be read, its transcript lines are not written", thread.as_str());
+        return;
+    };
+    let Some(at) = rows.iter().position(|row| row.iid.as_str() == input) else { return };
+    let body = |row: &ItemRecord| match &row.body {
+        Slot::Inline(body) => Some(body.clone()),
+        // Only the context's read loads a body stored apart.
+        Slot::Blob(_) => context.iter().find(|(iid, _)| iid.as_str() == row.iid.as_str()).map(|(_, body)| body.clone()),
+    };
+    let (ids, prior): (Vec<_>, Vec<Value>) =
+        rows[..at].iter().filter_map(|row| Some((mixdog_core_api::ids::ItemId::from(row.iid.as_str().to_owned()), body(row)?))).unzip();
+    let owed = rows[at..]
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let body = body(row)?;
+            let owed = match row.role.as_ref().map(|role| role.as_str()) {
+                Some("user") => index == 0 || mixdog_protocol::message_class::meta_source(&body) == Some("steering"),
+                Some("assistant") => row.model,
+                _ => false,
+            };
+            owed.then(|| with_item_id(body, row.iid.as_str()))
+        })
+        .collect();
+    transcripts.resume(thread.as_str(), header, &prior, &ids, owed);
 }

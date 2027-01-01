@@ -39,7 +39,7 @@ use super::session_tools::SessionMcp;
 use super::session_tools::SkillsListed;
 use super::session_tools::header_scope;
 use super::session_tools::resolve;
-use super::session_tools::session_doc;
+use super::session_tools::session_docs;
 use super::tool_surface::truthy;
 use super::workflow_surface::offers_ultracode;
 
@@ -130,7 +130,7 @@ impl ResumeTools {
         // The tool's stored entry, publisher included: a connected MCP tool carries its server and its own name for the tool,
         // shortened or not (`mcpServerTools`, `mcp/client.mjs:1641-1646` held them for a shortened name only).
         let shell = super::session_shell::kind(header);
-        let docs: Vec<Value> = tools.iter().map(|tool| session_doc(&self.pool, &shell.bind(tool))).collect();
+        let docs = session_docs(&self.pool, &tools, model, shell);
         // `bindAgentOwner` (`finalizeSessionToolList`, `tool-resolution.mjs:72-75`): an agent's
         // session holds the agent text of `worktree` and `task` (`Tool::agent_spec`).
         let docs = if owner_is_agent { bind_agent_docs(docs, &agent_definitions(&self.pool)) } else { docs };

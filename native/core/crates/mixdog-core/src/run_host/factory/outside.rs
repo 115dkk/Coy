@@ -24,7 +24,6 @@ use mixdog_core_session::session::goal_reminder::GoalReminder;
 use mixdog_core_session::session::prompt_notice::CarriedNotice;
 use mixdog_core_session::session::run::Compaction;
 use mixdog_core_session::session::run::SteerInput;
-use mixdog_core_session::session::transcript_writer::TurnTranscript;
 use mixdog_core_session::session::turn_snapshot::TurnSnapshot;
 use mixdog_mcp::skill_select::SkillNames;
 use mixdog_store::schema::record::Header;
@@ -477,7 +476,6 @@ pub struct OutsideTurn {
     pub port: RunPort,
     pub cancel: tokio_util::sync::CancellationToken,
     pub progress: watch::Sender<RunProgress>,
-    pub transcript: Option<TurnTranscript>,
     /// The session's tools, each call run as the loop runs one.
     pub calls: Arc<HandedCalls>,
     /// The conversation the session holds from before this turn.
@@ -549,7 +547,6 @@ pub(super) struct Outside {
     pub(super) injected: bool,
     pub(super) goal_reminder: Option<GoalReminder>,
     pub(super) notice: CarriedNotice,
-    pub(super) transcript: Option<TurnTranscript>,
     pub(super) turn_context: String,
     pub(super) unattended: bool,
     pub(super) generation: u64,
@@ -695,7 +692,6 @@ struct PreparedOutside {
     signal: mixdog_agent::cancel::Cancel,
     goal_reminder: Option<GoalReminder>,
     notice: CarriedNotice,
-    transcript: Option<TurnTranscript>,
     asked: Arc<std::sync::atomic::AtomicBool>,
     handover: Arc<AgentReach>,
     on_tool_result: Option<Arc<ToolResultCallback>>,
@@ -729,6 +725,7 @@ struct PreparedOutside {
     preloaded_ids: std::collections::HashSet<ItemId>,
     turn_input: (ItemId, Value),
     compaction_failed: Arc<std::sync::atomic::AtomicBool>,
+    compacted: Arc<history::SummaryStored>,
     compaction_guard: CompactionGuard,
     initial_history: Option<History>,
     round_header: Header,
@@ -787,6 +784,8 @@ pub(super) async fn drive_outside(outside: Outside) -> OutsideOutcome {
             Err(outcome) => break (state, outcome),
         };
         let round_outcome = state.agents.run(begun).await;
+        // A stop leaves a summary on its way to the store: the turn ends on the context that became the real one.
+        drop(state.compacted.lock().await);
         match settle_outside_round_boxed(state, pre_progress, round_outcome).await {
             OutsideRoundStep::Continue(next) => state = next,
             OutsideRoundStep::Finish(done, outcome) => break (done, outcome),
@@ -939,7 +938,6 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         injected,
         goal_reminder,
         notice,
-        transcript,
         turn_context,
         unattended,
         generation,
@@ -1184,6 +1182,7 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
     let preloaded_ids: std::collections::HashSet<ItemId> = committed_after_input.iter().map(|(iid, _)| iid.clone()).collect();
     let turn_input = (input_item.clone(), input_body.clone());
     let compaction_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let compacted = Arc::new(history::SummaryStored::new(false));
     let initial_history = Some(History {
         port: port.clone(),
         context: redactor.clone(),
@@ -1203,6 +1202,8 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         clock: clock.clone(),
         due: due(compact.as_ref(), context_tokens),
         compaction_failed: compaction_failed.clone(),
+        compacted: compacted.clone(),
+        prompt_rebuilt: super::super::prompt_session::rebuilds_prompt(&header),
         fold: thread_mcp.clone(),
         rebuilt: Mutex::new(Ok(None)),
         calls: calls.clone(),
@@ -1222,7 +1223,6 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         signal,
         goal_reminder,
         notice,
-        transcript,
         asked,
         handover,
         on_tool_result,
@@ -1256,6 +1256,7 @@ async fn prepare_outside(outside: Outside) -> Result<Box<PreparedOutside>, Outsi
         preloaded_ids,
         turn_input,
         compaction_failed,
+        compacted,
         compaction_guard,
         initial_history,
         round_header: header,
@@ -1323,7 +1324,6 @@ async fn next_outside_turn(state: &mut PreparedOutside) -> Result<(OutsideTurn, 
         port: state.port.clone(),
         cancel: state.cancel.clone(),
         progress: state.progress.clone(),
-        transcript: state.transcript.clone(),
         calls: state.calls.clone(),
         history,
         on_tool_result: state.on_tool_result.clone(),
@@ -1358,6 +1358,13 @@ async fn settle_outside_round(state: Box<PreparedOutside>, pre_progress: Option<
 type SettleStep = Result<Box<PreparedOutside>, OutsideRoundStep>;
 
 impl PreparedOutside {
+    /// The turn's input as the session's context holds it.
+    async fn kept_input(&self) -> (ItemId, Value) {
+        let (item, input) = self.turn_input.clone();
+        let rebuilt = *self.compacted.lock().await && super::super::prompt_session::rebuilds_prompt(&self.round_header);
+        (item, if rebuilt { history::without_settings_notice(input) } else { input })
+    }
+
     /// The history a continuation round tells the agent: the session's model context as it stands now, read under the
     /// refreshed header's compaction policy, with the turn's pending final reply where the context does not hold it yet.
     async fn continuation_history(&mut self) -> History {
@@ -1380,13 +1387,14 @@ impl PreparedOutside {
         {
             rows.push((pending_final.iid, pending_final.body));
         }
+        let input = self.kept_input().await;
         History {
             port: self.port.clone(),
             context: self.redactor.clone(),
             rows,
             rows_error,
-            input: self.turn_input.clone(),
-            turn_input: self.turn_input.clone(),
+            input: input.clone(),
+            turn_input: input,
             after_input: self.committed_after_input.clone(),
             taken_over: Vec::new(),
             held: self.held.clone(),
@@ -1399,6 +1407,8 @@ impl PreparedOutside {
             clock: self.clock.clone(),
             due: due(round_policy.as_ref(), round_context_tokens),
             compaction_failed: self.compaction_failed.clone(),
+            compacted: self.compacted.clone(),
+            prompt_rebuilt: super::super::prompt_session::rebuilds_prompt(&self.round_header),
             fold: self.thread_mcp.clone(),
             rebuilt: Mutex::new(Ok(None)),
             calls: self.calls.clone(),
@@ -1407,13 +1417,11 @@ impl PreparedOutside {
     }
 
     /// The permit the round's prompt carries for the Terminal steers it sends: once the agent's prompt claims them, the
-    /// pending final reply is answered, the typed prompts reach the guards and the transcript, and the skills selected
-    /// for them are committed.
+    /// pending final reply is answered, the typed prompts reach the guards, and the skills selected for them are committed.
     fn prompt_permit(&self, pending: PendingTerminalSteers) -> OutsidePromptPermit {
         let end_port = self.end_port.clone();
         let report = self.report.clone();
         let guards = self.guards.clone();
-        let transcript = self.transcript.clone();
         let stored_rows = self.stored_rows.clone();
         let skill_rows = pending.skill_rows;
         let on_flushed: OutsidePromptFlushed = Box::new(move |claimed| {
@@ -1424,13 +1432,6 @@ impl PreparedOutside {
                     }
                     if claimed.iter().any(is_typed_prompt) {
                         guards.note_user_input();
-                    }
-                    if let Some(transcript) = &transcript {
-                        for steer in &claimed {
-                            if is_typed_prompt(steer) {
-                                transcript.user(&steer.content);
-                            }
-                        }
                     }
                     for skill_msg in &skill_rows {
                         let _ = commit_hidden_message(&end_port, &stored_rows, skill_msg).await;
@@ -1789,6 +1790,7 @@ impl PreparedOutside {
         next: &mut Header,
         to_agent: bool,
     ) -> (OutsideHandover, Option<Arc<RouteSwitchBus>>) {
+        let input = self.kept_input().await;
         let state = *self;
         if state.took_model_notice_this_round {
             state.compaction_guard.restore_model_notice();
@@ -1814,14 +1816,14 @@ impl PreparedOutside {
         // when the loop hands a turn over.
         let taken_over = (to_agent && produced).then(|| {
             let mut taken = after_rows.clone();
-            taken.push(state.turn_input.clone());
+            taken.push(input.clone());
             taken.append(&mut after_input);
             taken
         });
         let (stored_ids, prior) = after_rows.into_iter().unzip();
         let handed = OutsideHandover {
             old_header,
-            input_body: state.ended_input,
+            input_body: input.1,
             stored_ids,
             prior,
             committed_after_input: after_input,

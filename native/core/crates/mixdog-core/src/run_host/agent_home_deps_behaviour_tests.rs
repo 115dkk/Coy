@@ -85,7 +85,7 @@ impl StoredSessions for Stored {
         Ok(None)
     }
 
-    async fn read(&self, _: &str) -> Option<IngestSession> {
+    async fn read(&self, _: &str, _: Option<u64>) -> Option<IngestSession> {
         None
     }
 }

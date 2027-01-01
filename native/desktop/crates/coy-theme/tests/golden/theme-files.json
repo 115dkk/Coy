@@ -1540,6 +1540,7 @@
           ["--mx-code-ink","#ffffff"],
           ["--mx-text-accent","#ffffff"],
           ["--mx-md-code","#ffffff"],
+          ["--mx-text-time","#141414"],
           ["--mx-persistent","#ffffff"],
           ["--mx-skill-token-ink","#ffffff"],
           ["--mx-route-ultra-ink","#ffffff"],
@@ -1627,6 +1628,7 @@
           },
           {"role":"warning","from":"#ffff00","to":"#0a0a00","against":["canvas","notice-warn"]},
           {"role":"success","from":"#00ff00","to":"#000000","against":["canvas","diff-added","diff-added-on-row"]},
+          {"role":"text-time","from":"#e3e3e3","to":"#141414","against":["canvas"]},
           {
             "role": "persistent",
             "from": "#b9a0ff",

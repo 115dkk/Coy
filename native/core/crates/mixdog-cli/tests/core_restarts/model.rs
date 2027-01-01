@@ -32,7 +32,8 @@ impl Ask {
 
     /// Of the conversation at the end of its own request, or of a transcript of it.
     pub fn is_summary(&self) -> bool {
-        self.last().contains("<compaction-request>") || self.system.contains("anchored context summarization assistant")
+        use mixdog_agent::compact::summary::{NOTE_REQUEST, NOTE_SYSTEM};
+        self.last().contains(NOTE_REQUEST) || self.system.contains(NOTE_SYSTEM)
     }
 }
 

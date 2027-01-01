@@ -1,18 +1,19 @@
 use mixdog_core_session::session::prompt_notice::Revisions;
+use mixdog_core_session::session::reminders;
 use mixdog_store::schema::record::Header;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use super::deferred;
 use super::listing;
 use super::listing::AgentEntry;
+use super::prompt_notices;
 
 /// The input row is a failed message resent as it is: the actor stamps the completions it recorded.
 pub fn is_retained(body: &Value) -> bool {
     body.pointer("/meta/transcript/previousCompletions").is_some()
 }
-
-use mixdog_js::truthy;
 
 fn text_block(text: &str) -> Vec<Value> {
     if text.is_empty() { Vec::new() } else { vec![json!({ "type": "text", "text": text })] }
@@ -49,27 +50,25 @@ fn stripped(content: &Value, role: Option<&Value>, context: Option<&Value>) -> O
     }
 }
 
-/// `withAgentListingNotice(session, index, message, current)`, and the revisions the retried turn acknowledges (the
-/// settings notice the message carried). `prior` is the history before the message; `current` the agents enabled now.
-pub fn resubmit(message: &Value, header: &Header, prior: &[Value], current: Option<&[AgentEntry]>) -> Result<(Value, Revisions), String> {
-    let settings = message.pointer("/meta/promptSettingsNoticeRevision").filter(|revision| truthy(revision)).and_then(Value::as_i64);
-    let revisions = Revisions { settings, ..Revisions::default() };
-    // The conversation as it stands, the message included: what it was told counts.
-    let mut held = prior.to_vec();
-    held.push(message.clone());
-    let Some(notice) = listing::notice(header, &held, current) else { return Ok((message.clone(), revisions)) };
-    let net = listing::notice(header, prior, current);
-
-    let mut resent = append(message, &notice.content)?;
-    let meta = resent["meta"].as_object_mut().expect("appending a reminder makes its metadata");
-    meta.shift_remove("agentListing");
-    if let Some(net) = net {
-        meta.insert("agentListing".into(), net.meta);
+/// The message as it is sent again, with the notices pending now that it does not say yet.
+fn with_pending(message: &Value, header: &Header, mode_instructions: Option<&str>) -> Result<Value, String> {
+    let said = reminders::told_suffix(message).unwrap_or_default();
+    let (parts, folder, revisions) = prompt_notices(header, mode_instructions)?;
+    let setup = reminders::setup_notice(header).map(|setup| setup.content);
+    let tools = deferred::notice(header).map(|delta| delta.content);
+    let pending: Vec<String> = parts.into_iter().chain(folder).chain(setup).chain(tools).filter(|notice| !said.contains(notice.as_str())).collect();
+    if pending.is_empty() {
+        return Ok(message.clone());
     }
-    Ok((resent, revisions))
+    let mut sent = append(message, &pending.join("\n\n"))?;
+    if let Some(revision) = revisions.settings {
+        sent["meta"]["promptSettingsNoticeRevision"] = json!(revision);
+    }
+    Ok(sent)
 }
 
-pub(super) fn append(message: &Value, block: &str) -> Result<Value, String> {
+/// The message with `addition` behind what the runtime put on it.
+pub(super) fn append(message: &Value, addition: &str) -> Result<Value, String> {
     let mut meta: Map<String, Value> = message.get("meta").and_then(Value::as_object).cloned().unwrap_or_default();
     let content = message.get("content").ok_or_else(|| "the retained message has no content".to_owned())?;
     // `owned` is read off the stripped message's meta: an intact context comes off it, so the message's own prefix and
@@ -83,15 +82,48 @@ pub(super) fn append(message: &Value, block: &str) -> Result<Value, String> {
         }
         None => (content.clone(), String::new(), String::new()),
     };
-    let suffix = format!("{owned_suffix}\n\n{block}");
+    let suffix = format!("{owned_suffix}\n\n{addition}");
     let content = match inner {
         Value::String(text) => Value::String(format!("{prefix}{text}{suffix}")),
         Value::Array(parts) => Value::Array(text_block(&prefix).into_iter().chain(parts).chain(text_block(&suffix)).collect()),
         other => Value::String(format!("{prefix}{}{suffix}", mixdog_js::value_to_string(&other))),
     };
     meta.insert("runtimeUserContext".into(), json!({ "prefix": prefix, "suffix": suffix }));
+    let mut out = message.clone();
+    out["content"] = content;
+    out["meta"] = Value::Object(meta);
+    Ok(out)
+}
+
+/// `withAgentListingNotice(session, index, message, current)`, and the revisions the retried turn acknowledges (the
+/// reminders the message carried). `prior` is the history before the message; `current` the agents enabled now;
+/// `mode_instructions` as in [`super::Facts`].
+pub fn resubmit(
+    message: &Value,
+    header: &Header,
+    prior: &[Value],
+    current: Option<&[AgentEntry]>,
+    mode_instructions: Option<&str>,
+) -> Result<(Value, Revisions), String> {
+    let sent = with_pending(message, header, mode_instructions)?;
+    let message = &sent;
+    let said = reminders::told_suffix(message).unwrap_or_default();
+    let revisions = Revisions {
+        deferred: deferred::notice(header).filter(|delta| said.contains(&delta.content)).map(|delta| delta.revision),
+        ..reminders::told_by(message, header, mode_instructions)
+    };
+    // The conversation as it stands, the message included: what it was told counts.
+    let mut held = prior.to_vec();
+    held.push(message.clone());
+    let Some(notice) = listing::notice(header, &held, current) else { return Ok((message.clone(), revisions)) };
+    let net = listing::notice(header, prior, current);
+
+    let mut meta: Map<String, Value> = message.get("meta").and_then(Value::as_object).cloned().unwrap_or_default();
+    meta.shift_remove("agentListing");
+    if let Some(net) = net {
+        meta.insert("agentListing".into(), net.meta);
+    }
     let mut resent = message.clone();
-    resent["content"] = content;
     resent["meta"] = Value::Object(meta);
-    Ok(resent)
+    Ok((append(&resent, &notice.content)?, revisions))
 }
