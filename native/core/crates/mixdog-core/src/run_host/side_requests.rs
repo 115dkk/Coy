@@ -196,7 +196,10 @@ impl RequestFork {
             let scope = ForkScope::new(&thread, "compact", &provider);
             scope.apply(&mut fork);
             let identity = format!("session={} turn=compact request=fork provider={} model={}", thread.as_str(), provider.id().as_str(), fork.model);
-            let sent = mixdog_rt::node_log::provider_work(identity, "preparing", send_forked(&provider, fork, &CancellationToken::new())).await;
+            // Boxed here, the send is built on this task's stack. Held by value, it stood three times on that of the run.
+            let stop = CancellationToken::new();
+            let work = Box::pin(send_forked(&provider, fork, &stop));
+            let sent = mixdog_rt::node_log::provider_work(identity, "preparing", work).await;
             drop(scope);
             sent
         })
