@@ -1,4 +1,5 @@
 //! Settings, Local models (docs/adr/0062): whether models can run on this computer, those that are here or on their way, and those to install.
+//! One that is here can be measured with other settings, and runs with the fastest from then on (docs/adr/0064).
 //!
 //! The core has all of it and pushes it with each change ([`status`] reads it). This holds what it does not: what the person wants once the
 //! runtime is there, and what a call came to. [`rows`] is how a model looks, [`find`] the search on Hugging Face.
@@ -46,6 +47,7 @@ const CANCEL: &str = "localProvider/cancelLocalProviderInstallation";
 const DISCARD: &str = "localProvider/discardLocalProviderInstallation";
 const DETAILS: &str = "localProvider/getLocalProviderModelDetails";
 const DELETE: &str = "localProvider/deleteLocalProviderModel";
+const MAINTAIN: &str = "localProvider/startLocalProviderModelMaintenance";
 const LOOK_FOR_UPDATE: &str = "localProvider/checkLocalProviderRuntimeUpdate";
 const UPDATE: &str = "localProvider/installLocalProviderRuntimeUpdate";
 const SET_REST: &str = "localProvider/setLocalProviderIdleTtl";
@@ -53,6 +55,7 @@ const SWITCH: &str = "config/setBuiltinToolEnabled";
 
 const NOT_HERE: &str = "Local models are not available for this system.";
 const NOT_INSTALLED: &str = "Installation did not complete.";
+const NOT_TUNED: &str = "The speed could not be optimized.";
 const NOT_DONE: &str = "The action could not be completed.";
 const NOT_UPDATED: &str = "llama.cpp could not be updated.";
 const NOT_CHECKED: &str = "The check for updates failed.";
@@ -118,6 +121,12 @@ enum Place {
     Switch,
     Model(String),
     Rest,
+}
+
+impl Place {
+    fn of(job: &Job) -> Place {
+        job.model().map_or(Place::Runtime, |id| Place::Model(id.to_owned()))
+    }
 }
 
 /// Memory is sold and counted by 1024, and files by 1000: a card of 8 GB is to be one of 8 GB.
@@ -309,11 +318,15 @@ impl LocalModelsPanel {
         }
     }
 
-    /// Stops a download. What has come of it stays.
+    /// Has the core look for the fastest settings of an installed model.
+    fn tune(&mut self, id: String, cx: &mut Context<Self>) {
+        self.ask(Place::Model(id.clone()), MAINTAIN, json!({ "modelId": id, "operation": Phase::Tune }), NOT_TUNED, cx);
+    }
+
+    /// Stops a job. What has come of a download stays, and the settings of a model are those from before.
     fn cancel(&mut self, job: &Job, cx: &mut Context<Self>) {
         let Some(id) = &job.job_id else { return };
-        let place = job.model_id.clone().filter(|_| job.phase == Phase::Model).map_or(Place::Runtime, Place::Model);
-        self.ask(place, CANCEL, json!({ "jobId": id }), NOT_DONE, cx);
+        self.ask(Place::of(job), CANCEL, json!({ "jobId": id }), NOT_DONE, cx);
     }
 
     /// Gives up what waits for the runtime.
@@ -324,13 +337,11 @@ impl LocalModelsPanel {
 
     /// Throws away what has come. Without the runtime nothing that waits for it can come.
     fn discard(&mut self, job: &Job, cx: &mut Context<Self>) {
-        match job.model_id.clone().filter(|_| job.phase == Phase::Model) {
-            Some(id) => self.ask(Place::Model(id.clone()), DISCARD, json!({ "phase": "model", "modelId": id }), NOT_DONE, cx),
-            None => {
-                self.wishes.clear();
-                self.ask(Place::Runtime, DISCARD, json!({ "phase": "runtime" }), NOT_DONE, cx);
-            }
+        let place = Place::of(job);
+        if place == Place::Runtime {
+            self.wishes.clear();
         }
+        self.ask(place, DISCARD, job.discards(), NOT_DONE, cx);
     }
 
     /// Asks the person, and deletes an installed model. The core names what goes, and deletes that and nothing else.
@@ -489,12 +500,11 @@ impl LocalModelsPanel {
         parts.row(head, last, app)
     }
 
-    /// The bar and the buttons that go with a download, or with one that has stopped. `waits`: the model that waits for that of the runtime.
+    /// The bar and the buttons that go with a job, or with one that has stopped. `waits`: the model that waits for that of the runtime.
     fn job_parts(&self, stands: &Stands<'_>, waits: Option<&str>, app: &AppTheme, cx: &mut Context<Self>) -> rows::Parts {
         let mut parts = rows::Parts::default();
         let (Stands::Comes(job) | Stands::Paused(job) | Stands::Failed(job)) = stands else { return parts };
-        let place = job.model_id.clone().filter(|_| job.phase == Phase::Model).map_or(Place::Runtime, Place::Model);
-        let idle = !self.asked.contains(&place);
+        let idle = !self.asked.contains(&Place::of(job));
         // Each has its place in the name: two of them may be on the page.
         let id = |what: &str| SharedString::from(format!("{what}-{}", waits.or(job.model_id.as_deref()).unwrap_or(RUNTIME)));
         if let Stands::Comes(_) = stands {
@@ -507,9 +517,10 @@ impl LocalModelsPanel {
             return parts;
         }
         let again = if let Stands::Failed(_) = stands {
+            let failed = if job.phase == Phase::Tune { NOT_TUNED } else { NOT_INSTALLED };
             let (what, why) = match job.free_bytes {
                 Some(free) => (t_with(cx, FULL, &[("free", Arg::Str(&size(free)))]), None),
-                None => (t(cx, NOT_INSTALLED), job.error.as_deref().map(core_words).filter(|why| !why.is_empty())),
+                None => (t(cx, failed), job.error.as_deref().map(core_words).filter(|why| !why.is_empty())),
             };
             parts.notice = Some(widgets::error_notice(what, why, app));
             "Try again"
@@ -517,12 +528,13 @@ impl LocalModelsPanel {
             parts.below = Some(progress(job, waits.is_some(), app, cx));
             "Continue"
         };
-        let model = waits.map(str::to_owned).or_else(|| job.model_id.clone()).filter(|_| waits.is_some() || job.phase == Phase::Model);
+        let (model, tunes) = (waits.or(job.model()).map(str::to_owned), job.phase == Phase::Tune);
         let given_up = (*job).clone();
         let discard = widgets::button(id("discard"), t(cx, "Discard"), Look::Danger, idle, app)
             .when(idle, |button| button.on_click(cx.listener(move |this, _, _, cx| this.discard(&given_up, cx))));
         let again = widgets::button(id("cancel"), t(cx, again), Look::Plain, idle, app).when(idle, |button| {
             button.on_click(cx.listener(move |this, _, _, cx| match model.clone() {
+                Some(id) if tunes => this.tune(id, cx),
                 Some(id) => this.install(id, cx),
                 None => this.start(None, cx),
             }))
@@ -591,7 +603,7 @@ impl Render for LocalModelsPanel {
         }
         self.new_was_seen |= !self.new.is_empty();
         // It is told at its download. This is for one that ended before there was any.
-        let told = status.installations.iter().any(|job| job.state == State::Failed) || self.trouble.is_some();
+        let told = status.installations.iter().any(|job| job.state == State::Failed && job.phase != Phase::Tune) || self.trouble.is_some();
         let failure = status.installation_command_error.as_deref().filter(|_| !told).map(core_words);
         let failure = failure.map(|why| widgets::error_notice(t(cx, NOT_INSTALLED), Some(why), &app));
         page.children(failure)
@@ -608,7 +620,7 @@ mod tests {
     use serde_json::json;
 
     use super::status::tests::{model, status};
-    use super::{FULL, NOT_CHECKED, NOT_DONE, NOT_HERE, NOT_INSTALLED, NOT_UPDATED, STAYS, core_words, granted, memory, rest_label, rests};
+    use super::{FULL, NOT_CHECKED, NOT_DONE, NOT_HERE, NOT_INSTALLED, NOT_TUNED, NOT_UPDATED, STAYS, core_words, granted, memory, rest_label, rests};
     use crate::strings::tests::untranslated;
 
     #[test]
@@ -650,7 +662,7 @@ mod tests {
 
     #[test]
     fn the_words_kept_in_tables_are_in_the_catalogs() {
-        let words = [NOT_HERE, NOT_INSTALLED, NOT_DONE, NOT_UPDATED, NOT_CHECKED, FULL, STAYS, "Try again", "Continue"];
+        let words = [NOT_HERE, NOT_INSTALLED, NOT_TUNED, NOT_DONE, NOT_UPDATED, NOT_CHECKED, FULL, STAYS, "Try again", "Continue"];
         assert_eq!(untranslated(words), [""; 0]);
     }
 }
