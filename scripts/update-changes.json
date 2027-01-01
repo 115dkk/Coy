@@ -48,5 +48,105 @@
     "after": "0.19.0",
     "path": "/instructions/listHarnessTools/browser_devtools",
     "why": "It could not be switched on, and is gone from the list."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/platformSupported",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/available",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/hardware/supported",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/hardware/error",
+    "why": "A computer without a card of NVIDIA's is no error any more."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/backend",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/runtime/downloadBytes",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/recommendation",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/models/*/description",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/models/*/estimatedVramBytes",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getSettingsSnapshot/toolModules/localProvider/models/*/architecture",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/platformSupported",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/available",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/hardware/supported",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/hardware/error",
+    "why": "A computer without a card of NVIDIA's is no error any more."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/backend",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/runtime/downloadBytes",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/recommendation",
+    "why": "Local models run on every computer since then, and not with NVIDIA's cards on Windows alone."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/models/*/description",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/models/*/estimatedVramBytes",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
+  },
+  {
+    "after": "0.30.0",
+    "path": "/config/getToolModuleSettings/localProvider/models/*/architecture",
+    "why": "Coy proposes more models since then, and says of each for which computer it is."
   }
 ]
