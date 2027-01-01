@@ -131,8 +131,11 @@ pub fn stopped(settings: &PromptCache, moment: &Moment) -> Option<Stopped> {
 
 /// What is done before the entry ends although `stop` keeps it from being refreshed, by settings that are
 /// [`applied`](PromptCache::applied). Only the refresh has a choice of its own for that (ADR 0026, 3a). Whoever compacts or
-/// tidies has the same done, unless it is switched off or the person has cancelled it.
+/// tidies has the same done, unless the person has cancelled it. Nothing is done once all of it is switched off.
 pub fn last_choice(settings: &PromptCache, stop: Stopped) -> Option<Before> {
+    if !settings.keep {
+        return None;
+    }
     match (settings.before, settings.when_stopped) {
         (Before::Refresh, WhenStopped::Leave) => None,
         (Before::Refresh, WhenStopped::Compact) => Some(Before::Compact),
@@ -226,6 +229,7 @@ mod tests {
                 (Stopped::Quota, Moment { refused: true, ..five }),
             ] {
                 let settings = PromptCache { keep: reason != Stopped::Off, when_stopped: last, ..Default::default() };
+                let choice = if reason == Stopped::Off { Choice::Stop(reason) } else { choice };
                 assert_eq!(choose(&settings, &facts), choice);
                 assert_eq!(choose(&settings, &Moment { now: five.now + 6_000.0, ..facts }), Choice::Stop(reason));
                 assert_eq!(choose(&settings, &Moment { context_tokens: 0.0, ..facts }), Choice::Stop(reason));
@@ -243,8 +247,12 @@ mod tests {
             assert_eq!(last_choice(&settings(Before::HeadEdits, WhenStopped::Leave), stop), Some(Before::HeadEdits));
         }
         for when_stopped in [WhenStopped::Leave, WhenStopped::Compact, WhenStopped::HeadEdits] {
-            assert_eq!(last_choice(&settings(Before::Compact, when_stopped), Stopped::Off), None, "it is switched off or cancelled");
+            assert_eq!(last_choice(&settings(Before::Compact, when_stopped), Stopped::Off), None, "the person has cancelled it");
+            let off = PromptCache { keep: false, ..settings(Before::Refresh, when_stopped) };
+            assert_eq!(last_choice(&off, Stopped::Off), None, "switched off");
         }
+        let one = last_choice(&settings(Before::Refresh, WhenStopped::HeadEdits), Stopped::Off);
+        assert_eq!(one, Some(Before::HeadEdits), "the refreshes of one conversation were stopped");
         let unable = settings(Before::Compact, WhenStopped::HeadEdits).applied(false);
         assert_eq!(last_choice(&unable, Stopped::Most), Some(Before::HeadEdits), "without Auto-compact the cache is refreshed, and the question is asked");
     }

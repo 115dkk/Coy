@@ -649,7 +649,6 @@
     <string name="core_judges_and_rules">판정관과 규칙</string>
     <string name="core_junior">주니어</string>
     <string name="core_just_used">방금 사용됨</string>
-    <string name="core_keep_the_cache_during_breaks">쉬는 동안 캐시 유지</string>
     <string name="core_kept_by_the_app">앱에서 보관</string>
     <string name="core_kind">종류</string>
     <string name="core_leave_everything">그대로 두기</string>
@@ -664,6 +663,7 @@
     <string name="core_looks_for_security_problems_it_does_not_edit_files">보안 문제를 찾습니다. 파일은 수정하지 않습니다.</string>
     <string name="core_makes_changes_features_fixes_and_tests">기능을 추가하고 버그를 고치며 테스트를 작성합니다.</string>
     <string name="core_manage_saved_user_preferences_and_constraints">저장된 사용자 선호와 제약 사항을 관리합니다.</string>
+    <string name="core_manage_the_cache_before_it_ends">만료 전 캐시 자동 관리</string>
     <string name="core_mcp">MCP</string>
     <string name="core_mcp_resource_listing">MCP 리소스 목록 조회</string>
     <string name="core_mcp_resource_reading">MCP 리소스 읽기</string>
@@ -919,6 +919,7 @@
     <string name="core_the_conversation_has_changed_in_the_meantime_look_again">그사이 대화가 바뀌었습니다. 무엇이 삭제되는지 다시 확인하세요.</string>
     <string name="core_the_conversation_is_too_long_for_this_model">이 모델에서 처리하기에는 대화가 너무 깁니다.</string>
     <string name="core_the_conversation_was_already_cut">대화가 이미 잘림</string>
+    <string name="core_the_current_version_installed_separately_it_saves_files_as">따로 설치하는 최신 버전입니다. 파일을 UTF-8로 저장하고, &amp;&amp;와 ||를 쓸 수 있습니다.</string>
     <string name="core_the_disk_is_full_or_your_share_of_it">디스크 공간이 부족하거나 할당된 용량을 모두 사용했습니다. 공간을 확보한 뒤 다시 시도하세요.</string>
     <string name="core_the_event_hook_program_cannot_ask_a_model_on">%1$s 훅 %2$s: 이 이벤트에서는 모델에게 물을 수 없습니다.</string>
     <string name="core_the_event_hook_program_could_not_ask_a_model">%1$s 훅 %2$s: 사용할 수 있는 모델이 없어 판단을 받지 못했습니다.</string>
@@ -944,6 +945,7 @@
     <string name="core_the_model_of_the_conversation">대화의 모델</string>
     <string name="core_the_model_refused_to_respond_safety_refusal_retry_or">안전 정책에 따라 모델이 응답을 거부했습니다. 다시 시도하거나 메시지를 다르게 작성해 주세요.</string>
     <string name="core_the_model_tidies_its_context">모델이 컨텍스트 정리하기</string>
+    <string name="core_the_older_version_that_comes_with_windows_it_does">Windows에 기본으로 포함된 구버전입니다. 파일을 UTF-8로 저장하지 않아 한글이 깨질 수 있고, &amp;&amp;와 ||를 쓸 수 없습니다.</string>
     <string name="core_the_project_folder_changed">프로젝트 폴더가 바뀜</string>
     <string name="core_the_project_folder_is_unavailable">프로젝트 폴더를 쓸 수 없음</string>
     <string name="core_the_provider_couldn_t_find_the_requested_model_or">요청한 모델 또는 엔드포인트를 찾을 수 없습니다.</string>
@@ -1086,7 +1088,7 @@
     <string name="core_when_the_model_looks_into_earlier_conversations">언제 이전 대화를 찾아볼지 정합니다.</string>
     <string name="core_when_the_model_looks_something_up_before_it_answers">답변하기 전에 웹에서 찾아봐야 할 때를 정합니다.</string>
     <string name="core_when_the_model_writes_to_you_during_its_work">작업 중에 언제, 어떤 말투로 알릴지 정합니다. 하위 에이전트에는 전달하지 않습니다.</string>
-    <string name="core_when_to_act">유지 시점</string>
+    <string name="core_when_to_act">관리 시점</string>
     <string name="core_when_to_use">사용 조건</string>
     <string name="core_when_work_on_another_branch_gets_a_folder_of">다른 브랜치의 작업에 언제 별도 폴더를 쓸지 정합니다.</string>
     <string name="core_which_files_are_made_for_you_and_how_an">어떤 파일을 만들어 줄지, 답변에 어떻게 적을지 정합니다.</string>

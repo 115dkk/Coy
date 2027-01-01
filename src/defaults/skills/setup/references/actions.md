@@ -245,16 +245,16 @@ key's source.
   sub-agent sessions are always released on a finite timer (the provider's
   window, e.g. DeepSeek 24h; 1h for Codex/ChatGPT logins); unlimited does not
   disable it.
-- `set_prompt_cache` takes `promptCache` with any of `keep`, `share` (2 to 20
-  percent), `before` (the cache ends: `refresh`, the default | `compact` |
-  `headEdits`), `whenStopped` (with `refresh` alone: before the end of a cache
-  that is not refreshed any more: `leave`, the default | `compact` |
-  `headEdits`) and `whenGone`
-  (`headEdits` | `summarise` | `leave`, the default). It decides for Lead
-  sessions and chats; bots, headless runs and heartbeats keep idle clearing.
-  `compact` and `summarise` need Auto-compact: `beforeApplies`,
-  `whenStoppedApplies` and `whenGoneApplies` in the answer say whether a choice
-  counts.
+- `set_prompt_cache` takes `promptCache` with any of `keep` (`false`: nothing is
+  done before a cache ends, and `share`, `before` and `whenStopped` do not
+  count), `share` (2 to 20 percent), `before` (the cache ends: `refresh`, the
+  default | `compact` | `headEdits`), `whenStopped` (with `refresh` alone:
+  before the end of a cache that is not refreshed any more: `leave`, the default
+  | `compact` | `headEdits`) and `whenGone` (`headEdits` | `summarise` |
+  `leave`, the default). It decides for Lead sessions and chats; bots, headless
+  runs and heartbeats keep idle clearing. `compact` and `summarise` need
+  Auto-compact: `beforeApplies`, `whenStoppedApplies` and `whenGoneApplies` in
+  the answer say whether a choice counts.
 - `set_auto_mode` takes `autoMode`: `enabled`, `stages` (2 = a quick judge
   first), `judge`, `firstJudge`, `onJudgeFailure` and `rules`, a sentence each:
   `environment` (what the judge should know), `allow`, `softDeny` (blocked

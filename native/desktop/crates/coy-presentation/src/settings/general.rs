@@ -133,7 +133,7 @@ fn cache_group(held: &PromptCacheSettings) -> SettingsGroup {
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
     let when = say(words::HOUR_BEFORE_THE_END_OF_AN_HOUR).with("hour", time(HOUR_MS)).with("five", time(FIVE_MINUTES_MS));
-    let keep = switch("keep", words::KEEP_THE_CACHE_DURING_BREAKS, on).help(words::IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT);
+    let keep = switch("keep", words::MANAGE_THE_CACHE_BEFORE_IT_ENDS, on);
     let share = item("share", words::WHEN_TO_ACT, SettingKind::Number { value: held.share.into(), least: SHARES.0.into(), most: SHARES.1.into() })
         .enabled(on)
         .help(when);
