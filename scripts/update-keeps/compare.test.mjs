@@ -96,6 +96,17 @@ test("Coy's own words may be others in the next version, and a person's may not"
   assert.equal(found(skill('global:notes', 'old'), skill('global:notes', 'new')).length, 2);
 });
 
+test('instructions have an id within their group, and may be read in another order', () => {
+  const text = (group, id, body = id) => ({ group, id, body, defaultBody: id, revision: `r-${body}` });
+  const [lead, agent, edit] = [text('lead', 'plan'), text('agent', 'plan'), text('shared', 'edit', 'mine')];
+  assert.deepEqual(lost({ files: [lead, agent, edit] }, { files: [edit, lead, agent] }), []);
+  assert.deepEqual(
+    lost({ files: [lead, agent, edit] }, { files: [text('shared', 'edit'), lead, agent] }).map(({ path }) => path),
+    ['/files/shared/edit/body', '/files/shared/edit/revision'],
+    "a person's own text that is gone"
+  );
+});
+
 test('a change that is meant holds for homes from before it', () => {
   const changes = [{ after: '0.3.1', path: '/config/read/*/theme', why: 'The theme has moved.' }];
   const meant = (version, path) => changesFor(changes, version).some((change) => change.test(path));
