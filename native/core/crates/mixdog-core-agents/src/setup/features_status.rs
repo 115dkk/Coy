@@ -51,7 +51,6 @@ impl FeatureStatus {
             };
             let extra: &[&str] = match name.as_str() {
                 "git" => &GIT_KEYS,
-                "autoEffortJudge" => &JUDGE_KEYS,
                 _ => &[],
             };
             let kept: Map<String, Value> =
