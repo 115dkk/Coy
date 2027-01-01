@@ -48,15 +48,8 @@ async fn serve_on(address: &str, routes: BTreeMap<String, Vec<u8>>) -> (String, 
         while let Ok((mut socket, _)) = listener.accept().await {
             let (routes, seen) = (routes.clone(), seen.clone());
             tokio::spawn(async move {
-                let mut head = Vec::new();
-                let mut chunk = [0u8; 1024];
-                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match socket.read(&mut chunk).await {
-                        Ok(0) | Err(_) => return,
-                        Ok(n) => head.extend_from_slice(&chunk[..n]),
-                    }
-                }
-                let path = String::from_utf8_lossy(&head).split_whitespace().nth(1).unwrap_or("/").to_owned();
+                let Some(head) = request(&mut socket).await else { return };
+                let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 seen.lock().unwrap().push(path.clone());
                 let reply = match routes.get(&path) {
                     Some(body) => {
@@ -72,6 +65,192 @@ async fn serve_on(address: &str, routes: BTreeMap<String, Vec<u8>>) -> (String, 
         }
     });
     (base, log)
+}
+
+async fn request(socket: &mut tokio::net::TcpStream) -> Option<String> {
+    let mut head = Vec::new();
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        if socket.read_buf(&mut head).await.ok()? == 0 {
+            return None;
+        }
+    }
+    String::from_utf8(head).ok()
+}
+
+enum Reply {
+    Break(usize),
+    Silent,
+    Range,
+    Full,
+    Unsatisfiable,
+    BadRange(&'static str),
+}
+
+/// One model, with the server's behaviour scripted per request. Record the actual Range field, including its absence.
+async fn model_server(body: &[u8], replies: Vec<Reply>) -> (Value, Arc<Mutex<Vec<Option<String>>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/model.bin", listener.local_addr().unwrap());
+    let manifest = json!({"models": {"standard": {"filename": "m.bin", "url": url, "sha256": hex(body), "size": body.len()}}});
+    let ranges: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let seen = ranges.clone();
+    let body = body.to_vec();
+    tokio::spawn(async move {
+        for reply in replies {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let Some(head) = request(&mut socket).await else { return };
+            let range = head.lines().filter_map(|line| line.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("range")).map(|(_, v)| v.trim().to_owned());
+            let from = range.as_deref().and_then(|v| v.strip_prefix("bytes=")?.strip_suffix('-')?.parse::<usize>().ok()).unwrap_or(0);
+            seen.lock().unwrap().push(range);
+            let len = body.len();
+            let (status, length, bytes) = match reply {
+                Reply::Silent => std::future::pending().await,
+                Reply::Break(n) => ("200 OK".to_owned(), len, &body[..n]),
+                Reply::Full => ("200 OK".to_owned(), len, &body[..]),
+                Reply::Unsatisfiable => ("416 Range Not Satisfiable".to_owned(), 0, &body[..0]),
+                Reply::BadRange(value) => (format!("206 Partial Content\r\nContent-Range: {value}"), len - from, &body[from..]),
+                Reply::Range => (format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{len}", len - 1), len - from, &body[from..]),
+            };
+            let header = format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+            let _ = socket.write_all(header.as_bytes()).await;
+            let _ = socket.write_all(bytes).await;
+        }
+    });
+    (manifest, ranges)
+}
+
+const MODEL: Missing = Missing { whisper: false, model: true, ffmpeg: false };
+
+#[tokio::test]
+async fn a_broken_download_resumes_in_a_new_installer_and_reports_whole_model_progress() {
+    let (manifest, ranges) = model_server(b"model weights", vec![Reply::Break(5), Reply::Range]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("voice/models");
+    let install = || installer(dir.path(), &manifest, "test-x64");
+    install().install(MODEL, "standard", None, CancellationToken::new()).await.unwrap_err();
+    assert_eq!(std::fs::read(models.join("m.bin.part")).unwrap(), b"model");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = events.clone();
+    let sink: ProgressSink = Arc::new(move |p| log.lock().unwrap().push(p));
+    install().install(MODEL, "standard", Some(sink), CancellationToken::new()).await.unwrap();
+    assert_eq!(*ranges.lock().unwrap(), [None, Some("bytes=5-".to_owned())]);
+    assert_eq!(std::fs::read(models.join("m.bin")).unwrap(), b"model weights");
+    assert_eq!(names(&models), ["m.bin"]);
+    let events = events.lock().unwrap();
+    assert_eq!(events[0], Progress { label: "model".into(), downloaded: 5, total: 13 });
+    assert!(events.iter().all(|p| p.total == 13));
+    assert_eq!(events.last().unwrap().downloaded, 13);
+}
+
+#[tokio::test(start_paused = true)]
+async fn silence_before_the_first_answer_times_out_after_a_minute() {
+    use mixdog_rt::time::Instant;
+    let (manifest, ranges) = model_server(b"model weights", vec![Reply::Silent]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let installer = installer(dir.path(), &manifest, "test-x64");
+    let install = installer.install(MODEL, "standard", None, CancellationToken::new());
+    tokio::pin!(install);
+    // Keep virtual time still until the real loopback socket has delivered the request.
+    while ranges.lock().unwrap().is_empty() {
+        tokio::select! {
+            result = &mut install => panic!("ended before request: {result:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    let start = Instant::now();
+    assert_eq!(install.await.unwrap_err(), "voice runtime download: no data for 60 seconds");
+    assert!((Duration::from_secs(60)..Duration::from_secs(61)).contains(&start.elapsed()));
+}
+
+#[tokio::test]
+async fn cancellation_keeps_the_received_prefix_for_the_next_install() {
+    let body = vec![42; 256 * 1024];
+    let (manifest, ranges) = model_server(&body, vec![Reply::Break(96 * 1024), Reply::Range]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("voice/models");
+    let installer = installer(dir.path(), &manifest, "test-x64");
+    let cancel = CancellationToken::new();
+    let stop = cancel.clone();
+    let sink: ProgressSink = Arc::new(move |p| {
+        if p.downloaded > 0 {
+            stop.cancel();
+        }
+    });
+    assert_eq!(installer.install(MODEL, "standard", Some(sink), cancel).await.unwrap_err(), "cancelled");
+    let prefix = std::fs::read(models.join("m.bin.part")).unwrap();
+    assert!(!prefix.is_empty() && prefix.len() < body.len() && body.starts_with(&prefix));
+    installer.install(MODEL, "standard", None, CancellationToken::new()).await.unwrap();
+    assert_eq!(*ranges.lock().unwrap(), [None, Some(format!("bytes={}-", prefix.len()))]);
+    assert_eq!(std::fs::read(models.join("m.bin")).unwrap(), body);
+}
+
+#[tokio::test]
+async fn a_range_ignored_rejected_or_from_the_wrong_place_never_appends() {
+    for reply in [Reply::Full, Reply::Unsatisfiable, Reply::BadRange("bytes 4-11/13"), Reply::BadRange("bytes 5-12/14")] {
+        let mut expected = vec![Some("bytes=5-".to_owned())];
+        if !matches!(reply, Reply::Full) {
+            expected.push(None);
+        }
+        let (manifest, ranges) = model_server(b"model weights", vec![reply, Reply::Full]).await;
+        let dir = tempfile::tempdir().unwrap();
+        let models = dir.path().join("voice/models");
+        std::fs::create_dir_all(&models).unwrap();
+        std::fs::write(models.join("m.bin.part"), b"wrong").unwrap();
+        installer(dir.path(), &manifest, "test-x64").install(MODEL, "standard", None, CancellationToken::new()).await.unwrap();
+        assert_eq!(*ranges.lock().unwrap(), expected);
+        assert_eq!(std::fs::read(models.join("m.bin")).unwrap(), b"model weights");
+    }
+}
+
+#[tokio::test]
+async fn a_damaged_prefix_fails_verification_and_the_next_install_starts_clean() {
+    let (manifest, ranges) = model_server(b"model weights", vec![Reply::Range, Reply::Full]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("voice/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("m.bin.part"), b"wrong").unwrap();
+    let installer = installer(dir.path(), &manifest, "test-x64");
+    let error = installer.install(MODEL, "standard", None, CancellationToken::new()).await.unwrap_err();
+    assert!(error.contains("sha256 mismatch"), "{error}");
+    assert!(names(&models).is_empty());
+    installer.install(MODEL, "standard", None, CancellationToken::new()).await.unwrap();
+    assert_eq!(*ranges.lock().unwrap(), [Some("bytes=5-".to_owned()), None]);
+    assert_eq!(std::fs::read(models.join("m.bin")).unwrap(), b"model weights");
+}
+
+#[tokio::test]
+async fn a_complete_part_needs_no_request_and_an_oversized_one_is_discarded_before_the_request() {
+    let world = world(None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("voice/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("m.bin.part"), b"model weights").unwrap();
+    let installer = installer(dir.path(), &world.manifest, "test-x64");
+    installer.install(MODEL, "standard", None, CancellationToken::new()).await.unwrap();
+    assert!(world.log.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(models.join("m.bin")).unwrap(), b"model weights");
+    std::fs::remove_file(models.join("m.bin")).unwrap();
+    std::fs::write(models.join("m.bin.part"), b"model weights!").unwrap();
+    let mut missing = world.manifest;
+    missing["models"]["standard"]["url"] = json!(format!("{}/missing", world.base));
+    let error = self::installer(dir.path(), &missing, "test-x64").install(MODEL, "standard", None, CancellationToken::new()).await.unwrap_err();
+    assert!(error.contains("404"));
+    assert!(names(&models).is_empty());
+}
+
+#[tokio::test]
+async fn switching_models_cleans_the_other_part_but_installing_vad_does_not() {
+    let mut world = world(None).await;
+    world.manifest["models"]["light"] = world.manifest["models"]["standard"].clone();
+    world.manifest["models"]["light"]["filename"] = json!("small.bin");
+    let dir = tempfile::tempdir().unwrap();
+    let models = dir.path().join("voice/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("m.bin.part"), b"model").unwrap();
+    let installer = installer(dir.path(), &world.manifest, "test-x64");
+    installer.install_vad().await.unwrap();
+    assert_eq!(names(&models), ["m.bin.part", "v.bin"]);
+    installer.install(MODEL, "light", None, CancellationToken::new()).await.unwrap();
+    assert_eq!(names(&models), ["small.bin", "v.bin"]);
 }
 
 struct World {
@@ -224,6 +403,18 @@ async fn a_digest_that_does_not_match_fails_the_install_and_removes_the_partial_
     assert!(error.contains(&format!("expected {}", "0".repeat(64))), "{error}");
     assert!(names(&dir.path().join("voice/models")).is_empty(), "no staging file and no lock stay behind");
 }
+#[tokio::test]
+async fn a_live_installer_still_owns_its_part_after_thirty_minutes() {
+    let dir = tempfile::tempdir().unwrap();
+    let installer = installer(dir.path(), &json!({}), "x");
+    let lock = installer.acquire(&dir.path().join("voice/models"), "install").await.unwrap();
+    let path = lock.path.clone();
+    let later = installer.now() + LOCK_MAX_AGE_MS + 1;
+    let attempt = with_proof!(installer, move |proof| try_lock(proof, &path, 1, later, Waits::default())).unwrap();
+    assert!(matches!(attempt, Attempt::Wait(_)));
+    assert!(lock.path.exists());
+}
+
 #[tokio::test]
 async fn a_lock_is_listed_while_held_and_unlinked_when_its_install_is_dropped() {
     let dir = tempfile::tempdir().unwrap();

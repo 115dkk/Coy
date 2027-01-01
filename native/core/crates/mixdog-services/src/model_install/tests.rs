@@ -17,6 +17,11 @@ use crate::model_install::{DownloadError, Progress, ProgressSink, Spec, download
 #[derive(Clone)]
 pub(super) enum Route {
     Body(Vec<u8>),
+    /// One block at a time, released by the test after it observes the previous block.
+    Paced {
+        blocks: usize,
+        next: Arc<tokio::sync::Notify>,
+    },
     /// Advertises `advertised` bytes and sends only the body.
     Truncated {
         body: Vec<u8>,
@@ -60,6 +65,16 @@ impl Server {
                         Some(Route::Body(body)) => {
                             let _ = stream.write_all(header("200 OK", body.len()).as_bytes()).await;
                             let _ = stream.write_all(body).await;
+                        }
+                        Some(Route::Paced { blocks, next }) => {
+                            let block = vec![42; 64 * 1024];
+                            let _ = stream.write_all(header("200 OK", blocks * block.len()).as_bytes()).await;
+                            for _ in 0..*blocks {
+                                next.notified().await;
+                                if stream.write_all(&block).await.is_err() {
+                                    break;
+                                }
+                            }
                         }
                         Some(Route::Truncated { body, advertised }) => {
                             let _ = stream.write_all(header("200 OK", *advertised).as_bytes()).await;
@@ -130,6 +145,85 @@ async fn download_reports_bytes_checks_size_and_leaves_nothing_on_failure() {
     let over = Spec { url: &format!("{}/ok", server.base), dest: &short, max_bytes: 1000, expected_bytes: 0, label: "over", lane: lane() };
     assert!(matches!(download_to_file(&over, None, &cancel).await, Err(DownloadError::Size(_))));
     assert_eq!(sha256_file(lane(), &dest).await.expect("hash"), sha(&body));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_silent_body_leaves_the_last_block_on_disk() {
+    use mixdog_rt::time::Instant;
+    use std::time::Duration;
+
+    let next = Arc::new(tokio::sync::Notify::new());
+    let server = Server::start(vec![("/silent", Route::Paced { blocks: 2, next: next.clone() })]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("model.part");
+    let url = format!("{}/silent", server.base);
+    let spec = Spec { url: &url, dest: &dest, max_bytes: 131072, expected_bytes: 131072, label: "model", lane: lane() };
+    let (sink, log) = recorder();
+    let cancel = CancellationToken::new();
+    let download = super::download_on(&spec, Some(&sink), &cancel);
+    tokio::pin!(download);
+    next.notify_one();
+    while log.lock().unwrap().last().is_none_or(|p| p.downloaded == 0) {
+        tokio::select! {
+            result = &mut download => panic!("ended before the first block: {result:?}"),
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    let start = Instant::now();
+    assert_eq!(download.await.unwrap_err().to_string(), "model: no data for 60 seconds");
+    assert!((Duration::from_secs(60)..Duration::from_secs(61)).contains(&start.elapsed()));
+    assert_eq!(std::fs::read(&dest).unwrap(), vec![42; 65536]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_block_renews_the_minute_of_silence_even_after_twenty_minutes() {
+    use mixdog_rt::time::Instant;
+    use std::time::Duration;
+
+    let next = Arc::new(tokio::sync::Notify::new());
+    let server = Server::start(vec![("/moving", Route::Paced { blocks: 23, next: next.clone() })]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let total = 23 * 65536;
+    let body = vec![42; total];
+    let manifest = serde_json::json!({"model": {
+        "filename": "m.bin", "url": format!("{}/moving", server.base), "size": total, "sha256": sha(&body)
+    }});
+    let tokens = mixdog_rt::testing::tokens();
+    let installer = crate::voice::ManagedVoiceInstaller::new(crate::voice::InstallerParts {
+        data_dir: dir.path().to_owned(),
+        manifest,
+        platform_keys: vec![],
+        env_vars: vec![],
+        pid: std::process::id(),
+        durability: tokens.durability_io,
+        bulk: tokens.cpu_bulk,
+        now: Arc::new(|| 1),
+    });
+    let (sink, log) = recorder();
+    let start = Instant::now();
+    use crate::voice::{Missing, VoiceInstaller};
+    let download = installer.install(Missing { whisper: false, model: true, ffmpeg: false }, "standard", Some(sink), CancellationToken::new());
+    tokio::pin!(download);
+    // Do not let the paused clock auto-advance while the real socket or file lane is catching up.
+    for block in 1..=22 {
+        next.notify_one();
+        while log.lock().unwrap().last().is_none_or(|p| p.downloaded < block * 65536) {
+            tokio::select! {
+                result = &mut download => panic!("ended at block {block}: {result:?}"),
+                () = tokio::task::yield_now() => {}
+            }
+        }
+        mixdog_rt::time::sleep(Duration::from_secs(55)).await;
+    }
+    assert!(start.elapsed() > Duration::from_secs(1200));
+    next.notify_one();
+    loop {
+        tokio::select! {
+            result = &mut download => { result.unwrap(); break; }
+            () = tokio::task::yield_now() => {}
+        }
+    }
+    assert_eq!(std::fs::read(dir.path().join("voice/models/m.bin")).unwrap(), body);
 }
 
 pub(super) fn embed_config_with(cache: &Path, ort_library: PathBuf) -> EmbedConfig {

@@ -7,9 +7,8 @@
 //!
 //! Every file operation is a job on the durability lane (or, for hashing, downloading and
 //! unpacking, the CPU bulk lane): the functions below `fs`/`with_proof!` are those jobs' bodies.
-//! Node's behavior is kept: no retries (a download is one attempt of 180 s, the model's of
-//! 1200 s), the lock is polled every 250 ms and reclaimed when its holder is dead, or older
-//! than 30 minutes, and a failed install removes its staging directory.
+//! Downloads end after a minute without data. Only dictation models keep a partial file;
+//! archives and the optional VAD weight are staged afresh. The install lock is polled every 250 ms.
 
 /// A body on the durability lane that publishes (it gets the proof `mixdog-statefile` asks for):
 /// `with_proof!(self, move |proof| ...)` is a `Result<R, String>`. A macro, so the closure is
@@ -25,7 +24,7 @@ macro_rules! with_proof {
 }
 
 use std::collections::BTreeSet;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
@@ -41,15 +40,11 @@ use tokio_util::sync::CancellationToken;
 use super::runtime::{VadPin, has_data, model_entry};
 use super::setup::{Missing, VoiceInstaller};
 use crate::lane::on_lane;
-use crate::model_install::{DownloadError, Progress, ProgressSink, Spec, download_once, run_on_lane, sha256_file};
+use crate::model_install::{DownloadError, Progress, ProgressSink, Spec, download_on, run_on_lane, sha256_file};
 use crate::tidy::extract::extract_zip;
 
 const LOCK_MAX_AGE_MS: i64 = 30 * 60 * 1000;
 const LOCK_POLL: Duration = Duration::from_millis(250);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
-const MODEL_TIMEOUT: Duration = Duration::from_secs(1200);
-/// The optional VAD weight (under 1 MB): a slow fetch gives up early and the next take retries it.
-const VAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The CUDA toolkit and driver facts a variant's `requires` is matched against.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -269,12 +264,15 @@ fn gc_stale_versions(root: &Path, active: &str, prefix: &str) {
 }
 
 /// `gcStagingPartials`: `.staging-*` files left by a killed install (a plain file removal, so a
-/// directory of that name stays).
+/// directory of that name stays). Only switching dictation models supersedes a saved part.
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-fn gc_staging_partials(dir: &Path) {
+fn gc_staging_partials(dir: &Path, current_part: Option<&Path>) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for entry in read.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(".staging-") {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let other_part = current_part.is_some_and(|current| name.ends_with(".part") && entry.path() != current);
+        if name.starts_with(".staging-") || other_part {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -282,7 +280,7 @@ fn gc_staging_partials(dir: &Path) {
 
 /// `gcUnknownModelFiles`: the models directory holds only the filenames the manifest declares.
 #[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-fn gc_unknown_model_files(manifest: &Value, dir: &Path) {
+fn gc_unknown_model_files(manifest: &Value, dir: &Path, clean_parts: bool) {
     let mut keep: BTreeSet<&str> = BTreeSet::new();
     let declared = [manifest.get("model"), manifest.get("vad")]
         .into_iter()
@@ -298,7 +296,8 @@ fn gc_unknown_model_files(manifest: &Value, dir: &Path) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.ends_with(".bin") && !keep.contains(name.as_str()) && std::fs::remove_file(entry.path()).is_ok() {
+        let stale = name.ends_with(".bin") || (clean_parts && name.ends_with(".part"));
+        if stale && !keep.contains(name.as_str()) && std::fs::remove_file(entry.path()).is_ok() {
             mixdog_rt::node_stderr!("[voice-runtime] removed stale model file {name}");
         }
     }
@@ -348,13 +347,12 @@ fn extract_gz(archive: &Path, dest: &Path) -> io::Result<()> {
 struct Holder {
     pid: f64,
     ts: f64,
-    token: String,
 }
 
 /// `_readInstallLockToken`: `<pid>\n<ms>`; none when empty or the pid is not a positive number.
-#[allow(clippy::disallowed_methods, reason = "runs as a durability-lane job")]
-fn read_holder(lock: &Path) -> Option<Holder> {
-    let raw = std::fs::read_to_string(lock).ok()?;
+fn read_holder(mut lock: &mixdog_fsio::File) -> Option<Holder> {
+    let mut raw = String::new();
+    lock.read_to_string(&mut raw).ok()?;
     let raw = js_trim(&raw);
     if raw.is_empty() {
         return None;
@@ -363,11 +361,7 @@ fn read_holder(lock: &Path) -> Option<Holder> {
     let pid_line = lines.next().unwrap_or_default();
     let ts_line = lines.next().unwrap_or_default();
     let (pid, ts) = (string_to_number(pid_line), string_to_number(ts_line));
-    (pid.is_finite() && pid > 0.0).then(|| Holder { pid, ts, token: format!("{pid_line}\n{ts_line}") })
-}
-
-fn holder_unchanged(lock: &Path, held: &Holder) -> bool {
-    read_holder(lock).is_some_and(|now| now.pid == held.pid && now.ts.to_bits() == held.ts.to_bits() && now.token == held.token)
+    (pid.is_finite() && pid > 0.0).then_some(Holder { pid, ts })
 }
 
 /// `lockAgeMs`: the on-disk timestamp when present, else this waiter's first sighting.
@@ -403,15 +397,35 @@ fn try_lock(proof: &InLane<DurabilityIo>, lock: &Path, pid: u32, now: i64, mut w
         let _ = std::fs::remove_file(lock);
         *waits = Waits::default();
     };
-    match create_new(proof, lock, Access::Inherit, 0o666) {
-        Ok(mut file) => {
-            let _ = file.write_all(format!("{pid}\n{now}").as_bytes());
-            return Attempt::Held(file);
-        }
+    // Keep the pid token and stale-lock policy for older cores. Age alone cannot evict a
+    // download that is still moving: hold an OS lock on the same file until release.
+    let (mut file, created) = match create_new(proof, lock, Access::Inherit, 0o666) {
+        Ok(file) => (file, true),
         Err(error) if !lock_busy(&error) => return Attempt::Failed(error.to_string()),
-        Err(_) => {}
+        Err(_) => match mixdog_fsio::File::options().read(true).write(true).open(proof, lock) {
+            Ok(file) => (file, false),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Attempt::Retry(waits),
+            Err(e) => return Attempt::Failed(e.to_string()),
+        },
+    };
+    match file.try_lock(proof) {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Attempt::Wait(waits),
+        Err(e) => return Attempt::Failed(e.to_string()),
     }
-    let Some(holder) = read_holder(lock) else {
+    // The previous owner may have unlinked this handle while we were opening it.
+    let named = mixdog_fsio::File::open(proof, lock).and_then(|f| f.identity(proof));
+    match (named, file.identity(proof)) {
+        (Ok(a), Ok(b)) if a == b => {}
+        (Ok(_), Ok(_)) => return Attempt::Retry(waits),
+        (Err(e), _) if e.kind() == io::ErrorKind::NotFound => return Attempt::Retry(waits),
+        (Err(e), _) | (_, Err(e)) => return Attempt::Failed(e.to_string()),
+    }
+    if created {
+        let _ = file.write_all(format!("{pid}\n{now}").as_bytes());
+        return Attempt::Held(file);
+    }
+    let Some(holder) = read_holder(&file) else {
         reclaim(&mut waits);
         return Attempt::Retry(waits);
     };
@@ -421,7 +435,7 @@ fn try_lock(proof: &InLane<DurabilityIo>, lock: &Path, pid: u32, now: i64, mut w
         if !(holder.ts.is_finite() && holder.ts > 0.0) && waits.same_pid_since == 0 {
             waits.same_pid_since = now;
         }
-        if age > LOCK_MAX_AGE_MS && holder_unchanged(lock, &holder) {
+        if age > LOCK_MAX_AGE_MS {
             reclaim(&mut waits);
             return Attempt::Retry(waits);
         }
@@ -437,7 +451,7 @@ fn try_lock(proof: &InLane<DurabilityIo>, lock: &Path, pid: u32, now: i64, mut w
     if waits.foreign_since == 0 {
         waits.foreign_since = now;
     }
-    if age > LOCK_MAX_AGE_MS && holder_unchanged(lock, &holder) {
+    if age > LOCK_MAX_AGE_MS {
         reclaim(&mut waits);
         return Attempt::Retry(waits);
     }
@@ -464,36 +478,24 @@ pub fn release_held_locks() {
 /// The held lock: closed and unlinked by [`ManagedVoiceInstaller::release`]; dropped any other way
 /// (a cancelled install), it unlinks itself.
 struct Lock {
-    file: Option<mixdog_fsio::File>,
+    _file: mixdog_fsio::File,
     path: PathBuf,
 }
 
 impl Lock {
     fn held(file: mixdog_fsio::File, path: PathBuf) -> Self {
         held().push(path.clone());
-        Self { file: Some(file), path }
-    }
-
-    /// Closes the file and forgets the path; the caller unlinks it.
-    fn disarm(mut self) -> PathBuf {
-        self.file = None;
-        held().retain(|held| *held != self.path);
-        std::mem::take(&mut self.path)
+        Self { _file: file, path }
     }
 }
 
 impl Drop for Lock {
+    #[allow(clippy::disallowed_methods, reason = "a cancelled install cleans up after itself even without a lane")]
     fn drop(&mut self) {
-        if self.file.take().is_some() {
-            release_held_locks_of(&self.path);
-        }
+        // Unlink while we still own the OS lock, not after another installer could have reclaimed it.
+        held().retain(|held| *held != self.path);
+        let _ = std::fs::remove_file(&self.path);
     }
-}
-
-#[allow(clippy::disallowed_methods, reason = "a cancelled install cleans up after itself without a lane")]
-fn release_held_locks_of(path: &Path) {
-    held().retain(|held| held != path);
-    let _ = std::fs::remove_file(path);
 }
 
 /// A blocking body on the durability lane. Takes the lane token, not the installer: a step's
@@ -543,15 +545,7 @@ trait Steps {
     async fn mkdir(&self, dir: &Path) -> Result<(), String>;
     async fn acquire(&self, root: &Path, name: &str) -> Result<Lock, String>;
     async fn release(&self, lock: Lock);
-    async fn download(
-        &self,
-        progress: Option<ProgressSink>,
-        url: &str,
-        dest: &Path,
-        expected: u64,
-        timeout: Duration,
-        phase: &'static str,
-    ) -> Result<(), String>;
+    async fn download(&self, progress: Option<ProgressSink>, url: &str, dest: &Path, expected: u64, phase: &'static str) -> Result<(), String>;
     async fn verify(&self, path: &Path, expected: &str) -> Result<(), String>;
     async fn unzip(&self, archive: &Path, dest: &Path) -> Result<(), String>;
     async fn publish(&self, staging: PathBuf, active_dir: PathBuf, root: PathBuf, active_name: String) -> Result<(), String>;
@@ -578,8 +572,8 @@ trait Steps {
     async fn ensure_model(&self, key: &str, progress: Option<ProgressSink>) -> Result<(), String>;
     async fn ensure_vad(&self) -> Result<(), String>;
     async fn matches_or_removed(&self, path: &Path, expected: &str) -> Result<bool, String>;
-    async fn stage_model(&self, progress: Option<ProgressSink>, model: &Value, dir: &Path, path: &Path, timeout: Duration) -> Result<(), String>;
-    async fn fill_model(&self, progress: Option<ProgressSink>, model: &Value, at: (&Path, &Path, &Path), timeout: Duration) -> Result<(), String>;
+    async fn stage_model(&self, progress: Option<ProgressSink>, model: &Value, dir: &Path, path: &Path, resume: bool) -> Result<(), String>;
+    async fn fill_model(&self, progress: Option<ProgressSink>, model: &Value, at: (&Path, &Path, &Path), resume: bool) -> Result<(), String>;
     async fn ensure_ffmpeg(&self, progress: Option<ProgressSink>) -> Result<(), String>;
     async fn stage_ffmpeg(
         &self,
@@ -626,37 +620,16 @@ impl Steps for ManagedVoiceInstaller {
     }
 
     async fn release(&self, lock: Lock) {
-        let path = lock.disarm();
-        let _ = fs(self.parts.durability, move || remove_any(&path)).await;
+        let _ = fs(self.parts.durability, move || drop(lock)).await;
     }
 
-    /// `downloadFile`: one attempt; the destination is removed on any failure.
-    async fn download(
-        &self,
-        progress: Option<ProgressSink>,
-        url: &str,
-        dest: &Path,
-        expected: u64,
-        timeout: Duration,
-        phase: &'static str,
-    ) -> Result<(), String> {
+    /// Model parts survive interruption; the other callers clean their staging paths on failure.
+    async fn download(&self, progress: Option<ProgressSink>, url: &str, dest: &Path, expected: u64, phase: &'static str) -> Result<(), String> {
         let sink: Option<ProgressSink> =
             progress.map(|inner| Arc::new(move |progress: Progress| inner(Progress { label: phase.to_owned(), ..progress })) as ProgressSink);
-        if let Some(sink) = &sink {
-            sink(Progress { label: phase.to_owned(), downloaded: 0, total: expected });
-        }
         let limit = if expected == 0 { u64::MAX } else { expected };
         let spec = Spec { url, dest, max_bytes: limit, expected_bytes: expected, label: "voice runtime download", lane: self.parts.bulk };
-        let outcome = mixdog_rt::time::timeout(timeout, download_once(&spec, sink.as_ref(), &self.cancel)).await;
-        match outcome {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) => Err(download_text(error, url)),
-            Err(_) => {
-                let dest = dest.to_owned();
-                let _ = fs(self.parts.durability, move || remove_any(&dest)).await;
-                Err("The operation was aborted due to timeout".to_owned())
-            }
-        }
+        download_on(&spec, sink.as_ref(), &self.cancel).await.map(drop).map_err(|error| download_text(error, url))
     }
 
     async fn verify(&self, path: &Path, expected: &str) -> Result<(), String> {
@@ -664,6 +637,9 @@ impl Steps for ManagedVoiceInstaller {
         if actual == expected {
             return Ok(());
         }
+        // A digest mismatch is conclusive; a failed read above is not. Never resume a known bad file.
+        let bad = path.to_owned();
+        fs(self.parts.durability, move || remove_any(&bad)).await?;
         Err(format!("[voice-runtime] sha256 mismatch for {}: expected {expected}, got {actual}", path.display()))
     }
 
@@ -745,7 +721,7 @@ impl Steps for ManagedVoiceInstaller {
         let staging = root.join(format!("staging-{}-{now}", self.parts.pid));
         let made = staging.clone();
         fs(self.parts.durability, move || {
-            gc_staging_partials(&root);
+            gc_staging_partials(&root, None);
             make_dir(&made)
         })
         .await?
@@ -765,7 +741,7 @@ impl Steps for ManagedVoiceInstaller {
         let (url, executable) = (text(variant, "url"), text(variant, "executable"));
         let archive = staging.join(format!("whisper.{}", text(variant, "format")));
         let id = text(variant, "id");
-        self.download(progress.clone(), url, &archive, size(variant), DOWNLOAD_TIMEOUT, "runtime").await?;
+        self.download(progress.clone(), url, &archive, size(variant), "runtime").await?;
         let sha = text(variant, "sha256");
         if sha.is_empty() {
             return Err(format!("[voice-runtime] manifest variant {id} for {key} missing required sha256"));
@@ -805,7 +781,7 @@ impl Steps for ManagedVoiceInstaller {
             let url = text(extra, "url");
             let tag: String = Sha256::digest(url.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>().chars().take(8).collect();
             let archive = staging.join(format!("extra-{tag}.{}", text(extra, "format")));
-            self.download(progress.clone(), url, &archive, size(extra), DOWNLOAD_TIMEOUT, "extra").await?;
+            self.download(progress.clone(), url, &archive, size(extra), "extra").await?;
             let sha = text(extra, "sha256");
             if sha.is_empty() {
                 return Err(format!("[voice-runtime] manifest extra entry missing required sha256: {url}"));
@@ -844,12 +820,8 @@ impl Steps for ManagedVoiceInstaller {
         };
         let dir = self.parts.data_dir.join("voice").join("models");
         let path = dir.join(text(model, "filename"));
-        let expected = text(model, "sha256");
-        if self.matches_or_removed(&path, expected).await? {
-            return Ok(());
-        }
         let lock = self.acquire(&dir, "install").await?;
-        let outcome = self.stage_model(progress.clone(), model, &dir, &path, MODEL_TIMEOUT).await;
+        let outcome = self.stage_model(progress.clone(), model, &dir, &path, true).await;
         self.release(lock).await;
         outcome
     }
@@ -867,7 +839,7 @@ impl Steps for ManagedVoiceInstaller {
             return Ok(());
         }
         let lock = self.acquire(&dir, "install").await?;
-        let outcome = self.stage_model(None, vad, &dir, &path, VAD_TIMEOUT).await;
+        let outcome = self.stage_model(None, vad, &dir, &path, false).await;
         self.release(lock).await;
         outcome
     }
@@ -894,27 +866,28 @@ impl Steps for ManagedVoiceInstaller {
         Ok(false)
     }
 
-    async fn stage_model(&self, progress: Option<ProgressSink>, model: &Value, dir: &Path, path: &Path, timeout: Duration) -> Result<(), String> {
+    async fn stage_model(&self, progress: Option<ProgressSink>, model: &Value, dir: &Path, path: &Path, resume: bool) -> Result<(), String> {
         if self.matches_or_removed(path, text(model, "sha256")).await? {
             let (manifest, dir) = (self.parts.manifest.clone(), dir.to_owned());
-            return fs(self.parts.durability, move || gc_unknown_model_files(&manifest, &dir)).await;
+            return fs(self.parts.durability, move || gc_unknown_model_files(&manifest, &dir, resume)).await;
         }
-        let (partials, now) = (dir.to_owned(), self.now());
-        fs(self.parts.durability, move || gc_staging_partials(&partials)).await?;
-        let staging = dir.join(format!(".staging-{}-{now}-{}", self.parts.pid, text(model, "filename")));
-        let outcome = self.fill_model(progress.clone(), model, (dir, path, &staging), timeout).await;
-        discard_failed(self.parts.durability, outcome, staging).await
+        let filename = text(model, "filename");
+        let staging = if resume { dir.join(format!("{filename}.part")) } else { dir.join(format!(".staging-{}-{}-{filename}", self.parts.pid, self.now())) };
+        let (partials, current) = (dir.to_owned(), resume.then(|| staging.clone()));
+        fs(self.parts.durability, move || gc_staging_partials(&partials, current.as_deref())).await?;
+        let outcome = self.fill_model(progress, model, (dir, path, &staging), resume).await;
+        if resume { outcome } else { discard_failed(self.parts.durability, outcome, staging).await }
     }
 
-    async fn fill_model(&self, progress: Option<ProgressSink>, model: &Value, at: (&Path, &Path, &Path), timeout: Duration) -> Result<(), String> {
+    async fn fill_model(&self, progress: Option<ProgressSink>, model: &Value, at: (&Path, &Path, &Path), resume: bool) -> Result<(), String> {
         let (dir, path, staging) = at;
         mixdog_rt::node_stderr!("[voice-runtime] fetching model {} ({} MB) from {} ...", text(model, "id"), megabytes(size(model)), text(model, "url"));
-        self.download(progress.clone(), text(model, "url"), staging, size(model), timeout, "model").await?;
+        self.download(progress, text(model, "url"), staging, size(model), "model").await?;
         self.verify(staging, text(model, "sha256")).await?;
         let (from, to) = (staging.to_owned(), path.to_owned());
         with_proof!(self, move |proof| rename_with_retry(proof, &from, &to))?.map_err(|e| e.to_string())?;
         let (manifest, dir) = (self.parts.manifest.clone(), dir.to_owned());
-        fs(self.parts.durability, move || gc_unknown_model_files(&manifest, &dir)).await
+        fs(self.parts.durability, move || gc_unknown_model_files(&manifest, &dir, resume)).await
     }
 
     async fn ensure_ffmpeg(&self, progress: Option<ProgressSink>) -> Result<(), String> {
@@ -964,7 +937,7 @@ impl Steps for ManagedVoiceInstaller {
         let (format, executable) = (text(entry, "format"), text(entry, "executable"));
         let archive = staging.join(format!("ffmpeg.{format}"));
         mixdog_rt::node_stderr!("[voice-runtime] fetching {active_name} for {key} ({} MB) ...", megabytes(size(entry)));
-        self.download(progress.clone(), text(entry, "url"), &archive, size(entry), DOWNLOAD_TIMEOUT, "ffmpeg").await?;
+        self.download(progress.clone(), text(entry, "url"), &archive, size(entry), "ffmpeg").await?;
         let sha = text(entry, "sha256");
         if sha.is_empty() {
             return Err(format!("[voice-runtime] manifest ffmpeg entry for {key} missing required sha256"));
