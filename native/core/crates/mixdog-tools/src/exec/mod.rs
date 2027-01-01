@@ -25,6 +25,7 @@ mod invocation;
 mod jobs;
 mod log_index;
 pub mod own_shell;
+mod parting;
 pub mod path_locks;
 mod plain;
 mod psfix;
