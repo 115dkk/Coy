@@ -59,7 +59,7 @@ pub fn setting(app: &AppTheme, cx: &App) -> AnyElement {
             })
         })
     });
-    widgets::setting(t(cx, "Conversation width"), None, h_flex().flex_none().gap(px(6.)).children(buttons), true, app)
+    widgets::setting(t(cx, "Conversation width"), None, h_flex().flex_none().gap(px(6.)).children(buttons), false, app)
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Settings, General, Running commands: the shell that agents run commands with. The core takes one by itself, or the one that the person has
+//! Settings, Commands, Running commands: the shell that agents run commands with. The core takes one by itself, or the one that the person has
 //! named. It writes down whatever it is told, so a program is tried here first, and one that does not work leaves the choice as it was.
 //!
 //! The core goes by the choice on Windows alone, and there takes a PowerShell or the bash that Coy brings along (docs/adr/0054). Elsewhere it

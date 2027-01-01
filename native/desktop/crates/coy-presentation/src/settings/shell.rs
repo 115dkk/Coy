@@ -1,5 +1,7 @@
 use super::*;
 
+/// The one setting of it.
+pub const KEY: &str = "command";
 pub const GROUP: &str = words::RUNNING_COMMANDS;
 pub const SHELL: &str = words::SHELL_PROGRAM;
 pub const IN_USE: &str = words::IN_USE_PATH;
@@ -96,7 +98,7 @@ pub(super) fn choice(answer: &Value) -> Option<Setting> {
             held.to_owned()
         }
     };
-    (options.len() > 1).then(|| one("command", SHELL, chosen, options).help(NEW_SESSIONS))
+    (options.len() > 1).then(|| one(KEY, SHELL, chosen, options).help(NEW_SESSIONS))
 }
 
 #[cfg(test)]

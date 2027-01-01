@@ -6,7 +6,7 @@ successful save. None of these sources is combined into an automatic restore.
 
 ## Cleaning up checkpoints
 
-New profiles under **Settings → General → Sessions** archive inactive sessions
+New profiles under **Settings → Storage → Sessions** archive inactive sessions
 after 7 days and delete them 30 days after archiving. Upgrades keep the previous
 deletion period, including the old 90-day default. **Clean up checkpoints
 when sessions are auto-deleted** is on by default. Archiving alone does not

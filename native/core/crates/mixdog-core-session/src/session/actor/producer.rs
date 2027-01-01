@@ -561,7 +561,7 @@ impl SessionActor {
                     let _ = ack.send(Err(RunError::NotApplied));
                     return;
                 }
-                self.accept_context_change(Some(&turn), change, None, Effect::ItemAck(ack));
+                self.accept_context_change(Some(&turn), change, Effect::ItemAck(ack));
             }
             ProducerMsg::ContextEditRow { turn, row } => {
                 if self.active(&turn) {
@@ -709,6 +709,7 @@ impl SessionActor {
         self.transcript_rewritten = true;
         // Older debounced usage updates must land before the compaction's header reset so run settlement cannot restore stale token counts.
         self.save_usage();
+        let shown = self.on_the_gauge();
         let kept = |item: &str| compaction.replacement.iter().find(|(iid, _)| iid.as_str() == item).cloned();
         let ack = match self.run.as_ref().filter(|run| run.turn == turn) {
             Some(run) => Effect::RunCompacted(Box::new(super::super::outbox::RunCompacted {
@@ -743,6 +744,21 @@ impl SessionActor {
             let record = figures?;
             Some((record["lastBeforeMessageTokens"].as_u64()?, record["lastAfterMessageTokens"].as_u64()?))
         });
+        let estimate = header
+            .as_ref()
+            .and_then(|change| super::status::snapshot_estimate(&change.set))
+            .or_else(|| figures.and_then(|record| record["lastAfterTokens"].as_u64()))
+            .or_else(|| sizes.map(|(_, after)| after));
+        let folds = self.projected.header.get("promptIdentity").is_some_and(Value::is_object);
+        // A prompt that is never rebuilt says nothing of what the notices the compaction took had told.
+        if !folds {
+            for change in super::super::reminders::retell_notices(&self.projected.header).collect::<Vec<_>>() {
+                self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new(), Vec::new());
+            }
+        }
+        let mut change = if turn.as_str().is_empty() { header.unwrap_or_default() } else { self.run_compaction_change(at, pass.as_deref(), header, folds) };
+        // The row says what the gauge showed until now and shows from here on, both in the provider's tokens.
+        let sizes = shown.zip(super::status::snapshot_shown(&change.set)).or(sizes);
         // An agent-mode session compacts silently: no divider, live or in its archive (`divider = !isAgentModeSession`,
         // `compaction-archive-capture.mjs:798`; `ask-turn-loop-options.mjs:202`). A compaction the session tool
         // scheduled runs after the turn with no host listening (`session.compact()`, `compaction-gate.mjs`): it shows
@@ -767,19 +783,6 @@ impl SessionActor {
             silent: silent.then_some(true),
             replacement: Slot::Inline(compaction.replacement.into_iter().map(|(iid, body)| ReplacementEntry { iid: iid.as_str().to_owned(), body }).collect()),
         });
-        let estimate = header
-            .as_ref()
-            .and_then(|change| super::status::snapshot_estimate(&change.set))
-            .or_else(|| figures.and_then(|record| record["lastAfterTokens"].as_u64()))
-            .or_else(|| sizes.map(|(_, after)| after));
-        let folds = self.projected.header.get("promptIdentity").is_some_and(Value::is_object);
-        // A prompt that is never rebuilt says nothing of what the notices the compaction took had told.
-        if !folds {
-            for change in super::super::reminders::retell_notices(&self.projected.header).collect::<Vec<_>>() {
-                self.accept_record(Record::Meta(MetaRecord { op: None, change: Slot::Inline(change) }), Class::Normal, Display::None, Vec::new(), Vec::new());
-            }
-        }
-        let mut change = if turn.as_str().is_empty() { header.unwrap_or_default() } else { self.run_compaction_change(at, pass.as_deref(), header, folds) };
         let estimate = super::status::snapshot_estimate(&change.set).or(estimate);
         if folds && turn.as_str().is_empty() && change.set.is_empty() {
             change.set.insert("compactionFoldPending".into(), Value::Bool(true));

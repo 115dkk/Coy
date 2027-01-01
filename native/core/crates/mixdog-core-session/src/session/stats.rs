@@ -148,6 +148,16 @@ impl SessionStats {
         changed
     }
 
+    /// The size of the context as the provider last counted it, while that stands.
+    pub(crate) fn counted(&self) -> Option<u64> {
+        match self.measurement {
+            Measurement::Known(tokens, _) => Some(tokens.round() as u64),
+            Measurement::Occupancy { tokens, .. } => Some(tokens),
+            Measurement::Unavailable(_) | Measurement::Pending => None,
+        }
+        .filter(|tokens| *tokens > 0)
+    }
+
     /// The running input and output token totals (`stats.inputTokens`, `stats.outputTokens`).
     /// The spinner counts whole non-negative tokens, so a fraction or a net negative total reads as its floor or 0.
     pub(crate) fn tokens(&self) -> (u64, u64) {

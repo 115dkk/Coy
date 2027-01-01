@@ -1,4 +1,4 @@
-//! What the page of the command permissions shows: the two lists with the rule that is being written, their marks, and what the agent reads.
+//! What the page Commands shows: the shell, and the two lists with the rule that is being written, their marks, and what the agent reads.
 
 use coy_i18n::Arg;
 use coy_presentation::settings::words as settings_words;
@@ -10,6 +10,7 @@ use mixdog_protocol::command_rules::{CommandList, RuleFault};
 
 use super::lists::{Entry, LISTS, Mark, Preview, preview};
 use super::{CommandRulesPanel, Editor, Spot, UNSAVED, Undo, number};
+use crate::command_shell::{self, ShellGroup};
 use crate::fonts::{self, CodeText};
 use crate::strings::{t, t_with};
 use crate::theme::AppTheme;
@@ -407,12 +408,15 @@ impl CommandRulesPanel {
 impl Render for CommandRulesPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let app = AppTheme::global(cx).clone();
-        let page = v_flex().w_full().gap(px(20.));
+        if self.shell.is_none() && command_shell::is_offered() {
+            let core = self.core.clone();
+            self.shell = Some(cx.new(|cx| ShellGroup::new(core, window, cx)));
+        }
+        let page = v_flex().w_full().gap(px(20.)).children(self.shell.clone());
         // What could not be saved is told in the list where it was changed.
         let error = self.error.clone().filter(|(what, _)| *what != UNSAVED);
         let error = error.map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), &app));
-        let about = widgets::muted(t(cx, "Both lists always apply, whether auto mode is on or off."), &app);
-        let page = page.child(v_flex().w_full().gap(px(12.)).child(about).children(error));
+        let page = page.children(error);
         if self.held.is_none() {
             let waits = t(cx, if self.core.is_some() { "Loading…" } else { settings_words::NOT_CONNECTED });
             let waits = self.error.is_none().then(|| widgets::card(vec![div().py(px(20.)).child(widgets::muted(waits, &app)).into_any_element()], &app));
@@ -431,7 +435,8 @@ impl Render for CommandRulesPanel {
         }
         let trial = self.trial(window, &app, cx);
         let lists = LISTS.map(|list| self.list(list, reveal, window, &app, cx));
-        page.children(missing).child(trial).children(lists).children(self.saved_group(&app, cx))
+        let about = widgets::muted(t(cx, "Both lists always apply, whether auto mode is on or off."), &app).px(px(4.));
+        page.children(missing).child(trial).children(lists).child(about).children(self.saved_group(&app, cx))
     }
 }
 

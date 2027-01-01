@@ -2662,7 +2662,11 @@ export type GithubPrListParams = { cwd: string, };
 /**
  * Params of `github/pr/merge`.
  */
-export type GithubPrMergeParams = { opId: OpId, cwd: string, value: JsonValue, method: JsonValue, };
+export type GithubPrMergeParams = { opId: OpId, cwd: string, value: JsonValue, method: JsonValue,
+/**
+ * The head commit the caller saw: GitHub refuses the merge once the pull request has another.
+ */
+expectedHead?: string, };
 
 /**
  * Params of `github/pr/view`.
@@ -8887,11 +8891,11 @@ importedToolRuns?: Array<ImportedToolRun>, meta: ItemMeta, } | { "type": "reason
  */
 status?: CompactionStatus,
 /**
- * Message estimates on the same scale, without the request reserve.
+ * What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the messages alone, estimated.
  */
 tokensBefore?: number, tokensAfter?: number, meta: ItemMeta, } | { "type": "contextCleared", id: ItemId, tokensBefore: number, meta: ItemMeta, } | { "type": "contextEdit", id: ItemId,
 /**
- * The size of the conversation before and after, estimated.
+ * What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the conversation alone, estimated.
  */
 tokensBefore: number, tokensAfter: number, entries: Array<ContextEditEntry>, state: ContextEditState, meta: ItemMeta, } | { "type": "subAgentActivity", id: ItemId, agent: string, threadId?: ThreadId, meta: ItemMeta, } | { "type": "toolCall", id: ItemId, name: string, input: JsonValue, output?: MaybeBlob<JsonValue>,
 /**

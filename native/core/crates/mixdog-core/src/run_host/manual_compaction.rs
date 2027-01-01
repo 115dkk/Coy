@@ -24,7 +24,8 @@ use mixdog_agent::compact::estimate::MessageMeter;
 use mixdog_agent::compact::prep::{PrepLimits, SwapPoint};
 use mixdog_agent::compact::pressure::{
     Archived, CommitInput, CompactionPlan, Route, StatusInput, SummaryFacts, TRANSCRIPT_MOVED_ERROR, TranscriptSigner, UsageSnapshotArgs, commit_compaction,
-    compaction_plan, failed_compaction, invalidate_provider_context_baseline, provider_token_ratio, record_context_usage_snapshot, usage_totals,
+    compaction_plan, context_status, failed_compaction, invalidate_provider_context_baseline, provider_token_ratio, record_context_usage_snapshot,
+    usage_totals,
 };
 use mixdog_agent::compact::summary_run::{restated_usage, spent_together};
 use mixdog_agent::compact::tool_schema::RequestTools;
@@ -39,6 +40,7 @@ use mixdog_core_ports::ports::threads::ThreadState;
 use mixdog_core_run::run_host::artifact::ToolResultArtifacts;
 use mixdog_core_session::session::StoredRows;
 use mixdog_core_session::session::auto_compact;
+use mixdog_core_session::session::context_edit::{Reading, header_for_reading};
 use mixdog_core_session::session::route_session::{ContextStatusCache, route_changed};
 use mixdog_core_session::session::run::{Compaction, Dropped};
 use mixdog_core_session::session::thread_context::{ContextSnapshot, ContextWorld};
@@ -48,7 +50,7 @@ use serde_json::{Value, json};
 
 use super::assemble::CompactorInput;
 use super::compact_hooks::CompactHooks;
-use super::context_world::request_definitions;
+use super::context_world::{request_definitions, still_sent};
 use super::factory::new_item_id;
 use super::host_seams::{CompactorSource, ConfigSeams};
 use super::message_row::{message_of, row_of};
@@ -1009,10 +1011,18 @@ impl ManualCompaction for HostManualCompaction {
         Ok((tokens, rewrite_ratio(&snapshot, &priced)))
     }
 
-    async fn counted_ratio(&self, thread: &ThreadId, rows: &[(ItemId, Value)]) -> Option<Value> {
-        let snapshot = self.parts.world.snapshot(Some(thread)).await.ok()??;
-        let messages = rows.iter().map(|(_, row)| message_of(row)).collect::<Result<Vec<_>, _>>().ok()?;
-        rewrite_ratio(&snapshot, &priced(&snapshot.header, &messages))
+    async fn read_replacement(&self, thread: &ThreadId, rows: &[(ItemId, Value)], replacement: &[(ItemId, Value)]) -> Reading {
+        let Ok(Some(snapshot)) = self.parts.world.snapshot(Some(thread)).await else { return Reading::default() };
+        let messages = |rows: &[Value]| rows.iter().map(message_of).collect::<Result<Vec<_>, _>>();
+        let bodies = |rows: &[(ItemId, Value)]| rows.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
+        let ratio = messages(&bodies(rows)).ok().and_then(|messages| rewrite_ratio(&snapshot, &priced(&snapshot.header, &messages)));
+        let header = header_for_reading(&snapshot.header, ratio.as_ref());
+        let sent = still_sent(&header, bodies(replacement));
+        let tokens = messages(&sent).ok().and_then(|messages| {
+            let messages = priced(&header, &messages);
+            with_status(&snapshot, &header, &messages, context_status)["usedTokens"].as_u64()
+        });
+        Reading { ratio, tokens }
     }
 
     async fn finish_idle_rewrite(&self, thread: &ThreadId, compacted: bool) {

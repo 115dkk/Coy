@@ -1,6 +1,7 @@
-//! Settings, Command permissions (ADR 0031, docs/command-permissions.md): the commands that always run and the ones that never run, what
-//! the agent reads when one is forbidden, and a field that says what the lists make of a line. The core judges: the page sends it the
-//! lists as they stand here, with the rule that is being written. What a change does to the lists is in `lists.rs`.
+//! Settings, Commands: the shell that agents run commands with (`command_shell.rs`), and the command permissions (ADR 0031,
+//! docs/command-permissions.md): the commands that always run and the ones that never run, what the agent reads when one is forbidden, and a field
+//! that says what the lists make of a line. The core judges: the page sends it the lists as they stand here, with the rule that is being written.
+//! What a change does to the lists is in `lists.rs`.
 
 use coy_presentation::settings::words as settings_words;
 use std::sync::Arc;
@@ -15,8 +16,10 @@ use mixdog_protocol::command_rules::{CommandCheck, CommandList};
 use serde_json::{Value, json};
 
 use crate::account::error_text;
+use crate::command_shell::ShellGroup;
 use crate::connection::Core;
 use crate::search_field::{FieldEvent, SearchField};
+use crate::settings::follow_agent_section;
 use crate::strings::t;
 use lists::{Change, Draft, Entry, LISTS, Mark, Rules, after, commands_in, marks, question};
 
@@ -102,6 +105,10 @@ struct Judged {
 
 pub struct CommandRulesPanel {
     core: Option<Core>,
+    /// Made when the page is first drawn, where the core goes by it.
+    shell: Option<Entity<ShellGroup>>,
+    /// Hears when another window, or an agent that sets Coy up, has chosen another one.
+    following: Option<Task<()>>,
     /// Moves the page.
     scroll: ScrollHandle,
     /// The lists as the core has them; `None` until they were read.
@@ -159,6 +166,8 @@ impl CommandRulesPanel {
         });
         let mut panel = CommandRulesPanel {
             core: None,
+            shell: None,
+            following: None,
             scroll,
             held: None,
             waiting: Vec::new(),
@@ -194,11 +203,28 @@ impl CommandRulesPanel {
 
     /// What is not saved yet stays, and is saved when a core is there again.
     pub fn set_core(&mut self, core: Option<Core>, cx: &mut Context<Self>) {
+        if let Some(shell) = &self.shell {
+            shell.update(cx, |shell, cx| shell.set_core(core.clone(), cx));
+        }
+        self.following = core.as_ref().map(|core| {
+            follow_agent_section(core, cx, |panel: &mut Self, cx| {
+                if let Some(shell) = &panel.shell {
+                    shell.update(cx, |shell, cx| shell.read_again(cx));
+                }
+            })
+        });
         self.core = core;
         (self.held, self.saving, self.reading, self.error) = (None, None, None, None);
         (self.saved, self.saved_task) = (Vec::new(), None);
         self.read(cx);
         cx.notify();
+    }
+
+    /// The page comes on the screen. The core tells nobody when an agent has chosen another shell by a tool.
+    pub fn shown(&mut self, cx: &mut Context<Self>) {
+        if let Some(shell) = &self.shell {
+            shell.update(cx, |shell, cx| shell.shown(cx));
+        }
     }
 
     /// The page goes off the screen. What was removed can be brought back while one looks at the list.

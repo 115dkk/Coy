@@ -1283,23 +1283,58 @@ async fn an_ineligible_compaction_keeps_the_chain_and_refreshes_at_its_time() {
     assert_eq!(lock(&provider.warms).len(), 1);
 }
 
+async fn compacting_world(provider: Arc<dyn ProviderAdapter>) -> World {
+    let files = Arc::new(MockFileService::default());
+    turn_world_at(provider, Arc::new(NoMcp), vec![], false, None, None, files, false, Arc::new(Fixed), Arc::new(Config), true).await
+}
+
+/// The line of a tidied context names what the gauge showed until then, and what it shows from there on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_line_of_a_rewritten_context_says_what_the_gauge_says() {
+    use mixdog_core_session::session::context_edit::{ContextChange, ROW, parts};
+    let long = "a sentence of a long answer. ".repeat(6_000);
+    let (provider, mut heard) = claude("anthropic", vec![says(&long)]);
+    let world = compacting_world(provider).await;
+    let (id, handle) = started_thread(&world, anthropic()).await;
+    let gauge = async || world.directory.deps().context_status.context_status(Some(id.clone()), None).await.expect("a status");
+    let covered = handle.header_snapshot().get("turnCoverage").cloned();
+    handle.request(request("turn/start", json!({ "threadId": id, "opId": "op", "input": { "prompt": "go" } }), "op")).await.expect("start");
+    heard.recv().await.expect("a request");
+    let settled = || (handle.header_snapshot().get("turnCoverage").cloned() != covered && !handle.turn_busy()).then_some(());
+    eventually_on_awaiting(|| "the turn settled".to_owned(), &[handle.stepped()], settled).await;
+    // What `says` has the provider count of the prompt.
+    let counted = 70_010;
+    // What the turn leaves to be stored is under way for a moment yet, and no change is taken before it is on disk.
+    loop {
+        let stepped = handle.stepped().notified();
+        let rows = world.directory.model_context(&id).read().await.expect("the context");
+        let mut replacement = rows.clone();
+        let (iid, answer) = replacement.iter_mut().find(|(_, row)| row["role"] == "assistant").expect("the answer");
+        parts::take_out(answer, iid.as_str(), &parts::Part::Answer, "[taken out by you]", "edit-1");
+        let row = json!({ "kind": ROW, "id": "edit-1", "state": "done", "tokensBefore": 43_000, "tokensAfter": 100,
+            "entries": [{ "id": "a", "kind": "answer", "title": "your answer", "tokens": 42_900 }] });
+        let change = ContextChange { replacement, row, first: true, reading: None };
+        if world.directory.commit_context_change(&id, rows, change, false).await.expect("an answer") {
+            break;
+        }
+        stepped.await;
+    }
+    let shown = gauge().await["usedTokens"].as_u64().expect("an estimate");
+    let history = world.directory.history_records(&id).await.expect("history");
+    let line = history.into_iter().find_map(|row| match row.body {
+        mixdog_store::schema::blob::Slot::Inline(body) => (body["kind"] == ROW).then_some(body),
+        mixdog_store::schema::blob::Slot::Blob(_) => None,
+    });
+    let line = line.expect("the line");
+    assert_eq!((line["tokensBefore"].as_u64(), line["tokensAfter"].as_u64()), (Some(counted), Some(shown)), "{line}");
+    assert_eq!(line["entries"][0]["tokens"].as_u64(), counted.checked_sub(shown).filter(|taken| *taken > 0), "the parts add up");
+    assert_eq!(handle.header_snapshot()["contextEstimate"], shown);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_clear_without_a_window_counts_the_messages() {
     let (provider, _) = claude("anthropic", vec![]);
-    let world = turn_world_at(
-        provider,
-        Arc::new(NoMcp),
-        vec![],
-        false,
-        None,
-        None,
-        Arc::new(MockFileService::default()),
-        false,
-        Arc::new(Fixed),
-        Arc::new(Config),
-        true,
-    )
-    .await;
+    let world = compacting_world(provider).await;
     let (id, handle) = started_thread(&world, json!({"provider":"custom","model":"unknown"})).await;
     assert!(!handle.header_snapshot().contains_key("contextWindow"));
     let rows = vec![(mixdog_core_api::ids::ItemId::from("m"), json!({"role":"user","content":"hello"}))];

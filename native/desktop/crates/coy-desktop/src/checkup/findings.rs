@@ -125,7 +125,7 @@ const PARTS: [(&str, &str, Option<Category>); 17] = [
     ("tidy", "Tidy", None),
     ("browser", "Browser Use", None),
     ("computer", "Computer Use", None),
-    ("voice", "Voice transcription", Some(Category::General)),
+    ("voice", "Voice transcription", Some(Category::Dictation)),
     ("automation", "Automations", None),
     ("skills", "Skills", Some(Category::Extensions)),
     ("plugins", "Plugins", Some(Category::Extensions)),

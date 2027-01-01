@@ -697,9 +697,10 @@ impl Shell {
         use crate::commands::Command;
         match command {
             Command::Settings => self.show_page(Page::Settings, cx),
+            // The list leaves out a page with nothing on it.
+            Command::Page(category) if !category.is_there(cx) => return false,
             Command::Page(category) => self.show_settings(category, cx),
             Command::Automations => self.show_automations(None, window, cx),
-            Command::Dictation => self.show_dictation(cx),
             // Over another question it would only be in the way.
             Command::ImportTalks if window.has_active_dialog(cx) => return false,
             Command::ImportTalks => crate::import_talks::open(window, cx),

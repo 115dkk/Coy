@@ -22,7 +22,7 @@ use crate::prefs::Prefs;
 use crate::settings::Category;
 use crate::standby::WhenClosed;
 use crate::strings::{I18n, t};
-use crate::{dictation, theme, windows};
+use crate::{theme, windows};
 
 /// Thread frames go to the reducer, not the link's connection notifications. Keep no second copy of the transcript.
 pub(crate) struct Changes(pub UnboundedSender<LinkEvent>);
@@ -58,10 +58,13 @@ fn destination(target: &str) -> Option<Command> {
         "providers" => Command::Page(Category::Providers),
         "localmodels" => Command::Page(Category::LocalModels),
         "usage" => Command::Page(Category::Usage),
+        "contextsettings" => Command::Page(Category::Context),
         "instructions" => Command::Page(Category::Instructions),
         "automode" => Command::Page(Category::AutoMode),
         "memory" => Command::Page(Category::Memory),
-        "commandrules" => Command::Page(Category::CommandRules),
+        "commandrules" => Command::Page(Category::Commands),
+        "browser" => Command::Page(Category::Browser),
+        "dictation" => Command::Page(Category::Dictation),
         "ultracode" => Command::Page(Category::Ultracode),
         "phone" => Command::Page(Category::Phone),
         "mcp" => Command::Page(Category::Mcp),
@@ -73,7 +76,6 @@ fn destination(target: &str) -> Option<Command> {
         "update" => Command::Page(Category::About),
         "automations" => Command::Automations,
         "import" => Command::ImportTalks,
-        "dictation" => Command::Dictation,
         "model" => Command::Model,
         "context" => Command::Context,
         _ => return None,
@@ -84,7 +86,6 @@ fn opened(command: Option<Command>, strings: &Strings) -> Value {
     let page = match command {
         Some(Command::Page(category)) => format!("{} → {}", strings.t("Settings"), strings.t(category.label())),
         Some(Command::Settings) => strings.t("Settings").into_owned(),
-        Some(Command::Dictation) => [strings.t("Settings"), strings.t(Category::General.label()), strings.t(dictation::NAME)].join(" → "),
         Some(Command::Automations) => strings.t("Automations").into_owned(),
         Some(Command::ImportTalks) => strings.t(FROM_OTHER_APPS).into_owned(),
         Some(Command::Model) => strings.t("Model").into_owned(),
@@ -393,8 +394,10 @@ mod tests {
         assert_eq!(destination("localmodels"), Some(Command::Page(Category::LocalModels)));
         assert_eq!(destination("skills"), destination("plugins"));
         assert_eq!(destination("import"), Some(Command::ImportTalks));
-        assert_eq!(destination("dictation"), Some(Command::Dictation));
-        assert_eq!(opened(destination("dictation"), &strings)["page"], "설정 → 일반 → 받아쓰기");
+        assert_eq!(destination("contextsettings"), Some(Command::Page(Category::Context)));
+        assert_eq!(destination("browser"), Some(Command::Page(Category::Browser)));
+        assert_eq!(destination("commandrules"), Some(Command::Page(Category::Commands)));
+        assert_eq!(opened(destination("dictation"), &strings)["page"], "설정 → 받아쓰기");
         assert_eq!(destination("model"), Some(Command::Model));
         assert_eq!(destination("context"), Some(Command::Context));
         assert_eq!(opened(destination("missing"), &strings), json!({ "opened": false }));

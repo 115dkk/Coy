@@ -105,7 +105,7 @@ data class Cache(
 
     enum class Stop { Off, Provider, Most, Quota, Late, Missed, Failed }
 
-    enum class Next { HeadEdits, Summary, Held, Whole, AsIs }
+    enum class Next { HeadEdits, Summary, Held, Whole }
 
     /**
      * From when on the person is told, unasked, that the time has run out. Where Coy means to do something before the end it is given a
@@ -115,13 +115,16 @@ data class Cache(
 }
 
 sealed interface CacheNow {
-    data class Live(val minutes: Long, val seconds: Int, val about: Boolean) : CacheNow
+    /** [due]: what comes before the end, and then the time is that until it, or null while it is done. Else the time is what is left. */
+    data class Live(val time: Long?, val about: Boolean, val due: Cache.Work? = null) : CacheNow
     data class Ended(val at: Long?) : CacheNow
     data class Lost(val why: Cache.Gone) : CacheNow
     data object Open : CacheNow
 }
 
-/** Whole minutes, then seconds rounded up through the last one (`coy_presentation::cache::shown_ms`). */
+/** Whole minutes, then seconds rounded up through the last one, in milliseconds (`coy_presentation::cache::shown_ms`). */
+private fun shownMs(left: Long): Long = if (left <= 120_000) (left + 999) / 1_000 * 1_000 else left / 60_000 * 60_000
+
 fun cacheNow(cache: Cache, nowMs: Long): CacheNow {
     val end = cache.endsAt
     val gone = cache.gone
@@ -129,26 +132,24 @@ fun cacheNow(cache: Cache, nowMs: Long): CacheNow {
     if (gone != null) return CacheNow.Lost(gone)
     if (cache.open || end == null) return CacheNow.Open
     if (end <= nowMs) return CacheNow.Ended(end)
-    val left = end - nowMs
-    val seconds = if (left <= 120_000) (left + 999) / 1_000 else left / 60_000 * 60
-    return CacheNow.Live(seconds / 60, (seconds % 60).toInt(), cache.about)
+    val keeps = cache.keeps
+    val at = keeps?.at ?: return CacheNow.Live(shownMs(end - nowMs), cache.about)
+    return CacheNow.Live((at - nowMs).takeIf { it > 0 }?.let(::shownMs), cache.about, keeps.work)
 }
 
 /** In how many milliseconds time alone makes that something else, as the desktop counts it (`changes_in`); null when it does no more. */
 fun changesIn(cache: Cache, nowMs: Long): Long? {
     if (cacheNow(cache, nowMs) !is CacheNow.Live) return cache.frontAt(nowMs)?.let { it.endsAt - nowMs }
-    val left = (cache.endsAt ?: return null) - nowMs
-    val step =
-        when {
-            left <= 120_000 -> (left - 1) % 1_000 + 1
+    // What is under way ends with word from the computer, or with the cache.
+    val left = (cache.keeps?.at?.takeIf { it > nowMs } ?: cache.endsAt ?: return null) - nowMs
+    return when {
+        left <= 120_000 -> (left - 1) % 1_000 + 1
 
-            // Two minutes say the same as so many seconds.
-            left < 180_000 -> left - 120_000 + 1_000
+        // Two minutes say the same as so many seconds.
+        left < 180_000 -> left - 120_000 + 1_000
 
-            else -> left % 60_000 + 1
-        }
-    val acts = cache.keeps?.at?.let { it - nowMs }?.takeIf { it > 0 }
-    return if (acts == null) step else minOf(acts, step)
+        else -> left % 60_000 + 1
+    }
 }
 
 /** What is left at the provider for whoever goes on with a conversation. Nothing is known of a model that runs on the computer. */

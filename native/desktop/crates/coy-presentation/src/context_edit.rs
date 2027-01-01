@@ -9,7 +9,7 @@ use crate::reading::short_tokens;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextEdit {
     pub state: ContextEditState,
-    /// The size of the conversation before and after it in tokens, as the core estimates them: without instructions and tools.
+    /// The size of the context before and after it in tokens, as the gauge beside the composer shows it.
     pub before: u64,
     pub after: u64,
     /// What was taken out, the largest first.

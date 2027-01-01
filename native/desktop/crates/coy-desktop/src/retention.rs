@@ -1,4 +1,4 @@
-//! Settings, General, Sessions (session-retention-settings.tsx, ADR 0020): after how many days a session that nobody uses goes
+//! Settings, Storage, Sessions (session-retention-settings.tsx, ADR 0020): after how many days a session that nobody uses goes
 //! to the archive, after how many an archived one is deleted, and whether its copies of files go with it. The core does all
 //! three, while nobody uses the computer (`idle.rs`), and none of them until the person chooses days here.
 

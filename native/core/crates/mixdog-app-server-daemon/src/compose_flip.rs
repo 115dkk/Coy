@@ -993,7 +993,7 @@ impl Real {
                 .persisted(self.core_state.clone()),
             );
             let now: Arc<dyn Fn() -> f64 + Send + Sync> = Arc::new(mixdog_core_session::session::sub_agent_retention::now_ms);
-            // Settings → General → Sessions (`startSessionRetentionSchedule`, desktop-service.ts:1128): its own record over the same config; a pass every interval while this PC is idle.
+            // Settings → Storage → Sessions (`startSessionRetentionSchedule`, desktop-service.ts:1128): its own record over the same config; a pass every interval while this PC is idle.
             let record = Arc::new(mixdog_core_session::session::thread_settings::ConfigArchiveRetention::new(
                 self.config.clone(),
                 Arc::new(|| mixdog_rt::utc_now!().timestamp_millis()),
@@ -4577,6 +4577,7 @@ pub async fn real_core(b: Built) -> Result<Real, ComposeError> {
     }
     let worktree_task = worktree_maintenance.start(&maintenance_schedule, &now_ms, b.log.line_log(), worktree_stop.clone());
     crate::op_retention::register(&maintenance_schedule, b.gates.clone(), &now_ms, b.log.line_log());
+    crate::idle_memory::register(&maintenance_schedule, [job_board.clone(), call_board.clone()], read_state.clone(), directory.clone(), &now_ms);
     let maintenance_loop = maintenance_schedule.start(mixdog_core_base::maintenance::DEFAULT_TICK, now_ms.clone(), maintenance_stop.clone());
     let late_temps = tokio::sync::watch::Sender::new(None);
     let storage_work = crate::storage::Work::new(&b.cancel);

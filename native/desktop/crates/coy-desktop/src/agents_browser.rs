@@ -1,4 +1,4 @@
-//! Settings, General, Page tab: whether agents open pages of their own (docs/adr/0055), and what those pages have stored. The core has both: the
+//! Settings, Browser, Page tab: whether agents open pages of their own (docs/adr/0055), and what those pages have stored. The core has both: the
 //! switch is `desktop.browserControl`, and agents may use the web unless a person has said no.
 
 use std::sync::Arc;

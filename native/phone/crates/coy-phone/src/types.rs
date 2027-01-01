@@ -578,7 +578,6 @@ pub enum CacheNext {
     Summary,
     Held,
     Whole,
-    AsIs,
 }
 
 impl CacheView {
@@ -626,7 +625,6 @@ impl CacheView {
             Next::Summary => CacheNext::Summary,
             Next::Held => CacheNext::Held,
             Next::Whole => CacheNext::Whole,
-            Next::AsIs => CacheNext::AsIs,
         });
         let again = (used >= WORTH_TOKENS).then(|| short_tokens(used));
         let front = cache.front.map(|front| CacheFront { tokens: short_tokens(i64::try_from(front.tokens).unwrap_or(i64::MAX)), expires_at: front.expires_at });
