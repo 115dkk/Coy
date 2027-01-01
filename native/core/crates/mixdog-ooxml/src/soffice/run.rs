@@ -139,12 +139,17 @@ async fn drain<R: AsyncRead + Unpin>(mut stream: R) {
 #[cfg(windows)]
 mod job {
     use std::ffi::c_void;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+    /// How many processes of a job are looked at. A conversion has two or three.
+    const LISTED: usize = 64;
 
     #[link(name = "ntdll")]
     unsafe extern "system" {
@@ -194,12 +199,53 @@ mod job {
     }
 
     impl Job {
-        pub(super) fn terminate(&self) {
+        /// Ends what the job holds and answers the processes that this ends: each is there for a moment yet, with the files it has open.
+        pub(super) fn terminate(&self) -> Vec<OwnedHandle> {
+            let mut ending = self.processes();
             // SAFETY: the job handle is open until the job is dropped.
             unsafe {
                 TerminateJobObject(self.0, 1);
             }
+            // One that was started between the two.
+            ending.extend(self.processes());
+            ending
         }
+
+        fn processes(&self) -> Vec<OwnedHandle> {
+            // JOBOBJECT_BASIC_PROCESS_ID_LIST: two counts of 32 bits, then the ids, each as wide as a pointer.
+            let mut list = [0_u64; 1 + LISTED];
+            // SAFETY: the job handle is open until the job is dropped, and the call writes no more than the size it is given.
+            let read = unsafe {
+                QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicProcessIdList,
+                    list.as_mut_ptr().cast::<c_void>(),
+                    std::mem::size_of_val(&list) as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            let listed = if read == 0 { 0 } else { (list[0] >> 32) as usize };
+            list[1..].iter().take(listed).filter_map(|id| self.open(*id as u32)).collect()
+        }
+
+        /// A process of this job. The id of one that has ended may name another program by now.
+        fn open(&self, id: u32) -> Option<OwnedHandle> {
+            // SAFETY: plain Win32 calls on the job's open handle and on a handle opened here, which its owner closes.
+            unsafe {
+                let handle = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_INFORMATION, 0, id);
+                if handle.is_null() {
+                    return None;
+                }
+                let handle = OwnedHandle::from_raw_handle(handle);
+                let mut ours = 0;
+                (IsProcessInJob(handle.as_raw_handle(), self.0, &mut ours) != 0 && ours != 0).then_some(handle)
+            }
+        }
+    }
+
+    pub(super) fn has_ended(process: &OwnedHandle) -> bool {
+        // SAFETY: the handle is open for as long as it is owned.
+        unsafe { WaitForSingleObject(process.as_raw_handle(), 0) != WAIT_TIMEOUT }
     }
 
     impl Drop for Job {
@@ -216,17 +262,28 @@ mod job {
 struct Tree {
     #[cfg(windows)]
     job: Option<job::Job>,
+    /// What was told to end.
+    #[cfg(windows)]
+    ending: Vec<std::os::windows::io::OwnedHandle>,
 }
 
 impl Tree {
     /// Stops the tree: the job on Windows, else the launcher alone. A launcher that has already exited is not a failure.
-    fn stop(&self, child: &mut tokio::process::Child) {
+    fn stop(&mut self, child: &mut tokio::process::Child) {
         #[cfg(windows)]
         if let Some(job) = &self.job {
-            job.terminate();
+            self.ending = job.terminate();
             return;
         }
         drop(child.start_kill());
+    }
+
+    /// Whether what was stopped is gone. The launcher's own end is waited for apart from this.
+    fn is_gone(&self) -> bool {
+        #[cfg(windows)]
+        return self.ending.iter().all(job::has_ended);
+        #[cfg(not(windows))]
+        true
     }
 }
 
@@ -246,15 +303,15 @@ pub async fn run_soffice(program: &str, args: &[String], options: &RunOptions<'_
         Err(error) => return RunResult::Failed(spawn_message(program, &error)),
     };
     #[cfg(windows)]
-    let tree = match job::start(&child) {
-        Ok(job) => Tree { job },
+    let mut tree = match job::start(&child) {
+        Ok(job) => Tree { job, ending: Vec::new() },
         Err(reason) => {
             drop(child.start_kill());
             return RunResult::Failed(reason);
         }
     };
     #[cfg(not(windows))]
-    let tree = Tree {};
+    let mut tree = Tree {};
     let discarded = child.stdout.take().map(|stream| tokio::spawn(drain(stream)));
     let captured = child.stderr.take().map(|stream| tokio::spawn(capture_text(stream)));
     let started = Instant::now();
@@ -282,7 +339,7 @@ pub async fn run_soffice(program: &str, args: &[String], options: &RunOptions<'_
             mixdog_rt::time::sleep(POLL).await;
         }
         let streams_closed = discarded.as_ref().is_none_or(|task| task.is_finished()) && captured.as_ref().is_none_or(|task| task.is_finished());
-        if status.is_some() && streams_closed {
+        if status.is_some() && streams_closed && tree.is_gone() {
             break;
         }
         if stopped.as_ref().is_some_and(|(_, until)| Instant::now() >= *until) {
@@ -357,5 +414,29 @@ pub async fn command_output(program: &str, args: &[&str], limit: Duration) -> St
     match mixdog_rt::time::timeout(limit, child.wait_with_output()).await {
         Ok(Ok(output)) if output.status.success() => String::from_utf8_lossy(&output.stdout).into_owned(),
         _ => String::new(),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    /// None found would go unseen: the run is then reported while what it started may still be there.
+    #[test]
+    fn a_job_names_what_it_ends_and_each_is_gone_after_that() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        runtime.block_on(async {
+            let mut command = tokio::process::Command::new("cmd");
+            command.args(["/d", "/c", "pause"]).stdin(Stdio::piped()).stdout(Stdio::null()).kill_on_drop(true);
+            command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+            let mut child = command.spawn().expect("a process");
+            let job = job::start(&child).expect("it runs").expect("a job");
+            let ending = job.terminate();
+            assert!(!ending.is_empty(), "the launcher at least");
+            child.wait().await.expect("its end");
+            while !ending.iter().all(job::has_ended) {
+                tokio::task::yield_now().await;
+            }
+        });
     }
 }
