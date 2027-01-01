@@ -1541,6 +1541,7 @@
     <string name="page_pay">Paga nel browser</string>
     <string name="page_script">Esegui uno script nel browser</string>
     <string name="page_send">Invia nel browser</string>
+    <string name="page_unread">Questa scheda non può mostrare ciò che viene inviato.</string>
     <string name="page_upload">Carica file nel browser</string>
     <string name="pair_camera">Consenti l’accesso alla fotocamera</string>
     <string name="pair_camera_failed">Fotocamera non disponibile</string>

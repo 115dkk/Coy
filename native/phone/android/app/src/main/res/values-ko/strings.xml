@@ -1457,6 +1457,7 @@
     <string name="page_pay">브라우저에서 결제</string>
     <string name="page_script">브라우저에서 스크립트 실행</string>
     <string name="page_send">브라우저에서 전송</string>
+    <string name="page_unread">이 카드는 전송되는 내용을 표시할 수 없습니다.</string>
     <string name="page_upload">브라우저에서 파일 업로드</string>
     <string name="pair_camera">카메라를 사용하도록 허용하세요</string>
     <string name="pair_camera_failed">카메라를 사용할 수 없습니다</string>

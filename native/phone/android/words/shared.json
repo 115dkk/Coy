@@ -283,6 +283,7 @@
   "page_asks": "The page asks this, and the agent is about to agree.",
   "page_is_shared": "The agent is about to send this from the tab that you shared.",
   "page_is_shared_pays": "The agent is about to pay in the tab that you shared.",
+  "page_unread": "This card cannot show what is sent.",
   "page_pay": "Pay in the browser",
   "page_script": "Run a script in the browser",
   "page_send": "Send in the browser",

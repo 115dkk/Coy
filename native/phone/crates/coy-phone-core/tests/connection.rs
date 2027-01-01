@@ -2075,7 +2075,11 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
     let mut agrees = asks("5", 5, json!({ "url": "https://a.test/mail", "target": "Delete this draft?", "shared": true }));
     agrees["params"]["action"] = json!("handle_dialog");
     core.conn.server_send(&agrees);
-    app.until("the requests", |app| app.requests.len() == 5).await;
+    // The text of a message is a field without a name, and sometimes the core cannot read it.
+    let message = json!([{ "label": "", "value": "See you at six", "sentText": true }]);
+    core.conn.server_send(&asks("6", 6, json!({ "url": "https://a.test/chat", "target": "Send", "formFields": message })));
+    core.conn.server_send(&asks("7", 7, json!({ "url": "https://a.test/chat", "target": "Send", "reason": "It answers.", "sendTextUnread": true })));
+    app.until("the requests", |app| app.requests.len() == 7).await;
     let about = app.requests.iter().map(|request| match &request.kind {
         RequestKind::Tool { tool, target, lasting, .. } => (tool.as_str(), target.as_deref().unwrap_or_default(), *lasting),
         other => panic!("{other:?}"),
@@ -2088,11 +2092,14 @@ async fn what_an_agent_sends_from_a_page_can_be_allowed() {
             ("browser:pay", "https://a.test/pay\nPay", None),
             ("browser:script", "https://a.test/\nfetch('/x')", None),
             ("browser:answer", "https://a.test/mail\nDelete this draft?", None),
+            ("browser:send", "https://a.test/chat\nSee you at six", None),
+            ("browser:send", "https://a.test/chat\nSend", None),
         ]
     );
     let why = app.requests.iter().map(|request| request.reason.as_deref()).collect::<Vec<_>>();
     let theirs = "The agent is about to send this from the tab that you shared.";
-    assert_eq!(why, [Some("It posts."), Some(theirs), None, None, Some("The page asks this, and the agent is about to agree.")]);
+    let agrees = "The page asks this, and the agent is about to agree.";
+    assert_eq!(why, [Some("It posts."), Some(theirs), None, None, Some(agrees), None, Some("This card cannot show what is sent.")]);
     assert_eq!(phone.answer("3", Answer::AllowAlways).await, Err(PhoneError::WrongAnswer), "a payment is allowed one at a time");
     let mut core = core;
     let answering = tokio::spawn(async move { phone.answer("1", Answer::AllowAlways).await });

@@ -1499,6 +1499,7 @@
     <string name="page_pay">Pay in the browser</string>
     <string name="page_script">Run a script in the browser</string>
     <string name="page_send">Send in the browser</string>
+    <string name="page_unread">This card cannot show what is sent.</string>
     <string name="page_upload">Upload files in the browser</string>
     <string name="pair_camera">Allow access to the camera</string>
     <string name="pair_camera_failed">The camera can’t be used</string>
