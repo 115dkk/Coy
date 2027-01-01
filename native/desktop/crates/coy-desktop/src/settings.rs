@@ -210,6 +210,8 @@ pub struct SettingsView {
     core: Option<Core>,
     /// Moves the page.
     scroll: ScrollHandle,
+    /// Moves the list of the pages, which a low window does not show whole.
+    list: ScrollHandle,
     /// Has the keys when a page comes on the screen, so that Tab goes to the page's first control. The button that brought it is not in
     /// the page, or has no focus at all.
     focus: FocusHandle,
@@ -286,6 +288,7 @@ impl SettingsView {
             category: Category::Providers,
             core,
             scroll: ScrollHandle::new(),
+            list: ScrollHandle::new(),
             focus: cx.focus_handle(),
             refocus: true,
             general: None,
@@ -631,6 +634,9 @@ impl SettingsView {
         }
         self.refocus = true;
         self.category = category;
+        if let Some(at) = self.listed(cx).iter().position(|(listed, _)| *listed == category) {
+            self.list.scroll_to_item(at);
+        }
         if let (Category::Instructions, Some(page)) = (category, &self.instructions) {
             page.update(cx, |page, cx| page.shown(cx));
         }
@@ -694,23 +700,29 @@ impl SettingsView {
         }
     }
 
-    fn rail(&self, app: &AppTheme, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let blocks = BLOCKS.map(|block| {
-            // The one that is open stays while the connection comes back.
-            let listed = block.iter().copied().filter(|category| *category == self.category || category.is_there(cx));
-            let pages: Vec<_> = listed.map(|category| self.entry(category, app, cx)).collect();
-            v_flex().w_full().flex_none().gap(px(4.)).children(pages)
-        });
-        let rail = v_flex().w(px(240.)).h_full().flex_none().p(px(16.)).gap(px(12.)).border_r_1().border_color(app.border_muted).bg(app.window_band);
-        // A low window has no room for all of them.
-        rail.id("settings-rail").overflow_y_scroll().children(blocks)
+    /// The pages in the list, and whether one begins a block. The one that is open stays while the connection comes back.
+    fn listed(&self, cx: &App) -> Vec<(Category, bool)> {
+        let there = |category: &Category| *category == self.category || category.is_there(cx);
+        let blocks = BLOCKS.iter().enumerate();
+        blocks.flat_map(|(at, block)| block.iter().copied().filter(there).enumerate().map(move |(n, page)| (page, at > 0 && n == 0))).collect()
     }
 
-    fn entry(&self, category: Category, app: &AppTheme, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn rail(&self, app: &AppTheme, cx: &Context<Self>) -> impl IntoElement + use<> {
+        // Each page is a child of the list itself, so that the list can be moved to the one that is open.
+        let pages = self.listed(cx).into_iter().map(|(page, begins)| self.entry(page, app, cx).when(begins, |row| row.mt(px(8.))));
+        let pages: Vec<_> = pages.collect();
+        // A low window has no room for all of them. One that is moved into sight keeps off the window's edge.
+        let list = v_flex().id("settings-rail").size_full().px(px(16.)).py(px(8.)).gap(px(4.)).overflow_y_scroll().track_scroll(&self.list);
+        let rail = v_flex().w(px(240.)).h_full().flex_none().py(px(8.)).border_r_1().border_color(app.border_muted).bg(app.window_band);
+        rail.child(list.children(pages))
+    }
+
+    fn entry(&self, category: Category, app: &AppTheme, cx: &Context<Self>) -> Stateful<Div> {
         let active = category == self.category;
         h_flex()
             .id(category.label())
             .w_full()
+            .flex_none()
             .min_h(px(32.))
             .gap(px(10.))
             .px(px(10.))

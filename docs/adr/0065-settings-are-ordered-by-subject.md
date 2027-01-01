@@ -17,15 +17,15 @@ The page General had grown to sixteen groups. Each new one had gone there becaus
 
 ## What moved
 
-| From General | To |
-|---|---|
-| Context size, Compaction, Prompt cache | Context |
-| Page tab, sign-ins from Firefox, the person's own browsers | Browser |
-| Dictation | Dictation |
-| Running commands (the shell) | Commands, which was Command permissions |
-| Sessions, Task folders | Storage |
-| Message list | Appearance |
-| On the phone: what happens when a model is stopped, going on when the limit resets | Agents |
+| From General                                                                       | To                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------- |
+| Context size, Compaction, Prompt cache                                             | Context                                 |
+| Page tab, sign-ins from Firefox, the person's own browsers                         | Browser                                 |
+| Dictation                                                                          | Dictation                               |
+| Running commands (the shell)                                                       | Commands, which was Command permissions |
+| Sessions, Task folders                                                             | Storage                                 |
+| Message list                                                                       | Appearance                              |
+| On the phone: what happens when a model is stopped, going on when the limit resets | Agents                                  |
 
 The targets of the tool `setup` keep their names. `contextsettings` and `browser` are new, and `dictation` leads to a page.
 

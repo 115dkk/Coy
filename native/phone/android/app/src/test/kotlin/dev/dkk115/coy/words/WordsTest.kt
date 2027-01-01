@@ -275,7 +275,7 @@ class WordsTest {
     fun `what is said of a page is said in the person's language`() {
         val source = File("../../crates/coy-phone-core/src/requests.rs").readText()
         val said = Regex("const PAGE_\\w+: &str = \"([A-Z].*)\";").findAll(source).map { it.groupValues[1] }.toList()
-        assertEquals(3, said.size)
+        assertEquals(4, said.size)
         fun why(phone: String, reason: String) =
             words(phone).why(Request(RequestRef("pc", "r"), SessionRef("pc", "s"), Asks.Leave("browser:send", "", null), reason, null, 0, null))
         for (words in said) {

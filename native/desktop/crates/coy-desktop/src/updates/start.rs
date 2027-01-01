@@ -251,6 +251,13 @@ fn hold(home: &Home) {
     }
 }
 
+/// The file is unlocked before it is closed: a process that is just being started has it open as well, for a moment, and would keep the lock.
+fn let_go() {
+    if let Some(open) = OPEN.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        let _ = open.unlock();
+    }
+}
+
 /// Whether a desktop runs that belongs to this home, for a process that does not hold the lock itself. In a shared home it is one of this
 /// person's: the others have a core of their own.
 fn a_desktop_runs(home: &Home) -> bool {
@@ -313,9 +320,7 @@ pub fn end() {
         let _ = home.map(Home::left_to_another);
     }
     // The next start must not find this one still there.
-    if let Some(open) = OPEN.lock().unwrap_or_else(PoisonError::into_inner).take() {
-        let _ = open.unlock();
-    }
+    let_go();
     if let Some(inside) = inside {
         if GIVES_WAY.load(Ordering::Acquire) {
             return inside.gate.give_way(inside.door);
@@ -389,7 +394,7 @@ mod tests {
         assert!(another_desktop_runs(&home));
         second.unlock().unwrap();
         assert!(!another_desktop_runs(&home));
-        drop(OPEN.lock().unwrap().take());
+        let_go();
         assert!(!a_desktop_runs(&home));
     }
 

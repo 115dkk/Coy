@@ -412,14 +412,11 @@ impl Render for CommandRulesPanel {
             let core = self.core.clone();
             self.shell = Some(cx.new(|cx| ShellGroup::new(core, window, cx)));
         }
-        // The sentence that comes next is about the lists.
-        let shell = self.shell.clone().map(|shell| div().w_full().pb(px(12.)).child(shell));
-        let page = v_flex().w_full().gap(px(20.)).children(shell);
+        let page = v_flex().w_full().gap(px(20.)).children(self.shell.clone());
         // What could not be saved is told in the list where it was changed.
         let error = self.error.clone().filter(|(what, _)| *what != UNSAVED);
         let error = error.map(|(what, detail)| widgets::error_notice(t(cx, what), Some(detail), &app));
-        let about = widgets::muted(t(cx, "Both lists always apply, whether auto mode is on or off."), &app);
-        let page = page.child(v_flex().w_full().gap(px(12.)).child(about).children(error));
+        let page = page.children(error);
         if self.held.is_none() {
             let waits = t(cx, if self.core.is_some() { "Loading…" } else { settings_words::NOT_CONNECTED });
             let waits = self.error.is_none().then(|| widgets::card(vec![div().py(px(20.)).child(widgets::muted(waits, &app)).into_any_element()], &app));
@@ -438,7 +435,8 @@ impl Render for CommandRulesPanel {
         }
         let trial = self.trial(window, &app, cx);
         let lists = LISTS.map(|list| self.list(list, reveal, window, &app, cx));
-        page.children(missing).child(trial).children(lists).children(self.saved_group(&app, cx))
+        let about = widgets::muted(t(cx, "Both lists always apply, whether auto mode is on or off."), &app).px(px(4.));
+        page.children(missing).child(trial).children(lists).child(about).children(self.saved_group(&app, cx))
     }
 }
 
