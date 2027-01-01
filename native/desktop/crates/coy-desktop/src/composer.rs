@@ -1470,7 +1470,8 @@ impl Render for Composer {
 /// context its figure. The switch for Daybreak needs this much more, and the name of a program of Anthropic's the last.
 const NARROW: f32 = 520.;
 const DAYBREAK: f32 = 120.;
-const PROGRAM: f32 = 190.;
+/// The field is 800 wide at most, and with the microphone in its row this is the largest that fits there.
+const PROGRAM: f32 = 180.;
 
 fn picture_of(attachment: &Attachment) -> Option<ImageSource> {
     if let Content::Picture(picture) = &attachment.content { Some(picture.clone().into()) } else { None }
