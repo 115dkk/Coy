@@ -1373,6 +1373,7 @@ dependencies = [
  "coy-frame-channel",
  "coy-home",
  "coy-i18n",
+ "coy-microphone",
  "coy-page-link",
  "coy-presentation",
  "coy-release",

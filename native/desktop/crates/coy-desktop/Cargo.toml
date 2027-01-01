@@ -26,6 +26,8 @@ log.workspace = true
 # A page of this computer in the work pane (docs/adr/0009): its frames, and what is said beside them.
 coy-frame-channel = { path = "../coy-frame-channel" }
 coy-i18n = { path = "../coy-i18n" }
+# Speaking into the message field (docs/adr/0063).
+coy-microphone = { path = "../coy-microphone" }
 coy-page-link = { path = "../coy-page-link" }
 coy-presentation = { path = "../coy-presentation" }
 coy-terminal = { path = "../coy-terminal" }

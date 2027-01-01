@@ -38,6 +38,8 @@ pub enum Command {
     Page(Category),
     /// The list of the hooks, which stands on the page of the skills and plugins.
     Hooks,
+    /// The part of the settings about speaking into the message field. Agents lead there.
+    Dictation,
 }
 
 pub struct Entry {

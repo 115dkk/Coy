@@ -13,6 +13,7 @@ use gpui_kit::*;
 use tokio::sync::oneshot;
 
 use crate::APP_ID;
+use crate::dictation::Dictation;
 use crate::last_window::{BESIDE, LEAST, LastWindow, Stood, USUAL};
 use crate::project::Place;
 use crate::shell::Shell;
@@ -61,7 +62,11 @@ pub fn is_in_front(window: WindowId, cx: &mut App) {
 pub fn closed(window: WindowId, was: LastWindow, cx: &mut App) {
     let windows = cx.default_global::<Windows>();
     windows.open.retain(|open| open.window.window_id() != window);
-    if windows.open.is_empty() && !windows.kept {
+    let (is_last, kept) = (windows.open.is_empty(), windows.kept);
+    if is_last {
+        Dictation::shared(cx).update(cx, Dictation::is_alone);
+    }
+    if is_last && !kept {
         LastWindow::keep(vec![was], cx);
     }
 }

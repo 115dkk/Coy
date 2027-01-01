@@ -72,6 +72,7 @@ mod automations;
 mod begun;
 mod core_news;
 mod damaged;
+mod dictation;
 mod early_stop;
 mod goals;
 mod going_back;
@@ -88,6 +89,7 @@ mod update_mark;
 mod was_open;
 mod ways_on;
 
+pub use dictation::{dictate, dictate_into, name_of_field, take_spoken};
 pub use import_talks::show_sessions;
 pub use side_chat::{conversation_title, put_into_message, show_providers};
 pub use task_folders::{
@@ -697,6 +699,7 @@ impl Shell {
             Command::Settings => self.show_page(Page::Settings, cx),
             Command::Page(category) => self.show_settings(category, cx),
             Command::Automations => self.show_automations(None, window, cx),
+            Command::Dictation => self.show_dictation(cx),
             // Over another question it would only be in the way.
             Command::ImportTalks if window.has_active_dialog(cx) => return false,
             Command::ImportTalks => crate::import_talks::open(window, cx),

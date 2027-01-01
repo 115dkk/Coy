@@ -131,6 +131,7 @@ pub const TABLE: &[Shortcut] = &[
         does: Does::Run(|window, cx| super::show_side(Side::Pulls, window, cx)),
     },
     Shortcut { label: super::side_chat::OPEN, keys: "ctrl-shift-b", holds: Holds::Everywhere, does: Does::Run(super::turn_to_side_chat) },
+    Shortcut { label: crate::dictation::NAME, keys: "ctrl-shift-d", holds: Holds::Everywhere, does: Does::Run(crate::shell::dictate) },
     Shortcut { label: "Show the terminal", keys: "ctrl-`", holds: Holds::Everywhere, does: Does::Run(super::show_terminal) },
     Shortcut { label: "Hide or show the work pane", keys: "ctrl-\\", holds: Holds::NotInTerminal, does: Does::Run(super::toggle_pane) },
     Shortcut { label: "Widen the work pane", keys: "ctrl-shift-m", holds: Holds::Everywhere, does: Does::Run(super::widen_pane) },

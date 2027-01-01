@@ -52,6 +52,7 @@ fn preferences() -> DesktopPrefs {
         hide_message_rail: true,
         conversation_width: ConversationWidth::Wide,
         web_in_browser: true,
+        no_dictation: true,
         site_engines,
         hide_claude_plugins: true,
         prompts_back: vec!["back-1".into(), "back-2".into()],
