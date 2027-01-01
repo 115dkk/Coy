@@ -702,8 +702,8 @@ fn a_root_is_swept_once_nothing_that_uses_it_runs() {
     let other = root("other", Some(earlier));
     // Without a record the name tells: a sweep cut short, or a root a late write made again.
     let maker = super::boundary::maker().unwrap();
-    let cut_short = root(&format!("mixdog-headless-pristine-{}-1-aB3", maker.rsplit_once('-').unwrap().0), None);
-    let being_made = root(&format!("mixdog-headless-pristine-{maker}-aB3"), None);
+    let cut_short = root(&format!("coy-headless-pristine-{}-1-aB3", maker.rsplit_once('-').unwrap().0), None);
+    let being_made = root(&format!("coy-headless-pristine-{maker}-aB3"), None);
 
     super::boundary::sweep(temp.path(), &AtomicBool::new(true));
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 6, "a stopped sweep removes nothing");
@@ -722,7 +722,7 @@ fn a_sweep_keeps_the_roots_of_another_pid_namespace() {
     let own = std::fs::metadata("/proc/self/ns/pid").unwrap().ino();
     let ended = format!("{} 1\n", std::process::id());
     let root = |name: String, users: Option<String>| {
-        let root = temp.path().join(format!("mixdog-headless-pristine-{name}"));
+        let root = temp.path().join(format!("coy-headless-pristine-{name}"));
         std::fs::create_dir(&root).unwrap();
         if let Some(users) = users {
             std::fs::write(root.join("users"), users).unwrap();
