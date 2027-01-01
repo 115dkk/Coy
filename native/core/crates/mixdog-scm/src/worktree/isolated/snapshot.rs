@@ -154,7 +154,7 @@ impl IsolatedWorkers {
         let base_ref = format!("refs/coy/isolated/{id}/base");
 
         // Pin baseline tree so git gc cannot prune objects referenced by this worker.
-        self.pin_tree_ref(&top_level, &base_ref, &baseline.tree, &[&baseline.head], &format!("mixdog: isolated worker {id} baseline"), cancel).await?;
+        self.pin_tree_ref(&top_level, &base_ref, &baseline.tree, &[&baseline.head], &format!("coy: isolated worker {id} baseline"), cancel).await?;
 
         // Set once the checkout's folder is this creation's to make: a failure before that removes no folder.
         let checkout_is_ours = std::sync::atomic::AtomicBool::new(false);
@@ -184,7 +184,7 @@ impl IsolatedWorkers {
             let target = path_text(&worktree_root);
             checkout_is_ours.store(true, Ordering::SeqCst);
             self.worktrees.scm().git.run(&uncancelled, &top_level, &["worktree", "add", "--detach", &target, &baseline.head]).await.map_err(map_scm_error)?;
-            let reason = format!("mixdog isolated worker={id}");
+            let reason = format!("coy isolated worker={id}");
             self.worktrees.scm().git.run(&uncancelled, &top_level, &["worktree", "lock", "--reason", &reason, &target]).await.map_err(map_scm_error)?;
 
             // Materialize Lead's exact working tree and staged index into the worker's detached checkout.
@@ -212,8 +212,7 @@ impl IsolatedWorkers {
             // The worker starts from what the setup left, so none of it is integrated as the worker's change.
             let baseline = match prepared_env.after_setup {
                 Some(settled) => {
-                    self.pin_tree_ref(&top_level, &base_ref, &settled.tree, &[&settled.head], &format!("mixdog: isolated worker {id} baseline"), cancel)
-                        .await?;
+                    self.pin_tree_ref(&top_level, &base_ref, &settled.tree, &[&settled.head], &format!("coy: isolated worker {id} baseline"), cancel).await?;
                     settled
                 }
                 None => baseline,

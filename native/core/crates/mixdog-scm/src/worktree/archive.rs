@@ -403,7 +403,7 @@ impl Worktrees {
         let commit = self.state_commit(&path, &snap, &format!("saved from worktree {}", record.id), cancel).await?;
         let token = new_attempt('a');
         let reference = format!("{ARCHIVE_REFS}{}/{token}", record.id);
-        let message = format!("mixdog: worktree {} archived", record.id);
+        let message = format!("coy: worktree {} archived", record.id);
         self.scm().git.run(cancel, &repo_cwd(record), &["-c", "core.fsync=all", "update-ref", "-m", &message, &reference, &commit, ""]).await?;
         let proven = self.prove(record, &reference, &commit, (&snap, &files), cancel).await;
         if !matches!(proven, Ok(true)) {

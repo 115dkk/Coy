@@ -5245,6 +5245,11 @@
       "to": "coy@localhost"
     },
     {
+      "id": "git-message",
+      "pattern": "(?<=\"|\"a )mixdog(?=: (?:removed worktree|worktree \\{|staged changes|uncommitted changes|carry into worktree|isolated worker)| isolated worker=| carry ref)",
+      "to": "coy"
+    },
+    {
       "id": "client-name",
       "pattern": "(?<=\"clientInfo\": ?\\{ ?\"name\": \")mixdog(?=\")",
       "to": "coy"

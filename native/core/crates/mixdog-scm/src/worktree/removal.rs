@@ -860,7 +860,7 @@ impl Worktrees {
     pub(crate) async fn keep_commit(&self, record: &WorktreeRecord, commit: &str, cancel: &CancellationToken) -> Result<String, ScmFailure> {
         let cwd = repo_cwd(record);
         let reference = format!("refs/coy/recovered/{}/{commit}", record.id);
-        let message = format!("mixdog: removed worktree {}", record.id);
+        let message = format!("coy: removed worktree {}", record.id);
         let (made, _, stderr) = self.git_try(cancel, &cwd, &["update-ref", "-m", &message, &reference, commit, ""]).await?;
         if !made {
             let (found, stdout, _) = self.git_try(cancel, &cwd, &["rev-parse", "--verify", "--quiet", &reference]).await?;
