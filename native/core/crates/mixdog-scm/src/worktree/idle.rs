@@ -11,10 +11,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::error::ScmFailure;
 use crate::repo::on_lane;
-use crate::worktree::include;
 use crate::worktree::manager::Worktrees;
 use crate::worktree::now_ms;
 use crate::worktree::registry::WorktreeRecord;
+use crate::worktree::trash;
 use crate::worktree::trash::RETRIES;
 use crate::worktree::trash::RETRY_DELAY;
 
@@ -42,6 +42,10 @@ pub(crate) fn survey(root: &Path, before: i64) -> Survey {
     // Unpacked archives can carry a time that has not come yet; it says nothing about use.
     let latest = now_ms() + DAY_MS;
     let rel = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    let Some(mounts) = trash::Mounts::below(root) else {
+        found.unreadable = Some(String::new());
+        return found;
+    };
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -64,11 +68,11 @@ pub(crate) fn survey(root: &Path, before: i64) -> Survey {
             if meta.file_type().is_symlink() {
                 continue;
             }
+            if mounts.holds(&path, &meta) {
+                found.unreadable = Some(rel(&path));
+                return found;
+            }
             if meta.is_dir() {
-                if include::is_junction(&meta) {
-                    found.unreadable = Some(rel(&path));
-                    return found;
-                }
                 pending.push(path);
                 continue;
             }
@@ -154,6 +158,131 @@ fn process_inside(_: &Path) -> Option<u32> {
     None
 }
 
+/// Whether the process is seen to work in `folder`, a real path, or to have something of it open or mapped; what the system does not
+/// tell is not seen. In this order: what it lets go of in one way while it is asked it has in the next by then.
+#[cfg(target_os = "linux")]
+fn uses(pid: u32, folder: &Path) -> bool {
+    let process = PathBuf::from(format!("/proc/{pid}"));
+    let names = |link: PathBuf| std::fs::read_link(link).is_ok_and(|path| path.starts_with(folder));
+    if names(process.join("cwd")) || std::fs::read_dir(process.join("fd")).is_ok_and(|files| files.flatten().any(|file| names(file.path()))) {
+        return true;
+    }
+    let mut name = std::os::unix::ffi::OsStrExt::as_bytes(folder.as_os_str()).to_vec();
+    name.push(b'/');
+    std::fs::read(process.join("maps")).is_ok_and(|maps| maps.windows(name.len()).any(|part| part == name))
+}
+
+/// A process that is seen to use `folder`. One that cannot be looked into does not count: nearly every desktop runs some, and what is
+/// written meanwhile shows when the folder is compared with its copy after it was moved.
+#[cfg(target_os = "linux")]
+pub(crate) fn writer_inside(folder: &Path) -> Option<String> {
+    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    std::fs::read_dir("/proc").ok()?.flatten().find_map(|process| {
+        let pid = process.file_name().to_str()?.parse().ok()?;
+        mixdog_rt::job_progress();
+        uses(pid, &folder).then(|| format!("process {pid}"))
+    })
+}
+
+/// Has the system fill what it tells by.
+#[cfg(target_os = "macos")]
+fn told<T>(call: impl FnOnce(*mut libc::c_void, libc::c_int) -> libc::c_int) -> Option<T> {
+    // SAFETY: every `T` asked for is plain data the call fills.
+    let mut info: T = unsafe { std::mem::zeroed() };
+    let size = libc::c_int::try_from(std::mem::size_of::<T>()).ok()?;
+    (call((&raw mut info).cast(), size) == size).then_some(info)
+}
+
+/// Whether `node` is told to lie in `folder`, a real path. One without a path does not.
+#[cfg(target_os = "macos")]
+fn lies_in(node: &libc::vnode_info_path, folder: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: the path is a C string in a buffer of the struct.
+    let bytes = unsafe { std::slice::from_raw_parts(node.vip_path.as_ptr().cast::<u8>(), std::mem::size_of_val(&node.vip_path)) };
+    let path = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
+    Path::new(std::ffi::OsStr::from_bytes(path)).starts_with(folder)
+}
+
+/// Whether the process is seen to work in `folder`, a real path, or to have something of it open or mapped; what the system does not
+/// tell is not seen. In this order: what it lets go of in one way while it is asked it has in the next by then.
+#[cfg(target_os = "macos")]
+fn uses(pid: libc::pid_t, folder: &Path) -> bool {
+    /// `struct vnode_fdinfowithpath`: a `proc_fileinfo` of 24 bytes, then what the working folder is told by.
+    #[repr(C)]
+    struct OpenFile {
+        _file: [u64; 3],
+        node: libc::vnode_info_path,
+    }
+    /// `struct proc_regionwithpathinfo`: a `proc_regioninfo`, which ends with the address and size, then what its file is told by.
+    #[repr(C)]
+    struct Region {
+        _region: [u64; 10],
+        address: u64,
+        size: u64,
+        node: libc::vnode_info_path,
+    }
+    const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+    const PROC_PIDREGIONPATHINFO: libc::c_int = 8;
+    // SAFETY: `into` is `size` bytes long.
+    let cwd = told::<libc::proc_vnodepathinfo>(|into, size| unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, into, size) });
+    if cwd.is_some_and(|cwd| lies_in(&cwd.pvi_cdir, folder)) {
+        return true;
+    }
+    // SAFETY: a null buffer only asks for the size.
+    let size = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    let empty = libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 };
+    let mut files = vec![empty; usize::try_from(size).unwrap_or(0) / std::mem::size_of::<libc::proc_fdinfo>() + 64];
+    let room = libc::c_int::try_from(std::mem::size_of_val(files.as_slice())).unwrap_or(0);
+    // SAFETY: the buffer is `room` bytes long.
+    let filled = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, files.as_mut_ptr().cast(), room) };
+    files.truncate(usize::try_from(filled).unwrap_or(0) / std::mem::size_of::<libc::proc_fdinfo>());
+    let open = files.iter().filter(|file| file.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32).any(|file| {
+        // SAFETY: `into` is `size` bytes long.
+        let open = told::<OpenFile>(|into, size| unsafe { libc::proc_pidfdinfo(pid, file.proc_fd, PROC_PIDFDVNODEPATHINFO, into, size) });
+        open.is_some_and(|open| lies_in(&open.node, folder))
+    });
+    if open {
+        return true;
+    }
+    // Each answer is of the first region at the address or after it, and past the last one there is none.
+    let mut at = 0;
+    // SAFETY: `into` is `size` bytes long.
+    while let Some(region) = told::<Region>(|into, size| unsafe { libc::proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, at, into, size) }) {
+        mixdog_rt::job_progress();
+        if lies_in(&region.node, folder) {
+            return true;
+        }
+        let Some(next) = region.address.checked_add(region.size).filter(|next| *next > at) else { break };
+        at = next;
+    }
+    false
+}
+
+/// A process that is seen to use `folder`. One that cannot be looked into does not count: nearly every desktop runs some, and what is
+/// written meanwhile shows when the folder is compared with its copy after it was moved.
+#[cfg(target_os = "macos")]
+pub(crate) fn writer_inside(folder: &Path) -> Option<String> {
+    let folder = std::fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    // SAFETY: a null buffer only asks for the number of processes.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let mut pids = vec![0 as libc::pid_t; usize::try_from(count).unwrap_or(0) + 64];
+    let size = libc::c_int::try_from(std::mem::size_of_val(pids.as_slice())).unwrap_or(0);
+    // SAFETY: the buffer is `size` bytes long.
+    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
+    pids.truncate(usize::try_from(filled).unwrap_or(0));
+    // The kernel stands as process 0.
+    pids.into_iter().filter(|pid| *pid > 0).find_map(|pid| {
+        mixdog_rt::job_progress();
+        uses(pid, &folder).then(|| format!("process {pid}"))
+    })
+}
+
+/// Windows refuses to rename a folder any process has something of open.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(crate) fn writer_inside(_: &Path) -> Option<String> {
+    None
+}
+
 impl Worktrees {
     /// What the checkout holds and when it was last written, HEAD and index included.
     pub(crate) async fn survey_checkout(&self, record: &WorktreeRecord, before: i64, cancel: &CancellationToken) -> Result<Survey, ScmFailure> {
@@ -219,5 +348,62 @@ mod tests {
         assert_eq!(survey(&root, i64::MAX), Survey { newest: 5_000, bytes: 3, nested: None, unreadable: None });
         std::fs::write(root.join("sub/deep/.git"), "gitdir: y").unwrap();
         assert_eq!(survey(&root, i64::MAX).nested.as_deref(), Some("sub/deep"));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_process_seen_to_work_in_a_folder_or_to_have_a_file_of_it_open_or_mapped_keeps_it() {
+        use std::os::fd::AsRawFd;
+        let dir = real_tempdir();
+        let folder = std::fs::canonicalize(dir.path()).unwrap();
+        let (own, seen) = (std::process::id(), || writer_inside(&folder));
+        std::fs::write(folder.join("mapped"), [0; 4096]).unwrap();
+        assert_eq!(seen(), None);
+        let file = std::fs::File::options().read(true).write(true).open(folder.join("mapped")).unwrap();
+        assert_eq!(seen(), Some(format!("process {own}")), "open");
+        // SAFETY: a new shared mapping of a file of that size, unmapped once below.
+        let at = unsafe { libc::mmap(std::ptr::null_mut(), 4096, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, file.as_raw_fd(), 0) };
+        assert_ne!(at, libc::MAP_FAILED);
+        drop(file);
+        assert_eq!(seen(), Some(format!("process {own}")), "mapped");
+        // SAFETY: the mapping made above.
+        unsafe { libc::munmap(at, 4096) };
+        assert_eq!(seen(), None);
+        let mut child = std::process::Command::new("sleep").arg("60").current_dir(&folder).spawn().unwrap();
+        let worked_in = seen();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(worked_in, Some(format!("process {}", child.id())), "worked in");
+        assert_eq!(seen(), None);
+    }
+
+    /// The system tells nobody but root of a program its user may run and not read.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_cannot_be_looked_into_keeps_no_folder_even_one_others_may_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path, mode: u32| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        let dir = real_tempdir();
+        let (program, folder) = (dir.path().join("sleep"), dir.path().join("co"));
+        std::fs::copy("/bin/sleep", &program).unwrap();
+        mode(&program, 0o111);
+        std::fs::create_dir(&folder).unwrap();
+        mode(&folder, 0o777);
+        let mut child = std::process::Command::new(&program).arg("60").current_dir("/").spawn().unwrap();
+        let (told, seen) = (std::fs::read_link(format!("/proc/{}/cwd", child.id())), writer_inside(&folder));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // SAFETY: geteuid has no preconditions.
+        assert!(told.is_err() || unsafe { libc::geteuid() } == 0);
+        assert_eq!(seen, None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_vnode_that_stands_but_has_no_path_lies_in_no_folder() {
+        // SAFETY: the struct is plain data.
+        let mut node: libc::vnode_info_path = unsafe { std::mem::zeroed() };
+        node.vip_vi.vi_stat.vst_nlink = 1;
+        assert!(!lies_in(&node, Path::new("/")));
     }
 }

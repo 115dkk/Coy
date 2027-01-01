@@ -46,6 +46,23 @@ async fn surviving_descendants_become_a_tracked_task_that_cancels_and_completes(
     assert!(read.contains("status: cancelled") && read.ends_with("error: cancelled by task control"), "{read}");
 }
 
+/// What `gh` leaves as it ends, a process that sends its usage statistics, is gone in a moment: no warning, and no task.
+#[tokio::test]
+async fn what_ends_by_itself_in_a_moment_is_not_told_of() {
+    let rig = rig();
+    let watch = FakeSurvivors::new(true);
+    let mut config = rig.runtime.config.clone_for_test();
+    config.survivors = Some(watch.clone());
+    let runtime = ExecRuntime::new(config);
+    let (shell, task) = (ShellTool::new(runtime.clone()), TaskTool::new(runtime));
+    watch.gone.notify_one();
+    let result = shell.call(&ctx(&rig, "s1"), serde_json::json!({"command": "echo hi"})).await;
+    assert!(result.as_ref().is_ok_and(|out| out.meta.is_none()));
+    assert_eq!(body(result), "[exit code: 0]\n\nhi\n");
+    let listed = body(task.call(&ctx(&rig, "s2"), serde_json::json!({"action": "list"})).await);
+    assert!(!listed.contains("left running"), "{listed}");
+}
+
 /// A background command that ended and left processes running says so in its completion, and until they end every read shows
 /// its result with them. The end of the command and each read look at the processes once.
 #[tokio::test]

@@ -1,5 +1,5 @@
 diff --git a/src/paths.cpp b/src/paths.cpp
-index 668a817..5eabf2d 100644
+index 668a817..d53d13a 100644
 --- a/src/paths.cpp
 +++ b/src/paths.cpp
 @@ -15,6 +15,15 @@
@@ -65,7 +65,7 @@ index 668a817..5eabf2d 100644
          print(b, "nul");
      } else if (p.len) {
          Str n = posixnative(ctx, b->a, posixnorm(b->a, p), PX_ARG);
-@@ -1321,21 +1352,42 @@ static void argrooted(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+@@ -1321,21 +1352,44 @@ static void argrooted(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
  
  static void argconvert(PathCtx *ctx, Buf *b, Str s, i32 type, iz beg, iz end);
  
@@ -87,31 +87,33 @@ index 668a817..5eabf2d 100644
      }
  }
  
-+// Coy: names a list of paths one without a place on Windows? Then it is
-+// no list for Windows, and its colons stay: -v /c/x:/work.
-+static b32 straylist(PathCtx *ctx, Arena scratch, Str s, iz beg, iz end)
-+{
++// Coy: without a rooted Windows path this may be a Git ref:path or
++// a volume, not a list at all. With one, keep colons for a mount into
++// a container (/c/x:/work), but use semicolons for a class path.
+ static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+ {
++    b32 keep = 0;
++    b32 placed = 0;
 +    for (iz i = beg; COYARGS && i < end;) {
 +        iz stop = i;
 +        for (; stop<end && s[stop]!=':'; stop++) {}
 +        ArgType t = argtype(s, i, stop);
 +        if (t.type == AT_ROOTED) {
-+            Arena a = scratch;
++            Arena a = *b->a;
 +            Str   p = span(s.data+t.beg, s.data+stop);
-+            if (!hasplace(ctx, posixnorm(&a, p))) return 1;
++            if (hasplace(ctx, posixnorm(&a, p))) placed = 1;
++            else keep = 1;
 +        }
 +        i = stop + 1;
 +    }
-+    return 0;
-+}
-+
- static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
- {
-+    b32 keep = straylist(ctx, *b->a, s, beg, end);
++    if (COYARGS && !placed) {
++        argcopy(b, s, beg, end, 0);
++        return;
++    }
      iz  ebeg = beg;
      b32 sep  = 0;  // the previous byte was a separating ':'
      b32 url  = 0;
-@@ -1351,15 +1403,15 @@ static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
+@@ -1351,15 +1405,15 @@ static void arglist(PathCtx *ctx, Buf *b, Str s, iz beg, iz end)
                  if (url) continue;
              }
              sep = 1;
@@ -130,7 +132,7 @@ index 668a817..5eabf2d 100644
  }
  
  static void argconvert(PathCtx *ctx, Buf *b, Str s, i32 type, iz beg, iz end)
-@@ -1487,14 +1539,15 @@ static b32 exportless(Str *a, Str *b)
+@@ -1487,14 +1541,15 @@ static b32 exportless(Str *a, Str *b)
  // plain POSIX zone, nameless entries dropped, !X: restored to =X:,
  // sorted byte-wise, and PATH=<root>\usr appended if PATH is missing
  // or empty. The platform adds SYSTEMROOT and WINDIR if absent (not
@@ -150,7 +152,7 @@ index 668a817..5eabf2d 100644
  
      Slice<Str> r = {};
 diff --git a/src/spawn.cpp b/src/spawn.cpp
-index 809f9d6..563b806 100644
+index 809f9d6..a855a83 100644
 --- a/src/spawn.cpp
 +++ b/src/spawn.cpp
 @@ -485,11 +485,33 @@ static Slice<Str> msyschildenv(Shell *sh, Arena *a, Slice<Str> env)
@@ -165,7 +167,7 @@ index 809f9d6..563b806 100644
 +    c->drives = (u32)1 << 31;  // known, with no letter's bit
 +    for (iz i = 0; COYARGS && i < argv.len+env.len; i++) {
 +        Str s   = i<argv.len ? argv[i] : cut(env[i-argv.len], '=').tail;
-+        iz  end = i<argv.len ? s.len : 1;
++        iz  end = i<argv.len || find(s, ":")>=0 ? s.len : 1;
 +        for (iz k = 0; k<end && k+2<s.len; k++) {
 +            if (s[k]!='/' || !letter(s[k+1]) || s[k+2]!='/') continue;
 +            u32 bit = (u32)1 << (upcase(s[k+1])-'A');

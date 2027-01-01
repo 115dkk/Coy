@@ -141,9 +141,13 @@ const PAGE_ASKS: &str = "The page asks this, and the agent is about to agree.";
 const PAGE_IS_SHARED: &str = "The agent is about to send this from the tab that you shared.";
 const PAGE_IS_SHARED_PAYS: &str = "The agent is about to pay in the tab that you shared.";
 
+/// In place of the agent's own reason as well: whoever allows it has to know first.
+const PAGE_UNREAD: &str = "This card cannot show what is sent.";
+
 /// Whose tab it is counts for the answer: in one that the person has shared, the agent acts under their name.
 fn of_the_page(page: &FromPage) -> Option<&'static str> {
     match page {
+        FromPage { unread: true, .. } => Some(PAGE_UNREAD),
         FromPage { script: Some(_), .. } => None,
         FromPage { question: Some(_), .. } => Some(PAGE_ASKS),
         FromPage { shared: true, payment: true, .. } => Some(PAGE_IS_SHARED_PAYS),
@@ -233,6 +237,7 @@ impl Request {
             }
             ApprovalKind::Computer => RequestKind::AtTheCore { what: CoreOnly::Takeover },
         };
+        let unread = approval.from_page.as_ref().is_some_and(|page| page.unread);
         Self {
             id: approval.id.to_string(),
             session: approval.thread_id().to_owned(),
@@ -240,7 +245,7 @@ impl Request {
             reason: approval
                 .reason
                 .clone()
-                .filter(|reason| !reason.trim().is_empty())
+                .filter(|reason| !reason.trim().is_empty() && !unread)
                 .or_else(|| approval.from_page.as_ref().and_then(of_the_page).map(Into::into)),
             folder: approval.folder.clone(),
             asked_at: approval.envelope.requested_at,

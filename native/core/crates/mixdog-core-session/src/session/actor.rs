@@ -915,19 +915,28 @@ pub(super) struct Taken {
 
 impl Taken {
     pub(super) fn of(queued: &Queued) -> Self {
+        // Only what a person typed ever goes back to a composer.
+        if !super::pending::is_persons_entry(&queued.entry) {
+            return Self { id: queued.qid.clone(), ..Self::default() };
+        }
+        Self::of_prompt(queued.qid.clone(), &queued.entry)
+    }
+
+    /// [`Self::of`] for a prompt already known to be a person's.
+    pub(super) fn of_prompt(id: String, entry: &Value) -> Self {
         // `entry.text` is `promptDisplayText(content, options)` (`entry-shape.mjs:17`): the display text when it is not blank, so
         // a composer's chip tokens come back though the intake turned the pasted texts they name into stored parts
         // (`materializePromptSubmission`); else the prompt's text, less the captions its images come back with.
-        let shown = queued.entry.pointer("/options/displayText").and_then(Value::as_str).filter(|text| !mixdog_js::js_trim(text).is_empty());
-        let written = || match &queued.entry["message"] {
+        let shown = entry.pointer("/options/displayText").and_then(Value::as_str).filter(|text| !mixdog_js::js_trim(text).is_empty());
+        let written = || match &entry["message"] {
             Value::Array(parts) => Value::Array(super::restore_hydrate::without_captions(parts, None).into_iter().cloned().collect()),
             message => message.clone(),
         };
         let text = shown.map_or_else(|| message_text(written()), str::to_owned);
-        let files = queued.entry["message"].as_array().map(|parts| parts.iter().filter(|part| part["type"] == "file").cloned().collect()).unwrap_or_default();
-        let pasted_images = queued.entry.pointer("/options/pastedImages").cloned();
-        let image_positions = super::prompt_submission::sent_image_positions(&queued.entry["message"], pasted_images.as_ref().unwrap_or(&Value::Null));
-        Self { id: queued.qid.clone(), text, pasted_images, pasted_texts: queued.entry.pointer("/options/pastedTexts").cloned(), image_positions, files }
+        let files = entry["message"].as_array().map(|parts| parts.iter().filter(|part| part["type"] == "file").cloned().collect()).unwrap_or_default();
+        let pasted_images = entry.pointer("/options/pastedImages").cloned();
+        let image_positions = super::prompt_submission::sent_image_positions(&entry["message"], pasted_images.as_ref().unwrap_or(&Value::Null));
+        Self { id, text, pasted_images, pasted_texts: entry.pointer("/options/pastedTexts").cloned(), image_positions, files }
     }
 }
 
@@ -2052,6 +2061,8 @@ pub(crate) struct SessionActor {
     outbox: Outbox,
     /// Records released unsaved (a failed barrier) are handed again with the next records (`retry_due`).
     retry_due: bool,
+    /// The last handoff left units behind for want of room in the durability lane: the next goes once there is some.
+    short_of_room: bool,
     /// The callers of the repair under way ([`Ctl::Repair`]); empty while none is.
     repairs: Vec<Waiter>,
     /// The checks of a damaged context started so far: only the newest one's answer counts.
@@ -2562,6 +2573,11 @@ async fn resumed_tools_settled(gate: Option<&super::handle::ResumedToolsGate>) {
     }
 }
 
+/// The durability lane has room for one unit, or is gone.
+async fn lane_room(lane: &mpsc::Sender<ToDurability>) {
+    let _ = lane.reserve().await;
+}
+
 /// A delete's go for its mark; an error when the delete dropped it.
 async fn mark_go(mark: &mut Option<oneshot::Receiver<serde_json::Map<String, Value>>>) -> Result<serde_json::Map<String, Value>, oneshot::error::RecvError> {
     match mark {
@@ -2673,6 +2689,7 @@ impl SessionActor {
             projected: state.clone(),
             acked: state,
             retry_due: false,
+            short_of_room: false,
             repairs: Vec::new(),
             context_checks: 0,
             writes_landed: Vec::new(),
@@ -2921,6 +2938,7 @@ impl SessionActor {
                 go = mark_go(&mut self.delete_mark), if marking => { self.stepping(); self.mark_deleted(go.ok()) }
                 Some(msg) = self.ch.dur_rx.recv() => { self.stepping(); self.on_durability(msg) }
                 Some(done) = self.jobs_rx.recv() => { self.stepping(); self.on_job(done) }
+                () = lane_room(&self.ch.dur_tx), if self.short_of_room => self.stepping(),
                 // The core's hold moved while a queue drain waits on it: the pump below drains once it is open (a release, a
                 // cancelled drain).
                 Ok(()) = self.start_hold.changed(), if self.drain_held => self.stepping(),
@@ -3152,7 +3170,31 @@ impl SessionActor {
         self.accept_record_with_final(record, class, display, notes, effects, false)
     }
 
-    fn accept_record_with_final(&mut self, record: Record, class: Class, display: Display, notes: Vec<Note>, effects: Vec<Effect>, turn_final: bool) -> u64 {
+    fn accept_record_with_final(
+        &mut self,
+        record: Record,
+        class: Class,
+        display: Display,
+        notes: Vec<Note>,
+        mut effects: Vec<Effect>,
+        turn_final: bool,
+    ) -> u64 {
+        // A queued host submission taken off unrun is settled once its removal is written: its sender waits on this answer,
+        // and a removal rolled back leaves the entry to run.
+        if let Record::Queue(queue) = &record
+            && queue.action == QueueAction::Dequeue
+            && queue.reason == Some(DequeueReason::Cancelled)
+            && let Some(submission) = self
+                .projected
+                .queue
+                .iter()
+                .find(|q| q.qid == queue.qid.as_str())
+                .and_then(|q| q.entry.pointer("/options/clientSubmissionId"))
+                .and_then(Value::as_str)
+            && let Some(start) = self.cell.routine_starts.lock().unwrap_or_else(|p| p.into_inner()).remove(submission)
+        {
+            effects.push(Effect::SettleStart(submission.to_owned(), Box::new(start)));
+        }
         if matches!(&record, Record::Queue(queue) if matches!(queue.action, QueueAction::Enqueue | QueueAction::Prioritize)) {
             self.restored_queue = false;
         }
@@ -3760,6 +3802,9 @@ impl SessionActor {
                     let _ = ack.send(Ok(()));
                 }
                 self.draft_pump();
+                if !self.draft_fenced() {
+                    self.retry_due |= self.outbox.encoded_behind_held();
+                }
             }
             JobDone::DraftRetryDue => self.draft_retry(),
             JobDone::DraftEnded(rid) => {
@@ -4024,14 +4069,15 @@ impl SessionActor {
                     *display = Display::Shared(shown);
                 }
                 self.outbox.encoded(id, encoded, stored, unit);
-                if self.outbox.has_unsaved() || self.outbox.awaits_retry() {
-                    self.retry_due = true;
-                }
             }
             Err(error) => {
                 self.fail_unit(id, &error);
                 self.rebuild_projected();
             }
+        }
+        // A record that could not be encoded holds back what is behind it no more, as one that was.
+        if self.outbox.has_unsaved() || self.outbox.awaits_retry() {
+            self.retry_due = true;
         }
     }
 

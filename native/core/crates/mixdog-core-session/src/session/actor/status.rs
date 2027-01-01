@@ -7,11 +7,20 @@ const INSTALLING: &str = "worktree-setup";
 
 /// `usedTokens` on the gauge is the snapshot's provider-scaled `shownTokens` when available, not its pressure estimate.
 pub(super) fn snapshot_estimate(header: &Header) -> Option<u64> {
-    let snapshot = header.get("contextUsageSnapshot")?;
-    snapshot["shownTokens"].as_u64().filter(|n| *n > 0).or_else(|| snapshot["usedTokens"].as_u64())
+    snapshot_shown(header).or_else(|| header.get("contextUsageSnapshot")?["usedTokens"].as_u64())
+}
+
+/// The snapshot's figure in the provider's tokens; `None` where it is not known what the provider counts of one estimated token.
+pub(super) fn snapshot_shown(header: &Header) -> Option<u64> {
+    header.get("contextUsageSnapshot")?["shownTokens"].as_u64().filter(|n| *n > 0)
 }
 
 impl SessionActor {
+    /// The size of the context as clients show it now: counted by the provider, else the estimate since it was rewritten.
+    pub(super) fn on_the_gauge(&self) -> Option<u64> {
+        self.stats.counted().or_else(|| self.projected.header.get("contextEstimate").and_then(Value::as_u64))
+    }
+
     /// Store the best figure already known in the rewrite's own unit. Null asks for a full reading on open without claiming zero.
     pub(super) fn rewrite_estimate(&mut self, change: &mut HeaderChange, tokens: Option<u64>) {
         change.set.insert("contextRewrittenAt".into(), json!(self.deps.clock.now_ms()));

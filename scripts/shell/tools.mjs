@@ -4,13 +4,13 @@
 //
 //   node scripts/shell/tools.mjs --out <folder> [--perl-source <file.tar.gz>]
 //
-// It needs git, curl, unzip, make, a C compiler, Python, Go and MinGW-w64 with POSIX threads. Every source is held to a commit or a hash.
+// It needs git, curl, unzip, make, a C compiler, Python, Go, rustup and MinGW-w64 with POSIX threads. Every source is held to a commit or a hash.
 //
 // The folder is the root that the shell sees as `/`: `usr/bin` with the programs, `usr/lib` with perl's modules, and `etc/fstab`, which
-// makes `/tmp` the person's own temporary folder. One program answers to 176 names, another to nine, and the shell to two. An archive cannot
+// makes `/tmp` the person's own temporary folder. Four programs have more than one name. An archive cannot
 // hold links, so `shell.json` names them for whoever unpacks it, and has an id that changes with the contents.
 //
-// Four of them are changed (native/coy-shell/patches, native/coy-shell/perl), and a change that no longer fits stops the build. awk, jq and
+// Five of them are changed (native/coy-shell/patches, native/coy-shell/perl), and a change that no longer fits stops the build. awk, jq and
 // perl write CRLF on Windows unless a script asks them not to, and no script that was written for Bash does:
 // `[ "$(jq -r .tool_name)" = Bash ]` would then compare "Bash\r". And bash gives each program the arguments that are right for it
 // (docs/adr/0054): its own tools take theirs as they are typed, and so find /tmp and /c/x by themselves.
@@ -50,7 +50,8 @@ export const SOURCES = {
     sha256: '0a585eeb9e363c0f80482ddb3571625250c2c86aeb408853e8ea50805cfb14bb',
   },
   // MIT, with bzip2, libmagic, tre (each under a BSD licence) and xz (0BSD)
-  winuxcmd: {
+  winuxcmd: { git: 'https://github.com/unixwin/WinuxCmd', commit: '010c86c42709017a40f3590eaaf60ac50628d3d7' },
+  tools: {
     url: 'https://github.com/unixwin/WinuxCmd/releases/download/v1.2.11/WinuxCmd-1.2.11-win-x64.zip',
     sha256: 'e41b4362f8c83ba27932611f2bf6ecea8f4188732bcb0af08bae822c7e458af2',
   },
@@ -59,19 +60,28 @@ export const SOURCES = {
 // The names winuxcmd.exe answers to. Left out: `awk`, which it lists and does not have, and `wpm`, which installs packages.
 export const NAMES = `
 [ arch b2sum base32 base64 basename basenc cal cat chattr chcon chgrp chmod chown chroot cksum clear cmp col column comm cp cpio csplit cut
-cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix du echo egrep env envsubst expand expr factor false fgrep file find fmt fold free
-getconf getfacl getopt grep groups head hexdump hmac256 hostid hostname id infocmp install join kill killall ldd less ln locale locate logger
+cygpath d2u date dd df diff diff3 dir dircolors dirname dos2unix du echo env envsubst expand expr factor false file find fmt fold free
+getconf getfacl getopt groups head hexdump hmac256 hostid hostname id infocmp install join kill killall ldd less ln locale locate logger
 logname look ls lsattr lsof man md5sum mkdir mkfifo mkgroup mknod mkpasswd mktemp more mpicalc mv namei nice nl nohup nproc numfmt od paste
 patch pathchk pgrep pidof pinky pkill pldd pr printenv printf ps ptx pwd readlink realpath regtool renice reset rev rm rmdir runcon sdiff
-sed seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf strings stty sum sync tac tail tee test tic
+seq sha1sum sha224sum sha256sum sha384sum sha512sum shred shuf sleep sort split stat stdbuf strings stty sum sync tac tail tee test tic
 timeout toe top touch tput tr tree true truncate tsort tty tzset u2d uname unexpand uniq unix2dos unlink updatedb uptime users vdir vmstat w
 watch wc whereis which who whoami xargs xxd yes
 `
   .trim()
   .split(/\s+/);
 
+// Built here from the source of the same WinuxCmd: in a file with Windows line ends its own `grep 'x$'` finds nothing, in silence.
+export const LINES = ['grep', 'egrep', 'fgrep', 'sed'];
+const RUST = '1.100.1'; // native/desktop/rust-toolchain.toml
+const TARGET = 'x86_64-pc-windows-gnu';
+
 // What native/coy-shell/unixtools answers to. WinuxCmd has none of them.
 export const ARCHIVES = ['bunzip2', 'bzcat', 'bzip2', 'gunzip', 'gzip', 'iconv', 'unzip', 'zcat', 'zip'];
+
+// What is built, and which other names each program answers to. The core copies these and knows no others (own_shell.rs).
+export const PROGRAMS = ['awk', 'bash', 'jq', 'lines', 'perl', 'unixtools', 'winuxcmd'];
+export const LINKS = { bash: ['sh'], lines: LINES, unixtools: ARCHIVES, winuxcmd: NAMES };
 
 // A file of its own ends what holds without one: that /c is the drive C. So it says that too, as the one of Git for Windows does.
 export const FSTAB = `none / cygdrive binary,posix=0,noacl,user 0 0
@@ -157,7 +167,22 @@ function build(out, perlSource) {
     copyFileSync(join(jq, 'jq.exe'), join(bin, 'jq.exe'));
     licence('jq', join(jq, 'COPYING'));
 
-    run(work, 'unzip', ['-q', fetched('winuxcmd')]);
+    const winux = checkout('winuxcmd');
+    patch('winuxcmd', winux);
+    const target = join(work, 'target');
+    run(work, 'rustup', ['toolchain', 'install', RUST, '--no-self-update', '--profile', 'minimal', '--target', TARGET]);
+    run(
+      join(winux, 'rust2'),
+      'cargo',
+      [`+${RUST}`, 'build', '--release', '--locked', '--offline', '--target', TARGET, '-p', 'lines'],
+      {
+        CARGO_TARGET_DIR: target,
+        RUSTFLAGS: `--remap-path-prefix=${winux}=/winuxcmd -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols`,
+      }
+    );
+    copyFileSync(join(target, TARGET, 'release/lines.exe'), join(bin, 'lines.exe'));
+
+    run(work, 'unzip', ['-q', fetched('tools')]);
     const tools = join(work, 'WinuxCmd-1.2.11-win-x64');
     copyFileSync(join(tools, 'usr/bin/winuxcmd.exe'), join(bin, 'winuxcmd.exe'));
     licence('winuxcmd', join(tools, 'LICENSE'));
@@ -173,11 +198,15 @@ function build(out, perlSource) {
     licence('mingw-w64-gcc', '/usr/share/doc/gcc-mingw-w64-x86-64-posix/copyright');
 
     writeFileSync(join(out, 'etc/fstab'), FSTAB);
-    const links = { bash: ['sh'], unixtools: ARCHIVES, winuxcmd: NAMES };
+    const made = readdirSync(bin).filter((file) => file.endsWith('.exe'));
+    if (made.sort().join() !== PROGRAMS.map((name) => `${name}.exe`).join()) throw new Error(`built: ${made}`);
     // The core keeps a copy for as long as the id stays, so whatever changes in the folder has to change it.
-    const hash = createHash('sha256').update(JSON.stringify(links));
+    const hash = createHash('sha256').update(JSON.stringify(LINKS));
     for (const file of filesBelow(out)) hash.update(`\n${file}\n`).update(readFileSync(join(out, file)));
-    writeFileSync(join(out, 'shell.json'), `${JSON.stringify({ id: hash.digest('hex').slice(0, 12), links })}\n`);
+    writeFileSync(
+      join(out, 'shell.json'),
+      `${JSON.stringify({ id: hash.digest('hex').slice(0, 12), links: LINKS })}\n`
+    );
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

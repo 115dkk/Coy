@@ -320,18 +320,23 @@ pub struct Bench {
     data: tempfile::TempDir,
 }
 
-/// A port that is free, and stays so until the test opens it. One that the system hands out would come from the range of outgoing
-/// connections, where another test running beside this one may be given it in the meantime.
+/// A port that no other test has. On Windows a connection to a port that has closed is tried for two seconds, and another test that opened it
+/// meanwhile would answer.
 pub fn free_port() -> u16 {
-    /// Below that range on Linux (32768 and up) and on Windows (49152 and up).
+    /// Below the ports that the system gives out on Linux (32768 and up) and on Windows (49152 and up).
     const FROM: u32 = 12_000;
     const COUNT: u32 = 20_000;
-    /// Each test is a process of its own and begins somewhere else.
+    /// The tests that run at the same time are processes of their own. nextest numbers them, and each number has its part of the ports. Without
+    /// a number a test has all of them.
+    const SLOTS: u32 = 64;
+    /// The next process begins somewhere else.
     const EACH: u32 = 8;
     static NEXT: AtomicU32 = AtomicU32::new(0);
+    let slot = std::env::var("NEXTEST_TEST_GLOBAL_SLOT").ok().and_then(|slot| slot.parse::<u32>().ok());
+    let (from, part) = slot.map_or((FROM, COUNT), |slot| (FROM + slot % SLOTS * (COUNT / SLOTS), COUNT / SLOTS));
     let first = std::process::id().wrapping_mul(EACH);
-    (0..COUNT)
-        .map(|_| FROM + first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % COUNT)
+    (0..part)
+        .map(|_| from + first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % part)
         .find_map(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port as u16)).ok()?.local_addr().ok())
         .expect("a free port")
         .port()

@@ -95,7 +95,7 @@ const WORDS: [&str; 21] = [
 
 /// Those of several words, each by its whole name: a component of a page (`<user-card>`) and a type (`<my_type>`) are written alike.
 /// `the_core_writes_no_other_tag` finds one that is missing.
-const NAMES: [&str; 56] = [
+const NAMES: [&str; 57] = [
     "active-request",
     "active-turn-continuation",
     "agent-message",
@@ -136,6 +136,7 @@ const NAMES: [&str; 56] = [
     "room-data",
     "room-transcript",
     "routine-output",
+    "running-summary",
     "schedule-context",
     "side-question",
     "stale-tool-result",

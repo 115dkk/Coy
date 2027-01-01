@@ -51,6 +51,34 @@ pub struct ContextChange {
     pub row: Value,
     /// The row is new; else it is on record and changes.
     pub first: bool,
+    /// What the gauge shows of `replacement`; `None` while nobody has read it.
+    pub reading: Option<Reading>,
+}
+
+/// A replacement as the gauge will show it, until the provider counts it ([`crate::session::turn_ops::ManualCompaction::read_replacement`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    /// What the provider counted of one estimated token, for `contextEstimateRatio`. Without one the last is kept.
+    pub ratio: Option<Value>,
+    pub tokens: Option<u64>,
+}
+
+/// `row` in the gauge's own figures: `before`, which it showed until now, and `after`. What each part takes is stated in the same ones.
+/// The first can be the count of a provider and the second an estimate: where that would be growth, the row's own two stay.
+pub(super) fn restate(row: &mut Value, before: u64, after: u64) {
+    let rough = |key: &str| row.get(key).and_then(Value::as_u64);
+    let (Some(from), Some(to)) = (rough("tokensBefore"), rough("tokensAfter")) else { return };
+    if from <= to || before <= after {
+        return;
+    }
+    row["tokensBefore"] = json!(before);
+    row["tokensAfter"] = json!(after);
+    let share = (before - after) as f64 / (from - to) as f64;
+    for part in row.get_mut("entries").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(tokens) = part.get("tokens").and_then(Value::as_u64) {
+            part["tokens"] = json!((tokens as f64 * share).round() as u64);
+        }
+    }
 }
 
 /// What a rewritten context changes in the header beside the rows: figures measured on the old one count no longer, thinking
@@ -60,16 +88,36 @@ pub fn header_change(header: &Header, books: &Books, thread: &ThreadId, now: i64
 }
 
 pub(super) fn rewrite_header(header: &Header, book: Value) -> HeaderChange {
+    let mut change = forgotten_figures(header);
+    change.set.insert("cacheTailBook".into(), book);
+    // The next request's prefix is another one on purpose.
+    change.set.insert("pendingCacheBreakIntent".into(), json!(mixdog_agent::prefix_guard::TRANSCRIPT_REBUILD));
+    change
+}
+
+/// The header of a rewritten context for a reading of it before it is saved. `ratio`: [`Reading::ratio`].
+pub fn header_for_reading(header: &Header, ratio: Option<&Value>) -> Header {
+    let mut read = header.clone();
+    let change = forgotten_figures(header);
+    read.extend(change.set);
+    change.unset.iter().for_each(|key| drop(read.shift_remove(key)));
+    read.insert("contextEstimate".into(), Value::Null);
+    read.insert("lastContextTokens".into(), json!(0));
+    if let Some(ratio) = ratio {
+        read.insert(mixdog_agent::compact::pressure::REWRITE_RATIO.into(), ratio.clone());
+    }
+    read
+}
+
+/// What was measured on the context before it was rewritten counts no longer, and the thinking signed under it goes with the next turn.
+fn forgotten_figures(header: &Header) -> HeaderChange {
     let mut change = HeaderChange::default();
     for patch in [invalidate_provider_context_baseline(), invalidate_context_usage_snapshot()] {
         change.set.extend(patch.set);
         change.unset.extend(patch.unset);
     }
     change.unset.retain(|key| header.contains_key(key));
-    change.set.insert("cacheTailBook".into(), book);
     change.set.insert("thinkingRebindPending".into(), Value::Bool(true));
-    // The next request's prefix is another one on purpose.
-    change.set.insert("pendingCacheBreakIntent".into(), json!(mixdog_agent::prefix_guard::TRANSCRIPT_REBUILD));
     change
 }
 
@@ -182,7 +230,7 @@ impl super::SessionDirectory {
         }
         let mut row = shown.clone();
         row["state"] = json!("undone");
-        let committed = self.commit_context_change(thread, context, ContextChange { replacement, row, first: false }, false).await?;
+        let committed = self.commit_context_change(thread, context, ContextChange { replacement, row, first: false, reading: None }, false).await?;
         Ok(committed.then_some(ThreadContextEditUndoResponse { undone: true, restored: restored as u64 }))
     }
 

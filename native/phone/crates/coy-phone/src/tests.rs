@@ -472,7 +472,7 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
         let status = json!({"state":"gone","proof":"usage","goneWhy":why});
         let cache = cache_view(status, Some("leave"), true, 310_000);
         assert_eq!((cache.gone, cache.about, cache.open), (Some(gone), false, false));
-        assert_eq!(cache.next, Some(if gone == CacheGone::Rewritten { CacheNext::AsIs } else { CacheNext::Whole }));
+        assert_eq!(cache.next, (gone != CacheGone::Rewritten).then_some(CacheNext::Whole));
     }
 }
 
@@ -480,7 +480,7 @@ fn the_phone_counts_time_itself_and_knows_what_the_next_message_meets() {
 fn the_phone_knows_about_the_cached_front_before_settings_arrive() {
     let status = json!({"state":"gone","goneWhy":"rewritten","proof":"usage","front":{"tokens":3500,"expiresAt":5150}});
     let view = cache_view(status, None, true, 35_000);
-    assert_eq!(view.next, Some(CacheNext::AsIs));
+    assert_eq!(view.next, None);
     assert_eq!(view.front, Some(CacheFront { tokens: "3.5k".into(), expires_at: 5150 }));
 }
 

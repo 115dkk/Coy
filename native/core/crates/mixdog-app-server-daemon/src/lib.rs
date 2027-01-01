@@ -88,6 +88,7 @@ mod held_run_scenes;
 mod hook_controls;
 pub mod hook_rule_setup;
 pub mod host_runtime_draft;
+mod idle_memory;
 pub mod js_runtime;
 pub mod late_agent_cells;
 pub mod late_lifecycle;
@@ -141,6 +142,7 @@ pub mod system_proxy_claim;
 pub mod takeover_port;
 pub mod temp_sweep;
 pub mod terminal_folder_release;
+mod unchosen_shell;
 #[cfg(test)]
 mod workers_stop_tests;
 pub mod worktree_cache_cleanups;

@@ -5464,6 +5464,14 @@
     },
     {
       "list": "actions",
+      "name": "repairDoctor",
+      "target": {
+        "kind": "method",
+        "target": "diagnostics/repairDoctor"
+      }
+    },
+    {
+      "list": "actions",
       "name": "runScheduleNow",
       "target": {
         "kind": "method",

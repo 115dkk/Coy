@@ -1,7 +1,7 @@
 //! A rewritten model context lands ([`super::super::context_edit`]): the head's edit inside its turn, and its undoing between
 //! turns.
 
-use super::super::context_edit::{ContextChange, PUT_BACK_AT, header_change};
+use super::super::context_edit::{ContextChange, PUT_BACK_AT, Reading, header_change, restate};
 use super::super::lifecycle_hooks::{SESSION_END_WAIT, session_start_rows, stands_before_the_first_turn};
 use super::super::turn_ops::SideEnd;
 use super::*;
@@ -14,7 +14,6 @@ pub(in crate::session) struct ChangeRows {
     /// The turns begun and the records that moved the context when it was read: one accepted since is in none of its rows.
     seen: (u64, u64),
     at_rest: bool,
-    ratio: Option<Value>,
     rows: Result<Vec<(ItemId, Value)>, CoreError>,
     tx: oneshot::Sender<Result<bool, CoreError>>,
 }
@@ -22,23 +21,20 @@ pub(in crate::session) struct ChangeRows {
 impl SessionActor {
     /// The context restarts at the change's rows and the person's row says so, in one unit: a save that fails leaves neither.
     /// `durable` runs once all of it is on disk.
-    pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, ratio: Option<Value>, durable: Effect) {
-        self.write_context_change(turn, change, ratio, durable, None);
+    pub(super) fn accept_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect) {
+        self.write_context_change(turn, change, durable, None);
         if turn.is_some() {
             self.read_rewritten_context();
         }
     }
 
-    /// `ratio`: [`crate::session::turn_ops::ManualCompaction::counted_ratio`]. Without one the last is kept.
-    fn write_context_change(
-        &mut self,
-        turn: Option<&TurnId>,
-        change: ContextChange,
-        ratio: Option<Value>,
-        durable: Effect,
-        clear: Option<(OpRef, Option<String>)>,
-    ) {
-        let ContextChange { replacement, row, first } = change;
+    fn write_context_change(&mut self, turn: Option<&TurnId>, change: ContextChange, durable: Effect, clear: Option<(OpRef, Option<String>)>) {
+        let ContextChange { replacement, mut row, first, reading } = change;
+        let Reading { ratio, tokens } = reading.unwrap_or_default();
+        // The row and the gauge say the same: what was shown until now, and what is shown from here on.
+        if first && let (Some(before), Some(after)) = (self.on_the_gauge(), tokens) {
+            restate(&mut row, before, after);
+        }
         let id = row.get("id").and_then(Value::as_str).unwrap_or_default().to_owned();
         self.transcript_rewritten |= clear.is_none();
         // Debounced usage lands before the reset of the figures it would restore.
@@ -76,9 +72,9 @@ impl SessionActor {
         } else {
             header_change(&self.projected.header, &self.deps.cache_tail, &self.id, now)
         };
-        // The row counts the conversation alone. It serves until the gauge reads the saved replacement, including its tools.
-        // A clear has none: what is left then is the system prompt and the tools, which the row does not count.
-        let estimate = row.get(if first { "tokensAfter" } else { "tokensBefore" }).and_then(Value::as_u64);
+        // Where nobody could read the replacement, the row's own count serves until the gauge reads it once it is saved. A clear has none:
+        // what is left then is the system prompt and the tools.
+        let estimate = tokens.or_else(|| row.get(if first { "tokensAfter" } else { "tokensBefore" }).and_then(Value::as_u64));
         self.rewrite_estimate(&mut header, estimate);
         if let Some(ratio) = ratio {
             header.set.insert(mixdog_agent::compact::pressure::REWRITE_RATIO.into(), ratio);
@@ -126,7 +122,7 @@ impl SessionActor {
     pub(super) fn commit_context_change(
         &mut self,
         snapshot: Vec<(ItemId, Value)>,
-        change: ContextChange,
+        mut change: ContextChange,
         at_rest: bool,
         tx: oneshot::Sender<Result<bool, CoreError>>,
     ) {
@@ -146,16 +142,15 @@ impl SessionActor {
         let (compaction, thread) = (self.deps.compaction.clone(), self.id.clone());
         tokio::spawn(async move {
             let rows = context.read().await;
-            let ratio = match &rows {
-                Ok(rows) => compaction.counted_ratio(&thread, rows).await,
-                Err(_) => None,
-            };
-            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, seen, ratio, rows, at_rest, tx })));
+            if let Ok(rows) = &rows {
+                change.reading = Some(compaction.read_replacement(&thread, rows, &change.replacement).await);
+            }
+            let _ = jobs.send(JobDone::ContextChangeRows(Box::new(ChangeRows { snapshot, change, seen, rows, at_rest, tx })));
         });
     }
 
     pub(super) fn context_change_rows(&mut self, done: ChangeRows) {
-        let ChangeRows { snapshot, change, seen, ratio, rows, at_rest, tx } = done;
+        let ChangeRows { snapshot, change, seen, rows, at_rest, tx } = done;
         let rows = match rows {
             Ok(rows) => rows,
             Err(error) => return drop(tx.send(Err(error))),
@@ -168,7 +163,7 @@ impl SessionActor {
         let (ack, durable) = oneshot::channel();
         let hold = at_rest.then(|| self.hold_rewrite());
         let host = self.deps.compaction.clone();
-        self.accept_context_change(None, change, ratio, Effect::MarkAck(ack));
+        self.accept_context_change(None, change, Effect::MarkAck(ack));
         let pass = self.next_status_pass();
         let (gauge, thread, jobs) = (self.deps.context_status.clone(), self.id.clone(), self.jobs_tx.clone());
         tokio::spawn(async move {
@@ -313,10 +308,13 @@ impl SessionActor {
         if (self.runs_begun, self.context_moves) != seen {
             return self.fail_op(&req, tx, busy());
         }
-        let found = match found {
+        let mut found = match found {
             Ok(found) => found,
             Err(error) => return self.fail_op(&req, tx, error),
         };
+        if let (Some(found), Some(shown)) = (&mut found, self.on_the_gauge()) {
+            found.tokens = shown;
+        }
         let answer = json!(ThreadContextClearResponse { cleared: found.is_some(), tokens_before: found.as_ref().map_or(0, |found| found.tokens) });
         let op = match self.op_ref(&req, Some(&answer)) {
             Ok(Some(op)) => op,
@@ -331,10 +329,10 @@ impl SessionActor {
         };
         let row = json!({"kind":"contextCleared", "id":new_id(), "tokensBefore":tokens, "at":self.deps.clock.now_ms()});
         let replacement = start.into_iter().map(|row| (ItemId::from(new_id()), row)).collect();
-        let change = ContextChange { replacement, row, first: true };
+        let change = ContextChange { replacement, row, first: true, reading: Some(Reading { ratio, tokens: None }) };
         let (ack, durable) = oneshot::channel();
         self.disarm_idle_prep();
-        self.write_context_change(None, change, ratio, Effect::AfterPublish(ack), Some((op, goal.clone())));
+        self.write_context_change(None, change, Effect::AfterPublish(ack), Some((op, goal.clone())));
         // The goal has its own store. Order its reset before any later goal command and keep turns behind the save.
         let (deps, thread) = (self.deps.clone(), self.id.clone());
         self.goal_call(Box::pin(async move {

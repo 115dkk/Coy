@@ -11,7 +11,10 @@ pub(super) async fn read(c: Client<'_>, id: &str, title: &'static str) -> Result
     let (category, subject) = part(id);
     match category {
         "auto" if subject.is_empty() => auto(c, auto_mode::AutoMode::read(Some(section(c, auto_mode::SECTION).await?))).await,
-        "commands" if subject.is_empty() => Ok(commands_page(section(c, COMMANDS).await?)),
+        "commands" if subject.is_empty() => {
+            let shell = optional(get(c, "config/getSystemShell").await)?.as_ref().and_then(shell::choice);
+            Ok(commands_page(shell, section(c, COMMANDS).await?))
+        }
         "ultracode" => ultracode(id, subject, &section(c, ultra::SECTION).await?),
         "notifications" if subject.is_empty() => Ok(notify(title, &section(c, "notifications").await?)),
         _ => Err(Refused::Gone),
@@ -118,7 +121,7 @@ async fn auto_patch(c: Client<'_>, id: &str, change: SettingChange) -> Result<Va
         _ => return Err(invalid()),
     })
 }
-fn commands_page(section: Value) -> SettingsPage {
+fn commands_page(shell: Option<Setting>, section: Value) -> SettingsPage {
     let rules = rules::Rules::read(Some(section));
     let groups = rules::LISTS.map(|list| {
         let w = commands::words(list);
@@ -127,7 +130,8 @@ fn commands_page(section: Value) -> SettingsPage {
         let kind = SettingKind::Listed { entries, first: say(words::COMMAND), second, code: true };
         group("", vec![item(rules::name(list), w.title, kind).help(w.about)]).help(w.know)
     });
-    sheet("commands", words::COMMAND_PERMISSIONS, groups.into())
+    let shell = shell.map(|shell| group(shell::GROUP, vec![shell]));
+    sheet("commands", words::COMMANDS, shell.into_iter().chain(groups).collect())
 }
 fn command_patch(section: Value, id: &str, entries: Vec<Entry>, seen: Option<&[Entry]>) -> Result<Value> {
     let list = rules::LISTS.into_iter().find(|l| rules::name(*l) == id).ok_or_else(invalid)?;
@@ -322,6 +326,11 @@ fn notification_patch(id: &str, change: SettingChange) -> Result<Value> {
 pub(super) async fn write(c: Client<'_>, category: &str, subject: &str, key: &str, change: SettingChange, seen: Option<&SettingsPage>) -> Result<bool> {
     let (section_name, patch, back) = match category {
         "auto" => (auto_mode::SECTION, auto_patch(c, key, change).await?, false),
+        "commands" if key == shell::KEY => {
+            let Chosen(program) = change else { return Err(invalid()) };
+            call(c, "config/setSystemShell", json!({"input":{key:program}})).await?;
+            return Ok(false);
+        }
         "commands" => {
             let Entries(entries) = change else { return Err(invalid()) };
             let seen = match held(seen, key) {

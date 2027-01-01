@@ -168,12 +168,14 @@ fn conversation() -> Vec<AgentMessage> {
 mod acp_antigravity;
 mod attachments;
 mod chain;
+mod combined;
 mod commit;
 mod compactor;
 mod images;
 mod kept_and_dropped;
 mod pressure;
 mod restore;
+mod too_large;
 mod written;
 
 /// A message whose text mentions ATTACHMENT carries a stored attachment worth 7,000 tokens; carried by
@@ -340,6 +342,7 @@ fn acp_fresh_replay_bytes(messages: &[AgentMessage]) -> usize {
     mixdog_ai::providers::antigravity_cli::host::fresh_prompt_text_bytes(&wire)
 }
 
+/// Each content once, as the store that names a file by its hash.
 struct RecordingArchive(Mutex<Vec<String>>);
 
 impl RecordingArchive {
@@ -361,14 +364,17 @@ impl RecordingArchive {
 impl mixdog_agent::offload::ArtifactStore for RecordingArchive {
     async fn persist(&self, content: &str) -> Option<mixdog_agent::offload::Artifact> {
         let mut stored = self.0.lock().unwrap();
-        stored.push(content.to_owned());
-        let index = stored.len();
-        Some(self.artifact(content, index))
+        let index = stored.iter().position(|held| held == content).unwrap_or_else(|| {
+            stored.push(content.to_owned());
+            stored.len() - 1
+        });
+        Some(self.artifact(content, index + 1))
     }
 
     async fn preview(&self, content: &str) -> Option<mixdog_agent::offload::Artifact> {
-        let index = self.0.lock().unwrap().len() + 1;
-        Some(self.artifact(content, index))
+        let stored = self.0.lock().unwrap();
+        let index = stored.iter().position(|held| held == content).unwrap_or(stored.len());
+        Some(self.artifact(content, index + 1))
     }
 }
 
@@ -379,6 +385,8 @@ enum Piece {
     Merge,
     Note,
     Condense,
+    /// The note and the addition in one.
+    Both,
 }
 
 type Answer = Result<String, SummaryFailure>;
@@ -420,6 +428,7 @@ fn usual(piece: Piece, prompt: &str) -> Answer {
         Piece::Merge => merged("what was merged", &[]),
         Piece::Note => "what was found out".to_owned(),
         Piece::Condense => format!("DROP: 1-{}\nEND", to_condense(prompt).1),
+        Piece::Both => "I would rather not".to_owned(),
     })
 }
 

@@ -281,6 +281,10 @@ pub struct FromPage {
     pub question: Option<String>,
     /// The fields of the form with what is in them or is about to be, and the files. A field may have no name.
     pub sends: Vec<(String, String)>,
+    /// How many characters of a long text go out that the core has left out of it here.
+    pub left_out: u64,
+    /// A text may go out that the core could not read.
+    pub unread: bool,
 }
 
 impl FromPage {
@@ -296,7 +300,9 @@ impl FromPage {
         let files = all("files", ["name", "path"]);
         // What the same call fills in first is not in the form yet.
         let mut sends = all("steps", ["label", "value"]);
-        let there = all("formFields", ["label", "value"]).into_iter().filter(|(name, _)| !sends.iter().any(|(filled, _)| filled == name));
+        // The text of a message comes as a field without a name, and is none of those that the call fills in.
+        let filled = |name: &str| !name.is_empty() && sends.iter().any(|(filled, _)| filled == name);
+        let there = all("formFields", ["label", "value"]).into_iter().filter(|(name, _)| !filled(name));
         let there: Vec<_> = there.collect();
         sends.extend(there);
         // The target is that of the first step, which may be a field.
@@ -315,6 +321,8 @@ impl FromPage {
             script,
             question,
             sends: sends.into_iter().chain(files).collect(),
+            left_out: body["sendTextOmitted"].as_u64().unwrap_or_default(),
+            unread: body["sendTextUnread"] == true,
         }
     }
 }

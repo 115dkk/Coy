@@ -6078,6 +6078,28 @@
       ],
       "type": "object"
     },
+    "DiagnosticsRepairDoctorParams": {
+      "description": "Params of `diagnostics/repairDoctor`: one `issue` id of a run's `issues`.",
+      "properties": {
+        "issue": {
+          "type": "string"
+        },
+        "opId": {
+          "type": "string"
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "issue",
+        "opId"
+      ],
+      "type": "object"
+    },
     "DiagnosticsRunDoctorParams": {
       "description": "Params of `diagnostics/runDoctor`.",
       "properties": {
@@ -8181,6 +8203,13 @@
       "properties": {
         "cwd": {
           "type": "string"
+        },
+        "expectedHead": {
+          "description": "The head commit the caller saw: GitHub refuses the merge once the pull request has another.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "method": true,
         "opId": {
@@ -20127,6 +20156,11 @@
           "description": "`desktop.activityRailLayout` is written: every item of the activity rail moves. A core without it stores the pins alone, even where its config still holds a layout.",
           "type": "boolean"
         },
+        "approvalInstead": {
+          "default": false,
+          "description": "`thread/approval/answer` takes `response: \"instead\"`, the person's own words on a secret or takeover card.",
+          "type": "boolean"
+        },
         "browserDrive": {
           "description": "The remote browser pane may send the `viewport` control.",
           "type": "boolean"
@@ -21099,6 +21133,7 @@
           "$ref": "#/definitions/RemoteCapabilities",
           "default": {
             "activityRailLayout": false,
+            "approvalInstead": false,
             "browserDrive": false,
             "browserFit": false,
             "browserInputOrder": false,
@@ -26363,7 +26398,7 @@
               ]
             },
             "tokensBefore": {
-              "description": "Message estimates on the same scale, without the request reserve.",
+              "description": "What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the messages alone, estimated.",
               "format": "uint64",
               "minimum": 0.0,
               "type": [
@@ -26439,7 +26474,7 @@
               "type": "integer"
             },
             "tokensBefore": {
-              "description": "The size of the conversation before and after, estimated.",
+              "description": "What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the conversation alone, estimated.",
               "format": "uint64",
               "minimum": 0.0,
               "type": "integer"
@@ -34890,6 +34925,12 @@
       "result": {
         "$ref": "#/definitions/DevComputerRunResult"
       }
+    },
+    "diagnostics/repairDoctor": {
+      "params": {
+        "$ref": "#/definitions/DiagnosticsRepairDoctorParams"
+      },
+      "result": true
     },
     "diagnostics/runDoctor": {
       "params": {

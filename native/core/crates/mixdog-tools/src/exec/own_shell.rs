@@ -16,7 +16,8 @@ use mixdog_statefile::rename_with_retry;
 use serde::Deserialize;
 use uuid::Uuid;
 
-const PROGRAMS: [&str; 6] = ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"];
+/// As `scripts/shell/tools.mjs` builds them.
+const PROGRAMS: [&str; 7] = ["awk", "bash", "jq", "lines", "perl", "unixtools", "winuxcmd"];
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]

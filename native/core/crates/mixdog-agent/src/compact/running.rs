@@ -5,15 +5,22 @@ use std::fmt::Write as _;
 use std::ops::Range;
 
 use mixdog_js::token_estimate::estimate_tokens;
+use mixdog_js::utf16_len;
 use serde_json::Value;
 
+use super::conversation::{head_tail_bounded, omitted_before};
 use super::recap::Recap;
 use super::recap::RecapRow;
 use crate::project::SUMMARY_PREFIX_ANCHOR;
 
 /// The error of [`apply`] and [`Selection::read`] for a reply that stops before its end; every other error is a bad reply.
 pub const CUT_OFF: &str = "the reply was cut off";
+/// The error of [`apply`] for a whole reply that adds nothing where something was given to merge.
+pub const ADDS_NOTHING: &str = "the merge reply adds nothing to the history";
+const UNREADABLE: &str = "a change of the rules is not in its form";
 
+/// The word of what [`ends_within`] leaves out.
+const OMISSION_TOKENS: u64 = 12;
 /// A longer piece of the history is cut after its sentences, and what is still longer after its items.
 const UNIT_MOST_TOKENS: u64 = 150;
 /// How many more units are asked for than have to go, for those shorter than the others.
@@ -34,9 +41,13 @@ const REPLY_FORM: &str = r#"Reply in exactly this form, one line per change and 
 /// Where nothing is merged and the messages are only read for rules.
 const NO_HISTORY: &str = "There is no history to merge this time: leave the addition out of the reply.\n\n";
 
+/// Where the session's own model writes the addition, and the messages are read for rules beside what leaves.
+const HISTORY_APART: &str = "The addition to the running history is written separately this time. Leave the addition out of the reply. Read HISTORY TO MERGE only as evidence of work completed, where a permission was for that work alone. Read USER MESSAGES for changes to the rules in force. Return only the changes to the rules.\n\n";
+
 const HISTORY_FORM: &str = "HISTORY:\n<the addition>\n";
 
-const ADDITION_SIZE: &str = "\n\nThe addition takes at most {tokens} tokens, and needs most of them: first write every decision with its reason and who made it, every approval, correction, open task, contact and date, each itself, however old and in whatever language it was told. Only a long list of routine settings is told in one line: what it covers, how many, who decided.";
+/// The size of an addition and what comes first in it, whoever writes it.
+pub(super) const ADDITION_SIZE: &str = "The addition takes at most {tokens} tokens, and needs most of them: first write every decision with its reason and who made it, every approval, correction, open task, contact and date, each itself, however old and in whatever language it was told. Only a long list of routine settings is told in one line: what it covers, how many, who decided.";
 
 const RULES_FORM: &str = r#"RULES:
 ADD: {"quote":"...","scope":"...","kind":"standing"}
@@ -73,6 +84,11 @@ impl RuleEntry {
         };
         Some(Self { quote: field(&value, "quote")?.to_owned(), scope: field(&value, "scope")?.to_owned(), source, once: once(&value) })
     }
+
+    /// The same words in a later message about something else ("yes") are another rule.
+    fn is(&self, quote: &str, scope: &str, source: Option<&str>) -> bool {
+        bare(&self.quote) == bare(quote) && (normalised(&self.scope) == normalised(scope) || self.source.as_deref() == source)
+    }
 }
 
 fn once(entry: &Value) -> bool {
@@ -86,6 +102,26 @@ pub struct RunningSummary {
 }
 
 impl RunningSummary {
+    pub(super) fn holds(&self, rule: &RuleEntry) -> bool {
+        self.rules.iter().any(|held| held.is(&rule.quote, &rule.scope, rule.source.as_deref()))
+    }
+
+    /// Takes those of `rules` it does not hold.
+    pub(super) fn hold(&mut self, rules: &[RuleEntry]) {
+        for rule in rules {
+            if !self.holds(rule) {
+                self.rules.push(rule.clone());
+            }
+        }
+    }
+
+    pub(super) fn add(&mut self, addition: &str) {
+        if !self.history.is_empty() {
+            self.history.push_str("\n\n");
+        }
+        self.history.push_str(addition);
+    }
+
     /// The history stands last and unescaped, so the text must be kept apart from whatever follows it.
     pub fn render(&self) -> String {
         let mut out = RULES_HEADING.to_owned();
@@ -125,13 +161,17 @@ fn or_none(text: String) -> String {
 }
 
 /// The request of one merge of the `leaving` recaps, oldest first, into `previous`, whose addition takes at most `most`
-/// tokens; without `adds`, of reading `user_messages` for rules alone.
+/// tokens; without `adds`, of reading `user_messages` for rules alone, beside the `leaving` whose addition is written elsewhere.
 pub fn merge_request(previous: &RunningSummary, leaving: &[Recap], user_messages: &[RecapRow], adds: bool, most: u64) -> String {
     let rules = previous.rules.iter().map(RuleEntry::line).collect::<Vec<_>>().join("\n");
     let recaps = leaving.iter().map(|r| format!("[{}|{}]\n{}", r.element, r.category, r.text)).collect::<Vec<_>>().join("\n\n");
     let messages = user_messages.iter().filter(|row| row.user).map(|row| json(&row.text)).collect::<Vec<_>>().join("\n");
-    let (first, form) = if adds { ("", HISTORY_FORM) } else { (NO_HISTORY, "") };
-    let size = if adds { ADDITION_SIZE.replace("{tokens}", &most.to_string()) } else { String::new() };
+    let (first, form) = match (adds, leaving) {
+        (true, _) => ("", HISTORY_FORM),
+        (false, []) => (NO_HISTORY, ""),
+        (false, _) => (HISTORY_APART, ""),
+    };
+    let size = if adds { format!("\n\n{}", ADDITION_SIZE.replace("{tokens}", &most.to_string())) } else { String::new() };
     format!(
         "{MERGE_TEXT}\n\n{first}{REPLY_FORM}{form}{RULES_FORM}\n\nRULES IN FORCE:\n{}\n\nRUNNING HISTORY:\n{}\n\nHISTORY TO MERGE:\n{}\n\nUSER MESSAGES:\n{}{size}",
         or_none(rules),
@@ -160,6 +200,44 @@ fn units(history: &str) -> Vec<Range<usize>> {
         from = at;
     }
     units
+}
+
+/// The first and the last units of `text` that fit `most` tokens, with word of what is left out between them.
+pub(super) fn ends_within(text: &str, most: u64) -> String {
+    let whole = estimate_tokens(text);
+    if whole <= most {
+        return text.to_owned();
+    }
+    let most = most.saturating_sub(OMISSION_TOKENS);
+    let units = units(text);
+    let fitting = |used: &mut u64, unit: &Range<usize>, most: u64| {
+        *used += estimate_tokens(&text[unit.clone()]);
+        *used <= most
+    };
+    let mut used = 0;
+    let head = units.iter().take_while(|unit| fitting(&mut used, unit, most / 2)).count();
+    let mut used = units[..head].iter().map(|unit| estimate_tokens(&text[unit.clone()])).sum();
+    let tail = units[head..].iter().rev().take_while(|unit| fitting(&mut used, unit, most)).count();
+    let from = units[..head].last().map_or(0, |unit| unit.end);
+    let to = units[units.len() - tail..].first().map_or(text.len(), |unit| unit.start);
+    if estimate_tokens(&text[..from]) + estimate_tokens(&text[to..]) < most / 2 {
+        // A unit longer than there is room for would leave most of it empty.
+        let max = (utf16_len(text) as u64 * most / whole) as usize;
+        return head_tail_bounded(text, max, max / 2, max / 2);
+    }
+    let omitted = utf16_len(&text[from..to]) + omitted_before(&text[from..to]);
+    format!("{}\n… [{omitted} chars omitted]\n{}", text[..from].trim_end(), &text[to..])
+}
+
+/// The newest units of `text` that fit `most` tokens.
+pub(super) fn newest_within(text: &str, most: u64) -> &str {
+    let mut used = 0;
+    let units = units(text);
+    let fitting = units.iter().rev().take_while(|unit| {
+        used += estimate_tokens(&text[(*unit).clone()]);
+        used <= most
+    });
+    &text[fitting.last().map_or(text.len(), |unit| unit.start)..]
 }
 
 /// The oldest units of a history, for the model to name those it can do without.
@@ -310,8 +388,22 @@ fn read_reply(reply: &str) -> Result<Reply<'_>, String> {
     Ok(Reply { history, changes: lines[rules + 1..end].to_vec() })
 }
 
-fn change(line: &str, kind: &str) -> Option<Value> {
-    serde_json::from_str(line.trim().strip_prefix(kind)?.trim()).ok()
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    Add,
+    Remove,
+}
+
+/// The change a line of the rules part states; `None` for one that states none.
+fn change(line: &str) -> Result<Option<(Change, Value)>, String> {
+    let line = line.trim();
+    let stated = [("ADD:", Change::Add), ("REMOVE:", Change::Remove)].into_iter().find_map(|(mark, kind)| Some((kind, line.strip_prefix(mark)?.trim())));
+    match stated {
+        Some((_, "" | "(none)" | "none")) => Ok(None),
+        Some((kind, entry)) => serde_json::from_str(entry).map(|entry| Some((kind, entry))).map_err(|_| format!("{UNREADABLE}: {line}")),
+        None if ["ADD:", "REMOVE:", "\"quote\""].iter().any(|mark| line.contains(mark)) => Err(format!("{UNREADABLE}: {line}")),
+        None => Ok(None),
+    }
 }
 
 fn plain(c: char) -> char {
@@ -341,32 +433,25 @@ fn bare(text: &str) -> String {
     normalised(unwrapped(text))
 }
 
-/// `previous` with the reply to one [`merge_request`] applied: its history is never changed, only added to. Each change of the
-/// rules that does not hold up is refused on its own; an error means the whole reply is unusable and `previous` stays.
+/// `previous` with the reply to one [`merge_request`] applied: its history is never changed, only added to. An error means the
+/// whole reply is unusable and `previous` stays: so with an addition to the rules that cannot be read or is no one's words, as
+/// the messages it is from would else count as read. A removal that does not hold up is refused on its own: the rule stays.
 pub fn apply(previous: &RunningSummary, reply: &str, leaving: &[Recap], user_messages: &[RecapRow], adds: bool) -> Result<RunningSummary, String> {
     let Reply { history: addition, changes } = read_reply(reply)?;
-    let mut history = previous.history.clone();
-    if adds {
-        // Whether nothing was new or the model wrote nothing cannot be told: the recaps stay.
-        let addition = addition.ok_or("the merge reply adds nothing to the history")?;
-        if !history.is_empty() {
-            history.push_str("\n\n");
-        }
-        history.push_str(&addition);
-    }
     let mut rules = previous.rules.clone();
     let said: Vec<(&str, String)> = user_messages.iter().filter(|row| row.user).map(|row| (row.id.as_str(), normalised(&row.text))).collect();
     let merged: Vec<String> = leaving.iter().map(|recap| recap.text.as_str()).chain([previous.history.as_str()]).map(normalised).collect();
 
     // In the order of the reply: a rule given and lifted within one batch is added first and then removed.
     for line in changes {
-        if let Some(removal) = change(line, "REMOVE:") {
-            let (Some(quote), Some(evidence)) = (field(&removal, "quote"), field(&removal, "evidence")) else { continue };
+        let Some((kind, entry)) = change(line)? else { continue };
+        if kind == Change::Remove {
+            let (Some(quote), Some(evidence)) = (field(&entry, "quote"), field(&entry, "evidence")) else { continue };
             let (quote, evidence) = (bare(quote), bare(evidence));
             let mut named: Vec<usize> = (0..rules.len()).filter(|&i| bare(&rules[i].quote) == quote).collect();
             // The scope is the model's wording: it only tells entries of the same words apart.
             if named.len() > 1 {
-                let scope = field(&removal, "scope").map(normalised);
+                let scope = field(&entry, "scope").map(normalised);
                 named.retain(|&i| scope.as_ref() == Some(&normalised(&rules[i].scope)));
             }
             let [only] = named[..] else { continue };
@@ -378,30 +463,37 @@ pub fn apply(previous: &RunningSummary, reply: &str, leaving: &[Recap], user_mes
             }
             continue;
         }
-        let Some(addition) = change(line, "ADD:") else { continue };
-        let (Some(quote), Some(scope)) = (field(&addition, "quote"), field(&addition, "scope")) else { continue };
-        let (quote, scope) = (quote.trim(), scope.trim());
+        let (quote, scope) = (field(&entry, "quote").unwrap_or_default().trim(), field(&entry, "scope").unwrap_or_default().trim());
         if quote.is_empty() || scope.is_empty() {
-            continue;
+            return Err(format!("{UNREADABLE}: {line}"));
         }
         // Marks the user typed are part of the words.
         let found = [quote, unwrapped(quote)].into_iter().find_map(|quote| {
             let wanted = normalised(quote);
             said.iter().rev().find(|(_, text)| text.contains(&wanted)).map(|(source, _)| (quote, source))
         });
-        let Some((quote, source)) = found else { continue };
-        // The same words in a later message about something else ("yes") are another rule.
-        let held = rules
-            .iter_mut()
-            .find(|rule| bare(&rule.quote) == bare(quote) && (normalised(&rule.scope) == normalised(scope) || rule.source.as_deref() == Some(*source)));
-        match held {
+        let Some((quote, source)) = found else {
+            if rules.iter().any(|rule| bare(&rule.quote) == bare(quote)) {
+                continue;
+            }
+            return Err(format!("an added rule quotes no message of the user: {line}"));
+        };
+        match rules.iter_mut().find(|rule| rule.is(quote, scope, Some(*source))) {
             // Given again, it stands from there on.
             Some(rule) => rule.source = Some((*source).to_owned()),
-            None => rules.push(RuleEntry { quote: quote.to_owned(), scope: scope.to_owned(), source: Some((*source).to_owned()), once: once(&addition) }),
+            None => rules.push(RuleEntry { quote: quote.to_owned(), scope: scope.to_owned(), source: Some((*source).to_owned()), once: once(&entry) }),
         }
     }
 
-    Ok(RunningSummary { rules, history })
+    // One reply cannot tell whether nothing was new or the model wrote nothing.
+    if adds && addition.is_none() {
+        return Err(ADDS_NOTHING.to_owned());
+    }
+    let mut running = RunningSummary { rules, history: previous.history.clone() };
+    if let Some(addition) = addition.filter(|_| adds) {
+        running.add(&addition);
+    }
+    Ok(running)
 }
 
 /// A summary of 1.5.10 as the first running summary: all of it is history, so nothing it quotes becomes a rule.
@@ -451,27 +543,55 @@ mod tests {
         let rules_alone = merge_request(&previous(), &[], &[said("1", "go")], false, 1_000);
         assert!(rules_alone.starts_with(MERGE_TEXT) && rules_alone.contains(NO_HISTORY) && !rules_alone.contains(HISTORY_FORM));
         assert!(!rules_alone.contains("The addition takes at most"));
+        let apart = merge_request(&previous(), &leaving, &[said("1", "go")], false, 1_000);
+        assert!(apart.contains(&format!("{MERGE_TEXT}\n\n{HISTORY_APART}{REPLY_FORM}{RULES_FORM}")) && apart.contains("[key|fact]\nnote line"));
+        assert!(!apart.contains(NO_HISTORY) && !apart.contains("The addition takes at most"));
     }
 
     #[test]
-    fn an_addition_needs_its_quote_in_a_user_message_and_is_refused_alone() {
+    fn an_addition_needs_its_form_and_its_quote_in_a_user_message_or_the_reply_is_refused() {
         let mut assistant = said("9", "you may deploy");
         assistant.user = false;
         let users = [said("1", "커밋은   해도 돼,\n“but never deploy”"), assistant];
         let changes = [
             r#"ADD: {"quote":"커밋은 해도 돼, \"but never deploy\"","scope":"commit"}"#,
+            r#"ADD: {"quote":"never deploy","scope":"deploy"}"#,
+            "ADD: (none)",
+            "(none)",
+        ];
+        for refused in [
             r#"ADD: {"quote":"you may deploy","scope":"deploy"}"#,
             r#"ADD: {"quote":"But never deploy","scope":"deploy"}"#,
             r#"ADD: {"quote":"never deploy.","scope":"deploy"}"#,
             r#"ADD: {"quote":"","scope":"all"}"#,
+            r#"ADD: {"quote":"never deploy"}"#,
             "ADD: \"never deploy\" without the form",
-            r#"ADD: {"quote":"never deploy","scope":"deploy"}"#,
-        ];
+            r#"ADD: {"quote":"never deploy","scope":"deploy""#,
+            r#"- ADD: {"quote":"never deploy","scope":"deploy"}"#,
+            r#"{"quote":"never deploy","scope":"deploy"}"#,
+            r#"REMOVE: {"quote":"never push", evidence}"#,
+        ] {
+            for adds in [true, false] {
+                let error = apply(&previous(), &reply("new", &[changes[0], refused]), &[], &users, adds).expect_err(refused);
+                assert!(error != CUT_OFF && error != ADDS_NOTHING, "{refused}: {error}");
+            }
+        }
         let merged = apply(&previous(), &reply("new", &changes), &[], &users, true).unwrap();
         assert_eq!(&merged.rules[..3], &previous().rules[..], "existing entries keep their bytes");
         let added: Vec<_> = merged.rules[3..].iter().map(|r| (r.quote.as_str(), r.scope.as_str(), r.source.as_deref())).collect();
         assert_eq!(added, [("커밋은 해도 돼, \"but never deploy\"", "commit", Some("1")), ("never deploy", "deploy", Some("1"))]);
         assert_eq!(merged.history, "old\n\nnew");
+    }
+
+    #[test]
+    fn a_reply_without_an_addition_is_not_taken_whether_or_not_it_changes_the_rules() {
+        let users = [said("1", "never deploy")];
+        let add = r#"ADD: {"quote":"never deploy","scope":"deploy"}"#;
+        for changes in [&[add][..], &[]] {
+            assert_eq!(apply(&previous(), &reply("(none)", changes), &[], &users, true).unwrap_err(), ADDS_NOTHING, "{changes:?}");
+        }
+        let merged = apply(&previous(), &reply("(none)", &[add]), &[], &users, false).unwrap();
+        assert_eq!((merged.rules.len(), merged.history.as_str()), (4, "old"));
     }
 
     #[test]
@@ -582,7 +702,10 @@ mod tests {
     fn a_quote_wrapped_in_marks_of_its_own_is_the_users_words() {
         let users = [said("1", "Never commit secrets/, ever."), said("2", "say “done” when done"), said("3", "secrets/ is fine now")];
         let add = |quote: &str| format!("ADD: {}", serde_json::json!({ "quote": quote, "scope": "s" }));
-        let changes = [add("\"Never commit secrets/, ever.\""), add("Never commit secrets/, ever."), add("“done”"), add("\"never said\""), add("\"\"")];
+        let changes = [add("\"Never commit secrets/, ever.\""), add("Never commit secrets/, ever."), add("“done”")];
+        for refused in [add("\"never said\""), add("\"\"")] {
+            assert!(apply(&RunningSummary::default(), &reply("h", &[&refused]), &[], &users, true).is_err(), "{refused}");
+        }
         let held = apply(&RunningSummary::default(), &reply("h", &changes.each_ref().map(String::as_str)), &[], &users, true).unwrap();
         assert_eq!(held.rules.iter().map(|rule| rule.quote.as_str()).collect::<Vec<_>>(), ["Never commit secrets/, ever.", "“done”"]);
         let lift = r#"REMOVE: {"quote":"“Never commit secrets/, ever.”","scope":"s","evidence":"'secrets/ is fine now'"}"#;
@@ -678,6 +801,24 @@ mod tests {
         ] {
             assert_ne!(read(bad).unwrap_err(), CUT_OFF, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_text_is_cut_between_its_units_and_a_unit_too_long_within_it() {
+        let history = lines(200);
+        let cut = ends_within(&history, 400);
+        let (head, tail) = cut.split_once(" chars omitted]\n").unwrap();
+        assert!(estimate_tokens(&cut) <= 400 && estimate_tokens(&cut) > 300, "{cut}");
+        assert!(head.starts_with("- step 0001 was done") && tail.starts_with("- step ") && tail.ends_with("- step 0200 was done and it was checked\n"));
+        assert_eq!(ends_within(&history, 100_000), history);
+        let pasted = format!("start {} end", "word ".repeat(4_000));
+        let cut = ends_within(&pasted, 400);
+        assert!(cut.starts_with("start word ") && cut.ends_with(" end") && (200..=400).contains(&estimate_tokens(&cut)), "{cut}");
+        assert!(ends_within(&history, 0).len() < 50);
+
+        let newest = newest_within(&history, 400);
+        assert!(history.ends_with(newest) && newest.starts_with("- step ") && (300..=400).contains(&estimate_tokens(newest)));
+        assert_eq!((newest_within(&history, 1), newest_within(&history, 100_000)), ("", history.as_str()));
     }
 
     #[test]

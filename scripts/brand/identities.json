@@ -5210,9 +5210,14 @@
       "to": "COY_DAEMON_BIN"
     },
     {
+      "id": "headless-root",
+      "pattern": "mixdog-headless-pristine-",
+      "to": "coy-headless-pristine-"
+    },
+    {
       "id": "git-refs",
-      "pattern": "refs/mixdog/",
-      "to": "refs/coy/"
+      "pattern": "refs/mixdog(?![A-Za-z0-9_-])",
+      "to": "refs/coy"
     },
     {
       "id": "gnome-extension",

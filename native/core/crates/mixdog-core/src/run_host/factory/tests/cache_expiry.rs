@@ -186,7 +186,7 @@ async fn a_bots_resting_summary_is_swapped_in_after_automatic_turns() {
     assert_eq!(chat.sent(), sent + 3, "no summary is paid for again");
 }
 
-/// A compaction for an heir that is stopped halfway has the request that was answered in the usage log, once.
+/// A compaction for an heir that is stopped halfway has each request that was answered in the usage log, once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stopped_compaction_for_an_heir_books_what_was_answered() {
     let chat = NearTrigger::after_a_read_of(SHORT_CHAT, None, None, json!({ "precompute": false })).await;
@@ -202,12 +202,15 @@ async fn a_stopped_compaction_for_an_heir_books_what_was_answered() {
     let pass = manual.compact_for_heir(&chat.id, &rows, 100_000, true, None);
     tokio::select! {
         done = pass => panic!("not stopped: {done:?}"),
-        // Four are out at once: the fifth goes out once the one that is answered was read.
-        () = chat.until("a fifth request", || chat.sent() > before + 4) => {}
+        // Four are out at once. The one on the session's own request is always answered, and one of the others: once both were read,
+        // two more have gone out.
+        () = chat.until("a sixth request", || chat.sent() > before + 5) => {}
     }
     chat.world.gateway.flush_final().await;
     let written = crate::run_host::fixture_fs::read_to_string(chat.world.gateway.store_path()).unwrap_or_default();
-    assert_eq!(written.matches("\"requestKind\":\"summary-isolated\"").count(), 1, "{written}");
+    for kind in ["summary-fork", "summary-isolated"] {
+        assert_eq!(written.matches(&format!("\"requestKind\":\"{kind}\"")).count(), 1, "{kind}: {written}");
+    }
 }
 
 /// A cold side question on an idle Lead session answers on the session's transcript without compacting it.

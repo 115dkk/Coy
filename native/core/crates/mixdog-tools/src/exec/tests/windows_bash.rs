@@ -37,7 +37,7 @@ fn stub(rig: &Rig) -> PathBuf {
     for folder in ["usr/bin", "usr/lib/perl", "etc", "licenses"] {
         std::fs::create_dir_all(shipped.join(folder)).unwrap();
     }
-    for name in ["bash", "awk", "jq", "perl", "unixtools", "winuxcmd"] {
+    for name in ["bash", "awk", "jq", "lines", "perl", "unixtools", "winuxcmd"] {
         std::fs::write(shipped.join(format!("usr/bin/{name}.exe")), name).unwrap();
     }
     std::fs::write(shipped.join("shell.json"), r#"{"id":"stub","links":{}}"#).unwrap();
@@ -63,7 +63,8 @@ async fn one_pool_serves_both_windows_shells_without_switching_an_existing_call(
     ps.call(&ctx(&rig, "ps"), json!({"command":"echo hi"})).await.unwrap();
     let posix = super::super::shell::shell_spec(ShellKind::Posix, true);
     assert_eq!(bash.spec().input_schema, posix.input_schema);
-    let extra = "This is Bash on Windows: C:/dir and /c/dir both work, and Windows programs run by name.";
+    let extra = "This is Bash on Windows: C:/dir and /c/dir both work, and Windows programs run by name. They get /tmp/x and /c/x in the form of \
+        Windows and every other argument as written, so MSYS_NO_PATHCONV is not needed.";
     assert_eq!(bash.spec().description, format!("{} {extra}", posix.description));
     assert_eq!(ps.spec().description, super::super::shell::shell_spec(ShellKind::PowerShell, true).description);
     let command = "printf '%s' '한글' | cat";

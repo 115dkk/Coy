@@ -106,6 +106,7 @@ internal val FIXED =
         "The page asks this, and the agent is about to agree." to R.string.page_asks,
         "The agent is about to send this from the tab that you shared." to R.string.page_is_shared,
         "The agent is about to pay in the tab that you shared." to R.string.page_is_shared_pays,
+        "This card cannot show what is sent." to R.string.page_unread,
     )
 
 /** Why something is asked. What an agent or a rule says for it stays as it is. */

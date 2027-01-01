@@ -37,6 +37,8 @@ use crate::worktree::registry::STORE_DIR;
 
 pub(crate) const TRASH_DIR: &str = ".trash";
 const RECORD: &str = ".json";
+/// Begins the name of a folder of the trash that is a person's to delete.
+const APART: &str = "kept-";
 pub(crate) const RETRIES: u32 = 6;
 pub(crate) const RETRY_DELAY: Duration = Duration::from_millis(150);
 
@@ -65,6 +67,36 @@ fn holds_foreign_contents(path: &Path, meta: &std::fs::Metadata, volume: u64, mo
     {
         let _ = (path, volume, mounts);
         crate::worktree::include::is_junction(meta)
+    }
+}
+
+/// What is mounted from elsewhere below a folder.
+pub(crate) struct Mounts {
+    volume: u64,
+    /// As they are spelled from the folder; None when they cannot be told.
+    points: Option<HashSet<PathBuf>>,
+}
+
+#[cfg(test)]
+pub(crate) static TEST_MOUNTS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+impl Mounts {
+    /// `None`: the folder cannot be looked at.
+    pub(crate) fn below(root: &Path) -> Option<Self> {
+        let real = std::fs::canonicalize(root).ok()?;
+        let volume = volume_of(&std::fs::metadata(&real).ok()?);
+        let points = mixdog_statefile::mount_points();
+        #[cfg(test)]
+        let points = points.map(|points| points.into_iter().chain(TEST_MOUNTS.lock().unwrap().iter().cloned()).collect::<HashSet<_>>());
+        let within = |points: HashSet<PathBuf>| points.iter().filter_map(|point| Some(root.join(point.strip_prefix(&real).ok()?))).collect();
+        Some(Self { volume, points: points.map(within) })
+    }
+
+    /// Whether `path`, a file or folder below the folder, is one of them.
+    pub(crate) fn holds(&self, path: &Path, meta: &std::fs::Metadata) -> bool {
+        // A file of Windows with a reparse point is one all the same.
+        (cfg!(unix) || meta.is_dir()) && holds_foreign_contents(path, meta, self.volume, self.points.as_ref())
+            || self.points.as_ref().is_some_and(|points| points.contains(path))
     }
 }
 
@@ -268,18 +300,36 @@ fn why_it_stays(error: &std::io::Error) -> String {
 /// Renames `folder`, one below `root`, the root of the worktrees, into the trash of `store_root`; the text of the refusal when
 /// it stays. The name it gets is all the record of it there is: a full disk has no room for one of its own.
 pub(crate) fn into_trash(root: &Path, folder: &Path, store_root: &Path, label: &str, last: Last) -> Result<PathBuf, String> {
+    let target = name_in_trash(store_root, label);
+    move_within(root, folder, &target, last).map(|()| target)
+}
+
+/// A name of the trash nothing has: what lies there by it is swept by whatever pass comes next.
+pub(crate) fn name_in_trash(store_root: &Path, label: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let trash = store_root.join(TRASH_DIR);
-    let target = trash.join(format!("{label}-{}-{}-{}", std::process::id(), now_ms(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    store_root.join(TRASH_DIR).join(format!("{label}-{}-{}-{}", std::process::id(), now_ms(), NEXT.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// The name in the trash of a folder no sweep may take; `token` ends in something else than the number a deletion's name ends in.
+pub(crate) fn name_apart(store_root: &Path, token: &str) -> PathBuf {
+    store_root.join(TRASH_DIR).join(format!("{APART}{token}"))
+}
+
+/// Renames `folder` to `target`, both below `root`, the root of the worktrees, and nothing at `target`; the text of the refusal
+/// when it stays.
+pub(crate) fn move_within(root: &Path, folder: &Path, target: &Path, last: Last) -> Result<(), String> {
     let mut refused = String::new();
     for attempt in 0..=RETRIES {
-        for path in [folder, &target] {
+        for path in [folder, target] {
             last_check(&Unlaned, root, path, last)?;
         }
+        if std::fs::symlink_metadata(target).is_ok() {
+            return Err("something else is at the place it goes to".into());
+        }
         // Made again for every try: a deletion that ends removes the empty trash.
-        let moved = std::fs::create_dir_all(&trash).and_then(|()| std::fs::rename(folder, &target));
+        let moved = std::fs::create_dir_all(target.parent().unwrap_or(root)).and_then(|()| std::fs::rename(folder, target));
         match moved {
-            Ok(()) => return Ok(target),
+            Ok(()) => return Ok(()),
             Err(error) => refused = why_it_stays(&error),
         }
         if attempt < RETRIES {
@@ -320,9 +370,8 @@ fn moved_by_us(folder: &Path) -> bool {
     std::fs::read(record_of(folder)).map_or_else(is_gone, of_label)
 }
 
-/// Every folder an earlier deletion moved into the trash of any repository's store in `data`: what else lies there is not ours to
-/// delete. Nothing is listed through a link. With it why some could not be listed.
-fn leftovers(data: &Path) -> (std::collections::BTreeSet<PathBuf>, Option<std::io::Error>) {
+/// What lies in the trash of every repository's store in `data`. Nothing is listed through a link. With it why some could not be listed.
+fn listed(data: &Path) -> (Vec<PathBuf>, Option<std::io::Error>) {
     let store = data.join(STORE_DIR);
     let mut unread = None;
     let mut list = |dir: &Path| -> Vec<PathBuf> {
@@ -344,10 +393,25 @@ fn leftovers(data: &Path) -> (std::collections::BTreeSet<PathBuf>, Option<std::i
         }
         found
     };
+    let entries = list(&store).iter().flat_map(|root| list(&root.join(TRASH_DIR))).collect();
+    (entries, unread)
+}
+
+/// Every folder an earlier deletion moved into the trash: what else lies there is not ours to delete.
+fn leftovers(data: &Path) -> (std::collections::BTreeSet<PathBuf>, Option<std::io::Error>) {
+    let (entries, unread) = listed(data);
     // A record whose folder is gone goes, too.
     let folder = |entry: PathBuf| entry.to_str().and_then(|name| name.strip_suffix(RECORD)).map_or(entry.clone(), PathBuf::from);
-    let entries: Vec<PathBuf> = list(&store).iter().flat_map(|root| list(&root.join(TRASH_DIR))).collect();
     (entries.into_iter().map(folder).filter(|folder| moved_by_us(folder)).collect(), unread)
+}
+
+/// The folders that were set apart ([`name_apart`]), as long as nobody takes them away.
+fn set_apart(data: &Path) -> Vec<PathBuf> {
+    let apart = |name: &str| name.starts_with(APART) && label_of(name).is_none();
+    let mut found: Vec<PathBuf> =
+        listed(data).0.into_iter().filter(|folder| folder.file_name().and_then(|name| name.to_str()).is_some_and(apart) && folder.is_dir()).collect();
+    found.sort();
+    found
 }
 
 /// Deletes one folder of the trash of `store`, the root of the worktrees; what it freed counts even when something stays.
@@ -549,6 +613,11 @@ impl Worktrees {
         if let Some(why) = deleted {
             tracing::warn!("worktree removal: {shown} is not deleted yet: {why}");
         }
+    }
+
+    pub(crate) async fn folders_apart(&self, cancel: &CancellationToken) -> Result<Vec<PathBuf>, ScmFailure> {
+        let data = self.data_dir().to_path_buf();
+        on_lane(self.scm().lane, cancel, move || set_apart(&data)).await
     }
 
     /// Finishes what earlier deletions left in the trash, but for those under way: `(folder, what blocks it)` of each that stays.

@@ -68,8 +68,9 @@ impl Reading {
     pub const POSIX: Self = Self { shell: Shell::Posix, windows: false };
     pub const POWERSHELL: Self = Self { shell: Shell::PowerShell, windows: true };
 
+    /// As a conversation that begins now reads it, with `command` as the setting has it.
     pub fn configured(windows: bool, command: &str) -> Self {
-        let kind = crate::exec::ShellKind::configured(windows, command);
+        let kind = crate::exec::ShellKind::of_new(windows, command);
         Self { shell: if kind.powershell() { Shell::PowerShell } else { Shell::Posix }, windows }
     }
 

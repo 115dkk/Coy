@@ -638,9 +638,13 @@ fn shell_config(command: String, env: &SettingsEnv, windows: bool, available: bo
     } else {
         "auto"
     };
-    let effective = if !command.is_empty() { command.clone() } else { env_command };
-    let kind = ShellKind::configured(windows, &command);
-    json!({ "command": command, "effective": effective, "source": source, "kind": kind.key(), "coyBashAvailable": windows && available })
+    let kind = ShellKind::of_new(windows, &command);
+    // What is taken where nobody has chosen. Empty: the PowerShell that is found first.
+    let automatic = if ShellKind::of_new(windows, "") == ShellKind::CoyBash { ShellKind::COY_BASH.to_owned() } else { env_command };
+    let effective = if command.is_empty() { automatic.clone() } else { command.clone() };
+    json!({
+        "command": command, "effective": effective, "automatic": automatic, "source": source, "kind": kind.key(), "coyBashAvailable": windows && available
+    })
 }
 
 /// `normalizeSystemShellCommand`: `auto` and quotes are dropped; Windows accepts PowerShell paths or the name of our own bash.

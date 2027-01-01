@@ -1,5 +1,9 @@
 //! Pages through the real phone connection, including the contract's outgoing field check.
 use super::*;
+use mixdog_protocol::config::keys::{
+    DESKTOP_SESSION_AUTO_ARCHIVE_DAYS as ARCHIVE, DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS as COPIES, DESKTOP_SESSION_AUTO_DELETE_DAYS as DELETE,
+};
+
 use coy_phone_core::settings::{Entry, ModelChoice, Refused, Setting, SettingChange::*, SettingKind, SettingsPage, words};
 
 fn find<'a>(page: &'a SettingsPage, key: &str) -> &'a Setting {
@@ -109,7 +113,7 @@ async fn serve_settings(
 #[tokio::test]
 async fn a_stopped_cache_has_its_own_choice_under_the_refresh() {
     let (_net, phone, _app, mut core) = online().await;
-    let page = exchange(&mut core, phone.settings_page("general"), None).await;
+    let page = exchange(&mut core, phone.settings_page("context"), None).await;
     for (key, title, first) in [("before", "Before the cache ends", "refresh"), ("whenStopped", "When renewal has stopped, before the cache ends", "leave")] {
         let choice = find(&page, key);
         assert_eq!((choice.title.text.as_str(), choice.enabled), (title, true));
@@ -118,7 +122,7 @@ async fn a_stopped_cache_has_its_own_choice_under_the_refresh() {
         assert_eq!(options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(), [first, "compact", "headEdits"]);
     }
     for (key, value) in [("whenStopped", "headEdits"), ("before", "compact")] {
-        let change = phone.change_setting("general", key, Chosen(value.into()));
+        let change = phone.change_setting("context", key, Chosen(value.into()));
         exchange(&mut core, change, Some(("config/setPromptCacheSettings", json!({"input":{key:value}})))).await;
     }
 }
@@ -131,7 +135,7 @@ async fn a_followed_conversation_takes_the_settings_read_after_a_write() {
     first["whenGone"] = json!("headEdits");
     core.answer(&call, first);
     app.until("the choice before the write", |a| a.state.cache_settings.is_some()).await;
-    let change = phone.change_setting("general", "whenGone", Chosen("leave".into()));
+    let change = phone.change_setting("context", "whenGone", Chosen("leave".into()));
     let page = exchange(&mut core, change, Some(("config/setPromptCacheSettings", json!({"input":{"whenGone":"leave"}})))).await;
     assert!(page.prompt_cache.is_some());
     app.until("the choice after the write", |a| a.state.cache_settings == page.prompt_cache).await;
@@ -142,9 +146,10 @@ async fn a_followed_conversation_takes_the_settings_read_after_a_write() {
 async fn a_shell_is_chosen_from_those_of_the_computer() {
     let (_net, phone, _app, mut core) = online().await;
     for shell in ["", "powershell.exe"] {
-        let change = phone.change_setting("general", "command", Chosen(shell.into()));
+        let change = phone.change_setting("commands", "command", Chosen(shell.into()));
         let page = exchange(&mut core, change, Some(("config/setSystemShell", json!({"input":{"command":shell}})))).await;
-        assert_eq!(page.id, "general");
+        assert_eq!(page.id, "commands");
+        assert_eq!(page.groups[0].items[0].id, "command", "before the lists");
     }
 }
 
@@ -153,8 +158,9 @@ async fn every_page_is_read_from_the_paired_computer() {
     let (_net, phone, _app, mut core) = online().await;
     core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
     let root = phone.settings_page("").await.unwrap();
-    assert_eq!(root.groups[0].items.len(), 12);
-    assert_eq!(root.groups[0].items[11].id, "storage");
+    let order: Vec<_> = root.groups[0].items.iter().map(|item| item.id.as_str()).collect();
+    let (person, model, acts) = (["general", "notifications"], ["context", "instructions", "memory", "agents", "ultracode"], ["auto", "commands", "mcp"]);
+    assert_eq!(order, [&person[..], &model, &acts, &["skills", "plugins", "storage"]].concat());
     let mut pages = vec![];
     for category in &root.groups[0].items {
         let page = exchange(&mut core, phone.settings_page(&category.id), None).await;
@@ -174,9 +180,12 @@ async fn every_page_is_read_from_the_paired_computer() {
         }
     }
     let page = |id: &str| pages.iter().find(|p| p.id == id).unwrap_or_else(|| panic!("missing page: {id}"));
-    assert!(!find(page("general"), "onModelChange").enabled);
-    assert!(matches!(&find(page("general"),"contextWindow").kind,SettingKind::OneOf{options,..} if options.len()==5));
-    assert!(matches!(&find(page("general"),"command").kind,SettingKind::OneOf{chosen:Some(shell),options} if shell=="coy-bash" && options.len()==4));
+    let titles = |id: &str| page(id).groups.iter().filter_map(|group| Some(group.title.as_ref()?.text.as_str())).collect::<Vec<_>>();
+    assert_eq!(titles("general"), ["About you", "Network"]);
+    assert_eq!(titles("context"), ["Context size", "Compaction", "Prompt cache"]);
+    assert!(!find(page("context"), "onModelChange").enabled);
+    assert!(matches!(&find(page("context"),"contextWindow").kind,SettingKind::OneOf{options,..} if options.len()==5));
+    assert!(matches!(&find(page("commands"),"command").kind,SettingKind::OneOf{chosen:Some(shell),options} if shell=="coy-bash" && options.len()==4));
     assert!(matches!(&find(page("auto"),"decision").kind,SettingKind::OneOf{options,..} if options[0].id=="p/decide"));
     assert!(matches!(&find(page("commands"),"deny").kind,SettingKind::Listed{entries,..} if entries[0].second=="ask"));
     assert!(matches!(find(page("ultracode"), "atOnce").kind, SettingKind::Number { value: 8, .. }));
@@ -184,6 +193,10 @@ async fn every_page_is_read_from_the_paired_computer() {
     assert!(matches!(&find(page("instructions/file/shared/25-editing"),"body").kind,SettingKind::Written{usual:Some(s),..} if s=="original"));
     assert!(find(page("instructions/layer/mine"), "delete").asks.is_some());
     assert!(!find(page("agents/worker"), "fallback").enabled);
+    assert_eq!(
+        page("agents").groups.iter().flat_map(|group| &group.items).map(|item| item.id.as_str()).collect::<Vec<_>>(),
+        ["agents/worker", "by", "route", "quotaAutoResume"]
+    );
     assert!(page("mcp/new").draft);
     assert!(!json!(page("mcp/issues")).to_string().contains("private"));
     assert!(find(page("mcp/issues"), "remove").asks.is_some());
@@ -202,6 +215,7 @@ async fn every_page_is_read_from_the_paired_computer() {
     assert_eq!(ask.what.given, [("size".into(), "34 KB".into())]);
     assert_eq!(storage.groups[1].items[0].title.text, "Worktrees");
     assert!(matches!(&storage.groups[1].items[1].kind,SettingKind::Shown { says } if says.text=="100 KB"));
+    assert_eq!(storage.groups[2].title.as_ref().unwrap().text, "Sessions");
     assert_eq!(page("storage/worktrees").groups[0].under.as_ref().unwrap().text, "No items to delete.");
     fn marked(value: &Value) {
         match value {
@@ -220,10 +234,14 @@ async fn every_page_is_read_from_the_paired_computer() {
 }
 #[tokio::test]
 async fn the_agents_are_waited_for_right_after_the_connection_stands() {
-    let (_net, phone, _app, core) = online().await;
+    let (_net, phone, _app, mut core) = online().await;
     let (page, ()) = tokio::join!(soon("the agents", phone.settings_page("agents")), async {
         tokio::task::yield_now().await;
         core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
+        for method in ["config/getWhenStopped", "config/read"] {
+            let call = core.asked(method).await;
+            core.answer(&call, recorded(method, &Value::Null));
+        }
     });
     assert_eq!(page.unwrap().groups[0].items.len(), 1);
 }
@@ -236,7 +254,7 @@ async fn changes_only_name_what_changed_and_read_the_page_again() {
         ("auto", "judge", Model(Some(model)), "autoMode", json!({"judge":{"provider":"p","model":"m","effort":"high"}})),
         ("auto", "denialAnswer", Text("".into()), "autoMode", json!({"judge":{"denialAnswer":null}})),
         ("ultracode", "atOnce", Amount(400), "ultracode", json!({"atOnce":16})),
-        ("general", "contextWindow", Chosen("max".into()), "contextWindow", json!({"default":"max"})),
+        ("context", "contextWindow", Chosen("max".into()), "contextWindow", json!({"default":"max"})),
         (
             "commands",
             "deny",
@@ -254,6 +272,20 @@ async fn changes_only_name_what_changed_and_read_the_page_again() {
             assert_eq!(find(&page, "enabled").kind, SettingKind::Switch { on: false }, "the answer is not optimistic");
         }
     }
+    let others = [
+        ("agents", "by", Chosen("provider".into()), "config/setWhenStopped", json!({"input":{"by":"provider"}})),
+        ("agents", "quotaAutoResume", On(false), "config/value/write", json!({"path":"quotaAutoResume","value":false})),
+        ("context", "auto", On(true), "config/setCompactionSettings", json!({"input":{"auto":true}})),
+        ("storage", ARCHIVE, Chosen("30".into()), "config/value/write", json!({"path":ARCHIVE,"value":30})),
+        ("storage", COPIES, On(false), "config/value/write", json!({"path":COPIES,"value":false})),
+    ];
+    core.tell("app", 1, "app/snapshot", json!({"sections":[{"section":"agents","revision":1,"value":[{"id":"worker","label":"Worker"}]}]}));
+    for (id, key, change, method, params) in others {
+        let page = exchange(&mut core, phone.change_setting(id, key, change), Some((method, params))).await;
+        assert_eq!(page.id, id);
+    }
+    let never = phone.change_setting("storage", ARCHIVE, Chosen("3".into())).await;
+    assert!(matches!(never, Err(Refused::Said(_))), "the core has no such period");
     let draft = Filled(vec![("command".into(), "node 'my script.js'".into()), ("name".into(), "issues".into())]);
     let input = json!({"input":{"name":"issues","command":"node","args":["my script.js"]}});
     let page = exchange(&mut core, phone.change_setting("mcp/new", "add", draft), Some(("mcp/addMcpServer", input))).await;
@@ -280,8 +312,10 @@ async fn a_command_added_at_the_computer_meanwhile_stays() {
             let write = core.asked("config/value/write").await;
             assert_eq!(write["params"]["value"], json!({"deny":kept}));
             core.answer(&write, json!({"ok":true}));
-            let again = core.asked("config/read").await;
-            core.answer(&again, recorded("config/read", &json!({})));
+            for method in ["config/getSystemShell", "config/read"] {
+                let again = core.asked(method).await;
+                core.answer(&again, recorded(method, &json!({})));
+            }
         });
         answer.unwrap();
     }
@@ -564,6 +598,10 @@ fn report(run: Value) -> (&'static str, Value, Value) {
     data["clean"] = run;
     (SUMMARY, json!({}), data)
 }
+/// How long sessions are kept, which stands below the sizes.
+fn kept() -> (&'static str, Value, Value) {
+    ("config/read", json!({"keys":[ARCHIVE,DELETE,COPIES]}), json!({"config":{}}))
+}
 fn start(input: Value, started: bool) -> (&'static str, Value, Value) {
     (CLEAN, json!({"input":input}), json!({"started":started,"run":run("running"),"left":0}))
 }
@@ -616,6 +654,7 @@ async fn storage_cleans_safe_items_across_pages_and_names_the_first_five_failure
         (LIST, json!({"query":{"safe":true,"limit":500,"cursor":"page2"}}), second),
         start(json!({"ids":["a","b","c","d","e","f"]}), true),
         report(done),
+        kept(),
     ];
     let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
     assert_eq!(page.id, "storage");
@@ -636,7 +675,7 @@ async fn storage_reports_when_another_cleanup_got_there_first() {
 async fn storage_cancels_the_running_cleanup_and_waits_for_its_result() {
     let (_net, phone, _app, mut core) = online().await;
     for state in ["running", "stopping"] {
-        let page = storage(&mut core, phone.settings_page("storage"), [report(run(state))]).await.unwrap();
+        let page = storage(&mut core, phone.settings_page("storage"), [report(run(state)), kept()]).await.unwrap();
         assert!(matches!(&find(&page,"progress").kind,SettingKind::Shown { says } if says.own && says.text=="1/2"));
         assert_eq!(find(&page, "cancel").enabled, state == "running");
         assert!(!page.groups[0].items.iter().any(|item| item.id == "clean"));
@@ -646,6 +685,7 @@ async fn storage_cancels_the_running_cleanup_and_waits_for_its_result() {
         ("storage/cancelStorageClean", json!({"runId":"ours"}), json!({"cancelled":true})),
         report(run("stopping")),
         report(run("cancelled")),
+        kept(),
     ];
     let after = storage(&mut core, phone.change_setting("storage", "cancel", Pressed), calls).await.unwrap();
     assert_eq!(after.id, "storage");
@@ -657,18 +697,25 @@ async fn storage_does_not_report_somebody_elses_cleanup_as_ours() {
     let (_net, phone, _app, mut core) = online().await;
     let mut other = run("completed");
     other["runId"] = json!("other");
-    let calls = [(LIST, json!({"query":{"safe":true,"limit":500}}), listed(&[disposable("a")])), start(json!({"ids":["a"]}), true), report(other)];
+    let calls = [(LIST, json!({"query":{"safe":true,"limit":500}}), listed(&[disposable("a")])), start(json!({"ids":["a"]}), true), report(other), kept()];
     let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
     assert_eq!(page.groups[0].items[0].title.text, "Storage: Total");
 }
 #[tokio::test]
-async fn storage_on_an_older_computer_needs_an_update() {
+async fn storage_on_an_older_computer_has_what_that_one_knows() {
     let (_net, phone, _app, mut core) = online().await;
-    let (answer, ()) = tokio::join!(phone.settings_page("storage"), async {
-        let call = core.asked(SUMMARY).await;
-        core.refuse(&call, json!({"reason":"methodNotFound"}));
-    });
-    assert!(matches!(answer, Err(Refused::OldComputer)));
+    for knows in [true, false] {
+        let (answer, ()) = tokio::join!(phone.settings_page("storage"), async {
+            let call = core.asked(SUMMARY).await;
+            core.refuse(&call, json!({"reason":"methodNotFound"}));
+            let call = core.asked("config/read").await;
+            if knows { core.answer(&call, kept().2) } else { core.refuse(&call, json!({"reason":"methodNotFound"})) }
+        });
+        match answer {
+            Ok(page) => assert!(knows && page.groups.len() == 1 && find(&page, ARCHIVE).enabled),
+            Err(refused) => assert!(!knows && matches!(refused, Refused::OldComputer)),
+        }
+    }
 }
 
 #[tokio::test]
@@ -699,6 +746,7 @@ async fn storage_stops_at_the_cores_limit_for_one_cleanup() {
     let ids = (0..5000).map(|i| i.to_string()).collect::<Vec<_>>();
     calls.push(start(json!({"ids":ids}), true));
     calls.push(report(run("completed")));
+    calls.push(kept());
     let page = storage(&mut core, phone.change_setting("storage", "clean", Pressed), calls).await.unwrap();
     assert_eq!(page.groups[0].items[0].title.text, "{{size}} freed");
 }

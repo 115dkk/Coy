@@ -1,5 +1,7 @@
 use super::*;
 
+/// The one setting of it.
+pub const KEY: &str = "command";
 pub const GROUP: &str = words::RUNNING_COMMANDS;
 pub const SHELL: &str = words::SHELL_PROGRAM;
 pub const IN_USE: &str = words::IN_USE_PATH;
@@ -44,6 +46,19 @@ pub fn about(path: &str) -> Option<&'static str> {
     }
 }
 
+/// What is taken where nobody has chosen: Coy's own bash, a program, or nothing that `answer` knows of.
+pub fn automatic<'a>(answer: &'a Value, installed: &[&'a str]) -> &'a str {
+    let text = |key: &str| answer[key].as_str().filter(|text| !text.is_empty());
+    // A core from before 2027 says it only while nothing is chosen.
+    let effective = || text("effective").filter(|_| text("command").is_none());
+    text("automatic").or_else(effective).or(installed.first().copied()).unwrap_or_default()
+}
+
+/// Whether the programs that were found stand in the list. Where there is one alone and it is the automatic one, it does already.
+pub fn are_choices(automatic: &str, installed: usize) -> bool {
+    installed > 1 || installed == 1 && automatic == COY_BASH
+}
+
 /// Where the program at `path` lies, if another of `installed` has the same name.
 pub fn place<'a>(path: &'a str, installed: &[&str]) -> Option<&'a str> {
     let name = name_of(path);
@@ -59,21 +74,20 @@ pub(super) fn choice(answer: &Value) -> Option<Setting> {
         return None;
     }
     let installed = installed.unwrap_or_default();
-    let (held, effective) = (text("command"), text("effective"));
+    let held = text("command");
     let at = |path: &str, under: Option<&str>| {
         let mut entry = option(path, own(name_of(path))).help(about(path).unwrap_or_default());
         entry.under = under.map(own).or(entry.under);
         entry
     };
-    let by_itself = if held.is_empty() && !effective.is_empty() { effective } else { installed.first().copied().unwrap_or_default() };
-    let mut automatic = option("", say(AUTOMATIC));
-    automatic.under = (!by_itself.is_empty()).then(|| own(name_of(by_itself)));
-    let mut options = vec![automatic];
+    let by_itself = automatic(answer, &installed);
+    let mut first = option("", say(AUTOMATIC));
+    first.under = (!by_itself.is_empty()).then(|| if by_itself == COY_BASH { say(COYS_BASH) } else { own(name_of(by_itself)) });
+    let mut options = vec![first];
     if answer["coyBashAvailable"] == true || held == COY_BASH {
         options.push(option(COY_BASH, COYS_BASH).help(ITS_TOOLS));
     }
-    // Where there is one alone, the choice of it is the automatic one.
-    if installed.len() > 1 {
+    if are_choices(by_itself, installed.len()) {
         options.extend(installed.iter().map(|path| at(path, place(path, &installed))));
     }
     let chosen = match options.iter().find(|one| one.id.eq_ignore_ascii_case(held)) {
@@ -84,7 +98,7 @@ pub(super) fn choice(answer: &Value) -> Option<Setting> {
             held.to_owned()
         }
     };
-    (options.len() > 1).then(|| one("command", SHELL, chosen, options).help(NEW_SESSIONS))
+    (options.len() > 1).then(|| one(KEY, SHELL, chosen, options).help(NEW_SESSIONS))
 }
 
 #[cfg(test)]
@@ -140,6 +154,21 @@ mod tests {
     fn a_variable_names_what_is_taken_by_itself() {
         let answer = json!({ "command": "", "effective": "pwsh-preview", "coyBashAvailable": true, "installed": [BUNDLED] });
         assert_eq!(shown(answer).unwrap().1, [row("", AUTOMATIC, "pwsh-preview"), row(COY_BASH, COYS_BASH, ITS_TOOLS)]);
+    }
+
+    #[test]
+    fn coys_bash_is_taken_where_nobody_has_chosen_and_one_powershell_is_a_choice_then() {
+        let answer = |command: &str| {
+            let effective = if command.is_empty() { COY_BASH } else { command };
+            json!({ "command": command, "effective": effective, "automatic": COY_BASH, "coyBashAvailable": true, "installed": [BUNDLED] })
+        };
+        let all = vec![
+            row("", AUTOMATIC, COYS_BASH),
+            row(COY_BASH, COYS_BASH, ITS_TOOLS),
+            row(BUNDLED, "Windows PowerShell 5.1", words::INCLUDED_IN_WINDOWS_AN_OLDER_VERSION),
+        ];
+        assert_eq!(shown(answer("")), Some((Some(String::new()), all.clone())));
+        assert_eq!(shown(answer(BUNDLED)), Some((Some(BUNDLED.into()), all)), "the automatic one stays what it is");
     }
 
     #[test]

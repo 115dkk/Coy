@@ -262,6 +262,11 @@ impl PluginsService {
                 json!({})
             }
         };
+        self.registry_status(summary).await
+    }
+
+    /// The plugin rows with the MCP rows of `summary`.
+    async fn registry_status(&self, summary: Value) -> Result<Value, CoreError> {
         let (admin, declarations) = (Arc::clone(&self.admin), Arc::clone(&self.declarations));
         self.on_lane(move |lane| admin.status(lane).map(|status| plugins_status(lane, &declarations, &status, &summary)))
             .await?
@@ -454,6 +459,11 @@ impl DomainService for PluginsService {
         let params = &req.params;
         let thread = params.get("threadId").and_then(Value::as_str);
         let value = match req.method.as_str() {
+            // The doctor reads no MCP row: `mcpRows: false` spares it the MCP status.
+            "plugins/pluginsStatus" if params.get("mcpRows") == Some(&Value::Bool(false)) => {
+                let cwd = self.host.current_cwd(thread).await.map_err(|e| domain_error("config", e))?;
+                decorate_plugins(&self.registry_status(json!({})).await?, &self.scopes(), &cwd)
+            }
             "plugins/pluginsStatus" => self.plugins_here(thread).await?,
             "config/setExtensionAgents" => {
                 self.allotments.set(params, &self.plugin_rows(thread).await?).await?;

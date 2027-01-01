@@ -133,7 +133,16 @@ pub fn text(strings: &Strings, approval: &Approval) -> String {
         (_, Some(_)) => "The agent is about to send this from the page.",
         _ => "Review this tool request before continuing.",
     };
-    reason.unwrap_or_else(|| strings.t(usual).into_owned())
+    let said = reason.unwrap_or_else(|| strings.t(usual).into_owned());
+    // Whoever allows it has to know that there is more than the card shows.
+    let more = match &approval.from_page {
+        Some(FromPage { unread: true, .. }) => strings.t("This card cannot show what is sent.").into_owned(),
+        Some(FromPage { left_out: left_out @ 1.., .. }) => {
+            strings.t_with("{{n}} more characters are not shown here. They are sent too.", &[("n", Arg::Str(&left_out.to_string()))])
+        }
+        _ => return said,
+    };
+    format!("{said} {more}")
 }
 
 /// What the core itself asks, always in the same words. What an agent or a hook says stays as it is.
@@ -145,7 +154,7 @@ fn of_the_core(strings: &Strings, reason: &str) -> Option<String> {
     Some(strings.t_with(words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS, &[("days", Arg::Int(days))]))
 }
 
-/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page General.
+/// What the tool `setup` asks before sessions are deleted (`deletion_question` in the core): the words of the page Storage.
 fn deletion_question(days: i64) -> String {
     words::A_SESSION_IS_DELETED_FOR_GOOD_DAYS.replace("{{days}}", &days.to_string())
 }
@@ -465,6 +474,15 @@ mod tests {
         assert_eq!(text(&en, &theirs), "The agent is about to send this from the tab that you shared.");
         let pays = card(json!({"url":"https://a.test/pay","target":"Pay","payment":true,"shared":true}));
         assert_eq!(text(&en, &pays), "The agent is about to pay in the tab that you shared.");
+        // The text of a message is a field without a name. Another that the call fills in has none either, and hides nothing.
+        let chat = json!({"url":"https://a.test/chat","steps":[{"verb":"fill","label":"","value":"Mina"},{"verb":"click","label":"Send"}],
+            "formFields":[{"label":"","value":"first line\n\nsecond line","sentText":true}],"sendTextOmitted":7});
+        let message = does("sequence", chat);
+        assert_eq!(preview(&message).as_deref(), Some("Mina\nfirst line\n\nsecond line"));
+        let more = "The agent is about to send this from the page. 7 more characters are not shown here. They are sent too.";
+        assert_eq!(text(&en, &message), more);
+        let unread = card(json!({"url":"https://a.test/chat","target":"Send","sendTextUnread":true,"reason":"It answers Mina."}));
+        assert_eq!(text(&en, &unread), "It answers Mina. This card cannot show what is sent.");
         let asks = does("handle_dialog", json!({"url":"https://a.test/mail","pageTitle":"Mail","target":"Delete this draft?","shared":true}));
         assert_eq!(title(&en, &asks), "Approval: Answer the page's question");
         assert_eq!(text(&en, &asks), "The page asks this, and the agent is about to agree.");

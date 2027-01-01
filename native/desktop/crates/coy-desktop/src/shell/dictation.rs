@@ -10,7 +10,7 @@ pub fn dictate(window: &mut Window, cx: &mut App) {
     window.defer(cx, |window, cx| {
         let Some(shell) = windows::shell(cx) else { return };
         if !Dictation::is_on(cx) {
-            return shell.update(cx, |shell, cx| shell.show_dictation(cx));
+            return shell.update(cx, |shell, cx| shell.show_settings(Category::Dictation, cx));
         }
         let dictation = Dictation::shared(cx);
         if !dictation.read(cx).rests() {
@@ -89,13 +89,5 @@ impl Shell {
         let owner = tab.thread_id.clone().map_or_else(|| Owner::new_task(tab.place.place.as_ref()), Owner::Session);
         let project = tab.place.place.as_ref().and_then(Place::folder).map(str::to_owned);
         Some(Field { composer: composer.clone(), owner, project })
-    }
-
-    /// The part of the settings about it.
-    pub(super) fn show_dictation(&mut self, cx: &mut Context<Self>) {
-        self.show_page(Page::Settings, cx);
-        if let Some(settings) = &self.settings {
-            settings.update(cx, |settings, cx| settings.show_dictation(cx));
-        }
     }
 }

@@ -13,6 +13,8 @@ use mixdog_core_api::ids::{ItemId, ThreadId};
 use mixdog_rt::CancellationToken;
 use serde_json::Value;
 
+use super::context_edit::Reading;
+
 /// The header a compaction commit writes with it (`compactionRecord` and what follows): computed on
 /// the actor from the thread's header as it stands and the rows a finished turn appended since the
 /// snapshot (`appendedSinceSnapshot`), written in the record that counts the compaction, so it
@@ -267,14 +269,14 @@ pub struct OffloadCopies {
 /// owns the turn guard and the Goal reminder the compaction re-marks.
 #[async_trait]
 pub trait ManualCompaction: Send + Sync {
-    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation, and [`Self::counted_ratio`].
+    /// The forced plan's estimate, including the session's fixed prefix when there is a conversation, and what the provider counted of one estimated token.
     async fn before_clear(&self, _thread: &ThreadId, rows: &[(ItemId, Value)]) -> Result<(u64, Option<Value>), CoreError> {
         Ok((rows.iter().map(|(_, row)| mixdog_js::token_estimate::estimate_tokens(&row.to_string())).sum(), None))
     }
 
-    /// What the provider counted of one estimated token of `rows`. The estimate of what replaces them is shown at it.
-    async fn counted_ratio(&self, _thread: &ThreadId, _rows: &[(ItemId, Value)]) -> Option<Value> {
-        None
+    /// What the gauge will show once `replacement` stands in the place of `rows`, at what the provider counted of one estimated token of them.
+    async fn read_replacement(&self, _thread: &ThreadId, _rows: &[(ItemId, Value)], _replacement: &[(ItemId, Value)]) -> Reading {
+        Reading::default()
     }
 
     /// The actor owns this part of a rewrite at rest. A message waits for it, never for a provider.

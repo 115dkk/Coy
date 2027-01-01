@@ -336,7 +336,10 @@ pub(crate) fn shell_spec(kind: ShellKind, background: bool) -> ToolSpec {
     };
     let mut spec = spec_from_def(def, false, &[]);
     if kind == ShellKind::CoyBash {
-        spec.description.push_str(" This is Bash on Windows: C:/dir and /c/dir both work, and Windows programs run by name.");
+        spec.description.push_str(
+            " This is Bash on Windows: C:/dir and /c/dir both work, and Windows programs run by name. \
+             They get /tmp/x and /c/x in the form of Windows and every other argument as written, so MSYS_NO_PATHCONV is not needed.",
+        );
     }
     spec
 }
@@ -837,6 +840,9 @@ async fn completed(
 /// names that task to its card by.
 async fn survivors_warning(runtime: &Arc<ExecRuntime>, job: &Arc<Job>) -> (String, Option<JsonValue>) {
     let Some(survivors) = job.seen_survivors() else { return (String::new(), None) };
+    if super::parting::soon_gone(runtime, job).await {
+        return (String::new(), None);
+    }
     let tracked = runtime.track_survivors(job);
     let mut fenced = false;
     if let Some(prov) = runtime.provenance()

@@ -931,7 +931,7 @@ pub enum ThreadItem {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "codegen", ts(optional))]
         status: Option<CompactionStatus>,
-        /// Message estimates on the same scale, without the request reserve.
+        /// What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the messages alone, estimated.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "codegen", ts(type = "number", optional))]
         tokens_before: Option<u64>,
@@ -954,7 +954,7 @@ pub enum ThreadItem {
     #[serde(rename_all = "camelCase")]
     ContextEdit {
         id: ItemId,
-        /// The size of the conversation before and after, estimated.
+        /// What the gauge showed of the context before and after it. Where the provider has counted nothing yet: the conversation alone, estimated.
         #[cfg_attr(feature = "codegen", ts(type = "number"))]
         tokens_before: u64,
         #[cfg_attr(feature = "codegen", ts(type = "number"))]

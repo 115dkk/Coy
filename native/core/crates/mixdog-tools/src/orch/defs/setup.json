@@ -166,10 +166,12 @@
           "providers",
           "localmodels",
           "usage",
+          "contextsettings",
           "instructions",
           "memory",
           "automode",
           "commandrules",
+          "browser",
           "ultracode",
           "phone",
           "mcp",
@@ -278,7 +280,7 @@
       },
       "agent": {
         "type": "string",
-        "description": "Agent/bot id (lead = Mixy)."
+        "description": "Agent/bot id (lead = Mixy). Heartbeat: a bot names its own id; default Mixy."
       },
       "workflow": {
         "type": "string",
@@ -355,6 +357,10 @@
               "maintainer",
               "self"
             ]
+          },
+          "precompute": {
+            "type": "boolean",
+            "description": "Write the summary ahead of compaction."
           }
         },
         "description": "Compaction settings (tokens OR percent, not both)."
@@ -1483,7 +1489,7 @@
       },
       "notifications": {
         "type": "object",
-        "description": "Fields to change: scope all|bots|off; events {finished,question,approval,error: bool}; quietHours {enabled,allowWaiting: bool; start,end: HH:MM; days every|weekdays|weekends}."
+        "description": "Fields to change: scope all|bots|off; events {finished,question,approval,error: bool}; quietHours {enabled,allowWaiting: bool; start,end: HH:MM; days every|weekdays|weekends}; automaticRuns (schedule/webhook results), taskbarFlash (pc only), holdWhileDesktopActive (paired device: skip if seen on the PC): bool."
       }
     }
   }

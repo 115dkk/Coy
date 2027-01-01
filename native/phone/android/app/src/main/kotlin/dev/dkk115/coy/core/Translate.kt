@@ -662,7 +662,6 @@ private fun CacheView.toModel() = Cache(
             CacheNext.SUMMARY -> Cache.Next.Summary
             CacheNext.HELD -> Cache.Next.Held
             CacheNext.WHOLE -> Cache.Next.Whole
-            CacheNext.AS_IS -> Cache.Next.AsIs
             null -> null
         },
     again = again,

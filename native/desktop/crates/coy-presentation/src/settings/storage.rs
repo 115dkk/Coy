@@ -1,6 +1,9 @@
 use super::*;
 use crate::size;
 use mixdog_app_protocol::v2::storage::*;
+use mixdog_protocol::config::keys::{
+    DESKTOP_SESSION_AUTO_ARCHIVE_DAYS as ARCHIVE, DESKTOP_SESSION_AUTO_DELETE_CHECKPOINTS as COPIES, DESKTOP_SESSION_AUTO_DELETE_DAYS as DELETE,
+};
 
 pub fn kind_label(kind: StorageKind) -> &'static str {
     match kind {
@@ -56,7 +59,7 @@ fn shown(id: &str, title: impl Into<Say>, says: Say) -> Setting {
 fn working(run: &StorageCleanRun) -> bool {
     matches!(run.state, StorageCleanState::Running | StorageCleanState::Stopping)
 }
-fn overview(data: StorageSummary) -> SettingsPage {
+fn overview(data: StorageSummary) -> Vec<SettingsGroup> {
     let mut items = vec![shown("total", words::STORAGE_TOTAL, own(size(data.total_bytes)))];
     if let Some(run) = data.clean.as_ref().filter(|r| working(r)) {
         items.push(shown("progress", words::CLEANING_UP, own(format!("{}/{}", run.done, run.total))));
@@ -79,7 +82,30 @@ fn overview(data: StorageSummary) -> SettingsPage {
             if usage.cleanable { further(&id, title, Some(amount)) } else { shown(&id, title, amount) }
         })
         .collect();
-    sheet("storage", words::STORAGE, vec![group("", items), group("", kinds)])
+    vec![group("", items), group("", kinds)]
+}
+/// How long sessions are kept, which the computer does by itself.
+fn sessions(held: retention::Kept) -> SettingsGroup {
+    let days = |id, title, chosen: Option<i64>, values: &[i64]| {
+        one(id, title, chosen.map(|n| n.to_string()).unwrap_or_default(), values.iter().map(|n| option(*n, retention::label(*n))))
+    };
+    let archive = days(ARCHIVE, retention::ARCHIVE, held.archive, &retention::ARCHIVE_AFTER);
+    let mut delete = days(DELETE, retention::DELETE, held.delete, &retention::DELETE_AFTER).help(words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED);
+    if !held.deletes() {
+        delete = delete.asks(words::DELETE_ARCHIVED_SESSIONS_AUTOMATICALLY, words::COUNTED_FROM_THE_DAY_A_SESSION_WAS_ARCHIVED, words::TURN_ON);
+    }
+    let copies = switch(COPIES, words::DELETE_THEIR_COPIES_OF_CHANGED_FILES_TOO, held.copies).enabled(held.deletes()).help(if held.deletes() {
+        words::COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM_SO
+    } else {
+        words::SET_A_DELETION_PERIOD_FOR_ARCHIVED_SESSIONS
+    });
+    group(words::SESSIONS, vec![archive, delete, copies]).help(words::SESSIONS_THAT_ARE_OPEN_OR_STILL_WORKING)
+}
+/// The first page. `data`: what the computer has measured; a core that does not measure still keeps sessions.
+async fn front(c: Client<'_>, data: Option<StorageSummary>) -> Result<SettingsPage> {
+    let kept = optional(config(c, &[ARCHIVE, DELETE, COPIES]).await)?.map(|stored| sessions(retention::Kept::read(&stored)));
+    let groups: Vec<_> = data.map(overview).into_iter().flatten().chain(kept).collect();
+    if groups.is_empty() { Err(Refused::OldComputer) } else { Ok(sheet("storage", words::STORAGE, groups)) }
 }
 fn kind(text: &str) -> Result<StorageKind> {
     serde_json::from_value(json!(text)).map_err(|_| Refused::Gone)
@@ -186,7 +212,8 @@ impl Choice {
 }
 pub(super) async fn read(c: Client<'_>, id: &str, subject: &str) -> Result<SettingsPage> {
     if id == "storage" {
-        Ok(overview(summary(c).await?))
+        let data = optional(summary(c).await)?;
+        front(c, data).await
     } else if let Some((kind, key)) = address(subject) {
         Ok(choice(c, kind, key).await?.page(id))
     } else {
@@ -247,14 +274,29 @@ async fn after(c: Client<'_>, run_id: String, kind: Option<StorageKind>) -> Resu
     let result = data.clean.as_ref().filter(|run| run.run_id == run_id && !working(run)).and_then(outcome);
     let mut page = match kind {
         Some(kind) => of_kind(c, kind).await?,
-        None => overview(data),
+        None => front(c, Some(data)).await?,
     };
     if let Some(result) = result {
         page.groups.insert(0, result);
     }
     Ok(page)
 }
+/// What is stored for a choice of how long sessions are kept.
+fn kept(setting: &str, change: SettingChange) -> Result<Value> {
+    let choices: &[i64] = if setting == ARCHIVE { &retention::ARCHIVE_AFTER } else { &retention::DELETE_AFTER };
+    match change {
+        SettingChange::On(on) if setting == COPIES => Ok(json!(on)),
+        SettingChange::Chosen(days) if setting != COPIES => {
+            days.parse().ok().filter(|days| choices.contains(days)).map(|days: i64| json!(days)).ok_or_else(invalid)
+        }
+        _ => Err(invalid()),
+    }
+}
 pub(super) async fn write(c: Client<'_>, id: &str, subject: &str, setting: &str, change: SettingChange) -> Result<SettingsPage> {
+    if id == "storage" && [ARCHIVE, DELETE, COPIES].contains(&setting) {
+        call(c, "config/value/write", json!({"path":setting,"value":kept(setting, change)?})).await?;
+        return read(c, id, subject).await;
+    }
     if change != SettingChange::Pressed {
         return Err(invalid());
     }
@@ -266,7 +308,7 @@ pub(super) async fn write(c: Client<'_>, id: &str, subject: &str, setting: &str,
     if id == "storage" && setting == "clean" {
         let ids = safe_ids(c).await?;
         if ids.is_empty() {
-            return Ok(overview(summary(c).await?));
+            return read(c, id, subject).await;
         }
         let run = start(c, StorageCleanInput { ids, ..Default::default() }).await?;
         return after(c, run, None).await;

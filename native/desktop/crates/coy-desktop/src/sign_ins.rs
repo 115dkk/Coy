@@ -1,4 +1,4 @@
-//! Settings, General, Sign-ins from Firefox (docs/adr/0057): the person names a site, and its sign-in comes over from their own Firefox into the tabs
+//! Settings, Browser, Sign-ins from Firefox (docs/adr/0057): the person names a site, and its sign-in comes over from their own Firefox into the tabs
 //! that they choose. The core gives no list of what Firefox has, for that would be the person's history. What stands below the field is what they
 //! have taken over themselves.
 

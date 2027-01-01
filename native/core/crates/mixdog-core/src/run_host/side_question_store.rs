@@ -76,18 +76,31 @@ struct StoredFork {
     reply: Option<ModelResponse>,
 }
 
-#[async_trait]
-impl ForkSender for StoredFork {
-    async fn send(&self, route: &SummaryRoute, shorter: bool) -> Result<SummaryResponse, SummaryFailure> {
-        let request = stored_request(&self.thread, &self.identity, &self.store).await.ok_or(SummaryFailure::NotSent)?;
-        let fork = RequestFork {
+impl StoredFork {
+    async fn read_back(&self) -> Option<RequestFork> {
+        let request = stored_request(&self.thread, &self.identity, &self.store).await?;
+        Some(RequestFork {
             thread: self.thread.clone(),
             provider_name: self.provider_name.clone(),
             provider: self.provider.clone(),
             request: Arc::new(request),
             reply: Arc::new(Mutex::new(self.reply.clone())),
-        };
-        fork.send(route, shorter).await
+        })
+    }
+}
+
+#[async_trait]
+impl ForkSender for StoredFork {
+    async fn send(&self, route: &SummaryRoute, shorter: bool) -> Result<SummaryResponse, SummaryFailure> {
+        self.read_back().await.ok_or(SummaryFailure::NotSent)?.send(route, shorter).await
+    }
+
+    async fn saved(&self) -> Option<Arc<ModelRequest>> {
+        self.read_back().await?.saved().await
+    }
+
+    async fn send_prompt(&self, route: &SummaryRoute, prompt: &str) -> Result<SummaryResponse, SummaryFailure> {
+        self.read_back().await.ok_or(SummaryFailure::NotSent)?.send_prompt(route, prompt).await
     }
 }
 
@@ -207,29 +220,64 @@ struct CompactionFork {
     current_only: bool,
 }
 
+/// What a compaction's fork is sent through, and the route its request went out on.
+struct ForkedOn {
+    sender: Arc<dyn ForkSender>,
+    provider_name: String,
+    model: String,
+    account: String,
+}
+
+impl CompactionFork {
+    fn forkable(&self) -> Result<ForkedOn, SummaryFailure> {
+        let requests = self.store.requests();
+        let entry = lock(&self.slot);
+        let superseded = requests.get(self.thread.as_str()).is_none_or(|current| !Arc::ptr_eq(current, &self.slot));
+        if (self.current_only && superseded) || !entry.request.settled || entry.request.compacted {
+            return Err(SummaryFailure::NotSent);
+        }
+        let account = entry.reply.as_ref().and_then(|reply| reply.account_routing.as_ref()).map(|routing| routing.account_id.clone());
+        let (provider_name, model) = (entry.request.provider_name.clone(), entry.request.model.clone());
+        Ok(ForkedOn { sender: entry.sender(&self.thread), provider_name, model, account: account.unwrap_or_default() })
+    }
+
+    /// On the clock of the saved request.
+    fn fork_time(&self) -> u64 {
+        self.store.warm.get().map_or(0, |warm| warm.fork_time())
+    }
+
+    /// The answer of a fork sent at `sent_at`.
+    fn answered(&self, on: &ForkedOn, sent_at: u64, response: SummaryResponse) -> SummaryResponse {
+        // The fork read the session's cached prefix: the entry lives from this read, so the warm chain plans from it. One that only
+        // wrote has renewed the front.
+        if let (Some(warm), Some(usage)) = (self.store.warm.get(), &response.usage) {
+            if usage.cache_read_tokens > 0 {
+                warm.forked_read(&self.thread, &on.provider_name, &on.model, &on.account, sent_at);
+            } else if usage.cache_write_tokens > 0 {
+                warm.forked_write(&self.thread, &on.provider_name, &on.model, &on.account, sent_at);
+            }
+        }
+        response
+    }
+}
+
 #[async_trait]
 impl ForkSender for CompactionFork {
     async fn send(&self, route: &SummaryRoute, shorter: bool) -> Result<SummaryResponse, SummaryFailure> {
-        let (sender, provider_name, model, account) = {
-            let requests = self.store.requests();
-            let entry = lock(&self.slot);
-            let superseded = requests.get(self.thread.as_str()).is_none_or(|current| !Arc::ptr_eq(current, &self.slot));
-            if (self.current_only && superseded) || !entry.request.settled || entry.request.compacted {
-                return Err(SummaryFailure::NotSent);
-            }
-            let account = entry.reply.as_ref().and_then(|reply| reply.account_routing.as_ref()).map(|routing| routing.account_id.clone());
-            (entry.sender(&self.thread), entry.request.provider_name.clone(), entry.request.model.clone(), account.unwrap_or_default())
-        };
-        let warm = self.store.warm.get().map(|warm| (warm, warm.fork_time()));
-        let response = sender.send(route, shorter).await?;
-        if let (Some((warm, sent_at)), Some(usage)) = (warm, &response.usage) {
-            if usage.cache_read_tokens > 0 {
-                warm.forked_read(&self.thread, &provider_name, &model, &account, sent_at);
-            } else if usage.cache_write_tokens > 0 {
-                warm.forked_write(&self.thread, &provider_name, &model, &account, sent_at);
-            }
-        }
-        Ok(response)
+        let (on, sent_at) = (self.forkable()?, self.fork_time());
+        let response = on.sender.send(route, shorter).await?;
+        Ok(self.answered(&on, sent_at, response))
+    }
+
+    async fn saved(&self) -> Option<Arc<ModelRequest>> {
+        let on = self.forkable().ok()?;
+        on.sender.saved().await
+    }
+
+    async fn send_prompt(&self, route: &SummaryRoute, prompt: &str) -> Result<SummaryResponse, SummaryFailure> {
+        let (on, sent_at) = (self.forkable()?, self.fork_time());
+        let response = on.sender.send_prompt(route, prompt).await?;
+        Ok(self.answered(&on, sent_at, response))
     }
 }
 
@@ -1459,6 +1507,19 @@ mod tests {
         assert_eq!(recorded.lock().unwrap().as_slice(), [usage], "recorded at the close");
         assert!(!prep.unbilled(), "nothing waits for a next run");
         assert!(!Arc::ptr_eq(&store.summary_prep(&thread()), &prep), "the closed thread's summary is let go");
+    }
+
+    /// A compaction that waits since no model was reached does not where the transcript or the route changed since.
+    #[test]
+    fn a_rewind_and_a_changed_route_end_the_wait_for_a_model() {
+        let store = SideQuestionStore::new();
+        let (prep, id, by) = (store.summary_prep(&thread()), thread(), Writes(Default::default()));
+        for end in [SideEnd::Transcript, SideEnd::Route] {
+            prep.wait(&at_rest(&id, &by), 100_000, 200_000);
+            assert!(prep.waits(&at_rest(&id, &by), 100_000));
+            store.end(&id, end);
+            assert!(!prep.waits(&at_rest(&id, &by), 100_000), "{end:?}");
+        }
     }
 
     /// A bot's resting chat keeps the summary written ahead across its unload, its spend recorded at the close, until the
