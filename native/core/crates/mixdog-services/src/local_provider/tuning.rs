@@ -260,7 +260,7 @@ impl LocalProvider {
     ) -> Result<(Result<LocalSpeeds, ProviderError>, Duration), ProviderError> {
         let started = mixdog_rt::time::Instant::now();
         let run = async {
-            let ready = self.launch_model(id, Some(cancel.clone()), Some(trial.clone())).await?;
+            let ready = self.launch_model(id, Some(cancel.clone()), Some(trial.clone()), &|| {}).await?;
             measurement::run(&ready).await.map_err(ProviderError::Failed)
         };
         let outcome = tokio::select! {

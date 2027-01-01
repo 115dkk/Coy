@@ -137,19 +137,39 @@ pub trait Inference: Send + Sync {
     fn finish(&self, input_tokens: Option<u64>, output_tokens: Option<u64>, error: Option<&str>);
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalWait {
+    Measurement,
+    Maintenance,
+    Request,
+    Load,
+}
+
+impl LocalWait {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Measurement => "measurement",
+            Self::Maintenance => "maintenance",
+            Self::Request => "request",
+            Self::Load => "load",
+        }
+    }
+}
+
 /// The managed runtime as the registered provider needs it: the installed models, the server started (or reused)
 /// for a model, and the queue every request goes through.
 #[async_trait]
 pub trait LocalRuntime: InstalledModels {
     /// `ensureLocalProviderServer(model)`.
-    async fn ensure_server(&self, model: &str, cancel: Option<CancellationToken>) -> Result<Endpoint, ProviderError>;
+    async fn ensure_server(&self, model: &str, cancel: Option<CancellationToken>, waits: &(dyn Fn(LocalWait) + Send + Sync))
+    -> Result<Endpoint, ProviderError>;
 
     /// The loaded server has now had a chance to report what its template actually supports.
     fn supports_tools(&self, model: &str) -> Option<bool>;
 
     /// `runLocalProviderRequest` and `beginLocalInference(model, queuedAt)`: waits for the request slot (one request at a
     /// time, in the order they arrived; the wait is measured from this call), then starts the measurement.
-    async fn begin(&self, model: &str) -> Result<Box<dyn Inference>, ProviderError>;
+    async fn begin(&self, model: &str, waits: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Box<dyn Inference>, ProviderError>;
 
     /// `installedLocalProviderModels()` as of now, for `getCachedModelInfo` (read synchronously, from disk, in Node); `None`
     /// until the runtime has read them once.
@@ -259,10 +279,12 @@ impl ProviderAdapter for RegisteredAdapter {
         // Queueing and loading happen before the transport owns the attempt.
         request.options.send_identity.raise_stage("preparing");
         let group = request.options.send_group.clone();
-        let state = self.send_state(&request.model, group.as_ref()).await?;
+        let identity = request.options.send_identity.clone();
+        let waits = |what: LocalWait| identity.raise_stage_with("local-model", json!({"waitsFor": what.name()}));
+        let state = self.send_state(&request.model, group.as_ref(), &waits).await?;
         let stop = state.inference.startup_cancel();
         let cleanup = cleanup_permit(state.inference.as_ref(), stop.as_ref()).await?;
-        match self.open_stream(request, stop.as_ref()).await {
+        match self.open_stream(request, stop.as_ref(), &waits).await {
             Ok(stream) => {
                 let measured =
                     Measured { inner: stream, state, group: group.map(|id| (id, self.groups.clone())), usage: None, ended: false, _cleanup: cleanup };
@@ -309,20 +331,25 @@ impl ProviderAdapter for RegisteredAdapter {
 
 /// The state the attempts of one send group share, begun by the first attempt.
 impl RegisteredAdapter {
-    async fn send_state(&self, model: &str, group: Option<&String>) -> Result<Arc<SendState>, ProviderError> {
+    async fn send_state(&self, model: &str, group: Option<&String>, waits: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Arc<SendState>, ProviderError> {
         let kept = group.and_then(|id| self.groups.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).cloned());
         if let Some(state) = kept {
             return Ok(state);
         }
-        let state = Arc::new(SendState::new(self.runtime.begin(model).await?, group.is_some()));
+        let state = Arc::new(SendState::new(self.runtime.begin(model, waits).await?, group.is_some()));
         if let Some(id) = group {
             self.groups.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.clone(), state.clone());
         }
         Ok(state)
     }
 
-    async fn open_stream(&self, request: Arc<ModelRequest>, stop: Option<&CancellationToken>) -> Result<Box<dyn ModelStream>, ProviderError> {
-        let endpoint = self.runtime.ensure_server(&request.model, stop.cloned()).await?;
+    async fn open_stream(
+        &self,
+        request: Arc<ModelRequest>,
+        stop: Option<&CancellationToken>,
+        waits: &(dyn Fn(LocalWait) + Send + Sync),
+    ) -> Result<Box<dyn ModelStream>, ProviderError> {
+        let endpoint = self.runtime.ensure_server(&request.model, stop.cloned(), waits).await?;
         if let Some(error) = self.tool_refusal(&request) {
             return Err(error);
         }
@@ -695,11 +722,13 @@ pub(crate) mod tests {
     }
     #[async_trait]
     impl LocalRuntime for Cold {
-        async fn ensure_server(&self, _: &str, _: Option<CancellationToken>) -> Result<Endpoint, ProviderError> {
-            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        async fn ensure_server(&self, _: &str, _: Option<CancellationToken>, waits: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Endpoint, ProviderError> {
+            if !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                waits(LocalWait::Load);
+            }
             Ok(Endpoint { base_url: "http://127.0.0.1/v1".into(), api_key: String::new() })
         }
-        async fn begin(&self, _: &str) -> Result<Box<dyn Inference>, ProviderError> {
+        async fn begin(&self, _: &str, _: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Box<dyn Inference>, ProviderError> {
             Ok(Box::new(Self(std::sync::atomic::AtomicBool::new(false))))
         }
         fn installed_now(&self) -> Option<Vec<Value>> {
@@ -732,6 +761,21 @@ pub(crate) mod tests {
 
     fn replay_400() -> Arc<crate::providers::listing_row::testing::Replay> {
         Arc::new(crate::providers::listing_row::testing::Replay::new(|_| (400, b"{}".to_vec())))
+    }
+
+    #[tokio::test]
+    async fn local_load_ends_when_the_request_goes_out_and_a_warm_send_skips_it() {
+        let adapter = RegisteredAdapter::new(replay_400(), Arc::new(Cold(std::sync::atomic::AtomicBool::new(false))));
+        for cold in [true, false] {
+            let request = Arc::new(cold_request(false));
+            let _ = adapter.attempt(request.clone()).await;
+            let mut expected = vec![("preparing", None)];
+            if cold {
+                expected.push(("local-model", Some(json!({"waitsFor":"load"}))));
+            }
+            expected.push(("requesting", None));
+            assert_eq!(request.options.send_identity.take_stages(), expected);
+        }
     }
 
     #[tokio::test]

@@ -43,10 +43,10 @@ mod tests {
     }
     #[async_trait]
     impl LocalRuntime for Runtime {
-        async fn ensure_server(&self, _: &str, _: Option<CancellationToken>) -> Result<Endpoint, ProviderError> {
+        async fn ensure_server(&self, _: &str, _: Option<CancellationToken>, _: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Endpoint, ProviderError> {
             Ok(Endpoint { base_url: "http://127.0.0.1/v1".into(), api_key: String::new() })
         }
-        async fn begin(&self, _: &str) -> Result<Box<dyn Inference>, ProviderError> {
+        async fn begin(&self, _: &str, _: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Box<dyn Inference>, ProviderError> {
             Ok(Box::new(self.clone()))
         }
         fn installed_now(&self) -> Option<Vec<Value>> {

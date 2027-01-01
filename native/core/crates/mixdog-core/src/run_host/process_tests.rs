@@ -111,6 +111,7 @@ impl mixdog_ai::providers::local::LocalRuntime for NoRuntime {
         &self,
         _: &str,
         _: Option<mixdog_rt::CancellationToken>,
+        _: &(dyn Fn(mixdog_ai::providers::local::LocalWait) + Send + Sync),
     ) -> Result<mixdog_ai::providers::local::Endpoint, mixdog_core_api::domain::provider::ProviderError> {
         let mut error = mixdog_core_api::domain::provider::ProviderError::new(
             mixdog_core_api::domain::provider::ErrorKind::Unknown,
@@ -119,7 +120,11 @@ impl mixdog_ai::providers::local::LocalRuntime for NoRuntime {
         error.message = "[local-provider] runtime is not installed".into();
         Err(error)
     }
-    async fn begin(&self, _: &str) -> Result<Box<dyn mixdog_ai::providers::local::Inference>, mixdog_core_api::domain::provider::ProviderError> {
+    async fn begin(
+        &self,
+        _: &str,
+        _: &(dyn Fn(mixdog_ai::providers::local::LocalWait) + Send + Sync),
+    ) -> Result<Box<dyn mixdog_ai::providers::local::Inference>, mixdog_core_api::domain::provider::ProviderError> {
         unreachable!("these worlds never send to mixdog-local")
     }
     fn installed_now(&self) -> Option<Vec<Value>> {

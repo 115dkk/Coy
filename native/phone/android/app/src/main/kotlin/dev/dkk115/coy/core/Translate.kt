@@ -819,6 +819,15 @@ private fun Doing.toModel(): ModelDoing {
                 }
             }
 
+            what == "local-model" -> {
+                when (waitsFor) {
+                    "measurement" -> Work.LocalSpeed
+                    "request" -> Work.LocalAnswer
+                    "load" -> Work.LocalLoad
+                    else -> Work.LocalReady
+                }
+            }
+
             what == "compacting" || what == "auto-clear" -> {
                 Work.Compacting
             }

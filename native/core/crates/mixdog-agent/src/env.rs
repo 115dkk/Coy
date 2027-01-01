@@ -183,6 +183,9 @@ pub use mixdog_core_api::domain::provider::NoticePayload;
 #[derive(Clone, PartialEq, Debug)]
 pub enum Stage {
     Connecting,
+    LocalModel {
+        waits_for: String,
+    },
     /// The provider is about to put a request on the wire (its `onStageChange('requesting')`): the request clock of the
     /// turn's liveness starts here.
     Requesting,

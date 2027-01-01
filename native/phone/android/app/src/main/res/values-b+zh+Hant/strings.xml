@@ -1796,6 +1796,10 @@
     <string name="when_turn_ends">代理停止時</string>
     <string name="when_turn_fails">回合因錯誤而結束時</string>
     <string name="why">原因</string>
+    <string name="work_local_answer">等待本機模型完成另一個回答…</string>
+    <string name="work_local_load">正在載入模型…</string>
+    <string name="work_local_ready">等待本機模型準備就緒…</string>
+    <string name="work_local_speed">等待本機模型的速度最佳化完成…</string>
     <string name="work_no_answer">提供者尚未回應…</string>
     <string name="work_overloaded">提供者過載…</string>
     <string name="work_rate_limited">正在等待提供者的請求限額…</string>

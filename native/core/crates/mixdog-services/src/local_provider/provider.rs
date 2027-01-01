@@ -21,7 +21,7 @@ use super::hardware::{HardwareProbe, host_of_platform_key, select_gpu};
 use super::hugging_face::{HfHttp, HuggingFaceCatalog};
 use super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, InstallFailure, Installations, Progress, runtime_progress, wait};
 use super::model_state::ModelState;
-use super::request_queue::{DEFAULT_LOCAL_IDLE_TTL_SECONDS, IdleSwitchGuard, QueueError, RequestQueue, Unload};
+use super::request_queue::{DEFAULT_LOCAL_IDLE_TTL_SECONDS, IdleSwitchGuard, Kind, QueueError, RequestQueue, Unload};
 use super::server_process::{Health, Launch, Launcher, Ready, ServerProcess, StartSpec, Timing, fetch_props};
 use super::tuning::{Record, Trial};
 use crate::media::store::now_ms;
@@ -761,7 +761,7 @@ impl LocalProvider {
 
     /// Starts (or reuses) llama-server for the model at its configured context window.
     pub async fn ensure_server(self: &Arc<Self>, model_id: &str, cancel: Option<CancellationToken>) -> Result<Value, ProviderError> {
-        self.launch_model(model_id, cancel, None).await
+        self.launch_model(model_id, cancel, None, &|| {}).await
     }
 
     pub(super) async fn launch_model(
@@ -769,6 +769,7 @@ impl LocalProvider {
         model_id: &str,
         cancel: Option<CancellationToken>,
         trial: Option<Trial>,
+        loading: &(dyn Fn() + Send + Sync),
     ) -> Result<Value, ProviderError> {
         self.ensure_startup_recovered().await;
         if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
@@ -880,7 +881,7 @@ impl LocalProvider {
                 })
             },
         };
-        self.server.ensure(spec, cancel).await.map_err(ProviderError::Failed)
+        self.server.ensure_with(spec, cancel, loading).await.map_err(ProviderError::Failed)
     }
 
     /// Saves the model's context window and reloads it when it is the loaded one; a failed
@@ -892,7 +893,7 @@ impl LocalProvider {
         let this = self.clone();
         let id = model_id.to_owned();
         self.queue
-            .run(None, move |cancel| async move {
+            .run_kind(Kind::Maintenance, None, None, move |cancel| async move {
                 let entry = this.catalog.model_entry(&id).ok_or_else(|| ProviderError::Failed("Unknown local model.".into()))?;
                 let previous = this.context_settings(&entry).await.ok().and_then(|s| s["configuredContextWindow"].as_i64());
                 let status = this.server.status();
@@ -1627,8 +1628,9 @@ impl LocalProvider {
         let (status, _done) = self.installs.track_with_commit(operation, Some(model_id), move |publish: Progress, cancel, commit| {
             let queue = this.queue.clone();
             async move {
+                let kind = if op == "tune" { Kind::Measurement } else { Kind::Maintenance };
                 queue
-                    .run(Some(cancel), move |cancel| async move {
+                    .run_kind(kind, Some(cancel), None, move |cancel| async move {
                         if op == "tune" {
                             return this.tune(&entry, publish, cancel, commit).await.map_err(InstallFailure::from);
                         }
@@ -1688,7 +1690,7 @@ impl LocalProvider {
         self.guard(&entry, None, true, 0)?;
         let (this, token) = (self.clone(), confirmation_token.to_owned());
         self.queue
-            .run(None, move |_| async move {
+            .run_kind(Kind::Maintenance, None, None, move |_| async move {
                 if !this.confirmations.lock().unwrap().get(&token).is_some_and(|r| r.expires > Instant::now()) {
                     return failed("[local-provider] deletion confirmation expired or was already consumed");
                 }

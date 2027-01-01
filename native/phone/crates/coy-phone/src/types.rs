@@ -1015,6 +1015,9 @@ pub struct Doing {
     pub quiet: bool,
     /// Why the provider is asked again (`rate_limited`, `overloaded`, ...).
     pub retry: Option<String>,
+    /// What the local model is waiting for, only during `local-model`.
+    #[uniffi(default = None)]
+    pub waits_for: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -1331,8 +1334,14 @@ impl From<core::Session> for SessionItem {
 
 impl From<Box<core::ConversationState>> for ConversationState {
     fn from(state: Box<core::ConversationState>) -> Self {
-        let doing =
-            |doing: core::Activity| Doing { what: doing.mode, since: doing.since, waiting_since: doing.paused_since, quiet: doing.quiet, retry: doing.retry };
+        let doing = |doing: core::Activity| Doing {
+            what: doing.mode,
+            since: doing.since,
+            waiting_since: doing.paused_since,
+            quiet: doing.quiet,
+            retry: doing.retry,
+            waits_for: doing.waits_for,
+        };
         let cache = CacheView::of(&state);
         let (provider, model, effort) = state.route.map_or((None, None, None), |route| (route.provider, route.model, route.effort));
         Self {

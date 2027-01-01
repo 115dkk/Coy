@@ -2313,6 +2313,19 @@ fn a_turn_runs() -> Value {
     json!({ "value": { "busy": true, "spinner": { "active": true, "mode": "requesting", "startedAt": 1, "loopStartedAt": 1 } } })
 }
 
+#[tokio::test]
+async fn only_the_local_model_activity_names_its_wait() {
+    let (_net, _phone, mut app, core) = reading().await;
+    for (seq, mode, expected) in [(2, "local-model", Some("load")), (3, "requesting", None)] {
+        let mut update = a_turn_runs();
+        update["value"]["spinner"]["mode"] = json!(mode);
+        update["value"]["spinner"]["waitsFor"] = json!("load");
+        core.tell("a", seq, "thread/runtime/updated", update);
+        app.until(mode, |app| app.state.activity.as_ref().is_some_and(|activity| activity.mode == mode)).await;
+        assert_eq!(app.state.activity.as_ref().unwrap().waits_for.as_deref(), expected);
+    }
+}
+
 /// A conversation on Opus that its limit has stopped until `reset`.
 async fn stopped(reset: i64) -> (Arc<MockNetwork>, Arc<Connection>, App, Core) {
     let (net, phone, mut app, core) = reading().await;

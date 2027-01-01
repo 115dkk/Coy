@@ -14,6 +14,29 @@ impl StoredHistory for Rewritten {
 }
 
 #[tokio::test]
+async fn local_wait_stages_reach_the_observer_before_requesting() {
+    let h = Harness::new(vec![turn(vec![text("ok"), done(StopReason::EndTurn)])]);
+    h.provider.raised.lock().unwrap().extend([
+        ("preparing", json!(null)),
+        ("local-model", json!({"waitsFor":"measurement"})),
+        ("local-model", json!({"waitsFor":"load"})),
+        ("requesting", json!(null)),
+    ]);
+    finish(h.run(config(), vec![], vec![AgentMessage::user("go")])).await;
+    let stages: Vec<_> = h
+        .observer
+        .events()
+        .into_iter()
+        .filter_map(|event| match event {
+            RunEvent::Stage(Stage::LocalModel { waits_for }) => Some(waits_for),
+            RunEvent::Stage(Stage::Requesting) => Some("requesting".into()),
+            _ => None,
+        })
+        .collect();
+    assert!(stages.ends_with(&["measurement".into(), "load".into(), "requesting".into()]));
+}
+
+#[tokio::test]
 async fn tool_round_then_final_text() {
     let h = Harness::new(vec![
         turn(vec![text("looking"), call("c1", "echo", json!({"a": 1})), done(StopReason::ToolUse)]),

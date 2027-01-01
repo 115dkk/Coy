@@ -205,6 +205,56 @@ async fn start(p: &Arc<LocalProvider>) -> (String, crate::local_provider::instal
 }
 
 #[tokio::test]
+async fn local_requests_report_the_current_holder_then_only_a_cold_load() {
+    use crate::local_provider::installed_models::ManagedRuntime;
+    use mixdog_ai::providers::local::{LocalRuntime, LocalWait};
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = Arc::new(Script::default());
+    let p = scripted(dir.path(), script.clone()).await;
+    let runtime = ManagedRuntime(p.clone());
+    let first = runtime.begin(ID, &|_| panic!("free lane")).await.unwrap();
+    script.responses.lock().unwrap().push_back(Response::Wait);
+    let (_, done) = start(&p).await;
+    while p.queue.status()["queuedRequests"] != 1 {
+        tokio::task::yield_now().await;
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let report = |wait| tx.send(wait).unwrap();
+    let mut next = Box::pin(runtime.begin(ID, &report));
+    tokio::select! {
+        _ = &mut next => panic!("passed the first request"),
+        wait = rx.recv() => assert_eq!(wait, Some(LocalWait::Request)),
+    }
+    drop(first);
+    tokio::select! {
+        _ = &mut next => panic!("passed the measurement"),
+        wait = rx.recv() => assert_eq!(wait, Some(LocalWait::Measurement)),
+    }
+    script.entered.notified().await;
+    let mut behind = Box::pin(runtime.begin(ID, &report));
+    tokio::select! {
+        _ = &mut behind => panic!("passed the measurement"),
+        wait = rx.recv() => assert_eq!(wait, Some(LocalWait::Measurement)),
+    }
+    drop(behind);
+    script.release.notify_one();
+    wait(done).await.unwrap();
+    let slot = next.await.unwrap();
+    runtime.ensure_server(ID, slot.startup_cancel(), &report).await.unwrap();
+    assert_eq!(rx.try_recv(), Ok(LocalWait::Load));
+    drop(slot);
+    while p.queue.status()["activeRequests"] != 0 {
+        tokio::task::yield_now().await;
+    }
+    let warm = runtime.begin(ID, &report).await.unwrap();
+    runtime.ensure_server(ID, warm.startup_cancel(), &report).await.unwrap();
+    assert!(rx.try_recv().is_err());
+    drop(warm);
+    p.stop().await;
+}
+
+#[tokio::test]
 async fn the_winner_reaches_a_waiting_request_and_a_cancelled_rerun_preserves_it() {
     use Response::*;
     let dir = tempfile::tempdir().unwrap();

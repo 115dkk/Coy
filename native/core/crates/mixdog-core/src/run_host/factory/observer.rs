@@ -430,6 +430,10 @@ impl RunObserver for PortObserver {
                 let _ = self.out.send(Shown::Stage("streaming".to_owned(), None));
                 let _ = self.out.send(Shown::Call(mixdog_core_session::session::run::CallMark::Streaming));
             }
+            RunEvent::Stage(Stage::LocalModel { waits_for }) => {
+                let payload = serde_json::json!({ "waitsFor": waits_for });
+                let _ = self.out.send(Shown::Stage("local-model".to_owned(), Some(payload)));
+            }
             RunEvent::Stage(Stage::Requesting) => {
                 self.progress.stage("requesting");
                 let _ = self.out.send(Shown::Stage("requesting".to_owned(), None));

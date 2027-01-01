@@ -1796,6 +1796,10 @@
     <string name="when_turn_ends">エージェントが停止したとき</string>
     <string name="when_turn_fails">ターンがエラーで終了したとき</string>
     <string name="why">理由</string>
+    <string name="work_local_answer">ローカルモデルの別の回答が終わるのを待っています…</string>
+    <string name="work_local_load">モデルを読み込み中…</string>
+    <string name="work_local_ready">ローカルモデルの準備を待っています…</string>
+    <string name="work_local_speed">ローカルモデルの速度の最適化を待っています…</string>
     <string name="work_no_answer">プロバイダーからの応答待ち…</string>
     <string name="work_overloaded">プロバイダー過負荷…</string>
     <string name="work_rate_limited">リクエスト上限のため待機中…</string>

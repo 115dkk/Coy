@@ -573,7 +573,7 @@ async fn what_a_running_turn_does_follows_its_live_state() {
     let state = json!({"runtime":{"busy":true,"spinner":spinner("requesting", 0)}});
     peer.send("t", 1, "thread/snapshot", json!({"thread":summary("Title"),"state":state,"items":[]}));
     peer.change().await;
-    let first = Activity { mode: "requesting".into(), since: 5_000, paused_since: None, quiet: false, retry: None };
+    let first = Activity { mode: "requesting".into(), since: 5_000, paused_since: None, quiet: false, retry: None, waits_for: None };
     assert_eq!(peer.model.activity("t"), Some(first.clone()));
     assert_eq!((first.worked_ms(65_000), first.worked_ms(4_000)), (60_000, 0));
 
@@ -600,7 +600,16 @@ async fn what_a_running_turn_does_follows_its_live_state() {
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.activity("t").unwrap().retry.as_deref(), Some("overloaded"));
 
-    peer.send("t", 7, "thread/runtime/updated", runtime(false, Value::Null));
+    for (seq, mode, reason, expected) in
+        [(7, "local-model", "measurement", Some("measurement")), (8, "local-model", "load", Some("load")), (9, "requesting", "load", None)]
+    {
+        let mut stage = spinner(mode, 9);
+        stage["waitsFor"] = json!(reason);
+        peer.send("t", seq, "thread/runtime/updated", runtime(true, stage));
+        assert!(peer.change().await.lanes_changed);
+        assert_eq!(peer.model.activity("t").unwrap().waits_for.as_deref(), expected);
+    }
+    peer.send("t", 10, "thread/runtime/updated", runtime(false, Value::Null));
     assert!(peer.change().await.lanes_changed);
     assert_eq!(peer.model.activity("t"), None);
 }
