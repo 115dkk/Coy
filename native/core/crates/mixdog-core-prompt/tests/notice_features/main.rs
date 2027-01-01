@@ -330,8 +330,10 @@ fn after_a_cut_the_next_notice_retracts_whatever_an_earlier_one_told() {
     const CLAUSE: &str = "This replaces every earlier notice about this section; what it does not list stands as in your system prompt.";
     let file = |text: &str| format!("# Custom Rules\n\n## /d/rules/shared/user-a.md\n\n{text}\n\n## /d/rules/shared/user-b.md\n\nkeep");
     let custom = |text: &str| OwnedSections { custom_rules: file(text), ..base() };
-    let style =
-        |name: &str, profile: &str| OwnedSections { meta: format!("# Profile Preferences\n\n- {profile}\n\n# Output Style: {name}\n\nBody of {name}."), ..base() };
+    let style = |name: &str, profile: &str| OwnedSections {
+        meta: format!("# Profile Preferences\n\n- {profile}\n\n# Output Style: {name}\n\nBody of {name}."),
+        ..base()
+    };
     let skills = |text: &str| OwnedSections { skills: text.into(), ..base() };
     let memory = |text: &str| OwnedSections { core_memory: text.into(), ..base() };
     let mode = |text: &str| OwnedSections { orchestration: text.into(), orchestration_mode: "focused".into(), ..base() };
