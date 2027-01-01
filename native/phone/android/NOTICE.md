@@ -10,6 +10,7 @@ What goes into the APK besides Coy's own code (Apache-2.0, `LICENSE` at the root
 | Kotlin: `kotlin-stdlib`, `kotlinx-coroutines`, `kotlinx-serialization-core`, `org.jetbrains:annotations`                              | 2.5.0, 1.11.0, 1.7.3, 23.0.0                       | Apache-2.0, JetBrains                                                                                          |
 | JNA, `net.java.dev.jna:jna`, with its library `libjnidispatch.so`                                                                     | 5.19.1                                             | Apache-2.0 (offered besides LGPL-2.1-or-later), Timothy Wall and others                                        |
 | CameraX: `androidx.camera` with its viewfinder, and `androidx.concurrent`, `androidx.exifinterface`, `androidx.tracing`               | 1.7.0, 1.1.0, 1.4.2                                | Apache-2.0, The Android Open Source Project                                                                    |
+| `androidx.webkit`, with the interfaces of Chromium that it uses (`org.chromium.support_lib_boundary`)                                 | 1.18.0                                             | Apache-2.0, The Android Open Source Project; BSD-3-Clause, Copyright 2018 The Chromium Authors                 |
 | What CameraX is built with: Guava, Dagger, `javax.inject`, `jakarta.inject`, AutoValue, the annotations of Error Prone and of JSR 305 | as CameraX names them                              | Apache-2.0, Google and the authors of each                                                                     |
 | `org.checkerframework:checker-qual`, brought along by Guava                                                                           | as Guava names it                                  | MIT, Copyright 2004-present by the Checker Framework developers                                                |
 | ZXing, `com.google.zxing:core`                                                                                                        | 3.6.0                                              | Apache-2.0, the ZXing authors                                                                                  |
@@ -44,6 +45,26 @@ the notice of the Rust crates.
 > THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
 > LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
 > COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+> (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+> HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+> ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### The interfaces of Chromium (BSD-3-Clause)
+
+> Copyright 2018 The Chromium Authors
+>
+> Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following
+> conditions are met:
+>
+> - Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+> - Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in
+>   the documentation and/or other materials provided with the distribution.
+> - Neither the name of Google LLC nor the names of its contributors may be used to endorse or promote products derived from this
+>   software without specific prior written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+> LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+> COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
 > (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
 > HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 > ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
