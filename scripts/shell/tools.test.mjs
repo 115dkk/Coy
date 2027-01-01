@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { ARCHIVES, LINES, NAMES, SOURCES } from './tools.mjs';
+import { ARCHIVES, LINES, LINKS, NAMES, PROGRAMS, SOURCES } from './tools.mjs';
 
 test('there is a patch for each source that is changed, and it says which file of it', () => {
   const folder = new URL('../../native/coy-shell/patches/', import.meta.url);
@@ -11,6 +11,14 @@ test('there is a patch for each source that is changed, and it says which file o
     assert.ok(SOURCES[name], name);
     assert.match(readFileSync(new URL(`${name}.patch`, folder), 'utf8'), /^diff --git a\/\S+ b\/\S+$/m);
   }
+});
+
+// The core refuses a shell.json that names a program it does not know, and no command runs then.
+test('the core copies what is built, under every name', () => {
+  const core = new URL('../../native/core/crates/mixdog-tools/src/exec/own_shell.rs', import.meta.url);
+  const [, known] = readFileSync(core, 'utf8').match(/^const PROGRAMS: \[&str; \d+\] = (\[.*\]);$/m);
+  assert.deepEqual(JSON.parse(known), PROGRAMS);
+  for (const name of Object.keys(LINKS)) assert.ok(PROGRAMS.includes(name), name);
 });
 
 test('the archives have the names that the program knows', () => {
