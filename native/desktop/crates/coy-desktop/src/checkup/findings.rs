@@ -1,6 +1,6 @@
 //! What the core's check of itself found (`diagnostics/runDoctor`), in a person's words and in the order that counts. The core has a row for
-//! each part: how it stands with it, and clauses in English with a key for the catalogs. Mixdog's catalogs word most of the clauses. Those that
-//! only its developers would understand have a sentence of Coy's here, and those that say nothing to a person are left out.
+//! each part: how it stands with it, and clauses in English with a key for the catalogs. Coy's catalogs word most of the clauses, fact by
+//! fact. Those that only Mixdog's developers would understand have a sentence of Coy's here, and those that say nothing to a person are left out.
 
 use coy_i18n::{Arg, Strings};
 use serde_json::Value;
@@ -98,7 +98,7 @@ pub struct Finding {
 
 /// The parts by the core's ids: the name, and the page. The core's own version is not among them, for the same page says whether there is a
 /// newer one.
-const PARTS: [(&str, &str, Option<Category>); 19] = [
+const PARTS: [(&str, &str, Option<Category>); 17] = [
     ("node", "Node.js", None),
     ("providers", "Providers", Some(Category::Providers)),
     ("mcp", "MCP", Some(Category::Mcp)),
@@ -116,8 +116,6 @@ const PARTS: [(&str, &str, Option<Category>); 19] = [
     ("hooks", "Hooks", None),
     ("data", "Data folder", None),
     ("config", "Config file", None),
-    ("logs", "Logs", None),
-    ("sessionLog", "Session log", None),
 ];
 const VERSION: &str = "mixdog";
 
@@ -169,19 +167,16 @@ const ADVICE: [(&str, Option<&str>); 8] = [
 const NO_ANSWER: [&str; 2] = ["no response within {{seconds}}s", "check failed (error details omitted)"];
 
 /// What says nothing to a person.
-const NOISE: [&str; 8] = [
+const NOISE: [&str; 6] = [
     "default route (no session)",
     "{{message}}",
-    "upgrade steps: {{steps}}",
-    "migration: {{verified}} verified, {{retired}} retired, {{retained}} retained, {{dangling}} dangling, {{expected}} quarantined as expected, \
-     {{unexpected}} quarantined unexpectedly",
     "channel bridge connected",
     "channel bridge not connected",
     "rules and events not checked",
     "worker status unavailable",
 ];
 /// What is right with a part, which stands beside a problem and hides it.
-const COUNTED: [&str; 13] = [
+const COUNTED: [&str; 10] = [
     "{{ready}} ready",
     "{{connected}}/{{total}} connected",
     "{{active}}/{{total}} active",
@@ -191,9 +186,6 @@ const COUNTED: [&str; 13] = [
     "installed | enabled | recap disabled",
     "enabled | {{rules}} rules | {{events}} configured events",
     "disabled | {{rules}} rules | {{events}} configured events",
-    "nothing to migrate",
-    "complete | 1 session log",
-    "complete | {{logs}} session logs",
     "database status unavailable",
 ];
 
@@ -439,7 +431,7 @@ mod tests {
     #[test]
     fn its_words_are_in_the_catalogs() {
         // These are called by their names in every language.
-        let named = ["Node.js", "MCP", "Git", "Office", "Tidy", "Skills", "Plugins", "Hooks", "Browser Use", "Computer Use", "Local Provider", "Logs"];
+        let named = ["Node.js", "MCP", "Git", "Office", "Tidy", "Skills", "Plugins", "Hooks", "Browser Use", "Computer Use", "Local Provider"];
         let labels = PARTS.iter().map(|(_, label, _)| *label).filter(|label| !named.contains(label)).chain([NETWORK, PROBLEMS]);
         let sentences = PLAIN.iter().map(|(_, own)| *own).chain(ADVICE.iter().filter_map(|(_, own)| *own));
         let words = labels.chain(COUNTS.iter().map(|(_, words)| *words)).chain(sentences).chain(NO_ANSWER);
