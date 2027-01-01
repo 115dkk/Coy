@@ -86,10 +86,25 @@ impl SessionActor {
                 Effect::AfterPublish(tx) => {
                     let _ = tx.send(Err(error.clone()));
                 }
+                Effect::LoopClosing(closing) => {
+                    if self.turn_loop.is_none() && self.loop_closing.is_none() {
+                        self.loop_closing = Some(closing);
+                    }
+                }
                 Effect::Decided(_) => {}
                 // The draft is what recovers the run when its records do not land: it is written still.
                 Effect::Draft(write, ack) => self.draft_push(write, ack),
-                Effect::ChainUndo { before, after } => self.cell.turn_chain.undo(before, &after),
+                // A later unit still waiting moved the turn on from here: it is what puts it back, to where this one found it.
+                Effect::ChainUndo { before, after } => {
+                    let later = self.outbox.effects_mut().find_map(|effect| match effect {
+                        Effect::ChainUndo { before, .. } if *before == after => Some(before),
+                        _ => None,
+                    });
+                    match later {
+                        Some(later) => *later = before,
+                        None => self.cell.turn_chain.undo(before, &after),
+                    }
+                }
                 // The log holds a stored one whatever takes its entry away.
                 Effect::RunCompacted(compacted) => {
                     let _ = compacted.ack.send(if stored { Ok(()) } else { Err(RunError::NotApplied) });
@@ -192,7 +207,9 @@ impl SessionActor {
         }
         // A close's mark or a toast waiting behind the failed barrier was part of the save that threw in Node (`closeSession`
         // answers `false`, the notice posting rejects): its caller hears the failure. So does a run waiting for its compaction.
-        for id in self.outbox.waiting(|effect| matches!(effect, Effect::MarkAck(_) | Effect::AfterPublish(_) | Effect::RunCompacted(_))) {
+        for id in
+            self.outbox.waiting(|effect| matches!(effect, Effect::MarkAck(_) | Effect::LoopClosing(_) | Effect::AfterPublish(_) | Effect::RunCompacted(_)))
+        {
             if !waits.contains(&id) {
                 self.fail_unit(id, error);
             }

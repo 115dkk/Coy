@@ -1273,6 +1273,7 @@
     <string name="folder_bad_name">Dieser Name ist für einen Ordner nicht zulässig</string>
     <string name="folder_choice">Arbeitsordner</string>
     <string name="folder_choose">Diesen Ordner wählen</string>
+    <string name="folder_computer">Dieser PC</string>
     <string name="folder_denied">Coy darf diesen Ordner nicht öffnen</string>
     <string name="folder_empty">Keine Unterordner</string>
     <string name="folder_failed">Der Ordner konnte nicht geladen werden</string>
@@ -1847,6 +1848,10 @@
     <string name="when_turn_ends">Wenn der Agent anhält</string>
     <string name="when_turn_fails">Wenn ein Durchgang mit einem Fehler endet</string>
     <string name="why">Grund</string>
+    <string name="work_local_answer">Warten, bis das lokale Modell eine andere Antwort beendet…</string>
+    <string name="work_local_load">Modell wird geladen…</string>
+    <string name="work_local_ready">Warten, bis das lokale Modell bereit ist…</string>
+    <string name="work_local_speed">Warten auf die Optimierung eines lokalen Modells…</string>
     <string name="work_no_answer">Noch keine Antwort vom Anbieter…</string>
     <string name="work_overloaded">Anbieter überlastet…</string>
     <string name="work_rate_limited">Warten auf das Anfragelimit des Anbieters…</string>

@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">Non puoi usare questo nome per una cartella</string>
     <string name="folder_choice">Cartella di lavoro</string>
     <string name="folder_choose">Scegli questa cartella</string>
+    <string name="folder_computer">Questo PC</string>
     <string name="folder_denied">Coy non ha il permesso di aprire questa cartella</string>
     <string name="folder_empty">Nessuna sottocartella</string>
     <string name="folder_failed">Impossibile caricare la cartella</string>
@@ -1898,6 +1899,10 @@
     <string name="when_turn_ends">Quando l’agente si ferma</string>
     <string name="when_turn_fails">Quando un turno termina con un errore</string>
     <string name="why">Motivo</string>
+    <string name="work_local_answer">In attesa che il modello locale finisca un’altra risposta…</string>
+    <string name="work_local_load">Caricamento del modello…</string>
+    <string name="work_local_ready">In attesa che il modello locale sia pronto…</string>
+    <string name="work_local_speed">In attesa dell’ottimizzazione di un modello locale…</string>
     <string name="work_no_answer">Ancora nessuna risposta dal provider…</string>
     <string name="work_overloaded">Provider sovraccarico…</string>
     <string name="work_rate_limited">In attesa del limite di richieste del provider…</string>

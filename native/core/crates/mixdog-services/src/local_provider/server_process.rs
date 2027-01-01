@@ -260,7 +260,7 @@ impl ServerProcess {
         });
     }
 
-    async fn start(&self, spec: StartSpec, cancel: CancellationToken) -> Result<Value, String> {
+    async fn start(&self, spec: StartSpec, cancel: CancellationToken, loading: tokio::sync::oneshot::Sender<()>) -> Result<Value, String> {
         if cancel.is_cancelled() {
             return Err("aborted".into());
         }
@@ -272,6 +272,7 @@ impl ServerProcess {
         {
             return Ok(json!({"baseURL": c.base_url, "apiKey": c.api_key}));
         }
+        let _ = loading.send(());
         self.stop_state(&current).await?;
         if cancel.is_cancelled() {
             return Err("aborted".into());
@@ -391,6 +392,15 @@ impl ServerProcess {
 
     /// Starts (or reuses) the server for `spec`; `{baseURL, apiKey}` once it is ready.
     pub async fn ensure(self: &Arc<Self>, spec: StartSpec, cancel: Option<CancellationToken>) -> Result<Value, String> {
+        self.ensure_with(spec, cancel, &|| {}).await
+    }
+
+    pub(super) async fn ensure_with(
+        self: &Arc<Self>,
+        spec: StartSpec,
+        cancel: Option<CancellationToken>,
+        loading: &(dyn Fn() + Send + Sync),
+    ) -> Result<Value, String> {
         let token = cancel.unwrap_or_default().child_token();
         if token.is_cancelled() {
             return Err("aborted".into());
@@ -406,18 +416,22 @@ impl ServerProcess {
         // worker retain the serial lane until it has stopped and reaped any starting child.
         let leaving = token.clone().drop_guard();
         let server = self.clone();
-        let result = tokio::spawn(async move {
+        let (load, started) = tokio::sync::oneshot::channel();
+        let worker = tokio::spawn(async move {
             let lane = tokio::select! {
                 biased;
                 _ = token.cancelled() => None,
                 lane = server.serial.acquire() => Some(lane),
             };
-            let result = if lane.is_some() { server.start(spec, token).await } else { Err("aborted".into()) };
+            let result = if lane.is_some() { server.start(spec, token, load).await } else { Err("aborted".into()) };
             server.pending.lock().unwrap().1.retain(|(id, _)| *id != ticket);
             server.signal.notify();
             result
-        })
-        .await;
+        });
+        if started.await.is_ok() {
+            loading();
+        }
+        let result = worker.await;
         leaving.disarm();
         result.map_err(|e| format!("[local-provider] startup task failed: {e}"))?
     }

@@ -4544,16 +4544,16 @@ export type LocalInstallErrorCode = "LOCAL_PROVIDER_DISK_CRITICAL";
 
 export type LocalInstallKind = "pinned_install" | "pin_migration" | "user_update";
 
-export type LocalInstallPhase = "runtime" | "model";
+export type LocalInstallPhase = "runtime" | "model" | "verify" | "repair" | "tune";
 
-export type LocalInstallState = "running" | "failed" | "paused" | "complete";
+export type LocalInstallState = "running" | "cancelling" | "failed" | "paused" | "complete";
 
 /**
  * A live installation job, or a paused partial download found on disk (no `jobId`).
  */
-export type LocalInstallation = { jobId?: string, phase: LocalInstallPhase, kind?: LocalInstallKind, modelId?: string | null, state: LocalInstallState,
+export type LocalInstallation = { jobId?: string, phase: LocalInstallPhase, kind?: LocalInstallKind, modelId?: string | null, state: LocalInstallState, done?: number, total?: number, candidate?: string,
 /**
- * `preparing`, `verifying`, `paused`, `complete`, or a download stage.
+ * `preparing`, `verifying`, `tuning`, `paused`, `complete`, or a download stage.
  */
 stage: string,
 /**
@@ -4574,7 +4574,7 @@ export type LocalModel = { id: string, name: string, description: string, sizeBy
 /**
  * The user's context size; `null` runs the default.
  */
-configuredContextWindow: number | null, defaultContextWindow: number, minContextWindow: number, maxContextWindow: number, contextWindow: number, runtimeContextWindow: number, supportsFunctionCalling?: boolean, supportsReasoning?: boolean, supportsImages: boolean, supportsReasoningSettings: boolean, architecture?: string, compatibility: string, revision?: string, capabilities?: LocalModelCapabilities, loadTimeMs?: number | null, inference?: LocalInference, verification?: LocalVerification, license: string, source: string, recommended: boolean, fit?: LocalModelFit,
+configuredContextWindow: number | null, defaultContextWindow: number, minContextWindow: number, maxContextWindow: number, contextWindow: number, runtimeContextWindow: number, supportsFunctionCalling?: boolean, supportsReasoning?: boolean, supportsImages: boolean, supportsReasoningSettings: boolean, architecture?: string, compatibility: string, revision?: string, capabilities?: LocalModelCapabilities, loadTimeMs?: number | null, inference?: LocalInference, verification?: LocalVerification, tuning?: LocalTuning, license: string, source: string, recommended: boolean, fit?: LocalModelFit,
 /**
  * The computer can hold this model.
  */
@@ -4735,6 +4735,10 @@ expected: boolean,
  * Redacted tail of the server log.
  */
 log: string, };
+
+export type LocalSpeeds = { readPerSecond: number, writePerSecond: number, };
+
+export type LocalTuning = { at: string, applies: boolean, readPerSecond: number, writePerSecond: number, before: LocalSpeeds, };
 
 /**
  * The last integrity check of the model file.

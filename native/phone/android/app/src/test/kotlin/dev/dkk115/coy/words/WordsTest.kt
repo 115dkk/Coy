@@ -386,6 +386,11 @@ class WordsTest {
         val doing = Doing(Work.Working, since = 1_000)
         assertEquals("Working | 1m 05s", en.doing(doing, null, 66_000).apart())
         assertEquals(
+            "a local model is measured",
+            "Waiting for the speed optimization of a local model… | 1m 05s",
+            en.doing(doing.copy(what = Work.LocalSpeed), null, 66_000).apart(),
+        )
+        assertEquals(
             "the time it waits is none that it worked",
             "Waiting for approval | 9s",
             en.doing(doing.copy(waitingSince = 10_000), WaitsFor.Approval, 66_000).apart(),

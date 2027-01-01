@@ -154,6 +154,7 @@
   "folder_bad_name": "資料夾不能使用這個名稱",
   "folder_choice": "工作資料夾",
   "folder_choose": "選擇此資料夾",
+  "folder_computer": "本機",
   "folder_denied": "Coy 沒有權限開啟此資料夾",
   "folder_empty": "沒有子資料夾",
   "folder_failed": "無法載入資料夾",

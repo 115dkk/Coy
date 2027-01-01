@@ -51,7 +51,7 @@ impl Lane {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Activity {
     /// The phase as the core names it: `requesting`, `model-thinking`, `thinking`, `responding`, `tool-use`, `compacting`,
-    /// `reconnecting`.
+    /// `reconnecting`, `local-model`.
     pub mode: String,
     /// When the turn began (epoch ms), moved on by the waits on the person that are over.
     pub since: i64,
@@ -61,6 +61,8 @@ pub struct Activity {
     pub quiet: bool,
     /// Why the provider is asked again (`rate_limited`, `overloaded`, ...), from the second try on.
     pub retry: Option<String>,
+    /// What holds up a local request: measurement, maintenance, another request, or a load.
+    pub waits_for: Option<String>,
 }
 
 impl Activity {
@@ -76,6 +78,7 @@ impl Activity {
         let text = |key: &str| spinner.get(key).and_then(Json::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
         Some(Self {
             mode: text("mode").unwrap_or_default(),
+            waits_for: text("waitsFor").filter(|_| spinner.get("mode").and_then(Json::as_str) == Some("local-model")),
             since: number("startedAt")? + number("pausedMs").unwrap_or(0),
             paused_since: number("pausedSince"),
             quiet: spinner.get("quiet").is_some_and(|quiet| !quiet.is_null()),

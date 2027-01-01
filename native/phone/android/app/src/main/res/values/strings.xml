@@ -1273,6 +1273,7 @@
     <string name="folder_bad_name">This name cannot be used for a folder</string>
     <string name="folder_choice">Folder to work in</string>
     <string name="folder_choose">Choose this folder</string>
+    <string name="folder_computer">This PC</string>
     <string name="folder_denied">Coy is not allowed to open this folder</string>
     <string name="folder_empty">No folders inside</string>
     <string name="folder_failed">The folder could not be loaded</string>
@@ -1847,6 +1848,10 @@
     <string name="when_turn_ends">When the agent stops</string>
     <string name="when_turn_fails">When a turn ends with an error</string>
     <string name="why">Reason</string>
+    <string name="work_local_answer">Waiting for the local model to finish another answer…</string>
+    <string name="work_local_load">Loading model…</string>
+    <string name="work_local_ready">Waiting for a local model to be ready…</string>
+    <string name="work_local_speed">Waiting for the speed optimization of a local model…</string>
     <string name="work_no_answer">No response from the provider yet…</string>
     <string name="work_overloaded">Provider overloaded…</string>
     <string name="work_rate_limited">Waiting on the provider’s request limit…</string>

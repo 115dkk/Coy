@@ -154,6 +154,7 @@
   "folder_bad_name": "此名称不能用于文件夹",
   "folder_choice": "工作文件夹",
   "folder_choose": "选择此文件夹",
+  "folder_computer": "此电脑",
   "folder_denied": "Coy 没有权限打开此文件夹",
   "folder_empty": "没有子文件夹",
   "folder_failed": "无法加载文件夹",

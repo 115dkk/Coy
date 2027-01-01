@@ -831,13 +831,15 @@ impl Transfers {
     /// table's own cleanup. A read moves the deadline but does not wake the scheduler: its timer fires at the old one, finds the
     /// current deadline later under the table's lock, and sleeps on. Run it once on the daemon's runtime.
     pub async fn run_lease_ends(&self, timer: &dyn IdleTimer) {
-        run_deadlines(&self.lease_changed, |ms| timer.sleep_until(self.clock.now() + std::time::Duration::from_millis(ms)), || self.end_due_leases()).await;
+        run_deadlines(&self.lease_changed, |deadline| timer.sleep_until(deadline), || self.end_due_leases()).await;
     }
 
     /// Publishes the end of every phone transfer whose deadline has come (the time sampled after the table's lock is taken) and
-    /// answers the delay to the earliest deadline left among the transfers not yet ended.
-    fn end_due_leases(&self) -> Option<u64> {
+    /// answers the earliest deadline left among the transfers not yet ended.
+    fn end_due_leases(&self) -> Option<Instant> {
         let reads = self.reads.lock().expect("transfer reads");
+        // Time spent scanning the table or arming the timer is part of the wait.
+        let base = self.clock.now();
         let now = self.now_ms();
         let mut next: Option<u64> = None;
         for read in reads.values() {
@@ -853,7 +855,7 @@ impl Transfers {
                 next = Some(next.map_or(after, |earliest| earliest.min(after)));
             }
         }
-        next
+        next.map(|ms| base + std::time::Duration::from_millis(ms))
     }
 
     /// Unpair: everything `owner` holds ends now, and a call of it that is in flight finds it revoked.
@@ -2197,34 +2199,17 @@ mod tests {
         /// The epoch time at elapsed 0.
         start_ms: i64,
         elapsed_ms: tokio::sync::watch::Sender<u64>,
-        /// The waits begun on this timer, so a test knows a scheduler is asleep before it moves the clock.
-        sleeps: tokio::sync::watch::Sender<usize>,
-        observed: tokio::sync::watch::Sender<u64>,
+        observed: tokio::sync::watch::Sender<Option<u64>>,
     }
 
     impl Manual {
-        /// Returns once `n` waits have begun in all.
-        pub(super) async fn asleep(&self, n: usize) {
-            let mut rx = self.sleeps.subscribe();
-            tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
-                loop {
-                    if *rx.borrow_and_update() >= n {
-                        return;
-                    }
-                    rx.changed().await.expect("manual clock sleeps channel open");
-                }
-            })
-            .await
-            .unwrap_or_else(|_| panic!("the scheduler did not begin wait {n}"));
-        }
-
         /// Returns once the scheduler has observed the current clock and stayed parked, or `ended` has fired.
         pub(super) async fn settled(&self, ended: &tokio_util::sync::CancellationToken) {
             let target = *self.elapsed_ms.borrow();
             let mut seen = self.observed.subscribe();
             tokio::time::timeout(mixdog_testkit::HANG_LIMIT, async {
                 loop {
-                    if ended.is_cancelled() || *seen.borrow_and_update() >= target {
+                    if ended.is_cancelled() || *seen.borrow_and_update() >= Some(target) {
                         return;
                     }
                     tokio::select! {
@@ -2242,13 +2227,7 @@ mod tests {
         }
         /// A clock whose epoch time is `start_ms` plus the time it was moved by.
         pub(super) fn starting_at(start_ms: i64) -> Arc<Self> {
-            Arc::new(Self {
-                base: Instant::now(),
-                start_ms,
-                elapsed_ms: tokio::sync::watch::Sender::new(0),
-                sleeps: tokio::sync::watch::Sender::new(0),
-                observed: tokio::sync::watch::Sender::new(0),
-            })
+            Arc::new(Self { base: Instant::now(), start_ms, elapsed_ms: tokio::sync::watch::Sender::new(0), observed: tokio::sync::watch::Sender::new(None) })
         }
         pub(super) fn advance(&self, ms: u64) {
             self.elapsed_ms.send_modify(|elapsed| *elapsed += ms);
@@ -2272,14 +2251,13 @@ mod tests {
             let mut elapsed = self.elapsed_ms.subscribe();
             let base = self.base;
             let observed = self.observed.clone();
-            self.sleeps.send_modify(|s| *s += 1);
             Box::pin(async move {
                 loop {
                     let now_ms = *elapsed.borrow_and_update();
                     if base + std::time::Duration::from_millis(now_ms) >= deadline {
                         return;
                     }
-                    observed.send_replace(now_ms);
+                    observed.send_replace(Some(now_ms));
                     if elapsed.changed().await.is_err() {
                         return;
                     }
@@ -2443,15 +2421,10 @@ mod tests {
             Self { dir: tempfile::tempdir().unwrap(), manual, t, scheduler }
         }
 
-        fn sleeps(&self) -> usize {
-            *self.manual.sleeps.borrow()
-        }
-
         async fn lease(&self) -> MediaLease {
-            let began = self.sleeps();
             let leased = self.t.begin_grant("device:phone", &grant_of(&self.t, self.dir.path(), "device:phone", "s1").grant_id).unwrap();
             let lease = self.t.media_lease("phone", &leased.media.asset_id).unwrap();
-            self.manual.asleep(began + 1).await;
+            self.manual.settled(&lease.ended).await;
             lease
         }
     }
@@ -2484,9 +2457,9 @@ mod tests {
         let lease = rig.lease().await;
         rig.manual.advance(idle - 1);
         assert_eq!(rig.t.read_media(&lease, 0, 4).unwrap(), b"0123");
-        let before = rig.sleeps();
+        // The grant's wake may already have put the scheduler on the renewed deadline.
         rig.manual.advance(1);
-        rig.manual.asleep(before + 1).await;
+        rig.manual.settled(&lease.ended).await;
         assert!(rig.t.media_commit(&lease, &mut || {}));
         rig.manual.advance(idle - 2);
         rig.manual.settled(&lease.ended).await;

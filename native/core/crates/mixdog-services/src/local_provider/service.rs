@@ -149,7 +149,7 @@ impl LocalProviderService {
             }
             "localProvider/getLocalProviderModelDetails" => Ok(provider.model_details(text(&args, "modelId").unwrap_or("")).await?),
             "localProvider/startLocalProviderModelMaintenance" => {
-                let job = provider.start_maintenance(text(&args, "modelId").unwrap_or(""), text(&args, "operation").unwrap_or(""))?;
+                let job = provider.start_maintenance(text(&args, "modelId").unwrap_or(""), text(&args, "operation").unwrap_or("")).await?;
                 Ok(json!({"job": job, "localProvider": self.settings_view().await?}))
             }
             "localProvider/deleteLocalProviderModel" => {
@@ -186,8 +186,8 @@ impl LocalProviderService {
             }
             "localProvider/discardLocalProviderInstallation" => {
                 let phase = text(&args, "phase")
-                    .filter(|p| ["runtime", "model", "verify", "repair"].contains(p))
-                    .ok_or_else(|| failed("localProvider", "phase must be runtime, model, verify or repair."))?;
+                    .filter(|p| ["runtime", "model", "verify", "repair", "tune"].contains(p))
+                    .ok_or_else(|| failed("localProvider", "phase must be runtime, model, verify, repair or tune."))?;
                 let model = text(&args, "modelId").filter(|m| !mixdog_js::js_trim(m).is_empty());
                 if phase != "runtime" && model.is_none() {
                     return Err(failed("localProvider", "modelId is required."));

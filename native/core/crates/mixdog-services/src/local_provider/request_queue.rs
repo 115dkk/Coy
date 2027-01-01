@@ -40,7 +40,15 @@ pub trait Unload: Send + Sync {
     async fn unload(&self) -> Result<(), String>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Request,
+    Measurement,
+    Maintenance,
+}
+
 struct Request {
+    kind: Kind,
     id: u64,
     cancel: CancellationToken,
     started: bool,
@@ -51,6 +59,7 @@ struct State {
     requests: Vec<Request>,
     next_id: u64,
     active: usize,
+    idle_work: bool,
     ttl: u64,
     idle: Option<JoinHandle<()>>,
     idle_deadline: Option<i64>,
@@ -70,21 +79,23 @@ struct Inner {
 #[derive(Clone)]
 pub struct RequestQueue(Arc<Inner>);
 
-/// Holds the queue's exclusive lane while switching or reverting the runtime binary.
+/// Holds the queue's exclusive lane during idle unload or a runtime switch.
 pub struct IdleSwitchGuard {
     permit: Option<tokio::sync::OwnedSemaphorePermit>,
-    signal: ChangeSignal,
+    queue: RequestQueue,
 }
 
 impl Drop for IdleSwitchGuard {
     fn drop(&mut self) {
+        self.queue.0.state.lock().unwrap().idle_work = false;
         self.permit.take();
-        self.signal.notify();
+        self.queue.0.signal.notify();
     }
 }
 
 struct RequestGuard<'a> {
     queue: &'a RequestQueue,
+    lane: Option<tokio::sync::SemaphorePermit<'a>>,
     id: u64,
 }
 
@@ -98,6 +109,7 @@ impl Drop for RequestGuard<'_> {
             }
             self.queue.schedule_idle(&mut state);
         }
+        self.lane.take();
         self.queue.0.signal.notify();
     }
 }
@@ -134,6 +146,41 @@ mod tests {
     fn queue(ttl: u64, max: Option<usize>) -> (RequestQueue, Arc<Counter>) {
         let counter = Arc::new(Counter::default());
         (RequestQueue::new(counter.clone(), ttl, max), counter)
+    }
+
+    #[tokio::test]
+    async fn the_holder_changes_only_when_the_next_job_starts() {
+        use Kind::*;
+        use futures::FutureExt;
+        let (q, _) = queue(0, None);
+        let idle = q.try_acquire_idle().unwrap();
+        assert_eq!(q.holder(), Some(Maintenance));
+        let hold = |kind| Box::pin(q.run_kind(kind, None, None, |_| std::future::pending::<()>()));
+        let mut active = hold(Request);
+        let mut cancelled = hold(Maintenance);
+        let mut tuning = hold(Measurement);
+        let seen = Mutex::new(Vec::new());
+        let record = |kind| seen.lock().unwrap().push(kind);
+        let mut last = Box::pin(q.run_kind(Maintenance, None, Some(&record), |_| std::future::pending::<()>()));
+        for job in [&mut active, &mut cancelled, &mut tuning] {
+            assert!(job.as_mut().now_or_never().is_none());
+        }
+        assert!(last.as_mut().now_or_never().is_none());
+        drop(idle);
+        assert!(active.as_mut().now_or_never().is_none());
+        drop(cancelled);
+        assert_eq!(q.holder(), Some(Request));
+        assert!(last.as_mut().now_or_never().is_none());
+        drop(active);
+        assert!(tuning.as_mut().now_or_never().is_none());
+        assert_eq!(q.holder(), Some(Measurement));
+        assert!(last.as_mut().now_or_never().is_none());
+        drop(tuning);
+        assert!(last.as_mut().now_or_never().is_none());
+        assert_eq!(q.holder(), Some(Maintenance));
+        assert_eq!(*seen.lock().unwrap(), [Maintenance, Request, Measurement]);
+        drop(last);
+        assert_eq!(q.holder(), None);
     }
 
     #[tokio::test]
@@ -279,17 +326,40 @@ impl RequestQueue {
                     return;
                 }
             }
-            let lane = this.0.serial.acquire().await;
+            let permit = this.0.serial.clone().acquire_owned().await.expect("the lane stays open");
+            this.0.state.lock().unwrap().idle_work = true;
+            let _lane = IdleSwitchGuard { permit: Some(permit), queue: this.clone() };
+            this.0.signal.notify();
             let outcome = this.0.unloader.unload().await;
             this.0.state.lock().unwrap().last_unload_error = outcome.err();
-            drop(lane);
-            this.0.signal.notify();
         }));
     }
 
     /// Runs `operation` in its turn. `cancel` aborts a request still waiting (and is handed to
     /// the operation once it runs).
     pub async fn run<T, F, Fut>(&self, cancel: Option<CancellationToken>, operation: F) -> Result<T, QueueError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = T>,
+    {
+        self.run_kind(Kind::Request, cancel, None, operation).await
+    }
+
+    fn holder(&self) -> Option<Kind> {
+        let state = self.0.state.lock().unwrap();
+        if state.idle_work {
+            return Some(Kind::Maintenance);
+        }
+        state.requests.iter().find(|r| r.started).map(|r| r.kind)
+    }
+
+    pub(super) async fn run_kind<T, F, Fut>(
+        &self,
+        kind: Kind,
+        cancel: Option<CancellationToken>,
+        waits: Option<&(dyn Fn(Kind) + Sync)>,
+        operation: F,
+    ) -> Result<T, QueueError>
     where
         F: FnOnce(CancellationToken) -> Fut,
         Fut: Future<Output = T>,
@@ -309,17 +379,32 @@ impl RequestQueue {
             Self::clear_idle(&mut state);
             state.next_id += 1;
             let id = state.next_id;
-            state.requests.push(Request { id, cancel: token.clone(), started: false });
+            state.requests.push(Request { id, kind, cancel: token.clone(), started: false });
             id
         };
-        let request = RequestGuard { queue: self, id };
+        let mut request = RequestGuard { queue: self, id, lane: None };
         let leaving = token.clone().drop_guard();
+        let mut changed = self.0.signal.subscribe();
         self.0.signal.notify();
-        let lane = tokio::select! {
-            biased;
-            _ = token.cancelled() => return Err(QueueError::Aborted),
-            lane = self.0.serial.acquire() => lane,
-        };
+        // Keep our place in the semaphore queue across changes of holder.
+        let mut lane = std::pin::pin!(self.0.serial.acquire());
+        let mut last = None;
+        loop {
+            tokio::select! {
+                biased;
+                _ = token.cancelled() => return Err(QueueError::Aborted),
+                permit = &mut lane => {
+                    request.lane = Some(permit.expect("the lane stays open"));
+                    break;
+                }
+                _ = changed.changed(), if waits.is_some() => {
+                    if let (Some(waits), Some(holder)) = (waits, self.holder()) && last != Some(holder) {
+                        waits(holder);
+                        last = Some(holder);
+                    }
+                }
+            }
+        }
         if token.is_cancelled() {
             return Err(QueueError::Aborted);
         }
@@ -333,7 +418,6 @@ impl RequestQueue {
         self.0.signal.notify();
         let out = operation(token).await;
         leaving.disarm();
-        drop(lane);
         drop(request);
         Ok(out)
     }
@@ -378,7 +462,8 @@ impl RequestQueue {
         }
         let permit = self.0.serial.clone().try_acquire_owned().ok()?;
         Self::clear_idle(&mut state);
-        Some(IdleSwitchGuard { permit: Some(permit), signal: self.0.signal.clone() })
+        state.idle_work = true;
+        Some(IdleSwitchGuard { permit: Some(permit), queue: self.clone() })
     }
 
     pub fn configure(&self, seconds: u64) {

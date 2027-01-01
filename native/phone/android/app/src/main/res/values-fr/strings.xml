@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">Ce nom ne peut pas être utilisé pour un dossier</string>
     <string name="folder_choice">Dossier de travail</string>
     <string name="folder_choose">Choisir ce dossier</string>
+    <string name="folder_computer">Ce PC</string>
     <string name="folder_denied">Coy n’est pas autorisé à ouvrir ce dossier</string>
     <string name="folder_empty">Aucun sous-dossier</string>
     <string name="folder_failed">Impossible de charger le dossier</string>
@@ -1898,6 +1899,10 @@
     <string name="when_turn_ends">À l’arrêt de l’agent</string>
     <string name="when_turn_fails">Quand un tour se termine par une erreur</string>
     <string name="why">Motif</string>
+    <string name="work_local_answer">En attente que le modèle local termine une autre réponse…</string>
+    <string name="work_local_load">Chargement du modèle…</string>
+    <string name="work_local_ready">En attente que le modèle local soit prêt…</string>
+    <string name="work_local_speed">En attente de l’optimisation d’un modèle local…</string>
     <string name="work_no_answer">Pas encore de réponse du fournisseur…</string>
     <string name="work_overloaded">Fournisseur surchargé…</string>
     <string name="work_rate_limited">En attente de la limite de requêtes du fournisseur…</string>

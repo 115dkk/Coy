@@ -83,6 +83,8 @@
 - Local Provider has a Coy-managed endpoint. For hardware, models, downloads
   and recovery use `local-provider`; `status local-provider` shows installed
   models and progress, not the download catalog.
+  `maintain_local_model` with `tune` measures for some minutes which settings run
+  an installed model fastest here and keeps them.
 - For `set_developer_option`, pass `riskAccepted: true` only after the user
   accepts the `warning` in `status developer`. Even then `allowAllActions`
   (Allow all actions) can only be turned off. Enabling is user-only, not

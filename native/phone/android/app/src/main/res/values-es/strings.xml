@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">No se puede usar este nombre para una carpeta</string>
     <string name="folder_choice">Carpeta de trabajo</string>
     <string name="folder_choose">Elegir esta carpeta</string>
+    <string name="folder_computer">Este equipo</string>
     <string name="folder_denied">Coy no tiene permiso para abrir esta carpeta</string>
     <string name="folder_empty">Sin subcarpetas</string>
     <string name="folder_failed">No se pudo cargar la carpeta</string>
@@ -1898,6 +1899,10 @@
     <string name="when_turn_ends">Cuando se detiene el agente</string>
     <string name="when_turn_fails">Cuando un turno termina con un error</string>
     <string name="why">Motivo</string>
+    <string name="work_local_answer">Esperando a que el modelo local termine otra respuesta…</string>
+    <string name="work_local_load">Cargando modelo…</string>
+    <string name="work_local_ready">Esperando a que el modelo local esté listo…</string>
+    <string name="work_local_speed">Esperando a que termine la optimización de un modelo local…</string>
     <string name="work_no_answer">Aún sin respuesta del proveedor…</string>
     <string name="work_overloaded">Proveedor sobrecargado…</string>
     <string name="work_rate_limited">Esperando el límite de solicitudes del proveedor…</string>

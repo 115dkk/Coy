@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">Não é possível usar esse nome para uma pasta</string>
     <string name="folder_choice">Pasta de trabalho</string>
     <string name="folder_choose">Escolher esta pasta</string>
+    <string name="folder_computer">Este Computador</string>
     <string name="folder_denied">O Coy não tem permissão para abrir esta pasta</string>
     <string name="folder_empty">Nenhuma subpasta</string>
     <string name="folder_failed">Não foi possível carregar a pasta</string>
@@ -1898,6 +1899,10 @@
     <string name="when_turn_ends">Quando o agente para</string>
     <string name="when_turn_fails">Quando um turno termina com erro</string>
     <string name="why">Motivo</string>
+    <string name="work_local_answer">Aguardando o modelo local terminar outra resposta…</string>
+    <string name="work_local_load">Carregando modelo…</string>
+    <string name="work_local_ready">Aguardando o modelo local ficar pronto…</string>
+    <string name="work_local_speed">Aguardando a otimização de um modelo local…</string>
     <string name="work_no_answer">Ainda sem resposta do provedor…</string>
     <string name="work_overloaded">Provedor sobrecarregado…</string>
     <string name="work_rate_limited">Aguardando o limite de solicitações do provedor…</string>

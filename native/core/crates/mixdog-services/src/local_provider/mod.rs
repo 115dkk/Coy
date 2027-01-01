@@ -28,6 +28,7 @@ mod runtime_update_tests;
 pub mod server_process;
 pub mod service;
 pub mod setup_actions;
+mod tuning;
 
 pub use assets::{RuntimeAssetSpec, RuntimeReleaseCandidate, RuntimeUpdateError, RuntimeUpdateErrorCode};
 pub use installations::Installations;

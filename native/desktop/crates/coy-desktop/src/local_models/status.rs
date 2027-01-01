@@ -1,15 +1,19 @@
 //! What the core says of the local models (`toolModules`, `localProvider`), and what the page makes of it. It is read leniently: a state that is
 //! not known here leaves its row quiet, and never the page empty.
 
-use serde::{Deserialize, Deserializer};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 
-/// The backend that finds its cards only once it is installed, and that works with the processor too (docs/adr/0062).
+/// The backend that finds its cards only once it is installed, and that works without one too (docs/adr/0062).
 const VULKAN: &str = "Vulkan";
+/// That of Apple's chips, whose card and processor have one memory.
+const METAL: &str = "Metal";
 /// Of the computer's memory so much is left to everything else.
 const LEFT_ALONE: u64 = 2 << 30;
 /// Models that were found on Hugging Face have names of this kind. The others are Coy's proposals.
 const FOUND: &str = "hf-";
+/// The member with the speeds. They alone are no whole numbers.
+const TUNING: &str = "tuning";
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -99,13 +103,24 @@ pub struct Model {
     pub name: String,
     pub size_bytes: u64,
     pub estimated_vram_bytes: Option<u64>,
-    pub minimum_vram_bytes: Option<u64>,
     pub supports_function_calling: Option<bool>,
     pub recommended: bool,
     #[serde(deserialize_with = "known")]
     pub fit: Option<Fit>,
     pub compatible: Option<bool>,
     pub installed: bool,
+    #[serde(deserialize_with = "known")]
+    pub tuning: Option<Tuning>,
+}
+
+/// How fast a model was when its settings were last measured, in tokens per second (docs/adr/0064).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tuning {
+    /// The card, the runtime and the context size are still those of the measurement.
+    pub applies: bool,
+    pub read_per_second: f64,
+    pub write_per_second: f64,
 }
 
 impl Model {
@@ -115,11 +130,13 @@ impl Model {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Phase {
     Runtime,
     Model,
+    /// The settings of an installed model are measured.
+    Tune,
     /// An agent has a model checked or repaired.
     #[default]
     #[serde(other)]
@@ -140,7 +157,7 @@ pub enum State {
     Over,
 }
 
-/// A download, and what comes after it.
+/// A download, and what comes after it, or a measurement.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Job {
@@ -159,6 +176,19 @@ pub struct Job {
 }
 
 impl Job {
+    /// The model that it is about. That of the runtime is about none.
+    pub fn model(&self) -> Option<&str> {
+        self.model_id.as_deref().filter(|_| self.phase != Phase::Runtime)
+    }
+
+    /// What the core is told to throw away with it. Of a measurement that is no file.
+    pub fn discards(&self) -> Value {
+        match self.model() {
+            Some(id) => json!({ "phase": self.phase, "modelId": id }),
+            None => json!({ "phase": Phase::Runtime }),
+        }
+    }
+
     pub fn is_at_work(&self) -> bool {
         matches!(self.state, State::Running | State::Cancelling)
     }
@@ -175,14 +205,14 @@ impl Job {
     }
 }
 
-/// How it stands with a model that is not installed.
+/// How it stands with a model that is not installed, or with a measurement.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stands<'a> {
     Offered,
     TooLarge,
     /// It is wanted, and there is nothing yet to be seen of it.
     Waits,
-    /// Its own download, or before it that of the runtime.
+    /// Its own job, or before it that of the runtime.
     Comes(&'a Job),
     Paused(&'a Job),
     Failed(&'a Job),
@@ -217,7 +247,7 @@ impl Status {
         Status::deserialize(plain(local)).inspect_err(|error| log::warn!("the local models do not read: {error}")).ok()
     }
 
-    /// The processor can do the work, or a part of it.
+    /// The processor can do all of the work, where there is no card.
     pub fn shares(&self) -> bool {
         self.runtime.backend == VULKAN
     }
@@ -251,16 +281,19 @@ impl Status {
     fn judge(&self, model: &Model) -> Fit {
         let card = self.hardware.gpus.iter().map(|card| card.memory_bytes).max();
         let needs = model.estimated_vram_bytes.unwrap_or_default();
-        if !self.shares() {
-            // The other runtimes have the whole model on the card.
-            let needs = model.minimum_vram_bytes.unwrap_or(needs);
-            return if card.unwrap_or_default() >= needs { Fit::Gpu } else { Fit::TooLarge };
-        }
-        // What is not known is taken for enough. A card without memory of its own has the computer's, so the two are not added.
-        let room = self.hardware.memory.and_then(|memory| memory.total_bytes).map_or(u64::MAX, |total| total.saturating_sub(LEFT_ALONE));
+        // What is not known is taken for enough.
+        let spare = self.hardware.memory.and_then(|memory| memory.total_bytes).map_or(u64::MAX, |total| total.saturating_sub(LEFT_ALONE));
+        let room = match card {
+            // A card without memory of its own has the computer's, so the two are not added.
+            _ if self.shares() => spare.max(card.unwrap_or_default()),
+            Some(card) if self.runtime.backend == METAL => card,
+            // NVIDIA's cards all have their own.
+            Some(card) => spare.saturating_add(card),
+            None => 0,
+        };
         match card {
+            _ if needs > room => Fit::TooLarge,
             Some(card) if needs <= card => Fit::Gpu,
-            _ if needs > room.max(card.unwrap_or_default()) => Fit::TooLarge,
             Some(_) => Fit::Split,
             None => Fit::Cpu,
         }
@@ -290,6 +323,16 @@ impl Status {
             None if self.fit(model) == Fit::TooLarge => Stands::TooLarge,
             None => Stands::Offered,
         }
+    }
+
+    /// The measurement of an installed model. Of one that was stopped nothing is kept, so there is nothing to go on with.
+    pub fn tune_stands(&self, model: &Model) -> Option<Stands<'_>> {
+        self.job(Phase::Tune, Some(&model.id)).and_then(Stands::of).filter(|stands| !matches!(stands, Stands::Paused(_)))
+    }
+
+    /// The model runs here, and so it can be measured.
+    pub fn can_tune(&self, model: &Model) -> bool {
+        self.runtime.installed && self.runs(model) != Some(Fit::TooLarge)
     }
 
     pub fn installed(&self) -> impl Iterator<Item = &Model> {
@@ -322,10 +365,14 @@ impl Status {
     }
 }
 
-/// The value without what is not there, and with whole numbers, which all of these are. One that is written in another way is not to empty the page.
+/// The value without what is not there, and with whole numbers, which all of these are but the speeds. One that is written in another way is not to
+/// empty the page.
 pub fn plain(value: &Value) -> Value {
     match value {
-        Value::Object(members) => members.iter().filter(|(_, member)| !member.is_null()).map(|(name, member)| (name.clone(), plain(member))).collect(),
+        Value::Object(members) => {
+            let there = members.iter().filter(|(_, member)| !member.is_null());
+            there.map(|(name, member)| (name.clone(), if name == TUNING { member.clone() } else { plain(member) })).collect()
+        }
         Value::Array(all) => all.iter().map(plain).collect(),
         Value::Number(number) if !number.is_u64() => (number.as_f64().unwrap_or_default().max(0.).round() as u64).into(),
         other => other.clone(),
@@ -347,7 +394,7 @@ fn known<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(from: D) -> 
 pub(super) mod tests {
     use serde_json::{Value, json};
 
-    use super::{Cards, Fit, Model, Stands, Status};
+    use super::{Cards, Fit, Job, Model, Stands, Status, Tuning};
 
     const GB: u64 = 1 << 30;
 
@@ -402,8 +449,15 @@ pub(super) mod tests {
         assert_eq!(fits(Some(6), 32), [Fit::Gpu, Fit::Gpu, Fit::Split]);
         assert_eq!(fits(Some(23), 8), [Fit::Gpu; 3]);
         assert_eq!(fits(Some(16), 16), [Fit::Gpu, Fit::Gpu, Fit::TooLarge], "the two are not added");
-        let nvidia = status(Some(16), 64, json!({ "runtime": { "installed": true, "backend": "CUDA 12.4" } }));
-        assert_eq!(nvidia.fit(&nvidia.models[2]), Fit::TooLarge, "this one does not share");
+        let with = |backend: &str, card, memory| {
+            let status = status(card, memory, json!({ "runtime": { "installed": true, "backend": backend } }));
+            status.models.iter().map(|model| status.fit(model)).collect::<Vec<_>>()
+        };
+        assert_eq!(with("CUDA 12.4", Some(16), 9), [Fit::Gpu, Fit::Gpu, Fit::Split], "such a card has its own memory, so the two are added");
+        assert_eq!(with("CUDA 12.4", Some(16), 8), [Fit::Gpu, Fit::Gpu, Fit::TooLarge]);
+        assert_eq!(with("CUDA 12.4", None, 64), [Fit::TooLarge; 3], "this runtime does nothing without a card");
+        assert_eq!(with("Metal", Some(16), 64), [Fit::Gpu, Fit::Gpu, Fit::TooLarge], "the card's memory is the computer's");
+        let nvidia = status(Some(16), 8, json!({ "runtime": { "installed": true, "backend": "CUDA 12.4" } }));
         let told: Model = serde_json::from_value(json!({ "id": "x", "fit": "split", "compatible": true, "estimatedVramBytes": 1 })).unwrap();
         assert_eq!(nvidia.fit(&told), Fit::Split);
     }
@@ -450,6 +504,55 @@ pub(super) mod tests {
         assert_eq!(status.stands(middle, &wishes, false), Stands::Comes(&status.installations[0]));
         assert_eq!(status.stands(small, &wishes, false), Stands::Waits);
         assert_eq!(status.runtime_stands(), Some(Stands::Comes(&status.installations[0])));
+    }
+
+    #[test]
+    fn a_measurement_stands_at_its_installed_model() {
+        let stands = |state: &str| {
+            let done = json!({ "jobId": "d", "phase": "model", "modelId": "small", "state": "complete" });
+            let job = json!({ "jobId": "j", "phase": "tune", "modelId": "small", "state": state, "stage": "tuning", "percent": 40 });
+            status(Some(8), 64, json!({ "installations": [done, job] }))
+        };
+        let running = stands("running");
+        assert_eq!(running.tune_stands(&running.models[0]), Some(Stands::Comes(&running.installations[1])));
+        assert_eq!(running.tune_stands(&running.models[1]), None, "of another model");
+        assert_eq!(running.stands(&running.models[0], &[], false), Stands::Offered, "it is no download");
+        let failed = stands("failed");
+        assert_eq!(failed.tune_stands(&failed.models[0]), Some(Stands::Failed(&failed.installations[1])));
+        for over in ["paused", "complete"] {
+            let over = stands(over);
+            assert_eq!(over.tune_stands(&over.models[0]), None, "the core calls one paused that was stopped, and keeps nothing of it");
+        }
+    }
+
+    #[test]
+    fn what_is_thrown_away_is_named_by_its_own_phase() {
+        let discards = |job: Value| serde_json::from_value::<Job>(job).unwrap().discards();
+        let of = |phase: &str| json!({ "phase": phase, "modelId": "small" });
+        assert_eq!(discards(of("tune")), of("tune"), "the files of the runtime stay");
+        assert_eq!(discards(of("model")), of("model"));
+        assert_eq!(discards(json!({ "phase": "runtime", "modelId": null })), json!({ "phase": "runtime" }));
+    }
+
+    #[test]
+    fn a_model_is_measured_where_it_runs() {
+        let status = status(Some(8), 16, json!({}));
+        assert_eq!([0, 1, 2].map(|at| status.can_tune(&status.models[at])), [true, true, false], "the last one is too large");
+        let none = self::status(Some(8), 16, json!({ "runtime": { "installed": false, "backend": "Vulkan" } }));
+        assert!(!none.can_tune(&none.models[0]));
+    }
+
+    #[test]
+    fn a_speed_keeps_its_fraction_and_one_that_does_not_read_leaves_the_model() {
+        let read = |tuning: Value| {
+            let mut small = model("small", 1);
+            small["tuning"] = tuning;
+            status(Some(8), 16, json!({ "models": [small] })).models[0].tuning
+        };
+        let before = json!({ "readPerSecond": 98.2, "writePerSecond": 7.1 });
+        let whole = json!({ "at": "2027-01-01T09:00:00.000Z", "applies": true, "readPerSecond": 174.6, "writePerSecond": 8.46, "before": before });
+        assert_eq!(read(whole), Some(Tuning { applies: true, read_per_second: 174.6, write_per_second: 8.46 }));
+        assert_eq!([read(Value::Null), read(json!("fast")), read(json!({ "applies": true }))], [None; 3]);
     }
 
     #[test]

@@ -155,6 +155,10 @@ enum class Work {
     NoAnswerYet,
     Stalled,
     Reconnecting,
+    LocalSpeed,
+    LocalReady,
+    LocalAnswer,
+    LocalLoad,
 }
 
 /** The name of the folder that a path ends in: a person knows the project by it. */

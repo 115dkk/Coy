@@ -113,6 +113,12 @@ impl Running {
             ("reconnecting", Some("first_response_timeout")) => "No response from the provider yet…",
             ("reconnecting", Some("stalled")) => "Provider stopped sending data…",
             ("reconnecting", Some(_)) => "Reconnecting…",
+            ("local-model", _) => match self.activity.waits_for.as_deref() {
+                Some("measurement") => "Waiting for the speed optimization of a local model…",
+                Some("request") => "Waiting for the local model to finish another answer…",
+                Some("load") => "Loading model…",
+                _ => "Waiting for a local model to be ready…",
+            },
             _ if self.activity.compacts() => "Compacting conversation",
             ("tool-use" | "responding", _) if !self.activity.quiet => "Working",
             _ if self.activity.quiet => "Still thinking",
@@ -1528,25 +1534,33 @@ mod tests {
 
     #[test]
     fn the_status_says_what_the_turn_does_and_for_how_long() {
-        let activity = Activity { mode: "requesting".into(), since: 10_000, paused_since: None, quiet: false, retry: None };
+        let activity = Activity { mode: "requesting".into(), since: 10_000, paused_since: None, quiet: false, retry: None, waits_for: None };
         let running = |activity: Activity| Running { activity, waits_for: None, stopping: false };
         let line = |running: &Running| match running.line(&Strings::new(Locale::En), 75_000) {
             (phrase, Some(time)) => format!("{phrase} | {time}"),
             (phrase, None) => phrase,
         };
-        let with = |change: fn(&mut Activity)| {
+        let with = |change: &dyn Fn(&mut Activity)| {
             let mut changed = activity.clone();
             change(&mut changed);
             line(&running(changed))
         };
         assert_eq!(running(activity.clone()).line(&Strings::new(Locale::En), 10_900), ("Thinking".into(), None), "no time under a second");
-        assert_eq!(with(|_| {}), "Thinking | 1m 05s");
-        assert_eq!(with(|a| a.mode = "tool-use".into()), "Working | 1m 05s");
-        assert_eq!(with(|a| (a.mode, a.quiet) = ("responding".into(), true)), "Still thinking | 1m 05s");
-        assert_eq!(with(|a| a.mode = "compacting".into()), "Compacting conversation | 1m 05s");
-        assert_eq!(with(|a| a.mode = "reconnecting".into()), "Thinking | 1m 05s", "the first retry is no news");
-        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("overloaded".into()))), "Provider overloaded… | 1m 05s");
-        assert_eq!(with(|a| (a.mode, a.retry) = ("reconnecting".into(), Some("other".into()))), "Reconnecting… | 1m 05s");
+        assert_eq!(with(&|_| {}), "Thinking | 1m 05s");
+        assert_eq!(with(&|a| a.mode = "tool-use".into()), "Working | 1m 05s");
+        assert_eq!(with(&|a| (a.mode, a.quiet) = ("responding".into(), true)), "Still thinking | 1m 05s");
+        assert_eq!(with(&|a| a.mode = "compacting".into()), "Compacting conversation | 1m 05s");
+        assert_eq!(with(&|a| a.mode = "reconnecting".into()), "Thinking | 1m 05s", "the first retry is no news");
+        assert_eq!(with(&|a| (a.mode, a.retry) = ("reconnecting".into(), Some("overloaded".into()))), "Provider overloaded… | 1m 05s");
+        assert_eq!(with(&|a| (a.mode, a.retry) = ("reconnecting".into(), Some("other".into()))), "Reconnecting… | 1m 05s");
+        for (what, line) in [
+            ("measurement", "Waiting for the speed optimization of a local model… | 1m 05s"),
+            ("maintenance", "Waiting for a local model to be ready… | 1m 05s"),
+            ("request", "Waiting for the local model to finish another answer… | 1m 05s"),
+            ("load", "Loading model… | 1m 05s"),
+        ] {
+            assert_eq!(with(&|a| (a.mode, a.waits_for) = ("local-model".into(), Some(what.into()))), line);
+        }
         // A wait on the person stops the time, and a stop is said before anything else.
         let waiting = Running { activity: Activity { paused_since: Some(22_000), ..activity }, waits_for: Some(Wait::Approval), stopping: false };
         assert_eq!(line(&waiting), "Waiting for approval | 12s");

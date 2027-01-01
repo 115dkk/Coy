@@ -154,6 +154,7 @@
   "folder_bad_name": "この名前はフォルダーに使えません",
   "folder_choice": "作業フォルダー",
   "folder_choose": "このフォルダーを選択",
+  "folder_computer": "PC",
   "folder_denied": "このフォルダーを開く権限がありません",
   "folder_empty": "サブフォルダーなし",
   "folder_failed": "フォルダーを読み込めませんでした",

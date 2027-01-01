@@ -1368,6 +1368,11 @@ impl Run {
     fn deliver_raised(&self, stage: &'static str, payload: Option<serde_json::Value>) {
         match (stage, payload) {
             ("preparing", _) => self.env.observer.local_wait(Some("preparing")),
+            ("local-model", Some(payload)) => {
+                if let Some(waits_for) = payload.get("waitsFor").and_then(serde_json::Value::as_str) {
+                    self.emit(RunEvent::Stage(Stage::LocalModel { waits_for: waits_for.to_owned() }));
+                }
+            }
             ("requesting", _) => self.emit(RunEvent::Stage(Stage::Requesting)),
             ("transport", _) => self.emit(RunEvent::Transport),
             ("boundary", Some(payload)) => {

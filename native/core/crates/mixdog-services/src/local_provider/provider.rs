@@ -16,13 +16,14 @@ use super::assets::{
 use super::catalog::{Catalog, RuntimeInstallState, exact_file, file_has_data, is_newer_runtime_version};
 use super::change::ChangeSignal;
 use super::context::{local_context_settings, save_local_context, validate_local_context};
-use super::fit::Start;
+use super::fit::{self, Start};
 use super::hardware::{HardwareProbe, host_of_platform_key, select_gpu};
 use super::hugging_face::{HfHttp, HuggingFaceCatalog};
 use super::installations::{BeginCommit, IN_PROGRESS_PERCENT_CAP, InstallFailure, Installations, Progress, runtime_progress, wait};
 use super::model_state::ModelState;
-use super::request_queue::{DEFAULT_LOCAL_IDLE_TTL_SECONDS, IdleSwitchGuard, QueueError, RequestQueue, Unload};
+use super::request_queue::{DEFAULT_LOCAL_IDLE_TTL_SECONDS, IdleSwitchGuard, Kind, QueueError, RequestQueue, Unload};
 use super::server_process::{Health, Launch, Launcher, Ready, ServerProcess, StartSpec, Timing, fetch_props};
+use super::tuning::{Record, Trial};
 use crate::media::store::now_ms;
 use crate::tidy::process::Processes;
 
@@ -85,7 +86,7 @@ pub(super) fn llama_server_args(port: u16, api_key: &str, model: &str, alias: &s
         ("--ctx-size", &context_window.to_string()),
         ("--parallel", "1"),
         ("--split-mode", "none"),
-        start.map_or(("--main-gpu", "0"), |start| ("--device", &start.device)),
+        start.and_then(|s| s.device.as_deref()).map_or(("--main-gpu", "0"), |device| ("--device", device)),
         if start.is_some() { ("--fit", "on") } else { ("--n-gpu-layers", "99") },
         ("--flash-attn", "on"),
         ("--cache-type-k", start.map_or("q8_0", |start| start.cache)),
@@ -352,7 +353,7 @@ pub(crate) mod tests {
     use super::super::hugging_face::RangeResponse;
     use super::*;
 
-    struct NoNet;
+    pub(crate) struct NoNet;
     #[async_trait]
     impl Fetcher for NoNet {
         async fn get(&self, _: &str, _: i64) -> Result<Fetched, String> {
@@ -687,7 +688,7 @@ impl LocalProvider {
     }
 
     /// `runtime/state.json` with its slots checked against the disk, read on the durability lane.
-    async fn read_runtime_state(&self) -> Result<RuntimeInstallState, AssetError> {
+    pub(super) async fn read_runtime_state(&self) -> Result<RuntimeInstallState, AssetError> {
         let (catalog, key) = (self.catalog.clone(), self.platform_key.clone());
         probe(self.durability, move || catalog.read_runtime_state_blocking(&key)).await
     }
@@ -735,7 +736,7 @@ impl LocalProvider {
     }
 
     /// The model's context settings, read on the durability lane.
-    async fn context_settings(&self, entry: &Value) -> Result<Value, ProviderError> {
+    pub(super) async fn context_settings(&self, entry: &Value) -> Result<Value, ProviderError> {
         let (entry, data_dir) = (entry.clone(), self.catalog.data_dir.clone());
         probe(self.durability, move || local_context_settings(&Catalog::context_limits(&entry), &data_dir))
             .await?
@@ -760,6 +761,16 @@ impl LocalProvider {
 
     /// Starts (or reuses) llama-server for the model at its configured context window.
     pub async fn ensure_server(self: &Arc<Self>, model_id: &str, cancel: Option<CancellationToken>) -> Result<Value, ProviderError> {
+        self.launch_model(model_id, cancel, None, &|| {}).await
+    }
+
+    pub(super) async fn launch_model(
+        self: &Arc<Self>,
+        model_id: &str,
+        cancel: Option<CancellationToken>,
+        trial: Option<Trial>,
+        loading: &(dyn Fn() + Send + Sync),
+    ) -> Result<Value, ProviderError> {
         self.ensure_startup_recovered().await;
         if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
             return failed("aborted");
@@ -812,22 +823,34 @@ impl LocalProvider {
                         ));
                     }
                     this.clear_runtime_refused();
-                    let hardware = tokio::select! {
-                        _ = cancel.cancelled() => return Err("aborted".into()),
-                        result = this.catalog.hardware.detect(true) => result,
+                    let memory = fit::estimate(&entry_for_gpu, context_window);
+                    let (hardware, gpu, settings) = match trial {
+                        Some(trial) => {
+                            if !trial.target.matches(Some(&active_slot.version), trial.card.as_ref(), context_window) {
+                                return Err("[local-provider] settings changed during tuning".into());
+                            }
+                            (trial.hardware, trial.card, trial.settings)
+                        }
+                        None => {
+                            let hardware = tokio::select! {
+                                _ = cancel.cancelled() => return Err("aborted".into()),
+                                result = this.catalog.hardware.detect(true) => result,
+                            };
+                            let gpu = select_gpu(&hardware, memory.bytes).map_err(|e| e.to_string())?;
+                            let data = this.catalog.data_dir.clone();
+                            let model = entry_for_gpu["id"].as_str().unwrap_or_default().to_owned();
+                            let settings = probe(this.durability, move || Record::read(&data, &model))
+                                .await
+                                .ok()
+                                .flatten()
+                                .filter(|record| record.applies(Some(&active_slot.version), gpu.as_ref(), context_window))
+                                .map(|record| record.settings)
+                                .unwrap_or_default();
+                            (hardware, gpu, settings)
+                        }
                     };
-                    if cancel.is_cancelled() {
-                        return Err("aborted".to_owned());
-                    }
-                    let gpu = select_gpu(
-                        &hardware,
-                        entry_for_gpu["estimatedVramBytes"].as_i64().unwrap_or(0),
-                        entry_for_gpu["minimumVramBytes"].as_i64().unwrap_or(0),
-                    )
-                    .map_err(|e| e.to_string())?;
-                    if hardware.vulkan {
-                        let _ = chosen.set(hardware.start(&entry_for_gpu, gpu.as_ref()));
-                    }
+                    let start = hardware.automatic_start(memory, gpu.as_ref(), &active_slot.version);
+                    let _ = chosen.set((start, settings));
                     let env = match &gpu {
                         Some(g) if g.vendor == "NVIDIA" => vec![("CUDA_VISIBLE_DEVICES".to_owned(), g.uuid.clone())],
                         _ => vec![],
@@ -848,10 +871,17 @@ impl LocalProvider {
             },
             args: {
                 let model = weights.to_string_lossy().into_owned();
-                Box::new(move |port, key| llama_server_args(port, key, &model, &id, context_window, device.get()))
+                Box::new(move |port, key| {
+                    let (start, settings) = device.get().expect("prepared launch");
+                    let mut args = llama_server_args(port, key, &model, &id, context_window, start.as_ref());
+                    for setting in settings {
+                        setting.append(&mut args);
+                    }
+                    args
+                })
             },
         };
-        self.server.ensure(spec, cancel).await.map_err(ProviderError::Failed)
+        self.server.ensure_with(spec, cancel, loading).await.map_err(ProviderError::Failed)
     }
 
     /// Saves the model's context window and reloads it when it is the loaded one; a failed
@@ -863,7 +893,7 @@ impl LocalProvider {
         let this = self.clone();
         let id = model_id.to_owned();
         self.queue
-            .run(None, move |cancel| async move {
+            .run_kind(Kind::Maintenance, None, None, move |cancel| async move {
                 let entry = this.catalog.model_entry(&id).ok_or_else(|| ProviderError::Failed("Unknown local model.".into()))?;
                 let previous = this.context_settings(&entry).await.ok().and_then(|s| s["configuredContextWindow"].as_i64());
                 let status = this.server.status();
@@ -1576,23 +1606,36 @@ impl LocalProvider {
         }))
     }
 
-    /// Starts a nonblocking `verify` or `repair` job; the job status owns completion and errors.
-    pub fn start_maintenance(self: &Arc<Self>, model_id: &str, operation: &str) -> Result<Value, ProviderError> {
-        if operation != "verify" && operation != "repair" {
-            return Err(ProviderError::Invalid("operation must be verify or repair.".into()));
+    /// Starts a nonblocking maintenance job; the job status owns completion and errors.
+    pub async fn start_maintenance(self: &Arc<Self>, model_id: &str, operation: &str) -> Result<Value, ProviderError> {
+        if !matches!(operation, "verify" | "repair" | "tune") {
+            return Err(ProviderError::Invalid("operation must be verify, repair or tune.".into()));
         }
         let entry = self.entry_of(model_id)?;
+        if operation == "tune" {
+            let path = self.catalog.model_path(&entry);
+            let size = entry["size"].as_i64().unwrap_or(0);
+            if !probe(self.durability, move || exact_file(&path, size)).await? {
+                return failed("[local-provider] only installed models can be tuned");
+            }
+        }
         if operation == "repair" {
             self.guard(&entry, None, false, 0)?;
         } else if self.installs.status().iter().any(|j| j["modelId"] == model_id && matches!(j["state"].as_str(), Some("running" | "cancelling"))) {
             return failed("[local-provider] wait for the current model job");
         }
         let (this, op) = (self.clone(), operation.to_owned());
-        let (status, _done) = self.installs.track(operation, Some(model_id), move |publish: Progress, cancel| {
+        let (status, _done) = self.installs.track_with_commit(operation, Some(model_id), move |publish: Progress, cancel, commit| {
             let queue = this.queue.clone();
             async move {
+                let kind = if op == "tune" { Kind::Measurement } else { Kind::Maintenance };
                 queue
-                    .run(Some(cancel), move |cancel| async move { this.maintenance_body(&entry, &op, publish, cancel).await.map_err(InstallFailure::from) })
+                    .run_kind(kind, Some(cancel), None, move |cancel| async move {
+                        if op == "tune" {
+                            return this.tune(&entry, publish, cancel, commit).await.map_err(InstallFailure::from);
+                        }
+                        this.maintenance_body(&entry, &op, publish, cancel).await.map_err(InstallFailure::from)
+                    })
                     .await
                     .map_err(|e| e.to_string())?
             }
@@ -1647,7 +1690,7 @@ impl LocalProvider {
         self.guard(&entry, None, true, 0)?;
         let (this, token) = (self.clone(), confirmation_token.to_owned());
         self.queue
-            .run(None, move |_| async move {
+            .run_kind(Kind::Maintenance, None, None, move |_| async move {
                 if !this.confirmations.lock().unwrap().get(&token).is_some_and(|r| r.expires > Instant::now()) {
                     return failed("[local-provider] deletion confirmation expired or was already consumed");
                 }
@@ -1669,6 +1712,12 @@ impl LocalProvider {
                     this.signal.notify();
                 }
                 let id = entry["id"].as_str().unwrap_or("");
+                let record = super::tuning::path(&this.catalog.data_dir, id);
+                if let Err(e) = probe(this.durability, move || remove_blocking(record)).await?
+                    && e.kind() != std::io::ErrorKind::NotFound
+                {
+                    return failed(e.to_string());
+                }
                 this.hf.registry().forget(id).await.map_err(|e| ProviderError::Failed(e.to_string()))?;
                 this.installs.forget_model(id).map_err(|e| ProviderError::Failed(e.to_string()))?;
                 this.catalog.state.forget(id);

@@ -1345,6 +1345,7 @@
     <string name="folder_bad_name">Это имя нельзя использовать для папки</string>
     <string name="folder_choice">Рабочая папка</string>
     <string name="folder_choose">Выбрать эту папку</string>
+    <string name="folder_computer">Этот компьютер</string>
     <string name="folder_denied">У Coy нет прав на открытие этой папки</string>
     <string name="folder_empty">Вложенных папок нет</string>
     <string name="folder_failed">Не удалось загрузить папку</string>
@@ -1949,6 +1950,10 @@
     <string name="when_turn_ends">При остановке агента</string>
     <string name="when_turn_fails">Когда ход завершается с ошибкой</string>
     <string name="why">Причина</string>
+    <string name="work_local_answer">Ожидание, пока локальная модель закончит другой ответ…</string>
+    <string name="work_local_load">Загрузка модели…</string>
+    <string name="work_local_ready">Ожидание готовности локальной модели…</string>
+    <string name="work_local_speed">Ожидание оптимизации локальной модели…</string>
     <string name="work_no_answer">Ответа от провайдера пока нет…</string>
     <string name="work_overloaded">Провайдер перегружен…</string>
     <string name="work_rate_limited">Ожидание лимита запросов провайдера…</string>

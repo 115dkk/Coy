@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">폴더 이름으로 쓸 수 없습니다</string>
     <string name="folder_choice">작업할 폴더</string>
     <string name="folder_choose">이 폴더 선택</string>
+    <string name="folder_computer">컴퓨터</string>
     <string name="folder_denied">이 폴더를 열 권한이 없습니다</string>
     <string name="folder_empty">하위 폴더 없음</string>
     <string name="folder_failed">폴더를 불러오지 못했습니다</string>
@@ -1796,6 +1797,10 @@
     <string name="when_turn_ends">에이전트가 멈출 때</string>
     <string name="when_turn_fails">응답이 오류로 끝날 때</string>
     <string name="why">이유</string>
+    <string name="work_local_answer">로컬 모델의 다른 답변이 끝나기를 기다리는 중…</string>
+    <string name="work_local_load">모델 불러오는 중…</string>
+    <string name="work_local_ready">로컬 모델 준비를 기다리는 중…</string>
+    <string name="work_local_speed">로컬 모델의 속도 최적화가 끝나기를 기다리는 중…</string>
     <string name="work_no_answer">프로바이더 응답 대기 중…</string>
     <string name="work_overloaded">프로바이더 혼잡으로 대기 중…</string>
     <string name="work_rate_limited">요청 한도 초과로 대기 중…</string>

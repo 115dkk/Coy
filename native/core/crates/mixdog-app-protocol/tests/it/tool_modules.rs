@@ -83,3 +83,16 @@ fn a_models_latest_request_is_running_complete_or_failed() {
     assert!(matches!(inference[1], LocalInference::Complete(_)));
     assert!(matches!(&inference[2], LocalInference::Failed(end) if end.error.as_deref() == Some("boom")));
 }
+
+#[test]
+fn a_tuning_job_and_the_previous_measurement_round_trip_together() {
+    let jobs = json!([{
+        "jobId":"j", "phase":"tune", "modelId":"m", "state":"cancelling", "stage":"tuning",
+        "candidate":"ngram-mod", "percent":50, "done":1, "total":2
+    }]);
+    let row = model(json!({"tuning": {
+        "at":"2027-01-01T00:00:00Z", "applies":false, "readPerSecond":250.0, "writePerSecond":20.5,
+        "before":{"readPerSecond":200.0, "writePerSecond":18.5}
+    }}));
+    round_trip(&settings(provider(jobs, json!([row]))));
+}

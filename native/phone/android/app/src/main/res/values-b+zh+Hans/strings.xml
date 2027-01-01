@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">此名称不能用于文件夹</string>
     <string name="folder_choice">工作文件夹</string>
     <string name="folder_choose">选择此文件夹</string>
+    <string name="folder_computer">此电脑</string>
     <string name="folder_denied">Coy 没有权限打开此文件夹</string>
     <string name="folder_empty">没有子文件夹</string>
     <string name="folder_failed">无法加载文件夹</string>
@@ -1796,6 +1797,10 @@
     <string name="when_turn_ends">代理停止时</string>
     <string name="when_turn_fails">一轮对话因错误而结束时</string>
     <string name="why">原因</string>
+    <string name="work_local_answer">等待本地模型完成另一个回答…</string>
+    <string name="work_local_load">正在加载模型…</string>
+    <string name="work_local_ready">等待本地模型准备就绪…</string>
+    <string name="work_local_speed">等待本地模型的速度优化完成…</string>
     <string name="work_no_answer">提供商尚未响应…</string>
     <string name="work_overloaded">提供商过载…</string>
     <string name="work_rate_limited">正在等待提供商的请求限额…</string>

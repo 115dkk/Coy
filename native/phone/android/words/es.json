@@ -160,6 +160,7 @@
   "folder_bad_name": "No se puede usar este nombre para una carpeta",
   "folder_choice": "Carpeta de trabajo",
   "folder_choose": "Elegir esta carpeta",
+  "folder_computer": "Este equipo",
   "folder_denied": "Coy no tiene permiso para abrir esta carpeta",
   "folder_empty": "Sin subcarpetas",
   "folder_failed": "No se pudo cargar la carpeta",

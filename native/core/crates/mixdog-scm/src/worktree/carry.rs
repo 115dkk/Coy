@@ -532,8 +532,8 @@ impl Worktrees {
                 Ok::<_, ScmFailure>(self.gtext(cwd, &refs, &options, cancel).await?.trim().to_owned())
             }
         };
-        let index_commit = commit(snap.index.clone(), vec![snap.head.clone()], format!("mixdog: staged changes {purpose}")).await?;
-        commit(snap.tree.clone(), vec![snap.head.clone(), index_commit], format!("mixdog: uncommitted changes (untracked included) {purpose}")).await
+        let index_commit = commit(snap.index.clone(), vec![snap.head.clone()], format!("coy: staged changes {purpose}")).await?;
+        commit(snap.tree.clone(), vec![snap.head.clone(), index_commit], format!("coy: uncommitted changes (untracked included) {purpose}")).await
     }
 
     /// What the commit at `reference` holds, as [`Self::state_commit`] made it.
@@ -552,8 +552,7 @@ impl Worktrees {
         let state_commit = self.state_commit(cwd, snap, &format!("carried into worktree {label}"), cancel).await?;
         let millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         let reference = format!("{RECOVERY_REF_PREFIX}{label}-{millis}");
-        self.gtext(cwd, &["update-ref", "-m", &format!("mixdog: carry into worktree {label}"), &reference, &state_commit], &RunOptions::default(), cancel)
-            .await?;
+        self.gtext(cwd, &["update-ref", "-m", &format!("coy: carry into worktree {label}"), &reference, &state_commit], &RunOptions::default(), cancel).await?;
         Ok(reference)
     }
 
@@ -690,7 +689,7 @@ impl Worktrees {
         if reference.starts_with(RECOVERY_REF_PREFIX) && !reference.contains("..") {
             Ok(())
         } else {
-            Err(ScmFailure::invalid("recoveryRef", "a mixdog carry ref"))
+            Err(ScmFailure::invalid("recoveryRef", "a coy carry ref"))
         }
     }
 

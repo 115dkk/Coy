@@ -11241,13 +11241,17 @@
     "LocalInstallPhase": {
       "enum": [
         "runtime",
-        "model"
+        "model",
+        "verify",
+        "repair",
+        "tune"
       ],
       "type": "string"
     },
     "LocalInstallState": {
       "enum": [
         "running",
+        "cancelling",
         "failed",
         "paused",
         "complete"
@@ -11257,6 +11261,20 @@
     "LocalInstallation": {
       "description": "A live installation job, or a paused partial download found on disk (no `jobId`).",
       "properties": {
+        "candidate": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "error": {
           "type": [
             "string",
@@ -11324,11 +11342,19 @@
           ]
         },
         "stage": {
-          "description": "`preparing`, `verifying`, `paused`, `complete`, or a download stage.",
+          "description": "`preparing`, `verifying`, `tuning`, `paused`, `complete`, or a download stage.",
           "type": "string"
         },
         "state": {
           "$ref": "#/definitions/LocalInstallState"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "totalBytes": {
           "format": "uint64",
@@ -11528,6 +11554,16 @@
         },
         "supportsReasoningSettings": {
           "type": "boolean"
+        },
+        "tuning": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LocalTuning"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "verification": {
           "anyOf": [
@@ -12313,6 +12349,52 @@
         "expected",
         "log",
         "modelId"
+      ],
+      "type": "object"
+    },
+    "LocalSpeeds": {
+      "properties": {
+        "readPerSecond": {
+          "format": "double",
+          "type": "number"
+        },
+        "writePerSecond": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "readPerSecond",
+        "writePerSecond"
+      ],
+      "type": "object"
+    },
+    "LocalTuning": {
+      "properties": {
+        "applies": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/definitions/LocalSpeeds"
+        },
+        "readPerSecond": {
+          "format": "double",
+          "type": "number"
+        },
+        "writePerSecond": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "applies",
+        "at",
+        "before",
+        "readPerSecond",
+        "writePerSecond"
       ],
       "type": "object"
     },

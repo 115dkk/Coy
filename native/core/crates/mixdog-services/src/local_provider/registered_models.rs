@@ -76,14 +76,13 @@ pub fn validate_model(entry: &Value) -> Result<(), RegistryError> {
     let id = text("id");
     let id_ok = id.strip_prefix("hf-").is_some_and(|h| hex(h, 24));
     let remote = text("remoteFilename");
-    let (size, window, vram, minimum) = (int("size"), int("contextWindow"), int("estimatedVramBytes"), int("minimumVramBytes"));
+    let (size, window, vram) = (int("size"), int("contextWindow"), int("estimatedVramBytes"));
     let ok = id_ok
         && text("filename") == format!("{id}.gguf")
         && hex(text("sha256"), 64)
         && size.is_some_and(|s| s > 0)
         && window.is_some_and(|w| (512..=32768).contains(&w))
         && vram.is_some_and(|v| v >= size.unwrap_or(i64::MAX))
-        && minimum == vram
         && hex(text("revision"), 40)
         && is_repository_id(text("repository"))
         && !remote.is_empty()

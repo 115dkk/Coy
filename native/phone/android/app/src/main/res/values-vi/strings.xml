@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">Không thể dùng tên này cho thư mục</string>
     <string name="folder_choice">Thư mục làm việc</string>
     <string name="folder_choose">Chọn thư mục này</string>
+    <string name="folder_computer">PC này</string>
     <string name="folder_denied">Coy không có quyền mở thư mục này</string>
     <string name="folder_empty">Không có thư mục con</string>
     <string name="folder_failed">Không thể tải thư mục</string>
@@ -1796,6 +1797,10 @@
     <string name="when_turn_ends">Khi agent dừng</string>
     <string name="when_turn_fails">Khi một lượt kết thúc do lỗi</string>
     <string name="why">Lý do</string>
+    <string name="work_local_answer">Đang chờ mô hình cục bộ hoàn tất câu trả lời khác…</string>
+    <string name="work_local_load">Đang tải mô hình…</string>
+    <string name="work_local_ready">Đang chờ mô hình cục bộ sẵn sàng…</string>
+    <string name="work_local_speed">Đang chờ tối ưu hóa tốc độ của mô hình cục bộ…</string>
     <string name="work_no_answer">Chưa có phản hồi từ nhà cung cấp…</string>
     <string name="work_overloaded">Nhà cung cấp quá tải…</string>
     <string name="work_rate_limited">Đang chờ giới hạn yêu cầu của nhà cung cấp…</string>

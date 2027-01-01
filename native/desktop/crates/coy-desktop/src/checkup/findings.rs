@@ -53,6 +53,11 @@ pub struct Said {
 }
 
 impl Said {
+    /// Why the core could not repair it. `None`: it could.
+    pub fn refused(answer: &Value) -> Option<Said> {
+        (answer["ok"] != true).then(|| Said::read(answer).unwrap_or_else(|| Said::plain("Could not check the result")))
+    }
+
     fn plain(key: &str) -> Said {
         Said { key: key.to_owned(), args: Vec::new() }
     }
@@ -69,7 +74,7 @@ impl Said {
     }
 
     /// In the language of the app. What the core joins with a dot are facts of their own.
-    fn facts(&self, strings: &Strings) -> Vec<String> {
+    pub fn facts(&self, strings: &Strings) -> Vec<String> {
         let args: Vec<_> = self.args.iter().map(|(name, value)| (name.as_str(), Arg::Str(value))).collect();
         // Taken apart before it is filled: a value may have the dot in it.
         strings.t(&self.key).split(WIRE).map(|part| strings.t_with(part, &args)).collect()
@@ -84,6 +89,16 @@ pub enum Way {
     Proxy,
 }
 
+/// What the core can do about a problem by itself (`diagnostics/repairDoctor`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Repair {
+    pub issue: String,
+    /// The button says what is done.
+    pub words: &'static str,
+    /// It is being done already.
+    pub going: bool,
+}
+
 /// One part of Coy, and how it stands with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -94,6 +109,7 @@ pub struct Finding {
     pub says: Vec<Said>,
     pub advice: Option<Said>,
     pub way: Option<Way>,
+    pub repair: Option<Repair>,
 }
 
 /// The parts by the core's ids: the name, and the page. The core's own version is not among them, for the same page says whether there is a
@@ -118,6 +134,19 @@ const PARTS: [(&str, &str, Option<Category>); 17] = [
     ("config", "Config file", None),
 ];
 const VERSION: &str = "mixdog";
+
+/// The core's issues that it can repair: the part, and the words of the button. Its phone access by a relay is not there in Coy (ADR 0003).
+const REPAIRS: [(&str, &str, &str); 6] = [
+    ("mcp", "mcp", "Reconnect"),
+    ("memory", "memory", "Organize now"),
+    ("automations", "automation", "Start"),
+    ("voice", "voice", "Install"),
+    ("git", "git", "Install"),
+    ("config", "config", "Restore from backup"),
+];
+/// An issue of no part: the disk with Coy's folder is nearly full.
+const STORAGE: &str = "storage";
+const STORAGE_PAGE: &str = "Settings: Storage";
 
 const NOT_CONNECTED: &str = "{{route}} is not connected.";
 const NOT_USABLE: &str = "{{route}} cannot be used now.";
@@ -193,8 +222,28 @@ const COUNTED: [&str; 10] = [
 pub fn read(report: &Value, called: &dyn Fn(&str) -> Option<String>) -> Vec<Finding> {
     let rows = report["checks"].as_array().into_iter().flatten();
     let mut findings: Vec<_> = rows.filter(|row| row["id"] != VERSION).filter_map(|row| finding(row, called)).collect();
+    for issue in report["issues"].as_array().into_iter().flatten() {
+        add_issue(&mut findings, issue);
+    }
     findings.sort_by_key(|finding| finding.level);
     findings
+}
+
+fn add_issue(findings: &mut Vec<Finding>, issue: &Value) {
+    let (Some(id), Some(said)) = (issue["id"].as_str(), Said::read(issue)) else { return };
+    if id == STORAGE {
+        let way = Some(Way::Page(Category::Storage));
+        findings.push(Finding { id: id.to_owned(), level: Level::Warns, label: STORAGE_PAGE.to_owned(), says: vec![said], advice: None, way, repair: None });
+        return;
+    }
+    // One that the core cannot repair is told by the row of its part, with the page for it.
+    let Some((_, part, words)) = REPAIRS.iter().find(|(known, ..)| *known == id && issue["fix"] == "repair") else { return };
+    let Some(finding) = findings.iter_mut().find(|finding| finding.id == *part) else { return };
+    if !finding.level.is_problem() {
+        (finding.level, finding.says) = (Level::Warns, vec![said]);
+    }
+    finding.advice = None;
+    finding.repair = Some(Repair { issue: id.to_owned(), words, going: issue["pending"] == true });
 }
 
 fn finding(row: &Value, called: &dyn Fn(&str) -> Option<String>) -> Option<Finding> {
@@ -233,21 +282,21 @@ fn finding(row: &Value, called: &dyn Fn(&str) -> Option<String>) -> Option<Findi
         None => (level.is_problem() && !answers).then(|| Said::plain(RESTART)),
     };
     let way = part.and_then(|(.., page)| *page).filter(|_| level.is_problem()).map(Way::Page);
-    Some(Finding { id: id.to_owned(), level, label: label.to_owned(), says, advice, way })
+    Some(Finding { id: id.to_owned(), level, label: label.to_owned(), says, advice, way, repair: None })
 }
 
 /// The way to the provider as one of the parts: most of what does not work does not work because of it.
 pub fn of_network(outcome: Option<&Outcome>, choice: &str) -> Finding {
     let (id, label) = ("network".to_owned(), NETWORK.to_owned());
     let Some(outcome) = outcome else {
-        return Finding { id, level: Level::Unknown, label, says: vec![Said::plain("status unavailable")], advice: None, way: None };
+        return Finding { id, level: Level::Unknown, label, says: vec![Said::plain("status unavailable")], advice: None, way: None, repair: None };
     };
     let values = [("host", &outcome.host), ("proxy", &outcome.proxy), ("variable", &outcome.variable), ("code", &outcome.code)];
     let args: Vec<_> = values.into_iter().map(|(name, value)| (name.to_owned(), value.clone())).chain([("choice".to_owned(), choice.to_owned())]).collect();
     let said = |key: &str| Said { key: key.to_owned(), args: args.clone() };
     let level = if outcome.good { Level::Fine } else { Level::Fails };
     let way = (!outcome.good).then_some(Way::Proxy);
-    Finding { id, level, label, says: vec![said(outcome.says)], advice: outcome.advice.map(said), way }
+    Finding { id, level, label, says: vec![said(outcome.says)], advice: outcome.advice.map(said), way, repair: None }
 }
 
 impl Finding {
@@ -388,6 +437,54 @@ mod tests {
     }
 
     #[test]
+    fn what_the_core_can_repair_has_a_button_that_says_what_is_done() {
+        let en = Strings::new(Locale::En);
+        let issue = |id: &str, text: &str, fix: &str| json!({ "id": id, "text": text, "fix": fix });
+        let git = row(
+            "git",
+            "warn",
+            json!([["installed · enabled · no git executable found"]]),
+            json!({ "hint": "install Git", "hintPhrase": { "text": "install Git" } }),
+        );
+        let rows =
+            [git, row("memory", "ok", json!([["installed · enabled · recap enabled"]]), Value::Null), row("data", "ok", json!([["writable"]]), Value::Null)];
+        let of = |issues: Value| super::read(&json!({ "checks": rows, "issues": issues }), &|_| None);
+        let found = of(json!([
+            issue("git", "Git is not installed on this computer", "repair"),
+            { "id": "memory", "text": "Memory organizing keeps failing", "fix": "repair", "pending": true },
+            issue("storage", "Storage space is running low", "storage"),
+            issue("phone", "Phone access is not connected", "repair"),
+            issue("dataFolder", "x", "storage"),
+        ]));
+        let ids: Vec<_> = found.iter().map(|it| (it.id.as_str(), it.level)).collect();
+        assert_eq!(ids, [("git", Level::Warns), ("memory", Level::Warns), ("storage", Level::Warns), ("data", Level::Fine)]);
+        assert_eq!(found[0].facts(&en), ["Git was not found on this computer."], "the row of the part says it already");
+        assert_eq!((found[0].to_do(&en), found[0].repair.as_ref().map(|it| (it.words, it.going))), (None, Some(("Install", false))));
+        assert_eq!(found[1].facts(&en), ["Memory organizing keeps failing"], "a part that is fine otherwise");
+        assert_eq!(found[1].repair.as_ref().map(|it| (it.issue.as_str(), it.going)), Some(("memory", true)));
+        assert_eq!((&found[2].way, &found[2].repair), (&Some(Way::Page(Category::Storage)), &None));
+        let kept = of(json!([issue("git", "x", "storage")]));
+        assert_eq!((kept[0].repair.clone(), kept[0].to_do(&en).as_deref()), (None, Some("Install Git, then check again.")));
+        assert_eq!(Said::refused(&json!({ "ok": true, "pending": true })), None);
+        let why = Said::refused(&json!({ "ok": false, "text": "Could not connect to {{names}}", "args": { "names": "files" } })).unwrap();
+        assert_eq!(why.facts(&en), ["Could not connect to files"]);
+        assert!(Said::refused(&Value::Null).is_some());
+    }
+
+    #[test]
+    fn the_core_still_has_the_issues_that_have_a_button_here() {
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../core/crates/mixdog-core-domains/src/domains/diagnostics/issues.rs");
+        let Ok(source) = std::fs::read_to_string(source) else { return };
+        let gone: Vec<_> = REPAIRS.iter().map(|(id, ..)| *id).chain([STORAGE]).filter(|id| !source.contains(&format!("Issue::new(\"{id}\""))).collect();
+        assert!(gone.is_empty(), "{gone:?}");
+        let calls = ["phrase(\"", "phrase_with(\""];
+        let words = calls.iter().flat_map(|call| source.split(call).skip(1)).filter_map(|rest| rest.split('"').next());
+        let sign_ins_and_models = ["needs", "sign", "model", "provider", "Phone", "relay", "Nothing to repair"];
+        let shown = words.filter(|words| !sign_ins_and_models.iter().any(|it| words.contains(it)));
+        assert_eq!(untranslated(shown), [] as [String; 0]);
+    }
+
+    #[test]
     fn the_way_to_the_provider_is_one_of_them() {
         let route = json!({ "proxy": null });
         let of = |answer: Value| of_network(Some(&outcome(&answer)), "x");
@@ -435,6 +532,7 @@ mod tests {
         let labels = PARTS.iter().map(|(_, label, _)| *label).filter(|label| !named.contains(label)).chain([NETWORK, PROBLEMS]);
         let sentences = PLAIN.iter().map(|(_, own)| *own).chain(ADVICE.iter().filter_map(|(_, own)| *own));
         let words = labels.chain(COUNTS.iter().map(|(_, words)| *words)).chain(sentences).chain(NO_ANSWER);
+        let words = words.chain(REPAIRS.iter().map(|(.., words)| *words)).chain([STORAGE_PAGE]);
         assert_eq!(untranslated(words), [] as [String; 0]);
     }
 }

@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use mixdog_ai::providers::local::Endpoint;
 use mixdog_ai::providers::local::Inference;
 use mixdog_ai::providers::local::LocalRuntime;
+use mixdog_ai::providers::local::LocalWait;
 use mixdog_ai::providers::local::listing::InstalledModels;
 use mixdog_core_api::domain::provider::{DeliveryState, ErrorKind, ProviderError};
 use serde_json::Value;
@@ -13,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::catalog::Catalog;
 use super::provider::LocalProvider;
+use super::request_queue::{Kind, QueueError};
 
 /// `InstalledModels` over [`Catalog::installed_models`]; compose passes it to `LocalListing::new`.
 pub struct CatalogInstalledModels(pub Arc<Catalog>);
@@ -77,21 +79,34 @@ impl Inference for Slot {
 impl LocalRuntime for ManagedRuntime {
     /// `runLocalProviderRequest` + `beginLocalInference`: the request waits its turn in the provider's serial queue, which also
     /// holds idle unload and context changes, and keeps the slot until the returned [`Slot`] is dropped.
-    async fn begin(&self, model: &str) -> Result<Box<dyn Inference>, ProviderError> {
+    async fn begin(&self, model: &str, waits: &(dyn Fn(LocalWait) + Send + Sync)) -> Result<Box<dyn Inference>, ProviderError> {
         let queued_at = tokio::time::Instant::now();
         let cancel = CancellationToken::new();
         // A caller that stops waiting leaves the queue.
         let leaving = cancel.clone().drop_guard();
+        enum Turn {
+            Waiting(LocalWait),
+            Started(CancellationToken),
+            Refused(QueueError),
+        }
         let (turn, mut turns) = tokio::sync::mpsc::unbounded_channel();
         let (release, released) = tokio::sync::oneshot::channel::<()>();
         let queue = self.0.queue.clone();
         let refused = turn.clone();
+        let waiting = turn.clone();
+        let report = move |kind| {
+            let _ = waiting.send(Turn::Waiting(match kind {
+                Kind::Request => LocalWait::Request,
+                Kind::Measurement => LocalWait::Measurement,
+                Kind::Maintenance => LocalWait::Maintenance,
+            }));
+        };
         let cleanup = Arc::new(tokio::sync::Semaphore::new(1));
         let worker_cleanup = cleanup.clone();
         tokio::spawn(async move {
             let started = queue
-                .run(Some(cancel), move |cancel| async move {
-                    if turn.send(Ok(cancel.clone())).is_ok() {
+                .run_kind(Kind::Request, Some(cancel), Some(&report), move |cancel| async move {
+                    if turn.send(Turn::Started(cancel.clone())).is_ok() {
                         tokio::select! {
                             _ = cancel.cancelled() => {},
                             _ = released => {},
@@ -103,13 +118,16 @@ impl LocalRuntime for ManagedRuntime {
                 })
                 .await;
             if let Err(error) = started {
-                let _ = refused.send(Err(error));
+                let _ = refused.send(Turn::Refused(error));
             }
         });
-        let cancel = match turns.recv().await {
-            Some(Ok(cancel)) => cancel,
-            Some(Err(error)) => return Err(unsent(error.to_string())),
-            None => return Err(unsent("aborted".into())),
+        let cancel = loop {
+            match turns.recv().await {
+                Some(Turn::Started(cancel)) => break cancel,
+                Some(Turn::Waiting(what)) => waits(what),
+                Some(Turn::Refused(error)) => return Err(unsent(error.to_string())),
+                None => return Err(unsent("aborted".into())),
+            }
         };
         leaving.disarm();
         let inference = self.0.catalog.state.begin_inference(model, queued_at);
@@ -120,8 +138,13 @@ impl LocalRuntime for ManagedRuntime {
         self.0.installed_rows().borrow().clone()
     }
 
-    async fn ensure_server(&self, model: &str, cancel: Option<CancellationToken>) -> Result<Endpoint, ProviderError> {
-        let ready = self.0.ensure_server(model, cancel).await.map_err(|e| unsent(e.to_string()))?;
+    async fn ensure_server(
+        &self,
+        model: &str,
+        cancel: Option<CancellationToken>,
+        waits: &(dyn Fn(LocalWait) + Send + Sync),
+    ) -> Result<Endpoint, ProviderError> {
+        let ready = self.0.launch_model(model, cancel, None, &|| waits(LocalWait::Load)).await.map_err(|e| unsent(e.to_string()))?;
         let text = |key: &str| ready[key].as_str().unwrap_or_default().to_owned();
         Ok(Endpoint { base_url: text("baseURL"), api_key: text("apiKey") })
     }

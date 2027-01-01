@@ -567,6 +567,21 @@ mod tests {
         assert_eq!(fake.calls.load(Ordering::SeqCst), 2);
     }
 
+    #[tokio::test]
+    async fn a_projection_queued_before_close_does_not_outlive_its_cache() {
+        let (_dir, _fake, source) = fixture(Some(API));
+        source.pack_on(mixdog_rt::testing::tokens().cpu_bulk);
+        let catalog = crate::catalog::CatalogService::cold_start(CatalogSnapshot::default(), vec![], source.clone()).await;
+        source.fetch_once().await;
+        // On this thread the packing task cannot start until the next await.
+        assert!(source.packing_started());
+        catalog.close_files();
+        std::fs::remove_file(&source.path).unwrap();
+        source.packed().await;
+        assert!(source.current().unwrap().projected().is_packed());
+        assert!(!source.projection.try_exists().unwrap(), "left {:?}", source.projection);
+    }
+
     /// A download that lands once the data folder is gone serves its rows and does not make the folder again.
     #[tokio::test]
     async fn a_fetch_that_ends_after_the_close_writes_no_file() {

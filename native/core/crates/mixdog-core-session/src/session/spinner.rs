@@ -250,12 +250,26 @@ const RETRY_STAGE_KEYS: [&str; 4] = ["reasonClass", "attempt", "max", "waitMs"];
 /// What a run stage sets on the retained spinner (`applyStageChange`, `turn-stream.mjs`), as the fields `patch_spinner` merges: the
 /// mode, the verb, the retry's identity (`retryAt`, the core's clock) with the wait left at `now_ms` (`retryInMs`), and the
 /// structured retry stage fields (`reasonClass`, `attempt`, `max`, `waitMs`) when present. `None` when no spinner is shown (a stage
-/// delivered after the turn ended never brings it back), when the mode is already shown, or for a stage the run's own phases carry
+/// delivered after the turn ended never brings it back), when the same wait is already shown, or for a stage the run's own phases carry
 /// (streaming, tool use, approval). A stage ends on the next phase that sets the mode; the retry fields end with `reconnecting`
 /// ([`end_retry`]).
 pub(crate) fn stage_fields(spinner: Option<&Value>, stage: &str, detail: Option<&Value>, now_ms: i64) -> Option<Vec<(&'static str, Value)>> {
     let spinner = spinner?;
     let mode = match stage {
+        "local-model" => {
+            let what = detail?.get("waitsFor")?.as_str()?;
+            if spinner["mode"] == stage && spinner["waitsFor"] == what {
+                return None;
+            }
+            let verb = match what {
+                "measurement" => "Waiting for the speed measurement",
+                "maintenance" => "Waiting for the local model's maintenance",
+                "request" => "Waiting for the local model",
+                "load" => "Loading the model",
+                _ => return None,
+            };
+            return Some(vec![("mode", json!(stage)), ("waitsFor", json!(what)), ("verb", json!(verb))]);
+        }
         "reconnecting" => {
             // A retry the provider's ladder names carries its deadline and structured stage fields; an account switch carries only its text.
             let retry_at = detail.and_then(|detail| detail.get("retryAt")).and_then(Value::as_i64).unwrap_or(0).max(0);
@@ -302,11 +316,17 @@ pub(crate) fn stage_fields(spinner: Option<&Value>, stage: &str, detail: Option<
     Some(fields)
 }
 
-/// Mode-scoped spinner fields end when the spinner leaves their mode: retry fields belong to `reconnecting`, and
-/// `compactingStartedAt` belongs to `compacting`.
+/// Mode-scoped spinner fields end when the spinner leaves their mode.
 pub(crate) fn end_retry(spinner: &mut serde_json::Map<String, Value>) {
     let is_reconnecting = spinner.get("mode").and_then(Value::as_str) == Some("reconnecting");
     let is_compacting = spinner.get("mode").and_then(Value::as_str) == Some("compacting");
+    if spinner.get("mode").and_then(Value::as_str) != Some("local-model") && spinner.get("waitsFor").is_some_and(|held| !held.is_null()) {
+        spinner.insert("waitsFor".into(), Value::Null);
+        // Most phases inherit the verb. Do not leave the wait on a verb-only client.
+        if !is_reconnecting {
+            spinner.insert("verb".into(), json!("Thinking"));
+        }
+    }
     if !is_reconnecting {
         for key in ["retryAt", "retryInMs", "reasonClass", "attempt", "max", "waitMs"] {
             if spinner.get(key).is_some_and(|held| !held.is_null()) {
@@ -355,4 +375,37 @@ pub(crate) fn project_retry_bytes(frame: &[u8], now_ms: i64) -> Option<Vec<u8>> 
     out.extend_from_slice(remaining_ms(retry_at, now_ms).to_string().as_bytes());
     out.extend_from_slice(&frame[end..]);
     Some(out)
+}
+
+#[test]
+fn local_model_stage_changes_with_the_wait_and_ends_with_the_mode() {
+    let mut spinner = started(0, 10);
+    let mut apply = |stage: &str, detail: Value| {
+        let fields = stage_fields(Some(&spinner), stage, Some(&detail), 20)?;
+        let held = spinner.as_object_mut().unwrap();
+        held.extend(fields.into_iter().map(|(key, value)| (key.to_owned(), value)));
+        end_retry(held);
+        Some(spinner.clone())
+    };
+    for (what, verb) in [
+        ("request", "Waiting for the local model"),
+        ("measurement", "Waiting for the speed measurement"),
+        ("maintenance", "Waiting for the local model's maintenance"),
+        ("load", "Loading the model"),
+    ] {
+        let detail = json!({"waitsFor": what});
+        let shown = apply("local-model", detail.clone()).unwrap();
+        assert_eq!(shown["mode"], "local-model");
+        assert_eq!(shown["waitsFor"], what);
+        assert_eq!(shown["verb"], verb);
+        assert_eq!(apply("local-model", detail), None);
+    }
+    let sent = apply("requesting", Value::Null).unwrap();
+    assert!(sent["waitsFor"].is_null());
+    assert_ne!(sent["verb"], "Loading the model");
+    apply("local-model", json!({"waitsFor": "request"})).unwrap();
+    let retry = apply("reconnecting", json!({"message":"Retrying"})).unwrap();
+    assert!(retry["waitsFor"].is_null());
+    assert_eq!(retry["verb"], "Retrying");
+    assert!(stage_fields(None, "local-model", Some(&json!({"waitsFor":"request"})), 30).is_none());
 }

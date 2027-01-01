@@ -6,13 +6,14 @@ use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::status::{Fit, Job, Model, Phase, Stands, State, Status};
+use super::status::{Fit, Job, Model, Phase, Stands, State, Status, Tuning};
 use super::{LocalModelsPanel, Place, RUNTIME, memory};
 use crate::extensions::title;
 use crate::provider_model::Tone;
 use crate::strings::{facts_of, size, t, t_with};
 use crate::theme::AppTheme;
 use crate::widgets::{self, Fact, Look, fact};
+use crate::workbench::long::grouped;
 use crate::workbench::side::{reachable, small_button};
 
 /// Where there is less room than this for the words of a row, its buttons go below them.
@@ -30,11 +31,39 @@ pub const fn fit_words(fit: Fit) -> &'static str {
 
 pub const NO_TOOLS: &str = "Cannot use tools, so agents cannot work with it";
 
+const OPTIMIZE: &str = "Optimize speed";
+const READS: &str = "Reads {{number}} tokens/s";
+const WRITES: &str = "Writes {{number}} tokens/s";
+const CHANGED: &str = "Something has changed, the speed has to be measured again";
+/// The core has one queue for all of its models, and a measurement stands in it like a message.
+const AFTERWARDS: &str = "Local models answer afterwards";
+
+/// A speed as a person says it: three digits are enough, and one after the point where there is none else.
+fn speed(per_second: f64) -> String {
+    if per_second < 9.95 {
+        return format!("{per_second:.1}").trim_end_matches(".0").to_owned();
+    }
+    let unit = 10_f64.powi((per_second.log10().floor() as i32 - 2).max(0));
+    grouped(((per_second / unit).round() * unit) as usize)
+}
+
+/// What a row says of the measurement, each with its number. Speeds that do not hold any more are not among it.
+fn measured(tuning: Option<Tuning>) -> Vec<(&'static str, String)> {
+    match tuning {
+        None => Vec::new(),
+        Some(tuning) if tuning.applies => vec![(READS, speed(tuning.read_per_second)), (WRITES, speed(tuning.write_per_second))],
+        Some(_) => vec![(CHANGED, String::new())],
+    }
+}
+
 /// What a job is at, by the core's name for it.
 pub fn stage_words(job: &Job) -> &'static str {
     match (job.state, job.stage.as_str()) {
         (State::Paused, _) => "Paused",
         (State::Cancelling, _) => "Stopping…",
+        (_, "tuning") => "Optimizing speed…",
+        // The messages that were sent before it are answered first.
+        _ if job.phase == Phase::Tune => "Waiting…",
         (_, "downloading" | "reusing") => "Downloading…",
         (_, "verifying") => "Verifying…",
         (_, "extracting" | "switching") => "Installing…",
@@ -56,12 +85,14 @@ pub fn file_name(file: &str) -> SharedString {
     stem.map_or(file, |at| &file[..at]).to_owned().into()
 }
 
-/// How far a job is: a bar, and below it what it is at, the percentage, and what of what. `first`: it is that of the runtime, before the model.
+/// How far a job is: what it is at, the percentage, and what of what, and a bar below that. `first`: it is that of the runtime, before the model.
 pub fn progress(job: &Job, first: bool, app: &AppTheme, cx: &App) -> Div {
     let label = t(cx, stage_words(job));
     let ink = if job.is_at_work() { app.status_running } else { app.icon_muted };
     let percent = job.percent();
-    let bar = widgets::bar(percent.unwrap_or_default(), px(4.), ink, app.border_muted).id("local-progress").role(Role::ProgressIndicator);
+    // There may be a download and a measurement at a time.
+    let id = SharedString::from(format!("progress-{}", job.model().unwrap_or(RUNTIME)));
+    let bar = widgets::bar(percent.unwrap_or_default(), px(4.), ink, app.border_muted).id(id).role(Role::ProgressIndicator);
     let bar = bar.aria_label(label.clone()).aria_min_numeric_value(0.).aria_max_numeric_value(100.);
     let bar = bar.when_some(percent, |bar, percent| bar.aria_numeric_value(percent.round()));
     let runtime = first.then(|| fact(RUNTIME).ink(app.text_soft));
@@ -70,8 +101,12 @@ pub fn progress(job: &Job, first: bool, app: &AppTheme, cx: &App) -> Div {
         fact(t_with(cx, "{{received}} of {{total}}", &[("received", Arg::Str(&received)), ("total", Arg::Str(&total))]))
     });
     let percent = percent.map(|percent| fact(format!("{percent:.0}%")).ink(app.text_soft));
-    let facts = widgets::facts_in_lines(runtime.into_iter().chain([fact(label)]).chain(percent).chain(bytes));
-    v_flex().w_full().max_w(px(420.)).pt(px(4.)).gap(px(6.)).child(bar).child(widgets::quiet(facts, app))
+    let afterwards = (job.phase == Phase::Tune).then(|| fact(t(cx, AFTERWARDS)));
+    let facts = widgets::facts_in_lines(runtime.into_iter().chain([fact(label)]).chain(percent).chain(bytes).chain(afterwards));
+    // The words stand where the facts of the model stood, and the bar in the room between two rows: what is below does not move when a job begins
+    // or ends.
+    let bar = bar.absolute().left_0().bottom(px(-7.)).max_w(px(420.));
+    div().relative().w_full().child(widgets::quiet(facts, app)).child(bar)
 }
 
 /// What a row has beside and below its words.
@@ -122,15 +157,19 @@ impl LocalModelsPanel {
 
     pub(super) fn installed_row(&self, status: &Status, model: &Model, last: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
         let place = Place::Model(model.id.clone());
+        let tune = status.tune_stands(model);
+        let is_tuned = matches!(tune, Some(Stands::Comes(_)));
         let idle = !self.asked.contains(&place);
         let (name, from) = model_name(&model.name);
-        let pill = status.loaded(model).map(|is_there| {
+        // While it is measured it is loaded again and again.
+        let pill = status.loaded(model).filter(|_| !is_tuned).map(|is_there| {
             let (label, tone) = if is_there { ("Loaded", Tone::Positive) } else { ("Loading…", Tone::Neutral) };
             widgets::pill(t(cx, label), tone, app)
         });
         let (id, called) = (model.id.clone(), name.clone());
-        let delete = small_button(SharedString::from(format!("delete-{id}")), Lucide::Trash, t(cx, "Delete"), idle, app);
-        let delete = if idle {
+        let can = idle && !is_tuned;
+        let delete = small_button(SharedString::from(format!("delete-{id}")), Lucide::Trash, t(cx, "Delete"), can, app);
+        let delete = if can {
             reachable(delete, app).on_click(cx.listener(move |this, _, window, cx| this.delete(id.clone(), called.clone(), window, cx)))
         } else {
             delete
@@ -138,12 +177,36 @@ impl LocalModelsPanel {
         // One that cannot be used by agents is not offered to a task.
         let is_new = self.new.contains(&model.id) && status.enabled && model.supports_function_calling != Some(false);
         let below = is_new.then(|| self.new_line(&model.id, app, cx));
-        let notice = match (below, self.trouble_at(&place, app)) {
+        let mut parts = tune.as_ref().map(|stands| self.job_parts(stands, None, app, cx)).unwrap_or_default();
+        if tune.is_none() && status.can_tune(model) {
+            parts.buttons.push(Self::tune_button(model, idle, app, cx));
+        }
+        parts.buttons.push(delete.into_any_element());
+        parts.notice = match (below, self.trouble_at(&place, app).or(parts.notice)) {
             (Some(below), trouble) => Some(v_flex().w_full().gap(px(10.)).children(trouble).child(below)),
             (None, trouble) => trouble,
         };
-        let head = Self::head(name, pill, Self::all_about(status, model, from, app, cx), app);
-        Parts { buttons: vec![delete.into_any_element()], notice, ..Parts::default() }.row(head, last, app)
+        // Its progress has the line of the facts.
+        let facts = if is_tuned {
+            Vec::new()
+        } else {
+            let measured = measured(model.tuning).into_iter().map(|(words, number)| fact(t_with(cx, words, &[("number", Arg::Str(&number))])));
+            Self::all_about(status, model, from, app, cx).into_iter().chain(measured).collect()
+        };
+        parts.row(Self::head(name, pill, facts, app), last, app)
+    }
+
+    /// Once it has been done, and as long as that holds, it is a small one.
+    fn tune_button(model: &Model, idle: bool, app: &AppTheme, cx: &mut Context<Self>) -> AnyElement {
+        let (id, name) = (model.id.clone(), SharedString::from(format!("tune-{}", model.id)));
+        let press = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| this.tune(id.clone(), cx));
+        let button = if model.tuning.is_some_and(|tuning| tuning.applies) {
+            let button = small_button(name, Lucide::Gauge, t(cx, OPTIMIZE), idle, app);
+            if idle { reachable(button, app) } else { button }
+        } else {
+            widgets::button(name, t(cx, OPTIMIZE), Look::Plain, idle, app)
+        };
+        button.when(idle, |button| button.on_click(press)).into_any_element()
     }
 
     /// Said once, where a model has just been installed.
@@ -211,8 +274,8 @@ impl LocalModelsPanel {
 mod tests {
     use serde_json::json;
 
-    use super::{NO_TOOLS, file_name, fit_words, model_name, stage_words};
-    use crate::local_models::status::{Fit, Job};
+    use super::{AFTERWARDS, CHANGED, NO_TOOLS, OPTIMIZE, READS, WRITES, file_name, fit_words, measured, model_name, speed, stage_words};
+    use crate::local_models::status::{Fit, Job, Tuning};
     use crate::strings::tests::untranslated;
 
     #[test]
@@ -222,8 +285,12 @@ mod tests {
         assert_eq!([file_name("a.GGUF"), file_name("모델"), file_name("gguf")], ["a", "모델", "gguf"]);
     }
 
+    fn stage_of(phase: &str, state: &str, stage: &str) -> &'static str {
+        stage_words(&serde_json::from_value::<Job>(json!({ "phase": phase, "state": state, "stage": stage })).unwrap())
+    }
+
     fn stage(state: &str, stage: &str) -> &'static str {
-        stage_words(&serde_json::from_value::<Job>(json!({ "phase": "model", "state": state, "stage": stage })).unwrap())
+        stage_of("model", state, stage)
     }
 
     #[test]
@@ -232,6 +299,25 @@ mod tests {
         assert_eq!(stage("paused", "downloading"), "Paused", "the core leaves the last stage of one that was stopped");
         assert_eq!(stage("cancelling", "downloading"), "Stopping…");
         assert_eq!(stage("running", "something new"), "Preparing download…");
+        assert_eq!(stage_of("tune", "running", "tuning"), "Optimizing speed…");
+        assert_eq!(stage_of("tune", "running", "preparing"), "Waiting…", "an answer may have to be finished first");
+        assert_eq!(stage_of("tune", "cancelling", "tuning"), "Stopping…");
+    }
+
+    #[test]
+    fn a_speed_has_the_digits_that_a_person_says() {
+        let said = [(174.6, "175"), (26.8, "27"), (8.46, "8.5"), (8.0, "8"), (9.94, "9.9"), (9.96, "10"), (0.43, "0.4"), (999.7, "1 000"), (2843.7, "2 840")];
+        for (measured, words) in said {
+            assert_eq!(speed(measured), words.replace(' ', "\u{202f}"), "{measured}");
+        }
+    }
+
+    #[test]
+    fn a_row_has_the_speeds_only_as_long_as_they_hold() {
+        let of = |applies| Some(Tuning { applies, read_per_second: 174.6, write_per_second: 8.46 });
+        assert!(measured(None).is_empty());
+        assert_eq!(measured(of(true)), [(READS, "175".to_owned()), (WRITES, "8.5".to_owned())]);
+        assert_eq!(measured(of(false)), [(CHANGED, String::new())]);
     }
 
     #[test]
@@ -239,6 +325,7 @@ mod tests {
         let fits = [Fit::Gpu, Fit::Split, Fit::Cpu, Fit::TooLarge].map(fit_words);
         let stages = ["", "downloading", "verifying", "extracting"].map(|name| stage("running", name));
         let more = [stage("paused", ""), stage("cancelling", ""), NO_TOOLS, "Loaded", "Loading…", "Waiting for llama.cpp"];
-        assert_eq!(untranslated(fits.into_iter().chain(stages).chain(more)), [""; 0]);
+        let tunes = [stage_of("tune", "running", ""), stage_of("tune", "running", "tuning"), OPTIMIZE, READS, WRITES, CHANGED, AFTERWARDS];
+        assert_eq!(untranslated(fits.into_iter().chain(stages).chain(more).chain(tunes)), [""; 0]);
     }
 }

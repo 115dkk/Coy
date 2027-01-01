@@ -120,16 +120,13 @@ pub async fn install_model(
     if cancel.is_cancelled() {
         return Err(AssetError::Aborted);
     }
-    if catalog.status(None).await?["runtime"]["installed"] != true {
+    let status = catalog.status(None).await?;
+    if status["runtime"]["installed"] != true {
         return Err(AssetError::Other("[local-provider] install the Local Provider runtime first".into()));
     }
-    let minimum = entry["minimumVramBytes"].as_i64().unwrap_or(0);
-    if !hardware.supported || hardware.fit(entry) == mixdog_protocol::LocalModelFit::TooLarge {
-        if hardware.vulkan {
-            return Err(AssetError::Other(hardware.shortage(entry["estimatedVramBytes"].as_i64().unwrap_or(minimum))));
-        }
-        return Err(AssetError::Other(format!("[local-provider] This model needs a graphics card with at least {:.1} GB of memory.", super::fit::gb(minimum))));
-    }
+    let row = status["models"].as_array().into_iter().flatten().find(|row| row["id"] == entry["id"]);
+    let estimate = row.and_then(|r| r["estimatedVramBytes"].as_i64()).unwrap_or(0);
+    super::hardware::select_gpu(&hardware, estimate).map_err(|e| AssetError::Other(e.to_string()))?;
     let id = entry["id"].clone();
     let on_progress: Progress = std::sync::Arc::new(move |mut p| {
         p.insert("phase".into(), json!("model"));

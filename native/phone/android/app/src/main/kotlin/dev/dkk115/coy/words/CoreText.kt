@@ -300,6 +300,10 @@ class CoreText(private val resources: Resources) {
                     Work.NoAnswerYet -> R.string.work_no_answer
                     Work.Stalled -> R.string.work_stalled
                     Work.Reconnecting -> R.string.reconnecting
+                    Work.LocalSpeed -> R.string.work_local_speed
+                    Work.LocalReady -> R.string.work_local_ready
+                    Work.LocalAnswer -> R.string.work_local_answer
+                    Work.LocalLoad -> R.string.work_local_load
                     Work.Working, null -> R.string.working
                 }
             }
