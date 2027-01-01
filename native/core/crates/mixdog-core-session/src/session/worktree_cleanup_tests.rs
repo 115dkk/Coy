@@ -345,7 +345,7 @@ async fn a_worktree_taken_with_work_is_back_once_its_conversation_is_opened_or_g
     assert!(!cwd.exists());
     rig.ws.opened("lead").await;
     assert_eq!(std::fs::read_to_string(cwd.join("draft.txt")).unwrap(), "mine");
-    assert_eq!(refs(&rig, "refs/mixdog"), "");
+    assert_eq!(refs(&rig, "refs/coy"), "");
     assert_eq!(a_day_later(&rig).await, json!([id]));
     next_turn(&rig).await.unwrap();
     assert_eq!(std::fs::read_to_string(cwd.join("draft.txt")).unwrap(), "mine");
@@ -364,10 +364,10 @@ async fn work_that_cannot_come_back_is_told_and_given_up_only_when_confirmed() {
 
     let remove = async |force: bool| run(&rig, SessionOp::Remove { session_id: None, branch: None, force, tx_id: "c2:remove".into() }).await;
     assert_eq!(remove(false).await.unwrap_err().code(), Some("WORKTREE_DIRTY"));
-    assert_eq!((rig.state.lock().unwrap().cwd.clone(), refs(&rig, "refs/mixdog")), (cwd.to_string_lossy().into_owned(), saved));
+    assert_eq!((rig.state.lock().unwrap().cwd.clone(), refs(&rig, "refs/coy")), (cwd.to_string_lossy().into_owned(), saved));
     assert_eq!(remove(true).await.unwrap()["removed"]["removed"], true);
     assert_eq!(rig.state.lock().unwrap().cwd, rig.repo.to_string_lossy());
-    let recovered = refs(&rig, "refs/mixdog");
+    let recovered = refs(&rig, "refs/coy");
     assert!(recovered.starts_with("refs/coy/recovered/"), "{recovered}");
     assert_eq!(git(&rig.repo, &["show", &format!("{recovered}:draft.txt")]), "mine");
 }

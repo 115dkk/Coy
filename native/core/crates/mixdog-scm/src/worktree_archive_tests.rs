@@ -134,7 +134,7 @@ async fn all_of_a_checkout_comes_back_to_the_byte() {
     let made = restored(world.turn(&path, "s1").await.unwrap());
     assert_eq!((made.id, made.state.as_str()), (entry.id, "ready"));
     assert_eq!(state(&path), before);
-    assert_eq!((world.refs("refs/mixdog"), world.archived().await), (Vec::new(), 0));
+    assert_eq!((world.refs("refs/coy"), world.archived().await), (Vec::new(), 0));
     world.pass(HOUR).await;
     assert_eq!(state(&path), before, "an ordinary worktree again");
 }
@@ -374,7 +374,7 @@ async fn a_stop_at_any_step_loses_nothing(by_turn: bool) {
         assert_eq!(world.record(&first.id).await.unwrap().state, "ready", "{step}");
         assert_eq!((aside(&path), world.archived().await, world.registered()), (Vec::new(), 0, 2), "{step}");
         if at >= 6 {
-            assert!(world.refs("refs/mixdog").is_empty(), "{step}");
+            assert!(world.refs("refs/coy").is_empty(), "{step}");
         }
     }
 }
@@ -445,7 +445,7 @@ async fn what_was_saved_goes_after_the_restored_checkout_is_registered() {
     full.store(false, Ordering::SeqCst);
     let world = world.started_again();
     world.pass(HOUR).await;
-    assert_eq!((world.refs("refs/mixdog"), world.archived().await, state(&path)), (Vec::new(), 0, before));
+    assert_eq!((world.refs("refs/coy"), world.archived().await, state(&path)), (Vec::new(), 0, before));
     assert_eq!(world.record(&first.id).await.unwrap().state, "ready");
 }
 
@@ -686,5 +686,5 @@ async fn a_worktree_made_again_is_not_given_up() {
     assert_eq!(world.worktrees.archived_owners(&world.cancel).await.unwrap(), HashSet::from(["s1".to_owned()]));
     restored(world.turn(&path, "s1").await.unwrap());
     assert!(!world.worktrees.forget_retired(&entry, false, &world.cancel).await.unwrap());
-    assert!(path.join("draft.txt").exists() && world.refs("refs/mixdog").is_empty());
+    assert!(path.join("draft.txt").exists() && world.refs("refs/coy").is_empty());
 }
