@@ -1304,14 +1304,21 @@ async fn the_line_of_a_rewritten_context_says_what_the_gauge_says() {
     eventually_on_awaiting(|| "the turn settled".to_owned(), &[handle.stepped()], settled).await;
     // What `says` has the provider count of the prompt.
     let counted = 70_010;
-    let rows = world.directory.model_context(&id).read().await.expect("the context");
-    let mut replacement = rows.clone();
-    let (iid, answer) = replacement.iter_mut().find(|(_, row)| row["role"] == "assistant").expect("the answer");
-    parts::take_out(answer, iid.as_str(), &parts::Part::Answer, "[taken out by you]", "edit-1");
-    let row = json!({ "kind": ROW, "id": "edit-1", "state": "done", "tokensBefore": 43_000, "tokensAfter": 100,
-        "entries": [{ "id": "a", "kind": "answer", "title": "your answer", "tokens": 42_900 }] });
-    let change = ContextChange { replacement, row, first: true, reading: None };
-    assert!(world.directory.commit_context_change(&id, rows, change, false).await.expect("committed"));
+    // What the turn leaves to be stored is under way for a moment yet, and no change is taken before it is on disk.
+    loop {
+        let stepped = handle.stepped().notified();
+        let rows = world.directory.model_context(&id).read().await.expect("the context");
+        let mut replacement = rows.clone();
+        let (iid, answer) = replacement.iter_mut().find(|(_, row)| row["role"] == "assistant").expect("the answer");
+        parts::take_out(answer, iid.as_str(), &parts::Part::Answer, "[taken out by you]", "edit-1");
+        let row = json!({ "kind": ROW, "id": "edit-1", "state": "done", "tokensBefore": 43_000, "tokensAfter": 100,
+            "entries": [{ "id": "a", "kind": "answer", "title": "your answer", "tokens": 42_900 }] });
+        let change = ContextChange { replacement, row, first: true, reading: None };
+        if world.directory.commit_context_change(&id, rows, change, false).await.expect("an answer") {
+            break;
+        }
+        stepped.await;
+    }
     let shown = gauge().await["usedTokens"].as_u64().expect("an estimate");
     let history = world.directory.history_records(&id).await.expect("history");
     let line = history.into_iter().find_map(|row| match row.body {
