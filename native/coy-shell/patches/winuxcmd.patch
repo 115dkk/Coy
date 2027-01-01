@@ -283,10 +283,10 @@ index 75c5747..2ffe463 100644
  pub mod head;
 diff --git a/rust2/crates/winux-cmds/src/lines.rs b/rust2/crates/winux-cmds/src/lines.rs
 new file mode 100644
-index 0000000..75bab88
+index 0000000..b1af441
 --- /dev/null
 +++ b/rust2/crates/winux-cmds/src/lines.rs
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,139 @@
 +// Coy builds just these commands, not the WinuxCmd registry or its ABI.
 +#![allow(dead_code)]
 +mod childproc;
@@ -311,27 +311,70 @@ index 0000000..75bab88
 +
 +// grep and sed report a failed write, and a reader that has enough
 +// (`grep x log | head`) is none: GNU ends by SIGPIPE there, in silence.
-+// A Windows console takes nothing but UTF-8 from std.
-+struct Output<W>(W, bool);
++// A Windows console takes nothing but UTF-8 from std, so other bytes are
++// shown as U+FFFD; the start of a character waits for the next write.
++struct Output<W> {
++    to: W,
++    console: bool,
++    held: Vec<u8>,
++}
 +impl<W: Write> Output<W> {
-+    fn ended<T>(result: io::Result<T>) -> io::Result<T> {
-+        if result.as_ref().is_err_and(is_broken_pipe) {
-+            std::process::exit(SIGPIPE_STATUS as i32);
++    fn show(&mut self, data: &[u8], last: bool) -> io::Result<()> {
++        self.held.extend_from_slice(data);
++        let (mut text, mut rest) = (String::new(), 0);
++        for part in self.held.utf8_chunks() {
++            let (valid, invalid) = (part.valid(), part.invalid());
++            rest += valid.len() + invalid.len();
++            text.push_str(valid);
++            let cut = rest == self.held.len()
++                && std::str::from_utf8(invalid).is_err_and(|e| e.error_len().is_none());
++            if cut && !last {
++                rest -= invalid.len();
++            } else if !invalid.is_empty() {
++                text.push(char::REPLACEMENT_CHARACTER);
++            }
 +        }
-+        result
++        self.held.drain(..rest);
++        self.to.write_all(text.as_bytes())
 +    }
++    fn finish(&mut self) {
++        let _ = self.show(&[], true);
++        let _ = self.to.flush();
++    }
++}
++fn ended<T>(result: io::Result<T>) -> io::Result<T> {
++    if result.as_ref().is_err_and(is_broken_pipe) {
++        std::process::exit(SIGPIPE_STATUS as i32);
++    }
++    result
 +}
 +impl<W: Write> Write for Output<W> {
 +    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-+        if !self.1 {
-+            return Self::ended(self.0.write(data));
++        if self.console {
++            return ended(self.show(data, false)).map(|()| data.len());
 +        }
-+        let shown = String::from_utf8_lossy(data);
-+        Self::ended(self.0.write_all(shown.as_bytes()).map(|()| data.len()))
++        ended(self.to.write(data))
 +    }
 +    fn flush(&mut self) -> io::Result<()> {
-+        Self::ended(self.0.flush())
++        ended(self.to.flush())
 +    }
++}
++
++#[test]
++fn a_console_gets_whole_characters_and_a_sign_for_what_is_none() {
++    let text = "\u{ac00}\u{b098}x".as_bytes();
++    for cut in 0..=text.len() {
++        let mut out = Output { to: Vec::new(), console: true, held: Vec::new() };
++        out.write_all(&text[..cut]).unwrap();
++        out.write_all(&text[cut..]).unwrap();
++        out.finish();
++        assert_eq!(out.to, text, "cut at {cut}");
++    }
++    let mut out = Output { to: Vec::new(), console: true, held: Vec::new() };
++    out.write_all(b"\xb0\xa1 a\n\xea\xb0").unwrap();
++    assert_eq!(out.to, "\u{fffd}\u{fffd} a\n".as_bytes());
++    out.finish();
++    assert_eq!(out.to, "\u{fffd}\u{fffd} a\n\u{fffd}".as_bytes());
 +}
 +
 +fn main() -> ExitCode {
@@ -372,12 +415,15 @@ index 0000000..75bab88
 +        &Host,
 +    );
 +    let mut input = io::stdin().lock();
-+    let console = io::stdout().is_terminal();
-+    let mut output = Output(io::stdout().lock(), console);
++    let mut output = Output {
++        to: io::stdout().lock(),
++        console: io::stdout().is_terminal(),
++        held: Vec::new(),
++    };
 +    let mut err = io::stderr().lock();
 +    let mut streams = Io::new(&mut input, &mut output, &mut err);
 +    let status = run_contained(cmd, &args[1..], &mut streams, &ctx).status();
-+    let _ = output.flush();
++    output.finish();
 +    ExitCode::from(status as u8)
 +}
 diff --git a/rust2/crates/winux-cmds/src/sed.rs b/rust2/crates/winux-cmds/src/sed.rs
