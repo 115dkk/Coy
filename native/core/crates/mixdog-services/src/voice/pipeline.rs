@@ -139,13 +139,16 @@ impl VoiceSettings {
         }
     }
 
-    /// Configured whisper thread count, else a quarter of the cores (at least one).
+    /// Configured whisper thread count, else [`threads_for`] this computer.
     pub fn whisper_threads(&self) -> usize {
-        self.thread_count.unwrap_or_else(|| {
-            let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
-            cpus.div_ceil(4).max(1)
-        })
+        self.thread_count.unwrap_or_else(|| threads_for(std::thread::available_parallelism().map_or(2, |n| n.get())))
     }
+}
+
+/// Somebody waits for the words: all of up to four cores, then half of them, which are about the real ones, and no more than eight, from
+/// where whisper.cpp gains little. A quarter, as it was, took more than twice as long on four cores.
+fn threads_for(cores: usize) -> usize {
+    (cores / 2).clamp(4, 8).min(cores.max(1))
 }
 
 /// The exact whisper-server contract: a running server matches it or is replaced.
@@ -765,6 +768,13 @@ pub(crate) mod tests {
         fn voice_section(&self) -> Value {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn a_person_who_waits_gets_the_real_cores_up_to_eight() {
+        assert_eq!([0, 1, 2, 4, 6, 8, 12, 16, 32].map(threads_for), [1, 1, 2, 4, 4, 4, 6, 8, 8]);
+        let set = VoiceSettings::from_section(&json!({ "transcription": { "threadCount": 3 } }));
+        assert_eq!(set.whisper_threads(), 3);
     }
 
     #[derive(Default)]

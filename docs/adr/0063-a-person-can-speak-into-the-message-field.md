@@ -22,3 +22,4 @@ The core has had all of it but the microphone: it fetches whisper.cpp and a mode
 - **Having the core record.** It runs without a person's session in some installations, and the phone's core is another computer's. The microphone belongs to the program that is before the person.
 - **ffmpeg, which the core fetches anyway, as the recorder.** It needs the name of a device, and is there only after the download.
 - **A cloud service.** ADR 0003.
+- **A model between the two.** Eight Korean sentences of 14 seconds on average (FLEURS), on four cores and no graphics card, with the arguments that the core uses: `small` gets 5.6 % of the letters wrong in 9.8 s a sentence, `medium` 4.0 % in 27.9 s, `large-v3-turbo` 3.8 % in 28.4 s as `q8_0` and 3.4 % in 35.6 s as `q5_0`. What is between is as slow as the large one.
