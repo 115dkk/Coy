@@ -45,6 +45,8 @@ class FoldersTest {
     /** D:\ with work in it, work with coy and win in it; and the person's own folder. */
     private fun folder(path: String?): FolderShown = when (path) {
         null, HOME -> shown(HOME, "mina", "C:\\Users", "Documents")
+        "C:\\Users" -> shown("C:\\Users", "Users", "C:\\", "mina")
+        "C:\\" -> shown("C:\\", "C:\\", null, "Users")
         "D:\\" -> shown("D:\\", "D:\\", null, "work")
         "D:\\work" -> shown("D:\\work", "work", "D:\\", "coy", "win")
         "D:\\work\\coy" -> shown("D:\\work\\coy", "coy", "D:\\work")
@@ -52,13 +54,20 @@ class FoldersTest {
         else -> throw FolderFailure.Denied()
     }
 
+    private val drives =
+        listOf(
+            FolderPlace(FolderPlaceKind.HOME, HOME, "mina"),
+            FolderPlace(FolderPlaceKind.DRIVE, "C:\\", ""),
+            FolderPlace(FolderPlaceKind.DRIVE, "D:\\", "Data"),
+        )
+
     private fun shown(path: String, name: String, parent: String?, vararg inside: String) =
         FolderShown(path, name, parent, inside.map { FolderInside(it, path.trimEnd('\\') + "\\" + it, it == "coy") }, false)
 
     @Before
     fun connect() {
         core.onLook = ::folder
-        core.onPlaces = { listOf(FolderPlace(FolderPlaceKind.HOME, HOME, "mina"), FolderPlace(FolderPlaceKind.DRIVE, "D:\\", "Data")) }
+        core.onPlaces = { drives }
         rule.runOnUiThread { app.cores.add("pc", "Office", way = core.way) }
         rule.waitForIdle()
         core.online()
@@ -84,6 +93,18 @@ class FoldersTest {
     }
 
     private fun there(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** Which of the nodes with this text can be seen: the pane with the places is there as well while it is closed, beside the screen. */
+    private fun seen(text: String): Int {
+        val nodes = rule.onAllNodesWithText(text).fetchSemanticsNodes()
+        return nodes.indexOfFirst { it.boundsInRoot.width > 0 && it.boundsInRoot.left >= 0 }
+    }
+
+    private fun press(text: String) {
+        assertTrue("$text can be seen", seen(text) >= 0)
+        rule.onAllNodesWithText(text)[seen(text)].performClick()
+        settle()
+    }
 
     private fun offers(says: String) = rule.onAllNodesWithContentDescription(says, substring = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -145,10 +166,41 @@ class FoldersTest {
     }
 
     @Test
-    fun `nothing lies above a drive, and one that is closed says so`() {
+    fun `the computer lies above its drives, and leads from one to another`() {
+        text("Parent folder")
+        text("Parent folder")
+        assertTrue("the root of the first drive", there("C:\\") && there("Users"))
+        text("Parent folder")
+        assertTrue("all drives, under the computer's own name", seen("This PC") >= 0 && seen("Office") >= 0 && seen("C:") >= 0 && seen("Data (D:)") >= 0)
+        assertTrue("the person's folders are none of them", seen("Home folder") < 0)
+        rule.onNodeWithText("Parent folder").assertIsNotEnabled()
+        rule.onNodeWithText("Choose this folder").assertIsNotEnabled()
+        assertTrue("nothing can be made there", seen("New folder") < 0)
+        press("Data (D:)")
+        assertTrue(there("D:\\") && there("work"))
+        text("Choose this folder")
+        assertEquals("choose D:\\", core.asked.last { it.startsWith("choose") })
+        assertTrue("no path of the computer itself was asked for", core.asked.none { it.contains(" :") })
+    }
+
+    @Test
+    fun `back leads through the computer, and a list of drives that does not come can be asked for again`() {
+        core.onPlaces = { throw FolderFailure.Away() }
+        rule.runOnUiThread { rule.activity.recreate() }
+        settle()
+        repeat(3) { text("Parent folder") }
+        assertTrue("it says why", seen("This PC") >= 0 && seen("Not connected") >= 0)
+        core.onPlaces = { drives }
+        press("Try again")
+        assertTrue(seen("Data (D:)") >= 0)
+        back()
+        assertTrue("where the person came from", there("C:\\") && there("Users"))
+    }
+
+    @Test
+    fun `a folder that is closed says so`() {
         says("Drives and folders")
         text("Data (D:)")
-        rule.onNodeWithText("Parent folder").assertIsNotEnabled()
         text("work")
         text("win")
         assertTrue(there("Coy is not allowed to open this folder"))

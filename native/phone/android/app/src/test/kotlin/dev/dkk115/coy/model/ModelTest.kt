@@ -173,4 +173,16 @@ class ModelTest {
         assertEquals("coy", folderName("C:\\Users\\me\\coy"))
         assertEquals("/", folderName("/"))
     }
+
+    @Test
+    fun `above a drive lies the computer, and above the one root of a Linux nothing`() {
+        fun above(path: String, parent: String?, vararg drives: String) =
+            FolderView(path, path, parent, emptyList()).above(drives.map { FolderPlace(FolderPlace.Kind.Drive, it, "") })
+        assertEquals("D:\\", above("D:\\work", "D:\\", "C:\\", "D:\\"))
+        assertEquals(FolderWay.COMPUTER, above("D:\\", null, "C:\\", "D:\\"))
+        assertEquals("a Windows with one drive", FolderWay.COMPUTER, above("C:\\", null, "C:\\"))
+        assertEquals("a folder of another computer", FolderWay.COMPUTER, above("\\\\nas\\work", null, "C:\\"))
+        assertEquals(null, above("/", null, "/"))
+        assertEquals("a Linux with a second disk", FolderWay.COMPUTER, above("/", null, "/", "/mnt/data"))
+    }
 }

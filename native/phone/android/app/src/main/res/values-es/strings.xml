@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">No se puede usar este nombre para una carpeta</string>
     <string name="folder_choice">Carpeta de trabajo</string>
     <string name="folder_choose">Elegir esta carpeta</string>
+    <string name="folder_computer">Este equipo</string>
     <string name="folder_denied">Coy no tiene permiso para abrir esta carpeta</string>
     <string name="folder_empty">Sin subcarpetas</string>
     <string name="folder_failed">No se pudo cargar la carpeta</string>

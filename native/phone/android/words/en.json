@@ -157,6 +157,7 @@
   "folder_bad_name": "This name cannot be used for a folder",
   "folder_choice": "Folder to work in",
   "folder_choose": "Choose this folder",
+  "folder_computer": "This PC",
   "folder_denied": "Coy is not allowed to open this folder",
   "folder_empty": "No folders inside",
   "folder_failed": "The folder could not be loaded",

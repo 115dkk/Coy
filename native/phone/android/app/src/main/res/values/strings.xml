@@ -1273,6 +1273,7 @@
     <string name="folder_bad_name">This name cannot be used for a folder</string>
     <string name="folder_choice">Folder to work in</string>
     <string name="folder_choose">Choose this folder</string>
+    <string name="folder_computer">This PC</string>
     <string name="folder_denied">Coy is not allowed to open this folder</string>
     <string name="folder_empty">No folders inside</string>
     <string name="folder_failed">The folder could not be loaded</string>

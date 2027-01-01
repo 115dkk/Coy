@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">Não é possível usar esse nome para uma pasta</string>
     <string name="folder_choice">Pasta de trabalho</string>
     <string name="folder_choose">Escolher esta pasta</string>
+    <string name="folder_computer">Este Computador</string>
     <string name="folder_denied">O Coy não tem permissão para abrir esta pasta</string>
     <string name="folder_empty">Nenhuma subpasta</string>
     <string name="folder_failed">Não foi possível carregar a pasta</string>

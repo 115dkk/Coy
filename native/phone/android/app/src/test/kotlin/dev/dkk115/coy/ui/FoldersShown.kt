@@ -4,6 +4,7 @@ import dev.dkk115.coy.model.FolderPlace
 import dev.dkk115.coy.model.FolderPlace.Kind
 import dev.dkk115.coy.model.FolderTrouble
 import dev.dkk115.coy.model.FolderView
+import dev.dkk115.coy.model.FolderWay
 import dev.dkk115.coy.ui.folders.FoldersActions
 import dev.dkk115.coy.ui.folders.FoldersScreen
 import dev.dkk115.coy.ui.folders.FoldersShown
@@ -36,6 +37,7 @@ internal val FOLDERS: Map<String, Screen> =
         "folders" to folders(),
         "folders-places" to folders(open = true),
         "folders-drive" to folders(FolderView("D:\\", "D:\\", null, listOf(FolderView.Inside("work", WORK)))),
+        "folders-computer" to folders(null) { copy(at = FolderWay.COMPUTER) },
         "folders-many" to
             folders(FolderView(WORK, "work", "D:\\", inside(*Array(40) { "a-folder-with-a-name-that-does-not-end-soon-$it" }), hasMore = true)),
         "folders-empty" to folders(work.copy(inside = emptyList())),

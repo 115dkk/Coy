@@ -1237,6 +1237,7 @@
     <string name="folder_bad_name">此名称不能用于文件夹</string>
     <string name="folder_choice">工作文件夹</string>
     <string name="folder_choose">选择此文件夹</string>
+    <string name="folder_computer">此电脑</string>
     <string name="folder_denied">Coy 没有权限打开此文件夹</string>
     <string name="folder_empty">没有子文件夹</string>
     <string name="folder_failed">无法加载文件夹</string>

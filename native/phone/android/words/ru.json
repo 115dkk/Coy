@@ -163,6 +163,7 @@
   "folder_bad_name": "Это имя нельзя использовать для папки",
   "folder_choice": "Рабочая папка",
   "folder_choose": "Выбрать эту папку",
+  "folder_computer": "Этот компьютер",
   "folder_denied": "У Coy нет прав на открытие этой папки",
   "folder_empty": "Вложенных папок нет",
   "folder_failed": "Не удалось загрузить папку",

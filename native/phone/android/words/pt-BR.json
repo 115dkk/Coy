@@ -160,6 +160,7 @@
   "folder_bad_name": "Não é possível usar esse nome para uma pasta",
   "folder_choice": "Pasta de trabalho",
   "folder_choose": "Escolher esta pasta",
+  "folder_computer": "Este Computador",
   "folder_denied": "O Coy não tem permissão para abrir esta pasta",
   "folder_empty": "Nenhuma subpasta",
   "folder_failed": "Não foi possível carregar a pasta",

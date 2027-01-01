@@ -1309,6 +1309,7 @@
     <string name="folder_bad_name">Ce nom ne peut pas être utilisé pour un dossier</string>
     <string name="folder_choice">Dossier de travail</string>
     <string name="folder_choose">Choisir ce dossier</string>
+    <string name="folder_computer">Ce PC</string>
     <string name="folder_denied">Coy n’est pas autorisé à ouvrir ce dossier</string>
     <string name="folder_empty">Aucun sous-dossier</string>
     <string name="folder_failed">Impossible de charger le dossier</string>
