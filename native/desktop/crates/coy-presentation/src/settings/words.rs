@@ -89,7 +89,8 @@ keys! {
     COY_CAN_NO_LONGER_HAND_WORK_TO => "Coy can no longer hand work to {{name}}, and you cannot bring it back here.",
     COY_COPIES_FILES_BEFORE_IT_CHANGES_THEM_SO => "Coy copies files before it changes them, so that a change can be undone.",
     COY_MAY_NOT_WRITE_TO_ITS_SETTINGS => "Coy may not write to its settings file. Check who may write to the folder that it lies in.",
-    INCLUDED_IN_WINDOWS_AN_OLDER_VERSION => "The older version that comes with Windows. It does not save files as UTF-8, so text in Korean and other languages can break, and it has no && or ||.",
+    INCLUDED_IN_WINDOWS_AN_OLDER_VERSION => "The older version that comes with Windows. \
+        It does not save files as UTF-8, so text in Korean and other languages can break, and it has no && or ||.",
     INSTALLED_SEPARATELY_THE_CURRENT_VERSION => "The current version, installed separately. It saves files as UTF-8, and has && and ||.",
     IT_USES_A_LITTLE_OF_YOUR_LIMIT_AT => "It uses a little of your limit, at most as much as losing the cache once.",
     COY_STILL_BLOCKS_A_FEW_COMMANDS_THAT => "Coy still blocks a few commands that would destroy the system, such as one that wipes a \
