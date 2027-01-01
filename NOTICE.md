@@ -37,9 +37,9 @@ Full license texts live in `LICENSES/`:
   downloads Mozilla's own build of it, unchanged, when somebody first wants it.
   Gecko is made by Mozilla and is under the Mozilla Public License 2.0. Its
   source is at
-  <https://github.com/mozilla-firefox/firefox>. Three crates of Servo's are
-  changed (see servo-fonts, servo-net and servo-script below). The text of the
-  Mozilla Public License is in it.
+  <https://github.com/mozilla-firefox/firefox>. Three crates of Servo's
+  and one of Mozilla's are changed (see servo-fonts, servo-net, servo-script and
+  webdriver below). The text of the Mozilla Public License is in it.
 - On Windows `vcruntime140.dll` lies beside the core's programs and its helpers,
   and beside the browser engine that file with `msvcp140.dll` and `vcruntime140_1.dll`:
   Microsoft's Visual C++ runtime, unchanged and under Microsoft's terms for the
@@ -267,6 +267,22 @@ Statement of changes (listed in `native/coy-engine/vendor/README.md` and marked
 everything, and a placeholder is never painted as selected
 (`dom/html/form_controls/text_input.rs`,
 `dom/html/form_controls/input_type/text_input_widget.rs`).
+
+### webdriver 0.54.0 — Mozilla
+
+<https://hg.mozilla.org/mozilla-central/file/tip/testing/webdriver>
+
+The crate is vendored and compiled into the browser engine (`coy-engine`) as the
+words that Servo has for WebDriver. It is under the Mozilla Public License 2.0,
+which each of its files names and which covers Coy's change to it too; the text
+is `LICENSES/MPL-2.0.txt`. The source of what a release contains is this folder
+at the release's tag:
+
+- `native/coy-engine/vendor/webdriver/`
+
+Statement of changes (listed in `native/coy-engine/vendor/README.md` and marked
+`Coy:` in the source): the crate does not ask for `cookie` any more, which it
+did not use (`src/lib.rs`, the manifest).
 
 ### tokio 1.54.1 — Copyright (c) Tokio Contributors
 

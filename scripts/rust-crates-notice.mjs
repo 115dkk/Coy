@@ -792,10 +792,10 @@ const ENGINE_HEADER = helperHeader(
   'Rust crates linked into coy-engine and coy-gecko, which the core runs from native-tools/engine/',
   `
 The crates of Servo and SpiderMonkey under the Mozilla Public License 2.0, whose text is among those that follow, are used
-as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed three of
-them, servo-fonts, servo-net and servo-script: the source code of what is in the program is in the folders
-native/coy-engine/vendor/servo-fonts, native/coy-engine/vendor/servo-net and native/coy-engine/vendor/servo-script of
-https://github.com/115dkk/Coy, at the version of Coy that this notice came with, and README.md beside them lists the changes.
+as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed four of
+them, servo-fonts, servo-net, servo-script and webdriver: the source code of what is in the program is in the folders
+native/coy-engine/vendor/servo-fonts, native/coy-engine/vendor/servo-net, native/coy-engine/vendor/servo-script and
+native/coy-engine/vendor/webdriver of https://github.com/115dkk/Coy, at the version of Coy that this notice came with, and README.md beside them lists the changes.
 `
 );
 

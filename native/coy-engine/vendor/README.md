@@ -7,6 +7,7 @@ Each folder is the crates.io release named below with a Coy change marked `// Co
 | `servo-fonts`  | `servo-fonts` 0.9.0  | MPL-2.0 | On Windows a font family is found by its name in any language (see "Names of fonts" below). On Linux the system says which font has a letter that a page's fonts lack.                                                        |
 | `servo-net`    | `servo-net` 0.9.0    | MPL-2.0 | A program may set a rule for addresses, hears where a redirect leads and why a load failed, and can have cookies written at once (see "The rule for addresses", "Redirects", "Failed loads" and "Cookies on the disk" below). |
 | `servo-script` | `servo-script` 0.9.0 | MPL-2.0 | A cursor in an empty field is no selection of everything, and the faint words in the field are never painted as selected (see "Empty fields" below).                                                                          |
+| `webdriver`    | `webdriver` 0.54.0   | MPL-2.0 | It asks for no old `cookie` any more, which it does not use (see "WebDriver without the old cookies" below).                                                                                                                  |
 
 The Mozilla Public License covers each file by itself, Coy's new one among them, and every one of them says so in its head. Whoever gets the engine is told where these sources are: in `LICENSES/rust-crates-engine-NOTICE.txt`, which lies in every release, and in `NOTICE.md`.
 
@@ -59,6 +60,10 @@ public jar alone and has it write once more at the end. The file is the same one
 Servo writes a field's selection down for the layout without a bound that lies at an end of the text. In an empty field both ends are one place, so the cursor there became a range without bounds, which means everything. The words that stand in an empty field (`placeholder`) get the same range, and so were painted as selected, in blue, or in grey while the page has no focus, and the cursor was missing (seen by the owner on GitHub on 2026-12-29).
 
 The two changes, in `dom/html/form_controls/text_input.rs` and `input_type/text_input_widget.rs`, are those that Servo itself has on its main branch after 0.9.0. The step `hint` of the engine's self test looks at the pixels. The crate is large, and only for this. Drop it with the next Servo.
+
+## WebDriver without the old cookies
+
+`webdriver` 0.54.0, the newest release, asks for `cookie` 0.16, which has an advisory (GHSA-8wcq-xq25-7fhm), and uses nothing of it but the line `extern crate cookie;`. Servo itself has 0.18. The copy leaves out that line and the dependency. What the advisory is about, private cookies, was never compiled in. Drop the copy once a release of `webdriver` asks for `cookie` 0.18.3 or for none.
 
 ## To look at with a new Servo
 

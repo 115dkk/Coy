@@ -18,10 +18,10 @@ Every other licence text that a listed crate carries follows the list, verbatim 
 the crates sharing a text are named in its heading, and their copyright lines are in the list.
 
 The crates of Servo and SpiderMonkey under the Mozilla Public License 2.0, whose text is among those that follow, are used
-as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed three of
-them, servo-fonts, servo-net and servo-script: the source code of what is in the program is in the folders
-native/coy-engine/vendor/servo-fonts, native/coy-engine/vendor/servo-net and native/coy-engine/vendor/servo-script of
-https://github.com/115dkk/Coy, at the version of Coy that this notice came with, and README.md beside them lists the changes.
+as they were published. The source code of each is at https://crates.io/crates/<name>/<version>. Coy has changed four of
+them, servo-fonts, servo-net, servo-script and webdriver: the source code of what is in the program is in the folders
+native/coy-engine/vendor/servo-fonts, native/coy-engine/vendor/servo-net, native/coy-engine/vendor/servo-script and
+native/coy-engine/vendor/webdriver of https://github.com/115dkk/Coy, at the version of Coy that this notice came with, and README.md beside them lists the changes.
 
 ## Crates
 
@@ -322,11 +322,6 @@ const-oid 0.10.3 [Apache-2.0 OR MIT]
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 content-security-policy 0.9.0 [MIT OR Apache-2.0]
     Copyright (c) 2015 The rust-content-security-policy Developers
-cookie 0.16.2 [MIT OR Apache-2.0]
-    Copyright 2017 Sergio Benitez
-    Copyright 2014 Alex Chricton
-    Copyright (c) 2017 Sergio Benitez
-    Copyright (c) 2014 Alex Crichton
 cookie 0.18.4 [MIT OR Apache-2.0]
     Copyright 2017 Sergio Benitez
     Copyright 2014 Alex Chricton
