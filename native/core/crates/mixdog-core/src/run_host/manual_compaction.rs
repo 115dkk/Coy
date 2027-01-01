@@ -24,7 +24,8 @@ use mixdog_agent::compact::estimate::MessageMeter;
 use mixdog_agent::compact::prep::{PrepLimits, SwapPoint};
 use mixdog_agent::compact::pressure::{
     Archived, CommitInput, CompactionPlan, Route, StatusInput, SummaryFacts, TRANSCRIPT_MOVED_ERROR, TranscriptSigner, UsageSnapshotArgs, commit_compaction,
-    compaction_plan, context_status, failed_compaction, invalidate_provider_context_baseline, provider_token_ratio, record_context_usage_snapshot, usage_totals,
+    compaction_plan, context_status, failed_compaction, invalidate_provider_context_baseline, provider_token_ratio, record_context_usage_snapshot,
+    usage_totals,
 };
 use mixdog_agent::compact::summary_run::{restated_usage, spent_together};
 use mixdog_agent::compact::tool_schema::RequestTools;
