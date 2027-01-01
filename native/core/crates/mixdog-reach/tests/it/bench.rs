@@ -326,16 +326,17 @@ pub fn free_port() -> u16 {
     /// Below the ports that the system gives out on Linux (32768 and up) and on Windows (49152 and up).
     const FROM: u32 = 12_000;
     const COUNT: u32 = 20_000;
-    /// The tests that run at the same time are processes of their own. nextest numbers them, and each number has its part of the ports.
+    /// The tests that run at the same time are processes of their own. nextest numbers them, and each number has its part of the ports. Without
+    /// a number a test has all of them.
     const SLOTS: u32 = 64;
-    const PART: u32 = COUNT / SLOTS;
-    /// The next test with the same number begins somewhere else.
+    /// The next process begins somewhere else.
     const EACH: u32 = 8;
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let slot = std::env::var("NEXTEST_TEST_GLOBAL_SLOT").ok().and_then(|slot| slot.parse::<u32>().ok()).unwrap_or(0) % SLOTS;
+    let slot = std::env::var("NEXTEST_TEST_GLOBAL_SLOT").ok().and_then(|slot| slot.parse::<u32>().ok());
+    let (from, part) = slot.map_or((FROM, COUNT), |slot| (FROM + slot % SLOTS * (COUNT / SLOTS), COUNT / SLOTS));
     let first = std::process::id().wrapping_mul(EACH);
-    (0..PART)
-        .map(|_| FROM + slot * PART + first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % PART)
+    (0..part)
+        .map(|_| from + first.wrapping_add(NEXT.fetch_add(1, Ordering::Relaxed)) % part)
         .find_map(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port as u16)).ok()?.local_addr().ok())
         .expect("a free port")
         .port()
